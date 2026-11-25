@@ -105,7 +105,7 @@ export async function runInstallCommand(program: string, args: string[], cwd: st
 interface Prepared { sourceId: string; releaseId?: string; plan: KitInstallPlan; root: string; directory: string; manifest: any; settings: Settings; created: number }
 export class KitInstaller {
   private pending = new Map<string, Prepared>();
-  constructor(private fetcher: typeof fetch = fetch) {}
+  constructor(private fetcher: typeof fetch = fetch, private bundledWindowsPython?: string) {}
   async prepare(id: string, settings: Settings, home?: HomeKitPreparation): Promise<KitInstallPlan> {
     for (const [ticket, value] of this.pending) if (Date.now() - value.created > 30 * 60000) await this.discard(ticket);
     if (this.pending.size >= 3) throw new Error('请先关闭其他 Kit 安装窗口。');
@@ -202,7 +202,11 @@ export class KitInstaller {
         await runInstallCommand(node, [npm, ...args], item.directory, baseEnv);
       } else await runInstallCommand('npm', args, item.directory, baseEnv);
     } else if (item.plan.dependency === 'python') {
-      const python = process.platform === 'win32' ? 'python' : 'python3';
+      let python = 'python3';
+      if (process.platform === 'win32') {
+        python = this.bundledWindowsPython && await exists(this.bundledWindowsPython)
+          ? this.bundledWindowsPython : 'python';
+      }
       await runInstallCommand(python, ['-m', 'venv', '.venv'], item.directory, baseEnv);
       const executable = path.join(item.directory, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
       await runInstallCommand(executable, ['-m', 'pip', 'install', '-r', 'requirements.txt'], item.directory, baseEnv);

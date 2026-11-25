@@ -147,7 +147,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     }, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townCredentials.display, target => notifications.receive(target), reportTownRequest);
     const town = new TownClient(() => townCredentials.token, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townLive.state.beingId || '', reportTownRequest);
     townLive.restart();
-    kitInstaller = new KitInstaller(downloadFetch);
+    kitInstaller = new KitInstaller(downloadFetch, nativeResource('portal-runtime', 'python', 'python.exe'));
     portal = new PortalSupervisor(directory);
     portal.on('log', line => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
