@@ -92,14 +92,31 @@ function kill(child: ReturnType<typeof spawn>) {
   if (process.platform === 'win32') { const p = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); p.on('error', () => child.kill()); }
   else { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }
 }
-export async function runInstallCommand(program: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
+export async function runInstallCommand(step: string, program: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
   return new Promise<void>((resolve, reject) => {
     const child = spawn(program, args, { cwd, env, shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '', timedOut = false;
     for (const stream of [child.stdout, child.stderr]) stream?.on('data', data => { output = (output + data).slice(-3000); });
-    const timer = setTimeout(() => { timedOut = true; kill(child); }, 300000);
-    child.once('error', () => { clearTimeout(timer); reject(new Error(`找不到或无法运行 ${path.basename(program)}，请先安装对应运行环境。`)); });
-    child.once('exit', code => { clearTimeout(timer); child.stdout?.destroy(); child.stderr?.destroy(); const secrets = Object.entries(env).filter(([key]) => /KEY|TOKEN|SECRET|PASSWORD/i.test(key)).map(([, value]) => value || ''); code === 0 ? resolve() : reject(new Error(timedOut ? '安装依赖超时，请重试。' : `安装依赖失败：${redact(output, secrets)}`)); });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill(child);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, 300000);
+    child.once('error', () => {
+      clearTimeout(timer);
+      reject(new Error(`${step}失败（无法启动 ${path.basename(program)}）。`));
+    });
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0 && !timedOut) { resolve(); return; }
+      const status = code === null ? `终止信号 ${signal}` : `退出码 ${code}`;
+      const reason = timedOut ? `超过 5 分钟，${status}` : status;
+      const error = new Error(`${step}失败（${reason}）。`);
+      const secrets = Object.entries(env).filter(([key]) => /KEY|TOKEN|SECRET|PASSWORD/i.test(key)).map(([, value]) => value || '');
+      if (output.trim()) error.stack += `\n${redact(output, secrets).trim()}`;
+      reject(error);
+    });
   });
 }
 interface Prepared { sourceId: string; releaseId?: string; plan: KitInstallPlan; root: string; directory: string; manifest: any; settings: Settings; created: number }
@@ -199,17 +216,17 @@ export class KitInstaller {
           if (!npm && await exists(cli)) npm = cli;
         }
         if (!node || !npm) throw new Error('未找到 Node.js / npm，请先安装 Node.js 并重新打开客户端。');
-        await runInstallCommand(node, [npm, ...args], item.directory, baseEnv);
-      } else await runInstallCommand('npm', args, item.directory, baseEnv);
+        await runInstallCommand('安装 npm 依赖', node, [npm, ...args], item.directory, baseEnv);
+      } else await runInstallCommand('安装 npm 依赖', 'npm', args, item.directory, baseEnv);
     } else if (item.plan.dependency === 'python') {
       let python = 'python3';
       if (process.platform === 'win32') {
         python = this.bundledWindowsPython && await exists(this.bundledWindowsPython)
           ? this.bundledWindowsPython : 'python';
       }
-      await runInstallCommand(python, ['-m', 'venv', '.venv'], item.directory, baseEnv);
+      await runInstallCommand('创建 Python 虚拟环境', python, ['-m', 'venv', '.venv'], item.directory, baseEnv);
       const executable = path.join(item.directory, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-      await runInstallCommand(executable, ['-m', 'pip', 'install', '-r', 'requirements.txt'], item.directory, baseEnv);
+      await runInstallCommand('安装 Python 依赖（pip）', executable, ['-m', 'pip', 'install', '-r', 'requirements.txt'], item.directory, baseEnv);
       if (/^python[\d.]*$/.test(original[0])) original = [path.join('{{KIT_DIR}}', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), ...original.slice(1)];
     }
     const resolve = (root: string) => original.map(v => v.replaceAll('{{KIT_DIR}}', root));
