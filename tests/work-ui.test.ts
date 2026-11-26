@@ -608,19 +608,33 @@ describe('checks', () => {
     expect(board.data.events.at(-1)).toMatchObject({ type: 'work_completed', source: 'human_confirmed' });
   });
 
-  it('does not say 这一版 when nothing has been delivered yet', () => {
+  it('lists the criteria alone when nothing has been delivered yet: one line says why, and no result is offered', () => {
     const task = { state: 'doing', version: 0 } as WorkTaskView;
-    const checks = [{ criterion: { id: 'c1', text: '列出三条建议', addedAt: 1, addedBy: '你' }, index: 0, verdict: undefined, history: [] }];
-    const html = renderToStaticMarkup(createElement(WorkChecks, {
-      task, checks, version: 0, busy: false, onJudge: async () => true, onComplete() {},
+    const checks = ['列出三条建议', '每条建议带一个例子'].map((text, index) => ({ criterion: { id: `c${index}`, text, addedAt: 1, addedBy: '你' }, index, verdict: undefined, history: [] }));
+    const shown = (version: number) => renderToStaticMarkup(createElement(WorkChecks, {
+      task: { ...task, version }, checks, version, busy: false, onJudge: async () => true, onComplete() {},
     }));
+    const html = shown(0);
     const text = readable(html);
     expect(text).not.toContain('这一版');
-    expect(text).toContain('还没有成果，1 条检查都还没有判定');
-    expect(text).toContain('还没有成果可以对照。交了第 1 版再检查。');
-    for (const label of ['通过', '退回', '待看']) expect(button(html, label).disabled).toBe(true);
+    // The sentence is said once for the whole list, never once per row.
+    expect(text.split('还没有成果')).toHaveLength(2);
+    expect(text.split('交了第 1 版再检查')).toHaveLength(2);
+    expect(text).toContain('还没有成果，2 条检查都还没有判定。交了第 1 版再检查。');
+    // Each row is its number and its text. The only button left is 标记完成, and it cannot be pressed.
+    expect([...html.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map(match => match[1].replace(/<span[^>]*aria-hidden="true">[^<]*<\/span>|<[^>]*>/g, '')))
+      .toEqual(['第 1 条 列出三条建议', '第 2 条 每条建议带一个例子']);
+    expect([...html.matchAll(/<button[^>]*>([^<]*)/g)].map(match => match[1])).toEqual(['标记完成']);
+    expect(button(html, '标记完成').disabled).toBe(true);
+    expect(html).not.toContain('role="group"');
     expect(found(text, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
+    // Once a version is in, every row has its three results again and they can be pressed.
+    const delivered = shown(1);
+    expect([...delivered.matchAll(/role="group" aria-label="([^"]+)"/g)].map(match => match[1])).toEqual(['第 1 条的检查结果', '第 2 条的检查结果']);
+    for (const label of ['通过', '退回', '待看']) expect(button(delivered, label).disabled).toBe(false);
+    expect(readable(delivered)).toContain('这一版还没有人看过这一条。');
+    expect(readable(delivered)).not.toContain('还没有成果');
   });
 });
 

@@ -626,9 +626,9 @@ try {
   const checkSection=page.getByRole('region',{name:'检查',exact:true});
   assert.equal(await checkSection.getByText('这一版',{exact:false}).count(),0);
   assert.equal(await checkSection.getByText(/还没有成果，1 条检查都还没有判定/).count(),1);
-  assert.equal(await checkSection.getByRole('button',{name:'通过',exact:true}).isDisabled(),true);
-  assert.equal(await checkSection.getByRole('button',{name:'退回',exact:true}).isDisabled(),true);
-  assert.equal(await checkSection.getByRole('button',{name:'待看',exact:true}).isDisabled(),true);
+  assert.equal(await checkSection.getByText('交了第 1 版再检查',{exact:false}).count(),1);
+  await checkSection.getByText('第 1 条',{exact:true}).waitFor();
+  for(const name of ['通过','退回','待看']) assert.equal(await checkSection.getByRole('button',{name,exact:true}).count(),0);
   const noteBox=page.getByRole('textbox',{name:'留言',exact:true});
   await noteBox.fill('接手时先看导出说明');
   const noted=page.waitForResponse(response=>response.url().endsWith('/notes')&&response.request().method()==='POST');

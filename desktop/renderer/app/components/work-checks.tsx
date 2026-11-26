@@ -17,6 +17,7 @@ function VerdictLine({ verdict, version }: { verdict: WorkVerdict; version?: boo
 /**
  * One row per criterion. Any of the three results needs evidence before it can be recorded, and
  * returning one row leaves the others as they are. Only a person can mark the task complete.
+ * Before the first delivery there is nothing to judge: the rows are the criteria alone, under one line that says so.
  */
 export function WorkChecks({ task, checks, version, busy, initialDraft, onJudge, onComplete }: {
   task: WorkTaskView; checks: readonly WorkCheck[]; version: number; busy: boolean;
@@ -30,7 +31,6 @@ export function WorkChecks({ task, checks, version, busy, initialDraft, onJudge,
   const blocked = closed ? '' : !task.version ? `还没有成果，${checks.length} 条检查都还没有判定。交了第 1 版再检查。`
     : !latest ? `这是第 ${version} 版的检查记录。只能对最新的第 ${task.version} 版下结论，在上面切回去。` : '';
   const canJudge = !closed && !blocked;
-  const noDelivery = !closed && !task.version;
   if (!checks.length) return <p className={styles.empty}>这个任务还没有写怎么算做完，所以没有可以逐条检查的。在上面「要做什么」里加一条标准。</p>;
   return <>
     {blocked && <p className={styles.hint}>{blocked}</p>}
@@ -42,13 +42,12 @@ export function WorkChecks({ task, checks, version, busy, initialDraft, onJudge,
           <div className={styles.checkRow}>
             <span className={styles.checkMark} aria-hidden="true">{marks[result]}</span>
             <p className={styles.checkText}><strong>第 {check.index + 1} 条</strong> {check.criterion.text}
-              <span className={styles.checkResult}>{workVerdictResults[result]}</span></p>
-            <span className={styles.checkButtons} role="group" aria-label={`第 ${check.index + 1} 条的检查结果`}>
+              {!!task.version && <span className={styles.checkResult}>{workVerdictResults[result]}</span>}</p>
+            {!!task.version && <span className={styles.checkButtons} role="group" aria-label={`第 ${check.index + 1} 条的检查结果`}>
               {results.map(value => <button key={value} type="button" disabled={busy || !canJudge}
                 aria-pressed={open ? draft.result === value : !!check.verdict && result === value}
                 onClick={() => { setDraft({ criterionId: check.criterion.id, result: value }); if (!open) setEvidence(''); }}>{workVerdictResults[value]}</button>)}
-              {noDelivery && <span className={styles.hint}>还没有成果可以对照。交了第 1 版再检查。</span>}
-            </span>
+            </span>}
           </div>
           {check.verdict ? <VerdictLine verdict={check.verdict} /> : task.version ? <p className={styles.evidence}>这一版还没有人看过这一条。</p> : null}
           {open && <form className={styles.evidenceForm} onSubmit={event => {
