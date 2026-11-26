@@ -72,6 +72,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       {task.why && <WorkWhy task={task} />}
       <div className={styles.detailActions}>
         {!task.active && !closed && (task.failed || (item.owner?.kind === 'executor' && (task.state === 'doing' || task.state === 'waiting_check'))) && <button type="button"
+          title={task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
           disabled={board.busy || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
         {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
         {!closed && <button type="button" onClick={() => setPanel(panel === 'cancel' ? undefined : 'cancel')}>取消任务</button>}

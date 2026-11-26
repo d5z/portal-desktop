@@ -259,6 +259,8 @@ describe('Work board', () => {
     const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
     expect(stops.slice(0, 4)).toEqual(['负责人：Codex。点开交接', '再执行一轮', '接手', '取消任务']);
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
+    // Beside 接手 it says how the two differ: this one keeps the owner.
+    expect(/<button[^>]*>再执行一轮/.exec(html)![0]).toContain('title="用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。"');
     // Pressing it starts a round: the task is in hand again and the button leaves with the failure.
     expect(await board.start(board.task!)).toBe(true);
     expect(board.task).toMatchObject({ state: 'doing', nextActor: 'executor', failed: false, active: true, rounds: 2 });
