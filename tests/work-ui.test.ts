@@ -36,6 +36,27 @@ const button = (html: string, label: string) => {
   if (!match) throw new Error(`No button「${label}」`);
   return { disabled: /\sdisabled(?:=""|[\s>])/.test(match[0]) };
 };
+/**
+ * What the Tab key stops on, in order, each named the way it is read out. A stop is a native control that is not disabled,
+ * not taken out of the tab order, and not inside something hidden, inert or still closed (a popover, a folded <details>).
+ */
+const tabStops = (html: string) => {
+  const stops: string[] = [];
+  const open: { tag: string; shut: boolean; inside: boolean }[] = [];
+  for (const match of html.matchAll(/<(\/?)([a-z][a-z0-9]*)((?:\s[^>]*)?)>/g)) {
+    const [whole, closing, tag, attributes] = match;
+    if (closing) { while (open.length && open.pop()!.tag !== tag); continue; }
+    const parent = open.at(-1);
+    // A folded <details> still offers its own <summary>.
+    const shut = (tag === 'summary' ? !!parent?.shut : !!parent?.inside) || /\s(?:hidden|inert|popover)(?:=|\s|$)|\saria-hidden="true"/.test(attributes);
+    const control = /^(?:button|input|textarea|select|summary)$/.test(tag) || (tag === 'a' && /\shref=/.test(attributes)) || /\stabindex="\d/.test(attributes);
+    if (control && !shut && !/\sdisabled(?:=|\s|$)|\stabindex="-/.test(attributes))
+      stops.push(/\saria-label="([^"]*)"/.exec(attributes)?.[1] ?? /^(?:<[^>]*>)*([^<]*)/.exec(html.slice(match.index + whole.length))![1]);
+    if (!/\/$/.test(attributes) && !/^(?:input|br|hr|img|meta|link|wbr)$/.test(tag))
+      open.push({ tag, shut, inside: shut || (tag === 'details' && !/\sopen(?:=|\s|$)/.test(attributes)) });
+  }
+  return stops;
+};
 
 const offline = () => vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
 const storage = () => {
@@ -225,6 +246,68 @@ describe('Work board', () => {
     const task = workTaskView(data, backup);
     expect(task).toMatchObject({ failed: true, why: '上一轮失败：执行器没有给出错误信息' });
     expect(task.said).toBeUndefined();
+  });
+
+  it('offers 再执行一轮 in the detail of a task whose last round failed, where the keyboard reaches it', async () => {
+    const board = await sampleBoard();
+    board.open('work_sample_backup');
+    expect(board.task).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, active: false, rounds: 1 });
+    const html = render(board);
+    expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p>/);
+    expect(button(html, '再执行一轮').disabled).toBe(false);
+    // A native button, in the tab order between the owner and 接手: Tab reaches it, Enter or Space presses it.
+    const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
+    expect(stops.slice(0, 4)).toEqual(['负责人：Codex。点开交接', '再执行一轮', '接手', '取消任务']);
+    expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
+    // Pressing it starts a round: the task is in hand again and the button leaves with the failure.
+    expect(await board.start(board.task!)).toBe(true);
+    expect(board.task).toMatchObject({ state: 'doing', nextActor: 'executor', failed: false, active: true, rounds: 2 });
+    expect(tabStops(render(board))).not.toContain('再执行一轮');
+  });
+
+  it('decides 再执行一轮 from how the newest execution ended, never from the wording of the reason', async () => {
+    type Round = { id: string; status: keyof typeof workRoundEnd; error?: string };
+    /** The detail of one task as the task service returns it, with a conversation to start from. */
+    const detail = async (row: WorkViewItem, rounds: Round[]) => {
+      vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+        const url = String(input);
+        const tasks = rounds.map((round, index) => ({ ...round, executor: 'codex', sceneId: 'scene', createdAt: NOW - (rounds.length - index) * 60_000 }));
+        const body = url.includes('/api/subagent/tasks') ? { endpoint: ENDPOINT, tasks, items: [row], projects: [], goals: [] }
+          : { ok: true, data: url.includes('/events') ? { events: [], latest: 0, hasMore: false } : [] };
+        return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+      }));
+      const work = new WorkModel();
+      work.configure(ENDPOINT);
+      const board = new WorkBoardModel(work, () => NOW);
+      board.sceneId = 'scene';
+      await board.load();
+      board.open(row.id);
+      expect(board.mode).toBe('live');
+      return { task: board.task!, stops: tabStops(render(board)) };
+    };
+    const round = (status: Round['status'], error?: string): Round[] => [{ id: 'sub_1', status, error }];
+    // No owner at all, so only the failed round can be what offers it. Each of the four endings does, with or without an error.
+    const bare = item({ id: 'work_bare', runIds: ['sub_1'] });
+    for (const status of Object.keys(workFailedRuns) as (keyof typeof workFailedRuns)[]) {
+      for (const error of [undefined, '随便一句别的话']) {
+        const shown = await detail(bare, round(status, error));
+        expect(shown.task, status).toMatchObject({ state: 'waiting_you', failed: true, active: false });
+        expect(shown.stops, status).toContain('再执行一轮');
+      }
+    }
+    // A reason that reads like a failure does not: the round itself ended well, was stopped by a person, or left no word.
+    const worded = item({ id: 'work_worded', runIds: ['sub_1'], waiting: { kind: 'human_decision', on: '你', detail: '上一轮失败：要不要重做', since: 1 } });
+    for (const status of ['done', 'cancelled', 'unknown'] as const) {
+      const shown = await detail(worded, round(status));
+      expect(shown.task, status).toMatchObject({ state: 'waiting_you', why: '等你决定：你，上一轮失败：要不要重做', failed: false });
+      expect(shown.stops, status).not.toContain('再执行一轮');
+    }
+    // Not on a task that is over, and not while a newer round is already going.
+    expect((await detail({ ...bare, stage: 'cancelled' }, round('failed'))).stops).not.toContain('再执行一轮');
+    expect((await detail({ ...bare, stage: 'done' }, round('failed'))).stops).not.toContain('再执行一轮');
+    const again = await detail({ ...bare, runIds: ['sub_1', 'sub_2'] }, [...round('failed'), { id: 'sub_2', status: 'running' }]);
+    expect(again.task).toMatchObject({ state: 'doing', failed: false, active: true });
+    expect(again.stops).not.toContain('再执行一轮');
   });
 
   it('keeps the 待认领 badge while another view is open', async () => {
