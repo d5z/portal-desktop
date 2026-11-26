@@ -68,7 +68,7 @@ describe('workUiState', () => {
     const failed = (owner?: WorkItem['owner']) => item({ stage: 'blocked', latestDelivery: delivery, owner });
     expect(workUiState(failed(), input)).toBe('waiting_you');
     expect(workStateReason(failed(), input)).toContain(error);
-    expect(workStateReason(failed(), input)).toMatch(/^最近一次执行(失败|超时|预算用尽|中断)：/);
+    expect(workStateReason(failed(), input)).toMatch(/^上一轮(失败|超时|预算用尽|中断)：/);
     expect([workNextActor(failed(), input), workNextActor(failed({ kind: 'human', since: 1 }), input), workNextActor(failed({ kind: 'executor', id: 'codex', since: 1 }), input)]).toEqual(['you', 'you', 'you']);
     expect(workNextActor(failed({ kind: 'being', id: 't_judy', since: 1 }), input)).toBe('being');
     expect(workStateReason(failed(), { runs: [{ status }] })).toMatch(/：执行器没有给出错误信息$/);

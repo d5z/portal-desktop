@@ -2,7 +2,7 @@ import type { SceneTask, WorkProject } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
-  workNextActor, workOwnerKinds, workStateReason, workUiState, workVerdictResults,
+  workFailedRuns, workNextActor, workOwnerKinds, workStateReason, workUiState, workVerdictResults,
   type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
   type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
@@ -37,7 +37,12 @@ export interface WorkTaskView {
   lastActionAt: number;
   rounds: number;
   version: number;
+  /** Why it is the reader's move, in our own words. Empty when it is not the reader's move. */
   why: string;
+  /** What the executor said, word for word. It follows `why` and is shown apart from it, as a quotation. */
+  said?: string;
+  /** The newest execution ended without finishing its work (`workFailedRuns`). Read from the executions, never from `why`. */
+  failed: boolean;
   project?: WorkProject;
   goal?: WorkGoal;
 }
@@ -88,11 +93,17 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
   // The task contract's reason does not count decisions, so an open one is named here. Everything else is its sentence.
-  const why = nextActor !== 'you' ? ''
+  const reason = nextActor !== 'you' ? ''
     : open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你')
     : workStateReason(item, input);
+  const last = runs.at(-1);
+  const failed = !!last && Object.hasOwn(workFailedRuns, last.status);
+  // The executor's error closes the sentence unchanged. It is cut off whole, never reworded or shortened.
+  const error = failed ? last.error?.trim() : undefined;
+  const said = error && reason.endsWith(error) ? error : undefined;
   return {
-    item, state, nextActor, version, why, project,
+    item, state, nextActor, version, project, failed, said,
+    why: said ? reason.slice(0, -said.length) : reason,
     owner: workOwnerLabel(item.owner),
     active: !!item.activeRun || runs.some(active),
     lastActionAt: Math.max(item.updatedAt, ...data.events.filter(event => event.workId === item.id).map(event => event.at)),

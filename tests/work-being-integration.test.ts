@@ -401,7 +401,7 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     expect(told).toEqual([{ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'failed', summary: '找不到 node：/usr/local/bin/node',
       event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt' } }]);
     // The failure is the Being's to pick up, with the executor's own words.
-    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', nextActor: 'being', resume: { pickUp: '最近一次执行失败：找不到 node：/usr/local/bin/node' } });
+    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
 
     const { usage } = await being('projects') as { usage: string };
     for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions']) expect(usage).toContain(`@work ${command} {`);

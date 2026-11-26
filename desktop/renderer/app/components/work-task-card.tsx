@@ -27,6 +27,11 @@ export function WorkOwnerButton({ owner, onClick }: { owner: string; onClick: ()
   </button>;
 }
 
+/** Why it is the reader's move. What the executor said stays word for word and is set apart as a quotation: it is not our wording. */
+export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said'> }) {
+  return <p className={styles.why}>{task.why}{task.said && <q className={styles.said}>{task.said}</q>}</p>;
+}
+
 /** One line that can be read in full; a second line says why it is the reader's move, in 该我动 only. */
 export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onNote, children }: {
   task: WorkTaskView; now: number; showWhy: boolean;
@@ -48,7 +53,7 @@ export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onN
         </span>
       </span>
     </div>
-    {showWhy && task.why && <p className={styles.why}>{task.why}</p>}
+    {showWhy && task.why && <WorkWhy task={task} />}
     {children}
   </li>;
 }

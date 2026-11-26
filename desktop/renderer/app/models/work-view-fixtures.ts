@@ -4,8 +4,9 @@
  *
  * Coverage: the five states plus 已取消, one open decision, one returned check (第 1 版) with the
  * re-submitted 第 2 版 waiting, one task whose checks all passed and only waits to be marked
- * finished, one handoff, one unclaimed task, a line of yours the Being has read, and seven updates
- * that arrived while the reader was away.
+ * finished, one task whose only round failed with nothing started since, one handoff, one
+ * unclaimed task, a line of yours the Being has read, and seven updates that arrived while the
+ * reader was away.
  */
 import type { WorkProject } from '../../../shared/types';
 import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-board';
@@ -62,7 +63,9 @@ export function workSample(now: number): WorkBoardData {
 
   const tax = 'work_sample_tax', hero = 'work_sample_hero', csv = 'work_sample_csv', sms = 'work_sample_sms';
   const safari = 'work_sample_safari', feedback = 'work_sample_feedback', notes = 'work_sample_notes', dark = 'work_sample_dark';
-  const mail = 'work_sample_mail';
+  const mail = 'work_sample_mail', backup = 'work_sample_backup';
+  /** What the executor reported when the backup round failed. It is the executor's wording, not the interface's. */
+  const backupError = '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432';
 
   const items: WorkBoardItem[] = [
     task({
@@ -133,6 +136,17 @@ export function workSample(now: number): WorkBoardData {
         files: ['src/mail/invoice.tsx', 'src/mail/invoice.zh.json'].map(file) },
       lastSource: 'human_confirmed',
     }),
+    // Its only round failed and nothing has started since, so it waits on the reader.
+    task({
+      id: backup, title: '给订单库加每晚自动备份', createdAt: ago(3 * hour + 50 * minute), updatedAt: ago(3 * hour + 30 * minute),
+      projectId: 'proj_sample_billing', executor: 'codex',
+      goal: '订单库每晚自动备份一次，出了事能恢复到前一天。', nonGoals: ['不做异地备份'],
+      owner: { kind: 'executor', id: 'codex', display: 'Codex', since: ago(3 * hour + 50 * minute), reason: '脚本和定时任务都是代码活' },
+      ownerHistory: [{ kind: 'executor', id: 'codex', display: 'Codex', since: ago(3 * hour + 50 * minute), reason: '脚本和定时任务都是代码活' }],
+      criteria: criteria(backup, ago(3 * hour + 50 * minute), '每晚 2 点自动生成一份备份文件', '用备份文件能在测试库里恢复出全部订单'),
+      runIds: ['sub_sample_backup_1'],
+      executions: [execution('sub_sample_backup_1', 'codex', ago(3 * hour + 30 * minute))],
+    }),
     task({
       id: notes, title: '写三月版本的发布说明', createdAt: ago(5 * hour), updatedAt: ago(5 * hour),
       projectId: 'proj_sample_site', executor: '',
@@ -186,6 +200,8 @@ export function workSample(now: number): WorkBoardData {
     { id: 'sub_sample_csv_2', executor: 'codex', status: 'running', createdAt: ago(18 * minute), turns: 9 },
     { id: 'sub_sample_sms_1', executor: 'codex', status: 'done', createdAt: ago(9 * hour), endedAt: ago(8 * hour), turns: 22 },
     { id: 'sub_sample_mail_1', executor: 'codex', status: 'done', createdAt: ago(7 * hour + 40 * minute), endedAt: ago(7 * hour), turns: 11 },
+    { id: 'sub_sample_backup_1', executor: 'codex', status: 'failed', createdAt: ago(3 * hour + 40 * minute), endedAt: ago(3 * hour + 30 * minute), turns: 3,
+      error: backupError },
     { id: 'sub_sample_safari_1', executor: 'codex', status: 'done', createdAt: ago(3 * day + hour), endedAt: ago(3 * day), turns: 8 },
   ];
 
@@ -240,6 +256,8 @@ export function workSample(now: number): WorkBoardData {
   event(ago(5 * hour), csv, 'owner_changed', aqing, 'verified', '阿青交给 Codex：字段定了，剩下的是写代码', '阿青做到：定好了导出的四列，没有动代码。');
   event(ago(5 * hour), notes, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(4 * hour), csv, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', '工作目录不存在：/Users/you/Projects/billing-old（这个项目已被移动）。');
+  event(ago(3 * hour + 50 * minute), backup, 'work_created', you, 'human_confirmed', '你派了这个任务');
+  event(ago(3 * hour + 30 * minute), backup, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', backupError);
   // Everything from here on arrived while the reader was away.
   event(ago(3 * hour), sms, 'waiting_set', aqing, 'verified', '开始等短信服务商', '正式签名还没批下来，测试签名发不到真实手机。');
   event(ago(70 * minute), hero, 'run_started', system('Claude'), 'external_receipt', 'Claude 开始第 2 轮');

@@ -984,8 +984,8 @@ it('shows a failed run as waiting for you with the executor\'s own error until a
     expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'executor', stateReason: '执行器正在做' });
     Object.assign(tasks[0], { status: 'failed', endedAt: Date.now(), error });
     await network.collectResults();
-    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', nextActor: 'you', stateReason: `最近一次执行失败：${error}` });
-    expect((await request('subagent/tasks')).body.items[0]).toMatchObject({ uiState: 'waiting_you', stateReason: `最近一次执行失败：${error}` });
+    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', nextActor: 'you', stateReason: `上一轮失败：${error}` });
+    expect((await request('subagent/tasks')).body.items[0]).toMatchObject({ uiState: 'waiting_you', stateReason: `上一轮失败：${error}` });
     // The Being owns it: the failure is the Being's to pick up.
     await request(`work/items/${id}/owner`, 'POST', { kind: 'being', id: 't_judy', reason: '我来跟' });
     expect(await item()).toMatchObject({ uiState: 'waiting_you', nextActor: 'being' });

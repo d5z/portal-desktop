@@ -7,7 +7,7 @@ import { workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
-import { WorkOwnerButton, WorkStateMark } from './work-task-card';
+import { WorkOwnerButton, WorkStateMark, WorkWhy } from './work-task-card';
 import styles from './work-board.module.scss';
 
 export interface WorkTaskAction { label: string; run: () => void; danger?: boolean }
@@ -69,7 +69,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <WorkOwnerButton owner={task.owner} onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
         <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
       </div>
-      {task.why && <p className={styles.why}>{task.why}</p>}
+      {task.why && <WorkWhy task={task} />}
       <div className={styles.detailActions}>
         {!task.active && item.owner?.kind === 'executor' && (task.state === 'doing' || task.state === 'waiting_check') && <button type="button"
           disabled={board.busy || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
@@ -220,7 +220,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
               <span>{run ? `${workClock(run.createdAt)} 开始` : execution ? workClock(execution.at) : ''}</span>
               <span>{workRunOutcome(run, execution?.deliveryVersion)}</span>
             </summary>
-            {run?.error && <p className={styles.eventDetail}>{run.error}</p>}
+            {run?.error && <p className={styles.eventDetail}><q className={styles.said}>{run.error}</q></p>}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
             {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>

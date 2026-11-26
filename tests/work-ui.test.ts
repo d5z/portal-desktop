@@ -15,7 +15,7 @@ import {
   WorkBoardModel, workBoardViews, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
   type WorkBoardViewId,
 } from '../desktop/renderer/app/models/work-board';
-import { workNextActor, workStateReason, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
+import { workFailedRuns, workNextActor, workStateReason, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
 import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
 
 const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
@@ -160,11 +160,11 @@ describe('Work board', () => {
     const html = render(board);
     const nav = /<nav[^>]*aria-label="任务视图"[^>]*>.*?<\/nav>/s.exec(html)![0];
     expect([...nav.matchAll(/<button[^>]*>\s*<span>([^<]+)<\/span>/g)].map(match => match[1])).toEqual(workBoardViews.map(([, label]) => label));
-    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，4 个任务"/);
+    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，5 个任务"/);
     expect(nav).toMatch(/data-badge="true"[^>]*>1</);
     expect(nav).toContain('aria-label="待认领，1 个任务"');
     // Ordered by who has to move: what waits on the reader first, then checks, then what is simply in the reader's hands.
-    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_check', 'doing']);
+    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'doing']);
     expect(html).toContain('有一条决定等你');
     expect(html).toContain('第 2 版成果还有 2 条检查没看');
   });
@@ -180,16 +180,30 @@ describe('Work board', () => {
     expect(mine).toMatch(/<p[^>]*>全部检查已通过，等你确认完成<\/p>/);
   });
 
-  // This task is built here, not kept among the samples: its sentence contains 执行失败, a retired word, and every sample is read by the wording scan below.
-  it('says on 该我动 that the last execution failed, in the words the executor gave', async () => {
+  it('says on 该我动 that the last round failed, and sets what the executor said apart as a quotation, word for word', async () => {
     const sample = workSample(NOW);
-    const failed = sample.runs.find(row => row.id === 'sub_sample_csv_1')!;
-    // The CSV sample as it stood after its first round: one execution, which failed, and nothing started since.
-    const csv = { ...sample.items.find(row => row.id === 'work_sample_csv')!, runIds: [failed.id], activeRun: undefined };
+    const backup = sample.items.find(row => row.id === 'work_sample_backup')!;
+    const failed = sample.runs.find(row => row.id === backup.runIds.at(-1))!;
+    expect(backup.runIds).toHaveLength(1);
+    expect(failed).toMatchObject({ status: 'failed', error: '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432' });
+    const reason = workStateReason(backup, { runs: [failed] });
+    expect(reason).toBe(`上一轮失败：${failed.error}`);
+    const said = (html: string) => {
+      const match = /<p[^>]*>([^<]*)<q[^>]*>([^<]*)<\/q><\/p>/.exec(card(html, backup.title));
+      if (!match) throw new Error('No quotation on the card');
+      return { ours: match[1], theirs: match[2] };
+    };
+
+    // Among the samples, which is where the wording scan reads it.
+    const samples = await sampleBoard();
+    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', said: failed.error });
+    expect(said(show(samples, 'mine'))).toEqual({ ours: '上一轮失败：', theirs: failed.error });
+
+    // And read from the task service: the same sentence, cut at the same place, nothing reworded or shortened.
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       const url = String(input);
       const body = url.includes('/api/subagent/tasks')
-        ? { endpoint: ENDPOINT, tasks: [{ ...failed, sceneId: 'scene' }], items: [csv], projects: [], goals: [] }
+        ? { endpoint: ENDPOINT, tasks: [{ ...failed, sceneId: 'scene' }], items: [backup], projects: [], goals: [] }
         : { ok: true, data: url.includes('/events') ? { events: [], latest: 0, hasMore: false } : [] };
       return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
     }));
@@ -198,11 +212,19 @@ describe('Work board', () => {
     const board = new WorkBoardModel(work, () => NOW);
     await board.load();
     expect(board.mode).toBe('live');
-    expect(failed).toMatchObject({ status: 'failed', error: expect.stringContaining('工作目录不存在') });
-    expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you' });
-    const why = /<p[^>]*>(最近一次执行[^<]*)<\/p>/.exec(card(show(board, 'mine'), '给导出功能补上 CSV 格式'))?.[1];
-    expect(why).toBe(workStateReason(csv, { runs: [failed] }));
-    expect(why).toContain(failed.error!);
+    expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true });
+    const live = said(show(board, 'mine'));
+    expect(live.ours + live.theirs).toBe(reason);
+    expect(live.theirs).toBe(failed.error);
+  });
+
+  it('keeps our own sentence whole when the executor gave no error, and quotes nothing', () => {
+    const data = workSample(NOW);
+    const backup = data.items.find(row => row.id === 'work_sample_backup')!;
+    data.runs = data.runs.map(row => row.id === 'sub_sample_backup_1' ? { ...row, error: undefined } : row);
+    const task = workTaskView(data, backup);
+    expect(task).toMatchObject({ failed: true, why: '上一轮失败：执行器没有给出错误信息' });
+    expect(task.said).toBeUndefined();
   });
 
   it('keeps the 待认领 badge while another view is open', async () => {
@@ -353,9 +375,28 @@ describe('Work board', () => {
     pages.push(renderToStaticMarkup(createElement(WorkProjectAutomation, { project: sample.projects[0], work })));
 
     const text = readable(pages.join('\n'));
+    // The failed sample is among what was read: its sentence on 该我动 and in its detail, and the quotation after it.
+    expect(text).toContain('上一轮失败：');
+    expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
     expect(found(text, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
     for (const match of text.matchAll(/验收.{0,2}/g)) expect(match[0]).toBe('验收标准');
+  });
+
+  it('keeps the reason for each way a round can fail clear of both word lists', () => {
+    const owned = item({ owner: { kind: 'executor', id: 'codex', display: 'Codex', since: 1 }, runIds: ['sub_1'] });
+    const reasons = (error?: string) => Object.keys(workFailedRuns).map(status => workStateReason(owned, { runs: [{ status, error }] }));
+    // Our own words, alone: the prefix and what stands in when the executor gave no error.
+    expect(reasons()).toEqual([
+      '上一轮失败：执行器没有给出错误信息', '上一轮超时：执行器没有给出错误信息', '上一轮预算用尽：执行器没有给出错误信息', '上一轮中断：执行器没有给出错误信息',
+    ]);
+    // And the whole sentence as the samples show it.
+    const error = workSample(NOW).runs.find(row => row.id === 'sub_sample_backup_1')!.error!;
+    expect(reasons(error)).toEqual([`上一轮失败：${error}`, `上一轮超时：${error}`, `上一轮预算用尽：${error}`, `上一轮中断：${error}`]);
+    for (const reason of [...reasons(), ...reasons(error)]) {
+      expect(found(reason, forbidden), reason).toEqual([]);
+      expect(found(reason, retired), reason).toEqual([]);
+    }
   });
 
   it('does not let the interface sources carry the forbidden wording either', () => {

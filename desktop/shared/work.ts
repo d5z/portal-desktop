@@ -321,7 +321,7 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting = item.wa
   // A failed run with no newer run needs a person: nothing else will pick the item up.
   const last = runs.at(-1);
   if (last && Object.hasOwn(workFailedRuns, last.status)) return { state: 'waiting_you', nextActor: owner?.kind === 'being' ? 'being' : 'you',
-    reason: `最近一次执行${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
+    reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
   const delivery = workLatestDelivery(item);
   if (delivery && item.acceptedDeliveryVersion !== delivery.version) {
     const results = workCriterionResults(item, verdicts);
