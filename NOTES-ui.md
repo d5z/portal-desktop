@@ -33,6 +33,9 @@
 ## B. 契约与隔离
 
 ### B1. `work-view.ts` 隔离：合并时只换这一个文件
+- 现状（合并后，`4126dd5`）：`work-view.ts` 已经改成转出。里面没有自己的类型，也没有自己的 `workUiState()` / `workNextActor()`：契约的类型、词表和 `workUiState` / `workNextActor` / `workStateReason` / `workFailedRuns` 全部从 `desktop/shared/work` 原样转出，本文件只剩三个别名（`WorkItemAdditions`、`WorkDataAdditions`、`WorkViewItem = WorkItem`）。状态、该谁动、理由只由 `shared/work.ts` 的 `workState()` 推导，后端跑的是同一个函数。
+- 现状（合并后）：`tests/work-ui.test.ts` 的「is derived in one place」扫源码守三件事：`work-view.ts` 里不能出现函数；界面其他文件不能直接从 `shared/work` 引契约里的名字；调用这三个推导函数的只有 `models/work-board.ts`。
+- 下面三条是合并前写的，留作记录。其中「把 `work-view.ts` 整个换成下面这样」这条建议：**已处理 · ead0ea8 之后**（实际文件比下面这段多转出 `workStateReason`、`workFailedRuns`）。
 - 做到了：`WorkOwner / WorkSource / WorkWaiting / WorkCriterion / WorkVerdict / WorkDecision / WorkEvent / WorkUiState` 以及 `workUiState()`、`workNextActor()` 只从 `models/work-view.ts` 引；`tests/work-ui.test.ts` 有一条断言扫源码保证这一点。
 - 实测：`git merge feat/task-v1` 无冲突（后端没碰 `desktop/renderer/`）。合并后把 `work-view.ts` 整个换成下面这样，其余文件不动：`tsc --noEmit` exit 0，`tests/work-ui.test.ts` 31 个全过，后端的 `work-ui-state` / `work-decisions` 测试也过。
 
@@ -92,9 +95,14 @@
 
 ### B8. 「为什么该我动」
 - 冲突：SPEC-ui §2 说这句话「来自后端」，SPEC-backend 里没有这个字段。
-- 现状：在 `workTaskView()` 一处按 等待类型 + 待定的决定数 + 成果版本 拼出来（「有一条决定等你」「第 2 版成果等你逐条看」「这件事现在在你手上」等）。
+- 现状（合并后，`f4cd1d9`）：这句话是后端的理由。`workTaskView()` 里 `why` 取 `workStateReason()` 的句子，界面不再自己拼。只留一个例外：任务上有还没定的决定时写「有一条决定等你 / 有 N 条决定等你」，因为契约的理由不数决定。不该你动时（`nextActor !== 'you'`）不显示这句。
+- 现状（合并后）：界面没有读 `item.stateReason` 这个字段，而是用同一个函数、拿界面手里的执行列表和检查结果重算一遍。两边输入不同时结果可能不同，这一点和 B2 一样，没动。
+- 现状（第三轮）：执行没成的那句是「上一轮失败 / 超时 / 预算用尽 / 中断：…」（原来是「最近一次执行…」，子串撞退役词「执行失败」「执行中」，改的是后端措辞，词表和测试都没豁免）。
+- 边界（第三轮）：这句话冒号前的「上一轮…」和没有报错时的「执行器没有给出错误信息」是我们自己的话，禁词扫描管得到，`tests/work-ui.test.ts` 把四种结局逐句过两张表；冒号后面的报错是执行器的原话，扫描管不到，里面可能有任何词。界面对它不改写、不截断，只用引用样式（`<q>`，「」由样式加，不进文字）把它和我们的话分开——卡片上的理由、详情头部的理由、「这一路做过什么」里那一轮的报错，三处都是这样。
+- 下面三条是合并前写的，留作记录。
+- 合并前的现状：在 `workTaskView()` 一处按 等待类型 + 待定的决定数 + 成果版本 拼出来（「有一条决定等你」「第 2 版成果等你逐条看」「这件事现在在你手上」等）。
 - 实测：后端已经有了——每个任务返回 `stateReason`，另有 `workStateReason()`。
-- 建议：合并后把这段拼句换成读 `item.stateReason`（改 `workTaskView()` 里 `why` 那几行）。
+- 建议：合并后把这段拼句换成读 `item.stateReason`（改 `workTaskView()` 里 `why` 那几行）。**已处理 · ead0ea8 之后**（换成的是调用 `workStateReason()`，不是读字段，见上）。
 
 ### B9. 来源标签「外部回执」
 - 冲突：SPEC-backend `workSources.external_receipt = '外部回执'`，SPEC-ui §3 第 7 条也这么写；但「回执」在 SPEC-ui §0 的禁词表里。
@@ -103,9 +111,17 @@
 
 ### B10. 已读 / 未读
 - 冲突：SPEC-backend 里 `WorkEvent.readAt` 注释是「谁读过」，只有一个时间戳。
-- 现状：别人写的动态，打开任务时界面调 `events/read` 标已读；每条动态后面显示「已读 + 时间」或「未读」，你自己发的在没被读时显示「已发出 · 未读」。全看 `readAt` 有没有值。
+- 现状（合并后，`ead0ea8`）：一条动态有两个时间戳。`readAt` 是人读过，`beingReadAt` 是 Being 读过。
+  - 你自己写的动态（`actor.kind === 'human'`）看 `beingReadAt`：有值显示「对方已读 + 时间」，没有显示「已发出 · 未读」。你自己的 `readAt` 对它不算数。
+  - 其他人写的动态看 `readAt`：「已读 + 时间」或「未读」。Being 读没读过对它不算数。
+  - 左边的未读标记（`data-unread`）跟同一条规则。
+  - 打开任务时，界面只把别人写的、`readAt` 还空着的动态经 `events/read` 标成已读；自己写的不标，等对方读。
+- 现状（合并后）：后端这边，`events/read` 按调用者写其中一个时间戳（人写 `readAt`，Being 写 `beingReadAt`）；Being 的 `@work ack` 写 `beingReadAt`。样例里你写的动态带的是 `beingReadAt`，其中一条是留言。
+- 没验：真实 Being 读过之后界面变成「对方已读」这一整条路没有端到端跑过。界面这半有渲染测试（`tests/work-ui.test.ts`「shows your own line as read once the Being has read it」），后端那半有 `tests/work-being-integration.test.ts`，两半各自通过。
+- 下面三条是合并前写的，留作记录。
+- 合并前的现状：别人写的动态，打开任务时界面调 `events/read` 标已读；每条动态后面显示「已读 + 时间」或「未读」，你自己发的在没被读时显示「已发出 · 未读」。全看 `readAt` 有没有值。
 - 实测：后端分了两个字段——`readAt` 是人读过，`beingReadAt` 是 Being 读过。所以你自己发的留言是否「被对方读了」应该看 `beingReadAt`，现在界面看的是 `readAt`，合并后这一处会一直显示「已发出 · 未读」。
-- 建议：合并后把 `work-task-detail.tsx` 里那一行对你自己发的动态改成读 `beingReadAt`（一行）。现在不能改，因为 SPEC-backend §1 的类型里没有这个字段。
+- 建议：合并后把 `work-task-detail.tsx` 里那一行对你自己发的动态改成读 `beingReadAt`（一行）。现在不能改，因为 SPEC-backend §1 的类型里没有这个字段。**已处理 · ead0ea8 之后**
 
 ### B11. 决定之后「怎么改主意」—— 后端不允许
 - 冲突：SPEC-ui §5 要留「怎么改主意」。实测后端对已定的决定再 `decide` 返回 409：`这个决定已经由 X 定了：…`；已定的也不能再暂缓。
@@ -120,6 +136,7 @@
 ### B13. 交接后要不要自动开始
 - 冲突：SPEC-ui §3 的详情里没有「开始」按钮。实测后端 `setOwner` 只改负责人、记一条动态，不会开始执行。
 - 现状：详情头部保留了「开始执行 / 再执行一轮」（负责人是执行器、当前没在跑、状态是在做或等你检查时出现），否则交接给执行器之后没有任何办法让它动。
+- 现状（第三轮）：最近一次执行没成（失败 / 超时 / 预算用尽 / 中断，即 `workFailedRuns`）时也出现，这时不看负责人是谁、也不看状态词；任务已做完或已取消、或者有一轮正在跑时不出现。判据是执行的结局（`WorkTaskView.failed`），不读理由的字面。
 - 建议：确认保留；或者后端做成交给执行器即开始，那就删掉这个按钮。
 
 ### B14. 留言接口
