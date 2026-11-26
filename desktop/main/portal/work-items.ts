@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workLatestDelivery, workOwnerKinds, workPriorities, workSources, workStages, workVerdictResults, workVerdictSummary, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkStage, type WorkVerdict, type WorkWaiting } from '../../shared/work';
+import { workCriterionResults, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workStages, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkStage, type WorkVerdict, type WorkWaiting } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
@@ -104,6 +104,25 @@ function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventActor, det
   recordWorkEvent(data, { type: 'waiting_cleared', workId: item.id, actor, source: workActorSource(actor),
     title: `结束等待：${workWaitingKinds[item.waiting.kind]}${item.waiting.on ? `（${item.waiting.on}）` : ''}`, detail });
   delete item.waiting;
+}
+
+/**
+ * Why an item cannot be completed yet, or nothing when it can. Every way of closing an item asks here,
+ * so the checks cannot be skipped by using another route.
+ */
+export function workCompletionGate(item: WorkItem, verdicts: readonly WorkVerdict[] | undefined, source: WorkSource) {
+  const delivery = workLatestDelivery(item);
+  const results = workCriterionResults(item, verdicts);
+  const name = (rows: typeof results) => rows.map(row => `第 ${row.number} 条「${row.criterion.text}」`).join('、');
+  const pending = results.filter(row => row.result === 'pending');
+  const returned = results.filter(row => row.result === 'return');
+  const open = [
+    pending.length && (delivery ? `第 ${delivery.version} 版成果还有 ${pending.length} 条检查没有判定：${name(pending)}。` : `还没有成果，${pending.length} 条检查都还没有判定：${name(pending)}。`),
+    returned.length && `${name(returned)}被退回，退回之后还没有新成果。`,
+  ].filter(Boolean).join('');
+  if (open && source !== 'human_confirmed') return { code: 'forbidden_boundary', message: `${open}完成需要人确认。`, status: 403 } as const;
+  // A person can close an item that never had a delivery to check. With a delivery, every criterion is judged first.
+  if (open && delivery) return { code: 'unspecified', message: `${open}请先把每条检查判完，被退回的等新成果通过后，再确认完成。`, status: 409 } as const;
 }
 
 export function managedNativeSessions(data: WorkData) {
@@ -416,9 +435,8 @@ export class WorkItems {
       const item = workItem(data, itemId);
       if (item.stage === 'done') throw new WorkError('already_exists', '这个任务已经完成。', 409);
       guard?.(item, data);
-      const summary = workVerdictSummary(item, data.verdicts);
-      if (summary.pass < summary.total && source !== 'human_confirmed') throw new WorkError('forbidden_boundary',
-        `还有 ${summary.total - summary.pass} 条检查项没有通过（退回 ${summary.return} 条，待看 ${summary.pending} 条）。全部通过前，只有人确认（source=human_confirmed）才能完成任务。`, 403);
+      const refusal = workCompletionGate(item, data.verdicts, source);
+      if (refusal) throw new WorkError(refusal.code, refusal.message, refusal.status);
       clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
       setWorkStage(item, 'done');
       recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: input.by, source,

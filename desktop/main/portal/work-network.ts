@@ -8,7 +8,7 @@ import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-ident
 import { workDispatchReply, workEventTypes, workGoalRevision, workLatestDelivery, workNextActor, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workStateReason, workTitleFromMessage, workUiState, workVerdictSummary, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
-import { managedNativeSessions, nativeSourceScenes, recordWorkEvent, setWorkStage, workActorName, workActorSource, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
+import { managedNativeSessions, nativeSourceScenes, recordWorkEvent, setWorkStage, workActorName, workActorSource, workCompletionGate, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
 import { AgentBridge, mergeProjects } from '../agent-bridge/registry';
@@ -335,11 +335,14 @@ export class WorkNetwork {
       : !data.results.some(row => row.taskId === active.taskId));
   }
 
-  private checkClose(endpoint: string, item: WorkItem, stage: WorkStage, data: Awaited<ReturnType<WorkItems['read']>>) {
+  /** `actor` is whoever moves the stage on one of the older routes; they pass the same gate as the complete endpoint. */
+  private checkClose(endpoint: string, item: WorkItem, stage: WorkStage, data: Awaited<ReturnType<WorkItems['read']>>, actor?: WorkEventActor) {
     if (stage !== 'done' || item.stage === stage) return;
     if (this.startingItems.has(endpoint + ':' + item.id) || ['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') ||
         (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) || this.awaitingResult(item, data))
       throw new AgentError('请先确认派发并等待执行结束、收集交付后再结案。', 409);
+    const refusal = actor && workCompletionGate(item, data.verdicts, workActorSource(actor));
+    if (refusal) throw new AgentError(refusal.message, refusal.status);
   }
 
   private async requireCollectedRun(endpoint: string, root: string) {
@@ -545,7 +548,7 @@ export class WorkNetwork {
         const item = current.items.find(row => row.id === input.id);
         const before = current.items.find(row => row.id === input.before && row.stage === input.stage);
         if (!item || (input.before && !before)) throw new AgentError('任务或目标位置已变化。', 409);
-        this.checkClose(endpoint, item, input.stage, current);
+        this.checkClose(endpoint, item, input.stage, current, actor);
         current.items.splice(current.items.indexOf(item), 1);
         if (item.stage !== input.stage) delete item.dispatch;
         const from = item.stage;
@@ -566,7 +569,7 @@ export class WorkNetwork {
         const items = current.items.filter(item => wanted.has(item.id));
         if (items.length !== wanted.size) throw new AgentError('部分工作已不存在。', 404);
         for (const item of items) {
-          this.checkClose(endpoint, item, stage as WorkStage, current);
+          this.checkClose(endpoint, item, stage as WorkStage, current, actor);
           if (item.stage !== stage) delete item.dispatch;
           const from = item.stage;
           setWorkStage(item, stage as WorkStage);
@@ -617,7 +620,7 @@ export class WorkNetwork {
         }
         if (fields.projectId !== item.projectId && current.items.some(row => row.parentId === id))
           throw new AgentError('请先移除或移动子任务。', 409);
-        this.checkClose(endpoint, item, fields.stage, current);
+        this.checkClose(endpoint, item, fields.stage, current, actor);
         if (item.stage !== fields.stage || item.projectId !== fields.projectId) delete item.dispatch;
         if (item.executor !== fields.executor) delete item.modelSelection;
         const version = item.planHistory?.at(-1)?.version || 1;

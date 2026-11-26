@@ -752,7 +752,14 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
 
     // An open criterion blocks completion unless a person confirms.
     for (const source of ['self_report', 'verified', 'external_receipt'])
-      expect(await request(`work/items/${id}/complete`, 'POST', { source }, true)).toMatchObject(refused(403, 'forbidden_boundary', '还有 1 条检查项没有通过（退回 1 条，待看 0 条）'));
+      expect(await request(`work/items/${id}/complete`, 'POST', { source }, true)).toMatchObject(refused(403, 'forbidden_boundary', '第 2 条「移动端能看」被退回，退回之后还没有新成果。完成需要人确认。'));
+    expect(await request(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).toMatchObject(refused(409, 'unspecified', '第 2 条「移动端能看」被退回，退回之后还没有新成果。请先把每条检查判完'));
+    // The older stage routes cannot be used to get around the checks.
+    const blocked = { status: 409, body: { error: '第 2 条「移动端能看」被退回，退回之后还没有新成果。请先把每条检查判完，被退回的等新成果通过后，再确认完成。' } };
+    expect(await request(`work/items/${id}`, 'PATCH', { ...fields, stage: 'done' })).toEqual(blocked);
+    expect(await request('work/items/batch', 'POST', { ids: [id], stage: 'done' })).toEqual(blocked);
+    expect(await request('work/items/order', 'POST', { id, before: '', stage: 'done' })).toEqual(blocked);
+    expect(await request(`work/items/${id}`, 'PATCH', { ...fields, stage: 'done' }, true)).toEqual({ status: 403, body: { error: '第 2 条「移动端能看」被退回，退回之后还没有新成果。完成需要人确认。' } });
     expect(await request(`work/items/${id}/complete`, 'POST', {})).toMatchObject(refused(400, 'missing_evidence_source', '缺少 source'));
     expect((await item()).stage).toBe('review');
 

@@ -82,31 +82,60 @@ it('keeps the earlier verdict when the same criterion and delivery are judged ag
     .rejects.toMatchObject({ code: 'version_conflict', status: 409 });
 });
 
-it('completes only with every criterion passed, unless a person confirms', async () => {
+it('refuses completion while a criterion of the delivery is unjudged or returned, and says which', async () => {
   const { items, work, deliver, state } = await fixture();
-  const [tests, archive] = [await items.addCriterion(endpoint, work.id, '测试通过', human), await items.addCriterion(endpoint, work.id, '归档干净', human)];
+  const [tests, archive, mobile] = [await items.addCriterion(endpoint, work.id, '测试通过', human), await items.addCriterion(endpoint, work.id, '归档干净', human), await items.addCriterion(endpoint, work.id, '移动端能看', human)];
   await deliver(1);
   await items.addVerdict(endpoint, work.id, { criterionId: tests.id, result: 'pass', evidence: '184 通过', judgedBy: 'judy', source: 'verified', actor: being });
+  // Unjudged criteria are listed by their text, for anyone who asks.
+  const unjudged = '第 1 版成果还有 2 条检查没有判定：第 2 条「归档干净」、第 3 条「移动端能看」。';
   for (const source of ['self_report', 'verified', 'external_receipt'] as const)
-    await expect(items.completeWork(endpoint, work.id, { source, by: being })).rejects.toMatchObject({
-      code: 'forbidden_boundary', status: 403, message: expect.stringContaining('还有 1 条检查项没有通过（退回 0 条，待看 1 条）') });
+    await expect(items.completeWork(endpoint, work.id, { source, by: being })).rejects.toMatchObject({ code: 'forbidden_boundary', status: 403, message: `${unjudged}完成需要人确认。` });
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({
+    code: 'unspecified', status: 409, message: `${unjudged}请先把每条检查判完，被退回的等新成果通过后，再确认完成。` });
+
+  // A returned criterion is named, together with what is still unjudged.
   await items.addVerdict(endpoint, work.id, { criterionId: archive.id, result: 'return', evidence: '多了 README.md', judgedBy: 'judy', source: 'verified', actor: being });
-  await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: being })).rejects.toMatchObject({ message: expect.stringContaining('退回 1 条，待看 0 条') });
+  const returned = '第 1 版成果还有 1 条检查没有判定：第 3 条「移动端能看」。第 2 条「归档干净」被退回，退回之后还没有新成果。';
+  await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: being })).rejects.toMatchObject({ code: 'forbidden_boundary', message: `${returned}完成需要人确认。` });
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({ code: 'unspecified', status: 409, message: expect.stringContaining(returned) });
+  // An explicit "pending" verdict is still not a judgement.
+  await items.addVerdict(endpoint, work.id, { criterionId: mobile.id, result: 'pending', evidence: '手边没有手机，明天看', judgedBy: 'human', source: 'human_confirmed', actor: human });
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({ message: expect.stringContaining('第 3 条「移动端能看」') });
+  await items.addVerdict(endpoint, work.id, { criterionId: mobile.id, result: 'pass', evidence: 'iPhone SE 上看过', judgedBy: 'human', source: 'human_confirmed', actor: human });
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({
+    code: 'unspecified', message: '第 2 条「归档干净」被退回，退回之后还没有新成果。请先把每条检查判完，被退回的等新成果通过后，再确认完成。' });
   await expect(items.completeWork(endpoint, work.id, { source: '' as never, by: being })).rejects.toMatchObject({ code: 'missing_evidence_source' });
   expect((await state()).item.stage).toBe('review');
 
-  await items.addVerdict(endpoint, work.id, { criterionId: archive.id, result: 'pass', evidence: '清单已修正', judgedBy: 'judy', source: 'verified', actor: being });
-  await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: being }, () => { throw new Error('还有运行没结束'); })).rejects.toThrow('还有运行没结束');
-  const done = await items.completeWork(endpoint, work.id, { source: 'verified', by: being, note: '两条检查都过了' });
-  expect(done).toMatchObject({ stage: 'done', acceptedDeliveryVersion: 1, lastSource: 'verified', stageHistory: [{ from: 'review', to: 'done' }] });
-  expect((await items.events(endpoint, { workId: work.id })).events.at(-1)).toMatchObject({ type: 'work_completed', source: 'verified', deliveryVersion: 1, detail: '两条检查都过了' });
+  // A new delivery starts the checks over: passes on the old one do not carry.
+  await deliver(2);
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({ message: expect.stringContaining('第 2 版成果还有 3 条检查没有判定') });
+  for (const criterion of [tests, archive, mobile])
+    await items.addVerdict(endpoint, work.id, { criterionId: criterion.id, result: 'pass', evidence: '第 2 版逐条看过', judgedBy: 'judy', source: 'verified', actor: being });
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human }, () => { throw new Error('还有执行没结束'); })).rejects.toThrow('还有执行没结束');
+  const done = await items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human, note: '三条检查都过了' });
+  expect(done).toMatchObject({ stage: 'done', acceptedDeliveryVersion: 2, lastSource: 'human_confirmed', stageHistory: [{ from: 'review', to: 'done' }] });
+  expect((await items.events(endpoint, { workId: work.id })).events.at(-1)).toMatchObject({ type: 'work_completed', source: 'human_confirmed', deliveryVersion: 2, detail: '三条检查都过了' });
   await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({ code: 'already_exists', status: 409 });
 });
 
-it('lets a person complete with criteria still open, and ends the wait with the completion', async () => {
+it('completes for any source once every criterion passed, or when the item has no criteria', async () => {
+  const { items, work, deliver } = await fixture();
+  const criterion = await items.addCriterion(endpoint, work.id, '测试通过', human);
+  await deliver(1);
+  await items.addVerdict(endpoint, work.id, { criterionId: criterion.id, result: 'pass', evidence: '184 通过', judgedBy: 'judy', source: 'verified', actor: being });
+  expect(await items.completeWork(endpoint, work.id, { source: 'verified', by: being })).toMatchObject({ stage: 'done', lastSource: 'verified' });
+  const plain = await items.create(endpoint, { ...fields, title: '没有检查项的小事' });
+  expect(await items.completeWork(endpoint, plain.id, { source: 'self_report', by: being })).toMatchObject({ stage: 'done' });
+});
+
+it('lets only a person complete an item that has criteria but never had a delivery, and ends the wait with the completion', async () => {
   const { items, work, state } = await fixture();
   await items.addCriterion(endpoint, work.id, '测试通过', human);
   await items.setWaiting(endpoint, work.id, { kind: 'human_check', on: '泽平' }, { actor: being });
+  await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: being })).rejects.toMatchObject({
+    code: 'forbidden_boundary', status: 403, message: '还没有成果，1 条检查都还没有判定：第 1 条「测试通过」。完成需要人确认。' });
   const done = await items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human });
   expect(done).toMatchObject({ stage: 'done', lastSource: 'human_confirmed' });
   expect((await state()).item.waiting).toBeUndefined();
