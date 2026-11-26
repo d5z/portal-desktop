@@ -571,7 +571,7 @@
   }
   dl > div {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 4em minmax(0, 1fr);
     gap: 8px;
     padding: 6px 0;
     font-size: 13px;
@@ -579,6 +579,7 @@
   }
   dt {
     color: var(--secondary);
+    white-space: nowrap;
   }
   dd {
     display: flex;

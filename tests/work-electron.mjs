@@ -282,7 +282,7 @@ try {
   const openLoose=async pattern=>{
     await home();
     await showAll();
-    const details=page.locator('details').filter({hasText:'没有挂在任务上的执行'});
+    const details=page.locator('details').filter({hasText:'还没归到任务下的记录'});
     await details.waitFor();
     if(await details.getAttribute('open')===null) await details.locator('summary').click();
     await details.getByRole('button',{name:pattern}).click();

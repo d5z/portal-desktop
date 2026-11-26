@@ -135,7 +135,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
               <p>{board.view === 'all' && (filtered || tasks.length) ? '做完和取消的任务在「状态」筛选里；或点「清掉筛选」。' : empty[board.view][1]}</p>
             </div>}
           {!!loose.length && <details className={styles.loose}>
-            <summary>没有挂在任务上的执行（{loose.length}）</summary>
+            <summary>还没归到任务下的记录（{loose.length}）</summary>
             <ul>{loose.map(run => <li key={run.id}>
               {host.openRun ? <button type="button" className={styles.link} onClick={() => host.openRun!(run.id)}>{run.title || '没有标题的执行'}</button> : <span>{run.title || '没有标题的执行'}</span>}
               <span className={styles.meta}>{workClock(run.createdAt)} 开始 · {workRunOutcome(run)}</span>

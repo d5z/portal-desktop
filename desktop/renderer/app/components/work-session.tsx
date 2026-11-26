@@ -89,6 +89,7 @@ export function WorkSession({ app, work, endpoint, sceneId, onPlace, showPropert
   const item = selected && (work.item || work.snapshot?.items?.find(row => row.runIds.includes(selected.id)));
   const projectId = work.creating ? work.newProjectId : selected?.tasks[0].projectId;
   const currentProject = work.projects.find(row => row.id === projectId);
+  const workdir = latest?.workdir || currentProject?.directory;
   const structured = !!(work.goalForProject(projectId) || item?.goal || item?.specification || item?.acceptanceCriteria?.length);
   const composerRef = useRef<ComposerHandle>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
@@ -225,7 +226,7 @@ export function WorkSession({ app, work, endpoint, sceneId, onPlace, showPropert
         <div><dt>项目</dt><dd><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{currentProject?.name || '没有项目'}</dd></div>
         <div><dt>对话</dt><dd>{work.detailLoading ? '读取中…' : `${conversation.length} 轮`}</dd></div>
       </dl>
-      {(latest.workdir || currentProject?.directory) && <section><h3>工作目录</h3><p>{latest.workdir || currentProject?.directory}</p></section>}
+      {workdir && <section><h3>工作目录</h3><p title={workdir}>{workdir.split(/[\\/]/).filter(Boolean).pop() || workdir}</p></section>}
       <details><summary>编号</summary><h3>这一轮的编号</h3><code>{latest.id}</code>{latest.session && <><h3>对话编号</h3><code>{latest.session}</code></>}</details>
     </WorkspaceDrawer>}
   </div>;
