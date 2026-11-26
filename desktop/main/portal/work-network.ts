@@ -5,7 +5,7 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workDispatchReply, workEventTypes, workGoalRevision, workLatestDelivery, workNextActor, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, workUiState, workVerdictSummary, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workDispatchReply, workEventTypes, workGoalRevision, workLatestDelivery, workNextActor, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workStateReason, workTitleFromMessage, workUiState, workVerdictSummary, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { managedNativeSessions, nativeSourceScenes, recordWorkEvent, setWorkStage, workActorName, workActorSource, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
@@ -320,9 +320,11 @@ export class WorkNetwork {
 
   /** The saved item plus what the page shows for it. A run is active from its launch until its result is collected. */
   private itemView(endpoint: string, item: WorkItem, data: WorkData): WorkItemView {
-    const runs = this.startingItems.has(endpoint + ':' + item.id) ? [{ status: 'queued' }] : this.awaitingResult(item, data) ? [{ status: 'running' }] : [];
-    const input = { runs, verdicts: data.verdicts };
-    return { ...item, latestDelivery: workLatestDelivery(item), uiState: workUiState(item, input), nextActor: workNextActor(item, input),
+    // Finished runs are the item's execution record; a failed one keeps the executor's own error text.
+    const finished = [...item.executions || []].sort((a, b) => a.at - b.at).map(run => ({ status: run.status as string, error: data.results.find(row => row.id === run.resultId)?.summary }));
+    const active = this.startingItems.has(endpoint + ':' + item.id) ? [{ status: 'queued' }] : this.awaitingResult(item, data) ? [{ status: 'running' }] : [];
+    const input = { runs: [...finished, ...active], verdicts: data.verdicts };
+    return { ...item, latestDelivery: workLatestDelivery(item), uiState: workUiState(item, input), nextActor: workNextActor(item, input), stateReason: workStateReason(item, input),
       criteriaCount: item.criteria?.length || 0, verdictSummary: workVerdictSummary(item, data.verdicts) };
   }
 

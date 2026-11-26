@@ -241,17 +241,19 @@ export const workUiStates = {
 export type WorkUiState = keyof typeof workUiStates;
 export type WorkNextActor = 'you' | 'being' | 'executor' | 'nobody';
 
-/** What Work adds when it returns an item: the state and next actor are derived here, never in the page. */
+/** What Work adds when it returns an item: the state, next actor and reason are derived here, never in the page. */
 export interface WorkItemView extends WorkItem {
   uiState: WorkUiState;
   nextActor: WorkNextActor;
+  /** One sentence on why the item is in this state. */
+  stateReason: string;
   criteriaCount: number;
   verdictSummary: WorkVerdictSummary;
 }
 
 export interface WorkStateInput {
-  /** The item's runs. Only queued and running ones count as active. */
-  runs?: readonly { status: string }[];
+  /** The item's runs, oldest first. Queued and running ones are active; the last one tells whether the item failed. */
+  runs?: readonly { status: string; error?: string }[];
   verdicts?: readonly WorkVerdict[];
   /** Defaults to the item's own waiting. */
   waiting?: WorkWaiting | null;
@@ -263,42 +265,62 @@ export function workLatestDelivery(item: Pick<WorkItem, 'latestDelivery' | 'exec
   return run && { version: run.deliveryVersion!, resultId: run.resultId, runId: run.taskId, at: run.at, ...(run.files ? { files: run.files } : {}) };
 }
 
-/** Counts each criterion by its newest verdict on the latest delivery. Verdicts on older deliveries do not carry over. */
-export function workVerdictSummary(item: Pick<WorkItem, 'criteria' | 'latestDelivery' | 'executions'>, verdicts: readonly WorkVerdict[] = []): WorkVerdictSummary {
+/** Each criterion with its newest verdict on the latest delivery. Verdicts on older deliveries do not carry over. */
+export function workCriterionResults(item: Pick<WorkItem, 'criteria' | 'latestDelivery' | 'executions'>, verdicts: readonly WorkVerdict[] = []) {
   const version = workLatestDelivery(item)?.version;
+  return (item.criteria || []).map((criterion, index) => ({ criterion, number: index + 1,
+    result: verdicts.filter(row => row.criterionId === criterion.id && row.deliveryVersion === version).at(-1)?.result || 'pending' as WorkVerdictResult }));
+}
+
+export function workVerdictSummary(item: Pick<WorkItem, 'criteria' | 'latestDelivery' | 'executions'>, verdicts: readonly WorkVerdict[] = []): WorkVerdictSummary {
   const summary = { pass: 0, return: 0, pending: 0, total: item.criteria?.length || 0 };
-  for (const criterion of item.criteria || []) {
-    const verdict = verdicts.filter(row => row.criterionId === criterion.id && row.deliveryVersion === version).at(-1);
-    summary[verdict?.result || 'pending']++;
-  }
+  for (const { result } of workCriterionResults(item, verdicts)) summary[result]++;
   return summary;
 }
 
-/** The only place that derives what the page calls an item's state. The order of the checks is the contract. */
-export function workUiState(item: WorkItem, { runs = [], verdicts = [], waiting = item.waiting }: WorkStateInput = {}): WorkUiState {
-  if (item.stage === 'cancelled') return 'cancelled';
-  if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization') return 'waiting_you';
-  if (waiting?.kind === 'external' || waiting?.kind === 'resource') return 'waiting_others';
-  if (waiting?.kind === 'human_check') return 'waiting_check';
-  if (item.stage === 'done') return 'done';
-  if (runs.some(run => run.status === 'running' || run.status === 'queued')) return 'doing';
+/** A run that ended without finishing its work. A cancelled run cancels the item instead. */
+export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exhausted: '预算用尽', interrupted: '中断' } as const;
+
+/**
+ * The only place that derives an item's state, who has to move and why. The order of the checks is the contract:
+ * cancelled, waiting for you, waiting for others, waiting for your check, done, running, failed, then the delivery.
+ */
+function workState(item: WorkItem, { runs = [], verdicts = [], waiting = item.waiting }: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
+  const owner = item.owner;
+  if (item.stage === 'cancelled') return { state: 'cancelled', nextActor: 'nobody', reason: '任务已取消' };
+  const waitingFor = waiting && `${workWaitingKinds[waiting.kind]}${[waiting.on, waiting.detail].some(Boolean) ? '：' + [waiting.on, waiting.detail].filter(Boolean).join('，') : ''}`;
+  if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization') return { state: 'waiting_you', nextActor: 'you', reason: waitingFor! };
+  if (waiting?.kind === 'external' || waiting?.kind === 'resource') return { state: 'waiting_others', nextActor: 'nobody', reason: waitingFor! };
+  if (waiting?.kind === 'human_check') return { state: 'waiting_check', nextActor: 'you', reason: waitingFor! };
+  if (item.stage === 'done') return { state: 'done', nextActor: 'nobody', reason: '已做完' };
+  const active = runs.find(run => run.status === 'running' || run.status === 'queued');
+  if (active) return { state: 'doing', nextActor: 'executor', reason: active.status === 'queued' ? '已经派出去，等执行器开始' : '执行器正在做' };
+  // A failed run with no newer run needs a person: nothing else will pick the item up.
+  const last = runs.at(-1);
+  if (last && Object.hasOwn(workFailedRuns, last.status)) return { state: 'waiting_you', nextActor: owner?.kind === 'being' ? 'being' : 'you',
+    reason: `最近一次执行${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
   const delivery = workLatestDelivery(item);
   if (delivery && item.acceptedDeliveryVersion !== delivery.version) {
-    // A delivery is unchecked until every criterion has a pass or a return on it.
-    const summary = workVerdictSummary(item, verdicts);
-    if (!summary.total || summary.pending) return 'waiting_check';
+    const results = workCriterionResults(item, verdicts);
+    if (!results.length) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果已就绪，等你检查` };
+    const pending = results.filter(row => row.result === 'pending').length;
+    if (pending) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果还有 ${pending} 条检查没看` };
+    const returned = results.filter(row => row.result === 'return');
+    // Only a person completes an item, so a fully passed delivery still waits for one.
+    if (!returned.length) return { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
+    return { state: 'doing', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `第 ${returned.map(row => row.number).join('、')} 条被退回，等重做` };
   }
-  return 'doing';
+  const name = owner?.display || owner?.id;
+  if (owner?.kind === 'human') return { state: 'doing', nextActor: 'you', reason: '你在做' };
+  if (owner?.kind === 'being') return { state: 'doing', nextActor: 'being', reason: `${name || 'Being'} 在做` };
+  if (owner?.kind === 'executor') return { state: 'doing', nextActor: 'executor', reason: `已交给${name ? ' ' + name : '执行器'}，还没有开始` };
+  return { state: 'doing', nextActor: 'nobody', reason: '还没有人认领' };
 }
 
-export function workNextActor(item: WorkItem, input: WorkStateInput = {}): WorkNextActor {
-  const state = workUiState(item, input);
-  if (state === 'waiting_you' || state === 'waiting_check') return 'you';
-  if (state !== 'doing') return 'nobody';
-  if (input.runs?.some(run => run.status === 'running' || run.status === 'queued')) return 'executor';
-  const owner = item.owner?.kind;
-  return owner === 'human' ? 'you' : owner === 'being' || owner === 'executor' ? owner : 'nobody';
-}
+export function workUiState(item: WorkItem, input?: WorkStateInput): WorkUiState { return workState(item, input).state; }
+export function workNextActor(item: WorkItem, input?: WorkStateInput): WorkNextActor { return workState(item, input).nextActor; }
+/** Why the item is in its state, in one sentence. The page and a Being's resume both show this text. */
+export function workStateReason(item: WorkItem, input?: WorkStateInput): string { return workState(item, input).reason; }
 
 export interface WorkLaunch {
   id: string;

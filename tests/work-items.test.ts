@@ -648,7 +648,7 @@ it('reads a file saved before events, decisions and verdicts existed and adds th
     expect(saved).toMatchObject({ since: 1, pending: [], results: legacy.results, decisions: [], verdicts: [], eventSeq: 1, events: [{ seq: 1, type: 'work_updated', workId: delivered.id }] });
     expect(saved.items[1]).toEqual(untouched);
     const verdict = await request(`items/${delivered.id}/verdicts`, 'POST', { criterionId: added.body.data.criterion.id, result: 'pass', evidence: '打开旧归档逐个看过', source: 'verified' });
-    expect(verdict).toMatchObject({ status: 201, body: { data: { verdict: { deliveryVersion: 1 }, item: { uiState: 'doing', verdictSummary: { pass: 1, return: 0, pending: 0, total: 1 } } } } });
+    expect(verdict).toMatchObject({ status: 201, body: { data: { verdict: { deliveryVersion: 1 }, item: { uiState: 'waiting_you', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成', verdictSummary: { pass: 1, return: 0, pending: 0, total: 1 } } } } });
     const restarted = new WorkItems(path.join(root, 'work-projects', 'items'));
     expect(await restarted.events(endpoint)).toMatchObject({ events: [{ seq: 1 }, { seq: 2, type: 'verdict_recorded' }], latest: 2 });
     expect((await restarted.read(endpoint)).verdicts).toHaveLength(1);
@@ -689,7 +689,9 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(created.body).not.toHaveProperty('ok');
     const id: string = created.body.id;
     const item = async () => (await request(`work/items/${id}`)).body;
-    expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'nobody', lastSource: 'human_confirmed', criteriaCount: 0 });
+    expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'nobody', stateReason: '还没有人认领', lastSource: 'human_confirmed', criteriaCount: 0 });
+    expect((await request('work/items')).body[0].stateReason).toBe('还没有人认领');
+    expect((await request('subagent/tasks')).body.items[0].stateReason).toBe('还没有人认领');
 
     // Changing the owner needs a reason and keeps every earlier owner.
     for (const body of [{ kind: 'being', id: 't_judy' }, { kind: 'being', reason: '  ' }, null, 'being'])
@@ -746,7 +748,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
       verdict: { criterionId: criteria[0], deliveryVersion: 1, result: 'pass', judgedBy: 'being', source: 'verified' },
       item: { uiState: 'waiting_check', verdictSummary: { pass: 1, return: 0, pending: 1, total: 2 } } } } });
     expect((await judge(criteria[1], 'return', 'iPhone SE 上表格溢出')).body.data.item).toMatchObject({
-      uiState: 'doing', nextActor: 'executor', lastSource: 'verified', verdictSummary: { pass: 1, return: 1, pending: 0, total: 2 } });
+      uiState: 'doing', nextActor: 'executor', stateReason: '第 2 条被退回，等重做', lastSource: 'verified', verdictSummary: { pass: 1, return: 1, pending: 0, total: 2 } });
 
     // An open criterion blocks completion unless a person confirms.
     for (const source of ['self_report', 'verified', 'external_receipt'])
@@ -760,7 +762,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(await item()).toMatchObject({ uiState: 'waiting_check', latestDelivery: { version: 2, runId: 'sub_run2' }, verdictSummary: { pass: 0, return: 0, pending: 2, total: 2 } });
     expect(await judge(criteria[1], 'pass', '迟到的第 1 版判定', { deliveryVersion: 1 })).toMatchObject(refused(409, 'version_conflict', '当前最新是第 2 版'));
     await judge(criteria[0], 'pass', '数字仍然一致');
-    await judge(criteria[1], 'pass', 'iPhone SE 上不再溢出');
+    expect((await judge(criteria[1], 'pass', 'iPhone SE 上不再溢出')).body.data.item).toMatchObject({ stage: 'review', uiState: 'waiting_you', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成' });
     const completed = await request(`work/items/${id}/complete`, 'POST', { source: 'verified', note: '两条都过了' }, true);
     expect(completed).toMatchObject({ status: 200, body: { ok: true, data: { item: { stage: 'done', uiState: 'done', nextActor: 'nobody', acceptedDeliveryVersion: 2, lastSource: 'verified' } } } });
     expect(await request(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).toMatchObject(refused(409, 'already_exists', '这个任务已经完成'));
@@ -836,14 +838,15 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a s
   } finally { await chmod(store, 0o700); await rm(root, { recursive: true, force: true }); }
 });
 
-function workdirFixture(root: string, answer: () => Response = () => Response.json({ task_id: 'sub_run' })) {
+function workdirFixture(root: string, answer: (id: string) => Response = id => Response.json({ task_id: id })) {
   const endpoint = 'fixture';
   const tasks: SceneTask[] = [];
   const launched: { workdir: string }[] = [];
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, pid: 7, endpoint }), async (_url, init) => {
-    const response = answer();
+    const id = tasks.length ? `sub_run${tasks.length + 1}` : 'sub_run';
+    const response = answer(id);
     launched.push(JSON.parse(String(init?.body)));
-    if (response.ok) tasks.push({ id: 'sub_run', sceneId: 'scene', workdir: launched.at(-1)!.workdir, status: 'running', createdAt: Date.now() });
+    if (response.ok) tasks.push({ id, sceneId: 'scene', workdir: launched.at(-1)!.workdir, status: 'running', createdAt: Date.now() });
     return response;
   });
   network.sceneIds = () => ['scene'];
@@ -960,4 +963,30 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a r
     expect(reply.body.error).toContain(runs);
     expect(launched).toEqual([]);
   } finally { await chmod(runs, 0o700); await rm(root, { recursive: true, force: true }); }
+});
+
+it('shows a failed run as waiting for you with the executor\'s own error until a new run starts', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-failed-run-')));
+  const { tasks, network, request, fields, ready } = workdirFixture(root);
+  const error = "ENOENT: no such file or directory, open '/srv/site/config.json'";
+  try {
+    await ready();
+    const id: string = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body.id;
+    const item = async () => (await request(`work/items/${id}`)).body;
+    expect((await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(200);
+    expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'executor', stateReason: '执行器正在做' });
+    Object.assign(tasks[0], { status: 'failed', endedAt: Date.now(), error });
+    await network.collectResults();
+    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', nextActor: 'you', stateReason: `最近一次执行失败：${error}` });
+    expect((await request('subagent/tasks')).body.items[0]).toMatchObject({ uiState: 'waiting_you', stateReason: `最近一次执行失败：${error}` });
+    // The Being owns it: the failure is the Being's to pick up.
+    await request(`work/items/${id}/owner`, 'POST', { kind: 'being', id: 't_judy', reason: '我来跟' });
+    expect(await item()).toMatchObject({ uiState: 'waiting_you', nextActor: 'being' });
+
+    expect((await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene', request_id: 'again' })).status).toBe(200);
+    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor' });
+    Object.assign(tasks[1], { status: 'done', endedAt: Date.now() });
+    await network.collectResults();
+    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', nextActor: 'you', stateReason: '第 1 版成果已就绪，等你检查' });
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
