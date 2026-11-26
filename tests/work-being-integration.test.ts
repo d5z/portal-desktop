@@ -209,7 +209,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(board).toMatchObject({ view: 'open', latest: 2 });
     expect(board.items.map((row: { work_id: string }) => row.work_id).sort()).toEqual([id, other].sort());
     expect(board.items.find((row: { work_id: string }) => row.work_id === id)).toEqual({
-      work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'doing', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
+      id, work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'doing', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
       verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 },
       resume: { why: '周五前让人能报名', doneWhen: null, owner: '待认领', waitingOn: null, pickUp: '还没有人认领' },
     });
@@ -407,6 +407,7 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions']) expect(usage).toContain(`@work ${command} {`);
     expect(usage).toContain('There is no @work complete: a person confirms completion');
     expect(usage).toContain('stage is only the planning column and is not the state');
+    expect(usage).toContain('the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value');
     expect(usage).not.toContain('result and stage');
   } finally { await close(); }
 });
