@@ -2,7 +2,7 @@ import type { SceneTask, WorkProject } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
-  workNextActor, workOwnerKinds, workUiState, workVerdictResults,
+  workNextActor, workOwnerKinds, workStateReason, workUiState, workVerdictResults,
   type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
   type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
@@ -87,13 +87,10 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const version = item.latestDelivery?.version ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
-  const waiting = item.waiting;
+  // The task contract's reason does not count decisions, so an open one is named here. Everything else is its sentence.
   const why = nextActor !== 'you' ? ''
     : open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你')
-    : waiting?.kind === 'human_decision' ? (waiting.detail ? `等你决定：${waiting.detail}` : '有一条决定等你')
-    : waiting?.kind === 'authorization' ? `等你授权：${waiting.detail || waiting.on || '没写要授权什么'}`
-    : state === 'waiting_check' ? (version ? `第 ${version} 版成果等你逐条看` : `等你检查${waiting?.detail ? `：${waiting.detail}` : ''}`)
-    : '这件事现在在你手上';
+    : workStateReason(item, input);
   return {
     item, state, nextActor, version, why, project,
     owner: workOwnerLabel(item.owner),

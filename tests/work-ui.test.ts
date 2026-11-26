@@ -15,7 +15,7 @@ import {
   WorkBoardModel, workBoardViews, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
   type WorkBoardViewId,
 } from '../desktop/renderer/app/models/work-board';
-import { workNextActor, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
+import { workNextActor, workStateReason, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
 import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
 
 const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
@@ -159,13 +159,49 @@ describe('Work board', () => {
     const html = render(board);
     const nav = /<nav[^>]*aria-label="任务视图"[^>]*>.*?<\/nav>/s.exec(html)![0];
     expect([...nav.matchAll(/<button[^>]*>\s*<span>([^<]+)<\/span>/g)].map(match => match[1])).toEqual(workBoardViews.map(([, label]) => label));
-    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，3 个任务"/);
+    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，4 个任务"/);
     expect(nav).toMatch(/data-badge="true"[^>]*>1</);
     expect(nav).toContain('aria-label="待认领，1 个任务"');
-    // Ordered by who has to move: decisions first, then checks, then what is simply in the reader's hands.
-    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_check', 'doing']);
+    // Ordered by who has to move: what waits on the reader first, then checks, then what is simply in the reader's hands.
+    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_check', 'doing']);
     expect(html).toContain('有一条决定等你');
-    expect(html).toContain('第 2 版成果等你逐条看');
+    expect(html).toContain('第 2 版成果还有 2 条检查没看');
+  });
+
+  it('says on 该我动 that a task whose checks all passed only waits for the reader to mark it finished', async () => {
+    const board = await sampleBoard();
+    const task = board.tasks.find(row => row.item.id === 'work_sample_mail')!;
+    expect(workChecks(board.data, task.item, task.version).map(row => row.verdict?.result)).toEqual(['pass', 'pass']);
+    expect(task.item.stage).not.toBe('done');
+    expect(task).toMatchObject({ state: 'waiting_you', nextActor: 'you' });
+    const mine = card(show(board, 'mine'), '把发票邮件换成中文模板');
+    expect(mine).toContain('data-state="waiting_you"');
+    expect(mine).toMatch(/<p[^>]*>全部检查已通过，等你确认完成<\/p>/);
+  });
+
+  // This task is built here, not kept among the samples: its sentence contains 执行失败, a retired word, and every sample is read by the wording scan below.
+  it('says on 该我动 that the last execution failed, in the words the executor gave', async () => {
+    const sample = workSample(NOW);
+    const failed = sample.runs.find(row => row.id === 'sub_sample_csv_1')!;
+    // The CSV sample as it stood after its first round: one execution, which failed, and nothing started since.
+    const csv = { ...sample.items.find(row => row.id === 'work_sample_csv')!, runIds: [failed.id], activeRun: undefined };
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = String(input);
+      const body = url.includes('/api/subagent/tasks')
+        ? { endpoint: ENDPOINT, tasks: [{ ...failed, sceneId: 'scene' }], items: [csv], projects: [], goals: [] }
+        : { ok: true, data: url.includes('/events') ? { events: [], latest: 0, hasMore: false } : [] };
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    expect(board.mode).toBe('live');
+    expect(failed).toMatchObject({ status: 'failed', error: expect.stringContaining('工作目录不存在') });
+    expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you' });
+    const why = /<p[^>]*>(最近一次执行[^<]*)<\/p>/.exec(card(show(board, 'mine'), '给导出功能补上 CSV 格式'))?.[1];
+    expect(why).toBe(workStateReason(csv, { runs: [failed] }));
+    expect(why).toContain(failed.error!);
   });
 
   it('keeps the 待认领 badge while another view is open', async () => {
@@ -201,8 +237,8 @@ describe('Work board', () => {
     expect(mine).toContain('aria-label="负责人：Claude。点开交接"');
     expect(mine).toMatch(/最后动作 \d+ 分钟前/);
     expect([...mine.matchAll(/<button type="button">([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['接手', '留言', '打开']);
-    expect(mine).toContain('第 2 版成果等你逐条看');
-    expect(card(show(board, 'all'), '官网首页首屏改版')).not.toContain('第 2 版成果等你逐条看');
+    expect(mine).toContain('第 2 版成果还有 2 条检查没看');
+    expect(card(show(board, 'all'), '官网首页首屏改版')).not.toContain('第 2 版成果还有 2 条检查没看');
     expect(readable(show(board, 'all'))).not.toMatch(/\d+\s*%/);
   });
 

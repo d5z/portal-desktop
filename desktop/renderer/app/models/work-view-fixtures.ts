@@ -61,6 +61,7 @@ export function workSample(now: number): WorkBoardData {
 
   const tax = 'work_sample_tax', hero = 'work_sample_hero', csv = 'work_sample_csv', sms = 'work_sample_sms';
   const safari = 'work_sample_safari', feedback = 'work_sample_feedback', notes = 'work_sample_notes', dark = 'work_sample_dark';
+  const mail = 'work_sample_mail';
 
   const items: WorkBoardItem[] = [
     task({
@@ -117,6 +118,20 @@ export function workSample(now: number): WorkBoardData {
       latestDelivery: { version: 1, resultId: 'result_sub_sample_sms_1', runId: 'sub_sample_sms_1', at: ago(8 * hour),
         files: ['src/sms/provider.ts', 'src/sms/fallback.ts'].map(file) },
     }),
+    // Every check passed on the newest result, but nobody has marked it finished yet.
+    task({
+      id: mail, title: '把发票邮件换成中文模板', createdAt: ago(32 * hour), updatedAt: ago(6 * hour + 20 * minute),
+      projectId: 'proj_sample_billing', executor: 'codex',
+      goal: '客户收到的发票邮件是中文的，金额和订单对得上。', nonGoals: ['不改发票 PDF 的版式'],
+      owner: { kind: 'executor', id: 'codex', display: 'Codex', since: ago(32 * hour), reason: '模板和文案都已经给了' },
+      ownerHistory: [{ kind: 'executor', id: 'codex', display: 'Codex', since: ago(32 * hour), reason: '模板和文案都已经给了' }],
+      criteria: criteria(mail, ago(32 * hour), '邮件标题和正文都是中文', '邮件里的金额、税额与订单一致'),
+      runIds: ['sub_sample_mail_1'],
+      executions: [execution('sub_sample_mail_1', 'codex', ago(7 * hour), 1, ['src/mail/invoice.tsx', 'src/mail/invoice.zh.json'])],
+      latestDelivery: { version: 1, resultId: 'result_sub_sample_mail_1', runId: 'sub_sample_mail_1', at: ago(7 * hour),
+        files: ['src/mail/invoice.tsx', 'src/mail/invoice.zh.json'].map(file) },
+      lastSource: 'human_confirmed',
+    }),
     task({
       id: notes, title: '写三月版本的发布说明', createdAt: ago(5 * hour), updatedAt: ago(5 * hour),
       projectId: 'proj_sample_site', executor: '',
@@ -169,6 +184,7 @@ export function workSample(now: number): WorkBoardData {
       error: '工作目录不存在：/Users/you/Projects/billing-old（这个项目已被移动）。改一下目录，或让它在这里新建一个。' },
     { id: 'sub_sample_csv_2', executor: 'codex', status: 'running', createdAt: ago(18 * minute), turns: 9 },
     { id: 'sub_sample_sms_1', executor: 'codex', status: 'done', createdAt: ago(9 * hour), endedAt: ago(8 * hour), turns: 22 },
+    { id: 'sub_sample_mail_1', executor: 'codex', status: 'done', createdAt: ago(7 * hour + 40 * minute), endedAt: ago(7 * hour), turns: 11 },
     { id: 'sub_sample_safari_1', executor: 'codex', status: 'done', createdAt: ago(3 * day + hour), endedAt: ago(3 * day), turns: 8 },
   ];
 
@@ -180,6 +196,8 @@ export function workSample(now: number): WorkBoardData {
     verdict('v_hero_3', `${hero}_c3`, 1, 'pending', 'Lighthouse 还没测，等第 2 版一起看。', ago(24 * hour)),
     verdict('v_hero_4', `${hero}_c1`, 2, 'pass', '阿青重新截图核对：两个宽度都没有横向滚动条。', ago(20 * minute), '阿青', 'verified'),
     verdict('v_safari_1', `${safari}_c1`, 1, 'pass', '在 iPhone 15 的 Safari 17.4 上打开登录页，正常显示。', ago(2 * day)),
+    verdict('v_mail_1', `${mail}_c1`, 1, 'pass', '给自己发了一封，标题和正文都是中文。', ago(6 * hour + 30 * minute)),
+    verdict('v_mail_2', `${mail}_c2`, 1, 'pass', '拿三张订单对过，金额和税额都一样。', ago(6 * hour + 20 * minute)),
   ];
 
   const decisions: WorkDecision[] = [{
@@ -208,10 +226,14 @@ export function workSample(now: number): WorkBoardData {
   event(ago(3 * day), hero, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(2 * day), safari, 'work_completed', you, 'human_confirmed', '你确认做完了', '在真机上看过，登录页正常显示。');
   event(ago(2 * day), tax, 'work_created', you, 'human_confirmed', '你派了这个任务');
+  event(ago(32 * hour), mail, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(30 * hour), csv, 'work_created', you, 'human_confirmed', '你派了这个任务', '交给阿青：先由她把导出字段定下来。');
   event(ago(26 * hour), hero, 'delivery_ready', system('Claude'), 'self_report', 'Claude 交了第 1 版成果', '改了 3 个文件。', 1);
   event(ago(24 * hour), hero, 'verdict_recorded', you, 'human_confirmed', '第 2 条退回', '点了主按钮，跳到的是 /login，不是 /signup。', 1);
   event(ago(8 * hour), sms, 'delivery_ready', system('Codex'), 'self_report', 'Codex 交了第 1 版成果', '改了 2 个文件。', 1);
+  event(ago(7 * hour), mail, 'delivery_ready', system('Codex'), 'self_report', 'Codex 交了第 1 版成果', '改了 2 个文件。', 1);
+  event(ago(6 * hour + 30 * minute), mail, 'verdict_recorded', you, 'human_confirmed', '第 1 条通过', '给自己发了一封，标题和正文都是中文。', 1);
+  event(ago(6 * hour + 20 * minute), mail, 'verdict_recorded', you, 'human_confirmed', '第 2 条通过', '拿三张订单对过，金额和税额都一样。', 1);
   event(ago(6 * hour), csv, 'note_added', aqing, 'verified', '导出字段定了：订单号、金额、税额、下单时间');
   event(ago(5 * hour), csv, 'owner_changed', aqing, 'verified', '阿青交给 Codex：字段定了，剩下的是写代码', '阿青做到：定好了导出的四列，没有动代码。');
   event(ago(5 * hour), notes, 'work_created', you, 'human_confirmed', '你派了这个任务');
