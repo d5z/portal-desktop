@@ -282,7 +282,7 @@ export class WorkNetwork {
     }
     // A result is of the item's current run when it is that run or one of its sub-runs. Anything else arrived late.
     const ofCurrentRun = (item: WorkItem, result: WorkResult) => {
-      const active = item.activeRun;
+      const active = item.activeRun ?? item.settledRun;
       if (!active) return rootTaskId(result.taskId, runs) === item.runIds.at(-1);
       if (result.taskId === active.taskId) return active.submittedAt === undefined || nativeSubmissions.get(result.id) === active.submittedAt;
       for (let task = runs.get(result.taskId); task?.parentTaskId; task = runs.get(task.parentTaskId)) if (task.parentTaskId === active.taskId) return true;
@@ -309,7 +309,13 @@ export class WorkNetwork {
         const outcome = results.filter(result => active
           ? result.taskId === active.taskId && (active.submittedAt === undefined || nativeSubmissions.get(result.id) === active.submittedAt)
           : rootTaskId(result.taskId, runs) === root).sort((a, b) => b.at - a.at)[0];
-        if (outcome) settleWorkStage(current, item, outcome);
+        if (!outcome) continue;
+        settleWorkStage(current, item, outcome);
+        // The run's result is in, so the item no longer waits on it. The run is kept as the one a later result is compared with.
+        if (item.stage !== 'in_progress' && item.activeRun) {
+          item.settledRun = item.activeRun;
+          delete item.activeRun;
+        }
       }
     });
   }

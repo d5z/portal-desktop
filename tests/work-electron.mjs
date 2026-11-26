@@ -105,6 +105,13 @@ const server=createServer(async(req,res)=>{
       res.end('original dispatch accepted, receipt timed out');
       return;
     }
+    if (input.brief.startsWith('清点导出目录')) {
+      // Each launch of this task is one more round. A round keeps running until the script ends it.
+      const task={id:`sub_rerun_${tasks.filter(row=>row.id.startsWith('sub_rerun_')).length+1}`,sceneId:input.scene_id,workdir:input.workdir,brief:input.brief,
+        session:`work-${req.headers['x-work-launch']}`,createdAt:Date.now(),status:'running'};
+      tasks.push(task);details[task.id]={taskId:task.id,steps:[{kind:'started',at:task.createdAt,input:input.brief}]};
+      res.setHeader('Content-Type','application/json');res.end(JSON.stringify({task_id:task.id,status:'running'}));return;
+    }
     const managed=input.brief.startsWith('待办验收');
     const task={id:managed?'sub_managed':'sub_new',sceneId:input.scene_id,workdir:input.workdir,brief:input.brief,createdAt:managed?Date.now():1795392200000,endedAt:managed?Date.now():undefined,status:'done'};
     tasks.push(task);details[task.id]={taskId:task.id,steps:[{kind:'started',at:task.createdAt,input:input.brief},{kind:'message',at:task.createdAt,output:'独立任务已完成。\n\n| 检查 | 结果 |\n|---|---|\n| 布局 | 通过 |\n\n```text\nfixture result\n```'}]};
@@ -752,6 +759,84 @@ try {
   const deleted=await deletion;
   assert.equal(deleted.status(),200);
   assert.deepEqual(await deleted.json(),{id:createdItem.id});
+  // 第七轮 · 再执行一轮：经确认卡把一条任务真的派给内置 Subagent，让第 1 轮跑起来再失败，然后在详情里用键盘派第 2 轮。
+  const runPosted=()=>page.waitForResponse(response=>/^beings:\/\/desktop\/api\/work\/items\/work_[0-9a-f-]+\/runs$/.test(response.url())&&response.request().method()==='POST');
+  await home();
+  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).fill('让内置 Subagent 清点导出目录，做到列出每个文件的大小');
+  await page.getByRole('button',{name:'先看确认卡',exact:true}).click();
+  await confirm.waitFor();
+  await confirm.locator('label',{hasText:'谁来做'}).locator('select').selectOption({label:'内置 Subagent'});
+  await confirm.getByRole('radio',{name:'单独开一个空目录',exact:true}).check();
+  const firstRun=runPosted();
+  await confirm.getByRole('button',{name:'派出去',exact:true}).click();
+  const firstRunReply=await firstRun;
+  // 验：第 1 轮是任务服务真的派出去的：runs 返回 200。
+  assert.equal(firstRunReply.status(),200);
+  // 验：执行器那头收下的是这条任务的第 1 轮（sub_rerun_1），而且在跑。
+  assert.deepEqual(await firstRunReply.json(),{task_id:'sub_rerun_1',status:'running'});
+  const rerunId=firstRunReply.url().split('/').at(-2);
+  const readRerun=()=>page.evaluate(async id=>{
+    const response=await fetch(`beings://desktop/api/work/items/${id}`,{headers:{'X-Being-Endpoint':'fixture-being'}});
+    const {stage,uiState,runIds,activeRun,executions}=await response.json();
+    return {stage,uiState,runIds,waitingFor:activeRun?.taskId??null,ended:(executions||[]).map(run=>[run.taskId,run.status])};
+  },rerunId);
+  await showAll();
+  await page.getByRole('button',{name:/清点导出目录/}).click();
+  const rerunDetail=page.getByRole('article',{name:'清点导出目录',exact:true});
+  const rerunHead=rerunDetail.locator('header').first();
+  const rerunState=rerunHead.locator('span[data-state]');
+  const rerunButton=rerunDetail.getByRole('button',{name:'再执行一轮',exact:true});
+  const startButton=rerunDetail.getByRole('button',{name:'开始执行',exact:true});
+  // 验：第 1 轮还在跑的时候，详情写的是「已经跑了 1 轮」。
+  await rerunHead.getByText('已经跑了 1 轮').waitFor();
+  // 验：第 1 轮还在跑的时候，状态是「在做」。
+  assert.equal((await rerunState.textContent()).trim(),'在做');
+  // 验：这一轮没有结果之前不给「再执行一轮」，同一个任务不会被重复派出去。
+  assert.equal(await rerunButton.count(),0);
+  // 验：这一轮没有结果之前也不给「开始执行」。
+  assert.equal(await startButton.count(),0);
+  // 验：任务服务那头，这一轮还记在 activeRun 上，还没有哪一轮结束。
+  assert.deepEqual(await readRerun(),{stage:'in_progress',uiState:'doing',runIds:['sub_rerun_1'],waitingFor:'sub_rerun_1',ended:[]});
+  const rerunError='导出目录读不出来：EACCES exports/';
+  Object.assign(tasks.find(task=>task.id==='sub_rerun_1'),{status:'failed',error:rerunError,endedAt:Date.now()});
+  // 验：第 1 轮失败、结果被任务服务收下以后，「再执行一轮」自己出现在详情里；页面里的数据没有人动过。
+  await rerunButton.waitFor();
+  // 验：按钮出现时任务服务那头的数据：阶段卡住、状态等你、失败的那一轮记下了、activeRun 已经清掉。
+  assert.deepEqual(await readRerun(),{stage:'blocked',uiState:'waiting_you',runIds:['sub_rerun_1'],waitingFor:null,ended:[['sub_rerun_1','failed']]});
+  // 验：详情的状态变成「等你」。
+  assert.equal((await rerunState.textContent()).trim(),'等你');
+  // 验：标题下面那一行写的是上一轮失败，后面是执行器的原话。
+  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),`上一轮失败：${rerunError}`);
+  // 验：已经跑过 1 轮，所以按钮叫「再执行一轮」，轮数还是 1。
+  assert.equal(await rerunHead.getByText('已经跑了 1 轮').count(),1);
+  // 验：跑过一轮的任务不给「开始执行」。
+  assert.equal(await startButton.count(),0);
+  // 验：按钮上的说明是把它和「接手」分开的那一句。
+  assert.equal(await rerunButton.getAttribute('title'),'用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。');
+  // 验：按钮是能按的，没有被禁用。
+  assert.equal(await rerunButton.isEnabled(),true);
+  await rerunHead.getByRole('button',{name:/^负责人：/}).focus();
+  await page.keyboard.press('Tab');
+  // 验：键盘走得到它：从负责人按一下 Tab，焦点就落在「再执行一轮」上。
+  assert.equal(await rerunButton.evaluate(button=>document.activeElement===button),true);
+  const secondRun=runPosted();
+  await page.keyboard.press('Enter');
+  const secondRunReply=await secondRun;
+  // 验：在按钮上按回车，runs 返回 200。
+  assert.equal(secondRunReply.status(),200);
+  // 验：这次 runs 派的是同一条任务，不是新建了一条。
+  assert.equal(secondRunReply.url(),`beings://desktop/api/work/items/${rerunId}/runs`);
+  // 验：执行器那头收下的是第 2 轮（sub_rerun_2），而且在跑。
+  assert.deepEqual(await secondRunReply.json(),{task_id:'sub_rerun_2',status:'running'});
+  // 验：轮次加了 1：详情写「已经跑了 2 轮」。
+  await rerunHead.getByText('已经跑了 2 轮').waitFor();
+  // 验：状态回到「在做」。
+  assert.equal((await rerunState.textContent()).trim(),'在做');
+  // 验：第 2 轮在跑，「再执行一轮」又不在了。
+  assert.equal(await rerunButton.count(),0);
+  // 验：任务服务那头，阶段回到在做，两轮都挂在这条任务上，等的是第 2 轮，结束的只有失败的第 1 轮。
+  assert.deepEqual(await readRerun(),{stage:'in_progress',uiState:'doing',runIds:['sub_rerun_1','sub_rerun_2'],waitingFor:'sub_rerun_2',ended:[['sub_rerun_1','failed']]});
+  await home();
   await openMore('长期目标');
   const goalView=page.getByRole('region',{name:'长期目标',exact:true});
   await goalView.getByRole('button',{name:'新建目标',exact:true}).click();

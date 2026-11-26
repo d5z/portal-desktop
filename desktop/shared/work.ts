@@ -104,6 +104,8 @@ export interface WorkItem extends WorkItemFields {
   dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
   launches?: WorkLaunch[];
   activeRun?: { taskId: string; submittedAt?: number };
+  /** The run whose result was collected last. A result that comes in after it is still compared with this run. */
+  settledRun?: { taskId: string; submittedAt?: number };
   handoff?: WorkRule & { kind: 'review' };
   projectHandoffDisabled?: boolean;
   wakeup?: WorkRule & WorkWakeupTrigger;

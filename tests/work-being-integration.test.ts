@@ -195,7 +195,7 @@ async function taskFixture(capability: object = { events: true }) {
   const close = async () => { await server.close(); network.bridge!.close(); await rm(root, { recursive: true, force: true }); };
   const projectId: string = (await person('subagent/projects', 'POST', { directory: project })).body.id;
   const fields = { title: '做活动报名页', description: '', projectId, executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
-  return { network, native, internal, told, launched, being, person, finishNative, close, fields };
+  return { network, native, internal, details, told, launched, being, person, finishNative, close, fields };
 }
 
 it('takes a task from the board to a person\'s completion as a Being, and is woken once for each thing that needs it', async () => {
@@ -366,6 +366,102 @@ it('files a late report under its own run and leaves the newer run and the task 
     expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', stateReason: '第 2 版成果已就绪，等你检查', latestDelivery: { version: 2, runId: 'sub_run2' } });
     // Internal runs are reported to the Being by Portal itself; the desktop sent nothing for them.
     expect(told).toEqual([]);
+  } finally { await close(); }
+});
+
+it('keeps an older follow-up late when its result comes in after the newer follow-up was collected', async () => {
+  const { network, internal, being, person, close, fields } = await taskFixture();
+  try {
+    const id: string = (await person('work/items', 'POST', { ...fields, projectId: '', executor: 'internal', workdirPolicy: 'isolated' })).body.id;
+    const item = async () => (await person(`work/items/${id}`)).body;
+    const runs = async () => (await item()).executions.map((run: { taskId: string; status: string; late?: boolean; deliveryVersion?: number }) => [run.taskId, run.status, run.late, run.deliveryVersion]);
+    const finish = async (task: SceneTask, status: SceneTask['status'], error?: string) => { Object.assign(task, { status, error, endedAt: Date.now() }); await network.collectResults(); };
+
+    expect((await being('run', { item_id: id, executor: 'internal' })).task_id).toBe('sub_run1');
+    await finish(internal[0], 'done');
+    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    // The result is in, so the item no longer names a run it is waiting for.
+    expect((await item()).activeRun).toBeUndefined();
+
+    // Two follow-ups to the first run are sent one after the other, before either has a result. Portal runs each as a child of the first run.
+    for (const [message, taskId] of [['再改一下', 'sub_run2'], ['再改第二下', 'sub_run3']]) {
+      expect(await person('subagent/tasks/sub_run1/messages', 'POST', { message })).toEqual({ status: 200, body: { task_id: taskId } });
+      Object.assign(internal.at(-1)!, { parentTaskId: 'sub_run1', sceneId: 'calling-scene', workdir: internal[0].workdir });
+    }
+    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor', activeRun: { taskId: 'sub_run3' } });
+    const since: number = (await being('events')).latest;
+
+    // The newer follow-up fails first and is collected.
+    await finish(internal[2], 'failed', '磁盘满了');
+    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：磁盘满了', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect((await item()).activeRun).toBeUndefined();
+
+    // The older follow-up finishes after that. It is not the run the item last waited for, so it is late: no delivery, no change of state.
+    await finish(internal[1], 'done');
+    expect(await runs()).toEqual([['sub_run1', 'done', undefined, 1], ['sub_run3', 'failed', undefined, undefined], ['sub_run2', 'done', true, undefined]]);
+    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：磁盘满了', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect((await item()).activeRun).toBeUndefined();
+    const events = (await being('events', { since })).events as (Row & { runId: string; detail: string })[];
+    expect(events.filter(event => event.runId === 'sub_run2').map(event => [event.type, event.wake, event.detail])).toEqual([
+      ['run_finished', undefined, '这是较早一次执行的迟到结果，任务状态没有变。做完了。']]);
+  } finally { await close(); }
+});
+
+it('judges a native result that comes in after its run was collected by the submission that run was collected for', async () => {
+  const { network, native, details, being, person, finishNative, close, fields } = await taskFixture();
+  try {
+    const id: string = (await person('work/items', 'POST', fields)).body.id;
+    const item = async () => (await person(`work/items/${id}`)).body;
+    const runs = async () => (await item()).executions.map((run: { resultId: string; status: string; late?: boolean; deliveryVersion?: number }) => [run.resultId, run.status, run.late, run.deliveryVersion]);
+    await being('run', { item_id: id, executor: 'codex' });
+    await finishNative(native[0]);
+    const session = native[0].id;
+    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 1, resultId: `${session}:turn` } });
+    expect((await item()).activeRun).toBeUndefined();
+
+    const turns = details.get(session)!.turns!;
+    /** A follow-up in the same session: the desktop records the submission, then the executor opens a turn for it. */
+    const followUp = async (message: string) => {
+      // Submissions are told apart by their time, so no two share a millisecond.
+      await new Promise(resolve => setTimeout(resolve, 5));
+      expect(await person(`subagent/tasks/${session}/messages`, 'POST', { message })).toEqual({ status: 200, body: { task_id: session } });
+      const task: SceneTask = { ...native[0], id: `${session}:turn${turns.length + 1}`, status: 'running' };
+      turns.push({ task, steps: [{ at: Date.now(), kind: 'started', input: message }, { at: Date.now(), kind: 'message', output: `${message}：改好了` }] });
+      return task;
+    };
+    const end = async (turn: SceneTask, status: SceneTask['status'], error?: string) => {
+      Object.assign(turn, { status, error, endedAt: Date.now() });
+      network.bridge!.invalidate();
+      await network.collectResults();
+    };
+
+    // Two follow-ups overlap in the one session. The item waits for the newer submission.
+    const older = await followUp('先改标题');
+    const newer = await followUp('再改页脚');
+    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor', activeRun: { taskId: session, submittedAt: expect.any(Number) } });
+
+    // The newer one fails first. Its result is of the current run and settles the item.
+    await end(newer, 'failed', '页脚模板不存在');
+    const settled = [[`${session}:turn`, 'done', undefined, 1], [newer.id, 'failed', undefined, undefined]];
+    expect(await runs()).toEqual(settled);
+    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：页脚模板不存在', latestDelivery: { version: 1, resultId: `${session}:turn` } });
+    expect((await item()).activeRun).toBeUndefined();
+    // Collecting again does not read the collected turn a second time.
+    await end(newer, 'failed', '页脚模板不存在');
+    expect(await runs()).toEqual(settled);
+
+    // The older one finishes afterwards, in the same session. It was submitted before the run the item settled on, so it is late.
+    await end(older, 'done');
+    expect(await runs()).toEqual([...settled, [older.id, 'done', true, undefined]]);
+    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：页脚模板不存在', latestDelivery: { version: 1, resultId: `${session}:turn` } });
+
+    // A follow-up sent now is the item's run again, and its result is the next delivery.
+    const next = await followUp('页脚先不要了');
+    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', activeRun: { taskId: session, submittedAt: expect.any(Number) } });
+    await end(next, 'done');
+    expect((await runs()).at(-1)).toEqual([next.id, 'done', undefined, 2]);
+    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 2, resultId: next.id } });
+    expect((await item()).activeRun).toBeUndefined();
   } finally { await close(); }
 });
 
