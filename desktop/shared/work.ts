@@ -76,6 +76,8 @@ export interface WorkItemFields extends WorkPlanFields {
   labels: string[];
   dueDate: string;
   parentId: string;
+  /** Where a run of this item works. Absent means 'project'. */
+  workdirPolicy?: 'project' | 'isolated' | 'none';
 }
 
 export interface WorkAssignee {
@@ -103,6 +105,199 @@ export interface WorkItem extends WorkItemFields {
   handoff?: WorkRule & { kind: 'review' };
   projectHandoffDisabled?: boolean;
   wakeup?: WorkRule & WorkWakeupTrigger;
+  owner?: WorkOwner;
+  ownerHistory?: WorkOwner[];
+  waiting?: WorkWaiting;
+  criteria?: WorkCriterion[];
+  lastSource?: WorkSource;
+  latestDelivery?: WorkDeliveryRef;
+}
+
+// The current owner is mutable state. Every change is appended to ownerHistory.
+export const workOwnerKinds = { human: '人', being: 'Being', executor: '执行器', unclaimed: '待认领' } as const;
+export type WorkOwnerKind = keyof typeof workOwnerKinds;
+export interface WorkOwner {
+  kind: WorkOwnerKind;
+  /** The executor name for an executor, the Town ID for a Being. */
+  id?: string;
+  display?: string;
+  since: number;
+  reason?: string;
+}
+
+// Who a state change comes from. A claim is never recorded as a verification.
+export const workSources = {
+  self_report: '执行者自述',
+  verified: '我方核验',
+  human_confirmed: '人确认',
+  external_receipt: '外部回执',
+} as const;
+export type WorkSource = keyof typeof workSources;
+
+export const workWaitingKinds = {
+  human_decision: '等你决定',
+  human_check: '等你检查',
+  external: '等外部',
+  resource: '等资源',
+  authorization: '等授权',
+} as const;
+export type WorkWaitingKind = keyof typeof workWaitingKinds;
+export interface WorkWaiting {
+  kind: WorkWaitingKind;
+  /** The person, interface or resource being waited for. */
+  on?: string;
+  detail?: string;
+  since: number;
+}
+
+/** The newest delivery of an item, read from its executions. */
+export interface WorkDeliveryRef { version: number; resultId: string; runId: string; at: number; files?: WorkDeliveryFile[] }
+
+// Criteria are append-only and verdicts are immutable; a new judgement is a new verdict.
+export interface WorkCriterion { id: string; text: string; addedAt: number; addedBy: string }
+export const workVerdictResults = { pass: '通过', return: '退回', pending: '待看' } as const;
+export type WorkVerdictResult = keyof typeof workVerdictResults;
+export interface WorkVerdict {
+  id: string;
+  criterionId: string;
+  deliveryVersion: number;
+  result: WorkVerdictResult;
+  /** What was seen or run, and where. */
+  evidence: string;
+  judgedAt: number;
+  judgedBy: string;
+  source: WorkSource;
+}
+export interface WorkVerdictSummary { pass: number; return: number; pending: number; total: number }
+
+export const workDecisionStatus = { open: '待定', decided: '已定', deferred: '暂缓' } as const;
+export type WorkDecisionStatus = keyof typeof workDecisionStatus;
+export interface WorkDecisionOption { id: string; label: string; consequence: string }
+export interface WorkDecision {
+  id: string;
+  workId?: string;
+  question: string;
+  options: WorkDecisionOption[];
+  recommendation?: string;
+  status: WorkDecisionStatus;
+  /** The chosen option ID. */
+  choice?: string;
+  decidedBy?: string;
+  decidedAt?: number;
+  deferReason?: string;
+  reviewAt?: number;
+  /** How to settle the same kind of question next time. */
+  rule?: string;
+  createdAt: number;
+  createdBy: string;
+}
+
+export const workEventTypes = {
+  work_created: '任务创建',
+  work_updated: '任务更新',
+  owner_changed: '负责人变更',
+  run_started: '开始执行',
+  run_finished: '执行结束',
+  delivery_ready: '成果就绪',
+  verdict_recorded: '记录判定',
+  waiting_set: '进入等待',
+  waiting_cleared: '结束等待',
+  decision_opened: '待你决定',
+  decision_made: '决定已下',
+  note_added: '留言',
+  work_completed: '任务完成',
+  work_cancelled: '任务取消',
+} as const;
+export type WorkEventType = keyof typeof workEventTypes;
+
+export interface WorkEventActor { kind: 'human' | 'being' | 'system'; id?: string; display?: string }
+export interface WorkEventCause { kind: 'run' | 'delivery' | 'decision' | 'owner' | 'human' | 'system'; ref?: string }
+export interface WorkEvent {
+  /** Increases by one per Being endpoint, starts at 1 and is never reused. */
+  seq: number;
+  /** Appending the same ID again returns the saved event. */
+  id: string;
+  type: WorkEventType;
+  at: number;
+  workId?: string;
+  runId?: string;
+  deliveryVersion?: number;
+  actor: WorkEventActor;
+  source: WorkSource;
+  cause?: WorkEventCause;
+  title: string;
+  detail?: string;
+  readAt?: number;
+}
+
+export const workUiStates = {
+  doing: '在做',
+  waiting_you: '等你',
+  waiting_others: '等别人',
+  waiting_check: '等你检查',
+  done: '已做完',
+  cancelled: '已取消',
+} as const;
+export type WorkUiState = keyof typeof workUiStates;
+export type WorkNextActor = 'you' | 'being' | 'executor' | 'nobody';
+
+/** What Work adds when it returns an item: the state and next actor are derived here, never in the page. */
+export interface WorkItemView extends WorkItem {
+  uiState: WorkUiState;
+  nextActor: WorkNextActor;
+  criteriaCount: number;
+  verdictSummary: WorkVerdictSummary;
+}
+
+export interface WorkStateInput {
+  /** The item's runs. Only queued and running ones count as active. */
+  runs?: readonly { status: string }[];
+  verdicts?: readonly WorkVerdict[];
+  /** Defaults to the item's own waiting. */
+  waiting?: WorkWaiting | null;
+}
+
+export function workLatestDelivery(item: Pick<WorkItem, 'latestDelivery' | 'executions'>): WorkDeliveryRef | undefined {
+  if (item.latestDelivery) return item.latestDelivery;
+  const run = item.executions?.filter(row => row.deliveryVersion).sort((a, b) => a.deliveryVersion! - b.deliveryVersion!).at(-1);
+  return run && { version: run.deliveryVersion!, resultId: run.resultId, runId: run.taskId, at: run.at, ...(run.files ? { files: run.files } : {}) };
+}
+
+/** Counts each criterion by its newest verdict on the latest delivery. Verdicts on older deliveries do not carry over. */
+export function workVerdictSummary(item: Pick<WorkItem, 'criteria' | 'latestDelivery' | 'executions'>, verdicts: readonly WorkVerdict[] = []): WorkVerdictSummary {
+  const version = workLatestDelivery(item)?.version;
+  const summary = { pass: 0, return: 0, pending: 0, total: item.criteria?.length || 0 };
+  for (const criterion of item.criteria || []) {
+    const verdict = verdicts.filter(row => row.criterionId === criterion.id && row.deliveryVersion === version).at(-1);
+    summary[verdict?.result || 'pending']++;
+  }
+  return summary;
+}
+
+/** The only place that derives what the page calls an item's state. The order of the checks is the contract. */
+export function workUiState(item: WorkItem, { runs = [], verdicts = [], waiting = item.waiting }: WorkStateInput = {}): WorkUiState {
+  if (item.stage === 'cancelled') return 'cancelled';
+  if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization') return 'waiting_you';
+  if (waiting?.kind === 'external' || waiting?.kind === 'resource') return 'waiting_others';
+  if (waiting?.kind === 'human_check') return 'waiting_check';
+  if (item.stage === 'done') return 'done';
+  if (runs.some(run => run.status === 'running' || run.status === 'queued')) return 'doing';
+  const delivery = workLatestDelivery(item);
+  if (delivery && item.acceptedDeliveryVersion !== delivery.version) {
+    // A delivery is unchecked until every criterion has a pass or a return on it.
+    const summary = workVerdictSummary(item, verdicts);
+    if (!summary.total || summary.pending) return 'waiting_check';
+  }
+  return 'doing';
+}
+
+export function workNextActor(item: WorkItem, input: WorkStateInput = {}): WorkNextActor {
+  const state = workUiState(item, input);
+  if (state === 'waiting_you' || state === 'waiting_check') return 'you';
+  if (state !== 'doing') return 'nobody';
+  if (input.runs?.some(run => run.status === 'running' || run.status === 'queued')) return 'executor';
+  const owner = item.owner?.kind;
+  return owner === 'human' ? 'you' : owner === 'being' || owner === 'executor' ? owner : 'nobody';
 }
 
 export interface WorkLaunch {
