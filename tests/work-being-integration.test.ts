@@ -244,6 +244,9 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(await being('verdict', { item_id: id, criterionId: first.criterion.id, result: 'pass' })).toEqual({ error: '缺少 evidence：判定必须写明证据：看到什么、跑了什么、在哪一行。' });
     const passed = await being('verdict', { item_id: id, criterionId: first.criterion.id, result: 'pass', evidence: '用 375 宽度走完了一遍，四个字段都能填' });
     expect(passed).toMatchObject({ verdict: { criterionId: first.criterion.id, deliveryVersion: 1, result: 'pass', source: 'verified', judgedBy: 'being' }, verdictSummary: { pass: 1, return: 0, pending: 1 } });
+    // pending takes a judgement back; the same check can then be judged again.
+    expect(await being('verdict', { item_id: id, criterionId: second.criterion.id, result: 'pending', evidence: '邮件服务商说今天有延迟，先不判' }))
+      .toMatchObject({ uiState: 'waiting_check', verdictSummary: { pass: 1, return: 0, pending: 1 } });
     const returned = await being('verdict', { item_id: id, criterionId: second.criterion.id, result: 'return', evidence: '提交后 5 分钟没有邮件，日志里没有发信记录' });
     expect(returned).toMatchObject({ uiState: 'doing', nextActor: 'being', stateReason: '第 2 条被退回，等重做', verdictSummary: { pass: 1, return: 1, pending: 0 } });
     // The Being's own return does not wake the Being.
@@ -290,7 +293,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(caught.events).toHaveLength(caught.latest - since);
     expect(caught.events.map((event: Row) => event.seq)).toEqual(Array.from({ length: caught.latest - since }, (_, index) => since + 1 + index));
     expect(caught.events.map((event: Row) => event.type)).toEqual(['owner_changed', 'run_started', 'run_finished', 'delivery_ready', 'work_updated', 'work_updated',
-      'verdict_recorded', 'verdict_recorded', 'waiting_set', 'waiting_cleared', 'decision_opened', 'decision_made', 'verdict_recorded', 'owner_changed']);
+      'verdict_recorded', 'verdict_recorded', 'verdict_recorded', 'waiting_set', 'waiting_cleared', 'decision_opened', 'decision_made', 'verdict_recorded', 'owner_changed']);
     for (const { event } of told) expect(caught.events.find((row: Row) => row.seq === event!.seq)).toMatchObject({ id: event!.id, type: event!.type });
     expect(caught.events.filter((event: Row) => event.wake).map((event: Row) => [event.type, event.wake!.class, typeof event.wake!.at])).toEqual([
       ['delivery_ready', 'delivery_ready', 'number'], ['decision_made', 'needs_you', 'number'], ['verdict_recorded', 'needs_you', 'number']]);
@@ -382,7 +385,7 @@ it('keeps a wake-up it cannot send on the event, with the reason, when the Porta
     expect(told).toHaveLength(1);
     const made = (await being('events', { workId: id })).events.find((event: Row) => event.type === 'decision_made');
     expect(made.wake).toEqual({ class: 'needs_you', sceneId: 'calling-scene',
-      error: '这个 Portal 只接收 Codex 和 DeepSeek 的执行结果，这条动态没法主动告诉 Being。Being 下次用 @work events 读的时候能看到。' });
+      error: '这个 Portal 只接收 Codex 和 DeepSeek 的执行结果，这条动态没法主动告诉 Being。Being 下次读动态的时候能看到。' });
   } finally { await close(); }
 });
 

@@ -1053,7 +1053,7 @@ it('records a deferred decision, a run that could not start and a deleted task a
     expect(read.events.map((event: { type: string; seq: number }) => [event.seq, event.type])).toEqual([
       [since + 1, 'decision_opened'], [since + 2, 'decision_deferred'], [since + 3, 'run_failed_to_start'], [since + 4, 'work_deleted']]);
     expect(read.events[1]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', cause: { kind: 'decision', ref: decision.id }, title: '决定暂缓：什么时候做', detail: expect.stringContaining('等客户回信') });
-    expect(read.events[2]).toMatchObject({ workId: id, actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '没能开始执行：写一份调研', detail: expect.stringContaining('Portal 正在重启，暂时不能接任务') });
+    expect(read.events[2]).toMatchObject({ workId: id, actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '没能开始执行：写一份调研', detail: '执行器没有接下这次任务（HTTP 409）：{"error":"Portal 正在重启，暂时不能接任务"}' });
     expect(read.events[3]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', title: '任务删除：写一份调研' });
     // Reading from a later seq leaves the earlier ones out; the events endpoint agrees with the command.
     expect((await events({ since: since + 3 })).events.map((event: { type: string }) => event.type)).toEqual(['work_deleted']);
