@@ -109,13 +109,15 @@ describe('state derivation (SPEC-backend §2)', () => {
   });
 
   it('is derived in one place: only the board model calls it, and nothing outside work-view imports the new contract from shared', () => {
-    const contract = /\b(?:WorkOwner|WorkSource|WorkWaiting|WorkCriterion|WorkVerdict|WorkDecision|WorkEvent|WorkUiState|workUiState|workNextActor|workUiStates|workOwnerKinds|workSources|workWaitingKinds|workVerdictResults|workDecisionStatus|workEventTypes)\b/;
+    const contract = /\b(?:WorkOwner|WorkSource|WorkWaiting|WorkCriterion|WorkVerdict|WorkDecision|WorkEvent|WorkUiState|workUiState|workNextActor|workStateReason|workUiStates|workOwnerKinds|workSources|workWaitingKinds|workVerdictResults|workDecisionStatus|workEventTypes)\b/;
     const callers: string[] = [];
+    // work-view only passes the task contract on; it derives nothing itself.
+    expect(readFileSync('desktop/renderer/app/models/work-view.ts', 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '')).not.toMatch(/\bfunction\b|=>/);
     for (const directory of ['desktop/renderer/app/components', 'desktop/renderer/app/models', 'desktop/renderer/app/hooks']) {
       for (const name of readdirSync(directory)) {
         if (!/\.tsx?$/.test(name) || name === 'work-view.ts') continue;
         const source = readFileSync(`${directory}/${name}`, 'utf8');
-        if (/\bwork(?:UiState|NextActor)\(/.test(source)) callers.push(name);
+        if (/\bwork(?:UiState|NextActor|StateReason)\(/.test(source)) callers.push(name);
         for (const [statement] of source.matchAll(/import[^;]*from '[^']*shared\/work';/g)) expect(statement, name).not.toMatch(contract);
         if (/^work-(?:board|checks|decision-card|dispatch|handoff|notices|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
           expect(source, name).not.toMatch(/from '[^']*shared\/work'/);
