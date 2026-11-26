@@ -24,6 +24,8 @@ export default defineConfig({
       input: {
         index: path.resolve("web/index.html"),
         chat: path.resolve("web/chat.html"),
+        // Review-only: the desktop Work board with its sample tasks.
+        work: path.resolve("web/work.html"),
       },
     },
   },

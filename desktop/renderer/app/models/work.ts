@@ -5,7 +5,6 @@ import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction,
 import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
 import { workImageMime } from '../../../shared/work-attachments';
 
-export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态同步中', budget_exhausted: '已达限额', timeout: '已超时' };
 export const workActive = (task: SceneTask) => task.status === 'running' || task.status === 'queued';
 export function workTurnRequest(request: string | undefined, item: WorkItem | undefined, firstRunId: string | undefined, goals: readonly WorkGoal[]) {
   if (!request || !item) return request;

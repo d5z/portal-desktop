@@ -1,0 +1,599 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
+import { WorkChecks } from '../desktop/renderer/app/components/work-checks';
+import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
+import { WorkDispatch } from '../desktop/renderer/app/components/work-dispatch';
+import { WorkGoalsPanel } from '../desktop/renderer/app/components/work-goals';
+import { WorkHandoffPanel } from '../desktop/renderer/app/components/work-handoff';
+import { WorkCatchUpBanner, WorkProblemNote } from '../desktop/renderer/app/components/work-notices';
+import { WorkAutomation, WorkProjectAutomation } from '../desktop/renderer/app/components/work-automation';
+import { WorkModel } from '../desktop/renderer/app/models/work';
+import {
+  WorkBoardModel, workBoardViews, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
+  type WorkBoardViewId,
+} from '../desktop/renderer/app/models/work-board';
+import { workNextActor, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
+import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
+
+const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
+const ENDPOINT = 'https://being.test/willow';
+/** Words the interface must never print (SPEC-ui §0.2). */
+const forbidden = ['投影', '对账', '拓扑', '编排', '收敛', '账本', '承诺账', '幂等', '游标', '回执', '落盘', 'payload', 'item', 'run', 'delivery', 'verdict', 'artifact'];
+/** State words and stock phrases the new board replaces. */
+const retired = ['进行中', '待审核', '已阻塞', '执行中', '已完成', '待规划', '待办', '排队中', '执行失败', '已中断', '状态同步中', '已达限额', '已超时', '加载失败', '暂无数据', '操作失败', '网络错误', '运行', '交付'];
+
+/** Everything a reader can see or hear: text nodes plus the attributes assistive technology reads out. */
+const readable = (html: string) => [
+  html.replace(/<[^>]*>/g, '\n'),
+  ...[...html.matchAll(/\s(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map(match => match[1]),
+].join('\n');
+const found = (text: string, words: readonly string[]) => words.filter(word => text.toLowerCase().includes(word.toLowerCase()));
+const button = (html: string, label: string) => {
+  const match = new RegExp(`<button[^>]*>(?:<[^>]*>)*${label}`).exec(html);
+  if (!match) throw new Error(`No button「${label}」`);
+  return { disabled: /\sdisabled(?:=""|[\s>])/.test(match[0]) };
+};
+
+const offline = () => vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+const storage = () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value) });
+  return values;
+};
+/** A board whose every request fails, which is what the client sees until the backend lands. */
+async function sampleBoard() {
+  offline();
+  const work = new WorkModel();
+  work.configure(ENDPOINT);
+  const board = new WorkBoardModel(work, () => NOW);
+  await board.load();
+  return board;
+}
+const render = (board: WorkBoardModel, initial?: WorkBoardInitial) =>
+  renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: NOW, initial }));
+const show = (board: WorkBoardModel, view: WorkBoardViewId, state: 'open' | WorkUiState = 'open') => {
+  board.filter = { state, owner: '', project: '' };
+  board.show(view);
+  return render(board);
+};
+const card = (html: string, title: string) => {
+  const match = new RegExp(`<li[^>]*data-state="[^"]*"[^>]*>(?:(?!</li>).)*${title}(?:(?!</li>).)*</li>`, 's').exec(html);
+  if (!match) throw new Error(`No card for「${title}」`);
+  return match[0];
+};
+const item = (fields: Partial<WorkViewItem> = {}): WorkViewItem => ({
+  id: 'work_1', title: '任务', description: '', projectId: '', executor: '', stage: 'in_progress', priority: 'none', labels: [], dueDate: '', parentId: '',
+  createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
+});
+const delivered = { latestDelivery: { version: 1, resultId: 'r', runId: 'sub_1', at: 2 } };
+
+beforeEach(() => { storage(); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('state derivation (SPEC-backend §2)', () => {
+  it('takes the first rule that holds, top to bottom', () => {
+    const waiting = (kind: NonNullable<WorkViewItem['waiting']>['kind']) => ({ waiting: { kind, since: 1 } });
+    expect(workUiState(item({ stage: 'cancelled', ...waiting('human_decision') }))).toBe('cancelled');
+    expect(workUiState(item(waiting('human_decision')))).toBe('waiting_you');
+    expect(workUiState(item({ stage: 'done', ...waiting('authorization') }))).toBe('waiting_you');
+    expect(workUiState(item(waiting('external')))).toBe('waiting_others');
+    expect(workUiState(item(waiting('resource')), { runs: [{ status: 'running' }] })).toBe('waiting_others');
+    expect(workUiState(item(waiting('human_check')))).toBe('waiting_check');
+    expect(workUiState(item({ stage: 'done', ...delivered }))).toBe('done');
+    expect(workUiState(item(delivered), { runs: [{ status: 'queued' }] })).toBe('doing');
+    expect(workUiState(item(delivered), { runs: [{ status: 'done' }] })).toBe('waiting_check');
+    expect(workUiState(item({ ...delivered, acceptedDeliveryVersion: 1 }))).toBe('doing');
+    expect(workUiState(item())).toBe('doing');
+    for (const stage of ['backlog', 'todo', 'in_progress', 'review', 'blocked'] as const) expect(workUiState(item({ stage }))).toBe('doing');
+  });
+
+  it('shows 等别人, not 等你检查, when a task waits on something external and also has a result', () => {
+    expect(workUiState(item({ ...delivered, waiting: { kind: 'external', since: 1 } }))).toBe('waiting_others');
+    expect(workUiState(item(delivered), { waiting: { kind: 'external', since: 1 } })).toBe('waiting_others');
+  });
+
+  it('names who has to move next', () => {
+    expect(workNextActor(item({ waiting: { kind: 'human_decision', since: 1 }, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('you');
+    expect(workNextActor(item({ waiting: { kind: 'human_check', since: 1 } }))).toBe('you');
+    expect(workNextActor(item({ waiting: { kind: 'external', since: 1 }, owner: { kind: 'human', since: 1 } }))).toBe('nobody');
+    expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }), { runs: [{ status: 'running' }] })).toBe('executor');
+    expect(workNextActor(item({ ...delivered, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('you');
+    expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }))).toBe('you');
+    expect(workNextActor(item({ owner: { kind: 'being', id: 't_1', since: 1 } }))).toBe('being');
+    expect(workNextActor(item({ owner: { kind: 'unclaimed', since: 1 } }))).toBe('nobody');
+    expect(workNextActor(item({ stage: 'done', owner: { kind: 'human', since: 1 } }))).toBe('nobody');
+    expect(workNextActor(item({ stage: 'cancelled', owner: { kind: 'human', since: 1 } }))).toBe('nobody');
+  });
+
+  it('is derived in one place: only the board model calls it, and nothing outside work-view imports the new contract from shared', () => {
+    const contract = /\b(?:WorkOwner|WorkSource|WorkWaiting|WorkCriterion|WorkVerdict|WorkDecision|WorkEvent|WorkUiState|workUiState|workNextActor|workUiStates|workOwnerKinds|workSources|workWaitingKinds|workVerdictResults|workDecisionStatus|workEventTypes)\b/;
+    const callers: string[] = [];
+    for (const directory of ['desktop/renderer/app/components', 'desktop/renderer/app/models', 'desktop/renderer/app/hooks']) {
+      for (const name of readdirSync(directory)) {
+        if (!/\.tsx?$/.test(name) || name === 'work-view.ts') continue;
+        const source = readFileSync(`${directory}/${name}`, 'utf8');
+        if (/\bwork(?:UiState|NextActor)\(/.test(source)) callers.push(name);
+        for (const [statement] of source.matchAll(/import[^;]*from '[^']*shared\/work';/g)) expect(statement, name).not.toMatch(contract);
+        if (/^work-(?:board|checks|decision-card|dispatch|handoff|notices|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
+          expect(source, name).not.toMatch(/from '[^']*shared\/work'/);
+      }
+    }
+    expect(callers).toEqual(['work-board.ts']);
+  });
+});
+
+describe('sample tasks', () => {
+  it('cover every state, a decision, a returned check, a handoff and a catch-up', () => {
+    const data = workSample(NOW);
+    const states = new Set(data.items.map(row => workTaskView(data, row).state));
+    expect([...states].sort()).toEqual(Object.keys(workUiStates).sort());
+    expect(data.decisions.some(decision => decision.status === 'open')).toBe(true);
+    expect(data.verdicts.some(row => row.result === 'return')).toBe(true);
+    expect(data.items.some(row => (row.ownerHistory?.length || 0) > 1)).toBe(true);
+    expect(data.events.filter(event => event.type === 'owner_changed').length).toBeGreaterThan(0);
+    expect(new Set(data.events.map(event => event.source)).size).toBe(4);
+    expect(data.events.filter(event => !event.readAt)).toHaveLength(workSampleAwayCount);
+  });
+});
+
+describe('Work board', () => {
+  it('still reads when every request fails: labelled samples, with what happened, why, and what to do next', async () => {
+    const board = await sampleBoard();
+    expect(board.mode).toBe('sample');
+    const html = render(board);
+    expect(html).toContain('现在显示的是样例任务，不是你的真实任务');
+    expect(html).toContain('连不上本机的任务服务');
+    expect(html).toContain('点「再试一次」');
+    expect(button(html, '再试一次').disabled).toBe(false);
+    expect(readable(html)).not.toContain('加载失败');
+  });
+
+  it('opens on 该我动 and offers the four views, with a count badge on 待认领', async () => {
+    const board = await sampleBoard();
+    expect(board.view).toBe('mine');
+    const html = render(board);
+    const nav = /<nav[^>]*aria-label="任务视图"[^>]*>.*?<\/nav>/s.exec(html)![0];
+    expect([...nav.matchAll(/<button[^>]*>\s*<span>([^<]+)<\/span>/g)].map(match => match[1])).toEqual(workBoardViews.map(([, label]) => label));
+    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，3 个任务"/);
+    expect(nav).toMatch(/data-badge="true"[^>]*>1</);
+    expect(nav).toContain('aria-label="待认领，1 个任务"');
+    // Ordered by who has to move: decisions first, then checks, then what is simply in the reader's hands.
+    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_check', 'doing']);
+    expect(html).toContain('有一条决定等你');
+    expect(html).toContain('第 2 版成果等你逐条看');
+  });
+
+  it('keeps the 待认领 badge while another view is open', async () => {
+    const board = await sampleBoard();
+    for (const [view] of workBoardViews) expect(show(board, view)).toMatch(/data-badge="true"[^>]*>1</);
+    expect(show(board, 'unclaimed')).toContain('整理上季度的客户反馈');
+  });
+
+  it('renders each state as its own word and its own shape', async () => {
+    const board = await sampleBoard();
+    const html = show(board, 'all') + show(board, 'all', 'done') + show(board, 'all', 'cancelled');
+    const shapes = new Set<string>();
+    for (const state of Object.keys(workUiStates) as WorkUiState[]) {
+      const mark = new RegExp(`<span[^>]*data-state="${state}"[^>]*>(<svg.*?</svg>)([^<]+)</span>`, 's').exec(html);
+      expect(mark, state).not.toBeNull();
+      expect(mark![2]).toBe(workUiStates[state]);
+      expect(mark![1]).toContain('aria-hidden="true"');
+      shapes.add(mark![1]);
+    }
+    expect(shapes.size).toBe(6);
+    expect(Object.values(workUiStates)).toEqual(['在做', '等你', '等别人', '等你检查', '已做完', '已取消']);
+    // Waiting on something external wins over an unchecked result.
+    const waiting = card(html, '接入新的短信服务商');
+    expect(waiting).toContain('data-state="waiting_others"');
+    expect(waiting).toContain('等别人');
+    expect(waiting).not.toContain('等你检查');
+  });
+
+  it('gives every card a state, title, owner, last action and three quick actions; the reason only on 该我动', async () => {
+    const board = await sampleBoard();
+    const mine = card(show(board, 'mine'), '官网首页首屏改版');
+    expect(mine).toContain('等你检查');
+    expect(mine).toContain('aria-label="负责人：Claude。点开交接"');
+    expect(mine).toMatch(/最后动作 \d+ 分钟前/);
+    expect([...mine.matchAll(/<button type="button">([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['接手', '留言', '打开']);
+    expect(mine).toContain('第 2 版成果等你逐条看');
+    expect(card(show(board, 'all'), '官网首页首屏改版')).not.toContain('第 2 版成果等你逐条看');
+    expect(readable(show(board, 'all'))).not.toMatch(/\d+\s*%/);
+  });
+
+  it('orders the task detail: 要做什么, 成果, 决定 above 检查, 在等什么, 动态, history', async () => {
+    const board = await sampleBoard();
+    board.open('work_sample_tax');
+    const html = render(board);
+    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['what', 'result', 'decision', 'check', 'waiting', 'events', 'history']);
+    expect(html.indexOf('id="work-task-title"')).toBeLessThan(html.indexOf('data-section="what"'));
+    expect(html).toMatch(/最后动作 [^<]+ · 已经跑了 1 轮/);
+    expect(html).not.toMatch(/<progress|role="progressbar"/);
+    // 决定 and 在等什么 only appear when there is one.
+    board.open('work_sample_csv');
+    expect([...render(board).matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['what', 'result', 'check', 'events', 'history']);
+  });
+
+  it('pairs 验收 with a line that says what it means, and tells sent from read', async () => {
+    const board = await sampleBoard();
+    board.open('work_sample_hero');
+    const html = render(board);
+    expect(html.match(/验收/g)).toHaveLength(1);
+    expect(html).toMatch(/验收标准<small>怎么算做完[^<]*<\/small>/);
+    expect(html).toContain('未读');
+    expect(html).toMatch(/已读 \d/);
+    expect(html).toContain('执行者自述');
+    expect(html).toContain('我方核验');
+    expect(html).toContain('人确认');
+    expect(html).toContain('外部系统返回');
+    // A returned row on 第 1 版 stays on record; the other rows are not touched by it.
+    expect(html).toContain('第 1 版 · 退回');
+    expect(html).toContain('点了主按钮，跳到的是 /login，不是 /signup。');
+    board.addNote('work_sample_hero', '主按钮我再点一次看看');
+    expect(render(board)).toContain('已发出 · 未读');
+  });
+
+  it('prints none of the forbidden or retired words anywhere a reader can see', async () => {
+    const board = await sampleBoard();
+    const pages: string[] = [];
+    for (const [view] of workBoardViews) pages.push(show(board, view));
+    for (const state of Object.keys(workUiStates) as WorkUiState[]) pages.push(show(board, 'all', state));
+    board.show('mine');
+    pages.push(render(board, { panel: { kind: 'handoff', id: 'work_sample_tax' } }), render(board, { panel: { kind: 'claim', id: 'work_sample_hero' } }),
+      render(board, { panel: { kind: 'note', id: 'work_sample_hero' } }),
+      render(board, { sentence: '让 Codex 把导出的表头改成中文', draft: workDraftFromSentence('让 Codex 把导出的表头改成中文', board.data) }));
+    board.toggleCatchUp();
+    pages.push(render(board));
+    for (const row of board.data.items) {
+      board.open(row.id);
+      for (const detail of [undefined, 'handoff', 'claim', 'cancel', 'edit'] as const) pages.push(render(board, { detail }));
+    }
+    board.open('work_missing');
+    pages.push(render(board));
+    // Actions on the sample copy write their own lines; those are scanned too.
+    await board.setOwner('work_sample_csv', board.data.people[0], '我来收尾');
+    await board.decide(board.data.decisions[0], 'a');
+    await board.cancel('work_sample_feedback', '不做了');
+    await board.dispatch({ ...workDraftFromSentence('让 Claude 重写定价页，做到三档价格都能下单', board.data), workdir: 'none' });
+    for (const id of ['work_sample_csv', 'work_sample_tax', 'work_sample_feedback', board.data.items.at(-1)!.id]) { board.open(id); pages.push(render(board)); }
+    board.problem = { what: '第 2 条的检查结果没有记下来', why: '本机的任务服务还没有「检查」这个接口，返回 404', next: '证据还在输入框里，再点一次「记下」。' };
+    board.partial = { what: '动态和决定读不到', why: '「动态」返回 500', next: '点「再试一次」重读。' };
+    pages.push(render(board));
+    for (const [status, text] of Object.entries(workRoundEnd)) pages.push(text, workRunOutcome({ status: status as keyof typeof workRoundEnd }));
+
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const sample = workSample(NOW);
+    work.snapshot = { endpoint: ENDPOINT, tasks: [], items: sample.items, goals: sample.goals, projects: sample.projects } as unknown as WorkModel['snapshot'];
+    const goals = (id: string) => {
+      work.goalId = id;
+      return renderToStaticMarkup(createElement(WorkGoalsPanel, {
+        work, projects: sample.projects.filter(project => project.goalId === id).map(project => ({ ...project, total: 2, completed: 1 })),
+        openProject() {}, addDirectory() {}, discuss() {}, toastError() {},
+      }));
+    };
+    pages.push(goals(''), goals(sample.goals[0].id), goals('goal_missing'));
+    for (const kind of ['handoff', 'wakeup'] as const) pages.push(renderToStaticMarkup(createElement(WorkAutomation, { item: sample.items[0], work, sceneId: 'scene', kind })));
+    pages.push(renderToStaticMarkup(createElement(WorkProjectAutomation, { project: sample.projects[0], work })));
+
+    const text = readable(pages.join('\n'));
+    expect(found(text, forbidden)).toEqual([]);
+    expect(found(text, retired)).toEqual([]);
+    for (const match of text.matchAll(/验收.{0,2}/g)) expect(match[0]).toBe('验收标准');
+  });
+
+  it('does not let the interface sources carry the forbidden wording either', () => {
+    const chinese = [...forbidden.filter(word => /[^a-z]/.test(word)), ...retired.filter(word => word !== '运行' && word !== '交付')];
+    const directory = 'desktop/renderer/app/components';
+    for (const name of readdirSync(directory)) {
+      if (!/^work.*\.tsx$/.test(name)) continue;
+      const source = readFileSync(`${directory}/${name}`, 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
+      expect(found(source, chinese), name).toEqual([]);
+      expect(source, name).not.toMatch(/[\u4e00-\u9fff「」（）：，。]\s*(?:运行|交付)|(?:运行|交付)[\u4e00-\u9fff]/);
+    }
+    for (const name of ['work-board.ts', 'work-view-fixtures.ts']) {
+      const source = readFileSync(`desktop/renderer/app/models/${name}`, 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
+      expect(found(source, [...chinese, '运行', '交付']), name).toEqual([]);
+    }
+  });
+
+  it('explains every empty list: why it is empty and what to do next', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = String(input);
+      const body = url.includes('/api/subagent/tasks') ? { endpoint: ENDPOINT, tasks: [], items: [], projects: [], goals: [] }
+        : url.includes('/events') ? { ok: true, data: { events: [], latest: 0, hasMore: false } } : { ok: true, data: [] };
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    expect(board.mode).toBe('live');
+    expect(board.catchUp).toBeUndefined();
+    expect(show(board, 'mine')).toMatch(/现在没有需要你动手的事。<\/p><p>[^<]{8,}/);
+    expect(show(board, 'unclaimed')).toMatch(/还没有人放手让它自己跑的任务。<\/p><p>[^<]{8,}/);
+    expect(show(board, 'doing')).toMatch(/现在没有正在执行的任务。<\/p><p>[^<]{8,}/);
+    expect(show(board, 'all')).toMatch(/还没有任务。<\/p><p>[^<]{8,}/);
+    expect(render(board)).not.toContain('样例');
+  });
+
+  it('keeps real tasks on screen when only 动态 and 决定 cannot be read, and offers the samples instead of swapping them in', async () => {
+    const sample = workSample(NOW);
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => String(input).includes('/api/subagent/tasks')
+      ? new Response(JSON.stringify({ endpoint: ENDPOINT, tasks: [], items: [sample.items[1]], projects: [], goals: [] }), { headers: { 'Content-Type': 'application/json' } })
+      : new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    expect(board.mode).toBe('live');
+    const html = show(board, 'all');
+    expect(html).toContain('官网首页首屏改版');
+    expect(html).not.toContain('把结算页的税费算法换成新规则');
+    expect(html).toMatch(/<strong>动态和决定读不到<\/strong>（本机的任务服务还没有「动态」这个接口，返回 404）。任务照常显示。/);
+    expect(button(html, '再试一次').disabled).toBe(false);
+    expect(button(html, '看样例').disabled).toBe(false);
+    expect(readable(html)).not.toMatch(/\/api\/|events|decisions/);
+    board.showSample();
+    expect(render(board)).toContain('现在显示的是样例任务，不是你的真实任务');
+  });
+});
+
+describe('handoff', () => {
+  it('cannot be submitted without a reason', async () => {
+    const board = await sampleBoard();
+    const task = board.tasks.find(row => row.item.id === 'work_sample_csv')!;
+    const panel = (initialReason: string, claim = false) => renderToStaticMarkup(createElement(WorkHandoffPanel, {
+      task, people: board.data.people, busy: false, claim, initialReason, onSubmit() {}, onClose() {},
+    }));
+    expect(button(panel(''), '交接').disabled).toBe(true);
+    expect(button(panel('   '), '交接').disabled).toBe(true);
+    expect(button(panel('字段定了，我来收尾'), '交接').disabled).toBe(false);
+    expect(button(panel('', true), '接手').disabled).toBe(true);
+    expect(panel('')).toContain('一句理由（必填）');
+    // Who had it before stays visible, and the current owner is not offered as a choice.
+    expect(panel('')).toContain('之前：阿青');
+    expect(panel('')).not.toMatch(/<option[^>]*>\s*Codex/);
+  });
+
+  it('writes one line to 动态 saying who handed over to whom, and how far they got', async () => {
+    const board = await sampleBoard();
+    expect(await board.setOwner('work_sample_csv', { kind: 'human', display: '你' }, '我来收尾')).toBe(true);
+    const task = board.tasks.find(row => row.item.id === 'work_sample_csv')!;
+    expect(task.owner).toBe('你');
+    expect(task.item.ownerHistory).toHaveLength(3);
+    const line = board.data.events.at(-1)!;
+    expect(line).toMatchObject({ type: 'owner_changed', workId: 'work_sample_csv', title: 'Codex交给你：我来收尾', source: 'human_confirmed' });
+    expect(line.detail).toContain('Codex做到：');
+  });
+});
+
+describe('checks', () => {
+  it('cannot record 通过 — or any result — without evidence, and cannot complete until every row passed', async () => {
+    const board = await sampleBoard();
+    const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const checks = workChecks(board.data, task.item, task.version);
+    const list = (evidence?: string, result: 'pass' | 'return' | 'pending' = 'pass') => renderToStaticMarkup(createElement(WorkChecks, {
+      task, checks, version: task.version, busy: false, initialDraft: { criterionId: checks[1].criterion.id, result, evidence },
+      onJudge: async () => true, onComplete() {},
+    }));
+    expect(button(list(), '记下「通过」').disabled).toBe(true);
+    expect(button(list('  '), '记下「通过」').disabled).toBe(true);
+    expect(button(list('点了主按钮，跳到 /signup'), '记下「通过」').disabled).toBe(false);
+    expect(button(list('', 'return'), '记下「退回」').disabled).toBe(true);
+    expect(button(list('', 'pending'), '记下「待看」').disabled).toBe(true);
+    const html = list();
+    expect([...html.matchAll(/<li data-result="([^"]+)"/g)].map(match => match[1])).toEqual(['pass', 'pending', 'pending']);
+    expect(html).toContain('证据：阿青重新截图核对');
+    expect(button(html, '标记完成').disabled).toBe(true);
+  });
+
+  it('returns one row without touching the others, and lets only the reader complete once all passed', async () => {
+    const board = await sampleBoard();
+    const hero = () => board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const rows = () => workChecks(board.data, hero().item, 2);
+    await board.judge('work_sample_hero', rows()[1].criterion, 1, 2, 'return', '还是跳到 /login');
+    expect(rows().map(row => row.verdict?.result)).toEqual(['pass', 'return', undefined]);
+    expect(hero().state).toBe('waiting_check');
+    await board.judge('work_sample_hero', rows()[1].criterion, 1, 2, 'pass', '改好了，跳到 /signup');
+    await board.judge('work_sample_hero', rows()[2].criterion, 2, 2, 'pass', 'Lighthouse 93');
+    // The earlier judgement on the same row is kept, not overwritten.
+    expect(rows()[1].history.map(row => row.evidence)).toContain('还是跳到 /login');
+    const done = renderToStaticMarkup(createElement(WorkChecks, { task: hero(), checks: rows(), version: 2, busy: false, onJudge: async () => true, onComplete() {} }));
+    expect(button(done, '标记完成').disabled).toBe(false);
+    await board.complete(hero());
+    expect(hero().state).toBe('done');
+    expect(board.data.events.at(-1)).toMatchObject({ type: 'work_completed', source: 'human_confirmed' });
+  });
+});
+
+describe('decision card', () => {
+  const open = () => workSample(NOW).decisions[0];
+  const cardOf = (props: Partial<Parameters<typeof WorkDecisionCard>[0]>) =>
+    renderToStaticMarkup(createElement(WorkDecisionCard, { decision: open(), busy: false, onDecide() {}, onDefer() {}, ...props }));
+
+  it('shows the question, each option with what follows, a recommendation, and the three actions', () => {
+    const html = cardOf({});
+    expect(html).toContain('旧订单要不要按新税率重算？');
+    expect(html).toMatch(/A\. 只算新订单<\/strong><span>旧订单金额不变/);
+    expect(html).toMatch(/B\. 全部重算<\/strong><span>规则只剩一套/);
+    expect(html).toContain('建议：A，因为月底前财务来不及把旧订单重新核一遍。');
+    expect(html).toContain('以后同类的事：默认不动历史数据，除非财务明确要求。');
+    expect([...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['选 A', '选 B', '先不决定']);
+  });
+
+  it('will not defer without a reason and a time to look again', () => {
+    expect(button(cardOf({ initialMode: 'defer' }), '先放着').disabled).toBe(true);
+    expect(button(cardOf({ initialMode: 'defer', initialDefer: { reason: '等财务回话', reviewAt: '' } }), '先放着').disabled).toBe(true);
+    expect(button(cardOf({ initialMode: 'defer', initialDefer: { reason: '', reviewAt: '2026-12-01T10:00' } }), '先放着').disabled).toBe(true);
+    expect(button(cardOf({ initialMode: 'defer', initialDefer: { reason: '等财务回话', reviewAt: '2026-12-01T10:00' } }), '先放着').disabled).toBe(false);
+  });
+
+  it('folds into one line once decided, and still says how to change it', async () => {
+    const board = await sampleBoard();
+    await board.decide(board.data.decisions[0], 'a');
+    const decided = board.data.decisions[0];
+    expect(decided).toMatchObject({ status: 'decided', choice: 'a', decidedBy: '你' });
+    const html = cardOf({ decision: decided });
+    expect(html).toContain('<strong>已定</strong>：旧订单要不要按新税率重算？ → A. 只算新订单');
+    expect(button(html, '怎么改主意').disabled).toBe(false);
+    expect(html).not.toContain('<article');
+    // The task stops waiting on the reader once the decision is made.
+    expect(board.tasks.find(row => row.item.id === 'work_sample_tax')!.state).not.toBe('waiting_you');
+  });
+});
+
+describe('one-sentence dispatch', () => {
+  it('always shows who does it, how it counts as finished and the working directory, and marks what the sentence left out', async () => {
+    const board = await sampleBoard();
+    const draft = workDraftFromSentence('让 Codex 把导出的表头改成中文', board.data);
+    expect(draft).toMatchObject({ title: '把导出的表头改成中文', owner: { kind: 'executor', id: 'codex' }, criteria: [] });
+    expect(workDraftMissing(draft)).toEqual(['criteria', 'workdir']);
+    const html = renderToStaticMarkup(createElement(WorkDispatch, {
+      data: board.data, projectId: '', busy: false, initialSentence: '让 Codex 把导出的表头改成中文', initialDraft: draft, onDispatch: async () => true,
+    }));
+    for (const label of ['谁来做', '怎么算做完', '有没有工作目录']) expect(html).toContain(label);
+    expect(html.match(/data-missing="true"/g)).toHaveLength(2);
+    expect(html).toContain('这句话里没说做到什么算完');
+    expect(html).toContain('这句话里没说在哪个目录里做');
+    expect(html).toContain('还没有派出去');
+    expect(button(html, '派出去').disabled).toBe(true);
+  });
+
+  it('reads the owner, the task and the finish line out of a full sentence, and sends nothing before confirmation', async () => {
+    const board = await sampleBoard();
+    const draft = workDraftFromSentence('让 Claude 重写官网改版的定价页，做到三档价格都能下单、手机上不横向滚动', board.data);
+    expect(draft).toMatchObject({
+      title: '重写官网改版的定价页', owner: { display: 'Claude' }, criteria: ['三档价格都能下单', '手机上不横向滚动'],
+      projectId: 'proj_sample_site', workdir: 'project',
+    });
+    expect(workDraftMissing(draft)).toEqual([]);
+    const before = board.data.items.length;
+    const html = renderToStaticMarkup(createElement(WorkDispatch, { data: board.data, projectId: '', busy: false, initialDraft: draft, onDispatch: async () => true }));
+    expect(button(html, '派出去').disabled).toBe(false);
+    expect(board.data.items).toHaveLength(before);
+    expect(await board.dispatch(draft)).toBe(true);
+    const created = board.data.items.at(-1)!;
+    expect(created).toMatchObject({ title: '重写官网改版的定价页', owner: { kind: 'executor', id: 'claude' }, workdirPolicy: 'project' });
+    expect(created.criteria?.map(row => row.text)).toEqual(['三档价格都能下单', '手机上不横向滚动']);
+    expect(workDraftMissing(workDraftFromSentence('整理一下上周的会议记录', board.data))).toEqual(['owner', 'criteria', 'workdir']);
+  });
+});
+
+describe('catching up after being away', () => {
+  const event = (seq: number): WorkEvent => ({
+    seq, id: `event_${seq}`, type: 'note_added', at: NOW - (20 - seq) * 60_000, workId: 'work_sample_hero',
+    actor: { kind: 'being', display: '阿青' }, source: 'verified', title: `第 ${seq} 条留言`,
+  });
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  /** A task service holding `total` updates; requests for anything after `failAfter` fail. */
+  function service(state: { total: number; failAfter?: number }) {
+    const sample = workSample(NOW);
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/subagent/tasks') return json({ endpoint: ENDPOINT, tasks: [], items: [sample.items[1]], projects: [], goals: [] });
+      if (url.pathname === '/api/work/decisions') return json({ ok: true, data: [] });
+      const since = Number(url.searchParams.get('since'));
+      if (state.failAfter !== undefined && since >= state.failAfter) return json({ ok: false, error: { code: 'unavailable', message: '任务服务正在重启' } }, 503);
+      const last = Math.min(state.total, state.failAfter ?? state.total);
+      const events = Array.from({ length: Math.max(0, last - since) }, (_, index) => event(since + index + 1));
+      return json({ ok: true, data: { events, latest: state.total, hasMore: last < state.total } });
+    }));
+  }
+  async function returning(seen: number, state: { total: number; failAfter?: number }) {
+    localStorage.setItem(`beings:work-seen:${ENDPOINT}`, String(seen));
+    service(state);
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    return board;
+  }
+  const banner = (html: string) => /<section[^>]*aria-label="你不在期间的动态".*?<\/section>/s.exec(html)?.[0] || '';
+
+  it('says exactly as many updates as the task service returned since the reader left', async () => {
+    const state = { total: 8 };
+    const board = await returning(3, state);
+    expect(board.catchUp?.events.map(row => row.seq)).toEqual([4, 5, 6, 7, 8]);
+    const html = render(board);
+    expect(banner(html)).toContain('你不在期间的 5 条动态，已补齐');
+    expect(banner(html).match(/<li>/g)).toHaveLength(5);
+    expect(banner(html)).toMatch(/<ol[^>]*hidden=""/);
+    expect(html).not.toMatch(/<dialog|role="alertdialog"/);
+    // One line, not one notice per update; expanded on request.
+    board.toggleCatchUp();
+    expect(banner(render(board))).not.toMatch(/<ol[^>]*hidden=""/);
+    expect(localStorage.getItem(`beings:work-seen:${ENDPOINT}`)).toBe('8');
+
+    // Coming back a second time only counts what is new since then.
+    board.dismissCatchUp();
+    state.total = 12;
+    await board.sync(true);
+    expect(board.catchUp?.events.map(row => row.seq)).toEqual([9, 10, 11, 12]);
+    expect(banner(render(board))).toContain('你不在期间的 4 条动态，已补齐');
+    expect(board.data.events).toHaveLength(12);
+  });
+
+  it('stays quiet when nothing happened, and on a first visit with nothing to compare against', async () => {
+    expect((await returning(8, { total: 8 })).catchUp).toBeUndefined();
+    expect((await returning(0, { total: 8 })).catchUp).toBeUndefined();
+  });
+
+  it('says how many it got and how many it could not get when the catch-up breaks off, with the reason', async () => {
+    const board = await returning(3, { total: 10, failAfter: 8 });
+    expect(board.mode).toBe('live');
+    const html = banner(render(board));
+    expect(html).toContain('已补 5 条，另 2 条取不到');
+    expect(html).toContain('任务服务正在重启');
+    expect(html).toContain('返回 503');
+    expect(button(html, '再试一次').disabled).toBe(false);
+    expect(html.match(/<li>/g)).toHaveLength(5);
+  });
+
+  it('renders the banner as a status line that can be dismissed', () => {
+    const html = renderToStaticMarkup(createElement(WorkCatchUpBanner, {
+      catchUp: { events: [event(1), event(2)], missing: 0, open: true }, titleOf: () => '官网首页首屏改版',
+      onToggle() {}, onDismiss() {}, onRetry() {}, onOpen() {},
+    }));
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-expanded="true"');
+    expect(button(html, '知道了').disabled).toBe(false);
+  });
+});
+
+describe('problems', () => {
+  it('always carry what happened, why, and what to do next', async () => {
+    const html = renderToStaticMarkup(createElement(WorkProblemNote, {
+      problem: { what: '没能把任务交给「Codex」', why: '本机的任务服务还没有「交接」这个接口，返回 404。', next: '任务还在原来的人手上。点负责人再交一次。' },
+    }));
+    expect(html).toBe('<div class="' + /class="([^"]*)"/.exec(html)![1] + '" data-tone="error" role="alert"><p><strong>没能把任务交给「Codex」</strong>（本机的任务服务还没有「交接」这个接口，返回 404）。任务还在原来的人手上。点负责人再交一次。</p></div>');
+
+    // A failed action against the real task service reports all three, and never the request path.
+    const sample = workSample(NOW);
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => String(input).includes('/api/subagent/tasks')
+      ? new Response(JSON.stringify({ endpoint: ENDPOINT, tasks: [], items: [sample.items[1]], projects: [], goals: [] }), { headers: { 'Content-Type': 'application/json' } })
+      : init?.method === 'POST' ? new Response(JSON.stringify({ ok: false, error: { code: 'stale', message: '这一版已经不是最新的成果' } }), { status: 409, headers: { 'Content-Type': 'application/json' } })
+      : new Response(JSON.stringify({ ok: true, data: String(input).includes('/events') ? { events: [], latest: 0, hasMore: false } : [] }), { headers: { 'Content-Type': 'application/json' } })));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    expect(await board.judge(sample.items[1].id, sample.items[1].criteria![0], 0, 2, 'pass', '看过了')).toBe(false);
+    expect(board.problem).toEqual({ what: '第 1 条的检查结果没有记下来', why: '这一版已经不是最新的成果（「检查」返回 409）', next: '证据还在输入框里，再点一次「记下」。' });
+    expect(readable(render(board))).not.toMatch(/\/api\/|verdicts/);
+  });
+
+  it('lists tasks by who has to move, not by time', () => {
+    const data = workSample(NOW);
+    const tasks = data.items.map(row => workTaskView(data, row));
+    const all = workViewTasks(tasks, 'all', { state: 'open', owner: '', project: '' });
+    const order = all.map(row => row.nextActor);
+    expect(order).toEqual([...order].sort((a, b) => ['you', 'executor', 'being', 'nobody'].indexOf(a) - ['you', 'executor', 'being', 'nobody'].indexOf(b)));
+    expect(all.every(row => row.state !== 'done' && row.state !== 'cancelled')).toBe(true);
+    expect(workViewTasks(tasks, 'doing', { state: 'open', owner: '', project: '' }).map(row => row.item.id)).toEqual(['work_sample_csv']);
+    expect(workViewTasks(tasks, 'all', { state: 'open', owner: '', project: 'proj_sample_site' }).map(row => row.item.id).sort()).toEqual(['work_sample_hero', 'work_sample_notes']);
+  });
+});

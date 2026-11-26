@@ -35,13 +35,13 @@ export function WorkProjectAutomation({ project, work }: { project: WorkProject;
         <option value="">由 Being 按任务选择</option>
         {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
       </select></label>
-      <label>默认审核执行器<select value={reviewerAvailable ? reviewer : '__unavailable'} onChange={event => setReviewer(event.target.value)}>
+      <label>默认复查执行器<select value={reviewerAvailable ? reviewer : '__unavailable'} onChange={event => setReviewer(event.target.value)}>
         {!reviewerAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
-        <option value="">关闭默认审核</option>
+        <option value="">不自动复查</option>
         {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
       </select></label>
-      {reviewer && <label>默认审核指令<textarea value={instruction} required maxLength={1000} rows={2} onChange={event => setInstruction(event.target.value)} /></label>}
-      <p>任务自己的执行器和审核规则优先。默认审核在任务执行成功后自动交接一次。</p>
+      {reviewer && <label>默认复查指令<textarea value={instruction} required maxLength={1000} rows={2} onChange={event => setInstruction(event.target.value)} /></label>}
+      <p>任务自己的执行器和复查规则优先。默认复查在任务交了成果后自动做一次。</p>
       <button type="submit" className={styles.primaryButton} disabled={saving || !executorAvailable || !reviewerAvailable}>保存项目规则</button>
       {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? styles.itemError : undefined}>{notice.text}</p>}
     </form>
@@ -83,13 +83,13 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
     }
   };
   const submit = (event: FormEvent) => { event.preventDefault(); void save(true); };
-  const title = kind === 'handoff' ? '审核交接' : '自动唤醒';
+  const title = kind === 'handoff' ? '交了成果自动复查' : '到时候自动开始';
   return <details className={styles.automationRule}>
     <summary>{title}<span>{rule ? stateLabel[rule.status] : '未启用'}</span></summary>
     {rule?.error && <p role="status" className={styles.itemError}>{rule.error}</p>}
-    {rule?.runId && <button type="button" onClick={() => work.select(rule.runId!)}>打开本次运行</button>}
+    {rule?.runId && <button type="button" onClick={() => work.select(rule.runId!)}>打开这次执行</button>}
     <form onSubmit={submit} aria-label={title}>
-      <p>{kind === 'handoff' ? '任务进入待审核时，将当前结果交给指定执行器。' : '待办或阻塞的任务在满足条件时自动启动一次。'}</p>
+      <p>{kind === 'handoff' ? '任务交了成果以后，把成果交给指定的执行器再看一遍。' : '还没开始或停住的任务，条件满足时自动开始一次。'}</p>
       {kind === 'wakeup' && <label>触发条件
         <select aria-label="触发条件" value={trigger} onChange={event => setTrigger(event.target.value as WorkWakeupTrigger['kind'])}>
           <option value="children_done">全部子任务完成</option>
@@ -97,13 +97,13 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
           <option value="at">到达指定时间</option>
         </select>
       </label>}
-      {kind === 'wakeup' && trigger === 'task_done' && <label>等待任务
-        <select required aria-label="等待任务" value={dependency} onChange={event => setDependency(event.target.value)}>
+      {kind === 'wakeup' && trigger === 'task_done' && <label>等哪个任务
+        <select required aria-label="等哪个任务" value={dependency} onChange={event => setDependency(event.target.value)}>
           <option value="">选择同项目任务</option>
           {work.snapshot?.items?.filter(row => row.id !== item.id && row.projectId === item.projectId).map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
         </select>
       </label>}
-      {kind === 'wakeup' && trigger === 'at' && <label>唤醒时间
+      {kind === 'wakeup' && trigger === 'at' && <label>什么时候开始
         <input required type="datetime-local" value={at} onChange={event => setAt(event.target.value)} />
       </label>}
       <label>执行器
@@ -113,12 +113,12 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
           {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>
-      <label>本轮指令<textarea required maxLength={1000} rows={3} value={instruction} onChange={event => setInstruction(event.target.value)} /></label>
+      <label>这一轮要做什么<textarea required maxLength={1000} rows={3} value={instruction} onChange={event => setInstruction(event.target.value)} /></label>
       {error && <p role="alert" className={styles.itemError}>{error}</p>}
       <div className={styles.itemActions}>
         <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || !item.projectId || !executor || !executorAvailable || rule?.status === 'starting'}>启用一次</button>
         {(rule || (kind === 'handoff' && !item.projectHandoffDisabled && work.projects.find(project => project.id === item.projectId)?.rules?.handoff)) &&
-          <button type="button" disabled={busy || !sceneId || rule?.status === 'starting'} onClick={() => void save(false)}>{rule ? '移除规则' : '跳过项目默认审核'}</button>}
+          <button type="button" disabled={busy || !sceneId || rule?.status === 'starting'} onClick={() => void save(false)}>{rule ? '移除规则' : '这个任务不做项目默认的复查'}</button>}
       </div>
     </form>
   </details>;
