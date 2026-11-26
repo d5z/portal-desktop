@@ -1,0 +1,232 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import {
+  workActorLabel, workChecks, workClock, workOwnerLabel, workRunOutcome, workSourceLabels,
+  type WorkBoardModel, type WorkTaskView,
+} from '../models/work-board';
+import { workWaitingKinds } from '../models/work-view';
+import { WorkChecks } from './work-checks';
+import { WorkDecisionCard } from './work-decision-card';
+import { WorkHandoffPanel } from './work-handoff';
+import { WorkOwnerButton, WorkStateMark } from './work-task-card';
+import styles from './work-board.module.scss';
+
+export interface WorkTaskAction { label: string; run: () => void; danger?: boolean }
+export interface WorkBoardHost {
+  /** Open the conversation of one execution. Absent where there is none to open (sample tasks). */
+  openRun?: (id: string) => void;
+  openGoal?: (id: string) => void;
+  taskActions?: (task: WorkTaskView) => WorkTaskAction[];
+  /** Per-task settings that predate this layout; rendered folded, after the fixed sections. */
+  taskSettings?: (task: WorkTaskView) => ReactNode;
+  /** Per-project settings, rendered folded under 全部 when it is narrowed to one project. */
+  projectSettings?: (projectId: string) => ReactNode;
+}
+
+function Section({ id, title, subtitle, action, children }: { id: string; title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
+  return <section className={styles.section} aria-labelledby={`work-section-${id}`} data-section={id}>
+    <header><h3 id={`work-section-${id}`}>{title}</h3>{subtitle && <p>{subtitle}</p>}{action}</header>
+    {children}
+  </section>;
+}
+
+/**
+ * The order is fixed: 标题/状态/负责人 → 要做什么 → 现在的成果 → 决定（有才显示）→ 检查 →
+ * 在等什么（有才显示）→ 动态 → 这一路做过什么.
+ */
+export function WorkTaskDetail({ board, task, host, initialPanel }: {
+  board: WorkBoardModel; task: WorkTaskView; host: WorkBoardHost; initialPanel?: 'handoff' | 'claim' | 'cancel' | 'edit';
+}) {
+  const { item } = task;
+  const data = board.data;
+  const [panel, setPanel] = useState(initialPanel);
+  const [viewing, setViewing] = useState<{ id: string; version: number }>();
+  const [note, setNote] = useState('');
+  const [criterion, setCriterion] = useState('');
+  const [reason, setReason] = useState('');
+  const [draft, setDraft] = useState({ title: item.title, goal: item.goal || '', nonGoals: item.nonGoals?.join('\n') || '', specification: item.specification || '' });
+  const version = viewing?.id === item.id ? viewing.version : task.version;
+  const versions = (item.executions || []).filter(execution => execution.deliveryVersion).sort((a, b) => a.deliveryVersion! - b.deliveryVersion!);
+  const shown = versions.find(execution => execution.deliveryVersion === version);
+  const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
+  const nameOf = (executor: string) => data.people.find(person => person.kind === 'executor' && person.id === executor)?.display || executor || '没记是谁';
+  const decisions = data.decisions.filter(decision => decision.workId === item.id)
+    .sort((a, b) => Number(a.status === 'decided') - Number(b.status === 'decided') || b.createdAt - a.createdAt);
+  const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
+  const closed = task.state === 'done' || task.state === 'cancelled';
+  const actions = host.taskActions?.(task) || [];
+  const settings = host.taskSettings?.(task);
+  const menuId = `work-task-menu-${item.id}`;
+  const submit = (event: FormEvent, value: string, send: (text: string) => Promise<boolean>, clear: () => void) => {
+    event.preventDefault();
+    if (value.trim() && !board.busy) void send(value.trim()).then(sent => { if (sent) clear(); });
+  };
+
+  return <article className={styles.detail} aria-labelledby="work-task-title">
+    <header className={styles.detailHead}>
+      <h2 id="work-task-title" tabIndex={-1}>{item.title}</h2>
+      <div className={styles.detailFacts}>
+        <WorkStateMark state={task.state} />
+        <WorkOwnerButton owner={task.owner} onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
+        <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
+      </div>
+      {task.why && <p className={styles.why}>{task.why}</p>}
+      <div className={styles.detailActions}>
+        {!task.active && item.owner?.kind === 'executor' && (task.state === 'doing' || task.state === 'waiting_check') && <button type="button"
+          disabled={board.busy || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
+        {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
+        {!closed && <button type="button" onClick={() => setPanel(panel === 'cancel' ? undefined : 'cancel')}>取消任务</button>}
+        {!!actions.length && <>
+          <button type="button" className={styles.menuTrigger} popoverTarget={menuId} aria-haspopup="menu">更多</button>
+          <div id={menuId} className={styles.menu} popover="auto" role="menu" aria-label="更多任务操作"
+            onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
+            {actions.map(action => <button key={action.label} type="button" role="menuitem" data-danger={action.danger || undefined} onClick={action.run}>{action.label}</button>)}
+          </div>
+        </>}
+      </div>
+      {(panel === 'handoff' || panel === 'claim') && <WorkHandoffPanel key={panel} task={task} people={data.people} busy={board.busy} claim={panel === 'claim'}
+        onClose={() => setPanel(undefined)}
+        onSubmit={(person, why) => void board.setOwner(item.id, person, why).then(done => { if (done) setPanel(undefined); })} />}
+      {panel === 'cancel' && <form className={styles.panel} role="dialog" aria-label={`取消「${item.title}」`}
+        onKeyDown={event => { if (event.key === 'Escape') setPanel(undefined); }}
+        onSubmit={event => submit(event, reason, text => board.cancel(item.id, text), () => { setReason(''); setPanel(undefined); })}>
+        <label>为什么取消（必填）
+          <input autoFocus value={reason} maxLength={200} disabled={board.busy} onChange={event => setReason(event.target.value)} />
+        </label>
+        <div className={styles.panelActions}>
+          <button type="button" disabled={board.busy} onClick={() => setPanel(undefined)}>不取消了</button>
+          <button type="submit" className={styles.primary} disabled={board.busy || !reason.trim()}>取消这个任务</button>
+        </div>
+      </form>}
+    </header>
+
+    <Section id="what" title="要做什么" action={!closed && panel !== 'edit' &&
+      <button type="button" onClick={() => setPanel('edit')}>改一改</button>}>
+      {panel === 'edit' && <form className={styles.panel} aria-label="改「要做什么」" onKeyDown={event => { if (event.key === 'Escape') setPanel(undefined); }}
+        onSubmit={event => {
+          event.preventDefault();
+          if (draft.title.trim() && !board.busy) void board.edit(task, {
+            title: draft.title.trim(), goal: draft.goal.trim(), specification: draft.specification.trim(),
+            nonGoals: draft.nonGoals.split('\n').map(value => value.trim()).filter(Boolean),
+          }).then(saved => { if (saved) setPanel(undefined); });
+        }}>
+        <label>标题<input autoFocus required maxLength={200} value={draft.title} disabled={board.busy} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
+        <label>目标<textarea rows={2} value={draft.goal} disabled={board.busy} onChange={event => setDraft({ ...draft, goal: event.target.value })} /></label>
+        <label>非目标（每行一条）<textarea rows={2} value={draft.nonGoals} disabled={board.busy} onChange={event => setDraft({ ...draft, nonGoals: event.target.value })} /></label>
+        <label>补充说明<textarea rows={3} value={draft.specification} disabled={board.busy} onChange={event => setDraft({ ...draft, specification: event.target.value })} /></label>
+        <p className={styles.hint}>标准不在这里改：它只能加，不能改。</p>
+        <div className={styles.panelActions}>
+          <button type="button" disabled={board.busy} onClick={() => setPanel(undefined)}>不改了</button>
+          <button type="submit" className={styles.primary} disabled={board.busy || !draft.title.trim()}>存下来</button>
+        </div>
+      </form>}
+      <dl className={styles.what}>
+        {task.goal && <div><dt>为什么做</dt><dd>
+          {host.openGoal ? <button type="button" className={styles.link} onClick={() => host.openGoal!(task.goal!.id)}>{task.goal.title}</button> : task.goal.title}
+          {task.goal.outcome && <span className={styles.meta}> · {task.goal.outcome}</span>}
+        </dd></div>}
+        <div><dt>目标</dt><dd>{item.goal || item.description || '没写。'}</dd></div>
+        <div><dt>非目标</dt><dd>{item.nonGoals?.length ? <ul>{item.nonGoals.map((value, index) => <li key={index}>{value}</li>)}</ul> : '没写。'}</dd></div>
+        {item.specification && <div><dt>补充说明</dt><dd>{item.specification}</dd></div>}
+        <div><dt>验收标准<small>怎么算做完。下面的「检查」就按这几条一条一条对。</small></dt><dd>
+          {item.criteria?.length ? <ol className={styles.criteria}>{item.criteria.map((row, index) => <li key={row.id}><strong>第 {index + 1} 条</strong> {row.text}</li>)}</ol>
+            : item.acceptanceCriteria?.length ? <>
+              <ul>{item.acceptanceCriteria.map((value, index) => <li key={index}>{value}</li>)}</ul>
+              <p className={styles.hint}>这几条是旧格式，没有编号，不能逐条检查。把要检查的在下面重新加一遍。</p>
+            </> : <p className={styles.empty}>还没写。没有标准，之后就没法逐条检查——在下面加第一条。</p>}
+          {!closed && <form className={styles.inline} onSubmit={event => submit(event, criterion, text => board.addCriterion(item.id, text), () => setCriterion(''))}>
+            <input aria-label="加一条标准" value={criterion} maxLength={300} disabled={board.busy} placeholder="加一条：做到什么才算完" onChange={event => setCriterion(event.target.value)} />
+            <button type="submit" disabled={board.busy || !criterion.trim()}>加一条</button>
+          </form>}
+          {!closed && <p className={styles.hint}>只能加，不能改：改了，之前的检查就对不上了。</p>}
+        </dd></div>
+        <div><dt>工作目录</dt><dd>{item.workdirPolicy === 'none' ? '不需要目录。' : item.workdirPolicy === 'isolated' ? '每次执行单独开一个空目录。'
+          : task.project ? `${task.project.name} · ${task.project.directory}` : '没有指定。'}</dd></div>
+      </dl>
+    </Section>
+
+    <Section id="result" title="现在的成果" subtitle={task.version ? `一共交过 ${versions.length || 1} 版，最新是第 ${task.version} 版。` : undefined}>
+      {!task.version ? <p className={styles.empty}>还没有交过成果。等这次执行交了第 1 版，会出现在这里。</p> : <>
+        {versions.length > 1 && <div className={styles.versions} role="group" aria-label="切换成果版本">
+          {versions.map(execution => <button key={execution.deliveryVersion} type="button" aria-pressed={execution.deliveryVersion === version}
+            onClick={() => setViewing({ id: item.id, version: execution.deliveryVersion! })}>第 {execution.deliveryVersion} 版</button>)}
+        </div>}
+        <p className={styles.resultLead}><strong>第 {version} 版</strong>{version === item.acceptedDeliveryVersion ? '（你确认过的那一版）' : ''}
+          <span className={styles.meta}> · {shown ? `${nameOf(shown.executor)} 交的 · ${workClock(shown.at)}` : item.latestDelivery ? workClock(item.latestDelivery.at) : ''}</span></p>
+        {files.length ? <ul className={styles.files} aria-label={`第 ${version} 版改了哪些文件`}>
+          {files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}
+        </ul> : <p className={styles.empty}>这一版没有列出改了哪些文件。打开下面「这一路做过什么」里对应的那次执行，看它实际做了什么。</p>}
+      </>}
+      {!!item.artifacts.length && <ul className={styles.files} aria-label="另外附上的链接和文件">
+        {item.artifacts.map(value => <li key={value}><span>{value}</span></li>)}
+      </ul>}
+    </Section>
+
+    {!!decisions.length && <Section id="decision" title="决定" subtitle="要你来定的事。选了才会接着往下做。">
+      {decisions.map(decision => <WorkDecisionCard key={decision.id} decision={decision} busy={board.busy}
+        onDecide={choice => void board.decide(decision, choice)} onDefer={(why, reviewAt) => void board.defer(decision, why, reviewAt)} />)}
+    </Section>}
+
+    <Section id="check" title="检查" subtitle={task.version ? `对照第 ${version} 版成果，一条一条看。每个结果都要写证据。` : '一条一条看，每个结果都要写证据。'}>
+      <WorkChecks key={`${item.id}:${version}`} task={task} checks={workChecks(data, item, version)} version={version} busy={board.busy}
+        onJudge={(check, result, evidence) => board.judge(item.id, check.criterion, check.index, version, result, evidence)}
+        onComplete={() => void board.complete(task)} />
+    </Section>
+
+    {item.waiting && <Section id="waiting" title="在等什么">
+      <dl className={styles.what}>
+        <div><dt>等谁</dt><dd>{item.waiting.on || '没写。'}</dd></div>
+        <div><dt>等什么</dt><dd>{workWaitingKinds[item.waiting.kind]}{item.waiting.detail ? `：${item.waiting.detail}` : '。没写具体在等什么。'}</dd></div>
+        <div><dt>从什么时候开始等</dt><dd><time dateTime={new Date(item.waiting.since).toISOString()}>{workClock(item.waiting.since)}</time></dd></div>
+      </dl>
+    </Section>}
+
+    <Section id="events" title="动态" subtitle="最新的在最下面。每条都写了是谁说的，以及有没有被读到。">
+      {events.length ? <ol className={styles.events}>
+        {events.map(event => <li key={event.id} data-unread={!event.readAt || undefined}>
+          <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
+          <div>
+            <p><strong>{workActorLabel(event.actor)}</strong>：{event.title}</p>
+            {event.detail && <p className={styles.eventDetail}>{event.detail}</p>}
+            <p className={styles.eventMeta}>
+              <span className={styles.source}>{workSourceLabels[event.source]}</span>
+              <span>{event.readAt ? `已读 ${workClock(event.readAt)}` : event.actor.kind === 'human' ? '已发出 · 未读' : '未读'}</span>
+            </p>
+          </div>
+        </li>)}
+      </ol> : <p className={styles.empty}>还没有发生什么。有人动了这个任务，这里会多一行。</p>}
+      {!!item.notes.length && !events.length && <details className={styles.checkHistory}>
+        <summary>更早的留言（{item.notes.length}，当时没有记来源）</summary>
+        {item.notes.map((entry, index) => <p key={index} className={styles.evidence}>{entry.text}<span className={styles.meta}> · {workClock(entry.at)}</span></p>)}
+      </details>}
+      <form className={styles.inline} onSubmit={event => submit(event, note, text => board.addNote(item.id, text), () => setNote(''))}>
+        <input id="work-task-note" aria-label="留言" value={note} maxLength={2000} disabled={board.busy} placeholder="留一句话给接手的人" onChange={event => setNote(event.target.value)} />
+        <button type="submit" disabled={board.busy || !note.trim()}>留言</button>
+      </form>
+    </Section>
+
+    <Section id="history" title="这一路做过什么" subtitle={`每一行是一次执行，点开看细节。一共 ${task.rounds} 轮。`}>
+      {item.runIds.length ? <div className={styles.rounds}>
+        {item.runIds.map((id, index) => {
+          const run = data.runs.find(row => row.id === id);
+          const execution = item.executions?.find(row => row.taskId === id);
+          return <details key={id}>
+            <summary><strong>第 {index + 1} 轮</strong>
+              <span>{nameOf(run?.executor || execution?.executor || '')}</span>
+              <span>{run ? `${workClock(run.createdAt)} 开始` : execution ? workClock(execution.at) : ''}</span>
+              <span>{workRunOutcome(run, execution?.deliveryVersion)}</span>
+            </summary>
+            {run?.error && <p className={styles.eventDetail}>{run.error}</p>}
+            {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
+            {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
+            {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>
+              : <p className={styles.meta}>{board.mode === 'sample' ? '样例任务没有对话记录可以打开。' : '这次执行的对话还没同步过来，过一会儿再点开。'}</p>}
+          </details>;
+        })}
+      </div> : <p className={styles.empty}>还没有执行过。{item.owner?.kind === 'executor' ? '执行器开始做以后，每一轮会在这里留一行。'
+        : item.owner ? `现在在${workOwnerLabel(item.owner)}手上，没有交给执行器。` : '这个任务没有记负责人，也没有交给执行器。点上面的负责人交给一个。'}</p>}
+      {(item.ownerHistory?.length || 0) > 1 && <p className={styles.meta}>换过 {item.ownerHistory!.length - 1} 次负责人：{item.ownerHistory!.map(owner => workOwnerLabel(owner)).join(' → ')}</p>}
+    </Section>
+
+    {settings && <details className={styles.settings}><summary>更多设置</summary>{settings}</details>}
+  </article>;
+}

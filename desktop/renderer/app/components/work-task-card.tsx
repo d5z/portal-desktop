@@ -1,0 +1,54 @@
+import type { ReactNode } from 'react';
+import { workAgo, type WorkTaskView } from '../models/work-board';
+import { workUiStates, type WorkUiState } from '../models/work-view';
+import styles from './work-board.module.scss';
+
+/** Each state has its own shape as well as its own word, so it never depends on colour. */
+const shapes: Record<WorkUiState, ReactNode> = {
+  waiting_you: <circle cx="6" cy="6" r="4.5" fill="currentColor" stroke="none" />,
+  doing: <circle cx="6" cy="6" r="4" />,
+  done: <path d="M2.3 6.4 5 9l4.7-5.6" />,
+  waiting_check: <path d="M6 1.2 10.8 6 6 10.8 1.2 6Z" fill="currentColor" stroke="none" />,
+  waiting_others: <path d="M4 2.5v7M8 2.5v7" />,
+  cancelled: <path d="M2.5 6h7" />,
+};
+
+export function WorkStateMark({ state }: { state: WorkUiState }) {
+  return <span className={styles.state} data-state={state}>
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shapes[state]}</svg>
+    {workUiStates[state]}
+  </span>;
+}
+
+export function WorkOwnerButton({ owner, onClick }: { owner: string; onClick: () => void }) {
+  return <button type="button" className={styles.owner} aria-haspopup="dialog" aria-label={`负责人：${owner}。点开交接`} title="点开交接" onClick={onClick}>
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6" /><path d="M3 13.5c.6-2.4 2.5-3.6 5-3.6s4.4 1.2 5 3.6" /></svg>
+    {owner}
+  </button>;
+}
+
+/** One line that can be read in full; a second line says why it is the reader's move, in 该我动 only. */
+export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onNote, children }: {
+  task: WorkTaskView; now: number; showWhy: boolean;
+  onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void; children?: ReactNode;
+}) {
+  return <li className={styles.card} data-state={task.state}>
+    <div className={styles.cardRow}>
+      <button type="button" className={styles.cardMain} onClick={onOpen}>
+        <WorkStateMark state={task.state} />
+        <span className={styles.cardTitle}>{task.item.title}</span>
+      </button>
+      <WorkOwnerButton owner={task.owner} onClick={onOwner} />
+      <span className={styles.cardEnd}>
+        <span className={styles.cardTime}>最后动作 {workAgo(task.lastActionAt, now)}</span>
+        <span className={styles.quick} role="group" aria-label={`「${task.item.title}」的快捷动作`}>
+          <button type="button" onClick={onClaim}>接手</button>
+          <button type="button" onClick={onNote}>留言</button>
+          <button type="button" onClick={onOpen}>打开</button>
+        </span>
+      </span>
+    </div>
+    {showWhy && task.why && <p className={styles.why}>{task.why}</p>}
+    {children}
+  </li>;
+}
