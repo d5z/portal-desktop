@@ -870,6 +870,10 @@ it('runs an isolated task in an empty directory of its own and delivers the file
     expect(await request('work/items', 'POST', { ...fields, workdirPolicy: 'worktree' })).toEqual({ status: 400, body: { error: 'workdirPolicy 只能是 project、isolated 或 none。' } });
     const item = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body;
     expect(item).toMatchObject({ workdirPolicy: 'isolated', projectId: '' });
+    // An edit that does not mention the policy keeps it; one that does changes it.
+    expect((await request(`work/items/${item.id}`, 'PATCH', { ...fields, workdirPolicy: 'none' })).body.workdirPolicy).toBe('none');
+    expect((await request(`work/items/${item.id}`, 'PATCH', fields)).body.workdirPolicy).toBe('none');
+    expect((await request(`work/items/${item.id}`, 'PATCH', { ...fields, workdirPolicy: 'isolated' })).body.workdirPolicy).toBe('isolated');
     expect((await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(200);
 
     // The executor is sent a new, empty directory under <state>/runs. No project is copied, linked or registered.
