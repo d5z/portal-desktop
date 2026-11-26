@@ -13,7 +13,7 @@ import { WorkAutomation, WorkProjectAutomation } from '../desktop/renderer/app/c
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
   WorkBoardModel, workBoardViews, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
-  type WorkBoardViewId,
+  type WorkBoardViewId, type WorkTaskView,
 } from '../desktop/renderer/app/models/work-board';
 import { workFailedRuns, workNextActor, workStateReason, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
 import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
@@ -604,6 +604,21 @@ describe('checks', () => {
     await board.complete(hero());
     expect(hero().state).toBe('done');
     expect(board.data.events.at(-1)).toMatchObject({ type: 'work_completed', source: 'human_confirmed' });
+  });
+
+  it('does not say 这一版 when nothing has been delivered yet', () => {
+    const task = { state: 'doing', version: 0 } as WorkTaskView;
+    const checks = [{ criterion: { id: 'c1', text: '列出三条建议', addedAt: 1, addedBy: '你' }, index: 0, verdict: undefined, history: [] }];
+    const html = renderToStaticMarkup(createElement(WorkChecks, {
+      task, checks, version: 0, busy: false, onJudge: async () => true, onComplete() {},
+    }));
+    const text = readable(html);
+    expect(text).not.toContain('这一版');
+    expect(text).toContain('还没有成果，1 条检查都还没有判定');
+    expect(text).toContain('还没有成果可以对照。交了第 1 版再检查。');
+    for (const label of ['通过', '退回', '待看']) expect(button(html, label).disabled).toBe(true);
+    expect(found(text, forbidden)).toEqual([]);
+    expect(found(text, retired)).toEqual([]);
   });
 });
 
