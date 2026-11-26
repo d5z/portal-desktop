@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkItems } from '../desktop/main/portal/work-items';
+import { WorkNetwork } from '../desktop/main/portal/work-network';
 import type { WorkEventActor, WorkItemFields } from '../desktop/shared/work';
 
 const endpoint = 'fixture';
@@ -83,6 +84,43 @@ it('defers only with a reason and a future review time, and can still be decided
   expect(decided).toMatchObject({ status: 'decided', choice: 'mtime' });
   expect(decided.deferReason).toBeUndefined();
   expect(decided.reviewAt).toBeUndefined();
+});
+
+it('answers the decision endpoints with the reason a request is refused', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'work-decisions-'));
+  roots.push(root);
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, endpoint }));
+  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: false });
+  const request = async (route: string, method = 'GET', body?: unknown, being = false) => {
+    const response = await network.handle(new Request(`beings://desktop/api/work/${route}`, {
+      method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json', ...(being ? { 'X-Work-Scene': 'scene' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const refused = (status: number, code: string, message: string) => ({ status, body: { ok: false, error: { code, message: expect.stringContaining(message) } } });
+  const work = (await request('items', 'POST', fields)).body;
+
+  expect(await request('decisions', 'POST', { question: '用哪种方式收归档', options: options.slice(0, 1) })).toMatchObject(refused(400, 'invalid_argument', 'options 至少要有 2 个选项'));
+  expect(await request('decisions', 'POST', { question: '用哪种方式收归档' })).toMatchObject(refused(400, 'invalid_argument', 'options 至少要有 2 个选项'));
+  expect(await request('decisions', 'POST', { workId: 'work_00000000-0000-4000-8000-000000000000', question: '用哪种方式收归档', options })).toMatchObject(refused(404, 'not_found', '任务不存在'));
+  const opened = await request('decisions', 'POST', { workId: work.id, question: '用哪种方式收归档', options, recommendation: '按 git diff' }, true);
+  expect(opened).toMatchObject({ status: 201, body: { ok: true, data: { id: expect.stringMatching(/^decision_/), workId: work.id, status: 'open', options, createdBy: 'being' } } });
+  const id: string = opened.body.data.id;
+  const later = (await request('decisions', 'POST', { question: '要不要补多语言', options })).body.data;
+
+  expect(await request(`decisions/${id}/decide`, 'POST', { choice: 'rsync', decidedBy: '泽平' })).toMatchObject(refused(400, 'invalid_argument', 'choice 不在选项里：rsync。可选：diff（按 git diff 收）、mtime（按修改时间收）'));
+  expect(await request(`decisions/${id}/decide`, 'POST', { choice: 'diff' })).toMatchObject(refused(400, 'invalid_argument', '缺少 decidedBy'));
+  expect(await request(`decisions/${id}/defer`, 'POST', { reason: '下周再看' })).toMatchObject(refused(400, 'invalid_argument', '缺少 reviewAt：暂缓必须写明什么时候再看'));
+  expect(await request(`decisions/${id}/defer`, 'POST', { reviewAt: Date.now() + 60_000 })).toMatchObject(refused(400, 'invalid_argument', '缺少 reason：暂缓必须写明原因。'));
+  expect(await request('decisions/decision_00000000-0000-4000-8000-000000000000/decide', 'POST', { choice: 'diff', decidedBy: '泽平' })).toMatchObject(refused(404, 'not_found', '决定不存在'));
+  expect((await request('decisions')).body.data.map((row: { id: string; status: string }) => [row.id, row.status])).toEqual([[later.id, 'open'], [id, 'open']]);
+
+  const reviewAt = Date.now() + 60_000;
+  expect(await request(`decisions/${later.id}/defer`, 'POST', { reason: '等界面那批', reviewAt })).toMatchObject({ status: 200, body: { ok: true, data: { status: 'deferred', deferReason: '等界面那批', reviewAt } } });
+  expect(await request(`decisions/${id}/decide`, 'POST', { choice: 'diff', decidedBy: '泽平', note: '先只支持 git 项目' })).toMatchObject({ status: 200, body: { ok: true, data: { status: 'decided', choice: 'diff', decidedBy: '泽平' } } });
+  expect(await request(`decisions/${id}/decide`, 'POST', { choice: 'mtime', decidedBy: '泽平' })).toMatchObject(refused(409, 'already_exists', '已经由 泽平 定了'));
+  expect((await request('decisions')).body.data.map((row: { id: string }) => row.id)).toEqual([later.id, id]);
+  expect((await request(`decisions?workId=${work.id}`)).body.data.map((row: { id: string }) => row.id)).toEqual([id]);
+  expect((await request('events')).body.data.events.map((event: { type: string }) => event.type)).toEqual(['work_created', 'decision_opened', 'decision_opened', 'work_updated', 'decision_made']);
 });
 
 it('lists open decisions first, then deferred, then decided, and filters by item', async () => {

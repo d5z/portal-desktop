@@ -387,6 +387,8 @@ export class WorkItems {
     const evidence = requiredText(input.evidence, 'evidence', '判定必须写明证据：看到什么、跑了什么、在哪一行。', 4000);
     const source = requiredSource(input.source);
     const judgedBy = requiredText(input.judgedBy, 'judgedBy', '请写明是谁判的。', 200);
+    if (input.deliveryVersion !== undefined && !Number.isInteger(input.deliveryVersion))
+      throw new WorkError('invalid_argument', 'deliveryVersion 必须是成果的版本号（整数）。');
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
       const criterion = item.criteria?.find(row => row.id === criterionId);
