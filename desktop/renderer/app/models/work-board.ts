@@ -1,0 +1,544 @@
+import type { SceneTask, WorkProject } from '../../../shared/types';
+import { Store } from '../../shared/models/store';
+import type { WorkModel } from './work';
+import {
+  workNextActor, workOwnerKinds, workUiState, workVerdictResults,
+  type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
+  type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
+  type WorkVerdictResult, type WorkViewItem,
+} from './work-view';
+import { workSample, workSampleAwayCount } from './work-view-fixtures';
+
+/** `nonGoals` has no field in the backend contract yet; see NOTES-ui.md. */
+export type WorkBoardItem = WorkViewItem & { nonGoals?: string[] };
+export interface WorkRun {
+  id: string; title?: string; executor?: string; status: SceneTask['status'];
+  createdAt: number; endedAt?: number; turns?: number; error?: string;
+}
+export interface WorkPerson { kind: WorkOwnerKind; id?: string; display: string }
+export interface WorkBoardData {
+  items: WorkBoardItem[]; runs: WorkRun[]; events: WorkEvent[]; decisions: WorkDecision[]; verdicts: WorkVerdict[];
+  goals: WorkGoal[]; projects: WorkProject[]; people: WorkPerson[];
+}
+
+/** 发生了什么 / 为什么 / 下一步点哪里. Every failure the board shows carries all three. */
+export interface WorkProblem { what: string; why: string; next: string }
+
+export const workBoardViews = [['mine', '该我动'], ['doing', '在做'], ['unclaimed', '待认领'], ['all', '全部']] as const;
+export type WorkBoardViewId = typeof workBoardViews[number][0];
+export interface WorkBoardFilter { state: 'open' | WorkUiState; owner: string; project: string }
+
+export interface WorkTaskView {
+  item: WorkBoardItem;
+  state: WorkUiState;
+  nextActor: WorkNextActor;
+  owner: string;
+  active: boolean;
+  lastActionAt: number;
+  rounds: number;
+  version: number;
+  why: string;
+  project?: WorkProject;
+  goal?: WorkGoal;
+}
+export interface WorkCheck { criterion: WorkCriterion; index: number; verdict?: WorkVerdict; history: WorkVerdict[] }
+export interface WorkCatchUp { events: WorkEvent[]; missing: number; problem?: WorkProblem; open: boolean }
+export interface WorkDispatchDraft {
+  title: string; owner?: WorkPerson; criteria: string[]; projectId: string;
+  workdir?: NonNullable<WorkViewItem['workdirPolicy']>; goal: string; nonGoals: string;
+}
+
+/** The backend's label for `external_receipt` contains a word the interface must not print; see NOTES-ui.md. */
+export const workSourceLabels: Record<WorkSource, string> = {
+  self_report: '执行者自述', verified: '我方核验', human_confirmed: '人确认', external_receipt: '外部系统返回',
+};
+export const workOwnerLabel = (owner: Pick<WorkOwner, 'kind' | 'id' | 'display'> | undefined) => !owner ? '没记负责人'
+  : owner.display || (owner.kind === 'human' ? '你' : owner.kind === 'unclaimed' ? workOwnerKinds.unclaimed : owner.id || workOwnerKinds[owner.kind]);
+export const workActorLabel = (actor: WorkEventActor) => actor.display || (actor.kind === 'human' ? '你' : actor.kind === 'being' ? 'Being' : '系统');
+export const workClock = (at: number) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function workAgo(at: number, now: number) {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+  return minutes < 1440 ? `${Math.floor(minutes / 60)} 小时前` : `${Math.floor(minutes / 1440)} 天前`;
+}
+
+const active = (run: Pick<WorkRun, 'status'>) => run.status === 'running' || run.status === 'queued';
+/** How one round ended. This describes a single execution, never the task's state. */
+export const workRoundEnd: Record<SceneTask['status'], string> = {
+  queued: '还没开始', running: '还没结束', done: '结束了', failed: '没做成', cancelled: '被停掉了', interrupted: '被打断了',
+  unknown: '还不知道结果', budget_exhausted: '用完了额度', timeout: '超过了时限',
+};
+/** What one execution left behind. */
+export function workRunOutcome(run: Pick<WorkRun, 'status'> | undefined, version?: number) {
+  if (run && active(run)) return workRoundEnd[run.status];
+  if (version) return `交了第 ${version} 版成果`;
+  if (!run) return '这次执行的记录还没同步过来';
+  return run.status === 'unknown' ? workRoundEnd.unknown : `${workRoundEnd[run.status]}，没有交成果`;
+}
+
+export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTaskView {
+  const runs = data.runs.filter(run => item.runIds.includes(run.id));
+  const criteria = new Set(item.criteria?.map(criterion => criterion.id));
+  // The one place a state and a next actor are derived for the interface.
+  const state = workUiState(item, runs, data.verdicts.filter(verdict => criteria.has(verdict.criterionId)), item.waiting);
+  const nextActor = workNextActor(item);
+  const version = item.latestDelivery?.version ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
+  const project = data.projects.find(row => row.id === item.projectId);
+  const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
+  const waiting = item.waiting;
+  const why = nextActor !== 'you' ? ''
+    : open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你')
+    : waiting?.kind === 'human_decision' ? (waiting.detail ? `等你决定：${waiting.detail}` : '有一条决定等你')
+    : waiting?.kind === 'authorization' ? `等你授权：${waiting.detail || waiting.on || '没写要授权什么'}`
+    : state === 'waiting_check' ? (version ? `第 ${version} 版成果等你逐条看` : `等你检查${waiting?.detail ? `：${waiting.detail}` : ''}`)
+    : '这件事现在在你手上';
+  return {
+    item, state, nextActor, version, why, project,
+    owner: workOwnerLabel(item.owner),
+    active: !!item.activeRun || runs.some(active),
+    lastActionAt: Math.max(item.updatedAt, ...data.events.filter(event => event.workId === item.id).map(event => event.at)),
+    rounds: Math.max(item.runIds.length, item.executions?.length || 0),
+    goal: data.goals.find(goal => goal.id === project?.goalId),
+  };
+}
+
+const actorOrder: Record<WorkNextActor, number> = { you: 0, executor: 1, being: 2, nobody: 3 };
+const mineOrder: Partial<Record<WorkUiState, number>> = { waiting_you: 0, waiting_check: 1 };
+const finished = (task: WorkTaskView) => task.state === 'done' || task.state === 'cancelled';
+/** Ordered by who has to move, not by time. Time only breaks ties. */
+export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardViewId, filter: WorkBoardFilter) {
+  if (view === 'mine') return tasks.filter(task => task.nextActor === 'you').sort((a, b) =>
+    (mineOrder[a.state] ?? 2) - (mineOrder[b.state] ?? 2) || (a.item.waiting?.since ?? a.lastActionAt) - (b.item.waiting?.since ?? b.lastActionAt));
+  if (view === 'doing') return tasks.filter(task => task.state === 'doing' && task.active && task.nextActor !== 'you')
+    .sort((a, b) => b.lastActionAt - a.lastActionAt);
+  if (view === 'unclaimed') return tasks.filter(task => task.item.owner?.kind === 'unclaimed' && !finished(task))
+    .sort((a, b) => (a.item.owner?.since ?? 0) - (b.item.owner?.since ?? 0));
+  return tasks.filter(task => (filter.state === 'open' ? !finished(task) : task.state === filter.state)
+    && (!filter.owner || task.owner === filter.owner) && (!filter.project || (task.item.projectId || 'unassigned') === filter.project))
+    .sort((a, b) => actorOrder[a.nextActor] - actorOrder[b.nextActor] || b.lastActionAt - a.lastActionAt);
+}
+
+/** One row per criterion: the latest judgement on `version`, and everything said about it before. */
+export function workChecks(data: Pick<WorkBoardData, 'verdicts'>, item: WorkBoardItem, version: number): WorkCheck[] {
+  return (item.criteria || []).map((criterion, index) => {
+    // Newest first. Judgements are append-only, so a later position breaks a tie in time.
+    const all = data.verdicts.map((verdict, position) => ({ verdict, position })).filter(row => row.verdict.criterionId === criterion.id)
+      .sort((a, b) => b.verdict.judgedAt - a.verdict.judgedAt || b.position - a.position).map(row => row.verdict);
+    const verdict = all.find(row => row.deliveryVersion === version);
+    return { criterion, index, verdict, history: all.filter(row => row !== verdict) };
+  });
+}
+export const workAllPassed = (checks: readonly WorkCheck[]) => checks.length > 0 && checks.every(check => check.verdict?.result === 'pass');
+
+/** Turn one sentence into a task draft. Whatever it cannot find stays empty and is highlighted on the confirmation card. */
+export function workDraftFromSentence(sentence: string, data: Pick<WorkBoardData, 'people' | 'projects'>, projectId = ''): WorkDispatchDraft {
+  let body = sentence.trim();
+  let owner: WorkPerson | undefined;
+  const lead = /^(?:请|让|叫|交给|派给)?\s*@?\s*/.exec(body)![0];
+  const rest = body.slice(lead.length);
+  for (const person of data.people) {
+    if (person.kind === 'unclaimed') continue;
+    const names = person.kind === 'human' ? ['我自己', '我'] : [person.display];
+    const name = names.find(value => rest.toLowerCase().startsWith(value.toLowerCase()));
+    if (!name || (person.kind === 'human' && !/^(?:我自己|我)(?:来|去)/.test(rest))) continue;
+    owner = person;
+    body = rest.slice(name.length).replace(/^\s*(?:来|去|帮我|帮忙|负责)?[\s，,：:]*/, '');
+    break;
+  }
+  let what = body, done = '';
+  const marker = /[，,；;。]\s*(?:做到|要求|直到|保证|标准是)\s*/.exec(body);
+  const tail = marker ? undefined : /[，,；;]\s*([^，,；;]+?)\s*(?:就|才)?算(?:做)?完/.exec(body);
+  if (marker) { what = body.slice(0, marker.index); done = body.slice(marker.index + marker[0].length); }
+  else if (tail) { what = body.slice(0, tail.index); done = tail[1]; }
+  done = done.replace(/\s*(?:就|才)?算(?:做)?完(?:成)?[。.！!]?$/, '').replace(/为止[。.]?$/, '').replace(/[。.]$/, '');
+  const project = data.projects.find(row => sentence.includes(row.name))?.id || projectId;
+  return {
+    title: what.replace(/[。.！!，,；;\s]+$/, '').slice(0, 80), owner,
+    criteria: done.split(/[、；;]|并且|而且/).map(value => value.trim()).filter(Boolean),
+    projectId: project, workdir: project ? 'project' : /不(?:需要|用)(?:工作)?目录/.test(sentence) ? 'none' : undefined,
+    goal: '', nonGoals: '',
+  };
+}
+/** The three things the confirmation card must show before a task goes out. */
+export function workDraftMissing(draft: WorkDispatchDraft) {
+  const missing: ('owner' | 'criteria' | 'workdir')[] = [];
+  if (!draft.owner) missing.push('owner');
+  if (!draft.criteria.some(value => value.trim())) missing.push('criteria');
+  if (!draft.workdir || (draft.workdir === 'project' && !draft.projectId)) missing.push('workdir');
+  return missing;
+}
+
+export const workCatchUpText = (catchUp: Pick<WorkCatchUp, 'events' | 'missing'>) => catchUp.missing
+  ? `已补 ${catchUp.events.length} 条，另 ${catchUp.missing} 条取不到` : `你不在期间的 ${catchUp.events.length} 条动态，已补齐`;
+
+/** A failed call to the task service, named the way the interface talks about it. */
+export class WorkRequestFailure extends Error {
+  constructor(readonly service: string, readonly status?: number, readonly reason?: string) { super(reason || service); }
+}
+const whyFailed = (failure: unknown) => !(failure instanceof WorkRequestFailure) ? (failure as Error).message
+  : failure.status === undefined ? `连不上本机的任务服务，「${failure.service}」这个请求没有发出去`
+  : failure.status === 404 && (!failure.reason || failure.reason === 'Not found') ? `本机的任务服务还没有「${failure.service}」这个接口，返回 404`
+  : `${failure.reason || '任务服务没有说明原因'}（「${failure.service}」返回 ${failure.status}）`;
+
+/** The last update this reader has seen, kept across restarts so coming back can say what arrived meanwhile. */
+const seenKey = (endpoint: string) => `beings:work-seen:${endpoint}`;
+
+export class WorkBoardModel extends Store {
+  view: WorkBoardViewId = 'mine';
+  filter: WorkBoardFilter = { state: 'open', owner: '', project: '' };
+  mode: 'live' | 'sample' = 'live';
+  /** Why sample tasks are on screen instead of real ones. */
+  sampleWhy?: WorkProblem;
+  /** Real tasks are on screen, but 动态 and 决定 could not be read. */
+  partial?: WorkProblem;
+  /** The last action that did not go through. */
+  problem?: WorkProblem;
+  catchUp?: WorkCatchUp;
+  busy = false;
+  loaded = false;
+  being?: WorkPerson;
+  sceneId = '';
+  private sample?: WorkBoardData;
+  private preferSample = false;
+  private events: WorkEvent[] = [];
+  private decisions: WorkDecision[] = [];
+  private seq = 0;
+  private liveCache?: { snapshot: unknown; events: WorkEvent[]; decisions: WorkDecision[]; being?: WorkPerson; data: WorkBoardData };
+  private taskCache?: { data: WorkBoardData; tasks: WorkTaskView[] };
+
+  constructor(readonly work: WorkModel, private readonly now: () => number = Date.now) { super(); }
+
+  get openId() { return this.work.itemId; }
+  open(id: string) { this.problem = undefined; this.work.select(id); this.changed(); }
+  show(view: WorkBoardViewId) { this.view = view; this.problem = undefined; if (this.openId) this.work.select(''); this.changed(); }
+  /** 全部, narrowed to one project. */
+  showProject(id: string) { this.filter = { state: 'open', owner: '', project: id }; this.show('all'); }
+
+  get data(): WorkBoardData {
+    if (this.mode === 'sample' && this.sample) return this.sample;
+    const snapshot = this.work.snapshot as (WorkModel['snapshot'] & WorkDataAdditions) | undefined;
+    const cache = this.liveCache;
+    if (cache && cache.snapshot === snapshot && cache.events === this.events && cache.decisions === this.decisions && cache.being === this.being) return cache.data;
+    const data: WorkBoardData = {
+      items: snapshot?.items || [], events: this.events, decisions: this.decisions, verdicts: snapshot?.verdicts || [],
+      goals: snapshot?.goals || [], projects: snapshot?.projects || [],
+      runs: this.work.threads.map(({ id, tasks }) => ({
+        id, title: tasks[0].brief?.split('\n')[0], executor: tasks[0].executor || 'internal', status: tasks.at(-1)!.status,
+        createdAt: tasks[0].createdAt, endedAt: tasks.at(-1)!.endedAt, turns: tasks.at(-1)!.turns, error: tasks.at(-1)!.error,
+      })),
+      people: [
+        { kind: 'human', display: '你' }, ...(this.being ? [this.being] : []),
+        ...this.work.executorChoices.map(agent => ({ kind: 'executor' as const, id: agent.id, display: agent.name })),
+        { kind: 'unclaimed', display: workOwnerKinds.unclaimed },
+      ],
+    };
+    this.liveCache = { snapshot, events: this.events, decisions: this.decisions, being: this.being, data };
+    return data;
+  }
+  get tasks() {
+    const data = this.data;
+    if (this.taskCache?.data !== data) this.taskCache = { data, tasks: data.items.map(item => workTaskView(data, item)) };
+    return this.taskCache.tasks;
+  }
+  get task() { return this.tasks.find(task => task.item.id === this.openId); }
+  /** Executions that were started without a task. They only exist in real data. */
+  get looseRuns() {
+    if (this.mode === 'sample') return [];
+    const linked = new Set([...this.data.items.flatMap(item => item.runIds), ...(this.work.snapshot?.removedItemRunIds || []), ...(this.work.snapshot?.hiddenProjectSessionIds || [])]);
+    return this.data.runs.filter(run => !linked.has(run.id));
+  }
+
+  private async request<T>(path: string, service: string, method = 'GET', body?: object): Promise<T> {
+    const response = await fetch(`beings://desktop/api/work/${path}`, {
+      method, headers: { 'X-Being-Endpoint': this.work.endpoint, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body),
+    }).catch(() => undefined);
+    if (!response) throw new WorkRequestFailure(service);
+    const value = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : undefined;
+    if (!response.ok || value?.ok === false) {
+      throw new WorkRequestFailure(service, response.status, value?.error?.message ?? (typeof value?.error === 'string' ? value.error : undefined));
+    }
+    return value?.ok === true && 'data' in value ? value.data : value;
+  }
+  private async pull(since: number) {
+    const events: WorkEvent[] = [];
+    let latest = since;
+    for (let cursor = since; ;) {
+      const page = await this.request<{ events: WorkEvent[]; latest: number; hasMore: boolean }>(`events?since=${cursor}&limit=100`, '动态')
+        .catch((failure: WorkRequestFailure) => failure);
+      if (page instanceof WorkRequestFailure) return { events, latest, failure: page };
+      events.push(...page.events);
+      latest = page.latest;
+      if (!page.hasMore || !page.events.length) return { events, latest };
+      cursor = page.events.at(-1)!.seq;
+    }
+  }
+
+  /** Read tasks, then 动态 and 决定. Falls back to labelled sample tasks only when no real task can be read. */
+  async load() {
+    const endpoint = this.work.endpoint;
+    await this.work.refresh();
+    if (endpoint === this.work.endpoint) await this.sync(true);
+  }
+  /** `returning` is true when the reader comes back (launch, tab shown again, network restored). */
+  async sync(returning = false) {
+    const endpoint = this.work.endpoint;
+    const first = !this.loaded, since = this.seq;
+    const [pulled, decisions] = await Promise.all([
+      this.pull(since), this.request<WorkDecision[]>('decisions', '决定').catch((failure: WorkRequestFailure) => failure),
+    ]);
+    if (endpoint !== this.work.endpoint) return;
+    const failure = pulled.failure || (decisions instanceof WorkRequestFailure ? decisions : undefined);
+    this.loaded = true;
+    if (pulled.events.length) {
+      const known = new Set(this.events.map(event => event.id));
+      this.events = [...this.events, ...pulled.events.filter(event => !known.has(event.id))];
+      this.seq = Math.max(this.seq, ...pulled.events.map(event => event.seq));
+    }
+    if (!(decisions instanceof WorkRequestFailure)) this.decisions = decisions;
+    if (!this.work.snapshot) {
+      this.useSample({
+        what: '现在显示的是样例任务，不是你的真实任务',
+        why: failure ? whyFailed(failure) : this.work.syncError || '任务列表还没有读到',
+        next: '任务服务接通以后点「再试一次」，会换成真实任务。',
+      });
+    } else if (!this.preferSample) {
+      this.mode = 'live';
+      this.sampleWhy = undefined;
+      this.partial = failure && {
+        what: '动态和决定读不到', why: whyFailed(failure),
+        next: '任务照常显示。点「再试一次」重读；想先看完整的样子，点「看样例」。',
+      };
+      const seen = first ? Number(localStorage.getItem(seenKey(endpoint))) || 0 : since;
+      const away = returning && seen > 0 ? pulled.events.filter(event => event.seq > seen) : [];
+      const missing = pulled.failure ? Math.max(0, pulled.latest - Math.max(seen, ...pulled.events.map(event => event.seq))) : 0;
+      if (away.length || missing) {
+        this.catchUp = { events: away, missing, open: false, problem: missing ? {
+          what: workCatchUpText({ events: away, missing }), why: whyFailed(pulled.failure), next: '点「再试一次」把剩下的补上。',
+        } : undefined };
+      }
+      if (this.seq) localStorage.setItem(seenKey(endpoint), String(this.seq));
+    }
+    this.changed();
+  }
+  private useSample(why: WorkProblem) {
+    this.mode = 'sample';
+    this.sampleWhy = why;
+    this.partial = undefined;
+    if (this.sample) return;
+    this.sample = workSample(this.now());
+    this.catchUp = { events: this.sample.events.slice(-workSampleAwayCount), missing: 0, open: false };
+  }
+  showSample() {
+    this.preferSample = true;
+    this.useSample({ what: '现在显示的是样例任务，不是你的真实任务', why: '你点了「看样例」', next: '点「回到真实任务」换回来。' });
+    if (this.openId) this.work.select('');
+    this.changed();
+  }
+  async retry() {
+    this.preferSample = false;
+    this.problem = undefined;
+    if (this.openId && this.mode === 'sample') this.work.select('');
+    await this.load();
+  }
+  toggleCatchUp() { if (this.catchUp) { this.catchUp = { ...this.catchUp, open: !this.catchUp.open }; this.changed(); } }
+  dismissCatchUp() { this.catchUp = undefined; this.changed(); }
+
+  watch() {
+    const resume = () => { if (document.visibilityState === 'visible' && this.loaded) void this.sync(true); };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && this.mode === 'live' && !this.partial && !this.busy && this.loaded) void this.sync();
+    }, 5000);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume); };
+  }
+
+  /** Run one action against the task service, or against the sample copy when samples are on screen. */
+  private async act(what: string, next: string, live: () => Promise<unknown>, sample: (data: WorkBoardData) => void) {
+    if (this.busy) return false;
+    this.busy = true; this.problem = undefined; this.changed();
+    try {
+      if (this.mode === 'sample') { sample(this.sample!); this.sample = { ...this.sample! }; }
+      else { await live(); await this.load(); }
+      return true;
+    } catch (failure) {
+      this.problem = { what, why: whyFailed(failure), next };
+      return false;
+    } finally { this.busy = false; this.changed(); }
+  }
+  private record(data: WorkBoardData, workId: string, type: WorkEventType, title: string, detail?: string, deliveryVersion?: number) {
+    const seq = Math.max(0, ...data.events.map(event => event.seq)) + 1;
+    data.events = [...data.events, {
+      seq, id: `event_sample_${seq}`, type, at: this.now(), workId, actor: { kind: 'human', display: '你' }, source: 'human_confirmed',
+      title, ...(detail ? { detail } : {}), ...(deliveryVersion ? { deliveryVersion } : {}),
+    }];
+  }
+  private change(data: WorkBoardData, id: string, fields: Partial<WorkBoardItem>) {
+    data.items = data.items.map(item => item.id === id ? { ...item, ...fields, updatedAt: this.now() } : item);
+  }
+
+  setOwner(id: string, person: WorkPerson, reason: string) {
+    const kind = person.kind, name = person.display;
+    return this.act(`没能把任务交给「${name}」`, '任务还在原来的人手上。点负责人再交一次。',
+      () => this.request(`items/${id}/owner`, '交接', 'POST', { kind, id: person.id, display: name, reason }),
+      data => {
+        const item = data.items.find(row => row.id === id)!;
+        const previous = workOwnerLabel(item.owner);
+        const last = data.events.filter(event => event.workId === id).at(-1);
+        const owner: WorkOwner = { kind, id: person.id, display: kind === 'unclaimed' ? undefined : name, since: this.now(), reason };
+        this.change(data, id, { owner, ownerHistory: [...(item.ownerHistory || []), owner] });
+        this.record(data, id, 'owner_changed', `${previous}交给${name}：${reason}`, `${previous}做到：${last?.title || '还没有动作记录'}`);
+      });
+  }
+  addNote(id: string, text: string) {
+    return this.act('这条留言没有发出去', '留言还在输入框里，点「留言」再发一次。',
+      () => this.request(`items/${id}/notes`, '留言', 'POST', { value: text }),
+      data => this.record(data, id, 'note_added', text));
+  }
+  decide(decision: WorkDecision, choice: string) {
+    const option = decision.options.find(row => row.id === choice)!;
+    return this.act('这条决定没有记下来', '选项还在，再点一次你要选的那个。',
+      () => this.request(`decisions/${decision.id}/decide`, '决定', 'POST', { choice, decidedBy: '你' }),
+      data => {
+        data.decisions = data.decisions.map(row => row.id === decision.id
+          ? { ...row, status: 'decided', choice, decidedBy: '你', decidedAt: this.now(), deferReason: undefined, reviewAt: undefined } : row);
+        const item = data.items.find(row => row.id === decision.workId);
+        if (!item) return;
+        if (item.waiting?.kind === 'human_decision') this.change(data, item.id, { waiting: undefined });
+        this.record(data, item.id, 'decision_made', `你定了：${option.label}`, decision.question);
+      });
+  }
+  defer(decision: WorkDecision, reason: string, reviewAt: number) {
+    return this.act('「先不决定」没有记下来', '理由和时间还在，再点一次「先放着」。',
+      () => this.request(`decisions/${decision.id}/defer`, '决定', 'POST', { reason, reviewAt }),
+      data => {
+        data.decisions = data.decisions.map(row => row.id === decision.id ? { ...row, status: 'deferred', deferReason: reason, reviewAt } : row);
+        if (decision.workId) this.record(data, decision.workId, 'work_updated', `这条决定先放着，${workClock(reviewAt)} 再看`, reason);
+      });
+  }
+  judge(id: string, criterion: WorkCriterion, index: number, version: number, result: WorkVerdictResult, evidence: string) {
+    return this.act(`第 ${index + 1} 条的检查结果没有记下来`, '证据还在输入框里，再点一次「记下」。',
+      () => this.request(`items/${id}/verdicts`, '检查', 'POST', { criterionId: criterion.id, result, evidence, source: 'human_confirmed' }),
+      data => {
+        data.verdicts = [...data.verdicts, {
+          id: `verdict_sample_${data.verdicts.length + 1}`, criterionId: criterion.id, deliveryVersion: version, result, evidence,
+          judgedAt: this.now(), judgedBy: '你', source: 'human_confirmed',
+        }];
+        this.record(data, id, 'verdict_recorded', `第 ${index + 1} 条${workVerdictResults[result]}`, evidence, version);
+      });
+  }
+  addCriterion(id: string, text: string) {
+    return this.act('这条标准没有加上', '文字还在输入框里，再点一次「加一条」。',
+      () => this.request(`items/${id}/criteria`, '加标准', 'POST', { text }),
+      data => {
+        const item = data.items.find(row => row.id === id)!;
+        const criteria = [...(item.criteria || []), { id: `${id}_c${(item.criteria?.length || 0) + 1}`, text, addedAt: this.now(), addedBy: '你' }];
+        this.change(data, id, { criteria });
+        this.record(data, id, 'work_updated', `加了第 ${criteria.length} 条标准`, text);
+      });
+  }
+  /** Rewrite 要做什么. Criteria are not edited here: they can only be added. */
+  edit(task: WorkTaskView, fields: { title: string; goal: string; nonGoals: string[]; specification: string }) {
+    const { item } = task;
+    const next = {
+      title: fields.title, description: item.description, projectId: item.projectId, executor: item.executor, modelSelection: item.modelSelection,
+      stage: item.stage, priority: item.priority, labels: item.labels, dueDate: item.dueDate, parentId: item.parentId,
+      goal: fields.goal, specification: fields.specification, acceptanceCriteria: item.acceptanceCriteria, nonGoals: fields.nonGoals,
+    };
+    return this.act('改动没有存下来', '你写的还在表单里，再点一次「存下来」。',
+      () => this.request(`items/${item.id}`, '改任务', 'PATCH', { ...next, expectedVersion: item.planHistory?.at(-1)?.version || 1 }),
+      data => {
+        this.change(data, item.id, fields);
+        this.record(data, item.id, 'work_updated', '你改了「要做什么」');
+      });
+  }
+  complete(task: WorkTaskView) {
+    return this.act('没能标记完成', '检查结果都还在。点「再试一次」，或再点一次「标记完成」。',
+      () => this.request(`items/${task.item.id}/complete`, '标记完成', 'POST', { source: 'human_confirmed' }),
+      data => {
+        this.change(data, task.item.id, { stage: 'done', waiting: undefined, activeRun: undefined, acceptedDeliveryVersion: task.version || undefined, lastSource: 'human_confirmed' });
+        this.record(data, task.item.id, 'work_completed', '你确认做完了');
+      });
+  }
+  cancel(id: string, reason: string) {
+    return this.act('任务没有取消成', '任务保持原样。再点一次「取消任务」。',
+      () => this.request(`items/${id}/cancel`, '取消任务', 'POST', { reason }),
+      data => {
+        this.change(data, id, { stage: 'cancelled', waiting: undefined, activeRun: undefined });
+        this.record(data, id, 'work_cancelled', '你取消了这个任务', reason);
+      });
+  }
+  /** Ask the executor that owns the task for one more round. */
+  start(task: WorkTaskView) {
+    const { item } = task;
+    const launch = item.launches?.at(-1);
+    const requestId = launch?.status === 'starting' || launch?.status === 'unconfirmed' ? launch.id : item.runIds.length ? crypto.randomUUID() : undefined;
+    return this.act('这次执行没有开始', '任务保持原样。再点一次同一个按钮。',
+      () => this.request(`items/${item.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId, request_id: requestId }),
+      data => {
+        const id = `sub_sample_round_${data.runs.length + 1}`;
+        data.runs = [...data.runs, { id, executor: item.owner?.id, status: 'running', createdAt: this.now() }];
+        this.change(data, item.id, { runIds: [...item.runIds, id], activeRun: { taskId: id, submittedAt: this.now() } });
+        this.record(data, item.id, 'run_started', `开始第 ${item.runIds.length + 1} 轮`);
+      });
+  }
+  /** Opening a task counts as reading what others wrote on it. Your own lines are marked by whoever receives them. */
+  async markRead(id: string) {
+    const unread = this.data.events.filter(event => event.workId === id && !event.readAt && event.actor.kind !== 'human');
+    if (!unread.length) return;
+    if (this.mode === 'sample') {
+      const ids = new Set(unread.map(event => event.id)), at = this.now();
+      this.sample = { ...this.sample!, events: this.sample!.events.map(event => ids.has(event.id) ? { ...event, readAt: at } : event) };
+    } else {
+      const done = await this.request('events/read', '标记已读', 'POST', { ids: unread.map(event => event.id) }).then(() => true, () => false);
+      if (!done) return;
+      const ids = new Set(unread.map(event => event.id)), at = this.now();
+      this.events = this.events.map(event => ids.has(event.id) ? { ...event, readAt: at } : event);
+    }
+    this.changed();
+  }
+
+  /** Send a confirmed draft out: create the task, write who does it and how it is judged, then start it. */
+  async dispatch(draft: WorkDispatchDraft) {
+    if (this.busy) return false;
+    const owner = draft.owner!;
+    const criteria = draft.criteria.map(value => value.trim()).filter(Boolean);
+    const nonGoals = draft.nonGoals.split('\n').map(value => value.trim()).filter(Boolean);
+    this.busy = true; this.problem = undefined; this.changed();
+    let created: WorkBoardItem | undefined;
+    let step = '任务没有建出来';
+    try {
+      if (this.mode === 'sample') {
+        const data = this.sample!, at = this.now(), id = `work_sample_new_${data.items.length + 1}`;
+        const who: WorkOwner = { kind: owner.kind, id: owner.id, display: owner.kind === 'unclaimed' ? undefined : owner.display, since: at, reason: '派任务时指定' };
+        data.items = [...data.items, {
+          id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', stage: 'todo', priority: 'none',
+          executor: owner.kind === 'executor' ? owner.id || '' : '', labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
+          runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, owner: who, ownerHistory: [who], workdirPolicy: draft.workdir,
+          criteria: criteria.map((text, index) => ({ id: `${id}_c${index + 1}`, text, addedAt: at, addedBy: '你' })),
+        }];
+        this.record(data, id, 'work_created', '你派了这个任务', `交给${owner.display}。`);
+        this.sample = { ...data };
+        return true;
+      }
+      created = await this.request<WorkBoardItem>('items', '建任务', 'POST', {
+        title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', stage: 'todo', priority: 'none',
+        executor: owner.kind === 'executor' ? owner.id : '', labels: [], dueDate: '', parentId: '', goal: draft.goal, nonGoals, workdirPolicy: draft.workdir,
+      });
+      step = '任务建好了，但「谁来做」没有写进去';
+      await this.request(`items/${created.id}/owner`, '交接', 'POST', { kind: owner.kind, id: owner.id, display: owner.display, reason: '派任务时指定' });
+      step = '任务建好了，但「怎么算做完」没有写全';
+      for (const text of criteria) await this.request(`items/${created.id}/criteria`, '加标准', 'POST', { text });
+      step = '任务建好了，但没有开始执行';
+      if (owner.kind === 'executor' && this.sceneId) await this.request(`items/${created.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId });
+      await this.load();
+      return true;
+    } catch (failure) {
+      if (created) await this.load();
+      this.problem = { what: step, why: whyFailed(failure), next: created ? '在「全部」里打开这个任务，把缺的补上。' : '这句话还在输入框里，点「再试一次」重新派。' };
+      return false;
+    } finally { this.busy = false; this.changed(); }
+  }
+}
