@@ -79,7 +79,7 @@ it('defers only with a reason and a future review time, and can still be decided
   expect((await items.decisions(endpoint))[0].status).toBe('open');
 
   expect(await items.deferDecision(endpoint, decision.id, { reason: '等 P0-A 合进去再定', reviewAt, actor: human })).toMatchObject({ status: 'deferred', deferReason: '等 P0-A 合进去再定', reviewAt });
-  expect((await items.events(endpoint)).events.at(-1)).toMatchObject({ type: 'work_updated', workId: work.id, cause: { kind: 'decision', ref: decision.id }, title: '决定暂缓：用哪种方式收归档', detail: '等 P0-A 合进去再定' });
+  expect((await items.events(endpoint)).events.at(-1)).toMatchObject({ type: 'decision_deferred', workId: work.id, cause: { kind: 'decision', ref: decision.id }, title: '决定暂缓：用哪种方式收归档', detail: '等 P0-A 合进去再定' });
   const decided = await items.decide(endpoint, decision.id, { choice: 'mtime', decidedBy: '泽平', actor: human });
   expect(decided).toMatchObject({ status: 'decided', choice: 'mtime' });
   expect(decided.deferReason).toBeUndefined();
@@ -120,7 +120,7 @@ it('answers the decision endpoints with the reason a request is refused', async 
   expect(await request(`decisions/${id}/decide`, 'POST', { choice: 'mtime', decidedBy: '泽平' })).toMatchObject(refused(409, 'already_exists', '已经由 泽平 定了'));
   expect((await request('decisions')).body.data.map((row: { id: string }) => row.id)).toEqual([later.id, id]);
   expect((await request(`decisions?workId=${work.id}`)).body.data.map((row: { id: string }) => row.id)).toEqual([id]);
-  expect((await request('events')).body.data.events.map((event: { type: string }) => event.type)).toEqual(['work_created', 'decision_opened', 'decision_opened', 'work_updated', 'decision_made']);
+  expect((await request('events')).body.data.events.map((event: { type: string }) => event.type)).toEqual(['work_created', 'decision_opened', 'decision_opened', 'decision_deferred', 'decision_made']);
 });
 
 it('lists open decisions first, then deferred, then decided, and filters by item', async () => {

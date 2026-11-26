@@ -83,7 +83,14 @@ export function setWorkStage(item: WorkItem, stage: WorkStage) {
   item.stage = stage;
 }
 
-export type WorkEventInput = Omit<WorkEvent, 'seq' | 'id' | 'at' | 'readAt'> & { id?: string };
+export type WorkEventInput = Omit<WorkEvent, 'seq' | 'id' | 'at' | 'readAt' | 'beingReadAt'> & { id?: string };
+
+/** The Being chat that last touched an item, or that launched it. Reports about the item go there. */
+export function workScene(data: WorkData, workId?: string) {
+  if (!workId) return;
+  return data.events?.filter(event => event.workId === workId && event.actor.sceneId).at(-1)?.actor.sceneId
+    || data.items.find(row => row.id === workId)?.launches?.at(-1)?.sceneId;
+}
 
 /** An event is saved in the same write as the change it describes. A repeated ID returns the saved event. */
 export function recordWorkEvent(data: WorkData, input: WorkEventInput): WorkEvent {
@@ -275,15 +282,27 @@ export class WorkItems {
     const events = (data.events || []).filter(event => event.seq > since && (!workId || event.workId === workId));
     return { events: events.slice(0, limit), latest: data.eventSeq || 0, hasMore: events.length > limit };
   }
-  async markEventsRead(endpoint: string, ids: string[]) {
+  /** A person's read sets `readAt`, a Being's sets `beingReadAt`, so the page can show that the Being has seen an event. */
+  async markEventsRead(endpoint: string, ids: string[], reader: 'human' | 'being' = 'human') {
     if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(id => typeof id === 'string'))
       throw new WorkError('invalid_argument', '缺少 ids：请传入要标记已读的动态 ID 数组（1 到 500 个）。');
     return this.update(endpoint, data => {
       const events = (data.events || []).filter(event => ids.includes(event.id));
       const missing = ids.filter(id => !events.some(event => event.id === id));
       if (missing.length) throw new WorkError('not_found', `动态不存在：${missing.join('、')}`, 404);
-      const readAt = Date.now();
-      for (const event of events) event.readAt ??= readAt;
+      const now = Date.now();
+      for (const event of events) event[reader === 'being' ? 'beingReadAt' : 'readAt'] ??= now;
+      return events;
+    });
+  }
+  /** The Being acknowledges everything up to a seq it has read. */
+  async acknowledgeEvents(endpoint: string, upTo: number) {
+    if (!Number.isSafeInteger(upTo) || upTo < 1) throw new WorkError('invalid_argument', 'upTo 必须是读到的最后一条动态的 seq（正整数）。');
+    return this.update(endpoint, data => {
+      if (upTo > data.eventSeq!) throw new WorkError('invalid_argument', `upTo 是 ${upTo}，但最新一条动态的 seq 是 ${data.eventSeq}。只能确认已经存在的动态。`);
+      const now = Date.now();
+      const events = data.events!.filter(event => event.seq <= upTo && !event.beingReadAt);
+      for (const event of events) event.beingReadAt = now;
       return events;
     });
   }
@@ -309,7 +328,7 @@ export class WorkItems {
     return this.update(endpoint, data => {
       if (workId) workItem(data, workId);
       const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, question, options, recommendation, status: 'open', rule,
-        createdAt: Date.now(), createdBy: workActorName(input.actor) };
+        createdAt: Date.now(), createdBy: workActorName(input.actor), sceneId: input.actor.sceneId };
       data.decisions!.push(decision);
       recordWorkEvent(data, { type: 'decision_opened', workId, actor: input.actor, source: workActorSource(input.actor),
         cause: { kind: 'decision', ref: decision.id }, title: `待你决定：${question}`, detail: recommendation && `建议：${recommendation}` });
@@ -329,7 +348,9 @@ export class WorkItems {
         `choice 不在选项里${typeof input.choice === 'string' ? `：${input.choice}` : ''}。可选：${decision.options.map(row => `${row.id}（${row.label}）`).join('、')}`);
       Object.assign(decision, { status: 'decided', choice: option.id, decidedBy, decidedAt: Date.now(), deferReason: undefined, reviewAt: undefined });
       recordWorkEvent(data, { type: 'decision_made', workId: decision.workId, actor: { ...input.actor, display: decidedBy }, source: workActorSource(input.actor),
-        cause: { kind: 'decision', ref: decision.id }, title: `决定已下：${decision.question} → ${option.label}`, detail: note });
+        cause: { kind: 'decision', ref: decision.id }, title: `决定已下：${decision.question} → ${option.label}`, detail: note,
+        // A person's answer is what the Being was waiting for.
+        wake: input.actor.kind === 'human' ? { class: 'needs_you', sceneId: decision.sceneId || workScene(data, decision.workId) } : undefined });
       return decision;
     });
   }
@@ -343,8 +364,7 @@ export class WorkItems {
       if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
       if (decision.status === 'decided') throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了，不能再暂缓。`, 409);
       Object.assign(decision, { status: 'deferred', deferReason: reason, reviewAt: input.reviewAt });
-      // The event types have no deferral, so it is saved as an update caused by the decision.
-      recordWorkEvent(data, { type: 'work_updated', workId: decision.workId, actor: input.actor, source: workActorSource(input.actor),
+      recordWorkEvent(data, { type: 'decision_deferred', workId: decision.workId, actor: input.actor, source: workActorSource(input.actor),
         cause: { kind: 'decision', ref: decision.id }, title: `决定暂缓：${decision.question}`, detail: reason });
       return decision;
     });
@@ -423,7 +443,9 @@ export class WorkItems {
       data.verdicts!.push(verdict);
       item.updatedAt = verdict.judgedAt;
       recordWorkEvent(data, { type: 'verdict_recorded', workId: item.id, runId: delivery.runId, deliveryVersion: delivery.version, actor: input.actor, source,
-        cause: { kind: 'delivery', ref: delivery.resultId }, title: `检查${workVerdictResults[result]}：${criterion.text}`, detail: evidence });
+        cause: { kind: 'delivery', ref: delivery.resultId }, title: `检查${workVerdictResults[result]}：${criterion.text}`, detail: evidence,
+        // A check a person returned means work for the Being's side.
+        wake: result === 'return' && input.actor.kind === 'human' ? { class: 'needs_you', sceneId: workScene(data, item.id) } : undefined });
       return verdict;
     });
   }

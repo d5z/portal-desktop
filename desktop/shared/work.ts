@@ -63,6 +63,8 @@ export interface WorkExecutionVersion {
   goalRevision?: WorkGoalRevision;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
+  /** The result came in after the item had moved on to a newer run. It is history only and never the item's state. */
+  late?: true;
 }
 
 export interface WorkItemFields extends WorkPlanFields {
@@ -190,6 +192,8 @@ export interface WorkDecision {
   rule?: string;
   createdAt: number;
   createdBy: string;
+  /** The Being chat that opened it; the answer is reported there. */
+  sceneId?: string;
 }
 
 export const workEventTypes = {
@@ -204,13 +208,28 @@ export const workEventTypes = {
   waiting_cleared: '结束等待',
   decision_opened: '待你决定',
   decision_made: '决定已下',
+  decision_deferred: '决定暂缓',
   note_added: '留言',
   work_completed: '任务完成',
   work_cancelled: '任务取消',
+  work_deleted: '任务删除',
+  /** The launch never reached a running executor. A run that started and then failed is a `run_finished`. */
+  run_failed_to_start: '没能开始执行',
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
 
-export interface WorkEventActor { kind: 'human' | 'being' | 'system'; id?: string; display?: string }
+/** `sceneId` is the Being chat an action came from; reports about the item go back to that chat. */
+export interface WorkEventActor { kind: 'human' | 'being' | 'system'; id?: string; display?: string; sceneId?: string }
+/** Why an event wakes the Being, and whether the report got through. Events without one are progress and stay silent. */
+export interface WorkEventWake {
+  class: 'needs_you' | 'delivery_ready' | 'failure';
+  /** The Being chat the report goes to. */
+  sceneId?: string;
+  /** When Portal accepted the report. An event is reported once. */
+  at?: number;
+  error?: string;
+  retryAt?: number;
+}
 export interface WorkEventCause { kind: 'run' | 'delivery' | 'decision' | 'owner' | 'human' | 'system'; ref?: string }
 export interface WorkEvent {
   /** Increases by one per Being endpoint, starts at 1 and is never reused. */
@@ -227,7 +246,11 @@ export interface WorkEvent {
   cause?: WorkEventCause;
   title: string;
   detail?: string;
+  /** When the person read it. */
   readAt?: number;
+  /** When the Being acknowledged it. */
+  beingReadAt?: number;
+  wake?: WorkEventWake;
 }
 
 export const workUiStates = {

@@ -997,3 +997,67 @@ it('shows a failed run as waiting for you with the executor\'s own error until a
     expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', nextActor: 'you', stateReason: '第 1 版成果已就绪，等你检查' });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+it('says a Portal lacks the Work interface only when its capability file is missing, and names any other file failure', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-enoent-')));
+  const { tasks, network, request, ready } = workdirFixture(root);
+  const fail = (code: string, syscall: string, file: string) => { network.readDetails = async () => { throw Object.assign(new Error(`${code}: ${syscall} '${file}'`), { code, syscall, path: file }); }; };
+  try {
+    tasks.push({ id: 'sub_running', sceneId: 'scene', workdir: root, status: 'running', createdAt: Date.now() });
+    // The Portal never wrote its capability files: that is the one case the sentence is for.
+    expect(await request('subagent/tasks/sub_running/cancel', 'POST', {})).toEqual({ status: 503, body: { error: '当前 Portal 不支持 Work 续聊，请更新并重启 Portal。' } });
+    await ready();
+
+    // Any other missing file is reported as itself, with its path.
+    const history = path.join(root, 'subagents', 'sub_running.jsonl');
+    fail('ENOENT', 'open', history);
+    expect(await request('subagent/tasks/sub_running')).toEqual({ status: 500, body: { error: `找不到文件或目录：${history}` } });
+    fail('EACCES', 'open', history);
+    expect(await request('subagent/tasks/sub_running')).toEqual({ status: 500, body: { error: `没有权限打开：${history}` } });
+    fail('EACCES', 'scandir', path.dirname(history));
+    expect(await request('subagent/tasks/sub_running')).toEqual({ status: 500, body: { error: `没有读取权限：${path.dirname(history)}` } });
+    fail('EACCES', 'open', history + '.tmp');
+    expect(await request('subagent/tasks/sub_running')).toEqual({ status: 500, body: { error: `没有写权限：${history}.tmp` } });
+    fail('EPERM', 'rename', history);
+    expect(await request('subagent/tasks/sub_running')).toEqual({ status: 500, body: { error: `没有写权限：${history}` } });
+
+    // The store is read-only: a task endpoint names the directory it could not write to.
+    const store = path.join(root, 'work-projects', 'items');
+    const id: string = (await request('work/items', 'POST', { title: '先建一条', description: '', projectId: '', executor: '', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' })).body.id;
+    await chmod(store, 0o500);
+    const denied = await request(`work/items/${id}/criteria`, 'POST', { text: '首页能打开' });
+    expect(denied.status).toBe(500);
+    expect(denied.body.error.message).toMatch(new RegExp(`^没有写权限：${store.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/.+\\.tmp$`));
+  } finally { await chmod(path.join(root, 'work-projects', 'items'), 0o700).catch(() => undefined); await rm(root, { recursive: true, force: true }); }
+});
+
+it('records a deferred decision, a run that could not start and a deleted task as events the Being can read from a seq', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-event-types-')));
+  const { network, request, fields, ready } = workdirFixture(root, () => Response.json({ error: 'Portal 正在重启，暂时不能接任务' }, { status: 409 }));
+  const events = async (input: object) => JSON.parse(await network.context(`events ${JSON.stringify(input)}`, undefined, 'scene'));
+  try {
+    await ready();
+    const id: string = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body.id;
+    const since: number = (await events({})).latest;
+    expect(since).toBe(1);
+
+    const options = [{ id: 'now', label: '现在做', consequence: '今天其他事往后排' }, { id: 'later', label: '下周做', consequence: '客户要多等一周' }];
+    const decision = (await request('work/decisions', 'POST', { workId: id, question: '什么时候做', options })).body.data;
+    const reviewAt = Date.now() + 86_400_000;
+    expect((await request(`work/decisions/${decision.id}/defer`, 'POST', { reason: '等客户回信', reviewAt })).status).toBe(200);
+    expect((await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(409);
+    expect((await request(`work/items/${id}`, 'DELETE')).status).toBe(200);
+
+    const read = await events({ since });
+    expect(read).toMatchObject({ latest: since + 4, hasMore: false });
+    expect(read.events.map((event: { type: string; seq: number }) => [event.seq, event.type])).toEqual([
+      [since + 1, 'decision_opened'], [since + 2, 'decision_deferred'], [since + 3, 'run_failed_to_start'], [since + 4, 'work_deleted']]);
+    expect(read.events[1]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', cause: { kind: 'decision', ref: decision.id }, title: '决定暂缓：什么时候做', detail: expect.stringContaining('等客户回信') });
+    expect(read.events[2]).toMatchObject({ workId: id, actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '没能开始执行：写一份调研', detail: expect.stringContaining('Portal 正在重启，暂时不能接任务') });
+    expect(read.events[3]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', title: '任务删除：写一份调研' });
+    // Reading from a later seq leaves the earlier ones out; the events endpoint agrees with the command.
+    expect((await events({ since: since + 3 })).events.map((event: { type: string }) => event.type)).toEqual(['work_deleted']);
+    expect((await request(`work/events?since=${since + 1}`)).body.data.events.map((event: { type: string }) => event.type)).toEqual(['decision_deferred', 'run_failed_to_start', 'work_deleted']);
+    expect(await network.context('events {"since":-1}', undefined, 'scene').catch(error => error.message)).toBe('since 必须是 0 到 9007199254740991 之间的整数。');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
