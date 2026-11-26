@@ -3,8 +3,9 @@
  * be read at all, so the interface can be reviewed before the backend lands.
  *
  * Coverage: the five states plus 已取消, one open decision, one returned check (第 1 版) with the
- * re-submitted 第 2 版 waiting, one handoff, one unclaimed task, and seven updates that arrived
- * while the reader was away.
+ * re-submitted 第 2 版 waiting, one task whose checks all passed and only waits to be marked
+ * finished, one handoff, one unclaimed task, a line of yours the Being has read, and seven updates
+ * that arrived while the reader was away.
  */
 import type { WorkProject } from '../../../shared/types';
 import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-board';
@@ -230,6 +231,7 @@ export function workSample(now: number): WorkBoardData {
   event(ago(30 * hour), csv, 'work_created', you, 'human_confirmed', '你派了这个任务', '交给阿青：先由她把导出字段定下来。');
   event(ago(26 * hour), hero, 'delivery_ready', system('Claude'), 'self_report', 'Claude 交了第 1 版成果', '改了 3 个文件。', 1);
   event(ago(24 * hour), hero, 'verdict_recorded', you, 'human_confirmed', '第 2 条退回', '点了主按钮，跳到的是 /login，不是 /signup。', 1);
+  event(ago(23 * hour), hero, 'note_added', you, 'human_confirmed', '主按钮要去 /signup，改好再交一版');
   event(ago(8 * hour), sms, 'delivery_ready', system('Codex'), 'self_report', 'Codex 交了第 1 版成果', '改了 2 个文件。', 1);
   event(ago(7 * hour), mail, 'delivery_ready', system('Codex'), 'self_report', 'Codex 交了第 1 版成果', '改了 2 个文件。', 1);
   event(ago(6 * hour + 30 * minute), mail, 'verdict_recorded', you, 'human_confirmed', '第 1 条通过', '给自己发了一封，标题和正文都是中文。', 1);
@@ -247,8 +249,8 @@ export function workSample(now: number): WorkBoardData {
   event(ago(20 * minute), hero, 'verdict_recorded', aqing, 'verified', '第 1 条通过', '阿青重新截图核对：两个宽度都没有横向滚动条。', 2);
   event(ago(18 * minute), csv, 'run_started', system('Codex'), 'external_receipt', 'Codex 开始第 2 轮');
 
-  // Updates the reader had already seen before leaving carry a read mark.
-  for (const entry of events.slice(0, events.length - workSampleAwayCount)) entry.readAt = entry.at + 5 * minute;
+  // Updates from before the reader left carry a read mark: the reader's on what others wrote, the Being's on what the reader wrote.
+  for (const entry of events.slice(0, events.length - workSampleAwayCount)) entry[entry.actor.kind === 'human' ? 'beingReadAt' : 'readAt'] = entry.at + 5 * minute;
 
   return { items, runs, events, decisions, verdicts, goals, projects, people };
 }

@@ -182,17 +182,22 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
 
     <Section id="events" title="动态" subtitle="最新的在最下面。每条都写了是谁说的，以及有没有被读到。">
       {events.length ? <ol className={styles.events}>
-        {events.map(event => <li key={event.id} data-unread={!event.readAt || undefined}>
-          <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
-          <div>
-            <p><strong>{workActorLabel(event.actor)}</strong>：{event.title}</p>
-            {event.detail && <p className={styles.eventDetail}>{event.detail}</p>}
-            <p className={styles.eventMeta}>
-              <span className={styles.source}>{workSourceLabels[event.source]}</span>
-              <span>{event.readAt ? `已读 ${workClock(event.readAt)}` : event.actor.kind === 'human' ? '已发出 · 未读' : '未读'}</span>
-            </p>
-          </div>
-        </li>)}
+        {events.map(event => {
+          // What you wrote is read by the Being; what anyone else wrote is read by you.
+          const mine = event.actor.kind === 'human';
+          const readAt = mine ? event.beingReadAt : event.readAt;
+          return <li key={event.id} data-unread={!readAt || undefined}>
+            <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
+            <div>
+              <p><strong>{workActorLabel(event.actor)}</strong>：{event.title}</p>
+              {event.detail && <p className={styles.eventDetail}>{event.detail}</p>}
+              <p className={styles.eventMeta}>
+                <span className={styles.source}>{workSourceLabels[event.source]}</span>
+                <span>{mine ? (readAt ? `对方已读 ${workClock(readAt)}` : '已发出 · 未读') : readAt ? `已读 ${workClock(readAt)}` : '未读'}</span>
+              </p>
+            </div>
+          </li>;
+        })}
       </ol> : <p className={styles.empty}>还没有发生什么。有人动了这个任务，这里会多一行。</p>}
       {!!item.notes.length && !events.length && <details className={styles.checkHistory}>
         <summary>更早的留言（{item.notes.length}，当时没有记来源）</summary>

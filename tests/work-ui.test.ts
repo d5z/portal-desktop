@@ -137,7 +137,8 @@ describe('sample tasks', () => {
     expect(data.items.some(row => (row.ownerHistory?.length || 0) > 1)).toBe(true);
     expect(data.events.filter(event => event.type === 'owner_changed').length).toBeGreaterThan(0);
     expect(new Set(data.events.map(event => event.source)).size).toBe(4);
-    expect(data.events.filter(event => !event.readAt)).toHaveLength(workSampleAwayCount);
+    // What others wrote is read by the reader; what the reader wrote is read by the Being.
+    expect(data.events.filter(event => !(event.actor.kind === 'human' ? event.beingReadAt : event.readAt))).toHaveLength(workSampleAwayCount);
   });
 });
 
@@ -272,6 +273,40 @@ describe('Work board', () => {
     expect(html).toContain('点了主按钮，跳到的是 /login，不是 /signup。');
     board.addNote('work_sample_hero', '主按钮我再点一次看看');
     expect(render(board)).toContain('已发出 · 未读');
+  });
+
+  it('shows your own line as read once the Being has read it, whatever your own read mark says', async () => {
+    const board = await sampleBoard();
+    board.open('work_sample_hero');
+    const line = (title: string) => {
+      const section = /<section[^>]*data-section="events".*?<\/section>/s.exec(render(board))![0];
+      const match = new RegExp(`<li(?:\\s[^>]*)?>(?:(?!</li>).)*${title}(?:(?!</li>).)*</li>`, 's').exec(section);
+      if (!match) throw new Error(`No line「${title}」`);
+      return match[0];
+    };
+    const note = board.data.events.find(event => event.title === '主按钮要去 /signup，改好再交一版')!;
+    expect(note).toMatchObject({ type: 'note_added', actor: { kind: 'human' }, beingReadAt: expect.any(Number) });
+    expect(note.readAt).toBeUndefined();
+    // Your note, read by the Being: no 已发出 · 未读, and not marked unread.
+    expect(line(note.title)).toMatch(/对方已读 \d/);
+    expect(line(note.title)).not.toContain('未读');
+    expect(line(note.title)).not.toContain('data-unread');
+    // Your note, not read by the Being yet. Your own read mark does not count for it.
+    await board.addNote('work_sample_hero', '主按钮我再点一次看看');
+    const sent = board.data.events.at(-1)!;
+    sent.readAt = NOW;
+    expect(line(sent.title)).toContain('已发出 · 未读');
+    expect(line(sent.title)).toContain('data-unread="true"');
+    sent.beingReadAt = NOW;
+    expect(line(sent.title)).not.toContain('已发出 · 未读');
+    // What someone else wrote still goes by your own read mark, not the Being's.
+    const theirs = board.data.events.find(event => event.title === 'Claude 交了第 2 版成果')!;
+    expect(line(theirs.title)).toMatch(/<span>未读<\/span>/);
+    theirs.beingReadAt = NOW;
+    expect(line(theirs.title)).toMatch(/<span>未读<\/span>/);
+    theirs.readAt = NOW;
+    expect(line(theirs.title)).toMatch(/<span>已读 \d/);
+    expect(line(theirs.title)).not.toContain('对方已读');
   });
 
   it('prints none of the forbidden or retired words anywhere a reader can see', async () => {
