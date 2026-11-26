@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
@@ -834,4 +834,126 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a s
     expect(body.error.message).toMatch(/^没有写权限：.+\.json\.tmp$/);
     expect(body.error.message).toContain(store);
   } finally { await chmod(store, 0o700); await rm(root, { recursive: true, force: true }); }
+});
+
+function workdirFixture(root: string, answer: () => Response = () => Response.json({ task_id: 'sub_run' })) {
+  const endpoint = 'fixture';
+  const tasks: SceneTask[] = [];
+  const launched: { workdir: string }[] = [];
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, pid: 7, endpoint }), async (_url, init) => {
+    const response = answer();
+    launched.push(JSON.parse(String(init?.body)));
+    if (response.ok) tasks.push({ id: 'sub_run', sceneId: 'scene', workdir: launched.at(-1)!.workdir, status: 'running', createdAt: Date.now() });
+    return response;
+  });
+  network.sceneIds = () => ['scene'];
+  network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+  network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ kind: 'message' as const, at: Date.now(), output: '做完了。' }] }));
+  const request = async (route: string, method = 'GET', body?: unknown) => {
+    const response = await network.handle(new Request(`beings://desktop/api/${route}`, {
+      method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const fields = { title: '写一份调研', description: '', projectId: '', executor: 'internal', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
+  const ready = async () => {
+    await writeFile(path.join(root, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+  };
+  return { endpoint, tasks, launched, network, request, fields, ready };
+}
+
+it('runs an isolated task in an empty directory of its own and delivers the files left there', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-isolated-')));
+  const { tasks, launched, network, request, fields, ready } = workdirFixture(root);
+  try {
+    await ready();
+    expect(await request('work/items', 'POST', { ...fields, workdirPolicy: 'worktree' })).toEqual({ status: 400, body: { error: 'workdirPolicy 只能是 project、isolated 或 none。' } });
+    const item = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body;
+    expect(item).toMatchObject({ workdirPolicy: 'isolated', projectId: '' });
+    expect((await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(200);
+
+    // The executor is sent a new, empty directory under <state>/runs. No project is copied, linked or registered.
+    const [{ workdir }] = launched;
+    expect(path.dirname(workdir)).toBe(path.join(root, 'runs'));
+    expect(path.basename(workdir)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await readdir(workdir)).toEqual([]);
+    expect((await request('subagent/projects')).body).toEqual([]);
+    // Portal asks before running outside its workspace: only a run's own directory is approved.
+    const allowed = async (directory: string) => JSON.parse(await network.context(`directory ${JSON.stringify(directory)}`)).allowed;
+    expect([await allowed(workdir), await allowed(path.join(root, 'runs')), await allowed(root)]).toEqual([true, false, false]);
+
+    await mkdir(path.join(workdir, 'out'));
+    await mkdir(path.join(workdir, 'node_modules', 'left-pad'), { recursive: true });
+    await writeFile(path.join(workdir, 'out', 'report.md'), '# 调研');
+    await writeFile(path.join(workdir, 'notes.txt'), '过程笔记');
+    await writeFile(path.join(workdir, 'node_modules', 'left-pad', 'index.js'), '');
+    Object.assign(tasks[0], { status: 'done', endedAt: Date.now() });
+    await network.collectResults();
+    const delivered = (await request(`work/items/${item.id}`)).body;
+    expect(delivered).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 1, runId: 'sub_run' } });
+    expect(delivered.latestDelivery.files.map((file: { source: string }) => file.source)).toEqual([path.join(workdir, 'notes.txt'), path.join(workdir, 'out', 'report.md')]);
+    expect(await readFile(delivered.latestDelivery.files[1].path, 'utf8')).toBe('# 调研');
+    expect((await request(`work/events?workId=${item.id}`)).body.data.events.at(-1)).toMatchObject({ type: 'delivery_ready', title: '成果就绪：第 1 版，2 个文件' });
+    // The output stays where the run left it.
+    expect((await readdir(workdir)).sort()).toEqual(['node_modules', 'notes.txt', 'out']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('removes the unused directory of an isolated launch the executor refused', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-isolated-refused-')));
+  const { launched, request, fields, ready } = workdirFixture(root, () => Response.json({ error: 'executor busy' }, { status: 409 }));
+  try {
+    await ready();
+    const item = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body;
+    expect(await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 409, body: { error: 'executor busy' } });
+    expect(launched).toHaveLength(1);
+    expect(await readdir(path.join(root, 'runs'))).toEqual([]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('names the real reason a run directory cannot be used', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-workdir-')));
+  const { launched, request, fields, ready } = workdirFixture(root);
+  try {
+    await ready();
+    // The project directory was deleted after the task was planned.
+    const gone = path.join(root, 'client-site');
+    await mkdir(gone);
+    const project = (await request('subagent/projects', 'POST', { directory: gone })).body;
+    const planned = (await request('work/items', 'POST', { ...fields, projectId: project.id })).body;
+    await rm(gone, { recursive: true });
+    const missing = await request(`work/items/${planned.id}/runs`, 'POST', { scene_id: 'scene' });
+    expect(missing).toEqual({ status: 400, body: { error: `工作目录不存在：${gone}。请先建好这个目录，或给任务换一个目录。` } });
+    expect((await request(`work/items/${planned.id}/dispatch`)).body).toMatchObject({ status: 'failed', error: `工作目录不存在：${gone}。请先建好这个目录，或给任务换一个目录。` });
+    // The same reason when the directory is sent straight to the task route.
+    expect(await request('subagent/tasks', 'POST', { brief: '看一眼', workdir: gone, scene_id: 'scene' })).toEqual(missing);
+
+    // A task without a directory is not started somewhere else.
+    const none = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'none' })).body;
+    const refused = await request(`work/items/${none.id}/runs`, 'POST', { scene_id: 'scene' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('这条任务设为不使用工作目录（workdirPolicy: none），而执行器 internal 必须在一个目录里运行，所以没有启动。');
+
+    // Without a policy the project directory is still required, as before.
+    const unplaced = (await request('work/items', 'POST', fields)).body;
+    expect(await request(`work/items/${unplaced.id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 400, body: { error: '请先为工作选择项目目录。' } });
+    expect(launched).toEqual([]);
+    for (const reply of [missing, refused]) expect(JSON.stringify(reply.body)).not.toMatch(/重启|更新/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a runs folder that cannot be written as missing write permission', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-isolated-readonly-')));
+  const { launched, request, fields, ready } = workdirFixture(root);
+  const runs = path.join(root, 'runs');
+  try {
+    await ready();
+    await mkdir(runs, { mode: 0o500 });
+    const item = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body;
+    const reply = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
+    expect(reply.status).toBe(403);
+    expect(reply.body.error).toMatch(/^没有写权限：.+。请检查这个位置的写权限。$/);
+    expect(reply.body.error).toContain(runs);
+    expect(launched).toEqual([]);
+  } finally { await chmod(runs, 0o700); await rm(root, { recursive: true, force: true }); }
 });

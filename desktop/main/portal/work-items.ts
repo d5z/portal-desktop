@@ -145,7 +145,10 @@ export function workItemFields(input: unknown): WorkItemFields {
       (body.acceptanceCriteria !== undefined && (!Array.isArray(body.acceptanceCriteria) || body.acceptanceCriteria.length > 20 ||
         !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400))))
     throw new AgentError('请检查目标、规格和验收标准。', 400);
+  if (body.workdirPolicy !== undefined && !['project', 'isolated', 'none'].includes(body.workdirPolicy))
+    throw new AgentError('workdirPolicy 只能是 project、isolated 或 none。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
+    ...(body.workdirPolicy === undefined ? {} : { workdirPolicy: body.workdirPolicy }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
     ...(body.acceptanceCriteria === undefined ? {} : { acceptanceCriteria: body.acceptanceCriteria.map(value => value.trim()).filter(Boolean) }),

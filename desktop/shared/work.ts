@@ -337,6 +337,8 @@ export interface WorkResult {
   goalRevision?: WorkGoalRevision;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
+  /** Why the file list of an isolated run is incomplete: files left out, or the directory could not be read. */
+  filesNote?: string;
 }
 
 export const workDeliveryInstruction = '在最终回复中，用 Markdown 文件链接列出本轮实际交付的文件。路径含空格或括号时用尖括号包裹；引用其他任务的文件时只写文件名。';

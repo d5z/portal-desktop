@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, WorkSnapshot } from '../../shared/types';
 import { localFileReference } from '../../shared/local-file';
@@ -9,7 +9,8 @@ import { workDispatchReply, workEventTypes, workGoalRevision, workLatestDelivery
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { managedNativeSessions, nativeSourceScenes, recordWorkEvent, setWorkStage, workActorName, workActorSource, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
-import { archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
+import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
+import { prepareRunWorkdir, workdirError } from './task-runtime';
 import { AgentBridge, mergeProjects } from '../agent-bridge/registry';
 import { AgentError, agentTaskId, type AgentTurn } from '../agent-bridge/types';
 
@@ -39,7 +40,7 @@ function recordWorkExecution(data: WorkData, item: WorkItem, result: WorkResult)
   if (finished) recordWorkEvent(data, { ...event, type: 'run_finished', source: result.status === 'done' ? 'self_report' : 'external_receipt',
     title: `执行结束：${resultStatuses[result.status]}`, detail: result.summary.slice(0, 300) || undefined });
   if (delivered) recordWorkEvent(data, { ...event, type: 'delivery_ready', source: 'self_report',
-    title: `成果就绪：第 ${run.deliveryVersion} 版${run.files?.length ? `，${run.files.length} 个文件` : ''}` });
+    title: `成果就绪：第 ${run.deliveryVersion} 版${run.files?.length ? `，${run.files.length} 个文件` : ''}`, detail: result.filesNote });
 }
 
 function stageForResult(result?: WorkResult): WorkStage {
@@ -83,7 +84,9 @@ function workCommandPayload(raw: string) {
 }
 
 type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
-type LaunchTransport = RunVersions & { key?: string; onCreated?: (nativeId: string) => Promise<void>; onPortalSend?: (admission?: string) => Promise<void> };
+type LaunchTransport = RunVersions & { key?: string; onCreated?: (nativeId: string) => Promise<void>; onPortalSend?: (admission?: string) => Promise<void>;
+  /** The empty directory this client made for an isolated run. It is not a project and does not become one. */
+  runDirectory?: string };
 
 /** Work reads the existing ledger; writes go to the selected Portal's bounded HTTP API. */
 export class WorkNetwork {
@@ -95,6 +98,7 @@ export class WorkNetwork {
   private projects: WorkProjects;
   private imports: WorkImports;
   private items: WorkItems;
+  private runsDirectory: string;
   private startingItems = new Map<string, string | undefined>();
   private collecting?: Promise<void>;
   private processingResults?: Promise<void>;
@@ -127,6 +131,12 @@ export class WorkNetwork {
     this.projects = new WorkProjects(projectDirectory);
     this.imports = new WorkImports(path.join(projectDirectory, 'imports'));
     this.items = new WorkItems(path.join(projectDirectory, 'items'));
+    this.runsDirectory = path.join(runtime().directory, 'runs');
+  }
+  /** Whether a directory is one that an isolated run was given. */
+  private async isolatedRun(directory: string) {
+    const root = await realpath(this.runsDirectory).catch(() => undefined);
+    return !!root && directory !== root && !!directoryProject([{ directory: root }], directory);
   }
   matches(pathname: string) { return pathname === '/api/work/imports' || workTaskPath.test(pathname) || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|notes|artifacts|automation|assignee))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
   async snapshot(): Promise<WorkSnapshot> {
@@ -217,6 +227,18 @@ export class WorkNetwork {
           return recovery && (recovery.executor === 'internal' ? session === `work-${recovery.key}`
             : recovery.nativeId && root === agentTaskId(recovery.executor, recovery.nativeId));
         }));
+        const workdir = runs.get(root)?.workdir;
+        if (item && workdir && await this.isolatedRun(workdir)) {
+          // The run had this directory to itself, so the files in it are the delivery.
+          try {
+            const { files, omitted } = await archiveRunDirectory(path.join(this.projectDirectory, 'deliveries'), workdir);
+            if (files.length) result.files = files;
+            if (omitted) result.filesNote = `另有 ${omitted} 个文件没有收进清单（最多收 200 个，单个文件不超过 32 MB）。运行目录：${workdir}`;
+          } catch (error) {
+            result.filesNote = `没能读取运行目录 ${workdir}：${(error as Error).message}`;
+          }
+          return;
+        }
         const directory = projects.find(row => row.id === item?.projectId)?.directory || runs.get(result.taskId)?.workdir;
         if (!item || !directory) return;
         const files = await archiveWorkDeliveries(path.join(this.projectDirectory, 'deliveries'), directory, result.summary);
@@ -712,7 +734,8 @@ export class WorkNetwork {
           throw new AgentError('任务已在安排或执行中。', 409);
         if (['starting', 'unconfirmed'].includes(saved.launches?.at(-1)?.status || ''))
           throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
-        if (!snapshot.projects.some(project => project.id === saved.projectId)) throw new AgentError('请先为任务选择项目目录。', 400);
+        if ((saved.workdirPolicy || 'project') === 'project' && !snapshot.projects.some(project => project.id === saved.projectId))
+          throw new AgentError('请先为任务选择项目目录。', 400);
         if (!snapshot.agents?.some(agent => agent.available && agent.canExecute !== false && (!saved.executor || agent.id === saved.executor)))
           throw new AgentError(saved.executor ? '指定的执行器当前不可用。' : '当前没有可用的执行器。', 409);
         const roots = new Set(saved.runIds);
@@ -768,6 +791,8 @@ export class WorkNetwork {
     this.startingItems.set(key, launchId);
     let launch: WorkLaunch | undefined;
     let submitted = false;
+    let refused = false;
+    let runDirectory: string | undefined;
     try {
       if (launchId) launch = { id: launchId, sceneId, status: 'starting' };
       const snapshot = await this.snapshot();
@@ -778,14 +803,17 @@ export class WorkNetwork {
       const byId = new Map(snapshot.tasks.map(task => [task.id, task]));
       const busy = snapshot.tasks.some(task => (task.status === 'queued' || task.status === 'running') && roots.has(rootTaskId(task.id, byId)));
       if (busy || (await this.items.read(endpoint)).pending.some(row => roots.has(row.taskId))) throw new AgentError('已有运行尚未结束。', 409);
+      const policy = current.workdirPolicy || 'project';
       const project = snapshot.projects.find(row => row.id === current.projectId);
-      if (!project) throw new AgentError('请先为工作选择项目目录。', 400);
-      const executor = automatic?.rule.executor || current.executor || selection?.executor || project.rules?.executor;
+      if (policy === 'project' && !project) throw new AgentError('请先为工作选择项目目录。', 400);
+      const executor = automatic?.rule.executor || current.executor || selection?.executor || project?.rules?.executor;
       if (!executor) throw new AgentError('请先为任务选择执行器。', 400);
+      // Every executor runs inside a directory. Starting this one anywhere would break what the task asked for.
+      if (policy === 'none') throw new AgentError(`这条任务设为不使用工作目录（workdirPolicy: none），而执行器 ${executor} 必须在一个目录里运行，所以没有启动。要让执行器来做，请把 workdirPolicy 改成 isolated（每次运行一个空目录）或 project（项目目录）。`, 409);
       if (selection?.executor && !snapshot.agents?.some(agent => agent.id === executor && agent.available && agent.canExecute !== false))
         throw new AgentError('所选执行器当前不可用。', 409);
       const planVersion = current.planHistory?.at(-1)?.version || 1;
-      const goal = snapshot.goals?.find(row => row.id === project.goalId);
+      const goal = snapshot.goals?.find(row => row.id === project?.goalId);
       const goalRevision = workGoalRevision(goal);
       const descriptionIncludesTitle = current.description === current.title || current.description.startsWith(current.title + '\n') || workTitleFromMessage(current.description) === current.title;
       const requirements = workTaskRequirements(current);
@@ -814,13 +842,16 @@ export class WorkNetwork {
         launch = { ...launch, recovery };
         await this.saveLaunch(endpoint, id, launch);
       }
+      // The executor names the run only after it starts, so an isolated directory is named by this launch.
+      const workdir = await prepareRunWorkdir(policy, { projectDirectory: project?.directory, runsDirectory: this.runsDirectory, runId: recovery?.key || randomUUID() });
+      runDirectory = policy === 'isolated' ? workdir : undefined;
       const response = await this.handle(new Request('beings://desktop/api/subagent/tasks', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
-        body: JSON.stringify({ brief, workdir: project.directory, executor, scene_id: sceneId,
+        body: JSON.stringify({ brief, workdir, executor, scene_id: sceneId,
           modelSelection: !automatic && current.executor === executor ? current.modelSelection : undefined }),
         // A confirmed launch continues if the caller stops waiting for its receipt.
         signal: launch ? AbortSignal.timeout(60_000) : signal,
-      }), recovery ? { key: recovery.key, planVersion, goalRevision,
+      }), recovery ? { key: recovery.key, planVersion, goalRevision, runDirectory,
         onCreated: async nativeId => {
           launch = { ...launch!, recovery: { ...recovery, nativeId } };
           await this.saveLaunch(endpoint, id, launch);
@@ -833,21 +864,27 @@ export class WorkNetwork {
           }
           submitted = true;
         },
-      } : { planVersion, goalRevision });
+      } : { planVersion, goalRevision, runDirectory });
       if (!response.ok) {
         if (launch) {
           const status = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
+          refused = status === 'failed';
           await this.saveLaunch(endpoint, id, { ...launch, status, error: `执行器启动回执（HTTP ${response.status}）` });
         }
         return response;
       }
       const receipt = await response.clone().json();
-      await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision, handoff: project.rules?.handoff, automatic: automatic?.key });
+      await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision, handoff: project?.rules?.handoff, automatic: automatic?.key });
       return new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
     } catch (error) {
+      refused = !!launch && !submitted;
       if (launch) await this.saveLaunch(endpoint, id, { ...launch, status: submitted ? 'unconfirmed' : 'failed', error: (error as Error).message });
       throw error;
-    } finally { this.startingItems.delete(key); }
+    } finally {
+      this.startingItems.delete(key);
+      // No run used a directory whose launch is known to have failed. rmdir only removes it while it is still empty.
+      if (runDirectory && refused) await rmdir(runDirectory).catch(() => {});
+    }
   }
 
   private async finishLaunch(endpoint: string, id: string, taskId: string, options: {
@@ -1125,7 +1162,7 @@ export class WorkNetwork {
       const directory: unknown = JSON.parse(id.slice('directory '.length));
       if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new Error('项目目录无效。');
       const resolved = await realpath(directory);
-      return JSON.stringify({ allowed: !!directoryProject(await this.projects.registered(endpoint), resolved) });
+      return JSON.stringify({ allowed: !!directoryProject(await this.projects.registered(endpoint), resolved) || await this.isolatedRun(resolved) });
     }
     if (/^(start|send|cancel) /.test(id)) {
       const operation = id.slice(0, id.indexOf(' '));
@@ -1356,8 +1393,9 @@ export class WorkNetwork {
         if (!input || typeof input.brief !== 'string' || !input.brief.trim() || input.brief.length > 16000 || typeof input.workdir !== 'string' || !path.isAbsolute(input.workdir) || typeof input.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id) || Object.keys(input).some(key => !['brief', 'workdir', 'scene_id', 'executor', 'modelSelection', 'attachments'].includes(key))) return Response.json({ error: '请提供任务说明、项目目录和当前客户端对话。' }, { status: 400, headers });
         if (input.executor !== undefined && typeof input.executor !== 'string') return Response.json({ error: '执行器无效。' }, { status: 400, headers });
         const modelSelection = workModelSelection(input.modelSelection, input.executor);
-        const workdir = await realpath(input.workdir);
-        if (!directoryProject(snapshot.projects, workdir)) return Response.json({ error: '请先添加此项目目录。' }, { status: 403, headers });
+        const workdir = await realpath(input.workdir).catch(error => { throw workdirError(error, input.workdir); });
+        const isolated = launch?.runDirectory === workdir;
+        if (!isolated && !directoryProject(snapshot.projects, workdir)) return Response.json({ error: '请先添加此项目目录。' }, { status: 403, headers });
         if (input.executor && input.executor !== 'internal') {
           if (input.attachments !== undefined) return Response.json({ error: '请使用该执行器的原生接口发送附件。' }, { status: 400, headers });
           const submittedAt = Date.now();
@@ -1367,7 +1405,7 @@ export class WorkNetwork {
           return Response.json(receipt, { status: 201, headers });
         }
         // Explicit submission authorizes the imported directory for the internal runtime.
-        await this.projects.add(runtime.endpoint, { directory: input.workdir });
+        if (!isolated) await this.projects.add(runtime.endpoint, { directory: input.workdir });
       }
       if (id && !snapshot.tasks.some(task => task.id === id)) return Response.json({ error: '任务不存在。' }, { status: 404, headers });
       const task = snapshot.tasks.find(task => task.id === id);

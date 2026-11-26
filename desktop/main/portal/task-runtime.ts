@@ -1,6 +1,35 @@
-import { access, cp, mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import type { WorkItem } from '../../shared/work';
+import { AgentError } from '../agent-bridge/types';
+
+/** Names what is actually wrong with a run's directory. `creating` tells a failed write from a failed read. */
+export function workdirError(error: NodeJS.ErrnoException, directory: string, creating = false) {
+  const target = error.path || directory;
+  if (error.code === 'ENOENT') return new AgentError(`工作目录不存在：${target}。请先建好这个目录，或给任务换一个目录。`, 400);
+  if (error.code === 'EACCES' || error.code === 'EPERM')
+    return new AgentError(creating ? `没有写权限：${target}。请检查这个位置的写权限。` : `没有访问权限：${target}。请检查这个目录的读取权限。`, 403);
+  return new AgentError(`无法使用工作目录 ${target}：${error.message}`, 500);
+}
+
+/**
+ * The directory one run works in.
+ * `project` uses the project directory as before. `isolated` makes an empty directory for this run alone:
+ * nothing is copied or linked into it, and what the run leaves there is its output. `none` has no directory.
+ */
+export async function prepareRunWorkdir(policy: NonNullable<WorkItem['workdirPolicy']>, options: { projectDirectory?: string; runsDirectory: string; runId: string }) {
+  if (policy === 'none') return undefined;
+  if (policy === 'project') {
+    if (!options.projectDirectory) throw new AgentError('请先为工作选择项目目录。', 400);
+    const directory = options.projectDirectory;
+    await realpath(directory).catch(error => { throw workdirError(error, directory); });
+    return directory;
+  }
+  const directory = path.join(options.runsDirectory, options.runId);
+  await mkdir(directory, { recursive: true, mode: 0o700 }).catch(error => { throw workdirError(error, directory, true); });
+  return realpath(directory);
+}
 
 /** Standalone engines may omit the sidecar; client packages always carry it. */
 export async function portalRuntimeId(binary: string): Promise<string | undefined> {
