@@ -8,19 +8,10 @@ import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-ident
 import { workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
-import { managedNativeSessions, nativeSourceScenes, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult } from './work-items';
+import { managedNativeSessions, nativeSourceScenes, setWorkStage, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult } from './work-items';
 import { archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { AgentBridge, mergeProjects } from '../agent-bridge/registry';
 import { AgentError, agentTaskId, type AgentTurn } from '../agent-bridge/types';
-
-function setWorkStage(item: WorkItem, stage: WorkStage) {
-  item.updatedAt = Date.now();
-  if (item.stage === stage) return;
-  if (stage === 'done') item.acceptedDeliveryVersion = item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
-  else if (stage === 'in_progress') delete item.acceptedDeliveryVersion;
-  (item.stageHistory ??= []).push({ from: item.stage, to: stage, at: item.updatedAt });
-  item.stage = stage;
-}
 
 function recordWorkExecution(item: WorkItem, result: WorkResult) {
   const executions = item.executions ??= [];

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workPriorities, workStages, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
+import { workLatestDelivery, workOwnerKinds, workPriorities, workSources, workStages, workVerdictResults, workVerdictSummary, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkStage, type WorkVerdict, type WorkWaiting } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
@@ -14,7 +14,7 @@ export interface PendingWorkResult {
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
 }
-interface WorkData {
+export interface WorkData {
   goals?: WorkGoal[];
   items: WorkItem[];
   results: WorkResult[];
@@ -23,6 +23,87 @@ interface WorkData {
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];
   since: number;
+  events?: WorkEvent[];
+  decisions?: WorkDecision[];
+  verdicts?: WorkVerdict[];
+  eventSeq?: number;
+}
+
+/** Task endpoints answer `{ ok: false, error: { code, message } }`. The codes are the stable ones of the design's error contract. */
+export class WorkError extends AgentError {
+  constructor(readonly code: 'invalid_argument' | 'not_found' | 'already_exists' | 'version_conflict' | 'missing_evidence_source' | 'forbidden_boundary' | 'unspecified', message: string, status = 400) {
+    super(message, status, JSON.stringify({ ok: false, error: { code, message } }));
+  }
+}
+
+function requiredText(value: unknown, field: string, why: string, max = 2000) {
+  if (typeof value !== 'string' || !value.trim()) throw new WorkError('invalid_argument', `缺少 ${field}：${why}`);
+  if (value.length > max) throw new WorkError('invalid_argument', `${field} 不能超过 ${max} 个字符。`);
+  return value.trim();
+}
+
+function optionalText(value: unknown, field: string, max = 2000) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || value.length > max) throw new WorkError('invalid_argument', `${field} 必须是不超过 ${max} 个字符的文本。`);
+  return value.trim() || undefined;
+}
+
+function oneOf<T extends string>(value: unknown, field: string, values: Record<T, string>) {
+  if (typeof value !== 'string' || !Object.hasOwn(values, value)) throw new WorkError('invalid_argument', `${field} 无效：只能是 ${Object.keys(values).join(' / ')}。`);
+  return value as T;
+}
+
+function requiredSource(value: unknown) {
+  if (value === undefined || value === null || value === '')
+    throw new WorkError('missing_evidence_source', `缺少 source：必须写明这次变化的来源（${Object.keys(workSources).join(' / ')}）。`);
+  return oneOf(value, 'source', workSources);
+}
+
+function workItem(data: WorkData, id: string) {
+  const item = data.items.find(row => row.id === id);
+  if (!item) throw new WorkError('not_found', `任务不存在：${id}`, 404);
+  return item;
+}
+
+/** The source of a change whose request states none: a person acting confirms it, a Being acting reports it. */
+export function workActorSource(actor: WorkEventActor): WorkSource {
+  return actor.kind === 'human' ? 'human_confirmed' : actor.kind === 'being' ? 'self_report' : 'external_receipt';
+}
+
+export function workActorName(actor: WorkEventActor) {
+  return actor.display || actor.id || actor.kind;
+}
+
+export function setWorkStage(item: WorkItem, stage: WorkStage) {
+  item.updatedAt = Date.now();
+  if (item.stage === stage) return;
+  if (stage === 'done') item.acceptedDeliveryVersion = item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
+  else if (stage === 'in_progress') delete item.acceptedDeliveryVersion;
+  (item.stageHistory ??= []).push({ from: item.stage, to: stage, at: item.updatedAt });
+  item.stage = stage;
+}
+
+export type WorkEventInput = Omit<WorkEvent, 'seq' | 'id' | 'at' | 'readAt'> & { id?: string };
+
+/** An event is saved in the same write as the change it describes. A repeated ID returns the saved event. */
+export function recordWorkEvent(data: WorkData, input: WorkEventInput): WorkEvent {
+  const events = data.events ??= [];
+  const { id = randomUUID(), ...fields } = input;
+  const saved = events.find(row => row.id === id);
+  if (saved) return saved;
+  const event: WorkEvent = { seq: data.eventSeq = (data.eventSeq || 0) + 1, id, at: Date.now(), ...fields };
+  events.push(event);
+  // A note changes no state, so it does not replace the item's last source.
+  const item = event.type === 'note_added' ? undefined : data.items.find(row => row.id === event.workId);
+  if (item) item.lastSource = event.source;
+  return event;
+}
+
+function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventActor, detail: string) {
+  if (!item.waiting) return;
+  recordWorkEvent(data, { type: 'waiting_cleared', workId: item.id, actor, source: workActorSource(actor),
+    title: `结束等待：${workWaitingKinds[item.waiting.kind]}${item.waiting.on ? `（${item.waiting.on}）` : ''}`, detail });
+  delete item.waiting;
 }
 
 export function managedNativeSessions(data: WorkData) {
@@ -100,6 +181,11 @@ export class WorkItems {
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
+      // Files saved before events, decisions and verdicts existed gain them on their first write.
+      data.events ??= [];
+      data.decisions ??= [];
+      data.verdicts ??= [];
+      data.eventSeq ??= 0;
       const value = change(data);
       await mkdir(this.directory, { recursive: true });
       const file = this.file(endpoint);
@@ -153,6 +239,196 @@ export class WorkItems {
       const item: WorkItem = { ...fields, id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
         planHistory: [workPlanVersion(fields, 1, now, source)] };
       data.items.push(item);
+      const actor: WorkEventActor = { kind: source === 'being' ? 'being' : 'human' };
+      recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}` });
+      return item;
+    });
+  }
+  appendEvent(endpoint: string, input: WorkEventInput) {
+    return this.update(endpoint, data => recordWorkEvent(data, input));
+  }
+  /** Events after `since`, oldest first. `latest` is the endpoint's newest seq, whatever the filter. */
+  async events(endpoint: string, { since = 0, limit = 100, workId }: { since?: number; limit?: number; workId?: string } = {}) {
+    const data = await this.read(endpoint);
+    const events = (data.events || []).filter(event => event.seq > since && (!workId || event.workId === workId));
+    return { events: events.slice(0, limit), latest: data.eventSeq || 0, hasMore: events.length > limit };
+  }
+  async markEventsRead(endpoint: string, ids: string[]) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(id => typeof id === 'string'))
+      throw new WorkError('invalid_argument', '缺少 ids：请传入要标记已读的动态 ID 数组（1 到 500 个）。');
+    return this.update(endpoint, data => {
+      const events = (data.events || []).filter(event => ids.includes(event.id));
+      const missing = ids.filter(id => !events.some(event => event.id === id));
+      if (missing.length) throw new WorkError('not_found', `动态不存在：${missing.join('、')}`, 404);
+      const readAt = Date.now();
+      for (const event of events) event.readAt ??= readAt;
+      return events;
+    });
+  }
+  /** Open decisions first, then deferred, then decided; newest first within each. */
+  async decisions(endpoint: string, workId?: string) {
+    const order = { open: 0, deferred: 1, decided: 2 };
+    return ((await this.read(endpoint)).decisions || []).filter(row => !workId || row.workId === workId)
+      .sort((a, b) => order[a.status] - order[b.status] || b.createdAt - a.createdAt);
+  }
+  async addDecision(endpoint: string, input: { workId?: string; question: string; options: Partial<WorkDecisionOption>[]; recommendation?: string; rule?: string; actor: WorkEventActor }) {
+    const question = requiredText(input.question, 'question', '请写明要决定的问题。', 500);
+    if (!Array.isArray(input.options) || input.options.length < 2 || input.options.length > 10)
+      throw new WorkError('invalid_argument', 'options 至少要有 2 个选项（最多 10 个）：只有一条路就不需要决定。');
+    const options = input.options.map((option, index) => ({
+      id: optionalText(option?.id, `options[${index}].id`, 80) || 'opt_' + randomUUID(),
+      label: requiredText(option?.label, `options[${index}].label`, '每个选项都要有名字。', 200),
+      consequence: requiredText(option?.consequence, `options[${index}].consequence`, '每个选项都要写明选了它的后果。', 1000),
+    }));
+    if (new Set(options.map(option => option.id)).size !== options.length) throw new WorkError('invalid_argument', 'options 里的 id 不能重复。');
+    const workId = optionalText(input.workId, 'workId', 80);
+    const recommendation = optionalText(input.recommendation, 'recommendation');
+    const rule = optionalText(input.rule, 'rule', 1000);
+    return this.update(endpoint, data => {
+      if (workId) workItem(data, workId);
+      const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, question, options, recommendation, status: 'open', rule,
+        createdAt: Date.now(), createdBy: workActorName(input.actor) };
+      data.decisions!.push(decision);
+      recordWorkEvent(data, { type: 'decision_opened', workId, actor: input.actor, source: workActorSource(input.actor),
+        cause: { kind: 'decision', ref: decision.id }, title: `待你决定：${question}`, detail: recommendation && `建议：${recommendation}` });
+      return decision;
+    });
+  }
+  async decide(endpoint: string, id: string, input: { choice: string; decidedBy: string; note?: string; actor: WorkEventActor }) {
+    const decidedBy = requiredText(input.decidedBy, 'decidedBy', '请写明是谁做的决定。', 200);
+    const note = optionalText(input.note, 'note');
+    return this.update(endpoint, data => {
+      const decision = data.decisions!.find(row => row.id === id);
+      if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
+      if (decision.status === 'decided')
+        throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了：${decision.options.find(row => row.id === decision.choice)?.label}`, 409);
+      const option = decision.options.find(row => row.id === input.choice);
+      if (!option) throw new WorkError('invalid_argument',
+        `choice 不在选项里${typeof input.choice === 'string' ? `：${input.choice}` : ''}。可选：${decision.options.map(row => `${row.id}（${row.label}）`).join('、')}`);
+      Object.assign(decision, { status: 'decided', choice: option.id, decidedBy, decidedAt: Date.now(), deferReason: undefined, reviewAt: undefined });
+      recordWorkEvent(data, { type: 'decision_made', workId: decision.workId, actor: { ...input.actor, display: decidedBy }, source: workActorSource(input.actor),
+        cause: { kind: 'decision', ref: decision.id }, title: `决定已下：${decision.question} → ${option.label}`, detail: note });
+      return decision;
+    });
+  }
+  async deferDecision(endpoint: string, id: string, input: { reason: string; reviewAt: number; actor: WorkEventActor }) {
+    const reason = requiredText(input.reason, 'reason', '暂缓必须写明原因。', 1000);
+    if (typeof input.reviewAt !== 'number' || !Number.isFinite(input.reviewAt))
+      throw new WorkError('invalid_argument', '缺少 reviewAt：暂缓必须写明什么时候再看（毫秒时间戳）。');
+    if (input.reviewAt <= Date.now()) throw new WorkError('invalid_argument', 'reviewAt 必须是将来的时间。');
+    return this.update(endpoint, data => {
+      const decision = data.decisions!.find(row => row.id === id);
+      if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
+      if (decision.status === 'decided') throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了，不能再暂缓。`, 409);
+      Object.assign(decision, { status: 'deferred', deferReason: reason, reviewAt: input.reviewAt });
+      // The event types have no deferral, so it is saved as an update caused by the decision.
+      recordWorkEvent(data, { type: 'work_updated', workId: decision.workId, actor: input.actor, source: workActorSource(input.actor),
+        cause: { kind: 'decision', ref: decision.id }, title: `决定暂缓：${decision.question}`, detail: reason });
+      return decision;
+    });
+  }
+  async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor }) {
+    const kind = oneOf(input.kind, 'kind', workOwnerKinds);
+    const reason = requiredText(input.reason, 'reason', '换负责人必须写明理由。', 1000);
+    const id = optionalText(input.id, 'id', 200);
+    const display = optionalText(input.display, 'display', 100);
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      const owner: WorkOwner = { kind, id, display, since: Date.now(), reason };
+      item.owner = owner;
+      (item.ownerHistory ??= []).push({ ...owner });
+      item.updatedAt = owner.since;
+      recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor: input.actor, source: workActorSource(input.actor),
+        title: `负责人改为 ${display || id || workOwnerKinds[kind]}`, detail: reason });
+      return item;
+    });
+  }
+  /** Pass null to stop waiting; `reason` then states what ended the wait. */
+  async setWaiting(endpoint: string, itemId: string, waiting: Pick<WorkWaiting, 'kind' | 'on' | 'detail'> | null, { actor, reason }: { actor: WorkEventActor; reason?: string }) {
+    if (waiting === null) {
+      const proof = requiredText(reason, 'detail', '结束等待必须写清凭据，例如收到了什么回执、谁做了什么决定。', 1000);
+      return this.update(endpoint, data => {
+        const item = workItem(data, itemId);
+        if (!item.waiting) throw new WorkError('unspecified', '这个任务现在不在等待中，没有可结束的等待。', 409);
+        clearWaiting(data, item, actor, proof);
+        item.updatedAt = Date.now();
+        return item;
+      });
+    }
+    const kind = oneOf(waiting?.kind, 'kind', workWaitingKinds);
+    const on = optionalText(waiting.on, 'on', 200);
+    const detail = optionalText(waiting.detail, 'detail', 1000);
+    if (!on && !detail) throw new WorkError('invalid_argument', '缺少 on 或 detail：进入等待必须写清在等谁、等什么。');
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      item.waiting = { kind, on, detail, since: Date.now() };
+      item.updatedAt = item.waiting.since;
+      recordWorkEvent(data, { type: 'waiting_set', workId: item.id, actor, source: workActorSource(actor),
+        title: `进入等待：${workWaitingKinds[kind]}${on ? `（${on}）` : ''}`, detail: detail || reason });
+      return item;
+    });
+  }
+  /** Criteria are only ever added. A changed requirement is a new criterion. */
+  async addCriterion(endpoint: string, itemId: string, text: string, by: WorkEventActor) {
+    const value = requiredText(text, 'text', '请写明这条检查项要验什么。', 400);
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      const criterion: WorkCriterion = { id: 'crit_' + randomUUID(), text: value, addedAt: Date.now(), addedBy: workActorName(by) };
+      (item.criteria ??= []).push(criterion);
+      item.updatedAt = criterion.addedAt;
+      recordWorkEvent(data, { type: 'work_updated', workId: item.id, actor: by, source: workActorSource(by), title: `新增检查项：${value}` });
+      return criterion;
+    });
+  }
+  /** A verdict judges one criterion on the latest delivery. Judging the same pair again adds a verdict and keeps the earlier ones. */
+  async addVerdict(endpoint: string, itemId: string, input: Pick<WorkVerdict, 'criterionId' | 'result' | 'evidence' | 'judgedBy' | 'source'> & { deliveryVersion?: number; actor: WorkEventActor }) {
+    const criterionId = requiredText(input.criterionId, 'criterionId', '请指明判的是哪条检查项。', 80);
+    const result = oneOf(input.result, 'result', workVerdictResults);
+    const evidence = requiredText(input.evidence, 'evidence', '判定必须写明证据：看到什么、跑了什么、在哪一行。', 4000);
+    const source = requiredSource(input.source);
+    const judgedBy = requiredText(input.judgedBy, 'judgedBy', '请写明是谁判的。', 200);
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      const criterion = item.criteria?.find(row => row.id === criterionId);
+      if (!criterion) throw new WorkError('not_found', `检查项不属于这个任务：${criterionId}`, 404);
+      const delivery = workLatestDelivery(item);
+      if (!delivery) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409);
+      if (input.deliveryVersion !== undefined && input.deliveryVersion !== delivery.version)
+        throw new WorkError('version_conflict', `判定针对的是第 ${input.deliveryVersion} 版成果，当前最新是第 ${delivery.version} 版。请看过最新一版再判。`, 409);
+      const verdict: WorkVerdict = { id: 'verdict_' + randomUUID(), criterionId, deliveryVersion: delivery.version, result, evidence, judgedAt: Date.now(), judgedBy, source };
+      data.verdicts!.push(verdict);
+      item.updatedAt = verdict.judgedAt;
+      recordWorkEvent(data, { type: 'verdict_recorded', workId: item.id, runId: delivery.runId, deliveryVersion: delivery.version, actor: input.actor, source,
+        cause: { kind: 'delivery', ref: delivery.resultId }, title: `检查${workVerdictResults[result]}：${criterion.text}`, detail: evidence });
+      return verdict;
+    });
+  }
+  /** `guard` runs inside the write and throws to refuse closing, e.g. while a run is still in flight. */
+  async completeWork(endpoint: string, itemId: string, input: { source: WorkSource; by: WorkEventActor; note?: string }, guard?: (item: WorkItem, data: WorkData) => void) {
+    const source = requiredSource(input.source);
+    const note = optionalText(input.note, 'note');
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      if (item.stage === 'done') throw new WorkError('already_exists', '这个任务已经完成。', 409);
+      guard?.(item, data);
+      const summary = workVerdictSummary(item, data.verdicts);
+      if (summary.pass < summary.total && source !== 'human_confirmed') throw new WorkError('forbidden_boundary',
+        `还有 ${summary.total - summary.pass} 条检查项没有通过（退回 ${summary.return} 条，待看 ${summary.pending} 条）。全部通过前，只有人确认（source=human_confirmed）才能完成任务。`, 403);
+      clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
+      setWorkStage(item, 'done');
+      recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: input.by, source,
+        title: `任务完成：${item.title}`, detail: note });
+      return item;
+    });
+  }
+  async cancelWork(endpoint: string, itemId: string, input: { reason: string; by: WorkEventActor }) {
+    const reason = requiredText(input.reason, 'reason', '取消任务必须写明原因。', 1000);
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      if (item.stage === 'cancelled') throw new WorkError('already_exists', '这个任务已经取消。', 409);
+      clearWaiting(data, item, input.by, '任务取消，等待随之结束。');
+      setWorkStage(item, 'cancelled');
+      recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
       return item;
     });
   }
