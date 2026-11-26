@@ -277,6 +277,8 @@ SPEC-ui 写旧面板结构（sessions / items / results / goals）让位，但�
 
 没有 `task.version` 时，顶上写后端 `work-items.ts` 那句「还没有成果，N 条检查都还没有判定」，并接上「交了第 1 版再检查。」每条标准下面不写「这一版还没有人看过这一条。」三个按钮仍禁用，按钮旁写「还没有成果可以对照。交了第 1 版再检查。」有成果但这一条还没人看时，仍写「这一版…」。`tests/work-ui.test.ts` 断言没有成果时读出的文字不含「这一版」。
 
+第五轮改了按钮和按钮旁那句，见 G1。
+
 ### F3. `tests/workspace-layout.mjs` 等 heading「glm-5.3」
 
 不是产品缺陷，没有改产品代码。
@@ -286,3 +288,25 @@ SPEC-ui 写旧面板结构（sessions / items / results / goals）让位，但�
 修在测试里：插件同时改写 `` `beings://chat${ ``；HTTP fixture 只在带 `x-portal-being-endpoint` 时返回 `/api/llm/config`、`/routes`、`/models`；打开设置前把 `hasToken` 和 endpoint 补上，关掉再还原。
 
 打开面板、模型列表还没拉时，`h3.model-name` 用的是配置里的 id。这次实际渲染的标题是 `glm-5.3`，不是目录名 `GLM 5.3`（那个名字要点「更换」拉 `/api/llm/models` 之后才进缓存）。选择器仍是 heading exact `glm-5.3`。
+
+## G. 第五轮
+
+### G1. 没有成果时的形态
+
+- 冲突：SPEC-ui §6 写「每条验收标准一行，右侧三个按钮」。没有成果时没有东西可以对照，三个按钮只能禁用；F2 的做法又在每条旁边重复一遍「交了第 1 版再检查」，两条标准的任务一屏里出现 3 次。
+- 现状：没有成果（`task.version` 为 0，即 `latestDelivery` 为空）时，检查区只有三样：顶上一句「还没有成果，N 条检查都还没有判定。交了第 1 版再检查。」、标准清单（每行「第 N 条」加标准文字）、底下禁用的「标记完成」。不渲染 通过 / 退回 / 待看，不渲染每行的结果标签「待看」，也不逐条重复那句话。已取消且没交过成果的任务同样不出按钮，顶上那句不出。
+- 现状：有成果时和原来一样，每行是标准、结果标签、三个按钮和这一条的说明；看旧版本时按钮仍在、仍禁用，顶上写只能对最新一版下结论。
+- 没动：SPEC-ui §6 正文。那句管的是有成果的情形。节标题下的「一条一条看，每个结果都要写证据。」也没动。
+- 测试：`tests/work-ui.test.ts`「lists the criteria alone when nothing has been delivered yet」断言那句只出现一次、每行只有编号和文字、按钮只剩「标记完成」，并断言交了第 1 版后三个按钮回来。`tests/work-electron.mjs` 原来断言三个按钮禁用，改成断言三个按钮不存在。
+
+### G2. 复跑（`31d22a7` 加本轮改动）
+
+| 命令 | 退出码 | 结果 |
+|---|---|---|
+| `npx vitest run` | 1 | `1 failed \| 1754 passed \| 35 skipped (1790)`，失败的只有 `tests/portal-orphan.test.ts` |
+| `npm run typecheck` | 0 | |
+| `npm run build:web` | 0 | |
+| `node tests/work-electron.mjs` | 0 | `Work projects, persistence, delegation context, continuation, dispatch recovery and Network checks passed.` |
+| `npm run test:workspace-ui` | 0 | `Workspace layout passed: …` |
+
+`portal-orphan` 的报错原文是 `RuntimeError: Portal identity changed`（`desktop/main/portal/background.ts:29`，用例「recovers a real detached child after its owner crashes, with profile, Being and process identity checks」），和 A1 记的是同一条。把本轮改动全部 stash 掉、在干净的 `31d22a7` 上单跑这个文件，结果相同。没改这个测试，也没改 `background.ts`。
