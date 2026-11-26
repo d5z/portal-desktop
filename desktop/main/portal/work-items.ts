@@ -299,9 +299,11 @@ export class WorkItems {
   async acknowledgeEvents(endpoint: string, upTo: number) {
     if (!Number.isSafeInteger(upTo) || upTo < 1) throw new WorkError('invalid_argument', 'upTo 必须是读到的最后一条动态的 seq（正整数）。');
     return this.update(endpoint, data => {
-      if (upTo > data.eventSeq!) throw new WorkError('invalid_argument', `upTo 是 ${upTo}，但最新一条动态的 seq 是 ${data.eventSeq}。只能确认已经存在的动态。`);
+      const latest = data.eventSeq || 0;
+      if (upTo > latest) throw new WorkError('invalid_argument', `upTo 是 ${upTo}，但最新一条动态的 seq 是 ${latest}。只能确认已经存在的动态。`);
       const now = Date.now();
-      const events = data.events!.filter(event => event.seq <= upTo && !event.beingReadAt);
+      // Only the ones not read before are marked and returned, so a repeated ack changes nothing.
+      const events = (data.events || []).filter(event => event.seq <= upTo && !event.beingReadAt);
       for (const event of events) event.beingReadAt = now;
       return events;
     });

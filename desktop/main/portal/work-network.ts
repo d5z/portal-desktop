@@ -18,7 +18,7 @@ const resultStatuses: Record<WorkResult['status'], string> = { done: '完成', f
 
 /** What the Being is told about an event. The seq is the one `@work events` reads from. */
 function wakeEnvelope(event: WorkEvent) {
-  return { id: event.id, seq: event.seq, type: event.type, notifyClass: event.wake!.class, workId: event.workId, runId: event.runId, deliveryVersion: event.deliveryVersion,
+  return { id: event.id, seq: event.seq, type: event.type, workId: event.workId, runId: event.runId, deliveryVersion: event.deliveryVersion,
     title: event.title, actor: event.actor, source: event.source };
 }
 
@@ -113,7 +113,7 @@ function workCommandPayload(raw: string) {
   return payload;
 }
 
-const unsupportedWake = '这个 Portal 的通知接口只收 Codex 和 DeepSeek 的执行结果，任务动态发不过去。Being 下次用 @work events 读的时候能看到。';
+const unsupportedWake = '这个 Portal 只接收 Codex 和 DeepSeek 的执行结果，这条动态没法主动告诉 Being。Being 下次用 @work events 读的时候能看到。';
 
 type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
 type LaunchTransport = RunVersions & { key?: string;
@@ -134,7 +134,7 @@ export class WorkNetwork {
   private items: WorkItems;
   private runsDirectory: string;
   private startingItems = new Map<string, string | undefined>();
-  private waking = new Set<string>();
+  private wakes: Promise<void> = Promise.resolve();
   private collecting?: Promise<void>;
   private processingResults?: Promise<void>;
   private contexts = new Map<string, { endpoint: string; taskId: string; text: string; expires: number }>();
@@ -345,32 +345,33 @@ export class WorkNetwork {
    * Reports to the Being the events that wake it and that no executor result carries: a person's decision, a check a person returned.
    * A finished internal run is reported by Portal itself, a native one by publishResults. Each event is reported once.
    */
-  private async publishWakes(runtime: ReturnType<WorkNetwork['runtime']>) {
+  private publishWakes(runtime: ReturnType<WorkNetwork['runtime']>) {
+    // One round at a time: the next round reads what the previous one recorded, so no event is reported twice.
+    return this.wakes = this.wakes.then(() => this.sendWakes(runtime)).catch(() => undefined);
+  }
+  private async sendWakes(runtime: ReturnType<WorkNetwork['runtime']>) {
     const { endpoint } = runtime;
     if (!endpoint || this.runtime().endpoint !== endpoint) return;
-    const waiting = ((await this.items.read(endpoint)).events || []).filter(event => event.wake && !event.wake.at && event.cause?.kind !== 'run' && !this.waking.has(event.id));
+    const waiting = ((await this.items.read(endpoint)).events || []).filter(event => event.wake && !event.wake.at && event.cause?.kind !== 'run');
     if (!waiting.length) return;
     const supported = (await this.portalCapability(runtime).catch(() => undefined))?.events === true;
     const due = waiting.filter(({ wake }) => !wake!.error || (wake!.retryAt !== undefined && wake!.retryAt <= Date.now()) || (supported && wake!.error === unsupportedWake)).slice(0, 10);
-    for (const event of due) this.waking.add(event.id);
-    try {
-      const outcomes = await Promise.all(due.map(async event => {
-        if (!event.wake!.sceneId) return { id: event.id, error: '没有可以回报的对话：Being 还没有在任何对话里处理过这条任务。' };
-        if (!supported) return { id: event.id, error: unsupportedWake };
-        const response = await this.portalRequest(runtime, '/api/subagent/results', { event_id: event.id, scene_id: event.wake!.sceneId, title: event.title.slice(0, 200),
-          summary: (event.detail || '').slice(0, 2000), event: wakeEnvelope(event) }, AbortSignal.timeout(5000), {}).catch(() => undefined);
-        if (response?.ok) return { id: event.id, at: Date.now() };
-        const status = response?.status;
-        const retry = status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
-        return { id: event.id, error: status ? `通知没有送到（HTTP ${status}）：${(await response!.text()).slice(0, 200)}` : '连不上 Portal 的通知接口', retryAt: retry ? Date.now() + 30_000 : undefined };
-      }));
-      await this.items.update(endpoint, current => {
-        for (const { id, at, error, retryAt } of outcomes) {
-          const wake = current.events!.find(row => row.id === id)!.wake!;
-          if (!wake.at) Object.assign(wake, { at, error, retryAt });
-        }
-      });
-    } finally { for (const event of due) this.waking.delete(event.id); }
+    const outcomes = await Promise.all(due.map(async event => {
+      if (!event.wake!.sceneId) return { id: event.id, error: '不知道该在哪个对话里告诉 Being：Being 还没有在任何对话里处理过这条任务。' };
+      if (!supported) return { id: event.id, error: unsupportedWake };
+      const response = await this.portalRequest(runtime, '/api/subagent/results', { event_id: event.id, scene_id: event.wake!.sceneId, title: event.title.slice(0, 200),
+        summary: (event.detail || '').slice(0, 2000), event: wakeEnvelope(event) }, AbortSignal.timeout(5000), {}).catch(() => undefined);
+      if (response?.ok) return { id: event.id, at: Date.now() };
+      const status = response?.status;
+      const retry = status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
+      return { id: event.id, error: status ? `没能告诉 Being（HTTP ${status}）：${(await response!.text()).slice(0, 200)}` : '连不上 Portal，没能告诉 Being', retryAt: retry ? Date.now() + 30_000 : undefined };
+    }));
+    await this.items.update(endpoint, current => {
+      for (const { id, at, error, retryAt } of outcomes) {
+        const wake = current.events!.find(row => row.id === id)!.wake!;
+        if (!wake.at) Object.assign(wake, { at, error, retryAt });
+      }
+    });
   }
   private resultStatus(status: SceneTask['status']): status is WorkResult['status'] {
     return status !== 'queued' && status !== 'running' && status !== 'unknown';
@@ -1125,7 +1126,8 @@ export class WorkNetwork {
         workId: input.workId, question: input.question, options: input.options, recommendation: input.recommendation, rule: input.rule, actor }), 201);
       if (decisionAction === 'decide') {
         const decision = await this.items.decide(endpoint, decisionId, { choice: input.choice, decidedBy: input.decidedBy, note: input.note, actor });
-        await this.reportWakes();
+        // The person's answer does not wait for the Being to be told. A report that fails stays on its event and is retried with the next result collection.
+        void this.publishWakes(this.runtime());
         return ok(decision);
       }
       if (decisionAction === 'defer') return ok(await this.items.deferDecision(endpoint, decisionId, { reason: input.reason, reviewAt: input.reviewAt, actor }));
@@ -1141,7 +1143,7 @@ export class WorkNetwork {
       else if (itemAction === 'complete') await this.items.completeWork(endpoint, itemId, { source: input.source, by: actor, note: input.note },
         (item, data) => this.checkClose(endpoint, item, 'done', data));
       else await this.items.cancelWork(endpoint, itemId, { reason: input.reason, by: actor });
-      if (itemAction === 'verdicts') await this.reportWakes();
+      if (itemAction === 'verdicts') void this.publishWakes(this.runtime());
       const data = await this.items.read(endpoint);
       return ok({ item: this.itemView(endpoint, data.items.find(row => row.id === itemId)!, data), ...created }, created ? 201 : 200);
     } catch (error) {
@@ -1153,18 +1155,13 @@ export class WorkNetwork {
     }
   }
 
-  /** Tells the Being right after a person acted. A report that fails stays on its event and is retried with the next result collection. */
-  private reportWakes() {
-    return this.publishWakes(this.runtime()).catch(() => undefined);
-  }
-
   /** The Being's side of a task: it reads who has to move, takes and hands over items, waits, judges and asks. It cannot complete one. */
   private async taskCommand(endpoint: string, command: string, input: Record<string, unknown>, sceneId?: string) {
     const actor: WorkEventActor = { kind: 'being', sceneId };
     const view = async (itemId: string, extra: object = {}) => {
       const data = await this.items.read(endpoint);
       const { id, title, uiState, nextActor, stateReason, owner, waiting, verdictSummary } = this.itemView(endpoint, data.items.find(row => row.id === itemId)!, data);
-      return JSON.stringify({ work_id: id, work_url: `beings://work/${id}`, title, uiState, nextActor, stateReason, owner, waiting, verdictSummary, ...extra });
+      return JSON.stringify({ work_id: id, work_url: `beings://work/${id}`, title, uiState, nextActor, stateReason, owner: owner ?? null, waiting: waiting ?? null, verdictSummary, ...extra });
     };
     const itemId = input.item_id as string;
     if (command === 'complete') throw new WorkError('forbidden_boundary', '完成要由人确认，你可以用 @work wait 把任务标成等你检查：@work wait {"item_id":"…","kind":"human_check","detail":"请你看什么"}。', 403);
