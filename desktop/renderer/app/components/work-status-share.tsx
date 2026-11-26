@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { workStages, type WorkAssignee, type WorkItem } from '../../../shared/work';
+import type { WorkTaskView } from '../models/work-board';
+import { workUiStates, type WorkAssignee } from '../models/work-view';
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import { Dialog } from '../../shared/components/dialog';
 import styles from './work.module.scss';
 
 const messageLimit = 15000;
 
-export function WorkStatusShareDialog({ item, self, close, prepare }: {
-  item: WorkItem;
+export function WorkStatusShareDialog({ task, self, close, prepare }: {
+  task: WorkTaskView;
   self?: string;
   close: () => void;
   prepare: (recipient: WorkAssignee, content: string) => Promise<void>;
@@ -16,18 +17,18 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
   const [contacts, setContacts] = useState<WorkAssignee[]>([]);
   const [directoryStatus, setDirectoryStatus] = useState('正在查找通讯录…');
   const [editedContent, setEditedContent] = useState<string>();
-  const acceptedVersion = item.stage === 'done' ? item.acceptedDeliveryVersion : undefined;
-  const deliveryVersion = acceptedVersion || item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
+  const confirmed = task.state === 'done' ? task.item.acceptedDeliveryVersion : undefined;
+  const version = confirmed || task.version;
   const content = editedContent ?? [
-    `任务：${item.title}`, `当前状态：${workStages[item.stage]}`,
-    deliveryVersion && `${acceptedVersion ? '已验收交付' : '最近交付'}：v${deliveryVersion}`,
+    `任务：${task.item.title}`, `现在：${workUiStates[task.state]}`, `负责人：${task.owner}`,
+    version && `${confirmed ? '确认过的成果' : '最新成果'}：第 ${version} 版`,
   ].filter(Boolean).join('\n');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     void fetch('beings://desktop/api/contacts', { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error('无法读取通讯录。');
+      if (!response.ok) throw new Error('通讯录读不出来。');
       const { entries } = await response.json() as { entries?: { town_id?: unknown; display_name?: unknown; display?: unknown }[] };
       if (!Array.isArray(entries)) throw new Error('通讯录格式错误。');
       setContacts(entries.flatMap(({ town_id, display_name, display }) =>
@@ -86,7 +87,7 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
       <footer className="dialog-footer">
         {error && <p className={styles.itemError} role="alert">{error}</p>}
         <div className={styles.itemActions}>
-          <button type="button" className={styles.secondaryButton} disabled={busy} onClick={close}>取消</button>
+          <button type="button" className={styles.secondaryButton} disabled={busy} onClick={close}>不发了</button>
           <button className={styles.primaryButton} type="submit" disabled={busy || !canPrepare}>{busy ? '正在准备…' : '准备私信'}</button>
         </div>
       </footer>

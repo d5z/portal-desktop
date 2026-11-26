@@ -81,7 +81,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
       <section className={styles.inspector} aria-labelledby="work-agent-inspector-title">
         <header><h3 id="work-agent-inspector-title">{agent.name}</h3><span className={styles.status} data-tone={status.tone}>{status.label}</span></header>
         {agent.message && (agent.enabled !== false || !agent.available) && <p>{agent.message}</p>}
-        {agent.enabled !== undefined && <SettingsItem label="允许执行" description="关闭后仍可同步历史和停止已在运行的任务。" htmlFor="work-agent-enabled" descriptionId="work-agent-effect">
+        {agent.enabled !== undefined && <SettingsItem label="允许执行" description="关闭后仍可同步历史、停下已经在做的任务。" htmlFor="work-agent-enabled" descriptionId="work-agent-effect">
           <input type="checkbox" role="switch" id="work-agent-enabled" aria-label="允许执行" aria-describedby="work-agent-effect" checked={agent.enabled} disabled={busy} onChange={event => void update(agent, event.target.checked)} />
         </SettingsItem>}
         {agent.id === 'internal' && <button className={styles.action} type="button" onClick={() => app.openSubagentSettings()}>配置 Subagent 模型</button>}
