@@ -2,14 +2,17 @@
 
 每条三段：**哪一条** / **冲突在哪** / **建议**。凡写「现状」的，就是这次提交里实际的做法。
 
+写到一半发现后端其实已经在另一个分支 `feat/task-v1`（工作树 `../portal-desktop`，`396718f`）上，和 SPEC-backend 有出入。我只读了它，没改；并在一个临时工作树里把两个分支合起来试了一遍（没提交，已删）。下面标「实测」的都来自那次试合并。
+
 ## A. 验收命令在本机的实际情况
 
-### A1. `npx vitest run` 全绿
-- 冲突：改动前的干净工作树上就有 2 个失败，改动后还是这 2 个，没有新增。
-  - `tests/mac-signature.test.ts`：`ENOENT … heart-portal/scripts/package-portal-macos.py`。`heart-portal` 子模块没初始化（`git submodule status` 前缀是 `-`）。
-  - `tests/portal-orphan.test.ts`：`expected NaN to be greater than 1`。它要启动 `resources/heart-portal`，这个二进制被 `.gitignore` 忽略，本机没有。
-- 现状：没动这两个测试。改动前 `2 failed | 1659 passed`，改动后 `2 failed | 1690 passed`（多出的 31 个是 `tests/work-ui.test.ts`）。
-- 建议：验收机上先 `git submodule update --init` 并放好 `resources/heart-portal` 再跑；或按「不新增失败」验收。
+### A1. `npx vitest run` 全绿 —— 做不到，有 1 个与界面无关的失败
+- 冲突：改动前的干净工作树上有 2 个失败，都和 work 界面无关：
+  - `tests/mac-signature.test.ts`：`ENOENT … heart-portal/scripts/package-portal-macos.py`（当时这个文件不在）。
+  - `tests/portal-orphan.test.ts`：`expected NaN to be greater than 1`（它要启动 `resources/heart-portal`，当时这个二进制不在）。
+- 中途环境变了：04:23 左右 `heart-portal/scripts/package-portal-macos.py` 和 `resources/heart-portal` 出现在工作区里（都是 git 不跟踪的文件，不是我的命令放的）。之后 `mac-signature` 通过；`portal-orphan` 仍失败，报错变成 `RuntimeError: Portal identity changed`（`desktop/main/portal/background.ts`，原生进程身份校验），单独重跑也一样。
+- 现状：没动这两个测试，也没碰 `desktop/main/`。最后一次全量：`1 failed | 1691 passed | 35 skipped`，失败的只有 `portal-orphan` 那一个；`tests/work-ui.test.ts` 的 31 个全过。
+- 建议：`portal-orphan` 由后端 / 打包那边看；界面按「不新增失败」验收。
 
 ### A2. `npm run test:workspace-ui`（SPEC-ui §9）
 - 冲突：改动前就失败：`tests/workspace-layout.mjs:654` 等 `heading 'glm-5.3'` 超时。改动后停在同一行。这个脚本不涉及 work 板块。
@@ -29,35 +32,58 @@
 
 ## B. 契约与隔离
 
-### B1. `work-view.ts` 隔离
+### B1. `work-view.ts` 隔离：合并时只换这一个文件
 - 做到了：`WorkOwner / WorkSource / WorkWaiting / WorkCriterion / WorkVerdict / WorkDecision / WorkEvent / WorkUiState` 以及 `workUiState()`、`workNextActor()` 只从 `models/work-view.ts` 引；`tests/work-ui.test.ts` 有一条断言扫源码保证这一点。
-- 要说明的一点：改动前就有的文件（`work-goals.tsx`、`work-automation.tsx`、`work-model-picker.tsx`、`models/work.ts`、`models/work-executors.ts`、`hooks/use-chat-bridge.ts`）仍直接从 `shared/work` 引**原有**类型（`WorkGoal`、`WorkRule` 等），没改它们的 import。
-- 合并时：把 `work-view.ts` 里的类型和两个函数换成从 `shared/work` 转出；文件里另外三个名字 `WorkItemAdditions`、`WorkDataAdditions`、`WorkViewItem` 要保留导出（合并后 `WorkViewItem` 就是 `WorkItem`）。
+- 实测：`git merge feat/task-v1` 无冲突（后端没碰 `desktop/renderer/`）。合并后把 `work-view.ts` 整个换成下面这样，其余文件不动：`tsc --noEmit` exit 0，`tests/work-ui.test.ts` 31 个全过，后端的 `work-ui-state` / `work-decisions` 测试也过。
+
+  ```ts
+  import type { WorkDecision, WorkEvent, WorkItem, WorkVerdict } from '../../../shared/work';
+  export type {
+    WorkAssignee, WorkDeliveryFile, WorkExecutionVersion, WorkGoal, WorkItem, WorkItemFields, WorkModelSelection, WorkResult,
+    WorkOwner, WorkOwnerKind, WorkSource, WorkWaiting, WorkWaitingKind, WorkDeliveryRef, WorkCriterion, WorkVerdict, WorkVerdictResult,
+    WorkDecision, WorkDecisionOption, WorkDecisionStatus, WorkEvent, WorkEventType, WorkEventActor, WorkEventCause, WorkUiState, WorkNextActor, WorkStateInput,
+  } from '../../../shared/work';
+  export {
+    workOwnerKinds, workSources, workWaitingKinds, workVerdictResults, workDecisionStatus, workEventTypes, workUiStates,
+    workUiState, workNextActor,
+  } from '../../../shared/work';
+  export type WorkItemAdditions = Pick<WorkItem, 'owner' | 'ownerHistory' | 'waiting' | 'criteria' | 'lastSource' | 'latestDelivery' | 'workdirPolicy'>;
+  export interface WorkDataAdditions { events?: WorkEvent[]; decisions?: WorkDecision[]; verdicts?: WorkVerdict[]; eventSeq?: number }
+  export type WorkViewItem = WorkItem;
+  ```
+- 要说明的两点：
+  - 这是「能编译、测试能过」，不是「功能都通」。合并后还缺的见 B6、B7、B11、C8。
+  - 改动前就有的文件（`work-goals.tsx`、`work-automation.tsx`、`work-model-picker.tsx`、`models/work.ts`、`models/work-executors.ts`、`hooks/use-chat-bridge.ts`）仍直接从 `shared/work` 引**原有**类型（`WorkGoal`、`WorkRule` 等），没改它们的 import。
 
 ### B2. 「界面只消费后端推导出的 `uiState` / `nextActor`」（SPEC-ui 开头）对「在 `work-view.ts` 里实现两个纯函数」（任务说明）
 - 冲突：前者要读后端返回的字段，后者要前端自己算。
 - 现状：按任务说明，在 `work-view.ts` 里算；全界面只有 `models/work-board.ts` 的 `workTaskView()` 一处调用，组件只读结果。没读 `item.uiState` / `item.nextActor`。
-- 建议：合并后二选一——继续调 shared 的同一个函数（零改动），或改成读后端字段（只改 `workTaskView()` 两行）。
+- 实测：后端每个任务都返回了 `uiState`、`nextActor`、`stateReason`，而且它算的时候知道的比界面多（正在启动的那一轮算排队中、迟到的执行不算、失败的那轮带执行器的原始报错）。合并后界面用同一个函数重算，输入是界面自己手里的执行列表，**两边结果可能不一致**。
+- 建议：合并后把 `workTaskView()` 里的两次调用改成读 `item.uiState` / `item.nextActor`（两行）。这和「状态只由 `workUiState()` 推导」不矛盾——推导仍只在那个函数里，只是在后端跑。
 
-### B3. 两个函数的签名是推出来的
-- 冲突：SPEC-backend §2 只有文字（「输入 item + 该 item 的运行 + 判定 + 等待」），没有签名。
-- 现状：`workUiState(item, runs = [], verdicts = [], waiting = item.waiting)`、`workNextActor(item)`。§2 的八条规则没有一条用到判定，所以 `verdicts` 参数目前没被读。
-- 建议：后端签名不同的话，只需改 `work-view.ts` 和 `workTaskView()` 的一次调用。
+### B3. 两个函数的签名
+- 冲突：SPEC-backend §2 只有文字（「输入 item + 该 item 的运行 + 判定 + 等待」），没有签名。我最初按位置参数写的 `workUiState(item, runs, verdicts, waiting)`，试合并时编译不过。
+- 现状：已改成后端实际的形状 `workUiState(item, { runs, verdicts, waiting }?)`、`workNextActor(item, { runs, verdicts, waiting }?)`，并导出 `WorkStateInput`。执行按开始时间从早到晚传入（后端用最后一轮判断是否失败）。
+- 规则本身仍按 SPEC-backend §2 的八条写，没有照抄后端多出来的规则（见 B4）。
 
-### B4. 「有交付但未验收」（§2 第 7 条）怎么判
-- 冲突：契约没说「已验收」记在哪。
-- 现状：最新成果版本号（`latestDelivery.version`，没有就取 `executions` 里最大的）不等于原有字段 `acceptedDeliveryVersion`，就算未验收。
-- 建议：后端确认用哪个字段。
+### B4. 后端的推导规则比 SPEC-backend §2 多三条
+- 冲突（实测，`desktop/shared/work.ts` 的 `workState()`）：
+  1. 最近一轮执行失败 / 超时 / 额度用完 / 被打断，且没有更新的一轮 → `waiting_you`（§2 里没有，按 §2 是「在做」）。
+  2. 最新成果的每条检查都通过了 → `waiting_you`「全部检查已通过，等你确认完成」（按 §2 是「等你检查」）。
+  3. 最新成果有被退回的、没有待看的 → `doing`「第 N 条被退回，等重做」（按 §2 是「等你检查」）。
+  另外「已验收」后端也是用 `acceptedDeliveryVersion` 判的，和我的做法一致。
+- 现状：`work-view.ts` 按任务说明只实现 §2 的八条。所以**合并前**界面上这三种情况显示的状态词和合并后不同。样例的八个任务一开始都不在这三种情况里（试合并时测试全过）；在样例里把一个任务的检查全点成通过之后，合并前显示「等你检查」，合并后显示「等你」。
+- 建议：以后端为准，SPEC-backend §2 补上这三条。
 
 ### B5. `workNextActor` 的规则
 - 冲突：SPEC-backend 只给了返回值，没给规则。
-- 现状：跟 §2 同序——已取消/已做完 → `nobody`；等你决定、等授权、等你检查 → `you`；等外部、等资源 → `nobody`；有执行在跑 → 负责人是 Being 则 `being`，否则 `executor`；有成果没检查 → `you`；其余看负责人（人 → `you`，待认领或没负责人 → `nobody`）。
-- 建议：后端按这个实现，或给出规则我来对齐。
+- 现状：跟 §2 同序——已取消 / 已做完 → `nobody`；等你决定、等授权、等你检查 → `you`；等外部、等资源 → `nobody`；有执行在跑 → `executor`；有成果没检查 → `you`；其余看负责人（人 → `you`，Being → `being`，执行器 → `executor`，待认领或没负责人 → `nobody`）。
+- 实测：这几条和后端一致。后端多出来的见 B4。
 
-### B6. 逐条证据从哪读
-- 冲突：SPEC-backend §4 只有写判定的接口，快照里只追加了 `verdictSummary`（计数）。界面每条要显示证据和历史，需要判定明细。
-- 现状：读快照里的 `verdicts`（§1「WorkData 上新增」有这个字段）。后端不带的话，「检查」里每条都显示「待看」、没有证据。
-- 建议：快照带上 `verdicts`，或加 `GET /api/work/items/:id/verdicts`。
+### B6. 逐条证据读不到 —— 合并后「检查」会是空的
+- 冲突：界面每条检查要显示判定和证据（SPEC-ui §3 第 4 条、§6）。实测后端只有写判定的接口；快照里每个任务只带 `verdictSummary`（四个数字），**不带判定明细**，也没有读判定的接口。
+- 现状：界面读快照里的 `verdicts` 字段（SPEC-backend §1「WorkData 上新增」写了它）。后端不返回，所以合并后：点「通过」并填证据 → 后端记下了 → 界面刷新后那一行又回到「待看」、证据不显示；「标记完成」按钮因此一直不可点。
+- 建议：后端在快照里带上 `verdicts`，或加 `GET /api/work/items/:id/verdicts`。**这是合并后第一个要补的。** 界面这边不用改（字段名对上即可）。
 
 ### B7. 「非目标」没有后端字段
 - 冲突：SPEC-ui §3 要显示非目标，SPEC-backend §1 没有这个字段。
@@ -65,9 +91,10 @@
 - 建议：后端在 `WorkItem` 上加 `nonGoals?: string[]`。
 
 ### B8. 「为什么该我动」
-- 冲突：SPEC-ui §2 说这句话「来自后端」，后端契约里没有这个字段。
+- 冲突：SPEC-ui §2 说这句话「来自后端」，SPEC-backend 里没有这个字段。
 - 现状：在 `workTaskView()` 一处按 等待类型 + 待定的决定数 + 成果版本 拼出来（「有一条决定等你」「第 2 版成果等你逐条看」「这件事现在在你手上」等）。
-- 建议：后端加一个 `why` 字段；加了之后删掉这段拼句。
+- 实测：后端已经有了——每个任务返回 `stateReason`，另有 `workStateReason()`。
+- 建议：合并后把这段拼句换成读 `item.stateReason`（改 `workTaskView()` 里 `why` 那几行）。
 
 ### B9. 来源标签「外部回执」
 - 冲突：SPEC-backend `workSources.external_receipt = '外部回执'`，SPEC-ui §3 第 7 条也这么写；但「回执」在 SPEC-ui §0 的禁词表里。
@@ -75,14 +102,15 @@
 - 建议：后端把这个标签改掉，界面就可以直接用 `workSources`。同理，`workEventTypes` 的中文标签界面没用（界面显示的是事件自带的 `title`）。
 
 ### B10. 已读 / 未读
-- 冲突：`WorkEvent.readAt` 注释是「谁读过」，但只有一个时间戳，不知道是谁读的；`POST events/read` 也不带读者。
+- 冲突：SPEC-backend 里 `WorkEvent.readAt` 注释是「谁读过」，只有一个时间戳。
 - 现状：别人写的动态，打开任务时界面调 `events/read` 标已读；每条动态后面显示「已读 + 时间」或「未读」，你自己发的在没被读时显示「已发出 · 未读」。全看 `readAt` 有没有值。
-- 建议：后端说明 `readAt` 是「任务负责人读过」还是「任何人读过」。
+- 实测：后端分了两个字段——`readAt` 是人读过，`beingReadAt` 是 Being 读过。所以你自己发的留言是否「被对方读了」应该看 `beingReadAt`，现在界面看的是 `readAt`，合并后这一处会一直显示「已发出 · 未读」。
+- 建议：合并后把 `work-task-detail.tsx` 里那一行对你自己发的动态改成读 `beingReadAt`（一行）。现在不能改，因为 SPEC-backend §1 的类型里没有这个字段。
 
-### B11. 决定之后「怎么改主意」
-- 冲突：SPEC-ui §5 要留「怎么改主意」，后端没说已定的决定能不能再 `decide`。
-- 现状：折叠后的结论行有「怎么改主意」按钮，点开重新显示选项，再选一次就再调一次 `decide`。
-- 建议：后端允许对已定的决定重复 `decide`（并写一条动态）；不允许的话返回的原因会原样显示在报错里。
+### B11. 决定之后「怎么改主意」—— 后端不允许
+- 冲突：SPEC-ui §5 要留「怎么改主意」。实测后端对已定的决定再 `decide` 返回 409：`这个决定已经由 X 定了：…`；已定的也不能再暂缓。
+- 现状：折叠后的结论行有「怎么改主意」按钮，点开重新显示选项，再选一次就再调一次 `decide`。合并后这一步会失败，界面显示三要素报错，原因就是上面那句。
+- 建议：二选一——后端允许改（追加一条动态，保留原记录）；或者界面把「怎么改主意」改成一句说明（比如「要改，开一条新决定」）。这是设计决定，我没动。
 
 ### B12. 派任务要连调四个接口
 - 冲突：确认卡上的 谁来做 / 怎么算做完 / 工作目录 在后端分属 `POST items`、`items/:id/owner`、`items/:id/criteria`（每条一次）、`items/:id/runs`，不是一次原子操作。
@@ -90,14 +118,14 @@
 - 建议：后端让 `POST items` 直接接受 `owner`、`criteria`、`workdirPolicy`。
 
 ### B13. 交接后要不要自动开始
-- 冲突：后端没说把任务交给执行器之后会不会自己开始跑。SPEC-ui §3 的详情里也没有「开始」按钮。
+- 冲突：SPEC-ui §3 的详情里没有「开始」按钮。实测后端 `setOwner` 只改负责人、记一条动态，不会开始执行。
 - 现状：详情头部保留了「开始执行 / 再执行一轮」（负责人是执行器、当前没在跑、状态是在做或等你检查时出现），否则交接给执行器之后没有任何办法让它动。
-- 建议：后端定下来；如果交接即开始，就删掉这个按钮。
+- 建议：确认保留；或者后端做成交给执行器即开始，那就删掉这个按钮。
 
 ### B14. 留言接口
 - 冲突：SPEC-backend §4 没有留言接口，但事件类型里有 `note_added`。
-- 现状：用原有的 `POST items/:id/notes`（body `{ value }`）。假定后端会在这里写一条 `note_added` 动态；不写的话留言只出现在「这一路做过什么」下面，不在动态里。
-- 建议：后端确认。
+- 现状：用原有的 `POST items/:id/notes`（body `{ value }`）。
+- 实测：后端在这个接口里会记一条 `note_added` 动态，标题固定是「留言」，正文在 `detail`。界面动态里因此显示为「留言」+ 下面一行正文。没有问题。
 
 ## C. 界面设计上按字面做、但结果可能不是你要的
 
@@ -106,15 +134,16 @@
 - 现状：照 §2，没改。它不出现在「在做」视图（那个视图要求有执行在跑），只在「待认领」和「全部」里，卡片上负责人写「待认领」。
 - 建议：§2 增加一条，或确认就这样。
 
-### C2. 退回一条之后状态仍是「等你检查」
-- 冲突：§2 没有「被退回」对应的状态。退回后，在执行器交出下一版之前，任务一直算「等你检查」、留在「该我动」。
+### C2. 退回一条之后的状态
+- 冲突：SPEC-backend §2 没有「被退回」对应的规则。按 §2，退回后任务一直算「等你检查」、留在「该我动」。
 - 现状：照 §2。退回的那条在「检查」里显示「退回」和证据。
-- 建议：退回后由后端清掉 `human_check` 等待并开下一轮，或者 §2 加规则。
+- 实测：后端已经处理了——有退回、没有待看时算「在做」，该执行器动（见 B4 第 3 条）。合并后自动按后端的来。
 
 ### C3. 没有 `owner` 的旧任务
-- 冲突：`owner` 是可选的，旧数据没有。「待认领」的定义是 `owner.kind === 'unclaimed'`。
-- 现状：没有 `owner` 的任务不算待认领，负责人处写「没记负责人」，点开可以交接。
-- 建议：后端迁移时给旧任务补 `owner`（有 `executor` 的记成执行器，否则待认领）。
+- 冲突：`owner` 是可选的，旧数据没有。SPEC-ui §1「待认领」的定义是 `owner.kind === 'unclaimed'`。
+- 现状：照 SPEC-ui 字面，没有 `owner` 的任务不算待认领，负责人处写「没记负责人」，点开可以交接。
+- 实测：后端把没有 `owner` 的也当待认领（给 Being 的列表里 `!item.owner || kind === 'unclaimed'`，理由写「还没有人认领」）。两边不一致。并且合并后所有旧任务都没有 `owner`，按现状「待认领」里一个都不会有。
+- 建议：以后端为准。界面改两处：`workViewTasks()` 的待认领条件、`workOwnerLabel()` 的缺省文字。等你确认再改。
 
 ### C4. 「全部」的范围
 - 冲突：§1 写「其余 + 筛选」，又写「已完成和已取消用『全部』里的状态筛选看」。「其余」字面是前三个视图之外的任务。
@@ -126,6 +155,11 @@
 - 现状：界面只读写 `criteria`。旧任务只有 `acceptanceCriteria` 的，「要做什么」里显示为空，「检查」里没有行。
 - 建议：后端迁移时把旧的转成 `criteria`。
 
+### C5b. 没有验收标准、或没有成果的任务不能标记完成
+- 冲突：SPEC-ui §6「全部通过后，『标记完成』才可点」。一条标准都没有时，「全部通过」字面上无从成立；没交过成果时也没有东西可检查。
+- 现状：这两种情况「标记完成」都不可点，旁边写明要先加标准。也就是说，一件你自己随手做完的小事，要先加一条标准、交一版成果、点通过，才能做完；否则只能「取消任务」。
+- 建议：确认是否要这么严。要放宽的话（没有标准时允许你直接确认做完），改 `work-checks.tsx` 里按钮的一个条件。
+
 ### C6. 单次执行怎么结束的，用什么词
 - 冲突：§0 规定状态词只有六个，旧词（执行失败、已中断、已超时…）不许出现。但「这一路做过什么」里每一轮确实有不同的结局，需要说清。
 - 现状：用描述句而不是状态词：`交了第 N 版成果` / `没做成，没有交成果` / `被打断了，没有交成果` / `超过了时限…` / `用完了额度…`（`workRoundEnd`）。这是界面按执行的原始结果翻译的，不经过 `workUiState()`。
@@ -136,10 +170,11 @@
 - 现状：前端用几条正则从句子里找 谁（开头的名字）、做什么、做到什么算完（「做到 / 要求 / 直到 / …算完」之后的部分）、项目（句中出现项目名）。找不到的留空并在确认卡上高亮，不猜。
 - 建议：要更聪明的话由后端或 Being 来补，确认卡不用变。
 
-### C8. 交接记录
-- 冲突：`ownerHistory` 没说是否包含当前负责人。
-- 现状：按「每次换负责人追加一条」理解，最后一条就是当前负责人；「前一个人做到哪了」在样例里取交接前最后一条动态的标题，真实数据里由后端的 `owner_changed` 动态给出。
-- 建议：后端确认，并在 `owner_changed` 的 `detail` 里写前一个人做到哪。
+### C8. 交接记录 —— 合并后时间线上那条不够完整
+- 冲突：SPEC-ui §4.2 要求交接后时间线上出现「谁交给谁、为什么、前一个人做到哪了」。
+- 现状：界面原样显示后端动态的标题和补充。样例里这条写全了（`阿青交给Codex：理由` + `阿青做到：…`）。
+- 实测：后端的 `owner_changed` 动态标题是 `负责人改为 X`，补充是理由。没有「从谁手里」和「前一个人做到哪了」。前一个负责人在 `ownerHistory` 里还在（处置没丢）。
+- 建议：后端把这条动态写全。界面自己拼也可以（从 `ownerHistory` 找前一个人、取交接前最后一条动态），但那是界面在编后端没说过的话，我没做。
 
 ### C9. 部分读不到时不换样例
 - 冲突：任务说明要求「请求失败时用样例数据渲染」。但如果任务列表读到了、只是动态和决定读不到，换成样例会把真实任务藏起来。
@@ -187,4 +222,5 @@ SPEC-ui 写旧面板结构（sessions / items / results / goals）让位，但�
 
 - SPEC-ui 开头引用的 `DESIGN.md` 第十四节与附录 A：仓库里的 `DESIGN.md` 不是那一份（没有第十四节和附录 A）。术语对照按 SPEC-ui §0 第 3 条的六个词做。
 - SPEC-ui §10 写取舍进 `SPEC-NOTES-ui.md`；按任务说明写在本文件 `NOTES-ui.md`。
-- SPEC-ui 写「后端第一批（`bec93c5a`）完成后再开工」「后端已交付」；本分支上没有这个提交，`desktop/shared/work.ts` 里也没有新类型。按任务说明用 `work-view.ts` 隔离后先做。
+- SPEC-ui 写「后端第一批（`bec93c5a`）完成后再开工」「后端已交付」；仓库里没有 `bec93c5a` 这个提交，本分支的 `desktop/shared/work.ts` 里也没有新类型。任务说明说后端在「同一分支另一次提交」，实际在另一个分支 `feat/task-v1`。按任务说明用 `work-view.ts` 隔离后先做。
+- 后端比 SPEC-backend 多了三种动态类型（`decision_deferred`、`work_deleted`、`run_failed_to_start`）和几个字段（`beingReadAt`、`wake`、`sceneId`）。界面显示的是动态自带的标题，不按类型查表，所以多出来的类型能正常显示。`work-view.ts` 里的类型仍是 SPEC-backend §1 的原样。
