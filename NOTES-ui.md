@@ -310,3 +310,49 @@ SPEC-ui 写旧面板结构（sessions / items / results / goals）让位，但�
 | `npm run test:workspace-ui` | 0 | `Workspace layout passed: …` |
 
 `portal-orphan` 的报错原文是 `RuntimeError: Portal identity changed`（`desktop/main/portal/background.ts:29`，用例「recovers a real detached child after its owner crashes, with profile, Being and process identity checks」），和 A1 记的是同一条。把本轮改动全部 stash 掉、在干净的 `31d22a7` 上单跑这个文件，结果相同。没改这个测试，也没改 `background.ts`。
+
+## H. 第六轮
+
+只加了 `tests/work-electron.mjs` 里的断言和这一节。`desktop/` 没有改动。
+
+### H1. 「再执行一轮」在真实桌面里不出现 —— 断言没写
+
+- 冲突：ROUND6 要在真实 Electron 里断言「再执行一轮」可见、可聚焦、按下后那一轮的界面变了。按钮在真实后端的数据下不渲染，没有东西可以断言。
+- 现状：`work-task-detail.tsx:74` 的条件以 `!task.active` 开头。`work-board.ts:108` 算 `active: !!item.activeRun || runs.some(active)`。后端 `work-network.ts` 只在 `:387`（续聊）和 `:999`（派出一轮成功）给 `item.activeRun` 赋值，没有任何地方清掉它；后端自己判断「还在不在跑」用的是 results / pending，不是这个字段。所以凡是经任务服务启动过一轮的任务，`task.active` 一直为真，这一轮失败以后按钮也不出现。
+- 实测（探针，已从脚本里删掉）：经确认卡派一条任务给「内置 Subagent」，fixture 让第 1 轮直接 `failed`。详情写「等你」「上一轮失败：导出目录读不出来：EACCES exports/」「已经跑了 1 轮」，按钮只有「接手」「取消任务」「更多」。快照里这条任务 `stage:'blocked'`、`uiState:'waiting_you'`、`executions:[{status:'failed'}]`，`activeRun` 仍是 `{taskId:'sub_rerun_1'}`。再等 4 秒不变。
+- 实测：在页面里把快照的 `activeRun` 去掉，其余不动，按钮立刻出现，可聚焦，`title` 是那句「用同一个任务再派一次执行…」，按回车发出 `POST beings://desktop/api/work/items/{id}/runs`，返回 200 `{"task_id":"sub_rerun_2","status":"running"}`，详情变成「在做」「已经跑了 2 轮」。按钮和接口都是通的，缺的只是可见条件。这一步改了页面里的数据，不能当成断言留下。
+- 为什么 jsdom 是绿的：`tests/work-ui.test.ts:251` 用样例数据，`:270` 手造的 item 没有 `activeRun`。两处都没有经过后端启动一轮。
+- 没动：产品代码；也没有改 fixture 去造一条「跑过一轮但没有 `activeRun`」的任务，那样断言会绿，但验的不是真实数据。
+- 建议：二选一。后端在这一轮的结果收齐（`failed` / `cancelled` / `timeout` / `succeeded`）时清掉 `item.activeRun`；或者渲染层不看 `item.activeRun`，只看 `runs.some(active)`。定了以后这条断言可以补：派一条给执行器、让第 1 轮失败、等按钮、聚焦、回车、等「已经跑了 2 轮」。
+
+### H2. 加了的断言
+
+`rg -c assert` 从 121 到 136，文件从 750 行到 817 行，没有删改原有的行（`git diff --numstat` 是 `67 0`）。
+
+| 对应 | `assert` | 等待 | 验的是什么 |
+|---|---|---|---|
+| 决定 | 13 | 2 | Being 经 `beings://desktop/api/work/decisions` 开一条决定返回 201；详情开着时决定卡自己出现；标题下写「有一条决定等你」；卡整张在「检查」区上面（按屏幕位置）；正好两个选项，各带后果；按钮是「选 A：…」「选 B：…」「先不决定」；点「选 A」后 `decide` 返回 200、记的是 `decided` 和 A；详情收成一行「已定：问题 → A. 标签 · 你」；卡和三个按钮都不在了；「有一条决定等你」不在了；动态多一行「你：决定已下：…」 |
+| 再执行一轮 | 0 | 0 | 见 H1 |
+| 复制链接 | 2 | 2 | 任务「更多」菜单里有「复制链接」；点之前剪贴板那头没收到过东西；点之后提示「任务链接已复制」；收到的是非空字符串 |
+
+- 决定卡不是读者点出来的，是靠看板每 5 秒一次的刷新出现的，等的是默认的 12 秒。Playwright 给 Electron 页面开了焦点模拟，窗口不在前台时 `visibilityState` 也是 `visible`，这次刷新不会停。
+- 「复制链接」读的是测试 main 里 `beings:clipboard-copy` 的替身（`globalThis.workCopied`），不是系统剪贴板。产品里这一步是 `shell-ipc.ts` 的 `clipboard.writeText`，脚本没有走到它；走到的是菜单项、渲染层的 `copyText`、preload、IPC。没有改成读系统剪贴板，是因为那会覆盖跑测试的人剪贴板里的东西。
+- 没有钉「怎么改主意」。真实后端对已定的决定再 `decide` 返回 409，界面出报错条，见 B11。「已定以后不可再选」验的是卡收起、三个按钮消失。
+
+### H3. 复跑（`9529066` 加本轮改动）
+
+| 命令 | 退出码 | 结果 |
+|---|---|---|
+| `npm run typecheck` | 0 | |
+| `node tests/work-electron.mjs` | 0 | 连跑两遍都是 0 |
+| `npx vitest run` | 1 | `1 failed \| 1754 passed \| 35 skipped (1790)`，失败的只有 `tests/portal-orphan.test.ts` |
+
+`portal-orphan` 的报错原文（用例「recovers a real detached child after its owner crashes, with profile, Being and process identity checks」，`desktop/main/portal/background.ts:29`）：
+
+```
+Error: python3 (1): Traceback (most recent call last):
+  File "<string>", line 83, in <module>
+RuntimeError: Portal identity changed
+```
+
+和 A1、G2 记的是同一条。没改这个测试，也没改 `background.ts`。本轮没有跑 `npm run build:web` 和 `npm run test:workspace-ui`。

@@ -644,6 +644,59 @@ try {
   await handoff.getByRole('button',{name:'交接',exact:true}).click();
   assert.equal((await handed).status(),200);
   await page.getByText('我来收尾',{exact:true}).waitFor();
+  // 第六轮 · 决定：Being 经 beings:// 给开着的这条任务开一条待决定的事，读者在真实窗口里看到它，选一个。
+  const question='标题里的产品名要不要也翻成中文？';
+  const choices=[
+    {id:'keep',label:'产品名保留英文',consequence:'和界面上的写法一致，标题里会中英混排'},
+    {id:'translate',label:'产品名也翻成中文',consequence:'标题全是中文，和界面上的写法对不上'},
+  ];
+  const chooseButtons=[...choices.map(({label},index)=>`选 ${'AB'[index]}：${label}`),'先不决定'];
+  const openedDecision=await page.evaluate(async body=>{
+    const response=await fetch('beings://desktop/api/work/decisions',{method:'POST',headers:{'Content-Type':'application/json','X-Being-Endpoint':'fixture-being','X-Work-Scene':'scene-main'},body:JSON.stringify(body)});
+    return {status:response.status,body:await response.json()};
+  },{workId:createdItem.id,question,options:choices,recommendation:'A，因为界面里一直用的是英文名。'});
+  // 验：Being 开决定的请求穿过 beings:// 被任务服务收下了，后面界面上那张卡才有来处。
+  assert.equal(openedDecision.status,201);
+  const taskDetail=page.getByRole('article',{name:'把导出说明改成中文',exact:true});
+  const decisionSection=taskDetail.getByRole('region',{name:'决定',exact:true});
+  const decisionCard=decisionSection.getByRole('article',{name:question,exact:true});
+  // 验：任务详情开着的时候，新开的决定不用读者动手，自己出现在详情里。
+  await decisionCard.waitFor();
+  // 验：有决定等着的时候，标题下面那一行写的是「有一条决定等你」。
+  assert.equal(await taskDetail.getByText('有一条决定等你',{exact:true}).count(),1);
+  const [cardBox,checkBox]=[await decisionCard.boundingBox(),await checkSection.boundingBox()];
+  // 验：决定卡在屏幕上整张排在「检查」区的上面。
+  assert(cardBox.y+cardBox.height<=checkBox.y);
+  const decisionOptions=decisionCard.getByRole('listitem');
+  // 验：卡上正好是两个选项。
+  assert.equal(await decisionOptions.count(),2);
+  for (const [index,{label,consequence}] of choices.entries()) {
+    // 验：每个选项（A. / B.）下面写着选了它的后果。
+    assert.equal(await decisionOptions.filter({has:page.getByText(`${'AB'[index]}. ${label}`,{exact:true})}).getByText(consequence,{exact:true}).count(),1);
+  }
+  // 验：能按的是「选 A」「选 B」「先不决定」，读出来的名字带着选项本身。
+  for (const name of chooseButtons) assert.equal(await decisionCard.getByRole('button',{name,exact:true}).count(),1);
+  const deciding=page.waitForResponse(response=>response.url()===`beings://desktop/api/work/decisions/${openedDecision.body.data.id}/decide`&&response.request().method()==='POST');
+  await decisionCard.getByRole('button',{name:chooseButtons[0],exact:true}).click();
+  const decidedReply=await deciding;
+  // 验：点「选 A」之后，任务服务收下了这次选择。
+  assert.equal(decidedReply.status(),200);
+  const decided=(await decidedReply.json()).data;
+  // 验：记下来的是「已定」和选项 A，不是别的选项。
+  assert.deepEqual([decided.status,decided.choice],['decided',choices[0].id]);
+  const decidedLine=decisionSection.getByRole('paragraph').filter({has:page.getByText('已定',{exact:true})});
+  // 验：选完以后，这条决定在详情里收成一行「已定」。
+  await decidedLine.waitFor();
+  // 验：那一行写着问题、选的是 A 的哪一项、是你定的。
+  assert((await decidedLine.textContent()).startsWith(`已定：${question} → A. ${choices[0].label} · 你`));
+  // 验：定了以后不能再选：这张卡收起来了。
+  assert.equal(await decisionCard.count(),0);
+  // 验：定了以后不能再选：「选 A」「选 B」「先不决定」都不在了。
+  for (const name of chooseButtons) assert.equal(await decisionSection.getByRole('button',{name,exact:true}).count(),0);
+  // 验：状态跟着变了：标题下面不再写「有一条决定等你」。
+  assert.equal(await taskDetail.getByText('有一条决定等你',{exact:true}).count(),0);
+  // 验：动态里多了一行，写着是你定的、定的是哪一项。
+  assert.equal(await taskDetail.getByRole('region',{name:'动态',exact:true}).getByText(`你：决定已下：${question} → ${choices[0].label}`,{exact:true}).count(),1);
   await page.evaluate(()=>{
     const app=window.workApp;
     app.workspace.scenes.configure('Willow','fixture-being');
@@ -673,6 +726,20 @@ try {
   await shareDialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>window.statusShareRequests.some(message=>message.type==='beings:scene-draft'));
   assert.match((await page.evaluate(()=>window.statusShareRequests.find(message=>message.type==='beings:scene-draft'))).text,/分享 \[.+\]\(beings:\/\/work\/work_[a-f0-9-]+#share=t_fixture_collaborator\)/);
+  // 第六轮 · 复制链接：任务「更多」菜单里有它，点了以后剪贴板那头收到了东西。
+  await page.getByRole('button',{name:'更多',exact:true}).last().click();
+  const copyLink=page.getByRole('menu',{name:'更多任务操作',exact:true}).getByRole('menuitem',{name:'复制链接',exact:true});
+  // 验：任务「更多」菜单打开后，里面有「复制链接」这一项。
+  await copyLink.waitFor();
+  // 验：点之前剪贴板那头还什么都没收到，后面读到的只能是这一次点出来的。
+  assert.equal(await app.evaluate(()=>globalThis.workCopied),undefined);
+  await copyLink.click();
+  // 验：点完以后界面上说「任务链接已复制」。
+  await page.locator('#toast:popover-open[role="status"]').filter({hasText:'任务链接已复制'}).waitFor();
+  const copied=await app.evaluate(()=>globalThis.workCopied);
+  // 验：剪贴板那头收到的不是空的（只看非空，不钉具体内容）。
+  assert(typeof copied==='string'&&copied.trim().length>0);
+  await page.evaluate(()=>window.workApp.toast(''));
   await page.getByRole('button',{name:'更多',exact:true}).last().click();
   await page.getByRole('menu',{name:'更多任务操作',exact:true}).getByRole('menuitem',{name:'删除任务',exact:true}).click();
   const confirmDelete=page.getByRole('dialog',{name:'删除任务？',exact:true});
