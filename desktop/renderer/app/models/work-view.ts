@@ -157,8 +157,14 @@ export interface WorkDataAdditions {
 export type WorkViewItem = WorkItem & WorkItemAdditions;
 
 export type WorkNextActor = 'you' | 'being' | 'executor' | 'nobody';
-/** The only part of an execution the state derivation looks at. */
-export interface WorkRunStatus { status: string }
+/** What the derivations read besides the task itself. */
+export interface WorkStateInput {
+  /** The task's executions, oldest first. Queued and running ones are active. */
+  runs?: readonly { status: string; error?: string }[];
+  verdicts?: readonly WorkVerdict[];
+  /** Defaults to the task's own waiting. */
+  waiting?: WorkWaiting | null;
+}
 
 const deliveredVersion = (item: WorkViewItem) => item.latestDelivery?.version
   ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
@@ -166,33 +172,30 @@ const unchecked = (item: WorkViewItem) => {
   const version = deliveredVersion(item);
   return version > 0 && item.acceptedDeliveryVersion !== version;
 };
+const running = (runs: NonNullable<WorkStateInput['runs']>) => runs.some(run => run.status === 'running' || run.status === 'queued');
 
 /**
  * SPEC-backend §2. The first rule that holds wins; this is the only place a state is derived.
- * `_verdicts` is part of the contract's input but no rule in §2 reads it yet.
+ * `verdicts` is part of the input but no rule in §2 reads it.
  */
-export function workUiState(
-  item: WorkViewItem, runs: readonly WorkRunStatus[] = [], _verdicts: readonly WorkVerdict[] = [],
-  waiting: WorkWaiting | undefined = item.waiting,
-): WorkUiState {
+export function workUiState(item: WorkViewItem, { runs = [], waiting = item.waiting }: WorkStateInput = {}): WorkUiState {
   if (item.stage === 'cancelled') return 'cancelled';
   if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization') return 'waiting_you';
   if (waiting?.kind === 'external' || waiting?.kind === 'resource') return 'waiting_others';
   if (waiting?.kind === 'human_check') return 'waiting_check';
   if (item.stage === 'done') return 'done';
-  if (runs.some(run => run.status === 'running' || run.status === 'queued')) return 'doing';
+  if (running(runs)) return 'doing';
   if (unchecked(item)) return 'waiting_check';
   return 'doing';
 }
 
 /** Who has to move next, following the same order as `workUiState`. */
-export function workNextActor(item: WorkViewItem): WorkNextActor {
-  const waiting = item.waiting?.kind;
+export function workNextActor(item: WorkViewItem, { runs = [], waiting = item.waiting }: WorkStateInput = {}): WorkNextActor {
   if (item.stage === 'cancelled') return 'nobody';
-  if (waiting === 'human_decision' || waiting === 'authorization' || waiting === 'human_check') return 'you';
-  if (waiting === 'external' || waiting === 'resource') return 'nobody';
+  if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization' || waiting?.kind === 'human_check') return 'you';
+  if (waiting?.kind === 'external' || waiting?.kind === 'resource') return 'nobody';
   if (item.stage === 'done') return 'nobody';
-  if (item.activeRun) return item.owner?.kind === 'being' ? 'being' : 'executor';
+  if (running(runs)) return 'executor';
   if (unchecked(item)) return 'you';
   const owner = item.owner?.kind;
   return owner === 'human' ? 'you' : owner === 'being' || owner === 'executor' ? owner : 'nobody';

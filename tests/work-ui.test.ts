@@ -80,11 +80,11 @@ describe('state derivation (SPEC-backend §2)', () => {
     expect(workUiState(item(waiting('human_decision')))).toBe('waiting_you');
     expect(workUiState(item({ stage: 'done', ...waiting('authorization') }))).toBe('waiting_you');
     expect(workUiState(item(waiting('external')))).toBe('waiting_others');
-    expect(workUiState(item(waiting('resource')), [{ status: 'running' }])).toBe('waiting_others');
+    expect(workUiState(item(waiting('resource')), { runs: [{ status: 'running' }] })).toBe('waiting_others');
     expect(workUiState(item(waiting('human_check')))).toBe('waiting_check');
     expect(workUiState(item({ stage: 'done', ...delivered }))).toBe('done');
-    expect(workUiState(item(delivered), [{ status: 'queued' }])).toBe('doing');
-    expect(workUiState(item(delivered), [{ status: 'done' }])).toBe('waiting_check');
+    expect(workUiState(item(delivered), { runs: [{ status: 'queued' }] })).toBe('doing');
+    expect(workUiState(item(delivered), { runs: [{ status: 'done' }] })).toBe('waiting_check');
     expect(workUiState(item({ ...delivered, acceptedDeliveryVersion: 1 }))).toBe('doing');
     expect(workUiState(item())).toBe('doing');
     for (const stage of ['backlog', 'todo', 'in_progress', 'review', 'blocked'] as const) expect(workUiState(item({ stage }))).toBe('doing');
@@ -92,15 +92,14 @@ describe('state derivation (SPEC-backend §2)', () => {
 
   it('shows 等别人, not 等你检查, when a task waits on something external and also has a result', () => {
     expect(workUiState(item({ ...delivered, waiting: { kind: 'external', since: 1 } }))).toBe('waiting_others');
-    expect(workUiState(item(delivered), [], [], { kind: 'external', since: 1 })).toBe('waiting_others');
+    expect(workUiState(item(delivered), { waiting: { kind: 'external', since: 1 } })).toBe('waiting_others');
   });
 
   it('names who has to move next', () => {
     expect(workNextActor(item({ waiting: { kind: 'human_decision', since: 1 }, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ waiting: { kind: 'human_check', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ waiting: { kind: 'external', since: 1 }, owner: { kind: 'human', since: 1 } }))).toBe('nobody');
-    expect(workNextActor(item({ activeRun: { taskId: 'sub_1' }, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('executor');
-    expect(workNextActor(item({ activeRun: { taskId: 'sub_1' }, owner: { kind: 'being', id: 't_1', since: 1 } }))).toBe('being');
+    expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }), { runs: [{ status: 'running' }] })).toBe('executor');
     expect(workNextActor(item({ ...delivered, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ owner: { kind: 'being', id: 't_1', since: 1 } }))).toBe('being');

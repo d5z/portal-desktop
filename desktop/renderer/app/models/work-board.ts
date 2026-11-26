@@ -78,11 +78,12 @@ export function workRunOutcome(run: Pick<WorkRun, 'status'> | undefined, version
 }
 
 export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTaskView {
-  const runs = data.runs.filter(run => item.runIds.includes(run.id));
+  const runs = data.runs.filter(run => item.runIds.includes(run.id)).sort((a, b) => a.createdAt - b.createdAt);
   const criteria = new Set(item.criteria?.map(criterion => criterion.id));
   // The one place a state and a next actor are derived for the interface.
-  const state = workUiState(item, runs, data.verdicts.filter(verdict => criteria.has(verdict.criterionId)), item.waiting);
-  const nextActor = workNextActor(item);
+  const input = { runs, verdicts: data.verdicts.filter(verdict => criteria.has(verdict.criterionId)) };
+  const state = workUiState(item, input);
+  const nextActor = workNextActor(item, input);
   const version = item.latestDelivery?.version ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
