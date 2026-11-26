@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const preview = process.env.PORTAL_LAYOUT_PREVIEW === '1';
 const museOnly = process.env.PORTAL_LAYOUT_MUSE_ONLY === '1';
 const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','highlight.css'].map(async file => ['/' + file, await readFile('desktop/generated/' + file)])));
-const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin',setup(build){build.onLoad({filter:/renderer[\\/]app[\\/].*\.tsx?$/},async args=>({contents:(await readFile(args.path,'utf8')).replace(/(['"])beings:\/\/chat\1/g,'location.origin'),loader:args.path.endsWith('.tsx')?'tsx':'ts'}));}}], stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
+const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin',setup(build){build.onLoad({filter:/renderer[\\/]app[\\/].*\.tsx?$/},async args=>({contents:(await readFile(args.path,'utf8')).replace(/(['"])beings:\/\/chat\1/g,'location.origin').replace(/`beings:\/\/chat\$\{/g,'`${location.origin}${'),loader:args.path.endsWith('.tsx')?'tsx':'ts'}));}}], stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
   import {createRoot} from 'react-dom/client';
   import {App} from './desktop/renderer/app/page';
   import {AppModel} from './desktop/renderer/app/models/app';
@@ -65,6 +65,9 @@ const server = createServer((request,response) => {
   const pathname = new URL(request.url,'http://localhost').pathname;
   const json = value => {response.setHeader('Content-Type','application/json');response.end(JSON.stringify(value));};
   if (assets.has(pathname)) {response.setHeader('Content-Type',pathname.endsWith('.css')?'text/css':pathname.endsWith('.js')?'text/javascript':'text/html; charset=utf-8');response.end(assets.get(pathname));return;}
+  if (pathname === '/api/llm/config' && request.headers['x-portal-being-endpoint']) return json({provider:'self-hosted',model:'glm-5.3',thinking:'medium',presets:[],sbs_enabled:true});
+  if (pathname === '/api/llm/routes' && request.headers['x-portal-being-endpoint']) return json({routes:[{id:'self-hosted',name:'本机模型线路',base_url:'https://example.invalid/v1',has_key:true}]});
+  if (pathname === '/api/llm/models' && request.headers['x-portal-being-endpoint']) return json({models:[{id:'glm-5.3',name:'GLM 5.3',context:262144,reasoning:true,tool_call:true},{id:'fixture-next',name:'示例备用模型'}]});
   if (pathname === '/api/history') return json({messages:[
     {seq:5,role:'assistant',content:'我刚刚整理好了阅读笔记，想与你分享这个新发现。',at:'2026-10-10T08:03:00Z'},
     {seq:1,role:'being',content:'下午好。今天想从哪里开始？我们可以看看篝火里的新话题，也可以继续聊你的想法。',scene_id:'desktop-fixture',at:'2026-10-10T08:00:00Z'},
@@ -650,7 +653,16 @@ try {
   await page.getByRole('button',{name:'隐私说明',exact:true}).click();
   assert.equal((await page.locator('#being-info').boundingBox()).width,profileWidth);
   await page.getByRole('button',{name:'返回资料页',exact:true}).click();
+  await page.evaluate(()=>{
+    const app=window.fixtureApp, settings=app.snapshot.settings;
+    window.layoutToken=settings.hasToken;
+    window.layoutEndpoint=settings.endpoint;
+    settings.hasToken=true;
+    settings.endpoint=settings.endpoint||'https://example.invalid/willow';
+    app.changed();
+  });
   await page.evaluate(()=>window.fixtureApp.openModelSettings());
+  // The open panel's model title is the configured id. The catalog name "GLM 5.3" is only filled in after 更换 loads /api/llm/models.
   await page.getByRole('heading',{name:'glm-5.3',exact:true}).waitFor();
   const beforeSettingsFrame = await page.locator('#chat-frame').elementHandle();
   assert.equal(await page.locator('dialog[open]').count(),1);
@@ -662,6 +674,12 @@ try {
   assert.ok(await page.locator('#client-settings-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth));
   await page.screenshot({path:'test-results/workspace-model-settings-narrow.png'});
   await page.getByRole('button',{name:'关闭客户端设置'}).click();
+  await page.evaluate(()=>{
+    const settings=window.fixtureApp.snapshot.settings;
+    settings.hasToken=window.layoutToken;
+    settings.endpoint=window.layoutEndpoint;
+    window.fixtureApp.changed();
+  });
   assert.ok(await beforeSettingsFrame.evaluate(n=>n===document.querySelector('#chat-frame')));
   assert.equal(await page.locator('#chat-view').isVisible(),true);
   await page.setViewportSize({width:1440,height:960});
