@@ -71,7 +71,7 @@ import {useMessageMenu} from '../shared/components/message-menu';
 import {startsTimeGroup,messageTimeLabel,fullMessageTime} from '../shared/lib/message-time';
 import { CopyMessage } from '../shared/components/copy-message';
 import { TemperatureGlow, ChatActivity } from "./components/messages";
-import { ChatStatusRow, GateStatusRow, SystemStatusRow } from './components/status-row';
+import { ChatStatusRow, GateStatusRow, ScheduleStatusRow, SystemStatusRow } from './components/status-row';
 import { SceneLoading } from './components/scene-loading';
 import { ChatSettings } from "./components/settings";
 import { ChatInfoPanels } from "./components/panels";
@@ -620,6 +620,7 @@ export function ChatView({
               <ChatStatusRow key={item.id} title="已停止" tone="stopped" />
             );
             if (item.kind === 'separator' && item.gate) return <GateStatusRow key={item.id} gate={item.gate} />;
+            if (item.kind === 'separator' && item.schedule) return <ScheduleStatusRow key={item.id} schedule={item.schedule} />;
             if (item.kind === "separator") return (
               <div
                 key={item.id}

@@ -11,6 +11,7 @@ import { WorkNetwork } from '../desktop/main/portal/work-network';
 import type { SceneTask } from '../desktop/shared/types';
 import { workItemState, type WorkEvent, type WorkItem, type WorkVerdict } from '../desktop/shared/work';
 import { gateMessage, gateMessageCap, parseGateMessage } from '../desktop/shared/work-gate-message';
+import { stripWorkHere } from '../desktop/shared/work-here-block';
 
 // S1b: the turn-end gate on real turns. The chat proxy tells the task service when a turn of the main conversation has
 // ended; the task service judges it, and a turn that left a task without an account gets a gate message in the same chat.
@@ -187,7 +188,9 @@ describe('a turn of the main conversation', () => {
     await vi.waitFor(async () => expect((await events(id)).map(event => event.type)).toEqual(['work_created', 'owner_changed', 'turn_blocked', 'gate_message_sent']));
 
     expect(sent[0].message).toContain('报名页做得怎么样了');
-    expect(sent[1].message).toBe(gateMessage(title, id, 1));
+    // S3: a gate message comes with 我在哪 of the task it is about, like every message to the Being; what follows the block is the gate message.
+    expect(sent[1].message.startsWith(`【我在哪】\n目标：「${title}」（${id}）`)).toBe(true);
+    expect(stripWorkHere(sent[1].message)).toBe(gateMessage(title, id, 1));
     expect(sent[1].message).toContain(title);
     expect(sent[1].message).toContain(id);
     expect(sent[1].message).toContain('这是第 1 次提醒');
@@ -199,7 +202,7 @@ describe('a turn of the main conversation', () => {
 
     const [blocked, message] = (await events(id)).slice(-2);
     expect(blocked).toMatchObject({ type: 'turn_blocked', workId: id, actor: { kind: 'system' }, title: `没交代被拦：${title}` });
-    expect(message).toMatchObject({ type: 'gate_message_sent', workId: id, actor: { kind: 'system', display: '回合结束闸' }, title: `闸消息已发（第 1 次）：${title}`, detail: sent[1].message });
+    expect(message).toMatchObject({ type: 'gate_message_sent', workId: id, actor: { kind: 'system', display: '回合结束闸' }, title: `闸消息已发（第 1 次）：${title}`, detail: stripWorkHere(sent[1].message) });
 
     // The Being gives the account in that turn, and nothing more is sent.
     second.release();
@@ -215,10 +218,10 @@ describe('a turn of the main conversation', () => {
     await settled();
 
     expect(upstream).toHaveBeenCalledTimes(1 + 2);
-    expect(sent.slice(1).map(row => row.message)).toEqual([gateMessage(title, id, 1), gateMessage(title, id, 2)]);
+    expect(sent.slice(1).map(row => stripWorkHere(row.message))).toEqual([gateMessage(title, id, 1), gateMessage(title, id, 2)]);
     expect(await types(id)).toEqual(['work_created', 'owner_changed', 'turn_blocked', 'gate_message_sent', 'turn_blocked', 'gate_message_sent', 'decision_opened', 'turn_ended']);
     const open = await decisions();
-    expect(open).toMatchObject([{ workId: id, status: 'open', createdBy: '回合结束闸', question: `『${title}』连续两轮没交代去向，怎么处理？` }]);
+    expect(open).toMatchObject([{ workId: id, status: 'open', createdBy: '回合结束闸', question: `『${title}』还没交代去向，怎么处理？` }]);
     // 人 · 受阻 next to the owner, who has not changed.
     expect(await read(id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '等你决定：人 · 受阻：连续两轮没交代去向', owner: { kind: 'being' },
       waiting: { kind: 'human_decision', detail: '人 · 受阻：连续两轮没交代去向', handle: { kind: 'decision', ref: open[0].id } } });
@@ -244,7 +247,7 @@ describe('a turn of the main conversation', () => {
     await say('接着做吧');
     await settled();
     expect(sent).toHaveLength(4);
-    expect(sent[3].message).toBe(gateMessage(title, id, 1));
+    expect(stripWorkHere(sent[3].message)).toBe(gateMessage(title, id, 1));
     expect(await decisions()).toEqual([]);
   });
 
@@ -256,7 +259,7 @@ describe('a turn of the main conversation', () => {
     script.push(() => {}, first.turn);
     await say('报名页做得怎么样了');
     await vi.waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1].message).toBe(gateMessage(title, id, 1));
+    expect(stripWorkHere(sent[1].message)).toBe(gateMessage(title, id, 1));
 
     await say('对了，周五前要上线');
     await vi.waitFor(() => expect(sent).toHaveLength(5));
@@ -383,11 +386,11 @@ describe('the limit on gate messages', () => {
     await settled();
 
     expect(sent).toHaveLength(1 + gateMessageCap);
-    expect(sent.slice(1).map(row => row.message)).toEqual([gateMessage('订会议室', c, 1), gateMessage('整理活动照片', b, 1)]);
+    expect(sent.slice(1).map(row => stripWorkHere(row.message))).toEqual([gateMessage('订会议室', c, 1), gateMessage('整理活动照片', b, 1)]);
     // The third task was found without an account with no message left to send. No third message went out: the person
     // is asked to decide, with the same card and the same events as after two blocks of one task.
     expect((await types(a)).slice(2)).toEqual(['decision_opened', 'turn_ended']);
-    expect(await decisions()).toMatchObject([{ workId: a, status: 'open', createdBy: '回合结束闸', question: '『做活动报名页』连续两轮没交代去向，怎么处理？' }]);
+    expect(await decisions()).toMatchObject([{ workId: a, status: 'open', createdBy: '回合结束闸', question: '『做活动报名页』还没交代去向，怎么处理？' }]);
     expect(await read(a)).toMatchObject({ uiState: 'waiting_you', nextActor: 'you', stateReason: '等你决定：人 · 受阻：连续两轮没交代去向', lastEnd: { outcome: 'ask' } });
     for (const id of [b, c]) expect(await types(id)).not.toContain('decision_opened');
   });
@@ -398,20 +401,21 @@ describe('the limit on gate messages', () => {
     const latest = async () => (await person('events?limit=1')).body.data.latest as number;
     const messages: string[] = [];
     const send = async (message: string) => { messages.push(message); return true; };
+    const spent = () => false;
     const since = await latest();
-    await network.afterTurn(endpoint, scene.scene_id, since, { since, send });
-    await network.afterTurn(endpoint, scene.scene_id, since, { since, send });
+    await network.afterTurn(endpoint, scene.scene_id, since, { since, send, spent });
+    await network.afterTurn(endpoint, scene.scene_id, since, { since, send, spent });
     expect(messages).toEqual([gateMessage(title, id, 1), gateMessage(title, id, 2)]);
 
     // The person speaks: the two blocks are behind that message, so this is a first reminder again.
     const spoke = await latest();
-    await network.afterTurn(endpoint, scene.scene_id, spoke, { since: spoke, send });
+    await network.afterTurn(endpoint, scene.scene_id, spoke, { since: spoke, send, spent });
     expect(messages.at(-1)).toBe(gateMessage(title, id, 1));
     expect(await decisions()).toEqual([]);
 
     // Had the person not spoken, the same turn would have gone to a person, with no message.
     await items.recordGateBlock(endpoint, id);
-    await network.afterTurn(endpoint, scene.scene_id, spoke, { since: spoke, send });
+    await network.afterTurn(endpoint, scene.scene_id, spoke, { since: spoke, send, spent });
     expect(messages).toHaveLength(3);
     expect(await decisions()).toMatchObject([{ workId: id, status: 'open', createdBy: '回合结束闸' }]);
   });

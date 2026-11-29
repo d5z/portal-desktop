@@ -20,7 +20,7 @@ const checksListed = 8;
  * under the cap; the checks are what the shrinking works on. `ref` holds a scene, a message or a wait handle whole:
  * the IDs this client makes are shorter.
  */
-const cuts = { title: 60, goal: 80, excerpt: 80, ref: 64, layer: 30, check: 60, checkShort: 20, reason: 100, end: 80 };
+const cuts = { title: 60, goal: 80, excerpt: 80, ref: 64, layer: 30, check: 60, checkShort: 20, reason: 100, end: 80, setting: 30 };
 /** How a check stands on the latest delivery. A check nobody judged, or one put back to not judged, is 没判. */
 const checkWords: Record<WorkVerdictResult, string> = { pass: workVerdictResults.pass, ...workUnpassedResults, pending: '没判' };
 
@@ -34,8 +34,6 @@ export interface WorkHereInput {
   /** The long-term goals and the projects that link an item to one. An item with no goal of its own takes its goal sentence from there. */
   goals?: readonly Pick<WorkGoal, 'id' | 'title' | 'outcome'>[];
   projects?: readonly { id: string; goalId?: string }[];
-  /** The item a wake-up is about. With nothing in the Being's hands, an open item it owns is the one it takes up, and is told like the one in hand. */
-  waking?: string;
 }
 
 export interface WorkHere {
@@ -56,9 +54,9 @@ export interface WorkHere {
     stateReason: string;
     lastEnd?: WorkLastEnd;
   };
-  /** The open items this Being owns besides the one above, by the state word a person sees. */
-  others: { queued: number; waitingYou: number; waitingOthers: number };
-  /** The count line: the last line of the text, and the whole text when nothing is in the Being's hands. */
+  /** The open items this Being owns besides the one above, as the Being counts them: a person it waits for is 等人. */
+  others: { queued: number; doing: number; waitingPerson: number; waitingOthers: number };
+  /** The count line. It ends the text, unless a person changed a setting since the Being last gave an account: then that is said in one more line. */
   count: string;
   text: string;
 }
@@ -75,21 +73,31 @@ const line = (text: string, max: number) => {
  *
  * The goal sentence is the item's own goal, else the outcome (else the title) of the long-term goal its project is
  * linked to, else the first line of its description. The path is left out for an item with no parent. The other items
- * are counted by state word: 排队 is 排队中, 等你 is 等你 and 等你检查, 等别人 is 等别人; one that is 在做 is in none.
+ * are counted the way the Being sees them: 排队 is 排队中, 在做 is 在做, 等人 is 等你 and 等你检查, 等别人 is 等别人.
+ *
+ * A setting a person changed after the Being last said where an item goes is told in a last line, one entry per
+ * setting: its value before the first of those changes and after the last, and the reason given last.
  *
  * Past `workHereCap` the text shrinks in this order: the middle of the path folds, the text of each check is cut
  * shorter, an item with more than `checksListed` checks lists only the ones not passed, and last the list of checks is
  * cut from its end. Every other line is bounded by `cuts`, so the text never passes the cap.
  */
-export function workHere({ items, events, verdicts, being, goals = [], projects = [], waking }: WorkHereInput): WorkHere {
+export function workHere({ items, events, verdicts, being, goals = [], projects = [] }: WorkHereInput): WorkHere {
   const mine = items.filter(item => !item.closed && ownedByBeing(item.owner, being));
-  const subject = heldItem({ items, events, being }).held?.item ?? mine.find(item => item.id === waking);
+  const subject = heldItem({ items, events, being }).held?.item;
   const rest = mine.filter(item => item !== subject);
   const others = { queued: rest.filter(item => item.uiState === 'queued').length,
-    waitingYou: rest.filter(item => item.uiState === 'waiting_you' || item.uiState === 'waiting_check').length,
+    doing: rest.filter(item => item.uiState === 'doing').length,
+    waitingPerson: rest.filter(item => item.uiState === 'waiting_you' || item.uiState === 'waiting_check').length,
     waitingOthers: rest.filter(item => item.uiState === 'waiting_others').length };
-  const count = `另外：排队 ${others.queued} 件，等你 ${others.waitingYou} 件，等别人 ${others.waitingOthers} 件`;
-  if (!subject) return { others, count, text: count };
+  const count = `另外：排队 ${others.queued} 件，在做 ${others.doing} 件，等人 ${others.waitingPerson} 件，等别人 ${others.waitingOthers} 件`;
+  const accounted = events.filter(event => event.type === 'turn_ended' && event.actor.kind === 'being').at(-1)?.seq ?? 0;
+  const changed = new Map<string, { from: number; to: number; reason?: string }>();
+  for (const { seq, type, actor, setting, detail } of events) if (type === 'settings_changed' && actor.kind === 'human' && seq > accounted && setting)
+    changed.set(setting.key, { from: changed.get(setting.key)?.from ?? setting.from, to: setting.to, reason: detail });
+  const told = [...changed].filter(([, { from, to }]) => from !== to).map(([key, { from, to, reason }]) => `${key} ${from}→${to}（人${reason ? '，理由：' + line(reason, cuts.setting) : ''}）`);
+  const end = told.length ? `${count}\n配置改过：${told.join('；')}` : count;
+  if (!subject) return { others, count, text: end };
 
   const chain = [subject];
   // A parent is checked when it is set: it exists, and it is not below its own child.
@@ -128,7 +136,7 @@ export function workHere({ items, events, verdicts, being, goals = [], projects 
     lines.push(`卡在谁：${label}——${line(stateReason, cuts.reason)}`);
     lines.push(lastEnd ? `上一轮去向：${workEndOutcomes[lastEnd.outcome]}${lastEnd.reason ? '——' + line(lastEnd.reason, cuts.end) : ''}${lastEnd.handle ? `（${lastEnd.handle.kind} ${line(lastEnd.handle.ref, cuts.ref)}）` : ''}`
       : '上一轮去向：还没交代过');
-    lines.push(count);
+    lines.push(end);
     return lines.join('\n');
   };
   let text = render(0);

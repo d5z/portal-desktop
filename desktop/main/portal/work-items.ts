@@ -81,7 +81,8 @@ export function nextWorkDeliveryVersion(item: Pick<WorkItem, 'executions' | 'del
     ...(item.deliveries || []).map(delivery => delivery.version)) + 1;
 }
 
-export type WorkEventInput = Omit<WorkEvent, 'seq' | 'id' | 'at' | 'readAt' | 'beingReadAt'> & { id?: string };
+/** `at` is given by a writer that runs on a clock of its own (the scheduler); every other event is stamped when it is saved. */
+export type WorkEventInput = Omit<WorkEvent, 'seq' | 'id' | 'at' | 'readAt' | 'beingReadAt'> & { id?: string; at?: number };
 
 /** The Being chat that last touched an item, or that launched it. Reports about the item go there. */
 export function workScene(data: WorkData, workId?: string) {
@@ -93,13 +94,13 @@ export function workScene(data: WorkData, workId?: string) {
 /** An event is saved in the same write as the change it describes. A repeated ID returns the saved event. */
 export function recordWorkEvent(data: WorkData, input: WorkEventInput): WorkEvent {
   const events = data.events ??= [];
-  const { id = randomUUID(), ...fields } = input;
+  const { id = randomUUID(), at = Date.now(), ...fields } = input;
   const saved = events.find(row => row.id === id);
   if (saved) return saved;
-  const event: WorkEvent = { seq: data.eventSeq = (data.eventSeq || 0) + 1, id, at: Date.now(), ...fields };
+  const event: WorkEvent = { seq: data.eventSeq = (data.eventSeq || 0) + 1, id, at, ...fields };
   events.push(event);
-  // A note changes no state, and neither does a turn the gate stopped or the message it sent, so they do not replace the item's last source.
-  const item = event.type === 'note_added' || event.type === 'turn_blocked' || event.type === 'gate_message_sent' ? undefined : data.items.find(row => row.id === event.workId);
+  // A note changes no state, and neither does a turn the gate stopped, the message it sent or the scheduler handing an item over, so they do not replace the item's last source.
+  const item = ['note_added', 'turn_blocked', 'gate_message_sent', 'schedule_next'].includes(event.type) ? undefined : data.items.find(row => row.id === event.workId);
   if (item) item.lastSource = event.source;
   return event;
 }
@@ -249,7 +250,8 @@ export function workItemFields(input: unknown): WorkItemFields {
       !Array.isArray(body.labels) || body.labels.length > 20 || !body.labels.every(label => typeof label === 'string' && label.length <= 40) ||
       typeof body.dueDate !== 'string' || (body.dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ||
         !Number.isFinite(Date.parse(body.dueDate)) || new Date(body.dueDate).toISOString().slice(0, 10) !== body.dueDate)) ||
-      typeof body.parentId !== 'string') throw new AgentError('请检查工作标题、描述和属性。', 400);
+      typeof body.parentId !== 'string' ||
+      (body.blockedBy !== undefined && (!Array.isArray(body.blockedBy) || !body.blockedBy.every(id => typeof id === 'string')))) throw new AgentError('请检查工作标题、描述和属性。', 400);
   if ((body.goal !== undefined && (typeof body.goal !== 'string' || Buffer.byteLength(body.goal) > 2000)) ||
       (body.specification !== undefined && (typeof body.specification !== 'string' || Buffer.byteLength(body.specification) > 5000)) ||
       (body.acceptanceCriteria !== undefined && typeof body.acceptanceCriteria !== 'string' &&
@@ -267,7 +269,13 @@ export function workItemFields(input: unknown): WorkItemFields {
     ...(acceptanceCriteria === undefined ? {} : { acceptanceCriteria }),
     ...(body.modelSelection === undefined ? {} : { modelSelection: workModelSelection(body.modelSelection, body.executor) }),
     priority: body.priority, labels: [...new Set(body.labels.map(label => label.trim()).filter(Boolean))],
-    dueDate: body.dueDate, parentId: body.parentId };
+    dueDate: body.dueDate, parentId: body.parentId, ...(body.blockedBy === undefined ? {} : { blockedBy: [...new Set(body.blockedBy)] }) };
+}
+
+/** `blockedBy` names items that exist, in the same project, and not the item itself. Checked where it is written, and nowhere after. */
+export function requireBlockers(data: WorkData, fields: Pick<WorkItemFields, 'blockedBy' | 'projectId'>, self?: string) {
+  const wrong = fields.blockedBy?.find(id => id === self || !data.items.some(item => item.id === id && item.projectId === fields.projectId));
+  if (wrong !== undefined) throw new AgentError(wrong === self ? '任务不能依赖它自己。' : `blockedBy 只能填同项目里已有的任务：${wrong}`, 400);
 }
 
 /**
@@ -366,11 +374,12 @@ export class WorkItems {
     return this.update(endpoint, data => {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
+      requireBlockers(data, fields);
       const now = Date.now();
       const actor: WorkEventActor = { kind: source === 'being' ? 'being' : 'human' };
       // Acceptance text alone gives nothing to judge, so each line also becomes a check the result has to pass.
       const criteria = fields.acceptanceCriteria?.map((text): WorkCriterion => ({ id: 'crit_' + randomUUID(), text, addedAt: now, addedBy: workActorName(actor) }));
-      const item: WorkItem = { ...fields, id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
+      const item: WorkItem = { ...fields, blockedBy: fields.blockedBy ?? [], id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
         planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}), ...(origin ? { origin } : {}) };
       data.items.push(item);
       recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
@@ -547,7 +556,7 @@ export class WorkItems {
       data.verdicts!.push(verdict);
       item.updatedAt = verdict.judgedAt;
       recordWorkEvent(data, { type: 'verdict_recorded', workId: item.id, runId: delivery.runId, deliveryVersion: delivery.version, actor: input.actor, source,
-        cause: { kind: 'delivery', ref: delivery.resultId }, title: `检查${workVerdictResults[result]}：${criterion.text}`, detail: evidence,
+        cause: { kind: 'delivery', ref: delivery.resultId }, title: `检查${workVerdictResults[result]}：${criterion.text}`, detail: evidence, result,
         // A check a person returned, could not run or could not decide means work for the Being's side.
         wake: Object.hasOwn(workUnpassedResults, result) && input.actor.kind === 'human' ? { class: 'needs_you', sceneId: workScene(data, item.id) } : undefined });
       return verdict;
@@ -776,4 +785,44 @@ export class WorkItems {
       return { item, decision };
     });
   }
+  /**
+   * The waits for a time that has come end here, each with an event that wakes the Being. The scheduler tells the Being
+   * itself, in the chat, so the event is marked as reported and never goes to Portal.
+   */
+  async wakeDue(endpoint: string, now: number) {
+    const due = (item: WorkItem) => item.waiting?.handle?.kind === 'at' && Number(item.waiting.handle.ref) <= now;
+    if (!(await this.read(endpoint)).items.some(due)) return [];
+    return this.update(endpoint, data => data.items.filter(due).map(item => {
+      delete item.waiting;
+      item.updatedAt = now;
+      return recordWorkEvent(data, { type: 'waiting_cleared', at: now, workId: item.id, actor: scheduler, source: 'external_receipt', title: `到点了：${item.title}`,
+        wake: { class: 'needs_you', sceneId: workScene(data, item.id), at: now } });
+    }));
+  }
+  /** The scheduler handed the Being its next item. `rule` is the line of the order that put it first. */
+  async recordScheduleNext(endpoint: string, itemId: string, rule: number, at: number) {
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      return recordWorkEvent(data, { type: 'schedule_next', at, workId: item.id, rule, actor: scheduler, source: 'external_receipt',
+        title: `排程递下一件：${item.title}`, detail: rule ? `排序第 ${rule} 条：${scheduleRules[rule]}` : scheduleRules[rule] });
+    });
+  }
+  /**
+   * The scheduler stops handing items over and asks a person: a decision in the Being's chat, and the `budget_stop`
+   * event that points at it. Either answer is a person looking, which starts both counts again.
+   */
+  async stopAutoRun(endpoint: string, question: string, sceneId: string, at: number) {
+    return this.update(endpoint, data => {
+      const decision = openDecision(data, { question, options: [
+        { id: 'continue', label: '接着做', consequence: '计数清零，继续往下排。' },
+        { id: 'look', label: '我先看看', consequence: '停着等你。' },
+      ], recommendation: undefined, rule: undefined }, undefined, scheduler, sceneId);
+      recordWorkEvent(data, { type: 'budget_stop', at, actor: scheduler, source: 'external_receipt', cause: { kind: 'decision', ref: decision.id }, title: '自己跑到上限，停下等人', detail: question });
+      return decision;
+    });
+  }
 }
+
+const scheduler: WorkEventActor = { kind: 'system', id: 'scheduler', display: '排程' };
+/** The order the scheduler picks by (D6), by the number a `schedule_next` event carries. Line 3, going on with the item in hand, is not the scheduler's; 0 is no line at all. */
+export const scheduleRules: Record<number, string> = { 0: '只有这一件能开工', 1: '有人在等', 2: '优先级高', 4: '到期日早', 5: '创建得早', 6: '编号在前' };

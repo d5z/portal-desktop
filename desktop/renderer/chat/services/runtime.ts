@@ -6,6 +6,7 @@ import { withComposerCommandContext, usesIntelligentUICommand } from './composer
 import { newToolActivity, completeToolActivity } from '../models/tool-activity';
 import { stripLocalFileContext, stripClientMessageContext } from './local-file-context';
 import { parseGateMessage } from '../../../shared/work-gate-message';
+import { isClientMessage, parseScheduleMessage } from '../../../shared/work-schedule-message';
 import {registerAttachmentSource} from './attachment-source';
 import { MAX_ATTACHMENT_BYTES, LEGACY_WEB_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
 import { messageReferences } from './attachment-messages';
@@ -888,10 +889,10 @@ function createStreamRuntime(state: any, options: any): any {
 
   // History markers describe an autonomous breath transition; render them as a
   // separator so SBS activity is visible without pretending it was a chat bubble.
-  // A message of the turn-end gate is one too: Heart keeps it as a user row, but
-  // the person did not say it, so it must not become the person's bubble.
+  // A message of the turn-end gate or the scheduler is one too: Heart keeps it as
+  // a user row, but the person did not say it, so it must not become the person's bubble.
   function isHistoryMarker(m: any) {
-    return !!m && (m.from === "system" || m.type === "marker" || (m.role === "user" && !!parseGateMessage(m.content)));
+    return !!m && (m.from === "system" || m.type === "marker" || (m.role === "user" && isClientMessage(m.content || "")));
   }
   const BREATH_MARKER_LABELS: Array<[RegExp, string]> = [
     [/^\[breath yielded/i, "放下手头的事，转向你"],
@@ -902,6 +903,8 @@ function createStreamRuntime(state: any, options: any): any {
     const raw = (text || "").trim();
     const gate = parseGateMessage(raw);
     if (gate) return `闸 · 第 ${gate.n} 次`;
+    const schedule = parseScheduleMessage(raw);
+    if (schedule) return schedule.label;
     for (const [re, label] of BREATH_MARKER_LABELS)
       if (re.test(raw)) return label;
     return raw.replace(/^\[|\]$/g, "");
@@ -952,6 +955,7 @@ function createStreamRuntime(state: any, options: any): any {
       handoffMarker: /^\[breath (?:yielded|superseded)/i.test(text || ''),
       stopMarker: /^\[breath interrupted/i.test(text || ''),
       gate: parseGateMessage(text || ''),
+      schedule: parseScheduleMessage(text || ''),
       text: `· ${breathMarkerLabel(text)} · ${timestamp || formatTime()} ·`,
     };
     const index = Number.isFinite(scene.createdAt) ? state.items.findIndex((item: any) =>
@@ -2946,7 +2950,7 @@ function createStreamRuntime(state: any, options: any): any {
       const historyContentError = !isHistoryMarker(message) && role === 'being' && !message.content.trim();
       if (!text && !historyContentError) continue;
       const item = isHistoryMarker(message)
-        ? { ...identity, kind: "separator", id: `marker-${options.nextId()}`, marker: true, handoffMarker: /^\[breath (?:yielded|superseded)/i.test(message.content || ''), stopMarker: /^\[breath interrupted/i.test(message.content || ''), gate: parseGateMessage(message.content), text }
+        ? { ...identity, kind: "separator", id: `marker-${options.nextId()}`, marker: true, handoffMarker: /^\[breath (?:yielded|superseded)/i.test(message.content || ''), stopMarker: /^\[breath interrupted/i.test(message.content || ''), gate: parseGateMessage(message.content), schedule: parseScheduleMessage(message.content), text }
         : { ...identity, kind: "message", id: `message-${options.nextId()}`, role, text, historyContentError,
             streaming: false, label: role === "user" ? "you" : beingName, consecutive: false };
       // Insert old records in sequence order without rebuilding live bubbles,

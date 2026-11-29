@@ -4,7 +4,7 @@ import type { TownQuery, TownResult, SceneTaskSnapshot } from '../../shared/type
 import type { PluginEventTopic, PluginTaskSnapshot, PluginWorkspaceContext } from '../../../plugins/sdk';
 import { createHash } from 'node:crypto';
 import type { ChatProxy } from '../chat/proxy';
-import { parseGateMessage } from '../../shared/work-gate-message';
+import { isClientMessage } from '../../shared/work-schedule-message';
 import { stripWorkHere } from '../../shared/work-here-block';
 
 export interface PluginCallContext { manifest: PluginManifest; signal: AbortSignal; emit: (text: string) => void; check: () => void }
@@ -130,8 +130,8 @@ export function createPluginServices(options: {
       const response = await options.proxy.handle(new Request(`beings://chat/api/history?limit=100`, { headers, signal: AbortSignal.any([context.signal, AbortSignal.timeout(20000)]) }));
       const data = JSON.parse(await readBounded(response));
       if (!Array.isArray(data.messages)) throw new Error('Being 历史格式无效。');
-      // What the client put into the chat for the Being is not what a person said: a gate message is left out, and 我在哪 is taken off the message it rode on.
-      return { sceneId: being.sceneId, messages: data.messages.filter((m: any) => m && m.scene_id === being.sceneId && ['user', 'being', 'assistant'].includes(m.role) && typeof m.content === 'string' && !(m.role === 'user' && parseGateMessage(m.content)))
+      // What the client put into the chat for the Being is not what a person said: a gate message or a schedule message is left out, and 我在哪 is taken off the message it rode on.
+      return { sceneId: being.sceneId, messages: data.messages.filter((m: any) => m && m.scene_id === being.sceneId && ['user', 'being', 'assistant'].includes(m.role) && typeof m.content === 'string' && !(m.role === 'user' && isClientMessage(m.content)))
         .slice(-limit).map((m: any) => ({ role: m.role, content: (m.role === 'user' ? stripWorkHere(m.content) : m.content).slice(0, 16000), ...(typeof m.at === 'string' ? { at: m.at } : {}) })) };
     }
     if (method !== 'being.chat') throw new Error('插件操作未开放。');

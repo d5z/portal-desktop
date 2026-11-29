@@ -1,9 +1,9 @@
 import { stripScenePortalNotice } from './scene-portal-context';
 
 /**
- * 我在哪, as it rides on a message the person sends: the client puts it in front of what the person said, between two
- * fixed lines, so the Being reads where it stands before it reads the message. Only the Being is meant to see it: every
- * reader that shows the message to a person takes the block out again by these two lines.
+ * 我在哪, as it rides on a message to the Being, whether the person sent it or the client did: the client puts it in
+ * front of the message, between two fixed lines, so the Being reads where it stands before it reads the message. Only
+ * the Being is meant to see it: every reader that shows the message to a person takes the block out again by these two lines.
  *
  * The text between them never holds a line break followed by the closing line: 我在哪 writes every free text on one line.
  */

@@ -127,7 +127,9 @@ export type ChatItem =
   | Run
   | ({ kind: "separator"; id: string; text: string; historySeq?: number; marker?: boolean; handoffMarker?: boolean; stopMarker?: boolean;
     /** A message the turn-end gate sent: which reminder it was, and about which task. The person did not say it. */
-    gate?: { n: number; title: string } } & MessageScene);
+    gate?: { n: number; title: string };
+    /** A message the scheduler sent: the next task, or a task whose wait ran out. The person did not say it. */
+    schedule?: { label: string; title: string } } & MessageScene);
 export interface Preset {
   base_url?: string;
   api?: string;

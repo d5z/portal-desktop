@@ -6,22 +6,29 @@ import type { Connection } from './connection';
 import type { ChatScene } from '../../shared/types';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 import { gateMessageCap } from '../../shared/work-gate-message';
+import { scheduleMessageCap } from '../../shared/work-schedule-message';
 import { withWorkHere } from '../../shared/work-here-block';
 
-/** How long a message the person sends may wait for 我在哪, in milliseconds. Past it the message goes out without. */
+/** How long a message may wait for 我在哪, in milliseconds. Past it the message goes out without. */
 export const workHereWait = 300;
+
+/**
+ * The client's own voice in one chat of a Being. `send` puts a message there and answers whether the Being took it. A
+ * message sent with `autoRunLimit` is a schedule message, held to `scheduleMessageCap`; one without is a gate message,
+ * held to `gateMessageCap`. `spent` says that the chat has had that many since the person last spoke, so `send` would refuse.
+ */
+export interface ClientChat {
+  send(message: string, autoRunLimit?: number): Promise<boolean>;
+  spent(autoRunLimit?: number): boolean;
+}
 
 /** What the proxy asks of the task service to hold the turn-end gate. The proxy never reads the task store itself. */
 export interface TurnGate {
-  /** The newest work event seq of the Being, taken when a turn is sent. */
-  turnStart(endpoint: string): Promise<number>;
-  /**
-   * A turn of the main conversation ended. `since` is the seq when the person last spoke in this chat; `send` puts a
-   * gate message into the same chat and answers whether the Being took it; `spent` says that the chat has had its
-   * `gateMessageCap` messages, so `send` would refuse.
-   */
-  afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, gate: { since: number; send(message: string): Promise<boolean>; spent(): boolean }): Promise<void>;
-  /** 我在哪 for a message the person sends: the text while a task is in the Being's hands, nothing when none is. */
+  /** The newest work event seq of the Being, taken when a turn is sent. `person` says the person sent it, not the client. */
+  turnStart(endpoint: string, person: boolean): Promise<number>;
+  /** A turn of the main conversation ended. `since` is the seq when the person last spoke in this chat. */
+  afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, chat: ClientChat & { since: number }): Promise<void>;
+  /** 我在哪 for a message to the Being: the text while a task is in its hands, nothing when none is. */
   workHere(endpoint: string): Promise<string | undefined>;
 }
 
@@ -59,8 +66,8 @@ export class ChatProxy {
   private noticeSequence = 0;
   private portalRevision = 0;
   private acceptedNotice?: { key: string; sequence: number };
-  /** Per Being and scene: the work seq when the person last spoke there, and the gate messages sent since. */
-  private gateChats = new Map<string, { since: Promise<number>; sent: number }>();
+  /** Per Being and scene: the work seq when the person last spoke there, and the gate messages and schedule messages sent since. */
+  private gateChats = new Map<string, { since: Promise<number>; sent: number; scheduled: number }>();
   /**
    * `turnGate` is looked up when a turn is sent, because the task service is built after the proxy. Without one, no
    * turn is judged. What the gate throws goes to `reportGate` and nowhere else.
@@ -70,25 +77,36 @@ export class ChatProxy {
   abortAll() { for (const controller of this.requests) controller.abort(); this.requests.clear(); }
   portalStateChanged() { this.portalRevision++; }
   /**
-   * The turn-end gate, once the stream of a turn was read to its end. A gate message goes out as a chat send of this
-   * same proxy, in the same scene, and its stream is read here: nobody on the page asked for it, and reading it to
+   * The one way the client itself speaks to a Being: a gate message or a schedule message goes out as a chat send of
+   * this same proxy, in the same scene, and its stream is read here. Nobody on the page asked for it, and reading it to
    * its end is what ends that turn and judges it in its place.
+   *
+   * `person` says a person just acted outside the chat (answered a decision), which starts the counts again like a
+   * message from them does. A chat nobody has spoken in since the client started gets its counts here.
    */
-  private async judgeTurn(gate: TurnGate, endpoint: string, sceneId: string, turnStart: Promise<number>) {
+  clientChat(endpoint: string, sceneId: string, person = false): ClientChat {
     const key = JSON.stringify([endpoint, sceneId]);
-    await gate.afterTurn(endpoint, sceneId, await turnStart, { since: await this.gateChats.get(key)!.since, spent: () => this.gateChats.get(key)!.sent >= gateMessageCap, send: async message => {
-      // Read when the message goes out: the person may have spoken again since the turn ended.
+    if (person || !this.gateChats.has(key)) this.gateChats.set(key, { since: Promise.resolve(0), sent: 0, scheduled: 0 });
+    // Read when asked: the person may have spoken again since the turn ended.
+    const spent = (autoRunLimit?: number) => {
       const chat = this.gateChats.get(key)!;
-      if (chat.sent >= gateMessageCap) return false;
-      chat.sent++;
+      return autoRunLimit === undefined ? chat.sent >= gateMessageCap : chat.scheduled >= scheduleMessageCap(autoRunLimit);
+    };
+    return { spent, send: async (message, autoRunLimit) => {
+      if (spent(autoRunLimit)) return false;
+      this.gateChats.get(key)![autoRunLimit === undefined ? 'sent' : 'scheduled']++;
       const response = await this.handle(new Request('beings://chat/api/chat/stream', { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Portal-Being-Endpoint': endpoint, 'X-Portal-Scene-Id': sceneId }, body: JSON.stringify({ message }) }), true);
       void response.body?.pipeTo(new WritableStream()).catch(() => {});
       return response.ok;
-    } });
+    } };
   }
-  /** `gateMessage` marks a send the gate made itself. Every other chat send is the person speaking. */
-  async handle(request: Request, gateMessage = false): Promise<Response> {
+  /** The turn-end gate, once the stream of a turn was read to its end. */
+  private async judgeTurn(gate: TurnGate, endpoint: string, sceneId: string, turnStart: Promise<number>) {
+    await gate.afterTurn(endpoint, sceneId, await turnStart, { ...this.clientChat(endpoint, sceneId), since: await this.gateChats.get(JSON.stringify([endpoint, sceneId]))!.since });
+  }
+  /** `clientMessage` marks a send the client made itself: a gate message or a schedule message. Every other chat send is the person speaking. */
+  async handle(request: Request, clientMessage = false): Promise<Response> {
     const connection = this.getConnection();
     let scene = typeof this.scene === "function" ? this.scene() : this.scene;
     if (!connection) return Response.json({ error: '请先连接 Being。' }, { status: 401 });
@@ -206,10 +224,11 @@ export class ChatProxy {
           if (notice.key !== this.acceptedNotice?.key) message.message = withScenePortalNotice(message.message, scene);
         }
         const gate = this.turnGate?.();
-        // What the person says comes with where the Being stands: 我在哪. A gate message is not the person speaking and gets none.
+        // Every message to the Being comes with where it stands: 我在哪. That holds for what the person says and for what
+        // the client says itself, so a gate message still names the task it is about and a schedule message the task it hands over.
         // The send waits `workHereWait` for it and no longer: a slow task store costs the Being the block, not the person
         // the message. A failure costs the same and is reported.
-        if (gate && scene && !gateMessage && typeof message.message === 'string') {
+        if (gate && scene && typeof message.message === 'string') {
           let timer: ReturnType<typeof setTimeout> | undefined;
           const here = await Promise.race([
             Promise.resolve().then(() => gate.workHere(connection.endpoint)).catch(error => { this.reportGate(error); return undefined; }),
@@ -222,10 +241,10 @@ export class ChatProxy {
         if (gate && scene) {
           const { endpoint } = connection, sceneId = scene.scene_id;
           // Started here and awaited only when the turn ends, so the send does not wait for the task store.
-          const turnStart = Promise.resolve().then(() => gate.turnStart(endpoint));
+          const turnStart = Promise.resolve().then(() => gate.turnStart(endpoint, !clientMessage));
           turnStart.catch(() => {});
-          // The person speaking starts the count of gate messages in this chat again.
-          if (!gateMessage) this.gateChats.set(JSON.stringify([endpoint, sceneId]), { since: turnStart, sent: 0 });
+          // The person speaking starts the counts of gate messages and schedule messages in this chat again.
+          if (!clientMessage) this.gateChats.set(JSON.stringify([endpoint, sceneId]), { since: turnStart, sent: 0, scheduled: 0 });
           turnEnded = () => void this.judgeTurn(gate, endpoint, sceneId, turnStart).catch(this.reportGate);
         }
       }

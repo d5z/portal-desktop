@@ -102,11 +102,26 @@ describe('排队中 and 在做', () => {
     expect(workItemState(returned, { verdicts: [verdict('return')], runs: running }).uiState).toBe('doing');
   });
 
+  // S3 1.9 (3): nothing is stored when the wait ends this way. The item still carries the wait; the state no longer reads it.
+  it('lets a wait for a person\'s check end by itself once no check of the latest delivery is left to look at', () => {
+    const asked = waiting('human_check', '景明', '第 1 版成果还有 1 条检查待看');
+    const waitingItem = item({ criteria, owner: judy, latestDelivery: delivery, waiting: asked });
+    expect(workItemState(waitingItem)).toMatchObject({ uiState: 'waiting_check', nextActor: 'you', stateReason: '等你检查：景明，第 1 版成果还有 1 条检查待看' });
+    expect(workItemState(waitingItem, { verdicts: [verdict('pending')] }).uiState).toBe('waiting_check');
+    // The person passed it: the Being ends it as done. The person returned it: it is to be done again.
+    expect(workItemState(waitingItem, { verdicts: [verdict('pass')] })).toEqual({ uiState: 'doing', label: '在做', nextActor: 'being', stateReason: '全部检查已通过，等 Judy 交代做完' });
+    expect(workItemState(waitingItem, { verdicts: [verdict('return')] })).toEqual({ uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: '第 1 条被退回，等重做' });
+    // Before the first delivery there is nothing the checks could be judged against, so the wait stands.
+    expect(workItemState(item({ criteria, waiting: asked })).uiState).toBe('waiting_check');
+    // Every other wait is ended by whoever set it, whatever the checks say.
+    expect(workItemState(item({ criteria, latestDelivery: delivery, waiting: waiting('human_decision', '景明', '要不要做') }), { verdicts: [verdict('pass')] }).uiState).toBe('waiting_you');
+  });
+
   it('waits for you after a failed round with no newer delivery, instead of a word for failure', () => {
     const failed = [{ status: 'failed', at: 4, error: 'EACCES exports/' }];
     expect(workItemState(item({ criteria }), { runs: failed })).toEqual({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '上一轮失败：EACCES exports/' });
-    // The same failure is the Being's to pick up when the Being owns the task.
-    expect(workItemState(item({ criteria, owner: judy }), { runs: failed })).toMatchObject({ uiState: 'waiting_you', nextActor: 'being' });
+    // S3 1.9 (4): the same failure is the Being's to pick up when the Being owns the task, and the word follows whoever moves next.
+    expect(workItemState(item({ criteria, owner: judy }), { runs: failed })).toEqual({ uiState: 'doing', label: '在做', nextActor: 'being', stateReason: '上一轮执行失败，等 Judy 决定重跑还是要问' });
     // A delivery registered after the failed round takes over.
     expect(workItemState(item({ criteria, latestDelivery: { ...delivery, at: 6 } }), { runs: failed })).toMatchObject({ uiState: 'waiting_check', label: '等你检查' });
   });

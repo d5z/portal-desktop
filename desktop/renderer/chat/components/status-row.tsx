@@ -42,6 +42,11 @@ export function GateStatusRow({ gate }: { gate: { n: number; title: string } }) 
   return <ChatStatusRow title={`闸 · 第 ${gate.n} 次`} detail={`「${gate.title}」这一轮没交代去向，系统已自动提醒 Being 交代。这不是你发的消息。`} />;
 }
 
+/** A message the scheduler sent to the Being. Like a gate message it is a line from the system, never the person's bubble. */
+export function ScheduleStatusRow({ schedule }: { schedule: { label: string; title: string } }) {
+  return <ChatStatusRow title={schedule.label} detail={`系统把「${schedule.title}」递给了 Being。这不是你发的消息。`} />;
+}
+
 export function SystemStatusRow({ item, sceneLabel, children, inActions }: { item: Message; sceneLabel?: string; children?: ReactNode; inActions?: boolean }) {
   const warningPrefix = /^⚠\uFE0F?\s*/u;
   const warning = warningPrefix.test(item.text);

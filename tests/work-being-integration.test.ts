@@ -294,7 +294,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
       event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex' }, source: 'self_report',
         // The task the Being is woken for is the one in its hands, so the wake-up carries 我在哪 for it.
         here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：没判', '2. 提交后能收到确认邮件：没判',
-          '卡在谁：等你检查——第 1 版成果还有 2 条检查没看', '上一轮去向：还没交代过', '另外：排队 0 件，等你 0 件，等别人 0 件'].join('\n') } });
+          '卡在谁：等你检查——第 1 版成果还有 2 条检查没看', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } });
     expect(ready.wake).toEqual({ class: 'delivery_ready', sceneId: 'calling-scene', at: expect.any(Number) });
 
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_check', label: '等你检查', resume: { pickUp: '第 1 版成果还有 2 条检查没看' } });
@@ -333,7 +333,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(told[1]).toEqual({ event_id: made.id, scene_id: 'calling-scene', title: made.title, summary: expect.stringContaining('月费我批了'),
       event: { id: made.id, seq: made.seq, type: 'decision_made', workId: id, title: made.title, actor: { kind: 'human', display: '泽平' }, source: 'human_confirmed',
         here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：通过', '2. 提交后能收到确认邮件：被退回',
-          '卡在谁：排队中——第 2 条被退回，等重做', '上一轮去向：还没交代过', '另外：排队 0 件，等你 0 件，等别人 0 件'].join('\n') } });
+          '卡在谁：排队中——第 2 条被退回，等重做', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } });
     expect(await being('decisions', { item_id: id })).toMatchObject([{ id: decision.id, status: 'decided', choice: 'resend', decidedBy: '泽平' }]);
 
     // A check the person returns wakes the Being too; none of the three is sent a second time.
@@ -385,7 +385,10 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     await being('run', { item_id: id, executor: 'codex', request_id: 'second-run' });
     await finishNative(native[1]);
     for (const criterion of [first, second]) await being('verdict', { item_id: id, criterionId: criterion.criterion.id, result: 'pass', evidence: '在第 2 版上重新走了一遍，通过' });
-    expect(await being('wait', { item_id: id, kind: 'human_check', detail: '两条都过了，请你确认' })).toMatchObject({ uiState: 'waiting_check', label: '等你检查', nextActor: 'you' });
+    // S3 1.9 (3): a wait for a person's check is over when no check of the latest delivery is left to look at. Both passed, so the wait
+    // that was just set says nothing: the task is the Being's to end as done, and a person can still confirm it.
+    expect(await being('wait', { item_id: id, kind: 'human_check', detail: '两条都过了，请你确认' })).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'being',
+      stateReason: '全部检查已通过，等 Being 交代做完', waiting: { kind: 'human_check' } });
     expect((await person(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).body).toMatchObject({ ok: true,
       data: { item: { closed: { outcome: 'done', at: expect.any(Number), by: { kind: 'human' } }, uiState: 'done', label: '已做完', nextActor: 'nobody' } } });
     expect((await person(`work/items/${id}`)).body.waiting).toBeUndefined();
@@ -579,10 +582,10 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     expect(failed.wake).toEqual({ class: 'failure', sceneId: 'calling-scene', at: expect.any(Number) });
     expect(told).toEqual([{ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'failed', summary: '找不到 node：/usr/local/bin/node',
       event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt',
-        here: [`目标：「做活动报名页」（${id}）`, '检查项（还没有成果）：', '1. 报名页能打开：没判', '卡在谁：等你——上一轮失败：找不到 node：/usr/local/bin/node', '上一轮去向：还没交代过',
-          '另外：排队 0 件，等你 0 件，等别人 0 件'].join('\n') } }]);
-    // The failure is the Being's to pick up, with the executor's own words.
-    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
+        here: [`目标：「做活动报名页」（${id}）`, '检查项（还没有成果）：', '1. 报名页能打开：没判', '卡在谁：在做——上一轮执行失败，等 Being 决定重跑还是要问', '上一轮去向：还没交代过',
+          '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } }]);
+    // The failure is the Being's to pick up: 在做, with the Being to move. The executor's own words are in the event that woke it.
+    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'being', resume: { pickUp: '上一轮执行失败，等 Being 决定重跑还是要问' } });
 
     const { usage } = await being('') as { usage: string };
     for (const command of ['here', 'board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'end', 'gate']) expect(usage).toContain(`@work ${command} {`);
@@ -603,7 +606,8 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     expect(usage).toContain('nothing sets it directly');
     expect(usage).toContain('A task with no check cannot be started: run answers 409 forbidden_boundary until @work criteria has added at least one');
     expect(usage).toContain('each line becomes one check of the task');
-    for (const column of ['stage', 'backlog', 'blocked', 'planning column']) expect(usage).not.toContain(column);
+    // `blockedBy` is a field of a task (S3 1.1), not the old column.
+    for (const column of ['stage', 'backlog', 'blocked', 'planning column']) expect(usage.replaceAll('blockedBy', '')).not.toContain(column);
     expect(usage).toContain('the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value');
   } finally { await close(); }
 });

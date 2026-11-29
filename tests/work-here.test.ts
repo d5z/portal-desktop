@@ -35,7 +35,8 @@ const scene = { scene_id: 'desktop-main', scene_meta: { client: 'portal-desktop/
 const notice = '【客户端场景与 Portal：桌面·测试；场景 ID：desktop-main；本机 Portal：未确认；状态：未确认本机场景对应的实例】\n\n';
 const fields = { title: '做活动报名页', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
 const encoder = new TextEncoder();
-const countLine = (queued: number, you: number, others: number) => `另外：排队 ${queued} 件，等你 ${you} 件，等别人 ${others} 件`;
+// S3 1.9 (1): the count line is the Being's view. 等人 is what a person sees as 等你 and 等你检查, and 在做 is counted on its own.
+const countLine = (queued: number, person: number, others: number, doing = 0) => `另外：排队 ${queued} 件，在做 ${doing} 件，等人 ${person} 件，等别人 ${others} 件`;
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -200,7 +201,7 @@ describe('1.2 workHere', () => {
       countLine(0, 0, 0),
     ]);
     expect(count).toBe(countLine(0, 0, 0));
-    expect(others).toEqual({ queued: 0, waitingYou: 0, waitingOthers: 0 });
+    expect(others).toEqual({ queued: 0, doing: 0, waitingPerson: 0, waitingOthers: 0 });
   });
 
   it('2. folds the middle of a six-layer path: the root and the nearest two layers stay, and the text is under the cap', async () => {
@@ -267,7 +268,7 @@ describe('1.2 workHere', () => {
     const one = told([mine], held), five = told([...others, mine], held);
     expect(one.count).toBe(countLine(0, 0, 0));
     expect(five.count).toBe(countLine(2, 1, 1));
-    expect(five.others).toEqual({ queued: 2, waitingYou: 1, waitingOthers: 1 });
+    expect(five.others).toEqual({ queued: 2, doing: 0, waitingPerson: 1, waitingOthers: 1 });
     const digitless = (text: string) => text.split('\n').map((line, index, lines) => index === lines.length - 1 ? line.replace(/\d+/g, '#') : line);
     expect(digitless(five.text)).toEqual(digitless(one.text));
     expect(five.text.split('\n').slice(0, -1)).toEqual(one.text.split('\n').slice(0, -1));
@@ -282,7 +283,7 @@ describe('1.2 workHere', () => {
 
   it('5. is the count line alone when no task is in the Being\'s hands', async () => {
     const { task, claim, putback, here, raw, person } = await service();
-    expect(await here()).toEqual({ text: countLine(0, 0, 0), others: { queued: 0, waitingYou: 0, waitingOthers: 0 }, count: countLine(0, 0, 0) });
+    expect(await here()).toEqual({ text: countLine(0, 0, 0), others: { queued: 0, doing: 0, waitingPerson: 0, waitingOthers: 0 }, count: countLine(0, 0, 0) });
     // A task nobody gave to the Being is not counted either: the line counts what this Being owns.
     await task({ title: '别人的事' });
     expect((await here()).text).toBe(countLine(0, 0, 0));
@@ -292,7 +293,7 @@ describe('1.2 workHere', () => {
     await putback(id);
     // Accounted for: out of its hands, and one of the tasks that wait in the queue.
     const after = await here();
-    expect(after).toEqual({ text: countLine(1, 0, 0), others: { queued: 1, waitingYou: 0, waitingOthers: 0 }, count: countLine(1, 0, 0) });
+    expect(after).toEqual({ text: countLine(1, 0, 0), others: { queued: 1, doing: 0, waitingPerson: 0, waitingOthers: 0 }, count: countLine(1, 0, 0) });
     expect(JSON.parse(await raw('here'))).toEqual(after);
     // A closed task is counted nowhere.
     expect((await person(`items/${id}/cancel`, 'POST', { reason: '不办了' })).status).toBe(200);
@@ -454,7 +455,7 @@ describe('1.4 the words a task came from', () => {
       expect((await being('items', 'POST', { ...fields, origin })).status).toBe(400);
     expect((await person('items')).body).toHaveLength(5);
     const { usage } = JSON.parse(await network.context('')) as { usage: string };
-    expect(usage).toContain('labels,dueDate,parentId,origin}');
+    expect(usage).toContain('labels,dueDate,parentId,blockedBy,origin}');
     expect(usage).toContain('origin {messageRef?,excerpt?} keeps the words of the person the task came from');
   });
 });
@@ -487,7 +488,7 @@ describe('1.5 a message the person sends', () => {
     expect(reported).toEqual([]);
   });
 
-  it('8. keeps the scene notice first, and gives a gate message no block', async () => {
+  it('8. keeps the scene notice first, and gives a gate message the block of the task it is about', async () => {
     const { say, sent, settled, task, claim, here, decisions } = await service();
     const id = await task();
     await claim(id);
@@ -495,11 +496,11 @@ describe('1.5 a message the person sends', () => {
     // The Being says nothing about the task, so the gate speaks twice and then asks the person.
     await say('报名页怎么样了');
     await settled();
-    expect(sent.map(row => row.message)).toEqual([`${notice}【我在哪】\n${text}\n【/我在哪】\n\n报名页怎么样了`, gateMessage('做活动报名页', id, 1), gateMessage('做活动报名页', id, 2)]);
-    for (const row of sent.slice(1)) {
-      expect(row.message).not.toContain('我在哪');
-      expect(parseGateMessage(row.message)).toMatchObject({ itemId: id });
-    }
+    // S3: every message to the Being carries 我在哪 while a task is in its hands, a gate message too, so the Being reads which task it is asked about.
+    const block = `【我在哪】\n${text}\n【/我在哪】\n\n`;
+    expect(sent.map(row => row.message)).toEqual([`${notice}${block}报名页怎么样了`, block + gateMessage('做活动报名页', id, 1), block + gateMessage('做活动报名页', id, 2)]);
+    // The block in front of it does not hide a gate message from the readers that tell it from what a person said.
+    for (const row of sent.slice(1)) expect(parseGateMessage(row.message)).toMatchObject({ itemId: id });
     expect(stripClientMessageContext(sent[0].message)).toBe('报名页怎么样了');
     expect(await decisions()).toHaveLength(1);
   });
@@ -628,12 +629,13 @@ describe('1.6 a wake-up', () => {
       return id;
     };
     // The Being left the task waiting for the person's check, so nothing is in its hands. The person returns the check:
-    // the wake-up is about the task the Being takes up next, and tells it in full.
+    // the event that wakes the Being puts the task into its empty hands (S3 1.6), and the wake-up tells it in full.
     const a = await waiting('做活动报名页');
     const first = await woken(a);
-    // 卡在谁 is the state as the task service derives it at that moment, word for word.
+    // 卡在谁 is the state as the task service derives it at that moment, word for word. The wait for the check ended by
+    // itself when the person judged it (S3 1.9 (3)), so the returned check is what the state reads.
     const { label, stateReason } = await read(a);
-    expect({ label, stateReason }).toEqual({ label: '等你检查', stateReason: '等你检查：第 1 版成果还有 1 条检查待看' });
+    expect({ label, stateReason }).toEqual({ label: '排队中', stateReason: '第 1 条被退回，等重做' });
     expect(first.split('\n')).toEqual([`目标：「做活动报名页」（${a}）`, '检查项（对第 1 版成果）：', '1. 报名页能打开：被退回',
       `卡在谁：${label}——${stateReason}`, '上一轮去向：在等——第 1 版成果还有 1 条检查待看（check 1）', countLine(0, 0, 0)]);
 
@@ -641,13 +643,13 @@ describe('1.6 a wake-up', () => {
     const b = await waiting('整理活动照片');
     const c = await task({ title: '订会议室', acceptanceCriteria: '会议室订到了' });
     await claim(c);
-    // Both other tasks read 等你检查, which the line counts under 等你.
-    expect(await woken(b)).toBe(countLine(0, 2, 0));
+    // Both other tasks had their check returned and wait to be done again, which the line counts under 排队.
+    expect(await woken(b)).toBe(countLine(2, 0, 0));
     // And a wake-up about the task in hand tells it.
     await deliver(c);
     const third = await woken(c);
     expect(third.split('\n')[0]).toBe(`目标：「订会议室」（${c}）`);
-    expect(third.split('\n').at(-1)).toBe(countLine(0, 2, 0));
+    expect(third.split('\n').at(-1)).toBe(countLine(2, 0, 0));
     for (const text of [first, third]) expect(text.length).toBeLessThanOrEqual(workHereCap);
   });
 });
@@ -683,7 +685,7 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
     expect(workTaskView(data, { ...view, nextActor: 'executor', stateReason: '执行器正在做' }).why).toBe('');
 
     const { usage } = JSON.parse(await network.context('')) as { usage: string };
-    expect(usage).toContain('doing means a run is out, or a task you own has passed every check and only waits for you to end it as done (nextActor is being, stateReason says so).');
+    expect(usage).toContain('doing means a run is out, or a task you own has passed every check and only waits for you to end it as done, or the last run of a task you own failed and you decide whether to run it again or to ask (nextActor is being, stateReason says so).');
   });
 
   it('9. shows the sentence on the card the board draws', async () => {
@@ -728,10 +730,10 @@ describe('2.2 the gate with no message left to send', () => {
     await settled();
 
     expect(sent).toHaveLength(1 + gateMessageCap);
-    expect(sent.slice(1).map(row => row.message)).toEqual([gateMessage('订会议室', c, 1), gateMessage('整理活动照片', b, 1)]);
+    expect(sent.slice(1).map(row => stripWorkHere(row.message))).toEqual([gateMessage('订会议室', c, 1), gateMessage('整理活动照片', b, 1)]);
     // One card, for the task that is still open, with the events an escalation always leaves. It was never blocked: no message could follow.
     const open = await decisions();
-    expect(open).toMatchObject([{ workId: a, status: 'open', createdBy: '回合结束闸', question: '『做活动报名页』连续两轮没交代去向，怎么处理？' }]);
+    expect(open).toMatchObject([{ workId: a, status: 'open', createdBy: '回合结束闸', question: '『做活动报名页』还没交代去向，怎么处理？' }]);
     expect((await types(a)).slice(2)).toEqual(['decision_opened', 'turn_ended']);
     expect(await read(a)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', waiting: { kind: 'human_decision', handle: { kind: 'decision', ref: open[0].id } } });
     expect(await types(b)).toEqual(['work_created', 'owner_changed', 'turn_blocked', 'gate_message_sent', 'turn_ended']);

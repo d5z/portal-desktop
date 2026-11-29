@@ -78,6 +78,8 @@ export interface WorkItemFields extends WorkPlanFields {
   labels: string[];
   dueDate: string;
   parentId: string;
+  /** The items of the same project that have to be done before this one can start. A new item has none; an edit that leaves it out keeps what is there. */
+  blockedBy?: string[];
   /** Where a run of this item works. Absent means 'project'. */
   workdirPolicy?: 'project' | 'isolated' | 'none';
 }
@@ -262,6 +264,14 @@ export const workEventTypes = {
   /** After a block, the gate put its message into the chat and the Being took it. */
   gate_message_sent: '闸消息已发',
   work_reopened: '重新打开',
+  /** The person said something in the Being's chat. Recorded only while the Being runs on its own, where it starts the count again. */
+  person_spoke: '人发了消息',
+  /** The scheduler handed the Being its next item. Carries `rule`: which line of the order (D6) put this item first. */
+  schedule_next: '排程递下一件',
+  /** The scheduler stopped handing items over: the Being ran on its own up to a limit, and a person is asked. */
+  budget_stop: '自己跑到上限',
+  /** One setting was changed. Carries `setting`; the reason is the detail. */
+  settings_changed: '配置改动',
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
 
@@ -272,7 +282,7 @@ export interface WorkEventWake {
   class: 'needs_you' | 'delivery_ready' | 'failure';
   /** The Being chat the report goes to. */
   sceneId?: string;
-  /** When Portal accepted the report. An event is reported once. */
+  /** When Portal accepted the report, or when the client's scheduler took the telling on itself. An event is reported once. */
   at?: number;
   error?: string;
   retryAt?: number;
@@ -308,6 +318,12 @@ export interface WorkEvent {
   handle?: WorkWaitHandle;
   /** `turn_ended` with `done`: the verdicts the completion rests on, one per check. */
   verdictIds?: string[];
+  /** `verdict_recorded`: how the check was judged. */
+  result?: WorkVerdictResult;
+  /** `schedule_next`: the line of the order (D6) that put the item first: 1 someone waits, 2 priority, 4 due date, 5 first come, 6 the ID; 0 when it was the only one ready. */
+  rule?: number;
+  /** `settings_changed`: which setting, and its value before and after. */
+  setting?: { key: string; from: number; to: number };
 }
 
 /** The seven state words, listed in the order a board shows them. */
@@ -400,7 +416,7 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  *
  * The first five are read from what was recorded: a cancel, then the wait someone set (等你, 等别人, 等你检查), then a
  * confirmed completion. 在做 is a run that is queued or running. With no run in flight, what the last run left decides:
- * a failure with no newer delivery is 等你 (失败 is not a state word), a delivery with unjudged checks is 等你检查, a delivery
+ * a failure with no newer delivery is 等你, or 在做 when a Being owns the item (失败 is not a state word), a delivery with unjudged checks is 等你检查, a delivery
  * whose checks all passed is 等你 until a person confirms, or 在做 when a Being owns the item: the Being still has to end
  * it as done, and no person is waited for. Everything else is 排队中: nobody is working on it and it waits
  * for nobody. That covers an item that was never started, one whose returned checks wait for a redo, and one that has no
@@ -409,11 +425,17 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  * Two things `@work end` adds. A wait for a run of the item itself is not a wait for somebody else: the run tells the
  * state (在做 while it is out, then what it left). And an item its owner put back is 排队中 until something is run or
  * delivered after that, whatever the last run left: putting it back says nobody is on it and it waits for nobody.
+ *
+ * The word follows whoever moves next. A wait for a person's check is over once no check of the latest delivery is left
+ * to look at, and what the checks say decides from there. A failed run of an item a Being owns is 在做: the Being decides
+ * whether to run it again or to ask, and no person is waited for.
  */
 function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
   const owner = item.owner;
   if (item.closed?.outcome === 'cancelled') return { state: 'cancelled', nextActor: 'nobody', reason: '任务已取消' };
-  const waiting = given?.handle?.kind === 'run' ? undefined : given;
+  const delivery = workLatestDelivery(item);
+  const results = workCriterionResults(item, verdicts);
+  const waiting = given?.handle?.kind === 'run' || (given?.kind === 'human_check' && delivery && !results.some(row => row.result === 'pending')) ? undefined : given;
   const waitingFor = waiting && `${workWaitingKinds[waiting.kind]}${[waiting.on, waiting.detail].some(Boolean) ? '：' + [waiting.on, waiting.detail].filter(Boolean).join('，') : ''}`;
   if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization') return { state: 'waiting_you', nextActor: 'you', reason: waitingFor! };
   if (waiting?.kind === 'external' || waiting?.kind === 'resource' || waiting?.kind === 'schedule') return { state: 'waiting_others', nextActor: 'nobody', reason: waitingFor! };
@@ -421,17 +443,16 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
   if (item.closed?.outcome === 'done') return { state: 'done', nextActor: 'nobody', reason: '已做完' };
   const active = runs.find(run => run.status === 'running' || run.status === 'queued');
   if (active) return { state: 'doing', nextActor: 'executor', reason: active.status === 'queued' ? '已经派出去，等执行器开始' : '执行器正在做' };
-  const delivery = workLatestDelivery(item);
   const last = runs.at(-1);
   const putback = item.lastEnd?.outcome === 'putback' ? item.lastEnd : undefined;
   if (putback && putback.at >= Math.max(last?.at ?? 0, delivery?.at ?? 0))
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', reason: `放回排队：${putback.reason || '没写理由'}` };
-  // A failed run with no newer delivery needs a person: nothing else will pick the item up. A delivery registered after it takes over.
+  // A failed run with no newer delivery needs someone to decide: the Being that owns the item, or else a person. A delivery registered after it takes over.
   if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
-    return { state: 'waiting_you', nextActor: owner?.kind === 'being' ? 'being' : 'you',
-      reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
+    return owner?.kind === 'being'
+      ? { state: 'doing', nextActor: 'being', reason: `上一轮执行失败，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
+      : { state: 'waiting_you', nextActor: 'you', reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
   if (delivery) {
-    const results = workCriterionResults(item, verdicts);
     if (!results.length) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果已就绪，等你检查` };
     const pending = results.filter(row => row.result === 'pending').length;
     if (pending) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果还有 ${pending} 条检查没看` };

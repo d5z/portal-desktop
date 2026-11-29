@@ -64,7 +64,7 @@ describe('turnGate', () => {
     expect(gate(stream(claimed, blocked))).toEqual({ ...a, blocksSoFar: 1 });
     const twice = stream(claimed, blocked, blocked);
     expect(gateBlockLimit).toBe(2);
-    expect(gate(twice)).toEqual({ verdict: 'escalate', itemId: 'work_a', decision: { question: '『做活动报名页』连续两轮没交代去向，怎么处理？', options: [
+    expect(gate(twice)).toEqual({ verdict: 'escalate', itemId: 'work_a', decision: { question: '『做活动报名页』还没交代去向，怎么处理？', options: [
       { id: 'continue', label: '继续由它做', consequence: expect.any(String) }, { id: 'putback', label: '放回排队', consequence: expect.any(String) },
       { id: 'takeover', label: '我来接手', consequence: expect.any(String) }, { id: 'cancel', label: '取消', consequence: expect.any(String) }] } });
     // It never goes back to blocking on its own, however many more times it is asked.
@@ -180,7 +180,7 @@ describe('the gate on the task service', () => {
     const escalate = await command('gate', { turn_start_seq: start });
     expect(escalate).toEqual({ verdict: 'escalate', itemId: id, decision: gateDecisionDraft('做活动报名页') });
     const { decision } = await items.escalateGate(endpoint, id);
-    expect(decision).toMatchObject({ workId: id, status: 'open', question: '『做活动报名页』连续两轮没交代去向，怎么处理？', createdBy: '回合结束闸', sceneId: 'scene',
+    expect(decision).toMatchObject({ workId: id, status: 'open', question: '『做活动报名页』还没交代去向，怎么处理？', createdBy: '回合结束闸', sceneId: 'scene',
       options: [{ id: 'continue', label: '继续由它做' }, { id: 'putback', label: '放回排队' }, { id: 'takeover', label: '我来接手' }, { id: 'cancel', label: '取消' }] });
     // 等你决定, with the person named as the one it is stuck on. The owner did not change.
     expect((await person(`items/${id}`)).body).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '等你决定：人 · 受阻：连续两轮没交代去向',

@@ -201,6 +201,8 @@ export function createDesktopApplication(options: DesktopOptions) {
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
     workNetwork.log = (context, detail) => errorLog.info(context, detail);
+    // What the scheduler says outside a turn goes out the way a gate message does: as a chat send of the proxy.
+    workNetwork.chat = (endpoint, sceneId, person) => chat.proxy.clientChat(endpoint, sceneId, person);
     workNetwork.chooseProject = async suggestedDirectory => {
       const openedAt = Date.now();
       errorLog.info('work-project-dialog', JSON.stringify({ event: 'opened', suggestedDirectory: suggestedDirectory || null, result: null, durationMs: 0 }));
@@ -272,7 +274,11 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;
     workNetwork.readDetails = chatIpc.taskDetails;
-    const collectWork = () => void workNetwork.collectResults().catch(error => errorLog.report('work-results', error));
+    const collectWork = () => {
+      void workNetwork.collectResults().catch(error => errorLog.report('work-results', error));
+      // The same tick ends the waits for a time that has come.
+      void workNetwork.wakeDue().catch(error => errorLog.report('work-schedule', error));
+    };
     const workResultsTimer = setInterval(collectWork, 4000);
     app.once('will-quit', () => clearInterval(workResultsTimer));
     installApplicationMenu(showWindow, () => {
