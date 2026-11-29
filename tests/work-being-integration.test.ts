@@ -291,7 +291,10 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(told).toHaveLength(1);
     const ready = (await being('events', { since, workId: id })).events.find((event: Row) => event.type === 'delivery_ready');
     expect(told[0]).toEqual({ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'done', summary: '报名页做好了',
-      event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex' }, source: 'self_report' } });
+      event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex' }, source: 'self_report',
+        // The task the Being is woken for is the one in its hands, so the wake-up carries 我在哪 for it.
+        here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：没判', '2. 提交后能收到确认邮件：没判',
+          '卡在谁：等你检查——第 1 版成果还有 2 条检查没看', '上一轮去向：还没交代过', '另外：排队 0 件，等你 0 件，等别人 0 件'].join('\n') } });
     expect(ready.wake).toEqual({ class: 'delivery_ready', sceneId: 'calling-scene', at: expect.any(Number) });
 
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_check', label: '等你检查', resume: { pickUp: '第 1 版成果还有 2 条检查没看' } });
@@ -328,7 +331,9 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(told).toHaveLength(2);
     const made = (await being('events', { since, workId: id })).events.find((event: Row) => event.type === 'decision_made');
     expect(told[1]).toEqual({ event_id: made.id, scene_id: 'calling-scene', title: made.title, summary: expect.stringContaining('月费我批了'),
-      event: { id: made.id, seq: made.seq, type: 'decision_made', workId: id, title: made.title, actor: { kind: 'human', display: '泽平' }, source: 'human_confirmed' } });
+      event: { id: made.id, seq: made.seq, type: 'decision_made', workId: id, title: made.title, actor: { kind: 'human', display: '泽平' }, source: 'human_confirmed',
+        here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：通过', '2. 提交后能收到确认邮件：被退回',
+          '卡在谁：排队中——第 2 条被退回，等重做', '上一轮去向：还没交代过', '另外：排队 0 件，等你 0 件，等别人 0 件'].join('\n') } });
     expect(await being('decisions', { item_id: id })).toMatchObject([{ id: decision.id, status: 'decided', choice: 'resend', decidedBy: '泽平' }]);
 
     // A check the person returns wakes the Being too; none of the three is sent a second time.
@@ -573,12 +578,18 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     const failed = (await being('events', { workId: id })).events.find((event: Row) => event.type === 'run_finished');
     expect(failed.wake).toEqual({ class: 'failure', sceneId: 'calling-scene', at: expect.any(Number) });
     expect(told).toEqual([{ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'failed', summary: '找不到 node：/usr/local/bin/node',
-      event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt' } }]);
+      event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt',
+        here: [`目标：「做活动报名页」（${id}）`, '检查项（还没有成果）：', '1. 报名页能打开：没判', '卡在谁：等你——上一轮失败：找不到 node：/usr/local/bin/node', '上一轮去向：还没交代过',
+          '另外：排队 0 件，等你 0 件，等别人 0 件'].join('\n') } }]);
     // The failure is the Being's to pick up, with the executor's own words.
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
 
     const { usage } = await being('') as { usage: string };
-    for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'end', 'gate']) expect(usage).toContain(`@work ${command} {`);
+    for (const command of ['here', 'board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'end', 'gate']) expect(usage).toContain(`@work ${command} {`);
+    // 我在哪 is what a Being reads first, and 在做 is no longer only a run that is out.
+    expect(usage).toContain('@work here {} reads 我在哪 and changes nothing; 醒来或被打断后先读它');
+    expect(usage).toContain('doing means a run is out, or a task you own has passed every check and only waits for you to end it as done');
+    expect(usage).not.toContain('doing means a run is out. ');
     // Closing is taught as @work end, one line each for end and gate, and nothing teaches a wait in place of a completion.
     expect(usage).toContain('There is no @work complete: say where the task goes with @work end.');
     expect(usage).toContain('\n@work end {item_id,outcome:"done|waiting|ask|putback",…}：一轮结束前交代手上任务的去向。');

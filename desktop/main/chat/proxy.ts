@@ -6,6 +6,10 @@ import type { Connection } from './connection';
 import type { ChatScene } from '../../shared/types';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 import { gateMessageCap } from '../../shared/work-gate-message';
+import { withWorkHere } from '../../shared/work-here-block';
+
+/** How long a message the person sends may wait for 我在哪, in milliseconds. Past it the message goes out without. */
+export const workHereWait = 300;
 
 /** What the proxy asks of the task service to hold the turn-end gate. The proxy never reads the task store itself. */
 export interface TurnGate {
@@ -13,9 +17,12 @@ export interface TurnGate {
   turnStart(endpoint: string): Promise<number>;
   /**
    * A turn of the main conversation ended. `since` is the seq when the person last spoke in this chat; `send` puts a
-   * gate message into the same chat and answers whether the Being took it.
+   * gate message into the same chat and answers whether the Being took it; `spent` says that the chat has had its
+   * `gateMessageCap` messages, so `send` would refuse.
    */
-  afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, gate: { since: number; send(message: string): Promise<boolean> }): Promise<void>;
+  afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, gate: { since: number; send(message: string): Promise<boolean>; spent(): boolean }): Promise<void>;
+  /** 我在哪 for a message the person sends: the text while a task is in the Being's hands, nothing when none is. */
+  workHere(endpoint: string): Promise<string | undefined>;
 }
 
 const routes: Record<string, string[]> = {
@@ -69,7 +76,7 @@ export class ChatProxy {
    */
   private async judgeTurn(gate: TurnGate, endpoint: string, sceneId: string, turnStart: Promise<number>) {
     const key = JSON.stringify([endpoint, sceneId]);
-    await gate.afterTurn(endpoint, sceneId, await turnStart, { since: await this.gateChats.get(key)!.since, send: async message => {
+    await gate.afterTurn(endpoint, sceneId, await turnStart, { since: await this.gateChats.get(key)!.since, spent: () => this.gateChats.get(key)!.sent >= gateMessageCap, send: async message => {
       // Read when the message goes out: the person may have spoken again since the turn ended.
       const chat = this.gateChats.get(key)!;
       if (chat.sent >= gateMessageCap) return false;
@@ -198,9 +205,20 @@ export class ChatProxy {
           message.message = stripScenePortalNotice(message.message);
           if (notice.key !== this.acceptedNotice?.key) message.message = withScenePortalNotice(message.message, scene);
         }
+        const gate = this.turnGate?.();
+        // What the person says comes with where the Being stands: 我在哪. A gate message is not the person speaking and gets none.
+        // The send waits `workHereWait` for it and no longer: a slow task store costs the Being the block, not the person
+        // the message. A failure costs the same and is reported.
+        if (gate && scene && !gateMessage && typeof message.message === 'string') {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const here = await Promise.race([
+            Promise.resolve().then(() => gate.workHere(connection.endpoint)).catch(error => { this.reportGate(error); return undefined; }),
+            new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), workHereWait); }),
+          ]).finally(() => clearTimeout(timer));
+          if (here) message.message = withWorkHere(message.message, here);
+        }
         body = JSON.stringify({ ...message, ...scene });
         upstream.headers.set('content-type', 'application/json');
-        const gate = this.turnGate?.();
         if (gate && scene) {
           const { endpoint } = connection, sceneId = scene.scene_id;
           // Started here and awaited only when the turn ends, so the send does not wait for the task store.

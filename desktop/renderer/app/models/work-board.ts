@@ -39,7 +39,10 @@ export interface WorkTaskView {
   lastActionAt: number;
   rounds: number;
   version: number;
-  /** Why it is the reader's move, in our own words. Empty when it is not the reader's move. */
+  /**
+   * Why it is the reader's move, in our own words. A task whose checks all passed and that waits for its Being to end
+   * it carries that sentence too: it reads 在做 with no run out, and this says what it waits for. Empty otherwise.
+   */
   why: string;
   /** What the executor said, word for word. It follows `why` and is shown apart from it, as a quotation. */
   said?: string;
@@ -98,9 +101,8 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
   // The task contract's reason does not count decisions, so an open one is named here. Everything else is its sentence.
-  const reason = nextActor !== 'you' ? ''
-    : open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你')
-    : stateReason;
+  const reason = nextActor === 'you' ? (open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你') : stateReason)
+    : state === 'doing' && nextActor === 'being' ? stateReason : '';
   const last = runs.at(-1);
   // A delivery registered after the failed run takes over, so the failure no longer describes where the task stands.
   const failed = !!last && Object.hasOwn(workFailedRuns, last.status)
@@ -125,7 +127,8 @@ const byState = (a: WorkTaskView, b: WorkTaskView) => workUiStateOrder[a.state] 
 export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardViewId, filter: WorkBoardFilter) {
   if (view === 'mine') return tasks.filter(task => task.nextActor === 'you').sort((a, b) =>
     byState(a, b) || (a.item.waiting?.since ?? a.lastActionAt) - (b.item.waiting?.since ?? b.lastActionAt));
-  if (view === 'doing') return tasks.filter(task => task.state === 'doing' && task.active && task.nextActor !== 'you')
+  // 在做 is a run that is out, or a task whose checks all passed and that its Being has not ended yet.
+  if (view === 'doing') return tasks.filter(task => task.state === 'doing' && task.nextActor !== 'you' && (task.active || task.nextActor === 'being'))
     .sort((a, b) => b.lastActionAt - a.lastActionAt);
   if (view === 'unclaimed') return tasks.filter(task => task.item.owner?.kind === 'unclaimed' && !finished(task))
     .sort((a, b) => (a.item.owner?.since ?? 0) - (b.item.owner?.since ?? 0));

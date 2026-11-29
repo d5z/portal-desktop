@@ -29,12 +29,12 @@ export function WorkOwnerButton({ owner, onClick }: { owner: string; onClick: ()
   </button>;
 }
 
-/** Why it is the reader's move. What the executor said stays word for word and is set apart as a quotation: it is not our wording. */
+/** Why it is the reader's move, or what the task waits for from its Being. What the executor said stays word for word and is set apart as a quotation: it is not our wording. */
 export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said'> }) {
   return <p className={styles.why}>{task.why}{task.said && <q className={styles.said}>{task.said}</q>}</p>;
 }
 
-/** One line that can be read in full; a second line says why it is the reader's move, in 该我动 only. */
+/** One line that can be read in full; a second line says why it is the reader's move, in 该我动, or what a task that passed every check waits for from its Being. */
 export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onNote, onReopen, children }: {
   task: WorkTaskView; now: number; showWhy: boolean;
   onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void;

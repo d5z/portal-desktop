@@ -16,8 +16,8 @@ export type TurnGateResult =
   | { verdict: 'block'; itemId: string; prompt: string; blocksSoFar: number }
   | { verdict: 'escalate'; itemId: string; decision: { question: string; options: WorkDecisionOption[] } };
 
-export interface TurnGateInput {
-  items: readonly WorkItem[];
+export interface TurnGateInput<Item extends WorkItem = WorkItem> {
+  items: readonly Item[];
   events: readonly WorkEvent[];
   /** The newest event seq when the turn began. A `turn_ended` after it was said in this turn. */
   turnStartSeq: number;
@@ -39,16 +39,25 @@ export function gateDecisionDraft(title: string): { question: string; options: W
   ] };
 }
 
+/** Whether an owner is this Being. One store belongs to one Being, so the Town ID only narrows owners that recorded one. */
+export const ownedByBeing = (owner: Pick<WorkOwner, 'kind' | 'id'> | undefined, being: { townId?: string }) =>
+  owner?.kind === 'being' && (!being.townId || !owner.id || owner.id === being.townId);
+
+/** The item in the Being's hands: the event seq it came into them at, and the turns stopped for it since its last account. */
+export interface HeldItem<Item extends WorkItem = WorkItem> { item: Item; since: number; blocks: number }
+
 /**
  * The item in the Being's hands is not stored; it is read from the events. An item comes into its hands when it becomes
  * the owner (a claim, or a handoff to it) and when a run is started for it: a run of an item it owns, or a run it asked
  * for on an item nobody owns. It leaves its hands with a `turn_ended` on the item, when the item closes or is deleted,
- * and when someone else becomes the owner. Of the items still in its hands, the one that came last is the one in question.
+ * and when someone else becomes the owner. Of the items still in its hands, the one that came last is the one in hand.
  *
- * Chat that touches no item leaves no event here, so it always passes: the gate never turns a conversation into a task.
+ * This is the only definition of it: the turn gate asks about this item, and 我在哪 tells about it. `accounted` is the
+ * newest `turn_ended` that took an item out of its hands, 0 when there is none; the gate reads from it whether the
+ * account was given in the turn it judges.
  */
-export function turnGate({ items, events, turnStartSeq, blocksSince = 0, being }: TurnGateInput): TurnGateResult {
-  const mine = (owner?: Pick<WorkOwner, 'kind' | 'id'>) => owner?.kind === 'being' && (!being.townId || !owner.id || owner.id === being.townId);
+export function heldItem<Item extends WorkItem>({ items, events, blocksSince = 0, being }: Omit<TurnGateInput<Item>, 'turnStartSeq'>): { held?: HeldItem<Item>; accounted: number } {
+  const mine = (owner?: Pick<WorkOwner, 'kind' | 'id'>) => ownedByBeing(owner, being);
   const unowned = (owner?: Pick<WorkOwner, 'kind' | 'id'>) => !owner || owner.kind === 'unclaimed';
   const ownerAt = new Map<string, Pick<WorkOwner, 'kind' | 'id'>>();
   /** Per item: when it last came into the Being's hands, whether only by a run it asked for, its last `turn_ended`, and the blocks since. */
@@ -71,11 +80,11 @@ export function turnGate({ items, events, turnStartSeq, blocksSince = 0, being }
       hand.blocks = 0;
     } else if (event.type === 'turn_blocked' && hand && event.seq > blocksSince) hand.blocks++;
   }
-  let held: { item: WorkItem; since: number; blocks: number } | undefined;
-  let endedThisTurn = false;
+  let held: HeldItem<Item> | undefined;
+  let accounted = 0;
   for (const [id, hand] of hands) {
     if (hand.ended > hand.since) {
-      if (hand.ended > turnStartSeq) endedThisTurn = true;
+      accounted = Math.max(accounted, hand.ended);
       continue;
     }
     const item = items.find(row => row.id === id);
@@ -83,7 +92,17 @@ export function turnGate({ items, events, turnStartSeq, blocksSince = 0, being }
     if (!item || item.closed || !(mine(item.owner) || (hand.byRequest && unowned(item.owner)))) continue;
     if (!held || hand.since > held.since) held = { item, since: hand.since, blocks: hand.blocks };
   }
-  if (!held) return { verdict: 'pass', why: endedThisTurn ? 'ended' : 'no_active_item' };
+  return { held, accounted };
+}
+
+/**
+ * May the turn end? It may when nothing is in the Being's hands (`heldItem`), and it is stopped for the item that is.
+ *
+ * Chat that touches no item leaves no event here, so it always passes: the gate never turns a conversation into a task.
+ */
+export function turnGate({ turnStartSeq, ...input }: TurnGateInput): TurnGateResult {
+  const { held, accounted } = heldItem(input);
+  if (!held) return { verdict: 'pass', why: accounted > turnStartSeq ? 'ended' : 'no_active_item' };
   const { item, blocks } = held;
   // Stopping the same item again and again would only burn turns. After the limit a person decides.
   if (blocks >= gateBlockLimit) return { verdict: 'escalate', itemId: item.id, decision: gateDecisionDraft(item.title) };

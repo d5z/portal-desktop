@@ -120,7 +120,17 @@ export interface WorkItem extends WorkItemFields {
   deliveries?: WorkDelivery[];
   /** Where the item was said to go the last time a turn on it ended (`@work end`). Written together with its `turn_ended` event. */
   lastEnd?: WorkLastEnd;
+  /** The words the item came from. Set when the item is created and never edited. */
+  origin?: WorkOrigin;
 }
+
+/** How long the excerpt of an item's origin may be, in characters. A longer one is cut when the item is created. */
+export const workOriginExcerpt = 200;
+/**
+ * The words an item came from: the conversation the request to create it was made in, when it was made in one, and the
+ * message and the excerpt its creator gave. Nothing here is guessed, so each part is absent when it was not given.
+ */
+export interface WorkOrigin { sceneId?: string; messageRef?: string; excerpt?: string }
 
 /**
  * How an item ended, recorded together with an event. Done is written when a person confirms completion, or when a Being
@@ -389,9 +399,10 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  * 已取消 > 等你 > 等别人 > 等你检查 > 已做完 > 在做 > 排队中.
  *
  * The first five are read from what was recorded: a cancel, then the wait someone set (等你, 等别人, 等你检查), then a
- * confirmed completion. 在做 needs a run that is queued or running. With no run in flight, what the last run left decides:
+ * confirmed completion. 在做 is a run that is queued or running. With no run in flight, what the last run left decides:
  * a failure with no newer delivery is 等你 (失败 is not a state word), a delivery with unjudged checks is 等你检查, a delivery
- * whose checks all passed is 等你 until a person confirms. Everything else is 排队中: nobody is working on it and it waits
+ * whose checks all passed is 等你 until a person confirms, or 在做 when a Being owns the item: the Being still has to end
+ * it as done, and no person is waited for. Everything else is 排队中: nobody is working on it and it waits
  * for nobody. That covers an item that was never started, one whose returned checks wait for a redo, and one that has no
  * check and therefore cannot start.
  *
@@ -429,10 +440,11 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
       const rows = results.filter(row => row.result === result);
       return rows.length ? `第 ${rows.map(row => row.number).join('、')} 条${workUnpassedResults[result]}` : '';
     }).filter(Boolean);
-    // A fully passed delivery waits for a person to confirm, unless a Being ends it as done on evidence that can be re-checked.
-    // Only the sentence differs by owner: an item a Being owns is the Being's to end, so it does not say 等你. The state and the next actor stay.
-    if (!unpassed.length) return { state: 'waiting_you', nextActor: 'you',
-      reason: owner?.kind === 'being' ? `全部检查已通过，等 ${owner.display || owner.id || 'Being'} 交代做完` : '全部检查已通过，等你确认完成' };
+    // A fully passed delivery of an item a Being owns is the Being's to end as done: it is still 在做, and the Being moves next.
+    // Any other one waits for a person to confirm.
+    if (!unpassed.length) return owner?.kind === 'being'
+      ? { state: 'doing', nextActor: 'being', reason: `全部检查已通过，等 ${owner.display || owner.id || 'Being'} 交代做完` }
+      : { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `${unpassed.join('，')}，等重做` };
   }
   // Not started. Whoever owns the item has to move; an executor cannot write the checks it is missing.

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
+import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workSources, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 import { gateDecisionDraft, gatePrompt } from './work-gate';
 
@@ -270,6 +270,21 @@ export function workItemFields(input: unknown): WorkItemFields {
     dueDate: body.dueDate, parentId: body.parentId };
 }
 
+/**
+ * Where a new item came from. `sceneId` is the conversation of the request and is never taken from the body; `input` is
+ * the `origin` its creator sent, `{ messageRef?, excerpt? }`. The excerpt is cut to `workOriginExcerpt`.
+ */
+export function workOrigin(input: unknown, sceneId?: string): WorkOrigin | undefined {
+  const body = input as { messageRef?: string; excerpt?: string } | null | undefined;
+  if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)
+    || (body.messageRef !== undefined && (typeof body.messageRef !== 'string' || body.messageRef.length > 128))
+    || (body.excerpt !== undefined && typeof body.excerpt !== 'string')))
+    throw new AgentError('请检查来源：origin 是 {messageRef?,excerpt?}，messageRef 不超过 128 个字符，excerpt 是那句原话。', 400);
+  const messageRef = body?.messageRef?.trim(), excerpt = body?.excerpt?.trim().slice(0, workOriginExcerpt);
+  const origin = { ...(sceneId ? { sceneId } : {}), ...(messageRef ? { messageRef } : {}), ...(excerpt ? { excerpt } : {}) };
+  return Object.keys(origin).length ? origin : undefined;
+}
+
 export function workPlanVersion(fields: WorkItemFields, version: number, at: number, source: WorkPlanVersion['source']): WorkPlanVersion {
   return { version, at, source, title: fields.title, description: fields.description,
     goal: fields.goal || '', specification: fields.specification || '', acceptanceCriteria: fields.acceptanceCriteria || [] };
@@ -347,7 +362,7 @@ export class WorkItems {
       return created;
     });
   }
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user') {
+  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', origin?: WorkOrigin) {
     return this.update(endpoint, data => {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
@@ -356,7 +371,7 @@ export class WorkItems {
       // Acceptance text alone gives nothing to judge, so each line also becomes a check the result has to pass.
       const criteria = fields.acceptanceCriteria?.map((text): WorkCriterion => ({ id: 'crit_' + randomUUID(), text, addedAt: now, addedBy: workActorName(actor) }));
       const item: WorkItem = { ...fields, id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
-        planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}) };
+        planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}), ...(origin ? { origin } : {}) };
       data.items.push(item);
       recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
         detail: criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : undefined });

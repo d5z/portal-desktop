@@ -56,10 +56,11 @@ it('scopes Being interaction by task state without dispatching on review or prog
   const item = 'work_12345678-abcd-4321-9876-123456789abc';
   // One scenario per state word: the reference carries the derived state, and nothing in it sets a state.
   const scenarios: Record<WorkUiState, string[]> = {
-    waiting_you: ['读 stateReason', `@work status ${item}`, `@work results ${item}`, '等我决定后再重试或继续'],
+    waiting_you: ['读 stateReason', `@work status ${item}`, `@work results ${item}`, '等我决定后再重试或继续', '或全部检查通过后等我确认完成。'],
     waiting_others: ['在等谁、等什么', '等我确认后再用 @work wait 的 clear 结束'],
     waiting_check: [`@work results ${item}`, '@work result <result_id>', 'planVersion、goalRevision', '无法核验', '只做评估'],
-    doing: [`@work status ${item}`, '结合 activeRun'],
+    // 在做 is a run that is out, or a task the Being owns that passed every check and only waits for its account.
+    doing: [`@work status ${item}`, '结合 activeRun', '读 stateReason 分清是哪一种在做', '任务由你负责、检查全部通过、只差你交代（nextActor 是 being）：证据能复查就用 @work end 的 done 交代做完'],
     queued: ['为什么还没有开始', '还没有检查项', '@work criteria', '等我明确要求开工后再派发'],
     done: ['acceptedDeliveryVersion', '任务已经结束，只读'],
     cancelled: [`@work results ${item}`, '不推测取消原因', '任务已经结束，只读'],

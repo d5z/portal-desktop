@@ -11,7 +11,8 @@ import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
 import { turnGate } from './work-gate';
-import { clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
+import { workHere } from './work-here';
+import { clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
@@ -20,10 +21,10 @@ import { AgentError, agentTaskId, type AgentTurn } from '../agent-bridge/types';
 
 const resultStatuses: Record<WorkResult['status'], string> = { done: '完成', failed: '失败', cancelled: '已取消', interrupted: '中断', timeout: '超时', budget_exhausted: '预算用尽' };
 
-/** What the Being is told about an event. The seq is the one `@work events` reads from. */
-function wakeEnvelope(event: WorkEvent) {
+/** What the Being is told about an event. The seq is the one `@work events` reads from; `here` is 我在哪 as the event finds it. */
+function wakeEnvelope(event: WorkEvent, here: string) {
   return { id: event.id, seq: event.seq, type: event.type, workId: event.workId, runId: event.runId, deliveryVersion: event.deliveryVersion,
-    title: event.title, actor: event.actor, source: event.source };
+    title: event.title, actor: event.actor, source: event.source, here };
 }
 
 /**
@@ -336,7 +337,7 @@ export class WorkNetwork {
       // This report is also what wakes the Being for the run's delivery or failure, so the event rides on it instead of a second report.
       const event = events.find(row => row.wake && !row.wake.at && row.cause?.kind === 'run' && row.cause.ref === result.id);
       const payload = { task_id: result.taskId, event_id: result.id, scene_id: result.sceneId, executor: result.executor,
-        title: result.title.slice(0, 200), status: result.status, summary: result.summary.slice(-2000), ...(event && eventsSupported ? { event: wakeEnvelope(event) } : {}) };
+        title: result.title.slice(0, 200), status: result.status, summary: result.summary.slice(-2000), ...(event && eventsSupported ? { event: wakeEnvelope(event, await this.wakeHere(endpoint, event)) } : {}) };
       const response = await this.portalRequest(runtime, '/api/subagent/results', payload, AbortSignal.timeout(30_000), {}).catch(() => undefined);
       const status = response?.status;
       const retry = status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
@@ -371,7 +372,7 @@ export class WorkNetwork {
       if (!event.wake!.sceneId) return { id: event.id, error: '不知道该在哪个对话里告诉 Being：Being 还没有在任何对话里处理过这条任务。' };
       if (!supported) return { id: event.id, error: unsupportedWake };
       const response = await this.portalRequest(runtime, '/api/subagent/results', { event_id: event.id, scene_id: event.wake!.sceneId, title: event.title.slice(0, 200),
-        summary: (event.detail || '').slice(0, 2000), event: wakeEnvelope(event) }, AbortSignal.timeout(5000), {}).catch(() => undefined);
+        summary: (event.detail || '').slice(0, 2000), event: wakeEnvelope(event, await this.wakeHere(endpoint, event)) }, AbortSignal.timeout(5000), {}).catch(() => undefined);
       if (response?.ok) return { id: event.id, at: Date.now() };
       const status = response?.status;
       const retry = status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
@@ -653,6 +654,8 @@ export class WorkNetwork {
       const fields = workItemFields(request.method === 'POST' ? {
         description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', ...input,
       } : input);
+      // The words a new item came from: the conversation of this request when it has one, and what its creator said of the message.
+      const origin = id ? undefined : workOrigin(input.origin, actor.sceneId);
       const source = actor.kind === 'being' ? 'being' : 'user';
       const snapshot = await this.snapshot();
       if (fields.projectId && !snapshot.projects.some(project => project.id === fields.projectId))
@@ -660,7 +663,7 @@ export class WorkNetwork {
       if (fields.executor && !snapshot.agents?.some(agent => agent.id === fields.executor)) throw new AgentError('请选择执行器。', 400);
       // Whoever created or edited an item reads its state in the answer: a new one says 排队中 and why it cannot start yet.
       const view = async (item: WorkItem) => this.itemView(endpoint, item, await this.items.read(endpoint));
-      if (!id) return Response.json(await view(await this.items.create(endpoint, fields, source)), { status: 201, headers });
+      if (!id) return Response.json(await view(await this.items.create(endpoint, fields, source, origin)), { status: 201, headers });
       const updated = await this.items.update(endpoint, current => {
         const item = current.items.find(row => row.id === id);
         if (!item) throw new AgentError('工作不存在。', 404);
@@ -1111,6 +1114,24 @@ export class WorkNetwork {
     return Response.json({ ...goal, work_url: `beings://work/${goal.id}` }, { status: id ? 200 : 201, headers });
   }
 
+  /** 我在哪 of this Being, from the store as it stands. `waking` is the item a wake-up is about. */
+  private async whereAmI(endpoint: string, waking?: string) {
+    const [data, projects] = await Promise.all([this.items.read(endpoint), this.projects.list(endpoint)]);
+    // One store belongs to one Being, so every Being-owned item in it is this Being's.
+    return workHere({ items: data.items.map(item => this.itemView(endpoint, item, data)), events: data.events || [], verdicts: data.verdicts || [],
+      being: {}, goals: data.goals, projects, waking });
+  }
+  /** What a wake-up carries: the whole text when the event is about the item in the Being's hands, or the one it takes up; the count line for any other. */
+  private async wakeHere(endpoint: string, event: WorkEvent) {
+    const here = await this.whereAmI(endpoint, event.workId);
+    return here.held?.id === event.workId ? here.text : here.count;
+  }
+  /** What the chat proxy puts in front of a message the person sends: 我在哪 while a task is in the Being's hands, and nothing when none is, so chat stays chat. */
+  async workHere(endpoint: string) {
+    const here = await this.whereAmI(endpoint);
+    return here.held && here.text;
+  }
+
   /** The newest event seq of this Being. The chat proxy takes it when it sends a turn and gives it back to `afterTurn`. */
   async turnStart(endpoint: string) {
     return (await this.items.read(endpoint)).eventSeq || 0;
@@ -1125,14 +1146,16 @@ export class WorkNetwork {
    * task goes. That turn ends here too. A task blocked `gateBlockLimit` times since the person last spoke (`since` is the
    * seq at that moment) goes to a person as a decision, and no further message is sent.
    *
-   * `send` answers whether the Being took the message. It refuses once the chat has had its `gateMessageCap` messages.
+   * `send` answers whether the Being took the message. It refuses once the chat has had its `gateMessageCap` messages,
+   * and `spent` says so beforehand: a turn that would be stopped with no message left to send goes to a person the same
+   * way, whichever task it is about. That is the Being accounting for one task per turn and leaving the next one open.
    */
-  async afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, { since, send }: { since: number; send(message: string): Promise<boolean> }) {
+  async afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, { since, send, spent }: { since: number; send(message: string): Promise<boolean>; spent?(): boolean }) {
     const data = await this.items.read(endpoint);
     // One store belongs to one Being, so every Being-owned item in it is this Being's.
     const gate = turnGate({ items: data.items, events: data.events || [], turnStartSeq, blocksSince: since, being: {} });
     if (gate.verdict === 'pass') return;
-    if (gate.verdict === 'escalate') {
+    if (gate.verdict === 'escalate' || spent?.()) {
       const { decision } = await this.items.escalateGate(endpoint, gate.itemId);
       this.log('turn-gate', JSON.stringify({ event: 'escalated', sceneId, itemId: gate.itemId, decisionId: decision.id }));
       return;
@@ -1277,8 +1300,8 @@ export class WorkNetwork {
     const itemId = input.item_id as string;
     if (command === 'complete') throw new WorkError('forbidden_boundary', '没有 @work complete。做完用 @work end 交代：@work end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。', 403);
     if (command === 'gate') return JSON.stringify(await this.gate(endpoint, input.turn_start_seq));
-    if (command === 'board' || command === 'events') {
-      // A result that just came in belongs on the board and in the events before the Being reads them.
+    if (command === 'board' || command === 'events' || command === 'here') {
+      // A result that just came in belongs on the board, in the events and in 我在哪 before the Being reads them.
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([this.refreshResults(this.runtime()).catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, 1500); })]).finally(() => clearTimeout(timer));
     }
@@ -1292,6 +1315,11 @@ export class WorkNetwork {
         workId: typeof input.workId === 'string' ? input.workId : undefined });
       // The Being tool transport clips oversized lines. Keep each event on its own line.
       return `{"latest":${latest},"hasMore":${hasMore},"events":[\n${events.map(event => JSON.stringify(event)).join(',\n')}\n]}`;
+    }
+    // The text comes first: it is what the Being reads, and the same one a message from the person and a wake-up carry.
+    if (command === 'here') {
+      const { text, ...here } = await this.whereAmI(endpoint);
+      return JSON.stringify({ text, ...here }, null, 1);
     }
     if (command === 'ack') {
       const events = input.upTo !== undefined ? await this.items.acknowledgeEvents(endpoint, input.upTo as number) : await this.items.markEventsRead(endpoint, input.ids as string[], 'being');
@@ -1362,7 +1390,7 @@ export class WorkNetwork {
     }
     const separator = id.indexOf(' ');
     const command = separator < 0 ? id : id.slice(0, separator);
-    if (['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'complete', 'end', 'gate', 'reopen'].includes(command))
+    if (['here', 'board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'complete', 'end', 'gate', 'reopen'].includes(command))
       return this.taskCommand(endpoint, command, separator < 0 ? {} : workCommandPayload(id.slice(separator + 1)), sceneId);
     const commands: Record<string, [method: string, pathname: string]> = {
       'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
@@ -1509,7 +1537,7 @@ export class WorkNetwork {
     const snapshot = await this.snapshot();
     if (id === 'agents') return JSON.stringify(snapshot.agents);
     if (id === 'projects') return JSON.stringify({ projects: snapshot.projects, usage: 'Use @work project <project_id> to read a project and its tasks.' });
-    const usage = `${workDispatchReply} ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","create":true,"goal_id":"optional"} registers an absolute directory directly, creating it first when create:true; without a directory it opens a folder chooser. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. In a later user message in the same Being chat, use @work results <work_id> [<work_id> ...] for the latest result of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Repeating @work run with the same request_id returns that launch (reused: true); to redo a task whose check was returned or whose last run failed, run again without request_id (it starts a new launch, reused: false) or pass a new request_id. Desktop-submitted native runs publish results through Portal callbacks. The state of a task is uiState, one of waiting_you, waiting_others, waiting_check, doing, queued, done, cancelled; label is the same state in the words the person sees (等你, 等别人, 等你检查, 在做, 排队中, 已做完, 已取消), nextActor is who has to move and stateReason is why. Say label to the person and do not word the state yourself. The state is worked out from what happened and nothing sets it directly: claim, handoff, wait, criteria, verdict and end are the moves; a task closes when you end it as done and its checks allow that, or when a person confirms completion; only a person cancels a task or reopens a closed one. queued means nothing is running: not started, not claimed, no check to pass yet, put back by its owner, or a check that was returned, did not run or could not be decided waiting to be redone. doing means a run is out. One task has one ID: the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,priority,labels,dueDate,parentId}; acceptanceCriteria is text with one check per line (or an array), and each line becomes one check of the task. @work update accepts the same fields plus item_id and optional expectedVersion; it edits the plan and cannot move the state, and checks are added with @work criteria. @work run {item_id,executor?,instruction?} starts a task and returns a launch receipt immediately. A task with no check cannot be started: run answers 409 forbidden_boundary until @work criteria has added at least one. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work deliver {item_id,files,summary} registers a delivery made outside a run, such as a fix finished after the last run failed: files are project paths archived as the next version, and the source is recorded as your own report, not an executor receipt. Judge the new version with @work verdict. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory. @work board {view?:"mine|doing|unclaimed|all"} lists tasks ordered by state (等你, 等别人, 等你检查, 在做, 排队中, then 已做完 and 已取消), each with uiState, label, nextActor, owner, waiting, latestDelivery, verdictSummary and resume {why,doneWhen,owner,waitingOn,pickUp}; a null field means it was never filled in. @work events {since,limit?,workId?} reads what happened after seq since and returns {events,latest,hasMore}; start with it after a restart or a wake-up. @work ack {ids:[...]} or {upTo:seq} marks events as read by you, which the person can see. @work claim {item_id,reason} makes you the owner of a task. @work handoff {item_id,to:{kind:"human|executor",id?,display?},reason} gives a task to a person or an executor. @work wait {item_id,kind:"human_decision|human_check|authorization|external|resource|schedule",on?,detail?} says what the task is waiting for; {item_id,clear:true,detail} ends the wait. @work criteria {item_id,text} adds one check that the result has to pass. @work verdict {item_id,criterionId,result:"pass|return|pending|not_run|undeterminable",evidence} judges one check against the latest delivery, or puts it back to not judged with pending; not_run means the check could not be run and undeterminable means it ran but cannot be decided, and neither counts as a pass. evidence is required, and for a pass that should close the task it has to be something another reader can re-check: the command with its exit code or reading, a file path with its sha256, or a receipt number (job / run / message id). @work decide-open {item_id?,question,options:[{id,label,consequence}],recommendation?} asks the person to choose; you are woken when they have. @work decisions {item_id?} lists questions and their answers. There is no @work complete: say where the task goes with @work end.\n@work end {item_id,outcome:"done|waiting|ask|putback",…}：一轮结束前交代手上任务的去向。done（做完）要求每条检查项对最新成果都有通过的判定且证据可复查，可带 reason；waiting（在等）必须带一个对得上的句柄：run_id、decision_id、at（将来的毫秒时间戳）或 human_check:true；ask（要问）带 question 和至少两个 options:[{id,label,consequence}]；putback（放回）必须带 reason，任务回到排队中，负责人不变。只能交代自己负责的任务。\n@work gate {turn_start_seq}：只读，查这一轮能不能结束。turn_start_seq 是这一轮开始时 @work events 的 latest；返回 pass（可以结束）、block（手上有任务还没交代，带 itemId 和 prompt）或 escalate（同一件事连续两轮没交代，改由人决定）。\nYou are woken only when a person decided, a delivery is ready, a run failed, or a person returned a check; everything else waits in @work events.';
+    const usage = `${workDispatchReply} ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","create":true,"goal_id":"optional"} registers an absolute directory directly, creating it first when create:true; without a directory it opens a folder chooser. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. In a later user message in the same Being chat, use @work results <work_id> [<work_id> ...] for the latest result of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Repeating @work run with the same request_id returns that launch (reused: true); to redo a task whose check was returned or whose last run failed, run again without request_id (it starts a new launch, reused: false) or pass a new request_id. Desktop-submitted native runs publish results through Portal callbacks. The state of a task is uiState, one of waiting_you, waiting_others, waiting_check, doing, queued, done, cancelled; label is the same state in the words the person sees (等你, 等别人, 等你检查, 在做, 排队中, 已做完, 已取消), nextActor is who has to move and stateReason is why. Say label to the person and do not word the state yourself. The state is worked out from what happened and nothing sets it directly: claim, handoff, wait, criteria, verdict and end are the moves; a task closes when you end it as done and its checks allow that, or when a person confirms completion; only a person cancels a task or reopens a closed one. queued means nothing is running: not started, not claimed, no check to pass yet, put back by its owner, or a check that was returned, did not run or could not be decided waiting to be redone. doing means a run is out, or a task you own has passed every check and only waits for you to end it as done (nextActor is being, stateReason says so). One task has one ID: the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,priority,labels,dueDate,parentId,origin}; acceptanceCriteria is text with one check per line (or an array), and each line becomes one check of the task. origin {messageRef?,excerpt?} keeps the words of the person the task came from: excerpt is that sentence (cut to 200 characters) and messageRef its message; the conversation is recorded by itself and origin cannot be edited later. @work update accepts the same fields plus item_id and optional expectedVersion; it edits the plan and cannot move the state, and checks are added with @work criteria. @work run {item_id,executor?,instruction?} starts a task and returns a launch receipt immediately. A task with no check cannot be started: run answers 409 forbidden_boundary until @work criteria has added at least one. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work deliver {item_id,files,summary} registers a delivery made outside a run, such as a fix finished after the last run failed: files are project paths archived as the next version, and the source is recorded as your own report, not an executor receipt. Judge the new version with @work verdict. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory. @work board {view?:"mine|doing|unclaimed|all"} lists tasks ordered by state (等你, 等别人, 等你检查, 在做, 排队中, then 已做完 and 已取消), each with uiState, label, nextActor, owner, waiting, latestDelivery, verdictSummary and resume {why,doneWhen,owner,waitingOn,pickUp}; a null field means it was never filled in. @work here {} reads 我在哪 and changes nothing; 醒来或被打断后先读它 (read it first after you wake up or are interrupted). It returns {text,held,others,count}: text tells the one task in your hands (its goal and the words it came from, the path from the root task down to it, each check against the latest delivery, who it is stuck on, where your last turn left it) and ends with one line that counts your other open tasks by the state word the person sees (等你 in that line is the person, not you). With no task in your hands text is that line alone. held has the same in full, with the criterionId of each check. The same text stands between 【我在哪】 and 【/我在哪】 in front of each message the person sends while a task is in your hands, and in event.here of a wake-up. @work events {since,limit?,workId?} reads what happened after seq since and returns {events,latest,hasMore}; read it after @work here for what happened since a restart or a wake-up. @work ack {ids:[...]} or {upTo:seq} marks events as read by you, which the person can see. @work claim {item_id,reason} makes you the owner of a task. @work handoff {item_id,to:{kind:"human|executor",id?,display?},reason} gives a task to a person or an executor. @work wait {item_id,kind:"human_decision|human_check|authorization|external|resource|schedule",on?,detail?} says what the task is waiting for; {item_id,clear:true,detail} ends the wait. @work criteria {item_id,text} adds one check that the result has to pass. @work verdict {item_id,criterionId,result:"pass|return|pending|not_run|undeterminable",evidence} judges one check against the latest delivery, or puts it back to not judged with pending; not_run means the check could not be run and undeterminable means it ran but cannot be decided, and neither counts as a pass. evidence is required, and for a pass that should close the task it has to be something another reader can re-check: the command with its exit code or reading, a file path with its sha256, or a receipt number (job / run / message id). @work decide-open {item_id?,question,options:[{id,label,consequence}],recommendation?} asks the person to choose; you are woken when they have. @work decisions {item_id?} lists questions and their answers. There is no @work complete: say where the task goes with @work end.\n@work end {item_id,outcome:"done|waiting|ask|putback",…}：一轮结束前交代手上任务的去向。done（做完）要求每条检查项对最新成果都有通过的判定且证据可复查，可带 reason；waiting（在等）必须带一个对得上的句柄：run_id、decision_id、at（将来的毫秒时间戳）或 human_check:true；ask（要问）带 question 和至少两个 options:[{id,label,consequence}]；putback（放回）必须带 reason，任务回到排队中，负责人不变。只能交代自己负责的任务。\n@work gate {turn_start_seq}：只读，查这一轮能不能结束。turn_start_seq 是这一轮开始时 @work events 的 latest；返回 pass（可以结束）、block（手上有任务还没交代，带 itemId 和 prompt）或 escalate（同一件事连续两轮没交代，改由人决定）。\nYou are woken only when a person decided, a delivery is ready, a run failed, or a person returned a check; everything else waits in @work events.';
     if (!id) return JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: snapshot.items, tasks: snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage });
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));

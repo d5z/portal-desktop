@@ -322,10 +322,10 @@ describe('a turn of the main conversation', () => {
   });
 
   it.each<[string, TurnGate]>([
-    ['afterTurn throws', { turnStart: async () => 0, afterTurn: () => { throw new Error('闸坏了'); } }],
-    ['afterTurn rejects', { turnStart: async () => 0, afterTurn: async () => { throw new Error('闸坏了'); } }],
-    ['turnStart throws', { turnStart: () => { throw new Error('闸坏了'); }, afterTurn: async () => {} }],
-    ['turnStart rejects', { turnStart: async () => { throw new Error('闸坏了'); }, afterTurn: async () => {} }],
+    ['afterTurn throws', { turnStart: async () => 0, afterTurn: () => { throw new Error('闸坏了'); }, workHere: async () => undefined }],
+    ['afterTurn rejects', { turnStart: async () => 0, afterTurn: async () => { throw new Error('闸坏了'); }, workHere: async () => undefined }],
+    ['turnStart throws', { turnStart: () => { throw new Error('闸坏了'); }, afterTurn: async () => {}, workHere: async () => undefined }],
+    ['turnStart rejects', { turnStart: async () => { throw new Error('闸坏了'); }, afterTurn: async () => {}, workHere: async () => undefined }],
   ])('9. gives the page the same bytes as without a gate when %s, and only reports the failure', async (_case, gate) => {
     const plain = await service({ turnGate: () => undefined });
     const expected = await plain.say('你好');
@@ -357,7 +357,7 @@ describe('the limit on gate messages', () => {
     expect(gateBlockLimit).toBe(2);
     // A gate that asks for a message after every turn, forever.
     const answers: boolean[] = [];
-    const greedy: TurnGate = { turnStart: async () => 0, afterTurn: async (_endpoint, _scene, _start, { send }) => { answers.push(await send(gateMessage(title, 'work_a', answers.length + 1))); } };
+    const greedy: TurnGate = { turnStart: async () => 0, afterTurn: async (_endpoint, _scene, _start, { send }) => { answers.push(await send(gateMessage(title, 'work_a', answers.length + 1))); }, workHere: async () => undefined };
     const { say, sent, upstream, reported } = await service({ turnGate: () => greedy });
 
     await say('第一句');
@@ -374,8 +374,8 @@ describe('the limit on gate messages', () => {
     expect(reported).toEqual([]);
   });
 
-  it('holds when the Being accounts for one task per turn and has another in its hands each time', async () => {
-    const { say, sent, script, settled, types, decisions, claimed, putback } = await service();
+  it('holds when the Being accounts for one task per turn and has another in its hands each time, and the task left open goes to the person', async () => {
+    const { say, sent, script, settled, types, decisions, claimed, putback, read } = await service();
     const a = await claimed('做活动报名页'), b = await claimed('整理活动照片'), c = await claimed('订会议室');
     // The task that came into its hands last is asked about first.
     script.push(() => {}, putback(c), putback(b));
@@ -384,9 +384,12 @@ describe('the limit on gate messages', () => {
 
     expect(sent).toHaveLength(1 + gateMessageCap);
     expect(sent.slice(1).map(row => row.message)).toEqual([gateMessage('订会议室', c, 1), gateMessage('整理活动照片', b, 1)]);
-    // The third task was found without an account and that is on record, but no third message went out and nobody was asked to decide.
-    expect((await types(a)).slice(2)).toEqual(['turn_blocked']);
-    expect(await decisions()).toEqual([]);
+    // The third task was found without an account with no message left to send. No third message went out: the person
+    // is asked to decide, with the same card and the same events as after two blocks of one task.
+    expect((await types(a)).slice(2)).toEqual(['decision_opened', 'turn_ended']);
+    expect(await decisions()).toMatchObject([{ workId: a, status: 'open', createdBy: '回合结束闸', question: '『做活动报名页』连续两轮没交代去向，怎么处理？' }]);
+    expect(await read(a)).toMatchObject({ uiState: 'waiting_you', nextActor: 'you', stateReason: '等你决定：人 · 受阻：连续两轮没交代去向', lastEnd: { outcome: 'ask' } });
+    for (const id of [b, c]) expect(await types(id)).not.toContain('decision_opened');
   });
 
   it('counts the blocks of a task since the person spoke, not the messages of the chat', async () => {
@@ -485,11 +488,12 @@ describe('what S1 left open', () => {
     const { being, person } = context;
     const { id, criterionId } = await judged(context, { kind: 'being', id: 't_judy', display: 'Judy', reason: '报名页归 Judy 跟' });
     expect((await being(`items/${id}/verdicts`, 'POST', { criterionId, result: 'pass', evidence: 'npx vitest run tests/signup.test.ts，exit 0', source: 'verified' })).status).toBe(201);
-    expect(await read(person, id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '全部检查已通过，等 Judy 交代做完' });
+    // 在做, and the Being's move: nothing here waits for the person.
+    expect(await read(person, id)).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'being', stateReason: '全部检查已通过，等 Judy 交代做完' });
     // The Being reads the same sentence on its board.
     expect((await context.command('board', { view: 'mine' })).items[0]).toMatchObject({ id, resume: { pickUp: '全部检查已通过，等 Judy 交代做完' } });
     expect((await person(`items/${id}/owner`, 'POST', { kind: 'human', display: '泽平', reason: '我自己收尾' })).status).toBe(200);
-    expect(await read(person, id)).toMatchObject({ uiState: 'waiting_you', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成' });
+    expect(await read(person, id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成' });
 
     // On the function that derives it: every owner but a Being keeps the sentence, and a Being's never says 等你.
     const item: WorkItem = { id: 'work_a', title, description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1,
