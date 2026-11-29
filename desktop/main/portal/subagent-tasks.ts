@@ -18,6 +18,7 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>): SceneT
       createdAt: t.created_ms, endedAt: Number.isFinite(t.ended_ms) ? t.ended_ms : undefined,
       ...(typeof t.brief_head === 'string' ? { brief: t.brief_head.slice(0, 200) } : {}),
       ...(Number.isSafeInteger(t.turns) && t.turns >= 0 ? { turns: t.turns } : {}),
+      ...(t.side_effects_may_remain === true ? { sideEffectsMayRemain: true as const } : {}),
       // Task errors may contain upstream response bodies or credentials. Never expose them here.
       error: t.status === 'failed' ? (/\b401\b/.test(String(t.error)) ? '模型鉴权失败，请检查“模型”设置中的接口凭据' : 'subagent 执行失败，请查看本机诊断') : undefined,
     }));

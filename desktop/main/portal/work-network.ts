@@ -62,7 +62,7 @@ function recordWorkExecution(data: WorkData, item: WorkItem, result: WorkResult,
   if (finished && !late && item.waiting?.handle?.kind === 'run' && item.waiting.handle.ref === result.taskId)
     clearWaiting(data, item, { kind: 'system', id: result.executor }, `等的执行结束了：${resultStatuses[result.status]}`);
   const event = { workId: item.id, runId: result.taskId, deliveryVersion: run.deliveryVersion, actor: { kind: 'system', id: result.executor }, cause: { kind: 'run', ref: result.id } } as const;
-  const summary = (result.sideEffectsMayRemain ? `${result.summary}。没能确认它起的进程都停了，可能还有副作用在跑。` : result.summary).slice(0, 300);
+  const summary = (result.sideEffectsMayRemain ? `${result.summary && `${result.summary}。`}没能确认它起的进程都停了，可能还有副作用在跑。` : result.summary).slice(0, 300);
   // "Done" is the executor's own claim until someone checks it. The other endings are read from the run record.
   if (finished) recordWorkEvent(data, { ...event, type: 'run_finished', source: result.status === 'done' ? 'self_report' : 'external_receipt',
     title: `执行结束：${resultStatuses[result.status]}`, detail: late ? `这是较早一次执行的迟到结果，任务状态没有变。${summary}` : summary || undefined,
@@ -165,7 +165,10 @@ export class WorkNetwork {
   private items: WorkItems;
   private runsDirectory: string;
   private startingItems = new Map<string, string | undefined>();
-  /** When each pending native run last showed a step, by run ID. Kept in memory only: after a restart the first collection reads it again. */
+  /**
+   * When each run that is out last showed a step, by run ID. Kept in memory only: after a restart the first collection
+   * reads it again. A built-in run has no submission time on record, so it is counted from when this process first saw it out.
+   */
   private seen = new Map<string, number>();
   /** How long add-project waits for the folder chooser before it tells the Being the window is still open. */
   projectChoiceWait = TOOL_APPROVAL_TIMEOUT_MS;
@@ -267,12 +270,13 @@ export class WorkNetwork {
       const detail = byTask.get(task.id);
       if (!this.resultStatus(task.status) || (task.status === 'done' && !detail)) continue;
       const summary = task.error || detail?.steps.filter(step => step.kind === 'message').at(-1)?.output || '';
-      results.push({ id: task.id, taskId: task.id, sceneId: task.sceneId, executor: 'internal', status: task.status, title: task.brief || '内置 Subagent', summary, at: task.endedAt! });
+      results.push({ id: task.id, taskId: task.id, sceneId: task.sceneId, executor: 'internal', status: task.status, title: task.brief || '内置 Subagent', summary, at: task.endedAt!,
+        ...(task.sideEffectsMayRemain ? { sideEffectsMayRemain: true as const } : {}) });
     }
     const finished = new Set<string>();
     const nativeSubmissions = new Map<string, number>();
     /** Results of runs that had already been called lost. */
-    const afterLoss = new Set<string>();
+    const afterLoss = new Set(results.filter(result => data.results.some(row => row.lost && row.taskId === result.taskId)).map(result => result.id));
     for (const pending of watched) {
       const task = visibleNative.find(row => row.id === pending.taskId);
       // The running turn may be newer than the receipt we need to collect.
@@ -313,6 +317,21 @@ export class WorkNetwork {
       results.push({ id, taskId: pending.taskId, sceneId: pending.sceneId, executor, planVersion: pending.planVersion, goalRevision: pending.goalRevision,
         status: 'failed', title: visibleNative.find(row => row.id === pending.taskId)?.brief || '失联的执行', at: this.now(), summary: workLostReason(graceMinutes), lost: true,
         ...(remains ? { sideEffectsMayRemain: true as const } : {}) });
+    }
+    // A built-in run is counted the same way, from what Portal last wrote down of it. While Portal cannot be read nothing new
+    // shows and the count goes on. Its processes are Portal's to stop, so none is signalled from here and nothing is known to be gone.
+    for (const item of data.items) {
+      const id = item.activeRun?.taskId;
+      if (!id?.startsWith('sub_') || !this.awaitingResult(item, data) || results.some(result => result.taskId === id)) continue;
+      const task = internal.tasks.find(row => row.id === id);
+      const last = this.seen.get(id) ?? this.now();
+      this.seen.set(id, last);
+      if (task && this.now() - last > graceMinutes * 30_000) {
+        const [detail] = await this.readDetails(endpoint, [id]).catch(() => []);
+        this.seen.set(id, Math.max(last, ...(detail?.steps || []).map(step => step.at)));
+      }
+      if (this.lostBuiltIn(item, data, graceMinutes)) results.push({ id: `${id}:lost`, taskId: id, sceneId: task?.sceneId || workScene(data, item.id) || '', executor: 'internal', status: 'failed', title: task?.brief || '失联的执行', at: this.now(),
+        summary: workLostReason(graceMinutes), lost: true, sideEffectsMayRemain: true });
     }
     const runs = new Map([...internal.tasks, ...visibleNative].map(task => [task.id, task]));
     if (results.some(result => result.status === 'done')) {
@@ -356,7 +375,8 @@ export class WorkNetwork {
       for (const result of results) {
         if (recorded.has(result.id)) continue;
         const root = rootTaskId(result.taskId, runs);
-        const owner = current.items.find(row => row.runIds.includes(root));
+        // A lost follow-up of a built-in run cannot be traced to the item's first run while Portal's ledger cannot be read. It is the item's current run.
+        const owner = current.items.find(row => row.runIds.includes(root)) || (result.lost ? current.items.find(row => row.activeRun?.taskId === result.taskId) : undefined);
         if (owner) {
           result.planVersion ??= owner.runPlans?.[result.taskId];
           if (result.executor === 'internal') result.goalRevision ??= owner.runGoals?.[result.taskId];
@@ -376,6 +396,16 @@ export class WorkNetwork {
       }
     });
     for (const row of [...watched.filter(row => finished.has(row.taskId + ':' + row.submittedAt)), ...lost]) this.seen.delete(row.taskId);
+    for (const result of results) if (result.executor === 'internal') this.seen.delete(result.taskId);
+  }
+  /**
+   * Whether the item's built-in run is lost: nothing new of it was seen for longer than the grace period (D8). Like
+   * `lostRun` this is read every time, and `collect` is what writes the failure down.
+   */
+  private lostBuiltIn(item: WorkItem, data: WorkData, graceMinutes: number) {
+    const id = item.activeRun?.taskId;
+    const last = id?.startsWith('sub_') && this.awaitingResult(item, data) ? this.seen.get(id) : undefined;
+    return last !== undefined && this.now() - last > graceMinutes * 60_000;
   }
   /**
    * The pending row of the item's native run, when that run is lost: nothing was seen of it for longer than the grace
@@ -500,7 +530,7 @@ export class WorkNetwork {
     // Finished runs are the item's execution record; a failed one keeps the executor's own error text.
     const finished = (item.executions || []).filter(run => !run.late).sort((a, b) => a.at - b.at).map(run => ({ status: run.status as string, at: run.at, lost: run.lost, error: data.results.find(row => row.id === run.resultId)?.summary }));
     const active = this.startingItems.has(endpoint + ':' + item.id) ? [{ status: 'queued' }]
-      : this.lostRun(item, data, graceMinutes) ? [{ status: 'failed', at: this.now(), lost: true, error: workLostReason(graceMinutes) }]
+      : this.lostRun(item, data, graceMinutes) || this.lostBuiltIn(item, data, graceMinutes) ? [{ status: 'failed', at: this.now(), lost: true, error: workLostReason(graceMinutes) }]
       : this.awaitingResult(item, data) ? [{ status: 'running' }] : [];
     const input = { runs: [...finished, ...active], verdicts: data.verdicts };
     return { ...item, latestDelivery: workLatestDelivery(item), ...workItemState(item, input),
@@ -531,7 +561,8 @@ export class WorkNetwork {
     const roots = new Set(item.runIds);
     const byId = new Map(tasks.map(task => [task.id, task]));
     return data.pending.find(row => roots.has(row.taskId))?.taskId || tasks.find(task => (task.status === 'queued' || task.status === 'running')
-      && roots.has(rootTaskId(task.id, byId)) && !data.lost?.some(row => row.taskId === rootTaskId(task.id, byId)))?.id;
+      && roots.has(rootTaskId(task.id, byId)) && !data.lost?.some(row => row.taskId === rootTaskId(task.id, byId))
+      && !data.results.some(row => row.lost && row.taskId === task.id))?.id;
   }
 
   private async requireCollectedRun(endpoint: string, root: string) {
