@@ -18,7 +18,7 @@ const states = Object.keys(workUiStates) as WorkUiState[];
 const empty: Record<WorkBoardViewId, [string, string]> = {
   mine: ['现在没有需要你动手的事。', '别人做完、或有事要你定的时候，会回到这里。要开新的事，在上面用一句话派出去。'],
   doing: ['现在没有正在执行的任务。', '派出去的任务开始执行后会出现在这里。'],
-  unclaimed: ['还没有人放手让它自己跑的任务。', '有人把任务放回来时，它会停在这里等人接手。'],
+  unclaimed: ['现在没有等人认领的任务。', '没写谁负责的任务，和被放回来的任务，会停在这里等人接手。'],
   all: ['还没有任务。', '在上面用一句话派第一个。'],
 };
 
@@ -65,7 +65,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
   const card = (row: WorkTaskView) => {
     const open = panel?.id === row.item.id ? panel.kind : undefined;
     const toggle = (kind: 'handoff' | 'claim' | 'note') => { setNote(''); setPanel(open === kind ? undefined : { kind, id: row.item.id }); };
-    return <WorkTaskCard key={row.item.id} task={row} now={now} showWhy={board.view === 'mine' || row.nextActor === 'being'} onOpen={() => board.open(row.item.id)}
+    return <WorkTaskCard key={row.item.id} task={row} now={now} showWhy={board.view === 'mine' || row.nextActor !== 'you'} onOpen={() => board.open(row.item.id)}
       onOwner={() => toggle('handoff')} onClaim={() => toggle('claim')} onNote={() => toggle('note')}
       onReopen={row.item.closed ? () => void board.reopen(row.item.id) : undefined}>
       {(open === 'handoff' || open === 'claim') && <WorkHandoffPanel key={open} task={row} people={data.people} busy={board.busy} claim={open === 'claim'}

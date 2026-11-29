@@ -172,7 +172,7 @@ try {
   const id = (await person('work/items', { title: '做活动报名页', description: '', projectId, executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '',
     goal: '周五前让人能报名', acceptanceCriteria: '手机上能填完表单' })).id;
   await command('claim', { item_id: id, reason: '报名页归我跟' });
-  const options = [{ id: 'resend', label: '换一家发信服务', consequence: '今天能发，要多付一份月费' }, { id: 'wait', label: '等现在这家修好', consequence: '不花钱，可能拖到下周' }];
+  const options = [{ id: 'resend', label: '换一家发信服务', consequence: '今天能发，要多付一份月费' }, { id: 'wait', label: '等现在这家修好', consequence: '不用多付钱，可能拖到下周' }];
   const card = await command('decide-open', { item_id: id, question: '确认邮件怎么发', options, recommendation: '换一家，周五前要上线' });
   console.log(`任务「做活动报名页」（${id}），being 在对话 ${sceneId} 里认领并开卡「${card.question}」`);
   await person(`work/decisions/${card.id}/decide`, { choice: 'resend', decidedBy: '景明', note: '月费我批了' });

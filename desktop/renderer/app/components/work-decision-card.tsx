@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { workClock, type WorkTold } from '../models/work-board';
-import type { WorkDecision, WorkDecisionOption } from '../models/work-view';
+import { workDecisionWithdrawn, type WorkDecision, type WorkDecisionOption } from '../models/work-view';
 import styles from './work-board.module.scss';
 
 const letter = (index: number) => String.fromCharCode(65 + index);
@@ -27,9 +27,9 @@ export function WorkDecisionCard({ decision, busy, told, initialMode = 'view', i
   const titleId = `work-decision-${decision.id}`;
   const name = (option: WorkDecisionOption, index: number) => decision.threshold ? option.label : `${letter(index)}. ${option.label}`;
 
-  // Its task was put back before anyone answered. There is nothing left to choose.
+  // Nobody answered, and it is no longer a question: its task was put back, or the person started the task themselves. There is nothing left to choose.
   if (decision.status === 'withdrawn') return <div className={styles.decisionLine}>
-    <p><strong>已作废</strong>：{decision.question}<span className={styles.meta}> · 任务被放回，这个问题跟着撤回了</span></p>
+    <p><strong>已作废</strong>：{decision.question}<span className={styles.meta}> · {workDecisionWithdrawn[decision.withdrawnBy ?? 'putback']}</span></p>
   </div>;
   if (decision.status === 'decided' && mode !== 'change') return <div className={styles.decisionLine}>
     <p><strong>已定</strong>：{decision.question} → {chosen < 0 ? '选项已不在' : name(decision.options[chosen], chosen)}

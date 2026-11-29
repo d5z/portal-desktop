@@ -338,7 +338,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(await being('wait', { item_id: id, clear: true, detail: '审核邮件到了，域名已通过' })).toMatchObject({ uiState: 'queued', waiting: null });
 
     // decide-open: the person answers on the desktop, and the Being is told once.
-    const options = [{ id: 'resend', label: '换一家发信服务', consequence: '今天能发，要多付一份月费' }, { id: 'wait', label: '等现在这家修好', consequence: '不花钱，可能拖到下周' }];
+    const options = [{ id: 'resend', label: '换一家发信服务', consequence: '今天能发，要多付一份月费' }, { id: 'wait', label: '等现在这家修好', consequence: '不用多付钱，可能拖到下周' }];
     expect(await being('decide-open', { item_id: id, question: '确认邮件怎么发', options: options.slice(0, 1) })).toEqual({ error: 'options 至少要有 2 个选项（最多 10 个）：只有一条路就不需要决定。' });
     const decision = await being('decide-open', { item_id: id, question: '确认邮件怎么发', options, recommendation: '换一家，周五前要上线' });
     expect(decision).toMatchObject({ id: expect.stringMatching(/^decision_/), workId: id, status: 'open', createdBy: 'being' });

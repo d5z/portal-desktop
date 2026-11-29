@@ -76,7 +76,11 @@ export interface WorkDispatchDraft {
 export const workSourceLabels: Record<WorkSource, string> = {
   self_report: '执行者自述', verified: '我方核验', human_confirmed: '人确认', external_receipt: '外部系统返回',
 };
-export const workOwnerLabel = (owner: Pick<WorkOwner, 'kind' | 'id' | 'display'> | undefined) => !owner ? '没记负责人'
+/** What the task service says of a task that is ready and that nobody took. The line under such a task says the same and how to take it. */
+const workUnclaimedReason = '还没有人认领';
+export const workUnclaimedHint = `还没有人负责。点右边的「${workOwnerKinds.unclaimed}」，交给自己或别人。`;
+/** A task nobody was named for reads the same as one that was put back: 待认领. The task service counts both as unclaimed. */
+export const workOwnerLabel = (owner: Pick<WorkOwner, 'kind' | 'id' | 'display'> | undefined) => !owner ? workOwnerKinds.unclaimed
   : owner.display || (owner.kind === 'human' ? '你' : owner.kind === 'unclaimed' ? workOwnerKinds.unclaimed : owner.id || workOwnerKinds[owner.kind]);
 export const workActorLabel = (actor: WorkEventActor) => actor.display || (actor.kind === 'human' ? '你' : actor.kind === 'being' ? 'Being' : '系统');
 /** A task a Being closed says so, by name, so the reader knows it was not their own confirmation and can reopen it. */
@@ -113,8 +117,11 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
   // The task contract's reason does not count decisions, so an open one is named here. Everything else is its sentence.
+  // A task nobody is responsible for moves only when someone takes it, so its line says how. Whatever else holds it up is said first.
+  const unowned = (!item.owner || item.owner.kind === 'unclaimed') && !item.closed;
   const reason = nextActor === 'you' ? (open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你') : stateReason)
-    : state === 'doing' && nextActor === 'being' ? stateReason : '';
+    : state === 'doing' && nextActor === 'being' ? stateReason
+    : unowned ? `${stateReason === workUnclaimedReason ? '' : `${stateReason}。`}${workUnclaimedHint}` : '';
   const last = runs.at(-1);
   // A run whose executor went silent was written down as failed. It is over for the task, whatever its executor still shows.
   const record = item.activeRun ? undefined : (item.executions || []).filter(row => !row.late).sort((a, b) => a.at - b.at).at(-1);
@@ -145,7 +152,7 @@ export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardVie
   // 在做 is a run that is out, or a task whose checks all passed and that its Being has not ended yet.
   if (view === 'doing') return tasks.filter(task => task.state === 'doing' && task.nextActor !== 'you' && (task.active || task.nextActor === 'being'))
     .sort((a, b) => b.lastActionAt - a.lastActionAt);
-  if (view === 'unclaimed') return tasks.filter(task => task.item.owner?.kind === 'unclaimed' && !finished(task))
+  if (view === 'unclaimed') return tasks.filter(task => (!task.item.owner || task.item.owner.kind === 'unclaimed') && !finished(task))
     .sort((a, b) => (a.item.owner?.since ?? 0) - (b.item.owner?.since ?? 0));
   return tasks.filter(task => (filter.state === 'open' ? !finished(task) : task.state === filter.state)
     && (!filter.owner || task.owner === filter.owner) && (!filter.project || (task.item.projectId || 'unassigned') === filter.project))

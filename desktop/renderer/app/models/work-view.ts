@@ -18,7 +18,7 @@ export type {
 export {
   workOwnerKinds, workSources, workWaitingKinds, workVerdictResults, workDecisionStatus, workEventTypes, workUiStates,
   workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns, workEndOutcomes, workUnpassedResults,
-  workSelfExecutor, workSelfRun, workTouches, workSettings, workSettingRefusals, workThresholdChoices, workThresholdOptions,
+  workSelfExecutor, workSelfRun, workDecisionWithdrawn, workTouches, workTouchKinds, workRuleCovers, workSettings, workSettingRefusals, workThresholdChoices, workThresholdOptions,
 } from '../../../shared/work';
 
 /** The fields the task contract added to a task. Every one is optional, so records written before them still read. */

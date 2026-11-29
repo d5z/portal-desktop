@@ -202,7 +202,7 @@ describe('5. a card that asks again after the top-level task was put back says w
     const question = async (id: string) => (await decisions()).find(row => row.id === id)!.question;
 
     const asked = await self(top, { touches: ['outward'] });
-    expect(await question(asked.decision_id)).toBe('「办新品发布会」要开工，会碰到：对外。要做的是：办新品发布会。可以吗？');
+    expect(await question(asked.decision_id)).toBe('「办新品发布会」要开工，会碰到「会被外面看到的」这种事。要做的是：办新品发布会。可以吗？');
     await decide(asked.decision_id, 'once');
     // While the top-level task is in hand a task below is not asked.
     expect(await self(venue, { touches: ['outward'] })).toMatchObject({ ok: true });
@@ -214,7 +214,7 @@ describe('5. a card that asks again after the top-level task was put back says w
     const again = await self(venue, { touches: ['outward'] });
     expect(again).toMatchObject({ ok: false, error: { code: 'threshold_ask' } });
     expect(workThresholdLapsed).toBe('上一次的「这次可以」在任务放回时失效了，所以再问一次。');
-    expect(await question(again.decision_id)).toBe(`「订场地」（「办新品发布会」下面的一件）要开工，会碰到：对外。要做的是：订场地。可以吗？${workThresholdLapsed}`);
+    expect(await question(again.decision_id)).toBe(`「订场地」（「办新品发布会」下面的一件）要开工，会碰到「会被外面看到的」这种事。要做的是：订场地。可以吗？${workThresholdLapsed}`);
     // An entry nobody had allowed is a first question, not a repeated one.
     const spend = await self(guests, { touches: ['spend'] });
     expect(await question(spend.decision_id)).not.toContain('失效');
@@ -234,7 +234,7 @@ describe('5. a card that asks again after the top-level task was put back says w
     await drop(top);
     // 「这次可以」 was for that one dispatch, which started: asking about the next one is not a lapse.
     const next = await self(top, { touches: ['outward'] });
-    expect((await decisions()).find(row => row.id === next.decision_id)!.question).toBe('「给客户发版本说明」要开工，会碰到：对外。要做的是：给客户发版本说明。可以吗？');
+    expect((await decisions()).find(row => row.id === next.decision_id)!.question).toBe('「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？');
   });
 
   it('keeps the manual within its cap and with nothing in it that tells a Being to put a parent back to do a task below', () => {

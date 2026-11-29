@@ -8,8 +8,10 @@ export function WorkHandoffPanel({ task, people, busy, claim = false, initialRea
   onSubmit: (person: WorkOwnerChoice, reason: string) => void; onClose: () => void;
 }) {
   const current = task.item.owner;
+  // A task nobody was named for is already unclaimed, so putting it back there is not offered.
+  const held = current || { kind: 'unclaimed' as const, id: undefined };
   const choices = people.filter((person): person is WorkOwnerChoice => person.kind !== 'executor'
-    && (!current || person.kind !== current.kind || (person.id || '') !== (current.id || '')));
+    && (person.kind !== held.kind || (person.id || '') !== (held.id || '')));
   const [index, setIndex] = useState(() => Math.max(0, claim ? choices.findIndex(person => person.kind === 'human') : 0));
   const [reason, setReason] = useState(initialReason);
   const person = choices[index];

@@ -1,4 +1,4 @@
-import { workEndOutcomes, workThresholdLapsed, workThresholdOptions, workTouches, workWaitingKinds, type WorkDecision, type WorkEventActor, type WorkItem, type WorkThresholdHit, type WorkTouch, type WorkTouchDeclaration, type WorkWaitHandle } from '../../shared/work';
+import { workEndOutcomes, workThresholdLapsed, workThresholdOptions, workTouchKinds, workTouchNames, workTouches, workWaitingKinds, type WorkDecision, type WorkEventActor, type WorkItem, type WorkThresholdHit, type WorkTouch, type WorkTouchDeclaration, type WorkWaitHandle } from '../../shared/work';
 import { openDecision, recordWorkEvent, WorkError, workScene, type WorkData } from './work-items';
 import { keywordFound, keywordText, type WorkKeywords } from './work-settings';
 
@@ -10,7 +10,6 @@ import { keywordFound, keywordText, type WorkKeywords } from './work-settings';
  */
 
 const touchOrder = Object.keys(workTouches) as WorkTouch[];
-const names = (touches: readonly WorkTouch[]) => touches.map(touch => workTouches[touch]).join('、');
 
 /** What a Being is told when `touches` cannot be read. */
 const declareNext = { next_action: '碰了就列出来，比如 touches:["outward"]；不碰就写 touches:[] 并带 touches_reason', retryable: false };
@@ -56,8 +55,8 @@ function thresholdDraft(item: WorkItem, top: WorkItem, touches: WorkTouch[], req
   const what = (request.instruction || item.goal || item.description || item.title).slice(0, 200);
   const where = top === item ? '' : `（「${top.title.slice(0, 80)}」下面的一件）`;
   return {
-    question: `「${item.title.slice(0, 80)}」${where}要开工，会碰到：${names(touches)}。要做的是：${what}。可以吗？${lapsed ? workThresholdLapsed : ''}`,
-    options: workThresholdOptions(touches),
+    question: `「${item.title.slice(0, 80)}」${where}要开工，会碰到${workTouchKinds(touches)}。要做的是：${what}。可以吗？${lapsed ? workThresholdLapsed : ''}`,
+    options: workThresholdOptions(touches, !!item.projectId),
     recommendation: undefined, rule: undefined,
   };
 }
@@ -88,7 +87,7 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     const declared = touchOrder.filter(touch => known.has(touch));
     recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: request.actor, source: 'human_confirmed', requestedBy: { kind: 'human' },
       title: '门槛放行：人点了「开始」',
-      detail: `这次是人点的开始，不用再问。关键词命中：${hits.map(hit => `${hit.word}（${workTouches[hit.touch]}）`).join('、') || '无'}。申报过的条目：${names(declared) || '无'}。`,
+      detail: `这次是人点的开始，不用再问。关键词命中：${hits.map(hit => `${hit.word}（${workTouches[hit.touch]}）`).join('、') || '无'}。申报过的条目：${workTouchNames(declared) || '无'}。`,
       threshold: { touches: declared, hits } });
     return {};
   }
@@ -100,7 +99,7 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     // Declaring one entry does not carry the others. Every entry a word was found for is declared too, or this dispatch says why it does not count.
     if (stray.length && !reason) {
       const said = stray.map(hit => `${hit.word}（${hit.touch} ${workTouches[hit.touch]}）`).join('；');
-      const some = request.declared?.touches.length ? names(request.declared.touches) : '';
+      const some = request.declared?.touches.length ? workTouchNames(request.declared.touches) : '';
       throw new WorkError('threshold_unconfirmed', some ? `这次派发没有开工：你申报了${some}，要做的事里还有别的门槛词，那些条目你没有申报。命中：${said}。`
         : `这次派发没有开工：要做的事里有门槛词，而你没有申报碰不碰。命中：${said}。`, 409,
       { hits: stray, next_action: some ? '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发'
@@ -108,7 +107,7 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     }
     // The Being has said why the words do not mean what they say. The dispatch goes ahead on its word, which stays on the record as it was written.
     if (stray.length) recordWorkEvent(data, { type: 'threshold_declined', workId: item.id, actor: request.actor, source: 'self_report',
-      title: `申报不碰门槛：${names([...new Set(stray.map(hit => hit.touch))])}`,
+      title: `申报不碰门槛：不算${workTouchKinds([...new Set(stray.map(hit => hit.touch))])}`,
       detail: `命中的词：${stray.map(hit => hit.word).join('、')}。Being 的理由：${reason}`,
       threshold: { touches: touchOrder.filter(touch => known.has(touch)), hits: stray, reason } });
   } else for (const hit of stray) {
@@ -146,7 +145,7 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
   if (!open.length) {
     const by = [...covered.map(rule => `规则 ${rule.id}`), ...new Set(allowed)].map(row => typeof row === 'string' ? row : `决定 ${row.id}（${row.options.find(option => option.id === row.choice)!.label}）`);
     recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: threshold, source: 'human_confirmed', cause: allowed[0] && { kind: 'decision', ref: allowed[0].id },
-      title: `门槛放行：${names(touches)}`, detail: `依据：${by.join('、')}`,
+      title: `门槛放行：${workTouchKinds(touches)}`, detail: `依据：${by.join('、')}`,
       threshold: { touches, ...(covered.length ? { rules: covered.map(rule => rule.id) } : {}), ...(allowed.length ? { decisions: [...new Set(allowed.map(row => row.id))] } : {}) } });
     return { grant };
   }
@@ -165,7 +164,7 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     dispatch: { by: request.actor.kind, sceneId, executor: request.executor, instruction: request.instruction, automatic: request.automatic, declared: request.declared } });
   const at = Date.now();
   const handle: WorkWaitHandle = { kind: 'decision', ref: decision.id };
-  item.waiting = { kind: 'authorization', detail: `开工会碰到${names(open)}，要人拍板`, since: at, handle };
+  item.waiting = { kind: 'authorization', detail: `开工会碰到${workTouchKinds(open)}，要人拍板`, since: at, handle };
   item.updatedAt = at;
   // The dispatch is the Being's account of the item for this turn: it asked, and the question is with a person. The turn gate does not ask it again.
   if (request.actor.kind === 'being') {
@@ -180,6 +179,6 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
 /** What the caller of a dispatch reads when a person has to allow it first. */
 export function thresholdAsk(decision: WorkDecision, data: WorkData) {
   const top = data.items.find(row => row.id === decision.workId);
-  return new WorkError('threshold_ask', `这次派发没有开工：它会碰到${names(decision.threshold!.touches)}，要人先拍板。决定卡开在「${top?.title ?? ''}」上。`, 409,
+  return new WorkError('threshold_ask', `这次派发没有开工：它会碰到${workTouchKinds(decision.threshold!.touches)}，要人先拍板。决定卡开在「${top?.title ?? ''}」上。`, 409,
     { decision_id: decision.id, next_action: '不用重发，也不用 @task end：这件任务已经读成「等你」，人拍板后你会被叫醒', retryable: false });
 }

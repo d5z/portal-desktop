@@ -20,7 +20,7 @@ import { workHere, type WorkHere } from './work-here';
 import { autoRun, schedule } from './work-next';
 import { keywordChange, settingChange, workSettings, WorkSettings, type WorkSettingKey } from './work-settings';
 import { judgeThreshold, thresholdAsk, touchDeclaration } from './work-threshold';
-import { requireBlockers, clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
+import { requireBlockers, clearWaiting, closedMessage, withdrawThresholdOnStart, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
@@ -1130,7 +1130,7 @@ export class WorkNetwork {
     let refused = false;
     let runDirectory: string | undefined;
     try {
-      if (launchId) launch = { id: launchId, sceneId, status: 'starting', ...(grant ? { grant } : {}) };
+      if (launchId) launch = { id: launchId, sceneId, status: 'starting', ...(grant ? { grant } : {}), ...(selection?.requestedBy.kind === 'human' ? { byPerson: true as const } : {}) };
       const snapshot = await this.snapshot();
       if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
       // A run that is still out is named first, with how to look at it. What is left for the next check is a run that has ended and is not collected yet.
@@ -1249,6 +1249,9 @@ export class WorkNetwork {
           cause: options.automatic && { kind: 'system', ref: options.automatic }, title: `开始执行：${options.executor}`,
           requestedBy: options.requestedBy && { kind: options.requestedBy.kind, id: options.requestedBy.id } });
       }
+      // A person started the item and the executor has answered with a run: whether this dispatch may start is no longer a
+      // question (SPEC-S6b 6.3). A start the executor did not take never gets here, and leaves the card as it was.
+      if (options.requestedBy?.kind === 'human' || recorded?.byPerson) withdrawThresholdOnStart(state, saved, options.requestedBy?.kind === 'human' ? options.requestedBy : { kind: 'human' });
       (saved.runPlans ??= {})[taskId] = options.planVersion;
       if (options.declared) (saved.runTouches ??= {})[taskId] = options.declared;
       if (options.goalRevision) (saved.runGoals ??= {})[taskId] = options.goalRevision;
@@ -1541,7 +1544,7 @@ export class WorkNetwork {
       return made;
     });
     if (changed) await this.items.appendEvent(endpoint, { type: 'settings_changed', actor, source: workActorSource(actor), keyword: { touch, word, change },
-      title: `设置改动：${workTouches[touch]}的关键词${change === 'added' ? '加了' : '删了'}「${word}」`, detail: reason || undefined });
+      title: `设置改动：「${workTouches[touch]}」这一类${change === 'added' ? '加了' : '删了'}「${word}」这个词`, detail: reason || undefined });
     return this.settingsView(endpoint);
   }
   /**

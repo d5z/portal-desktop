@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkRulesEntry, type WorkRulesInitial } from '../desktop/renderer/app/components/work-rules';
@@ -9,7 +10,9 @@ import { WorkModel } from '../desktop/renderer/app/models/work';
 import { WorkBoardModel, workBoardViews, workClock, workHanded, workTold } from '../desktop/renderer/app/models/work-board';
 import { workSettingRefusals, workSettings, workThresholdOptions, type WorkDecision, type WorkEvent, type WorkSettingsView } from '../desktop/renderer/app/models/work-view';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
-import { endpoint, scheduleFixture } from './work-schedule-fixture';
+import type { SceneTask, SubagentStep } from '../desktop/shared/types';
+import { withoutKeywordSlots } from './support/work-keyword-slots';
+import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
 
 // S6a 1.1–1.6: 「规则与设置」, 「交给你看」 and the decision card whose options are its buttons. The page is drawn the way
 // work-ui.test.ts draws it, to static markup. Where the task service answers, it is the real one, in a temporary
@@ -113,7 +116,8 @@ const setting = (html: string, label: string) => {
 /** The words of one kind, with their forms. */
 const group = (html: string, touch: string) => new RegExp(`<section[^>]*aria-labelledby="work-keywords-${touch}"[^>]*>.*?</section>`, 's').exec(html)![0];
 const labels = { grace: workSettings.graceMinutes.label, limit: workSettings.autoRunLimit.label, hours: workSettings.autoRunHours.label };
-const titles = ['删不掉、撤不回的', '会被外面的人看到的', '要花钱的', '会动到别人东西的'];
+/** The one name each kind goes by, on this panel and everywhere else (SPEC-S6b 6.2). Written out here, not read from the code. */
+const titles = ['撤不回的', '会被外面看到的', '要花钱的', '会动到别人东西的'];
 
 describe('1.1 the way in', () => {
   it('names the three settings the way SPEC-S6a 1.2 does', () => {
@@ -214,7 +218,7 @@ describe('1.1 the way in', () => {
     const open = panel(board);
     expect(readable(open)).toContain('有 3 处是 Being 改的，你之前没看过。下面标了「你还没看过」。');
     expect([...open.matchAll(/<li data-fresh="true">(.*?)<\/li>/gs)].map(match => match[1].replace(/<[^>]*>/g, ''))).toEqual([
-      '你还没看过Being 在「会被外面的人看到的」里加了「群发」 · 5 小时前 · 理由：群发是发给外面的人看的',
+      '你还没看过Being 在「会被外面看到的」里加了「群发」 · 5 小时前 · 理由：群发是发给外面的人看的',
       '你还没看过Being 把「连续做完几件没人看就停下」从 10 件改成 5 件 · 3 小时前 · 没写理由',
       '你还没看过Being 登记了 /Users/you/Projects/site-copy · 4 小时前 · 理由：定价页的文案在这个仓库里，要改就得先登记',
     ]);
@@ -246,7 +250,7 @@ describe('1.1 the way in', () => {
     expect((await settings()).unseen).toEqual([]);
     const fresh = [...panel(board).matchAll(/<li data-fresh="true">(.*?)<\/li>/gs)].map(match => match[1].replace(/<[^>]*>/g, ''));
     expect(fresh).toEqual([
-      'Being 在「会被外面的人看到的」里加了「群发」 · 刚刚 · 没写理由',
+      'Being 在「会被外面看到的」里加了「群发」 · 刚刚 · 没写理由',
       `Being 把「${labels.limit}」从 10 件改成 4 件 · 刚刚 · 没写理由`,
       `Being 登记了 ${realpathSync(root)} · 刚刚 · 理由：要在这个目录里干活`,
     ].map(line => `你还没看过${line}`));
@@ -407,8 +411,8 @@ describe('1.3 when the Being asks first', () => {
     // Each word is a block of its own with a way to remove it, and each kind ends in a box that adds one.
     const words = board.settings!.keywords;
     expect(tabStops(ask)).toEqual([
-      ...words.irreversible.map(word => `删掉「${word}」`), '给「删不掉、撤不回的」加一个词',
-      ...words.outward.map(word => `删掉「${word}」`), '给「会被外面的人看到的」加一个词',
+      ...words.irreversible.map(word => `删掉「${word}」`), '给「撤不回的」加一个词',
+      ...words.outward.map(word => `删掉「${word}」`), '给「会被外面看到的」加一个词',
       ...words.spend.map(word => `删掉「${word}」`), '给「要花钱的」加一个词',
       '给「会动到别人东西的」加一个词',
     ]);
@@ -471,8 +475,8 @@ describe('1.3 when the Being asks first', () => {
     await board.openRules();
     const list = /<ol[^>]*aria-label="最近改过的词"[^>]*>(.*?)<\/ol>/s.exec(panel(board))![1];
     expect(list.split('</li>').filter(Boolean).map(row => row.replace(/<[^>]*>/g, ''))).toEqual([
-      '你还没看过Being 在「会被外面的人看到的」里加了「群发」 · 5 小时前 · 理由：群发是发给外面的人看的',
-      `你从「要花钱的」里删了「订阅」 · ${workClock(board.settings!.keywordChanges[0].at)} · 理由：订阅邮件列表不花钱`,
+      '你还没看过Being 在「会被外面看到的」里加了「群发」 · 5 小时前 · 理由：群发是发给外面的人看的',
+      `你从「要花钱的」里删了「订阅」 · ${workClock(board.settings!.keywordChanges[0].at)} · 理由：订阅邮件列表是免费的`,
     ]);
     const { board: live } = await liveBoard();
     await live.openRules();
@@ -592,7 +596,7 @@ describe('1.5 the decision card', () => {
     expect([...html.matchAll(/<li[^>]*><button[^>]*>([^<]+)<\/button><span>([^<]+)<\/span><\/li>/g)].map(match => [match[1], match[2]])).toEqual([
       ['这次可以', '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。'],
       ['不行', '这次不开工；会告诉 Being，由它决定这件任务接下来怎么办。'],
-      ['这一类以后你自己定', '这次马上按原样开工，并记成一条规则：这个项目里碰「对外」的派发以后不再问你，在「规则与设置」里随时能撤销。'],
+      ['这一类以后你自己定', '这次马上按原样开工，并记成一条规则：这个项目里碰到「会被外面看到的」这种事，以后不用先问你；在「规则与设置」里随时能撤销。'],
     ]);
     expect(tabStops(html)).toEqual(['这次可以', '不行', '这一类以后你自己定', '先不决定']);
     expect(html).not.toMatch(/选 [A-C]/);
@@ -640,13 +644,13 @@ describe('1.5 the decision card', () => {
     await board.decide(asked, 'always');
     const standing = block(panel(board), 'standing');
     expect(said(standing)).toContain('2 条在用。');
-    expect(said(standing)).toContain(`在用：官网改版里碰「对外」的派发不用问 · 你 · ${workClock(NOW)} 定的`);
+    expect(said(standing)).toContain(`在用：官网改版里碰到「会被外面看到的」这种事，不用先问你 · 你 · ${workClock(NOW)} 定的`);
     // The newest rule in force is first.
-    expect(tabStops(standing)).toEqual(['撤销这条规则：碰「对外」的派发不用问', '撤销这条规则：碰「花钱」的派发不用问']);
+    expect(tabStops(standing)).toEqual(['撤销这条规则：碰到「会被外面看到的」这种事，不用先问你', '撤销这条规则：碰到「要花钱的」这种事、并且带「续费」这个词，不用先问你']);
     // Taken back, it stays in sight and no longer offers 撤销.
     await board.revokeRule(board.rules.find(rule => rule.fromDecision === asked.id)!);
-    expect(said(block(panel(board), 'standing'))).toContain(`已撤销：官网改版里碰「对外」的派发不用问 · 你 · ${workClock(NOW)} 定的 · ${workClock(NOW)} 撤销`);
-    expect(tabStops(block(panel(board), 'standing'))).toEqual(['撤销这条规则：碰「花钱」的派发不用问']);
+    expect(said(block(panel(board), 'standing'))).toContain(`已撤销：官网改版里碰到「会被外面看到的」这种事，不用先问你 · 你 · ${workClock(NOW)} 定的 · ${workClock(NOW)} 撤销`);
+    expect(tabStops(block(panel(board), 'standing'))).toEqual(['撤销这条规则：碰到「要花钱的」这种事、并且带「续费」这个词，不用先问你']);
   });
 
   it('does the same against the task service: the answer makes the rule, and the panel has it at the next look', async () => {
@@ -670,7 +674,7 @@ describe('1.5 the decision card', () => {
     expect(board.rules).toMatchObject([{ project: project.id, touch: 'outward', fromDecision: asked.id }]);
     const standing = block(panel(board), 'standing');
     expect(said(standing)).toContain('1 条在用。');
-    expect(said(standing)).toContain(`在用：${project.name}里碰「对外」的派发不用问 · 你 · `);
+    expect(said(standing)).toContain(`在用：${project.name}里碰到「会被外面看到的」这种事，不用先问你 · 你 · `);
     expect((await person('settings')).body.data.rules).toHaveLength(1);
 
     // The card folds into its line, and says the Being was told once it has been.
@@ -728,14 +732,15 @@ describe('words, and the keyboard', () => {
     const text = readable(pages.join('\n'));
     for (const line of ['什么时候先问你', 'Being 自己能跑多远', '你答过「以后你自己定」的事', '要写一句为什么', '只能填 1 到 100 之间的数（件）', '已经在这一类里了', '没有可以撤回的改动', '读不到', '已撤销'])
       expect(text, line).toContain(line);
-    expect(found(text, forbidden)).toEqual([]);
+    // SPEC-S6b 6.1: the forbidden words are looked for in the page's own wording, with what the word blocks hold left out.
+    expect(found(readable(withoutKeywordSlots(pages.join('\n'))), forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
     expect(text).not.toMatch(keys);
     expect(text).not.toMatch(/\/api\/|settings|keywords|@work|@task/);
     expect(board.problem).toBeUndefined();
   });
 
-  it('prints none of them in 「规则与设置」 over real tasks before anything was changed, but for the one default word the task service ships', async () => {
+  it('prints none of them in 「规则与设置」 over real tasks before anything was changed: the panel with the words the task service ships reads clean', async () => {
     const { board } = await liveBoard();
     await board.openRules();
     const html = panel(board);
@@ -745,13 +750,49 @@ describe('words, and the keyboard', () => {
       'Being 还没有自己登记过项目目录。它登记了，这里会多一行。', '还没有规则。开工前问你的时候，点「这一类以后你自己定」，这里就会多一条。'])
       expect(text, line).toContain(line);
     expect(found(text, retired)).toEqual([]);
-    // NOT CLEAN, and written down rather than let off: SPEC-S5b 1.1 makes `truncate` a default keyword, the panel shows
-    // every keyword as it is, and `truncate` has the letters of the forbidden `run` in it. The list above is not
-    // shortened for it. This pins that it is the only hit, so that nothing else can hide behind it; REPORT-S6a 0.1
-    // asks which of the two gives way.
+    // SPEC-S6b 6.1 (REPORT-S6a 0.1 asked which of the two gives way). SPEC-S5b 1.1 makes `truncate` a default keyword and
+    // the panel shows every keyword as it is; the letters of the forbidden `run` are in it. A keyword is data, typed by a
+    // person or the Being, so the scan reads the page with the word blocks emptied. The lists are the ones at the top
+    // of this file, unshortened, and the panel is the real one: the word is on it, twice, and the scan is clean.
     expect(board.settings!.keywords.irreversible).toContain('truncate');
-    expect(found(text, forbidden)).toEqual(['run']);
     expect([...text.matchAll(/[^\n]*run[^\n]*/gi)].map(match => match[0])).toEqual(['truncate', '删掉「truncate」']);
+    expect(found(readable(withoutKeywordSlots(html)), forbidden)).toEqual([]);
+  });
+
+  it('leaves out of that scan the word blocks and nothing else: the same letters anywhere else on the panel are reported', async () => {
+    const { board } = await liveBoard();
+    await board.openRules();
+    const html = panel(board);
+    const words = Object.values(board.settings!.keywords).flat();
+    const lines = (text: string) => text.split('\n').filter(Boolean);
+    const scan = (page: string) => found(readable(withoutKeywordSlots(page)), forbidden);
+
+    // What the emptying takes away is each word once and its echo in the name of its own button once. Every other line is still read.
+    const whole = lines(readable(html)), emptied = lines(readable(withoutKeywordSlots(html)));
+    expect(words.length).toBeGreaterThan(10);
+    expect(whole.filter(line => !emptied.includes(line)).sort()).toEqual([...words, ...words.map(word => `删掉「${word}」`)].sort());
+    expect(emptied.filter(line => line === '删掉「」')).toHaveLength(words.length);
+    expect(emptied.filter(line => line !== '删掉「」')).toEqual(whole.filter(line => !words.includes(line) && !/^删掉「.*」$/.test(line)));
+    for (const line of ['什么时候先问你', '撤不回的', '给「撤不回的」加一个词', 'Being 自己能跑多远', '你答过「以后你自己定」的事']) expect(emptied, line).toContain(line);
+
+    // 1. Wording of the page with `run` in it, inside the same block of the panel and right beside the word blocks, is reported.
+    const sentence = 'Being 派出去的活里出现这些词，开工前会先问你。你自己点「开始」不会被问。';
+    expect(html).toContain(`<p>${sentence}</p>`);
+    expect(scan(html.replace(sentence, `${sentence}每次 run 之前都查。`))).toEqual(['run']);
+    expect(scan(html.replace('>撤不回的<span', '>撤不回的（dry run 不算）<span'))).toEqual(['run']);
+    // 2. So is a name read out by assistive technology that is not the name of a word block's own button.
+    expect(scan(html.replace('aria-label="给「撤不回的」加一个词"', 'aria-label="给「撤不回的」加一个词，下一次 run 生效"'))).toEqual(['run']);
+    // 3. The panel's own form that asks why a word is removed says the word again, outside its block. That is read too:
+    //    the form for `truncate` is reported, and the form for a word without those letters is not.
+    expect(readable(panel(board, { removing: { touch: 'irreversible', word: 'truncate' } }))).toContain('为什么删掉「truncate」（必填）');
+    expect(scan(panel(board, { removing: { touch: 'irreversible', word: 'truncate' } }))).toEqual(['run']);
+    expect(scan(panel(board, { removing: { touch: 'irreversible', word: 'rm -rf' } }))).toEqual([]);
+    // 4. Only the echo of the block's own word is taken out of its button: any other name there, or one more attribute, is read.
+    const block = /<span data-slot="keyword">truncate<\/span><button[^>]*aria-label="删掉「truncate」"[^>]*>/.exec(html)![0];
+    expect(scan(html.replace(block, block.replace('删掉「truncate」', '删掉「run」')))).toEqual(['run']);
+    expect(scan(html.replace(block, block.replace('aria-label="删掉「truncate」"', 'aria-label="删掉「truncate」" title="run"')))).toEqual(['run']);
+    // 5. And every forbidden word is still found when it is wording: none got lost with the blocks.
+    expect(scan(`${html}<p>${forbidden.join('，')}</p>`)).toEqual(forbidden);
   });
 
   it('prints none of them in 交给你看 or on a card that asks about a dispatch, open and answered', async () => {
@@ -788,13 +829,13 @@ describe('words, and the keyboard', () => {
     const stops = tabStops(panel(board));
     expect(stops).toEqual([
       '回到任务',
-      ...words.irreversible.map(word => `删掉「${word}」`), '给「删不掉、撤不回的」加一个词',
-      ...words.outward.map(word => `删掉「${word}」`), '给「会被外面的人看到的」加一个词',
+      ...words.irreversible.map(word => `删掉「${word}」`), '给「撤不回的」加一个词',
+      ...words.outward.map(word => `删掉「${word}」`), '给「会被外面看到的」加一个词',
       ...words.spend.map(word => `删掉「${word}」`), '给「要花钱的」加一个词',
       '给「会动到别人东西的」加一个词',
       `把「${labels.grace}」改成多少分钟`, `把「${labels.limit}」改成多少件`, `把「${labels.hours}」改成多少小时`,
       '撤回上一次改动',
-      '撤销这条规则：碰「花钱」的派发不用问',
+      '撤销这条规则：碰到「要花钱的」这种事、并且带「续费」这个词，不用先问你',
     ]);
     // Nothing that can be used is left out: every control that is not disabled is a stop, and none is taken out of the order.
     const html = panel(board, { setting: { key: 'autoRunLimit', value: '50', reason: '这周都在出差' }, removing: { touch: 'spend', word: '付费', reason: '太宽' }, adding: { touch: 'others', word: '同事的分支' } });
@@ -836,5 +877,89 @@ describe('1.6 the samples', () => {
     expect(settings!.unseen.map(id => listed.find(row => row.id === id)?.by)).toEqual(['being', 'being', 'being']);
     expect(items.find(row => row.id === 'work_sample_pricing')).toMatchObject({ parentId: '', deliveries: [{ version: 1, registeredBy: '阿青' }] });
     expect(decisions.filter(row => row.threshold)).toMatchObject([{ status: 'open', workId: 'work_sample_publish' }]);
+  });
+});
+
+describe('S6b 6.3 the person starts a task whose question nobody answered', () => {
+  /** The real task service with one executor, Codex, played here: a run stays out until `fail` ends it. */
+  async function withCodex() {
+    const live = await liveBoard();
+    const native: SceneTask[] = [];
+    const steps = new Map<string, SubagentStep[]>();
+    live.network.bridge = new AgentBridge([{
+      id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
+      list: async () => ({ projects: [], tasks: native }),
+      start: async (directory, message) => {
+        const nativeId = `n${native.length + 1}`;
+        native.push({ id: `agent_codex_${nativeId}`, nativeId, executor: 'codex', workdir: directory, status: 'running', createdAt: Date.now(), sceneId: '', brief: message });
+        steps.set(nativeId, [{ at: Date.now(), kind: 'started', input: message }]);
+        return nativeId;
+      },
+      read: async nativeId => {
+        const task = native.find(row => row.nativeId === nativeId)!;
+        return { taskId: task.id, steps: [], turns: [{ task: { ...task, id: `${task.id}:turn` }, steps: steps.get(nativeId)! }] };
+      },
+      send: async () => {}, cancel: async () => {}, close() {},
+    }]);
+    const fail = async (taskId: string, output: string) => {
+      const task = native.find(row => row.id === taskId)!;
+      steps.get(task.nativeId!)!.push({ at: Date.now(), kind: 'message', output });
+      Object.assign(task, { status: 'failed', endedAt: Date.now() });
+      live.network.bridge!.invalidate();
+      await live.network.collectResults();
+    };
+    const project = (await (await fetch('beings://desktop/api/subagent/projects', { method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directory: live.root }) })).json()) as { id: string };
+    live.board.sceneId = scene.scene_id;
+    return { ...live, native, fail, project };
+  }
+  const detail = (html: string) => /<article[^>]*aria-labelledby="work-detail-title".*<\/article>/s.exec(html)?.[0] ?? html;
+
+  it('leaves the card a question while the task is only opened, and once the person presses the button folds it into 已作废 with why, in the card and in the updates', async () => {
+    const { board, atTask, person, calls, native, fail, project, decisions } = await withCodex();
+    // A task whose first round failed, which the Being then sends out again: the dispatch is stopped and asks.
+    const id = (await atTask('note', { title: '给客户发版本说明', checks: ['客户收到了'], projectId: project.id })).item_id as string;
+    expect((await person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex' })).status).toBe(201);
+    await fail('agent_codex_n1', '连不上发信服务');
+    const asked = await atTask('dispatch', { item_id: id, executor: 'codex', touches: ['outward'] });
+    expect(asked).toMatchObject({ ok: false, error: { code: 'threshold_ask' } });
+    const question = '「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？';
+
+    // 1. Only opening the task: the page reads, writes nothing, and the card is still a question with its three answers.
+    calls.length = 0;
+    await board.load();
+    board.open(id);
+    const opened = detail(render(board));
+    for (let again = 0; again < 2; again++) { await board.load(); board.open(id); render(board); }
+    expect(calls).toEqual([]);
+    expect((await decisions()).map(row => [row.id, row.status])).toEqual([[asked.decision_id, 'open']]);
+    expect(said(opened)).toContain(question);
+    expect(said(opened)).not.toContain('已作废');
+    const card = /<section[^>]*aria-labelledby="work-decision-[^"]*".*?<\/section>/s.exec(opened)?.[0] ?? opened;
+    expect([...card.matchAll(/<li[^>]*><button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['这次可以', '不行', '这一类以后你自己定']);
+    // The button a person starts the task with is on the same page, enabled.
+    expect(button(opened, '再执行一轮')).toEqual({ disabled: false });
+
+    // 2. The person presses it.
+    const task = board.tasks.find(row => row.item.id === id)!;
+    expect(await board.start(task)).toBe(true);
+    expect(calls.map(call => [call.method, call.path])).toEqual([['POST', `items/${id}/runs`]]);
+    expect(native).toHaveLength(2);
+    board.open(id);
+    const after = detail(render(board));
+    // The card is one line, in the shape of a card whose task was put back, and it says why. Nothing is left to press on it.
+    expect(said(after)).toContain(`已作废：${question} · 你自己点了「开始」，这个问题不用再答`);
+    for (const name of ['这次可以', '不行', '这一类以后你自己定', '先不决定', '怎么改主意', '现在决定']) expect(after, name).not.toMatch(new RegExp(`<button[^>]*>${name}`));
+    // The updates of the task say what happened to the card and why.
+    expect(said(after)).toContain(`决定作废：${question}`);
+    expect(said(after)).toContain('人自己点了「开始」，这件任务已经开工。这张没有人答的卡随之作废，不用再答；三个选项一个都没有选。');
+    // No answer was written anywhere: the decision has no choice, and no rule came of it.
+    expect((await decisions())[0]).toMatchObject({ status: 'withdrawn', withdrawnBy: 'started' });
+    expect((await decisions())[0]).not.toHaveProperty('choice');
+    expect(board.rules).toEqual([]);
+    expect((await person('rules')).body.data).toEqual([]);
+    // And what the page now prints is clear of both word lists.
+    expect(found(readable(after), forbidden)).toEqual([]);
+    expect(found(readable(after), retired)).toEqual([]);
   });
 });

@@ -283,7 +283,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           </details>;
         })}
       </div> : <p className={styles.empty}>还没有执行过。{item.executor ? '执行器开始做以后，每一轮会在这里留一行。'
-        : item.owner ? `现在由${workOwnerLabel(item.owner)}负责，还没有派给执行器。` : '这个任务没有记负责人，也没有派给执行器。点上面的负责人交给一个。'}</p>}
+        : item.owner && item.owner.kind !== 'unclaimed' ? `现在由${workOwnerLabel(item.owner)}负责，还没有派给执行器。`
+          : '这个任务还在待认领：没有人负责，也没有派给执行器。点上面的「待认领」，就能交给一个人。'}</p>}
       {(item.ownerHistory?.length || 0) > 1 && <p className={styles.meta}>换过 {item.ownerHistory!.length - 1} 次负责人：{item.ownerHistory!.map(owner => workOwnerLabel(owner)).join(' → ')}</p>}
     </Section>
 

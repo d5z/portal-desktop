@@ -72,7 +72,7 @@ export function keywordFound(text: string, word: string) {
  */
 export function keywordChange(current: WorkKeywords, input: { touch?: unknown; add?: unknown; remove?: unknown; reason?: unknown }, actor: WorkEventActor) {
   const touch = keywordTouches.find(row => row === input.touch);
-  if (!touch) throw new WorkError('invalid_argument', input.touch === 'ambiguous' ? `${workTouches.ambiguous}（ambiguous）没有关键词：它只认申报。` : `touch 无效：只能是 ${keywordTouches.join(' / ')}。`);
+  if (!touch) throw new WorkError('invalid_argument', input.touch === 'ambiguous' ? `「${workTouches.ambiguous}」这一类（ambiguous）没有关键词：它只认申报。` : `touch 无效：只能是 ${keywordTouches.join(' / ')}。`);
   const change = input.add !== undefined && input.remove === undefined ? 'added' as const : input.remove !== undefined && input.add === undefined ? 'removed' as const : undefined;
   const said = change === 'added' ? input.add : input.remove;
   if (!change || typeof said !== 'string' || !keywordText(said) || said.length > 80)

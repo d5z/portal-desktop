@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workSelfExecutor, workSelfRun, workSources, workTouches, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkAuthRule, type WorkTouchDeclaration, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
+import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workSelfExecutor, workSelfRun, workSources, workRuleCovers, workRulePlace, workTouchNames, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkAuthRule, type WorkTouchDeclaration, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
 import { taskAddChecks, taskChecksCap, taskDispatchSelf } from '../../shared/work-task';
 import { AgentError, type ErrorNext } from '../agent-bridge/types';
 import { gateDecisionDraft, gatePrompt } from './work-gate';
@@ -211,7 +211,26 @@ function decisionDraft(input: { question?: unknown; options?: unknown; recommend
 }
 
 /** What a decision that went with its item answers to anyone who would still settle it. */
-const withdrawnMessage = '这张决定卡已经作废：它所在的任务被放回了，问题随之撤回。';
+/** What answering or deferring a withdrawn decision is refused with: it says why the question is gone. */
+const withdrawnMessage = (decision: WorkDecision) => decision.withdrawnBy === 'started' ? '这张决定卡已经作废：人自己点了「开始」，任务已经开工，这个问题不用再答。'
+  : '这张决定卡已经作废：它所在的任务被放回了，问题随之撤回。';
+
+/**
+ * A person started `item` themselves and the executor has answered with a run. The question whether a dispatch of this
+ * item may start (D10), still unanswered, is no longer a question: the card is withdrawn, the same way a card goes when
+ * its item is put back, and an update says why. None of its options is taken: no choice, no rule, no 「这次可以」.
+ */
+export function withdrawThresholdOnStart(data: WorkData, item: WorkItem, actor: WorkEventActor) {
+  for (const row of data.decisions || []) {
+    if (row.threshold?.itemId !== item.id || (row.status !== 'open' && row.status !== 'deferred')) continue;
+    Object.assign(row, { status: 'withdrawn', withdrawnBy: 'started', deferReason: undefined, reviewAt: undefined });
+    recordWorkEvent(data, { type: 'decision_withdrawn', workId: item.id, actor, source: workActorSource(actor), cause: { kind: 'decision', ref: row.id },
+      title: `决定作废：${row.question}`, detail: '人自己点了「开始」，这件任务已经开工。这张没有人答的卡随之作废，不用再答；三个选项一个都没有选。' });
+    // Whoever waited for the card, the item itself or the top-level item above it, has nothing to wait for any more.
+    for (const waiter of data.items) if (waiter.waiting?.handle?.kind === 'decision' && waiter.waiting.handle.ref === row.id)
+      clearWaiting(data, waiter, actor, '人自己点了「开始」，等的那张决定卡作废了，等待随之结束。');
+  }
+}
 
 /** Saves a decision together with its `decision_opened` event. */
 export function openDecision(data: WorkData, draft: ReturnType<typeof decisionDraft>, workId: string | undefined, actor: WorkEventActor, sceneId = actor.sceneId, threshold?: WorkDecision['threshold']) {
@@ -447,7 +466,7 @@ export class WorkItems {
       data.items.push(item);
       recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
         detail: [criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : '',
-          declared ? declared.touches.length ? `申报碰到：${declared.touches.map(touch => workTouches[touch]).join('、')}` : `申报不碰门槛：${declared.reason}` : ''].filter(Boolean).join('。') || undefined,
+          declared ? declared.touches.length ? `申报碰到：${workTouchNames(declared.touches)}` : `申报不碰门槛：${declared.reason}` : ''].filter(Boolean).join('。') || undefined,
         ...(owner ? { owner: { kind: owner.kind } } : {}), ...(declared ? { threshold: { touches: declared.touches, reason: declared.reason } } : {}) });
       return item;
     });
@@ -512,7 +531,7 @@ export class WorkItems {
       if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
       if (decision.status === 'decided')
         throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了：${decision.options.find(row => row.id === decision.choice)?.label}`, 409);
-      if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage, 409);
+      if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage(decision), 409);
       // Whether a dispatch may cross a threshold is a person's to say. A Being that answered it would be allowing itself.
       if (decision.threshold && input.actor.kind !== 'human') throw new WorkError('forbidden_boundary', '这张卡问的是能不能越过门槛，只有人能拍板。等人拍，拍了你会被叫醒。', 403);
       const option = decision.options.find(row => row.id === input.choice);
@@ -533,7 +552,7 @@ export class WorkItems {
           const rule: WorkAuthRule = { id: 'rule_' + randomUUID(), project: waiter.projectId, touch, ...(keyword ? { keyword } : {}), by: decidedBy, at: decision.decidedAt!, fromDecision: decision.id };
           (data.authRules ??= []).push(rule);
           recordWorkEvent(data, { type: 'rule_created', workId: waiter.id, actor: { ...input.actor, display: decidedBy }, source: 'human_confirmed', cause: { kind: 'decision', ref: decision.id },
-            title: `授权规则生成：这个项目里碰「${workTouches[touch]}」${keyword ? `、带「${keyword}」` : ''}的派发以后不再问`, detail: `规则 ${rule.id}，随时可以撤销。`, threshold: { touches: [touch], rules: [rule.id] } });
+            title: `授权规则生成：${workRulePlace(!!waiter.projectId)}${workRuleCovers(touch, keyword)}，以后不用先问`, detail: `规则 ${rule.id}，随时可以撤销。`, threshold: { touches: [touch], rules: [rule.id] } });
         }
         // 「不行」 to a rule that would have started by itself stops the rule: it does not ask again at every patrol.
         const rule = dispatch.automatic && waiter[dispatch.automatic];
@@ -555,7 +574,7 @@ export class WorkItems {
       const decision = data.decisions!.find(row => row.id === id);
       if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
       if (decision.status === 'decided') throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了，不能再暂缓。`, 409);
-      if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage, 409);
+      if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage(decision), 409);
       Object.assign(decision, { status: 'deferred', deferReason: reason, reviewAt: input.reviewAt });
       recordWorkEvent(data, { type: 'decision_deferred', workId: decision.workId, actor: input.actor, source: workActorSource(input.actor),
         cause: { kind: 'decision', ref: decision.id }, title: `决定暂缓：${decision.question}`, detail: reason });
@@ -572,7 +591,7 @@ export class WorkItems {
       if (rule.revokedAt) throw new WorkError('already_exists', `这条授权规则已经由 ${rule.revokedBy} 撤销了。`, 409);
       Object.assign(rule, { revokedAt: Date.now(), revokedBy });
       recordWorkEvent(data, { type: 'rule_revoked', actor, source: 'human_confirmed', cause: { kind: 'decision', ref: rule.fromDecision },
-        title: `授权规则撤销：碰「${workTouches[rule.touch]}」${rule.keyword ? `、带「${rule.keyword}」` : ''}的派发重新要问`, detail: `规则 ${rule.id}`, threshold: { touches: [rule.touch], rules: [rule.id] } });
+        title: `授权规则撤销：${workRuleCovers(rule.touch, rule.keyword)}，重新要先问`, detail: `规则 ${rule.id}`, threshold: { touches: [rule.touch], rules: [rule.id] } });
       return rule;
     });
   }
@@ -829,7 +848,7 @@ export class WorkItems {
           if (!waited || (waited.workId !== item.id && waited.threshold?.itemId !== item.id)) throw new WorkError('not_found', `这个任务上没有这个决定：${ref}`, 404);
           if (waited.status !== 'open') throw new WorkError('invalid_argument', waited.status === 'decided'
             ? `这个决定已经定了（${waited.options.find(row => row.id === waited.choice)?.label}），没有可等的。按决定接着做，或交代别的去向。`
-            : waited.status === 'withdrawn' ? '这个决定已经作废了（任务放回时撤回的），不能拿来等。还要人定，就重新问一次（outcome: ask）。'
+            : waited.status === 'withdrawn' ? `这个决定已经作废了（${waited.withdrawnBy === 'started' ? '人自己点「开始」开了工，问题不用再答' : '任务放回时撤回的'}），不能拿来等。还要人定，就重新问一次（outcome: ask）。`
             : '这个决定被暂缓了，不是待定的，不能拿来等。要人现在定，就重新问一次（outcome: ask）。');
           handle = { kind: 'decision', ref };
           waiting = { kind: waited.threshold ? 'authorization' : 'human_decision', detail: detail || waited.question, since: at, handle };
@@ -859,7 +878,7 @@ export class WorkItems {
         clearWaiting(data, item, actor, `放回排队：${reason}`);
         // What was asked about the item goes back with it: nobody is on it, so nobody waits for the answer.
         for (const row of unanswered) {
-          Object.assign(row, { status: 'withdrawn', deferReason: undefined, reviewAt: undefined });
+          Object.assign(row, { status: 'withdrawn', withdrawnBy: 'putback', deferReason: undefined, reviewAt: undefined });
           recordWorkEvent(data, { type: 'decision_withdrawn', workId: item.id, actor, source: workActorSource(actor), cause: { kind: 'decision', ref: row.id },
             title: `决定作废：${row.question}`, detail: '任务被放回，这张没有人答的决定卡随之作废。' });
           // An item below this one that waited for the card to be dispatched has nothing to wait for any more.

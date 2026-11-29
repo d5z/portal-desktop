@@ -1,15 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { workAgo, workClock, type WorkBoardModel } from '../models/work-board';
-import { workSettingRefusals, type WorkKeywordTouch, type WorkSettingMeta } from '../models/work-view';
+import { workSettingRefusals, workTouches, type WorkKeywordTouch, type WorkSettingMeta } from '../models/work-view';
 import { WorkAuthRules } from './work-auth-rules';
 import { WorkProblemNote } from './work-notices';
 import styles from './work-board.module.scss';
 import shell from './work.module.scss';
 
-/** The four kinds of thing a keyword stands for, in the words a person would use for them, in the order they are shown. */
-const kinds: readonly (readonly [WorkKeywordTouch, string])[] = [
-  ['irreversible', '删不掉、撤不回的'], ['outward', '会被外面的人看到的'], ['spend', '要花钱的'], ['others', '会动到别人东西的'],
-];
+/** The four kinds of thing a keyword stands for, in the order they are shown. Each goes by its one name, the same the cards, the rules and the updates use. */
+const kinds: readonly (readonly [WorkKeywordTouch, string])[] = (['irreversible', 'outward', 'spend', 'others'] as const).map(touch => [touch, workTouches[touch]]);
 /** Who made a change, as the start of a sentence. */
 const who = { human: '你', being: 'Being ', system: '系统' } as const;
 const day = 24 * 60 * 60_000;
@@ -75,6 +73,9 @@ function Setting({ meta, value, busy, initial, onChange }: {
 /**
  * The words of one kind. Each word is a small block that can be removed, and the box at the end adds one. Removing a
  * word lets more through without asking, so it needs a sentence that says why; adding one needs none.
+ *
+ * What a block holds is what a person or the Being typed, not wording of this page: it is marked `data-slot="keyword"`,
+ * so a reading of the page's own words can leave it out, together with its echo in the name of the block's button.
  */
 function Keywords({ touch, title, words, busy, initial, onAdd, onRemove }: {
   touch: WorkKeywordTouch; title: string; words: readonly string[]; busy: boolean; initial?: WorkRulesInitial;
@@ -92,7 +93,7 @@ function Keywords({ touch, title, words, busy, initial, onAdd, onRemove }: {
   return <section className={styles.keywordGroup} aria-labelledby={`work-keywords-${touch}`}>
     <h4 id={`work-keywords-${touch}`}>{title}<span className={styles.meta}>{words.length} 个词</span></h4>
     {words.length ? <ul className={styles.keywords} aria-label={`「${title}」的关键词`}>
-      {words.map(row => <li key={row}><span>{row}</span>
+      {words.map(row => <li key={row}><span data-slot="keyword">{row}</span>
         <button type="button" disabled={busy} aria-label={`删掉「${row}」`} aria-expanded={removing === row}
           onClick={() => { setReason(''); setRemoving(removing === row ? undefined : row); }}><span aria-hidden="true">×</span></button>
       </li>)}

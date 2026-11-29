@@ -92,9 +92,18 @@ export const workRuleStoppedOn = (item: Pick<WorkItem, 'handoff' | 'wakeup'>) =>
 /**
  * The five things a Being does not do on its own word (D10). A task or a dispatch that touches one says so, and a person
  * settles it once: this time, never, or from now on for the project.
+ *
+ * Each has one name, in the words a person would use for it. The page, the cards, the rules and the updates all say this
+ * name and no other; what is stored is the key.
  */
-export const workTouches = { irreversible: '不可逆', outward: '对外', spend: '花钱', others: '别人的东西', ambiguous: '有歧义' } as const;
+export const workTouches = { irreversible: '撤不回的', outward: '会被外面看到的', spend: '要花钱的', others: '会动到别人东西的', ambiguous: '有歧义的' } as const;
 export type WorkTouch = keyof typeof workTouches;
+/** The entries as a list: each name in its own quotation marks. 「会被外面看到的」、「要花钱的」. */
+export const workTouchNames = (touches: readonly WorkTouch[]) => touches.map(touch => `「${workTouches[touch]}」`).join('、');
+/** The entries as a sentence speaks of them: 「会被外面看到的」这种事. What comes before is 碰到, or whatever the sentence needs. */
+export const workTouchKinds = (touches: readonly WorkTouch[]) => `${workTouchNames(touches)}这种事`;
+/** What a standing answer covers, as the rules and the updates say it: the entry, and the keyword when the rule is for one word only. */
+export const workRuleCovers = (touch: WorkTouch, keyword?: string) => `碰到${workTouchKinds([touch])}${keyword ? `、并且带「${keyword}」这个词` : ''}`;
 /** What was declared about touching them: which ones, and the reason the others do not count. None (`[]`) always comes with the reason. */
 export interface WorkTouchDeclaration { touches: WorkTouch[]; reason?: string }
 /** A word of the keyword table that was found in what is to be done, or a working directory outside every registered project, and the entry it stands for. */
@@ -105,17 +114,23 @@ export interface WorkThresholdHit { touch: WorkTouch; word: string }
  * person revokes it; a revoked one stays on the record and covers nothing.
  */
 export interface WorkAuthRule { id: string; project: string; touch: WorkTouch; keyword?: string; by: string; at: number; fromDecision: string; revokedAt?: number; revokedBy?: string }
+/**
+ * Where a rule made on a task counts, said from that task: its project, or the tasks that have none. A rule is kept by
+ * project (`WorkAuthRule.project`), and '' is the tasks without one, so a card on such a task must not promise "this project".
+ */
+export const workRulePlace = (inProject: boolean) => inProject ? '这个项目里' : '没有项目的任务里';
 /** The three answers a person has to a dispatch that touches an entry no rule covers. */
 export const workThresholdChoices = { once: '这次可以', no: '不行', always: '这一类以后你自己定' } as const;
 /**
  * The three answers as a decision offers them, each with one sentence that says what pressing it does. `touches` are
- * the entries the question is about. The sentence of the third names the place where its rule can be taken back.
+ * the entries the question is about, `inProject` whether the task that was dispatched has a project. The
+ * sentence of the third says where its rule will count and names the place where the rule can be taken back.
  */
-export const workThresholdOptions = (touches: readonly WorkTouch[]) => [
+export const workThresholdOptions = (touches: readonly WorkTouch[], inProject = true) => [
   { id: 'once', label: workThresholdChoices.once, consequence: '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。' },
   { id: 'no', label: workThresholdChoices.no, consequence: '这次不开工；会告诉 Being，由它决定这件任务接下来怎么办。' },
   { id: 'always', label: workThresholdChoices.always,
-    consequence: `这次马上按原样开工，并记成一条规则：这个项目里碰「${touches.map(touch => workTouches[touch]).join('、')}」的派发以后不再问你，在「规则与设置」里随时能撤销。` },
+    consequence: `这次马上按原样开工，并记成一条规则：${workRulePlace(inProject)}碰到${workTouchKinds(touches)}，以后不用先问你；在「规则与设置」里随时能撤销。` },
 ];
 /** What a card that asks again says after its question, when the 「这次可以」 before it went with its item being put back. */
 export const workThresholdLapsed = '上一次的「这次可以」在任务放回时失效了，所以再问一次。';
@@ -331,9 +346,15 @@ export interface WorkVerdict {
 }
 export interface WorkVerdictSummary { pass: number; return: number; pending: number; not_run: number; undeterminable: number; total: number }
 
-/** `withdrawn` is a decision nobody answered whose item was put back: the question went with it, and it cannot be answered any more. */
+/**
+ * `withdrawn` is a decision nobody answered that stopped being a question: its item was put back and the question went
+ * with it, or it asked whether a dispatch may start and a person started that item themselves. It cannot be answered any more.
+ */
 export const workDecisionStatus = { open: '待定', decided: '已定', deferred: '暂缓', withdrawn: '已作废' } as const;
 export type WorkDecisionStatus = keyof typeof workDecisionStatus;
+/** Why a decision was withdrawn, as the line it folds into says it to the person. */
+export const workDecisionWithdrawn = { putback: '任务被放回，这个问题跟着撤回了', started: '你自己点了「开始」，这个问题不用再答' } as const;
+export type WorkDecisionWithdrawnBy = keyof typeof workDecisionWithdrawn;
 export interface WorkDecisionOption { id: string; label: string; consequence: string }
 export interface WorkDecision {
   id: string;
@@ -344,6 +365,8 @@ export interface WorkDecision {
   status: WorkDecisionStatus;
   /** The chosen option ID. */
   choice?: string;
+  /** Why it was withdrawn. A decision withdrawn before this was recorded has none: its item was put back. */
+  withdrawnBy?: WorkDecisionWithdrawnBy;
   decidedBy?: string;
   decidedAt?: number;
   deferReason?: string;
@@ -671,6 +694,8 @@ export interface WorkLaunch {
   error?: string;
   /** The decision whose 「这次可以」 this launch goes ahead on. It is used up when the launch has started a run. */
   grant?: string;
+  /** A person asked for this launch. When it has started a run, a question nobody answered about dispatching the item is withdrawn. */
+  byPerson?: true;
   recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string };
 }
 

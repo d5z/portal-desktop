@@ -97,7 +97,7 @@ try {
   console.log(`   事件：${said(press)}`);
   check('留下 1 条放行事件，写明是人点的、命中了哪些词', press.length === 1 && press[0].actor.kind === 'human' && same(press[0].requestedBy, { kind: 'human' })
     && press[0].title === '门槛放行：人点了「开始」'
-    && press[0].detail === '这次是人点的开始，不用再问。关键词命中：部署（对外）、发布（对外）、购买（花钱）。申报过的条目：无。'
+    && press[0].detail === '这次是人点的开始，不用再问。关键词命中：部署（会被外面看到的）、发布（会被外面看到的）、购买（要花钱的）。申报过的条目：无。'
     && same(press[0].threshold, { touches: [], hits: [{ touch: 'outward', word: '部署' }, { touch: 'outward', word: '发布' }, { touch: 'spend', word: '购买' }] }));
   const plain = (await human('再建一件「写周报」', 'items', { ...fields, title: '写周报' })).body.id;
   await human('点「开始」', `items/${plain}/runs`, { scene_id: scene.scene_id, executor: 'codex' });
@@ -121,22 +121,22 @@ try {
   const buy = '先购买邮件群发额度，再按模板发';
   const partial = await at(`dispatch ${JSON.stringify({ item_id: mail, executor: 'codex', instruction: buy, touches: ['outward'] })}`);
   check('被拒：threshold_unconfirmed，hits 只列没申报的那一条', partial.ok === false && partial.error.code === 'threshold_unconfirmed' && same(partial.hits, [{ touch: 'spend', word: '购买' }]));
-  check(`message：${partial.error.message}`, partial.error.message === '这次派发没有开工：你申报了对外，要做的事里还有别的门槛词，那些条目你没有申报。命中：购买（spend 花钱）。');
+  check(`message：${partial.error.message}`, partial.error.message === '这次派发没有开工：你申报了「会被外面看到的」，要做的事里还有别的门槛词，那些条目你没有申报。命中：购买（spend 要花钱的）。');
   check(`next_action：${partial.next_action}`, partial.next_action === '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发');
   check('没有开工，没有开卡，没有留下事件', native.length === 2 && (await store()).decisions.length === 0 && !(await eventsOf(mail)).some(event => /^threshold_/.test(event.type)));
-  const reason = '额度上个月买过了，这次不花钱';
+  const reason = '额度上个月买过了，这次不用再付';
   const reasoned = await at(`dispatch ${JSON.stringify({ item_id: mail, executor: 'codex', instruction: buy, touches: ['outward'], touches_reason: reason })}`);
   const declined = await eventsOf(mail, 'threshold_declined');
   console.log(`   事件：${said(declined)}`);
   check('带了理由：漏的那一条放行，事件里是理由原文', declined.length === 1 && declined[0].detail === `命中的词：购买。Being 的理由：${reason}` && declined[0].threshold.reason === reason
     && same(declined[0].threshold.hits, [{ touch: 'spend', word: '购买' }]));
-  check('申报的那一条照旧要人拍板：threshold_ask，只问「对外」', reasoned.ok === false && reasoned.error.code === 'threshold_ask' && reasoned.error.message.includes('它会碰到对外，'));
+  check('申报的那一条照旧要人拍板：threshold_ask，只问「会被外面看到的」', reasoned.ok === false && reasoned.error.code === 'threshold_ask' && reasoned.error.message.includes('它会碰到「会被外面看到的」这种事，'));
   const always = await human('这一类以后你自己定', `decisions/${reasoned.decision_id}/decide`, { choice: 'always', decidedBy: '景明' });
-  check('人拍板后按原样开工，生成 1 条「对外」的规则', always.status === 200 && native.length === 3 && (await store()).authRules.length === 1 && (await store()).authRules[0].touch === 'outward');
+  check('人拍板后按原样开工，生成 1 条「会被外面看到的」的规则', always.status === 200 && native.length === 3 && (await store()).authRules.length === 1 && (await store()).authRules[0].touch === 'outward');
   const quote = await note('给渠道发报价单');
   const renew = '顺手把订阅续上';
   const again = await at(`dispatch ${JSON.stringify({ item_id: quote, executor: 'codex', instruction: renew, touches: ['outward'] })}`);
-  check('有了「对外」的规则，漏报「花钱」照样被拒', again.ok === false && again.error.code === 'threshold_unconfirmed' && same(again.hits, [{ touch: 'spend', word: '订阅' }]) && native.length === 3);
+  check('有了「会被外面看到的」的规则，漏报「要花钱的」照样被拒', again.ok === false && again.error.code === 'threshold_unconfirmed' && same(again.hits, [{ touch: 'spend', word: '订阅' }]) && native.length === 3);
   const let_go = await at(`dispatch ${JSON.stringify({ item_id: quote, executor: 'codex', instruction: renew, touches: ['outward'], touches_reason: '续订是下个月的事，这次只发报价' })}`);
   const trail = (await eventsOf(quote)).filter(event => /^threshold_/.test(event.type));
   console.log(`   事件：${said(trail)}`);
@@ -198,7 +198,7 @@ try {
   const manual = await network.task('help', undefined, scene.scene_id);
   const length = [...manual].length;
   console.log(`说明书字数：${length}（上限 ${taskManualCap}）`);
-  check('@task help 返回的就是那一份说明书，不超过上限，写着「漏报被拒，补报或带 touches_reason」', manual === taskManual && length <= taskManualCap && manual.includes('漏报被拒，补报或带 touches_reason'));
+  check('@task help 返回的就是那一份说明书，不超过上限，写着「漏报被拒，补报或带理由」', manual === taskManual && length <= taskManualCap && manual.includes('漏报被拒，补报或带理由'));
   finished = true;
 } catch (error) {
   console.error(error);

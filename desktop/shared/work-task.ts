@@ -41,14 +41,14 @@ export const taskManualCap = 800;
 /** The manual: what `@task` and `@task help` answer. Every verb has one line that can be copied and changed. */
 export const taskManual = `只用 @task 加 JSON。被拒照 next_action 做。
 醒来先 @task here。一轮结束前用 @task end 交代手上那件。状态照抄 label。
-入账、拆、派可带 touches:[…] 申报碰什么：irreversible 不可逆、outward 对外、spend 花钱、others 别人的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason；漏报被拒，补报或带 touches_reason。被拦等人拍板。
+入账、拆、派可带 touches:[…] 申报碰什么：irreversible 撤不回的、outward 会被外面看到的、spend 要花钱的、others 会动到别人东西的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason；漏报被拒，补报或带理由。被拦等人拍板。
 入账，答应的事也记（checks 只收数组，没有不能开工）：
 @task note {"title":"做报名页","checks":["能填完"]}
 拆（不写 item_id 是手上那件）：
 @task plan {"children":[{"title":"写表单","checks":["有校验"]}]}
 派（self 自己做）：
 @task dispatch {"item_id":"…","executor":"self"}
-判（result：pass、return、not_run、undeterminable；pass 要有退出码、sha256 或回执编号）：
+判（result：pass、return、not_run、undeterminable；pass 要退出码、sha256 或回执编号）：
 @task verify {"item_id":"…","check":1,"result":"pass","evidence":"npm test，exit 0"}
 交代：done；waiting 带 run_id、decision_id、at 或 human_check:true；ask 带 question 和至少两个 options:[{label,consequence}]；drop 放回：
 @task end {"item_id":"…","outcome":"drop","reason":"先做急的"}

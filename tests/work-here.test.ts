@@ -285,7 +285,7 @@ describe('1.2 workHere', () => {
     const { task, claim, putback, here, raw, person } = await service();
     expect(await here()).toEqual({ text: countLine(0, 0, 0), others: { queued: 0, doing: 0, waitingPerson: 0, waitingOthers: 0 }, count: countLine(0, 0, 0) });
     // A task nobody gave to the Being is not counted either: the line counts what this Being owns.
-    await task({ title: '别人的事' });
+    await task({ title: '隔壁组的事' });
     expect((await here()).text).toBe(countLine(0, 0, 0));
     const id = await task({ title: '做活动报名页' });
     await claim(id);
@@ -302,7 +302,7 @@ describe('1.2 workHere', () => {
 
   it('6. names no task but the one in hand and the layers above it: the others have no title and no ID in it', async () => {
     const { task, chain, claim, putback, raw, person, command } = await service();
-    const other = { queued: await task({ title: '整理活动照片' }), waiting: await task({ title: '催供应商报价' }), asked: await task({ title: '定年会菜单' }), unowned: await task({ title: '别人的采购单' }) };
+    const other = { queued: await task({ title: '整理活动照片' }), waiting: await task({ title: '催供应商报价' }), asked: await task({ title: '定年会菜单' }), unowned: await task({ title: '隔壁组的采购单' }) };
     for (const id of [other.queued, other.waiting, other.asked]) { await claim(id); await putback(id); }
     await command('wait', { item_id: other.waiting, kind: 'external', on: '供应商', detail: '等报价单' });
     await command('wait', { item_id: other.asked, kind: 'human_decision', detail: '选哪家餐厅' });
@@ -311,7 +311,7 @@ describe('1.2 workHere', () => {
 
     const output = await raw('here');
     expect(JSON.parse(output).text.split('\n').at(-1)).toBe(countLine(1, 1, 1));
-    for (const title of ['整理活动照片', '催供应商报价', '定年会菜单', '别人的采购单', '供应商', '餐厅']) expect(output).not.toContain(title);
+    for (const title of ['整理活动照片', '催供应商报价', '定年会菜单', '隔壁组的采购单', '供应商', '餐厅']) expect(output).not.toContain(title);
     for (const id of Object.values(other)) expect(output).not.toContain(id);
     // A layer above is named by its title, never by its ID: the Being acts on the item in hand.
     expect(output).toContain('办年会');

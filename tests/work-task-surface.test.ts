@@ -321,7 +321,7 @@ describe('6. the manual', () => {
     // S5b 1.5: the sentence S5a kept a place for is now the declaration, each of the five values with its one word, and what happens when a dispatch is stopped.
     // S5c 1.7: and that an entry left out is refused.
     for (const said of ['一轮结束前用 @task end 交代', '醒来先 @task here', '状态照抄 label', 'checks 只收数组',
-      '入账、拆、派可带 touches:[…] 申报碰什么：irreversible 不可逆、outward 对外、spend 花钱、others 别人的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason；漏报被拒，补报或带 touches_reason。被拦等人拍板。'])
+      '入账、拆、派可带 touches:[…] 申报碰什么：irreversible 撤不回的、outward 会被外面看到的、spend 要花钱的、others 会动到别人东西的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason；漏报被拒，补报或带理由。被拦等人拍板。'])
       expect(taskManual).toContain(said);
     expect(taskManual).not.toContain('先 ask 问');
     for (const outcome of ['done', 'waiting', 'ask', 'drop']) expect(taskManual).toContain(outcome);

@@ -18,6 +18,7 @@ import {
 } from '../desktop/renderer/app/models/work-board';
 import { workFailedRuns, workItemState, workNextActor, workSettingRefusals, workSettings, workStateReason, workUiState, workUiStateOrder, workUiStates, type WorkClosed, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
 import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
+import { withoutKeywordSlots } from './support/work-keyword-slots';
 
 const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
 const ENDPOINT = 'https://being.test/willow';
@@ -544,13 +545,18 @@ describe('Work board', () => {
     pages.push(renderToStaticMarkup(createElement(WorkProjectAutomation, { project: sample.projects[0], work })));
 
     const text = readable(pages.join('\n'));
+    // SPEC-S6b 6.1: what a word block of 「什么时候先问你」 holds is data, not this page's wording. The forbidden words are
+    // looked for with those blocks emptied, and with nothing else left out. The sample has `truncate` among its words.
+    const wording = readable(withoutKeywordSlots(pages.join('\n')));
+    expect(text).toContain('删掉「truncate」');
+    expect(wording).not.toContain('truncate');
     // The failed sample is among what was read: its sentence on 该我动 and in its detail, and the quotation after it.
     expect(text).toContain('上一轮失败：');
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
     // And so are the new panel, what a top-level task hands over, and the card that asks about a dispatch.
     for (const line of ['什么时候先问你', 'Being 自己能跑多远', '你答过「以后你自己定」的事', '有 3 处 Being 改的设置你还没看', '要写一句为什么', '已经在这一类里了',
       '交给你看', 'Being 没写结论。', '这一类以后你自己定', '已告诉 Being']) expect(text, line).toContain(line);
-    expect(found(text, forbidden)).toEqual([]);
+    expect(found(wording, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
     for (const match of text.matchAll(/验收.{0,2}/g)) expect(match[0]).toBe('验收标准');
   });
@@ -601,7 +607,7 @@ describe('Work board', () => {
     expect(board.mode).toBe('live');
     expect(board.catchUp).toBeUndefined();
     expect(show(board, 'mine')).toMatch(/现在没有需要你动手的事。<\/p><p>[^<]{8,}/);
-    expect(show(board, 'unclaimed')).toMatch(/还没有人放手让它自己跑的任务。<\/p><p>[^<]{8,}/);
+    expect(show(board, 'unclaimed')).toMatch(/现在没有等人认领的任务。<\/p><p>[^<]{8,}/);
     expect(show(board, 'doing')).toMatch(/现在没有正在执行的任务。<\/p><p>[^<]{8,}/);
     expect(show(board, 'all')).toMatch(/还没有任务。<\/p><p>[^<]{8,}/);
     expect(render(board)).not.toContain('样例');
@@ -988,10 +994,25 @@ describe('one-sentence dispatch', () => {
     const made = board.data.items.at(-1)!;
     expect(made).toMatchObject({ id: bareId, title: '整理一下上周的会议记录', executor: '' });
     expect(made.owner).toBeUndefined();
+    // S6b: the line under the box said 「先放在待认领」, so that is where it is, under that name, with how to take it.
+    expect(readable(show(board, 'unclaimed'))).toContain('整理一下上周的会议记录');
+    const waiting = board.tasks.find(task => task.item.id === bareId)!;
+    expect(waiting.owner).toBe('待认领');
+    expect(waiting.why).toBe('还没有检查项，不能开工。还没有人负责。点右边的「待认领」，交给自己或别人。');
+    expect(readable(show(board, 'unclaimed'))).toContain(waiting.why);
+    expect(readable(show(board, 'all'))).toContain(waiting.why);
+    expect(readable(show(board, 'mine'))).not.toContain('整理一下上周的会议记录');
+    expect(render(board)).not.toContain('没记负责人');
+    // It is unclaimed already, so the panel offers people to give it to and not 「先放回待认领」.
+    const handoff = renderToStaticMarkup(createElement(WorkHandoffPanel, { task: waiting, people: board.data.people, busy: false, initialReason: '', onSubmit() {}, onClose() {} }));
+    expect(readable(handoff)).toContain('现在的负责人：待认领');
+    expect([...handoff.matchAll(/<option[^>]*>([^<]*)/g)].map(match => match[1])).not.toContain('先放回待认领');
+    expect([...handoff.matchAll(/<option[^>]*>([^<]*)/g)].map(match => match[1])[0]).toBe('我自己');
 
     // The card of the new task offers both ways out: change it, or cancel it with a reason that stays on the record.
     board.open(bareId!);
     const detail = render(board);
+    expect(readable(detail)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。点上面的「待认领」，就能交给一个人。');
     expect(button(detail, '改一改').disabled).toBe(false);
     expect(button(detail, '取消任务').disabled).toBe(false);
     expect(await board.cancel(bareId!, '派错了')).toBe(true);

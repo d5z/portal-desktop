@@ -16,7 +16,7 @@
 import type { WorkProject } from '../../../shared/types';
 import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-board';
 import {
-  workSettings, workThresholdOptions,
+  workSettings, workThresholdOptions, workTouchKinds,
   type WorkCriterion, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType, type WorkExecutionVersion,
   type WorkGoal, type WorkSettingsView, type WorkSource, type WorkVerdict,
 } from './work-view';
@@ -193,7 +193,7 @@ export function workSample(now: number): WorkBoardData {
       goal: '所有访客打开定价页看到的都是新版。',
       owner: { kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(4 * hour + 10 * minute), reason: '定价页你看过以后就能发，由阿青派给 Claude' },
       ownerHistory: [{ kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(4 * hour + 10 * minute), reason: '定价页你看过以后就能发，由阿青派给 Claude' }],
-      waiting: { kind: 'authorization', on: '你', detail: '开工会碰到对外，要人拍板', since: ago(4 * hour) },
+      waiting: { kind: 'authorization', on: '你', detail: `开工会碰到${workTouchKinds(['outward'])}，要人拍板`, since: ago(4 * hour) },
       criteria: criteria(publish, ago(4 * hour + 10 * minute), '线上的定价页显示新版三档价格'),
       touches: ['outward'],
     }),
@@ -201,8 +201,8 @@ export function workSample(now: number): WorkBoardData {
       id: notes, title: '写三月版本的发布说明', createdAt: ago(5 * hour), updatedAt: ago(5 * hour),
       projectId: 'proj_sample_site', executor: '',
       goal: '用户能看懂这一版改了什么。',
-      owner: { kind: 'human', display: '你', since: ago(5 * hour), reason: '只有我知道哪些改动要对外说' },
-      ownerHistory: [{ kind: 'human', display: '你', since: ago(5 * hour), reason: '只有我知道哪些改动要对外说' }],
+      owner: { kind: 'human', display: '你', since: ago(5 * hour), reason: '只有我知道哪些改动能往外说' },
+      ownerHistory: [{ kind: 'human', display: '你', since: ago(5 * hour), reason: '只有我知道哪些改动能往外说' }],
       criteria: criteria(notes, ago(5 * hour), '每条改动都有一句用户能看懂的话'),
       workdirPolicy: 'none',
     }),
@@ -282,7 +282,7 @@ export function workSample(now: number): WorkBoardData {
     status: 'open', createdAt: ago(40 * minute), createdBy: 'Codex',
   }, {
     // The question a dispatch is stopped with, in the words and with the three answers the task service asks it in.
-    id: 'decision_sample_publish', workId: publish, question: '「把新版定价页发布到线上」要开工，会碰到：对外。要做的是：把新版定价页发布到线上。可以吗？',
+    id: 'decision_sample_publish', workId: publish, question: `「把新版定价页发布到线上」要开工，会碰到${workTouchKinds(['outward'])}。要做的是：把新版定价页发布到线上。可以吗？`,
     options: workThresholdOptions(['outward']), status: 'open', createdAt: ago(4 * hour), createdBy: '门槛',
     threshold: { itemId: publish, touches: ['outward'], dispatch: { by: 'being', executor: 'claude', declared: { touches: ['outward'] } } },
   }];
@@ -318,7 +318,7 @@ export function workSample(now: number): WorkBoardData {
   event(ago(4 * hour + 40 * minute), pricing, 'delivery_ready', aqing, 'self_report', '阿青交了第 1 版成果', '改了 3 个文件。', 1);
   event(ago(4 * hour + 30 * minute), pricing, 'waiting_set', aqing, 'self_report', '阿青请你检查', '第 3 条要在真机上看，阿青没有真机。');
   event(ago(4 * hour + 10 * minute), publish, 'work_created', aqing, 'self_report', '阿青记了这个任务', '定价页你看过以后就能发。');
-  event(ago(4 * hour), publish, 'decision_opened', system('门槛'), 'external_receipt', '开工前有一件事要你定', '会碰到对外：把新版定价页发布到线上。');
+  event(ago(4 * hour), publish, 'decision_opened', system('门槛'), 'external_receipt', '开工前有一件事要你定', `会碰到${workTouchKinds(['outward'])}：把新版定价页发布到线上。`);
   event(ago(4 * hour), csv, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', '工作目录不存在：/Users/you/Projects/billing-old（这个项目已被移动）。');
   event(ago(3 * hour + 50 * minute), backup, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(3 * hour + 30 * minute), backup, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', backupError);
@@ -334,8 +334,8 @@ export function workSample(now: number): WorkBoardData {
   // Updates from before the reader left carry a read mark: the reader's on what others wrote, the Being's on what the reader wrote.
   for (const entry of events.slice(0, events.length - workSampleAwayCount)) entry[entry.actor.kind === 'human' ? 'beingReadAt' : 'readAt'] = entry.at + 5 * minute;
 
-  // 「规则与设置」. The words are the ones the task service starts with, less one that the board's own wording rules would not let through
-  // in a sample, plus the one the Being added. What the Being changed has no read mark: the entry says so until the panel is opened.
+  // 「规则与设置」. The words are the ones the task service starts with, less the one the reader removed, plus the one the Being added.
+  // What the Being changed has no read mark: the entry says so until the panel is opened.
   const change = (id: string, at: number, by: 'human' | 'being', reason: string | null) => ({ id: `event_sample_${id}`, at, by, reason, ...(by === 'human' ? { readAt: at } : {}) });
   const settings: WorkSettingsView = {
     settings: { graceMinutes: 15, autoRunLimit: 5, autoRunHours: 12 },
@@ -346,13 +346,13 @@ export function workSample(now: number): WorkBoardData {
     ],
     revert: { key: 'autoRunHours', from: 12, to: 8 },
     keywords: {
-      irreversible: ['push --force', 'force push', 'rm -rf', 'drop table'],
+      irreversible: ['push --force', 'force push', 'rm -rf', 'drop table', 'truncate'],
       outward: ['deploy', '部署', '上线', 'merge 到 main', 'merge 到 master', '合进主干', '合进 main', '合进 master', '发邮件', 'send email', '发帖', '发布', 'publish', '群发'],
       spend: ['付费', '购买', 'purchase'],
       others: [],
     },
     keywordChanges: [
-      { ...change('keyword_1', ago(day), 'human', '订阅邮件列表不花钱'), touch: 'spend', word: '订阅', change: 'removed' },
+      { ...change('keyword_1', ago(day), 'human', '订阅邮件列表是免费的'), touch: 'spend', word: '订阅', change: 'removed' },
       { ...change('keyword_2', ago(5 * hour), 'being', '群发是发给外面的人看的'), touch: 'outward', word: '群发', change: 'added' },
     ],
     rules: [
