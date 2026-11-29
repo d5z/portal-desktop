@@ -60,7 +60,7 @@ it('scopes Being interaction by task state without dispatching on review or prog
     waiting_others: ['在等谁、等什么', '等我确认后再用 @work wait 的 clear 结束'],
     waiting_check: [`@work results ${item}`, '@work result <result_id>', 'planVersion、goalRevision', '无法核验', '只做评估'],
     // 在做 is a run that is out, or a task the Being owns that passed every check and only waits for its account.
-    doing: [`@work status ${item}`, '结合 activeRun', '读 stateReason 分清是哪一种在做', '任务由你负责、检查全部通过、只差你交代（nextActor 是 being）：证据能复查就用 @work end 的 done 交代做完'],
+    doing: [`@work status ${item}`, '结合 activeRun', '读 stateReason 分清是哪一种在做', '任务由你负责、检查全部通过、只差你交代（nextActor 是 being）：证据能复查就用 @task end 的 done 交代做完'],
     queued: ['为什么还没有开始', '还没有检查项', '@work criteria', '等我明确要求开工后再派发'],
     done: ['acceptedDeliveryVersion', '任务已经结束，只读'],
     cancelled: [`@work results ${item}`, '不推测取消原因', '任务已经结束，只读'],
@@ -112,11 +112,11 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(request).toContain('@work results <work_id> [<work_id> ...]');
   expect(request).toContain('只查刚才开工回执中的对应任务');
   expect(request).toContain('只把回执中的 files[].path 作为本轮交付链接');
-  // Closing is taught as @work end with its four outcomes; a wait is no longer taught in place of a completion.
-  expect(request).toContain('每一轮结束前用 @work end 交代手上任务的去向');
-  expect(request).toContain('@work end {"item_id":"work_…","outcome":"done","reason":"做了什么"}');
+  // Closing is taught as @task end with its four outcomes; a wait is no longer taught in place of a completion.
+  expect(request).toContain('每一轮结束前用 @task end 交代手上任务的去向');
+  expect(request).toContain('@task end {"item_id":"work_…","outcome":"done","reason":"做了什么"}');
   expect(request).toContain('"human_check":true');
-  expect(request).toContain('做完用 @work end 的 done 结案');
+  expect(request).toContain('做完用 @task end 的 done 结案');
   for (const retired of ['Being 不替用户结案', '@work wait {"item_id":"work_…","kind":"human_check"', '完成由用户本人确认']) expect(request).not.toContain(retired);
   expect(request).toContain('[任务标题](beings://work/<work_id>)');
   for (const operation of ['@work create', '@work run', '@work add-project', '@work artifact', '@work update', '@work automate', '@work steer', '@work retry', 'children_done', 'task_done']) expect(request).toContain(operation);
@@ -224,8 +224,8 @@ it.each(['a', 'b'])('keeps Work result guidance after a file-only reply in the o
     await runtime.send(question);
     await vi.advanceTimersByTimeAsync(20);
     expect(received).toHaveLength(1);
-    // The follow-up guidance no longer tells the Being to close the task with @work update: it says where the task goes with @work end.
-    for (const command of ['@work results <work_id>', '@work artifact', '@work end', '每一轮结束前用 @work end 交代手上任务的去向', '状态用面板里的中文名称']) {
+    // The follow-up guidance no longer tells the Being to close the task with @work update: it says where the task goes with @task end.
+    for (const command of ['@work results <work_id>', '@work artifact', '@task end', '每一轮结束前用 @task end 交代手上任务的去向', '状态用面板里的中文名称']) {
       expect(received[0].includes(command)).toBe(replyScene === 'a');
     }
     expect(received[0]).not.toContain('@work update');

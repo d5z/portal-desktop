@@ -95,6 +95,8 @@ export async function scheduleFixture() {
   const being = (route: string, method = 'GET', body?: unknown) => send(route, method, body, true);
   /** The Being's command channel. A refused command throws what the Being would read. */
   const command = async (verb: string, input: object = {}) => JSON.parse(await network.context(`${verb} ${JSON.stringify(input)}`, undefined, scene.scene_id));
+  /** The same channel with `@task`: one of its seven verbs. A refusal is an answer too, `{ ok: false, … }`, and is not thrown. */
+  const atTask = async (verb: string, input?: object) => JSON.parse(await network.task(input ? `${verb} ${JSON.stringify(input)}` : verb, undefined, scene.scene_id));
 
   const fields = { description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', acceptanceCriteria: '做出来能用' };
   const task = async (title: string, input: object = {}) => {
@@ -137,7 +139,7 @@ export async function scheduleFixture() {
   const clientSent = () => sent.filter(isClientMessage);
 
   return { root, network, proxy, items, sent, told, logged, reported, personSent, clientSent, behave: (turn: typeof act) => { act = turn; }, unreachable: (on: boolean) => { offline = on; }, advance: (ms: number) => { ahead += ms; },
-    until, settled, say, person, being, command, task, queued, inHand, finish, worker, stored, events, decisions, read,
+    until, settled, say, person, being, command, atTask, task, queued, inHand, finish, worker, stored, events, decisions, read,
     close: () => { network.bridge?.close(); return rm(root, { recursive: true, force: true }); } };
 }
 export type ScheduleFixture = Awaited<ReturnType<typeof scheduleFixture>>;

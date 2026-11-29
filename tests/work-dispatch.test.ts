@@ -122,7 +122,8 @@ describe('1.1 开工拦: nothing starts without a check', () => {
     await patrol();
     await patrol();
     expect(native).toEqual([]);
-    expect(await item(parent)).toMatchObject({ runIds: [], wakeup: { status: 'armed' } });
+    // The rule stopped at the first try and says why (S5a 1.4); tests/work-task-surface.test.ts follows it from there.
+    expect(await item(parent)).toMatchObject({ runIds: [], wakeup: { status: 'failed', error: '自动开跑停下：这件事还没有检查项' } });
     expect((await eventsOf(parent)).some(event => event.type === 'run_started')).toBe(false);
   });
 });
@@ -159,7 +160,7 @@ describe('1.2 a refusal says what to do next', () => {
 
 describe('1.3 an executor is not an owner', () => {
   const notAnOwner = { ok: false, error: { code: 'invalid_argument', message: '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。' },
-    next_action: '要让执行器做，用 @work run（任务还是你负责）', retryable: false };
+    next_action: '要让执行器做，用 @task dispatch（任务还是你负责）', retryable: false };
 
   it('refuses a handoff to an executor and says to use @work run; a person and a Being can be handed a task', async () => {
     const { inHand, command, person, read, eventsOf } = await service();
@@ -214,7 +215,7 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     const id = await inHand('写调研');
     const run = await command('run', { item_id: id, executor: 'self' });
     expect(run).toMatchObject({ work_id: id, task_id: expect.stringMatching(/^self_[0-9a-f-]{36}$/), status: 'started', executor: 'self', reused: false,
-      next_step: '这一次由你自己做，没有执行器在跑。做完或放下时用 @work end 交代去向，这次执行跟着结束。' });
+      next_step: '这一次由你自己做，没有执行器在跑。做完或放下时用 @task end 交代去向，这次执行跟着结束。' });
     expect(native).toEqual([]);
     expect(told).toEqual([]);
     // The owner is who it was; the run is the item's and is out.
@@ -224,7 +225,7 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     expect((await eventsOf(id, 'run_started'))).toMatchObject([{ runId: run.task_id, title: '开始执行：Being 自己做', requestedBy: { kind: 'being' } }]);
     // While the Being is on it nothing else runs it, and the answer says why.
     expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual({ error: '已有运行尚未结束。', retryable: true,
-      next_action: `这件任务你自己正在做（${run.task_id}）。先用 @work end 交代它的去向，再派给执行器` });
+      next_action: `这件任务你自己正在做（${run.task_id}）。先用 @task end 交代它的去向，再派给执行器` });
     expect(await refusal(command('run', { item_id: id, executor: 'codex', request_id: 'codex-too' }))).toMatchObject({ error: '已有运行尚未结束。', retryable: true });
     // A run of its own is not something to wait for: no executor will hand anything back.
     await expect(command('end', { item_id: id, outcome: 'waiting', run_id: run.task_id })).rejects.toThrow('是你自己在做的这一次');
@@ -267,7 +268,7 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     const { native, task, command, person, item } = await service();
     const id = await task('订场地');
     const claimFirst = { ok: false, error: { code: 'forbidden_boundary', message: '派给自己只能用在 Being 自己负责的任务上。' },
-      next_action: '先用 @work claim 认领这件任务，再用 @work run 派给自己', retryable: false };
+      next_action: '先用 @work claim 认领这件任务，再用 @task dispatch 派给自己', retryable: false };
     expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual(claimFirst);
     await command('claim', { item_id: id, reason: '我来' });
     // The page is a person: it cannot start the Being's own run for it.

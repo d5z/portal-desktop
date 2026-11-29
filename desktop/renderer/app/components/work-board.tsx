@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useModel } from '../../shared/hooks/use-model';
 import {
   workBoardViews, workClock, workRunOutcome, workViewTasks,
-  type WorkBoardModel, type WorkBoardViewId, type WorkDispatchDraft, type WorkTaskView,
+  type WorkBoardModel, type WorkBoardViewId, type WorkTaskView,
 } from '../models/work-board';
 import { workUiStates, type WorkUiState } from '../models/work-view';
-import { WorkDispatch } from './work-dispatch';
+import { WorkDispatch, type WorkDispatched } from './work-dispatch';
 import { WorkHandoffPanel } from './work-handoff';
 import { WorkCatchUpBanner, WorkProblemNote } from './work-notices';
 import { WorkTaskCard } from './work-task-card';
@@ -24,7 +24,7 @@ const empty: Record<WorkBoardViewId, [string, string]> = {
 export interface WorkBoardInitial {
   panel?: { kind: 'handoff' | 'claim' | 'note'; id: string };
   sentence?: string;
-  draft?: WorkDispatchDraft;
+  sent?: WorkDispatched;
   detail?: 'handoff' | 'claim' | 'cancel' | 'edit';
 }
 
@@ -111,7 +111,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
         : board.openId ? <WorkProblemNote problem={{ what: '打不开这个任务', why: '它不在当前读到的任务里，可能已被删除，或属于另一个 Being', next: '从左边选一个视图，回到任务列表。' }} />
         : <>
           <WorkDispatch data={data} projectId={board.filter.project === 'unassigned' ? '' : board.filter.project} busy={board.busy}
-            initialSentence={initial?.sentence} initialDraft={initial?.draft} onDispatch={draft => board.dispatch(draft)} />
+            initialSentence={initial?.sentence} initialSent={initial?.sent} onDispatch={draft => board.dispatch(draft)} onOpen={id => board.open(id)} />
           <h2 className={styles.listTitle}>{workBoardViews.find(([id]) => id === board.view)![1]}<span className={styles.meta}>{rows.length} 个</span></h2>
           {board.view === 'all' && <div className={styles.filters} role="group" aria-label="筛选">
             <label>状态<select value={board.filter.state} onChange={event => setFilter({ state: event.target.value as WorkBoardModel['filter']['state'] })}>

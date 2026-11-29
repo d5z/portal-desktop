@@ -138,13 +138,6 @@ describe('@work config', () => {
     expect((await changes()).map(row => [row.by, row.from, row.to, row.reason])).toEqual([['being', 8, 2, undefined], ['being', 2, 6, '这批任务都很长，2 小时做不完一件']]);
   });
 
-  it('is in the usage text a Being reads, and the defaults are not repeated there', async () => {
-    const { network } = await service();
-    const { usage } = JSON.parse(await network.context('')) as { usage: string };
-    expect(usage).toContain('\n@work config {}：只读，返回 graceMinutes、autoRunLimit、autoRunHours 三项配置的当前值和最近 5 条改动。@work config {key,value,reason?} 改一项');
-    expect(usage).toContain('blockedBy is an array of IDs of tasks in the same project that have to be done before this one can start');
-    expect(usage).not.toContain('等你 in that line is the person');
-  });
 });
 
 describe('taking a change back', () => {

@@ -36,7 +36,7 @@ export class ClientCommandServer {
         }
         const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!data || typeof data.verb !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(data.verb) ||
-            typeof data.args !== 'string' || data.args.length > (data.verb === 'work' ? 32000 : ['plugins', 'security-approve'].includes(data.verb) ? 16000 : 1024) ||
+            typeof data.args !== 'string' || data.args.length > (data.verb === 'work' || data.verb === 'task' ? 32000 : ['plugins', 'security-approve'].includes(data.verb) ? 16000 : 1024) ||
             (data.sceneId != null && (typeof data.sceneId !== 'string' || data.sceneId.length > 256))) {
           reply(400, { error: 'Invalid client command' }); return;
         }

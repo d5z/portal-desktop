@@ -484,7 +484,7 @@ describe('Work board', () => {
     board.show('mine');
     pages.push(render(board, { panel: { kind: 'handoff', id: 'work_sample_tax' } }), render(board, { panel: { kind: 'claim', id: 'work_sample_hero' } }),
       render(board, { panel: { kind: 'note', id: 'work_sample_hero' } }),
-      render(board, { sentence: '让 Codex 把导出的表头改成中文', draft: workDraftFromSentence('让 Codex 把导出的表头改成中文', board.data) }));
+      render(board, { sentence: '让 Codex 把导出的表头改成中文', sent: { id: 'work_sample_hero', title: '把导出的表头改成中文', missing: ['owner', 'criteria', 'workdir'] } }));
     board.toggleCatchUp();
     pages.push(render(board));
     for (const row of board.data.items) {
@@ -850,23 +850,58 @@ describe('decision card', () => {
 });
 
 describe('one-sentence dispatch', () => {
-  it('always shows who does it, how it counts as finished and the working directory, and marks what the sentence left out', async () => {
+  const dispatch = (fields: Partial<Parameters<typeof WorkDispatch>[0]>, board: WorkBoardModel) => renderToStaticMarkup(createElement(WorkDispatch, {
+    data: board.data, projectId: '', busy: false, onDispatch: async () => undefined, onOpen() {}, ...fields,
+  }));
+
+  it('has one step and no confirmation card: the sentence goes out as it is', async () => {
+    const board = await sampleBoard();
+    const html = dispatch({ initialSentence: '让 Codex 把导出的表头改成中文' }, board);
+    expect(button(html, '派出去').disabled).toBe(false);
+    expect(html.match(/<form/g)).toHaveLength(1);
+    for (const gone of ['先看确认卡', '还没有派出去', '派任务前确认', '谁来做', '有没有工作目录']) expect(html).not.toContain(gone);
+    // Nothing has been sent yet, so nothing is said to have been.
+    expect(html).not.toContain('已派出');
+    expect(button(dispatch({}, board), '派出去').disabled).toBe(true);
+  });
+
+  it('makes the task at once with whatever the sentence left out, says what that is, and leaves the card to change or cancel it', async () => {
     const board = await sampleBoard();
     const draft = workDraftFromSentence('让 Codex 把导出的表头改成中文', board.data);
     expect(draft).toMatchObject({ title: '把导出的表头改成中文', owner: { kind: 'executor', id: 'codex' }, criteria: [] });
     expect(workDraftMissing(draft)).toEqual(['criteria', 'workdir']);
-    const html = renderToStaticMarkup(createElement(WorkDispatch, {
-      data: board.data, projectId: '', busy: false, initialSentence: '让 Codex 把导出的表头改成中文', initialDraft: draft, onDispatch: async () => true,
-    }));
-    for (const label of ['谁来做', '怎么算做完', '有没有工作目录']) expect(html).toContain(label);
-    expect(html.match(/data-missing="true"/g)).toHaveLength(2);
-    expect(html).toContain('这句话里没说做到什么算完');
-    expect(html).toContain('这句话里没说在哪个目录里做');
-    expect(html).toContain('还没有派出去');
-    expect(button(html, '派出去').disabled).toBe(true);
+    const before = board.data.items.length;
+    const id = await board.dispatch(draft);
+    expect(board.data.items).toHaveLength(before + 1);
+    expect(board.data.items.at(-1)).toMatchObject({ id, title: '把导出的表头改成中文', executor: 'codex', owner: { kind: 'human', display: '你' }, criteria: [] });
+
+    const html = dispatch({ initialSent: { id: id!, title: draft.title, missing: workDraftMissing(draft) } }, board);
+    const said = readable(html);
+    expect(said).toContain('已派出：「把导出的表头改成中文」。没说做到什么算完，加上标准才能开工；没说在哪个目录里做，还没有开工。');
+    expect(said).not.toContain('没说谁来做');
+    expect(button(html, '打开这张卡，去改或撤').disabled).toBe(false);
+    // With nothing left out the line only says it went out.
+    expect(readable(dispatch({ initialSent: { id: id!, title: draft.title, missing: [] } }, board))).not.toContain('没说');
+
+    // A sentence that names nobody still makes a task: it waits unclaimed.
+    const bare = workDraftFromSentence('整理一下上周的会议记录', board.data);
+    expect(workDraftMissing(bare)).toEqual(['owner', 'criteria', 'workdir']);
+    const bareId = await board.dispatch(bare);
+    const made = board.data.items.at(-1)!;
+    expect(made).toMatchObject({ id: bareId, title: '整理一下上周的会议记录', executor: '' });
+    expect(made.owner).toBeUndefined();
+
+    // The card of the new task offers both ways out: change it, or cancel it with a reason that stays on the record.
+    board.open(bareId!);
+    const detail = render(board);
+    expect(button(detail, '改一改').disabled).toBe(false);
+    expect(button(detail, '取消任务').disabled).toBe(false);
+    expect(await board.cancel(bareId!, '派错了')).toBe(true);
+    expect(board.data.items.find(row => row.id === bareId)!.closed).toMatchObject({ outcome: 'cancelled', reason: '派错了' });
+    expect(board.data.events.filter(event => event.workId === bareId).map(event => [event.type, event.detail])).toContainEqual(['work_cancelled', '派错了']);
   });
 
-  it('reads the owner, the task and the finish line out of a full sentence, and sends nothing before confirmation', async () => {
+  it('reads the owner, the task and the finish line out of a full sentence and sends it', async () => {
     const board = await sampleBoard();
     const draft = workDraftFromSentence('让 Claude 重写官网改版的定价页，做到三档价格都能下单、手机上不横向滚动', board.data);
     expect(draft).toMatchObject({
@@ -874,16 +909,52 @@ describe('one-sentence dispatch', () => {
       projectId: 'proj_sample_site', workdir: 'project',
     });
     expect(workDraftMissing(draft)).toEqual([]);
-    const before = board.data.items.length;
-    const html = renderToStaticMarkup(createElement(WorkDispatch, { data: board.data, projectId: '', busy: false, initialDraft: draft, onDispatch: async () => true }));
-    expect(button(html, '派出去').disabled).toBe(false);
-    expect(board.data.items).toHaveLength(before);
-    expect(await board.dispatch(draft)).toBe(true);
+    const id = await board.dispatch(draft);
     const created = board.data.items.at(-1)!;
     // Claude does it and you stay responsible: an executor is never the owner.
-    expect(created).toMatchObject({ title: '重写官网改版的定价页', executor: 'claude', owner: { kind: 'human', display: '你' }, workdirPolicy: 'project' });
+    expect(created).toMatchObject({ id, title: '重写官网改版的定价页', executor: 'claude', owner: { kind: 'human', display: '你' }, workdirPolicy: 'project' });
     expect(created.criteria?.map(row => row.text)).toEqual(['三档价格都能下单', '手机上不横向滚动']);
-    expect(workDraftMissing(workDraftFromSentence('整理一下上周的会议记录', board.data))).toEqual(['owner', 'criteria', 'workdir']);
+    // The three kinds of working directory can each be said in the sentence.
+    expect(workDraftFromSentence('让 Codex 在单独目录里清点导出文件，做到列出每个文件的大小', board.data)).toMatchObject({ title: '在单独目录里清点导出文件', workdir: 'isolated' });
+    expect(workDraftFromSentence('让 Codex 写一份周报，不需要目录', board.data)).toMatchObject({ workdir: 'none' });
+  });
+
+  it('writes to the task service only what the sentence said, and starts a run only when nothing is left out', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST') calls.push(url.replace('beings://desktop/api/work/', '') + ' ' + init.body);
+      const body = url.includes('/api/subagent/tasks') ? { endpoint: ENDPOINT, tasks: [], items: [], projects: [], goals: [], agents: [{ id: 'codex', name: 'Codex', available: true }] }
+        : url.includes('/events') ? { ok: true, data: { events: [], latest: 0, hasMore: false } }
+        : init?.method === 'POST' && url.endsWith('/items') ? { id: `work_${calls.length}` } : { ok: true, data: [] };
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    board.sceneId = 'desktop-main';
+    await board.load();
+    expect(board.mode).toBe('live');
+
+    // Nobody named, no finish line, no directory: the task is made and nothing else is written.
+    expect(await board.dispatch(workDraftFromSentence('整理一下上周的会议记录', board.data))).toBe('work_1');
+    expect(calls.map(call => call.split(' ')[0])).toEqual(['items']);
+    expect(JSON.parse(calls[0].slice('items '.length))).toMatchObject({ title: '整理一下上周的会议记录', executor: '', projectId: '' });
+
+    // An executor and a finish line but no directory: the owner and the check are written, and no run is asked for.
+    calls.length = 0;
+    const partial = workDraftFromSentence('让 Codex 把导出的表头改成中文，做到三条标题都是中文', board.data);
+    expect(workDraftMissing(partial)).toEqual(['workdir']);
+    const partialId = await board.dispatch(partial);
+    expect(calls.map(call => call.split(' ')[0])).toEqual(['items', `items/${partialId}/owner`, `items/${partialId}/criteria`]);
+    expect(board.problem).toBeUndefined();
+
+    // Everything said: the run is asked for too.
+    calls.length = 0;
+    const full = workDraftFromSentence('让 Codex 写一份周报，不需要目录，做到列出三件事', board.data);
+    expect(workDraftMissing(full)).toEqual([]);
+    const fullId = await board.dispatch(full);
+    expect(calls.map(call => call.split(' ')[0])).toEqual(['items', `items/${fullId}/owner`, `items/${fullId}/criteria`, `items/${fullId}/runs`]);
   });
 });
 

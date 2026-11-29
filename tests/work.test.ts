@@ -344,9 +344,9 @@ it('exposes project creation and context through real resources and authorizes o
     expect(projects).toEqual({ projects: [project], usage: 'Use @work project <project_id> to read a project and its tasks.' });
     expect(projects.usage.length).toBeLessThanOrEqual(200);
     const overview = JSON.parse(await network.context(''));
-    expect(Object.keys(overview).sort()).toEqual(['agents', 'items', 'projects', 'tasks', 'usage']);
+    // The long English usage is gone from what a Being reads: tasks are taught by the @task manual alone.
+    expect(Object.keys(overview).sort()).toEqual(['agents', 'items', 'projects', 'tasks']);
     expect(overview).toMatchObject({ projects: [project], items: [], tasks: [{ id: rootTask.id }, { id: 'sub_other' }] });
-    expect(overview.usage).toContain('@work agents lists executors and readiness.');
     expect(JSON.parse(await network.context(`project ${project.id}`)).tasks.map((task: SceneTask) => task.id)).toEqual([rootTask.id]);
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(projectDirectory)}`))).toEqual({ allowed: true });
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: false });

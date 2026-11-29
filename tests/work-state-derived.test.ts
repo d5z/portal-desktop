@@ -298,7 +298,7 @@ describe('the task service', () => {
     // Every check passed and it is still not done: the complete route is the person's, and a person only by confirming.
     for (const source of ['self_report', 'verified', 'external_receipt', 'human_confirmed'])
       expect(await being(`items/${id}/complete`, 'POST', { source })).toMatchObject({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary', message: '完成需要人确认。' } } });
-    await expect(command('complete', { item_id: id })).rejects.toThrow('没有 @work complete。做完用 @work end 交代');
+    await expect(command('complete', { item_id: id })).rejects.toThrow('没有 @work complete。做完用 @task end 交代');
     // The Being's own way to close is @work end, and a pass whose evidence cannot be re-checked does not carry it.
     await being(`items/${id}/owner`, 'POST', { kind: 'being', reason: '调研归我' });
     expect(await being(`items/${id}/end`, 'POST', { outcome: 'done' })).toMatchObject({ status: 409, body: { ok: false, error: { code: 'missing_evidence_source', message: expect.stringContaining('第 1 条「每条结论都有出处」的证据里没有可以复查的东西') } } });
@@ -342,7 +342,7 @@ describe('the task service', () => {
   it('has no way to set a state: not on create, not on edit, not for the Being, and the board routes are gone', async () => {
     const { fields, create, read, person, being, command } = await service();
     const { id } = await create({ acceptanceCriteria: '每条结论都有出处' });
-    const noStage = '任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @work end 交代，取消由人操作。';
+    const noStage = '任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @task end 交代，取消由人操作。';
     expect(await person('items', 'POST', { ...fields, stage: 'in_progress' })).toEqual({ status: 400, body: { error: noStage } });
     for (const stage of ['todo', 'in_progress', 'review', 'done', 'cancelled']) {
       expect(await person(`items/${id}`, 'PATCH', { ...fields, stage })).toEqual({ status: 400, body: { error: noStage } });

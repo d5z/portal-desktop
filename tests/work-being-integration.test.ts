@@ -230,7 +230,7 @@ it('keeps a Being command without a conversation as a Being, including completio
       .rejects.toThrow('任务没有可以直接设置的阶段');
     expect(statuses).toEqual([400]);
     // There is still no @work complete, with or without a conversation. The refusal names the command that closes a task now.
-    await expect(network.context(`complete ${JSON.stringify({ item_id: created.id })}`)).rejects.toThrow('没有 @work complete。做完用 @work end 交代');
+    await expect(network.context(`complete ${JSON.stringify({ item_id: created.id })}`)).rejects.toThrow('没有 @work complete。做完用 @task end 交代');
     forwarded.mockRestore();
     // The desktop route refuses the Being as well, and a person's cancel is not the Being's either.
     const asBeing = async (action: string, body: object) => {
@@ -378,14 +378,14 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     // An executor is not an owner. The refusal says what to use instead, and the owner stays who it was.
     const toExecutor = await being('handoff', { item_id: other, to: { kind: 'executor', id: 'codex', display: 'Codex' }, reason: '照片批处理交给 Codex' });
     expect(JSON.parse(toExecutor.error)).toEqual({ ok: false, error: { code: 'invalid_argument', message: '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。' },
-      next_action: '要让执行器做，用 @work run（任务还是你负责）', retryable: false });
+      next_action: '要让执行器做，用 @task dispatch（任务还是你负责）', retryable: false });
     expect((await person(`work/items/${other}`)).body.owner).toMatchObject({ kind: 'human', display: '泽平' });
     expect(await being('handoff', { item_id: other, to: { kind: 'human', display: '小林' }, reason: '照片交给小林挑' }))
       .toMatchObject({ work_id: other, owner: { kind: 'human', display: '小林' }, uiState: 'queued', label: '排队中', nextActor: 'you', stateReason: '你负责，还没有开始' });
     expect(await being('claim', {})).toEqual({ error: '缺少 item_id：请指明是哪条任务。' });
 
     // complete: there is no such command, and the Being is told to say where the task goes with @work end. The person cannot complete either until the returned checks pass on a new delivery.
-    expect(await being('complete', { item_id: id })).toEqual({ error: '没有 @work complete。做完用 @work end 交代：@work end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。' });
+    expect(await being('complete', { item_id: id })).toEqual({ error: '没有 @work complete。做完用 @task end 交代：@task end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。' });
     expect((await person(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).body).toMatchObject({ ok: false,
       error: { message: '第 1 条「手机上能填完表单」、第 2 条「提交后能收到确认邮件」被退回，退回之后还没有新成果。请先把每条检查判完，被退回的等新成果通过后，再确认完成。' } });
     await being('run', { item_id: id, executor: 'codex', request_id: 'second-run' });
@@ -577,7 +577,7 @@ it('starts a new run when a Being runs a failed task again without a request_id'
   } finally { await close(); }
 });
 
-it('wakes the Being when a run fails, with the event of that failure, and describes every task command in the usage text', async () => {
+it('wakes the Being when a run fails, with the event of that failure, and the overview carries no usage text', async () => {
   const { native, told, being, person, finishNative, close, startable } = await taskFixture();
   try {
     const id: string = (await person('work/items', 'POST', startable)).body.id;
@@ -593,28 +593,8 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     // The failure is the Being's to pick up: 在做, with the Being to move. The executor's own words are in the event that woke it.
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'being', resume: { pickUp: '上一轮执行失败，等 Being 决定重跑还是要问' } });
 
-    const { usage } = await being('') as { usage: string };
-    for (const command of ['here', 'board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'end', 'gate']) expect(usage).toContain(`@work ${command} {`);
-    // 我在哪 is what a Being reads first, and 在做 is no longer only a run that is out.
-    expect(usage).toContain('@work here {} reads 我在哪 and changes nothing; 醒来或被打断后先读它');
-    expect(usage).toContain('doing means a run is out, or a task you own has passed every check and only waits for you to end it as done');
-    expect(usage).not.toContain('doing means a run is out. ');
-    // Closing is taught as @work end, one line each for end and gate, and nothing teaches a wait in place of a completion.
-    expect(usage).toContain('There is no @work complete: say where the task goes with @work end.');
-    expect(usage).toContain('\n@work end {item_id,outcome:"done|waiting|ask|putback",…}：一轮结束前交代手上任务的去向。');
-    expect(usage).toContain('\n@work gate {turn_start_seq}：只读，查这一轮能不能结束。');
-    expect(usage).toContain('result:"pass|return|pending|not_run|undeterminable"');
-    for (const retired of ['a person confirms completion; use @work wait', 'use @work wait with kind human_check to ask them to look']) expect(usage).not.toContain(retired);
-    expect(usage).toContain('to redo a task whose check was returned or whose last run failed, run again without request_id');
-    // The state words, where they come from, and the two rules of this slice are all in the text a Being reads.
-    expect(usage).toContain('one of waiting_you, waiting_others, waiting_check, doing, queued, done, cancelled');
-    expect(usage).toContain('label is the same state in the words the person sees (等你, 等别人, 等你检查, 在做, 排队中, 已做完, 已取消)');
-    expect(usage).toContain('nothing sets it directly');
-    expect(usage).toContain('A task with no check cannot be started: run answers 409 forbidden_boundary until @work criteria has added at least one');
-    expect(usage).toContain('each line becomes one check of the task');
-    // `blockedBy` is a field of a task (S3 1.1), not the old column.
-    for (const column of ['stage', 'backlog', 'blocked', 'planning column']) expect(usage.replaceAll('blockedBy', '')).not.toContain(column);
-    expect(usage).toContain('the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value');
+    // What a Being is told about tasks is the @task manual. The overview of @work carries no usage text any more.
+    expect(Object.keys(await being('') as object).sort()).toEqual(['agents', 'items', 'projects', 'tasks']);
   } finally { await close(); }
 });
 
@@ -627,7 +607,7 @@ it('answers @work end and @work gate on the Being\'s command channel in fixed sh
     expect(await being('gate', { turn_start_seq: turn })).toEqual({ verdict: 'pass', why: 'no_active_item' });
     await being('claim', { item_id: id, reason: '报名页归我跟' });
     expect(await being('gate', { turn_start_seq: turn })).toEqual({ verdict: 'block', itemId: id, blocksSoFar: 0,
-      prompt: '你手上有『做活动报名页』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @work end。' });
+      prompt: '你手上有『做活动报名页』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @task end。' });
     expect(await being('gate', {})).toEqual({ error: 'turn_start_seq 必须是不小于 0 的整数：这一轮开始时 @work events 返回的 latest。' });
 
     // end waiting: the reply is the task as the board shows it, plus what was said.

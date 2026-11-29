@@ -174,7 +174,7 @@ describe('done', () => {
     await judge(id, criteria[0]);
     await judge(id, criteria[1], 'pass', '我看过了，邮件能收到');
     const reply = await end(id, { outcome: 'done' });
-    expect(reply).toMatchObject(refused(409, 'missing_evidence_source', '第 2 条「提交后能收到确认邮件」的证据里没有可以复查的东西', '用 @work verdict 重新判定', '命令和它的退出码', '文件路径和 sha256', '回执编号'));
+    expect(reply).toMatchObject(refused(409, 'missing_evidence_source', '第 2 条「提交后能收到确认邮件」的证据里没有可以复查的东西', '用 @task verify 重新判定', '命令和它的退出码', '文件路径和 sha256', '回执编号'));
     expect(reply.body.error.message).not.toContain('第 1 条');
     expect(await read(id)).not.toHaveProperty('closed');
     // Judged again with a receipt number, it goes through.

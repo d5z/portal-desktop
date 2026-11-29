@@ -122,7 +122,7 @@ async function service(options: { turnGate?: (network: WorkNetwork) => TurnGate 
 describe('the gate message', () => {
   it('names the task, its ID and which reminder this is, and is read back from what Heart keeps', () => {
     const text = gateMessage(title, 'work_1f0e8c2a-0000-4000-8000-000000000001', 2);
-    expect(text).toBe('【回合结束闸】你手上有「做活动报名页」（work_1f0e8c2a-0000-4000-8000-000000000001）在进行，这一轮还没交代去向。请用 @work end 交代：done 做完（附可复查证据）/ waiting 在等（附执行编号、决定编号或时间）/ ask 要问（附问题和至少两个选项）/ putback 放回（附理由）。这是第 2 次提醒，再没有交代会转成决定卡交给人。');
+    expect(text).toBe('【回合结束闸】你手上有「做活动报名页」（work_1f0e8c2a-0000-4000-8000-000000000001）在进行，这一轮还没交代去向。请用 @task end 交代：done 做完（附可复查证据）/ waiting 在等（附执行编号、决定编号或时间）/ ask 要问（附问题和至少两个选项）/ drop 放回（附理由）。这是第 2 次提醒，再没有交代会转成决定卡交给人。');
     expect(parseGateMessage(text)).toEqual({ title, itemId: 'work_1f0e8c2a-0000-4000-8000-000000000001', n: 2 });
     // The scene notice the proxy may put in front of a send does not hide it.
     expect(parseGateMessage(`【客户端场景与 Portal：桌面·测试；场景 ID：desktop-main；本机 Portal：未确认；状态：未确认本机场景对应的实例】\n\n${text}`)).toMatchObject({ n: 2 });
@@ -449,7 +449,7 @@ describe('what S1 left open', () => {
     const verdict = { criterionId, result: 'pass', evidence: '我看过了，没问题', source: 'human_confirmed' };
 
     expect(await being(`items/${id}/verdicts`, 'POST', verdict)).toEqual({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary',
-      message: '人确认只能由人记录。你自己的判定用 verified，证据里写出可以复查的东西；要人确认，就请人来看（@work end 的 waiting 带 human_check:true）。' } } });
+      message: '人确认只能由人记录。你自己的判定用 verified，证据里写出可以复查的东西；要人确认，就请人来看（@task end 的 waiting 带 human_check:true）。' } } });
     await expect(items.addVerdict(endpoint, id, { ...verdict, result: 'pass', source: 'human_confirmed', judgedBy: 'being', actor: { kind: 'being' } })).rejects.toMatchObject({ code: 'forbidden_boundary', status: 403 });
     // Nothing was recorded, so the done gate still has no pass to rest on.
     expect((await read(person, id)).verdictSummary).toMatchObject({ pass: 0, pending: 1 });

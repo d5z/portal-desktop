@@ -6,15 +6,16 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workOwnerKinds, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
+import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
+import { taskChecksNextAction, taskChildFields, taskEndOutcomes, taskManual, taskVerbs, type TaskVerb } from '../../shared/work-task';
 import { scheduleMessage } from '../../shared/work-schedule-message';
 import type { ClientChat } from '../chat/proxy';
 import { heldItem, turnGate } from './work-gate';
 import { reapGroup } from './work-reap';
-import { workHere } from './work-here';
+import { workHere, type WorkHere } from './work-here';
 import { autoRun, schedule } from './work-next';
 import { settingChange, WorkSettings } from './work-settings';
 import { requireBlockers, clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
@@ -91,7 +92,7 @@ function requireStartable(item: WorkItem) {
 /** A run of the item is still out, so another one does not start. The answer names the run and how to look at it. */
 function runStillOut(itemId: string, taskId: string) {
   return new AgentError('已有运行尚未结束。', 409, workSelfRun(taskId)
-    ? { next_action: `这件任务你自己正在做（${taskId}）。先用 @work end 交代它的去向，再派给执行器`, retryable: true }
+    ? { next_action: `这件任务你自己正在做（${taskId}）。先用 @task end 交代它的去向，再派给执行器`, retryable: true }
     : { next_action: `等 ${taskId} 的回报再派：用 @work results ${itemId} 看它交回了什么，用 @work ${taskId} 看它做到哪了`, retryable: true });
 }
 
@@ -117,6 +118,39 @@ function fileFailure({ code, path: file, syscall }: NodeJS.ErrnoException) {
   if (['scandir', 'stat', 'lstat', 'realpath', 'access'].includes(syscall || '')) return `没有读取权限${where}`;
   return syscall === 'open' && !file?.endsWith('.tmp') ? `没有权限打开${where}` : `没有写权限${where}`;
 }
+
+/** Any failure as the answer a task endpoint gives: `{ ok: false, error: { code, message }, next_action?, retryable? }`. */
+function workFailure(error: unknown) {
+  const { message } = error as Error;
+  return error instanceof WorkError ? error
+    : error instanceof AgentError ? new WorkError(error.status === 400 ? 'invalid_argument' : error.status === 404 ? 'not_found' : 'unspecified', message, error.status, error.next)
+    : new WorkError('unspecified', fileFailure(error as NodeJS.ErrnoException) || message, 500);
+}
+
+/**
+ * A refusal a route answered, as the error it was. Ours say `error` as a sentence or as `{ code, message }`, with
+ * `next_action` and `retryable` beside it. An executor's own answer is anything, and is kept as the message.
+ */
+async function routeFailure(response: Response) {
+  const text = await response.text();
+  let body: { error?: string | { code: WorkError['code']; message: string }; next_action?: string; retryable?: boolean } | null = null;
+  try { body = JSON.parse(text); } catch { /* an executor's own words */ }
+  const next = body?.next_action === undefined ? undefined : { next_action: body.next_action, retryable: body.retryable };
+  return body && typeof body.error === 'object' ? new WorkError(body.error.code, body.error.message, response.status, next)
+    : new AgentError(typeof body?.error === 'string' ? body.error : text.slice(0, 300), response.status, next);
+}
+
+/** The checks of `@task note` and of a child of `@task plan`: an array, one check each, kept as written. Left out, there are none. */
+function taskChecks(value: unknown) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new WorkError('invalid_argument', 'checks 只收数组：一条检查项一个元素。', 400, { next_action: taskChecksNextAction, retryable: false });
+  if (value.length > 20 || !value.every(text => typeof text === 'string' && text.trim() && Buffer.byteLength(text) <= 400))
+    throw new WorkError('invalid_argument', 'checks 最多 20 条，每条是一句不超过 400 字节的文字。', 400, { next_action: taskChecksNextAction, retryable: false });
+  return (value as string[]).map(text => text.trim());
+}
+
+/** What a Being is told when it starts a run it does itself. */
+const workSelfReply = '这一次由你自己做，没有执行器在跑。做完或放下时用 @task end 交代去向，这次执行跟着结束。';
 
 function rootTaskId(taskId: string, tasks: Map<string, SceneTask>) {
   let task = tasks.get(taskId);
@@ -165,6 +199,8 @@ export class WorkNetwork {
   private items: WorkItems;
   private runsDirectory: string;
   private startingItems = new Map<string, string | undefined>();
+  /** What the person last said in each chat, by endpoint and scene, for the turn that follows it. `@task note` takes the origin of a new task from it. */
+  private said = new Map<string, string>();
   /**
    * When each run that is out last showed a step, by run ID. Kept in memory only: after a restart the first collection
    * reads it again. A built-in run has no submission time on record, so it is counted from when this process first saw it out.
@@ -678,6 +714,8 @@ export class WorkNetwork {
         let failure = '上次启动时客户端退出，请核对运行记录后重新启用。';
         if (rule.status === 'armed') {
           if (!this.sceneIds().includes(rule.sceneId)) failure = '来源对话已不可用，请从当前对话重新启用。';
+          // Nothing can start without a check. The rule stops here, once, and says so; it is not tried again at every patrol.
+          else if (!item.criteria?.length) failure = workNoCheckStop;
           else {
             const dependency = item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '';
             const related = key === 'handoff' ? [item] : state.items.filter(row => dependency ? row.id === dependency : row.parentId === item.id);
@@ -702,7 +740,9 @@ export class WorkNetwork {
           if (saved?.id === rule.id && (saved.status === 'armed' || saved.status === 'starting')) {
             saved.status = 'failed';
             saved.error = failure;
-            recordLaunchFailure(current, current.items.find(row => row.id === item.id)!, failure, rule.executor, key);
+            if (failure === workNoCheckStop) recordWorkEvent(current, { type: 'run_failed_to_start', workId: item.id, actor: { kind: 'system', id: rule.executor }, source: 'external_receipt',
+              cause: { kind: 'system', ref: key }, title: workNoCheckStop, detail: '加上检查项以后，这条规则要重新打开才会再试：Being 用 @work automate，人在任务页的自动规则里重新启用。' });
+            else recordLaunchFailure(current, current.items.find(row => row.id === item.id)!, failure, rule.executor, key);
           }
         });
       }
@@ -728,6 +768,16 @@ export class WorkNetwork {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers: {
       ...headers, 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
     } });
+  }
+
+  /** The fields of a new or an edited item, with a project and an executor that exist. */
+  private async itemFields(input: unknown) {
+    const fields = workItemFields(input);
+    const snapshot = await this.snapshot();
+    if (fields.projectId && !snapshot.projects.some(project => project.id === fields.projectId))
+      throw new AgentError('请选择可用的 Work 项目。', 400);
+    if (fields.executor && !snapshot.agents?.some(agent => agent.id === fields.executor)) throw new AgentError('请选择执行器。', 400);
+    return fields;
   }
 
   private async itemRequest(request: Request, pathname: string, endpoint: string, headers: Record<string, string>): Promise<Response> {
@@ -780,16 +830,12 @@ export class WorkNetwork {
     }
     if (!action && (request.method === 'POST' && !id || request.method === 'PATCH' && id)) {
       const input = await request.json();
-      const fields = workItemFields(request.method === 'POST' ? {
+      const fields = await this.itemFields(request.method === 'POST' ? {
         description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', ...input,
       } : input);
       // The words a new item came from: the conversation of this request when it has one, and what its creator said of the message.
       const origin = id ? undefined : workOrigin(input.origin, actor.sceneId);
       const source = actor.kind === 'being' ? 'being' : 'user';
-      const snapshot = await this.snapshot();
-      if (fields.projectId && !snapshot.projects.some(project => project.id === fields.projectId))
-        throw new AgentError('请选择可用的 Work 项目。', 400);
-      if (fields.executor && !snapshot.agents?.some(agent => agent.id === fields.executor)) throw new AgentError('请选择执行器。', 400);
       // Whoever created or edited an item reads its state in the answer: a new one says 排队中 and why it cannot start yet.
       const view = async (item: WorkItem) => this.itemView(endpoint, item, await this.items.read(endpoint), graceMinutes);
       if (!id) return Response.json(await view(await this.items.create(endpoint, fields, source, origin)), { status: 201, headers });
@@ -954,7 +1000,7 @@ export class WorkNetwork {
 
   /**
    * A Being runs an item itself (D3: giving it to yourself is a dispatch too). No executor starts. The item gets a run
-   * `self_<uuid>` that is out until the Being says where the item goes (`@work end`), so the turn gate, the budget and
+   * `self_<uuid>` that is out until the Being says where the item goes (`@task end`), so the turn gate, the budget and
    * the run history see the stretch the Being worked on it. The owner does not change.
    */
   private async startSelf(endpoint: string, id: string, actor: WorkEventActor, headers: Record<string, string>) {
@@ -965,7 +1011,7 @@ export class WorkNetwork {
       if (!item) throw new AgentError('工作不存在。', 404);
       requireStartable(item);
       if (actor.kind !== 'being' || item.owner?.kind !== 'being') throw new WorkError('forbidden_boundary', '派给自己只能用在 Being 自己负责的任务上。', 403,
-        { next_action: '先用 @work claim 认领这件任务，再用 @work run 派给自己', retryable: false });
+        { next_action: '先用 @work claim 认领这件任务，再用 @task dispatch 派给自己', retryable: false });
       const out = this.runOut(item, data, tasks);
       if (out) throw runStillOut(id, out);
       if (this.unsettled(endpoint, item, data)) throw new AgentError('任务已在安排或执行中。', 409);
@@ -1292,11 +1338,17 @@ export class WorkNetwork {
    *
    * A message from the person is a person looking, which starts the scheduler's counts again. It is recorded only while
    * a count is running, so a chat that touches no task still writes nothing.
+   *
+   * `said` is what the person said, and is absent for a message the client sent itself. It is kept for the turn that
+   * follows, where a task the Being takes down comes from these words, and dropped when that turn ends.
    */
-  async turnStart(endpoint: string, person = false) {
+  async turnStart(endpoint: string, sceneId: string, said?: string) {
+    const chat = JSON.stringify([endpoint, sceneId]);
+    if (said === undefined) this.said.delete(chat);
+    else this.said.set(chat, said);
     const data = await this.items.read(endpoint);
     const run = autoRun(data.events || [], this.now());
-    if (person && (run.done || run.running))
+    if (said !== undefined && (run.done || run.running))
       return (await this.items.appendEvent(endpoint, { type: 'person_spoke', at: this.now(), actor: { kind: 'human' }, source: 'human_confirmed', title: '人在对话里发了消息' })).seq;
     return data.eventSeq || 0;
   }
@@ -1319,6 +1371,7 @@ export class WorkNetwork {
    */
   async afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, chat: ClientChat & { since: number }) {
     const { since, send, spent } = chat;
+    this.said.delete(JSON.stringify([endpoint, sceneId]));
     const data = await this.items.read(endpoint);
     // One store belongs to one Being, so every Being-owned item in it is this Being's.
     const gate = turnGate({ items: data.items, events: data.events || [], turnStartSeq, blocksSince: since, being: {} });
@@ -1515,10 +1568,7 @@ export class WorkNetwork {
       if (itemAction === 'verdicts' || itemAction === 'reopen') void this.publishWakes(this.runtime());
       return ok({ item: await view(), ...created, ...said }, created ? 201 : 200);
     } catch (error) {
-      const { message } = error as Error;
-      const failure = error instanceof WorkError ? error
-        : error instanceof AgentError ? new WorkError(error.status === 400 ? 'invalid_argument' : error.status === 404 ? 'not_found' : 'unspecified', message, error.status, error.next)
-        : new WorkError('unspecified', fileFailure(error as NodeJS.ErrnoException) || message, 500);
+      const failure = workFailure(error);
       return new Response(failure.body, { status: failure.status, headers: { ...headers, 'Content-Type': failure.contentType } });
     }
   }
@@ -1559,7 +1609,7 @@ export class WorkNetwork {
       return JSON.stringify({ work_id: id, work_url: `beings://work/${id}`, title, uiState, label, nextActor, stateReason, owner: owner ?? null, waiting: waiting ?? null, verdictSummary, ...extra });
     };
     const itemId = input.item_id as string;
-    if (command === 'complete') throw new WorkError('forbidden_boundary', '没有 @work complete。做完用 @work end 交代：@work end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。', 403);
+    if (command === 'complete') throw new WorkError('forbidden_boundary', '没有 @work complete。做完用 @task end 交代：@task end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。', 403);
     if (command === 'gate') return JSON.stringify(await this.gate(endpoint, input.turn_start_seq));
     if (command === 'config') return JSON.stringify(input.key === undefined && input.value === undefined ? await this.settingsView(endpoint) : await this.changeSetting(endpoint, input, actor));
     if (command === 'board' || command === 'events' || command === 'here') {
@@ -1636,6 +1686,157 @@ export class WorkNetwork {
     return view(itemId);
   }
 
+  /**
+   * A Being starts an item: `@work run` and `@task dispatch`. The answer comes within 6 seconds. A start that takes
+   * longer goes on by itself, and the answer is the launch as it stands then.
+   */
+  private async beingRun(endpoint: string, input: { item_id?: string; scene_id?: string; dispatch_id?: string; request_id?: string; executor?: unknown; instruction?: unknown }, signal: AbortSignal | undefined, sceneId: string | undefined) {
+    const operation = this.handle(new Request(`beings://desktop/api/work/items/${encodeURIComponent(input.item_id!)}/runs`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
+      body: JSON.stringify({ scene_id: sceneId || input.scene_id, dispatch_id: input.dispatch_id, request_id: input.request_id, executor: input.executor, instruction: input.instruction }),
+      signal,
+    }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const response = await Promise.race([operation, new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 6000); })]).finally(() => clearTimeout(timer));
+    if (response) return response;
+    const item = (await this.items.read(endpoint)).items.find(row => row.id === input.item_id);
+    if (!item) throw new Error('Work 任务不存在或不属于当前 Being。');
+    const lookup = input.dispatch_id || input.request_id;
+    const status = lookup ? this.launchStatus(endpoint, item, lookup) : this.launchStatus(endpoint, item);
+    // A launch that is still being prepared has not been saved yet; report it instead of the last finished one.
+    const pending = this.startingItems.get(endpoint + ':' + item.id);
+    const launching = pending && (!lookup || pending === lookup);
+    return Response.json({ ...status, ...(launching ? { status: 'starting', request_id: pending, reused: false } : { reused: !!status.request_id }) });
+  }
+
+  /**
+   * `@task`: the seven verbs a Being works its tasks with. `args` is the verb and, after a space, a JSON object. No
+   * verb, or `help`, answers the manual.
+   *
+   * Every other answer has one shape: `{ ok: true, … }`, or `{ ok: false, error: { code, message }, next_action?, retryable? }`.
+   * A refusal is an answer too and is not thrown, so the Being reads it whole. An answer about a task names it `item_id`
+   * and says `label` and `nextActor`: one name for one value, on a board row and everywhere else.
+   */
+  async task(args: string, signal?: AbortSignal, sceneId?: string) {
+    const separator = args.indexOf(' ');
+    const verb = separator < 0 ? args : args.slice(0, separator);
+    if (!verb || verb === 'help') return taskManual;
+    let input: Record<string, unknown> = {};
+    try {
+      if (separator >= 0) input = workCommandPayload(args.slice(separator + 1));
+    } catch {
+      return new WorkError('invalid_argument', `@task ${verb} 后面要跟一个 JSON 对象。`, 400, { next_action: '照 @task help 里那个动词的例子改', retryable: false }).body;
+    }
+    return this.taskVerb(verb, input, signal, sceneId).catch(error => workFailure(error).body);
+  }
+
+  private async taskVerb(verb: string, input: Record<string, unknown>, signal: AbortSignal | undefined, sceneId: string | undefined) {
+    const endpoint = this.runtime().endpoint;
+    if (!endpoint) throw new WorkError('unspecified', '请先连接 Being。', 409);
+    if (!Object.hasOwn(taskVerbs, verb))
+      throw new WorkError('invalid_argument', `没有 @task ${verb}。`, 400, { next_action: `动词只有 ${Object.keys(taskVerbs).join('、')}，用法看 @task help`, retryable: false });
+    // A field the verb does not take is refused, not dropped: `acceptanceCriteria` sent to note would otherwise make a task with no check and say nothing.
+    const fields: readonly string[] = taskVerbs[verb as TaskVerb];
+    const stray = Object.keys(input).filter(key => !fields.includes(key));
+    if (stray.length) throw new WorkError('invalid_argument', `@task ${verb} 不收这些字段：${stray.join('、')}。`, 400,
+      { next_action: fields.length ? `@task ${verb} 能填的字段：${fields.join('、')}` : `@task ${verb} 不带字段`, retryable: false });
+    const actor: WorkEventActor = { kind: 'being', sceneId };
+    const ok = (body: object) => JSON.stringify({ ok: true, ...body });
+    /** What every answer about a task says of it, under the names a board row uses. */
+    const view = async (id: string) => {
+      const [data, { graceMinutes }] = await Promise.all([this.items.read(endpoint), this.settings.read(endpoint)]);
+      const { title, label, nextActor, stateReason } = this.itemView(endpoint, data.items.find(row => row.id === id)!, data, graceMinutes);
+      return { item_id: id, title, label, nextActor, stateReason };
+    };
+    const item = async (id: unknown) => {
+      const found = (await this.items.read(endpoint)).items.find(row => row.id === id);
+      if (!found) throw new WorkError('not_found', `任务不存在：${JSON.stringify(id)}`, 404, { next_action: '用 @task board 看有哪些任务，item_id 照抄那一行的', retryable: false });
+      return found;
+    };
+    /** A task the Being takes down is its own from the start and waits in the queue. Its checks are kept as written, one check each. */
+    const draft = async (said: Record<string, unknown>, parent?: WorkItem) => {
+      const checks = taskChecks(said.checks);
+      return { ...await this.itemFields({ title: said.title, description: '', goal: said.goal, projectId: said.projectId ?? parent?.projectId ?? '', executor: said.executor ?? '',
+        priority: said.priority ?? 'none', labels: [], dueDate: said.dueDate ?? '', parentId: parent?.id ?? '', blockedBy: said.blockedBy }), ...(checks.length ? { acceptanceCriteria: checks } : {}) };
+    };
+    const take = (fields: WorkItemFields, origin?: WorkOrigin) => this.items.create(endpoint, fields, 'being', origin, { kind: 'being', reason: 'Being 自己记下的任务' });
+
+    if (verb === 'here') {
+      const { text, held, others } = JSON.parse(await this.taskCommand(endpoint, 'here', {}, sceneId)) as WorkHere;
+      if (!held) return JSON.stringify({ ok: true, text, others }, null, 1);
+      const { id, uiState: _state, checks, lastEnd, ...rest } = held;
+      return JSON.stringify({ ok: true, text, item_id: id, ...rest, checks: checks.map(({ number, ...row }) => ({ check: number, ...row })),
+        ...(lastEnd ? { lastEnd: { ...lastEnd, outcome: lastEnd.outcome === 'putback' ? 'drop' : lastEnd.outcome } } : {}), others }, null, 1);
+    }
+    if (verb === 'board') {
+      const board = JSON.parse(await this.taskCommand(endpoint, 'board', input, sceneId)) as { view: string;
+        items: { id: string; title: string; label: string; nextActor: string; verdictSummary: { total: number }; resume: { why: string | null; owner: string; pickUp: string } }[] };
+      // The Being tool transport clips oversized lines. Keep each task on its own line.
+      return `{"ok":true,"view":${JSON.stringify(board.view)},"items":[\n${board.items.map(row => JSON.stringify({ item_id: row.id, title: row.title, label: row.label, nextActor: row.nextActor,
+        stateReason: row.resume.pickUp, owner: row.resume.owner, goal: row.resume.why, checks: row.verdictSummary.total })).join(',\n')}\n]}`;
+    }
+    if (verb === 'note') {
+      const parent = input.parent === undefined ? undefined : await item(input.parent);
+      // Without an origin of its own, a task taken down in the turn after a message of the person comes from those words.
+      const said = this.said.get(JSON.stringify([endpoint, sceneId]));
+      const created = await take(await draft(input, parent), workOrigin(input.origin ?? (said ? { excerpt: said } : undefined), sceneId));
+      return ok({ ...await view(created.id), checks: created.criteria?.length || 0, ...(created.origin ? { origin: created.origin } : {}) });
+    }
+    if (verb === 'plan') {
+      const children = input.children;
+      if (!Array.isArray(children) || !children.length || !children.every(child => child && typeof child === 'object' && !Array.isArray(child)
+        && Object.keys(child).every(key => (taskChildFields as readonly string[]).includes(key))))
+        throw new WorkError('invalid_argument', `children 是要拆出的子任务，至少一条，每条只收 ${taskChildFields.join('、')}。`, 400,
+          { next_action: '照这个改：children:[{"title":"…","checks":["…"]}]', retryable: false });
+      const data = await this.items.read(endpoint);
+      // One store belongs to one Being, so every Being-owned item in it is this Being's.
+      const parent = input.item_id === undefined ? heldItem({ items: data.items, events: data.events || [], being: {} }).held?.item : await item(input.item_id);
+      if (!parent) throw new WorkError('invalid_argument', '手上没有任务，要写明拆的是哪一件。', 400, { next_action: '带上 item_id 再发一次；@task board 里有每件任务的 item_id', retryable: false });
+      // Every child is checked before the first one is made.
+      const drafts: WorkItemFields[] = [];
+      for (const child of children) drafts.push(await draft(child, parent));
+      const rows: string[] = [];
+      for (const fields of drafts) {
+        const created = await take(fields, workOrigin(undefined, sceneId));
+        rows.push(JSON.stringify({ ...await view(created.id), checks: created.criteria?.length || 0 }));
+      }
+      return `${ok(await view(parent.id)).slice(0, -1)},"children":[\n${rows.join(',\n')}\n]}`;
+    }
+    if (verb === 'dispatch') {
+      const { id } = await item(input.item_id);
+      const response = await this.beingRun(endpoint, { item_id: id, executor: input.executor, instruction: input.instruction }, signal, sceneId);
+      if (!response.ok) throw await routeFailure(response);
+      const { task_id, status, executor, reused } = await response.json();
+      return ok({ ...await view(id), run_id: task_id, status, executor, reused, next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });
+    }
+    if (verb === 'end') {
+      const ending = await item(input.item_id), { id } = ending;
+      if (!(taskEndOutcomes as readonly unknown[]).includes(input.outcome))
+        throw new WorkError('invalid_argument', `outcome 只能是 ${taskEndOutcomes.join(' / ')}。`, 400, { next_action: 'done 是做完，waiting 是在等，ask 是要问，drop 是放回（带 reason）', retryable: false });
+      // What the Being did itself is handed in by judging its checks. Until then the store would send it to `@work deliver`, which is not a verb of `@task`.
+      if (input.outcome === 'done' && workSelfRun(ending.activeRun?.taskId) && !workLatestDelivery(ending))
+        throw new WorkError('forbidden_boundary', '还不能算做完：这件任务的检查项还没有判过。', 409,
+          { next_action: `先用 @task verify 逐条判（check 从 1 到 ${ending.criteria?.length || 0}，证据要能复查），每条都通过再交代 done`, retryable: false });
+      const { end, decision } = await this.endItem(endpoint, id, { ...input, outcome: input.outcome === 'drop' ? 'putback' : input.outcome }, actor);
+      return ok({ ...await view(id), outcome: input.outcome, handle: end.handle, ...(decision ? { decision_id: decision.id } : {}) });
+    }
+    const target = await item(input.item_id);
+    const { check } = input;
+    const criterion = typeof check === 'number' ? target.criteria?.[check - 1] : target.criteria?.find(row => row.id === check);
+    if (!criterion) throw new WorkError('not_found', `这件任务没有这条检查项：${JSON.stringify(check)}`, 404,
+      { next_action: target.criteria?.length ? `check 填 1 到 ${target.criteria.length} 的序号，或那条检查项的编号（@task here 里的 criterionId）` : '这件任务还没有检查项，没有可判的', retryable: false });
+    if (!workLatestDelivery(target)) {
+      if (!workSelfRun(target.activeRun?.taskId)) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409,
+        { next_action: `自己做的：先 @task dispatch {"item_id":"${target.id}","executor":"self"}，做完再判；派给执行器的：等它交回成果再判`, retryable: false });
+      // What the Being did itself has no executor to hand it in. The first check it judges registers it, as the Being's own report.
+      await this.items.registerDelivery(endpoint, target.id, { summary: `Being 自己做的这一次（${target.activeRun!.taskId}），判第一条检查项时登记`, files: [], actor });
+    }
+    await this.items.addVerdict(endpoint, target.id, { criterionId: criterion.id, result: input.result as never, evidence: input.evidence as string, source: 'verified', judgedBy: workActorName(actor), actor });
+    const data = await this.items.read(endpoint);
+    return ok({ ...await view(target.id), check: target.criteria!.indexOf(criterion) + 1, criterionId: criterion.id, result: input.result,
+      verdictSummary: workVerdictSummary(data.items.find(row => row.id === target.id)!, data.verdicts) });
+  }
+
   async detail(task: import('../../shared/types').SceneTask, endpoint: string) {
     return task.executor ? this.bridge!.read(task) : (await this.readDetails(endpoint, [task.id]))[0];
   }
@@ -1660,8 +1861,7 @@ export class WorkNetwork {
       });
     const commands: Record<string, [method: string, pathname: string]> = {
       'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
-      create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'],
-      run: ['POST', '/api/work/items'], note: ['POST', '/api/work/items'],
+      create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'], note: ['POST', '/api/work/items'],
       artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], steer: ['POST', '/api/subagent/tasks'],
       retry: ['POST', '/api/subagent/tasks'], decline: ['PATCH', '/api/work/items'],
     };
@@ -1673,40 +1873,29 @@ export class WorkNetwork {
       if (!response.ok) throw new Error(await response.text());
       return response.text();
     }
+    if (command === 'run') {
+      const input = workCommandPayload(id.slice(separator + 1));
+      const response = await this.beingRun(endpoint, input, signal, sceneId);
+      if (!response.ok) throw new Error(await response.text());
+      return JSON.stringify({ ...await response.json(), work_id: input.item_id, work_url: `beings://work/${input.item_id}`,
+        next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });
+    }
     if (Object.hasOwn(commands, command)) {
       const [method, resource] = commands[command];
       const input = workCommandPayload(id.slice(separator + 1));
       const sourceScene = sceneId || input.scene_id;
-      const suffix = command === 'run' ? '/runs' : command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch'
+      const suffix = command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch'
         : command === 'steer' || command === 'retry' ? '/' + command : '';
       const target = command === 'create' || command === 'create-goal' ? '' : '/' + encodeURIComponent(
         command === 'update-goal' ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
-      const operation = this.handle(new Request('beings://desktop' + resource + target + suffix, {
+      const response = await this.handle(new Request('beings://desktop' + resource + target + suffix, {
         method, headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
-        body: JSON.stringify(command === 'automate' || command === 'decline' ? { ...input, scene_id: sourceScene } : command === 'run'
-          ? { scene_id: sourceScene, dispatch_id: input.dispatch_id, request_id: input.request_id, executor: input.executor, instruction: input.instruction } : command === 'steer' ? { message: input.message }
-            : command === 'link-project' ? { goalId: input.goal_id, expectedGoalId: input.expectedGoalId } : input),
+        body: JSON.stringify(command === 'automate' || command === 'decline' ? { ...input, scene_id: sourceScene } : command === 'steer' ? { message: input.message }
+          : command === 'link-project' ? { goalId: input.goal_id, expectedGoalId: input.expectedGoalId } : input),
         signal,
       }));
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const response = command === 'run' ? await Promise.race([
-        operation,
-        new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 6000); }),
-      ]).finally(() => clearTimeout(timer)) : await operation;
-      const workLink = { work_id: input.item_id, work_url: `beings://work/${input.item_id}`,
-        next_step: input.executor === workSelfExecutor ? '这一次由你自己做，没有执行器在跑。做完或放下时用 @work end 交代去向，这次执行跟着结束。' : workDispatchReply };
-      if (response) {
-        if (!response.ok) throw new Error(await response.text());
-        return command === 'run' ? JSON.stringify({ ...await response.json(), ...workLink }) : response.text();
-      }
-      const item = (await this.items.read(endpoint)).items.find(row => row.id === input.item_id);
-      if (!item) throw new Error('Work 任务不存在或不属于当前 Being。');
-      const lookup = input.dispatch_id || input.request_id;
-      const status = lookup ? this.launchStatus(endpoint, item, lookup) : this.launchStatus(endpoint, item);
-      // A launch that is still being prepared has not been saved yet; report it instead of the last finished one.
-      const pending = this.startingItems.get(endpoint + ':' + item.id);
-      const launching = pending && (!lookup || pending === lookup);
-      return JSON.stringify({ ...status, ...workLink, ...(launching ? { status: 'starting', request_id: pending, reused: false } : { reused: !!status.request_id }) });
+      if (!response.ok) throw new Error(await response.text());
+      return response.text();
     }
     if (command === 'results' || command === 'result') {
       // Read the saved outcome even if another executor's history is slow.
@@ -1805,12 +1994,11 @@ export class WorkNetwork {
     const snapshot = await this.snapshot();
     if (id === 'agents') return JSON.stringify(snapshot.agents);
     if (id === 'projects') return JSON.stringify({ projects: snapshot.projects, usage: 'Use @work project <project_id> to read a project and its tasks.' });
-    const usage = `${workDispatchReply} ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","create":true,"goal_id":"optional"} registers an absolute directory directly, creating it first when create:true; without a directory it opens a folder chooser. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. In a later user message in the same Being chat, use @work results <work_id> [<work_id> ...] for the latest result of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Repeating @work run with the same request_id returns that launch (reused: true); to redo a task whose check was returned or whose last run failed, run again without request_id (it starts a new launch, reused: false) or pass a new request_id. Desktop-submitted native runs publish results through Portal callbacks. The state of a task is uiState, one of waiting_you, waiting_others, waiting_check, doing, queued, done, cancelled; label is the same state in the words the person sees (等你, 等别人, 等你检查, 在做, 排队中, 已做完, 已取消), nextActor is who has to move and stateReason is why. Say label to the person and do not word the state yourself. The state is worked out from what happened and nothing sets it directly: claim, handoff, wait, criteria, verdict and end are the moves; a task closes when you end it as done and its checks allow that, or when a person confirms completion; only a person cancels a task or reopens a closed one. queued means nothing is running: not started, not claimed, no check to pass yet, put back by its owner, or a check that was returned, did not run or could not be decided waiting to be redone. doing means a run is out, or a task you own has passed every check and only waits for you to end it as done, or the last run of a task you own failed and you decide whether to run it again or to ask (nextActor is being, stateReason says so). One task has one ID: the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,priority,labels,dueDate,parentId,blockedBy,origin}; acceptanceCriteria is text with one check per line (or an array), and each line becomes one check of the task. blockedBy is an array of IDs of tasks in the same project that have to be done before this one can start; left out, a new task has none and an update keeps what is there. origin {messageRef?,excerpt?} keeps the words of the person the task came from: excerpt is that sentence (cut to 200 characters) and messageRef its message; the conversation is recorded by itself and origin cannot be edited later. @work update accepts the same fields plus item_id and optional expectedVersion; it edits the plan and cannot move the state, and checks are added with @work criteria. @work run {item_id,executor?,instruction?} starts a task and returns a launch receipt immediately. A task with no check cannot be started: run answers 409 forbidden_boundary until @work criteria has added at least one. A refusal that can say so carries next_action (what to do now) and retryable (true: the same command works later, false: do next_action first). @work run {item_id,executor:"self"} is for a task you own that you do yourself: no executor starts, the task gets a run self_<uuid>, reads 在做 with nextActor being, and that run ends when you say where the task goes with @work end. The owner of a task is a person, a Being or nobody; an executor only runs it, and a run never changes the owner. A run whose executor shows nothing for graceMinutes is read as failed (执行器失联超过 N 分钟) and you decide whether to run it again or to ask; when its processes could not be confirmed stopped the run carries sideEffectsMayRemain:true and 我在哪 says 上一次执行可能还有副作用在跑; a result that comes in after that is kept as late and changes nothing. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work deliver {item_id,files,summary} registers a delivery made outside a run, such as a fix finished after the last run failed: files are project paths archived as the next version, and the source is recorded as your own report, not an executor receipt. Judge the new version with @work verdict. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory. @work board {view?:"mine|doing|unclaimed|all"} lists tasks ordered by state (等你, 等别人, 等你检查, 在做, 排队中, then 已做完 and 已取消), each with uiState, label, nextActor, owner, waiting, latestDelivery, verdictSummary and resume {why,doneWhen,owner,waitingOn,pickUp}; a null field means it was never filled in. @work here {} reads 我在哪 and changes nothing; 醒来或被打断后先读它 (read it first after you wake up or are interrupted). It returns {text,held,others,count}: text tells the one task in your hands (its goal and the words it came from, the path from the root task down to it, each check against the latest delivery, who it is stuck on, where your last turn left it) and ends with one line that counts your other open tasks as you see them: 排队 (queued), 在做 (doing), 等人 (a person has to decide or check) and 等别人 (anything else is waited for). When a person changed a setting since you last said where a task goes, one more line 配置改过 follows it. With no task in your hands text is those lines alone. held has the same in full, with the criterionId of each check. The same text stands between 【我在哪】 and 【/我在哪】 in front of each message you get while a task is in your hands, whether the person, the turn-end gate or the scheduler sent it, and in event.here of a wake-up. @work events {since,limit?,workId?} reads what happened after seq since and returns {events,latest,hasMore}; read it after @work here for what happened since a restart or a wake-up. @work ack {ids:[...]} or {upTo:seq} marks events as read by you, which the person can see. @work claim {item_id,reason} makes you the owner of a task. @work handoff {item_id,to:{kind:"human|being",id?,display?},reason} gives a task to a person or to another Being; an executor cannot be handed a task, use @work run for that. @work wait {item_id,kind:"human_decision|human_check|authorization|external|resource|schedule",on?,detail?} says what the task is waiting for; {item_id,clear:true,detail} ends the wait. @work criteria {item_id,text} adds one check that the result has to pass. @work verdict {item_id,criterionId,result:"pass|return|pending|not_run|undeterminable",evidence} judges one check against the latest delivery, or puts it back to not judged with pending; not_run means the check could not be run and undeterminable means it ran but cannot be decided, and neither counts as a pass. evidence is required, and for a pass that should close the task it has to be something another reader can re-check: the command with its exit code or reading, a file path with its sha256, or a receipt number (job / run / message id). @work decide-open {item_id?,question,options:[{id,label,consequence}],recommendation?} asks the person to choose; you are woken when they have. @work decisions {item_id?} lists questions and their answers. There is no @work complete: say where the task goes with @work end.\n@work end {item_id,outcome:"done|waiting|ask|putback",…}：一轮结束前交代手上任务的去向。done（做完）要求每条检查项对最新成果都有通过的判定且证据可复查，可带 reason；waiting（在等）必须带一个对得上的句柄：run_id、decision_id、at（将来的毫秒时间戳）或 human_check:true；ask（要问）带 question 和至少两个 options:[{id,label,consequence}]；putback（放回）必须带 reason，任务回到排队中，负责人不变。只能交代自己负责的任务。\n@work gate {turn_start_seq}：只读，查这一轮能不能结束。turn_start_seq 是这一轮开始时 @work events 的 latest；返回 pass（可以结束）、block（手上有任务还没交代，带 itemId 和 prompt）或 escalate（同一件事连续两轮没交代，改由人决定）。\n排程：你用 @work end 交代 done 或 putback 之后，如果还有能开工的任务（排队中、你负责、至少一条检查项、blockedBy 里的都做完、没有在跑的执行、子任务都做完或取消），客户端会在同一个对话里发一条「【排程】下一件：『标题』。」，前面附那一件的我在哪，那一件就到了你手上，一样要交代去向。先后顺序：有人在等的、优先级高的、到期日早的、创建早的。在等 at 到点时，手上空着会收到「【排程】到点了：『标题』。」。你连续做完的件数或自己跑的时长到了上限、中间没有人验收，排程就停下，由人决定接着做还是先看看。\n@work config {}：只读，返回 graceMinutes、autoRunLimit、autoRunHours 三项配置的当前值和最近 5 条改动。@work config {key,value,reason?} 改一项：数值变小是收紧，随时生效；变大是放宽，必须带 reason。人撤回的是人自己的改动，你不能撤回人的改动。\nYou are woken only when a person decided, a delivery is ready, a run failed, or a person returned a check; everything else waits in @work events.';
-    if (!id) return JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: snapshot.items, tasks: snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage });
+    if (!id) return JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: snapshot.items, tasks: snapshot.tasks.map(({ userMessage: _message, ...task }) => task) });
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));
       if (!project) throw new Error('项目不存在或不属于当前 Being。');
-      return JSON.stringify({ project, goal: snapshot.goals?.find(goal => goal.id === project.goalId), items: snapshot.items?.filter(item => item.projectId === project.id), tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task), usage });
+      return JSON.stringify({ project, goal: snapshot.goals?.find(goal => goal.id === project.goalId), items: snapshot.items?.filter(item => item.projectId === project.id), tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task) });
     }
     const item = snapshot.items?.find(row => row.id === id);
     if (!item && !snapshot.tasks.some(task => task.id === id)) throw new Error('Work 任务不存在或不属于当前 Being。');

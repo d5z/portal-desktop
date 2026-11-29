@@ -294,9 +294,10 @@
   }
 }
 
-// One-sentence dispatch and its confirmation card.
+// One-sentence dispatch. The line under the box says what was sent and what the sentence left out.
 .dispatch {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 
   input {
@@ -305,7 +306,12 @@
     min-height: 36px;
   }
 }
-.confirm,
+.dispatched {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
 .panel {
   display: grid;
   gap: 10px;
@@ -323,58 +329,8 @@
     color: var(--text);
   }
 }
-.confirmLead q {
-  color: var(--secondary);
-}
 .resultLead {
   overflow-wrap: anywhere;
-}
-.confirm fieldset {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--secondary);
-
-  label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text);
-    font-weight: 400;
-  }
-}
-
-// A missing must-have is marked by a bar, a bold label and a sentence, not by colour alone.
-.must[data-missing] {
-  padding-inline-start: 10px;
-  border-inline-start: 4px solid var(--board-you);
-  color: var(--text);
-  font-weight: 650;
-
-  small {
-    color: var(--board-you);
-    font-size: 12px;
-    font-weight: 400;
-  }
-  :is(select, textarea) {
-    border-color: var(--board-you);
-    font-weight: 400;
-  }
-}
-.confirmMore {
-  display: grid;
-  gap: 8px;
-
-  summary {
-    color: var(--secondary);
-    cursor: pointer;
-  }
-  label {
-    margin-top: 8px;
-  }
 }
 .panel {
   margin-top: 8px;

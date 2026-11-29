@@ -27,7 +27,7 @@ export interface TurnGateInput<Item extends WorkItem = WorkItem> {
   being: { townId?: string };
 }
 
-export const gatePrompt = (title: string) => `你手上有『${title}』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @work end。`;
+export const gatePrompt = (title: string) => `你手上有『${title}』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @task end。`;
 
 /** The decision a person gets when an item was left without an account: stopped twice in a row, or with no gate message left to send. */
 export function gateDecisionDraft(title: string): { question: string; options: WorkDecisionOption[] } {
@@ -48,7 +48,7 @@ export interface HeldItem<Item extends WorkItem = WorkItem> { item: Item; since:
 
 /**
  * The item in the Being's hands is not stored; it is read from the events. An item comes into its hands when it becomes
- * the owner (a claim, or a handoff to it), when a run is started for it (a run of an item it owns, or a run it asked
+ * the owner (a claim, or a handoff to it; not when it takes a new item down, which only puts the item in the queue), when a run is started for it (a run of an item it owns, or a run it asked
  * for on an item nobody owns), and when the scheduler hands it over (`schedule_next`). An event that wakes the Being
  * puts its item there too, but only into empty hands: with another item in them it changes nothing, and the scheduler
  * picks the item up first once that other one is accounted for. An item leaves its hands with a `turn_ended` on it,
@@ -86,7 +86,9 @@ export function heldItem<Item extends WorkItem>({ items, events, blocksSince = 0
     } else if (event.type === 'owner_changed' && event.owner) {
       ownerAt.set(id, event.owner);
       if (mine(event.owner)) hands.set(id, { since: event.seq, byRequest: false, ended: hand?.ended ?? 0, blocks: hand?.blocks ?? 0 });
-    } else if (event.type === 'run_started') {
+    // An item the Being took down (`@task note`, `@task plan`) is its own from the start and waits in the queue: it is not in its hands yet.
+    } else if (event.type === 'work_created' && event.owner) ownerAt.set(id, event.owner);
+    else if (event.type === 'run_started') {
       const owner = ownerAt.get(id);
       const requested = event.requestedBy?.kind === 'being' && (!being.townId || !event.requestedBy.id || event.requestedBy.id === being.townId);
       if (mine(owner) || (requested && unowned(owner)))

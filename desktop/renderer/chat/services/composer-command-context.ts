@@ -16,12 +16,12 @@ const workResultInstructions = [
   '有需要时从 goalRevision、planVersion 和 deliveryVersion 核对版本。',
 ].join(' ');
 const workReplyInstructions = '请用日常中文直接回答用户，只说任务现在怎么样、做出了什么、哪里需要用户决定。状态用面板里的中文名称，引用用可点击的任务标题和简短文件名。用户只要开工通知或简单结果时，每项用一两句话回答。命令、内部字段、任务 ID、运行编号、原始日志、校验码和长路径留在工具里，除非用户明确想看技术细节。';
-const workCloseInstructions = '执行成功后成果要逐条检查。任务状态由发生过的事推出来，没有直接改状态的命令。逐条检查项用 @work verdict 给出判定和证据：通过的证据要能复查（命令和退出码或读数、文件路径和 sha256，或回执编号），没跑成用 not_run，判不了用 undeterminable。每一轮结束前用 @work end 交代手上任务的去向：每条检查项都通过就 @work end {"item_id":"work_…","outcome":"done","reason":"做了什么"}；还在等就 outcome 为 waiting，并带 run_id、decision_id、at 或 "human_check":true（请用户看最新成果）之一；要用户拿主意用 ask，带 question 和至少两个 options；现在不接着做用 putback 并写 reason。结错了只有用户本人能重新打开。用户要补登记交付物时，用 @work artifact {item_id,value}（填 files 中的 source 或项目原路径）。';
+const workCloseInstructions = '执行成功后成果要逐条检查。任务状态由发生过的事推出来，没有直接改状态的命令。逐条检查项用 @task verify {"item_id":"work_…","check":1,"result":"pass","evidence":"…"} 给出判定和证据（check 是检查项的序号或编号）：通过的证据要能复查（命令和退出码或读数、文件路径和 sha256，或回执编号），没跑成用 not_run，判不了用 undeterminable。每一轮结束前用 @task end 交代手上任务的去向：每条检查项都通过就 @task end {"item_id":"work_…","outcome":"done","reason":"做了什么"}；还在等就 outcome 为 waiting，并带 run_id、decision_id、at 或 "human_check":true（请用户看最新成果）之一；要用户拿主意用 ask，带 question 和至少两个 options；现在不接着做用 drop 并写 reason。结错了只有用户本人能重新打开。用户要补登记交付物时，用 @work artifact {item_id,value}（填 files 中的 source 或项目原路径）。';
 const workStateInstructions = {
   waiting_you: (id: string) => `读 stateReason 说明卡在我的哪一步：待我决定的问题、待我授权的事、上一轮失败的原因，或全部检查通过后等我确认完成。上一轮失败时先用 @work status ${id} 核对原派发，再用 @work results ${id} 查看最近回执，区分回执未确认、运行失败和缺少前置条件。列出证据和建议，等我决定后再重试或继续。`,
   waiting_others: () => '读 waiting 说明在等谁、等什么、从什么时候开始等。核对对方是否已经回应或资源是否已经到位；已经到位就说明证据并建议结束等待，等我确认后再用 @work wait 的 clear 结束。',
   waiting_check: (id: string) => `用 @work results ${id} 定位最新交付，并用 @work result <result_id> 读取对应回执和归档文件。结合该次交付的 planVersion、goalRevision 和任务的检查项实际核验，提示现行要求是否有变化。逐条说明通过、未通过或无法核验，并列出证据、差距和补改建议。缺少可核验交付时，说明待补内容。只做评估，保留执行会话和文件，等我确认下一步。`,
-  doing: (id: string) => `读 stateReason 分清是哪一种在做。执行器在跑：用 @work status ${id} 核对派发和实际运行，结合 activeRun 和对应会话说明已完成的步骤、当前进展及待处理项；尚未开始或无法核实就说明实际情况，历史交付仅作参考。任务由你负责、检查全部通过、只差你交代（nextActor 是 being）：证据能复查就用 @work end 的 done 交代做完，否则说明还缺哪条证据。`,
+  doing: (id: string) => `读 stateReason 分清是哪一种在做。执行器在跑：用 @work status ${id} 核对派发和实际运行，结合 activeRun 和对应会话说明已完成的步骤、当前进展及待处理项；尚未开始或无法核实就说明实际情况，历史交付仅作参考。任务由你负责、检查全部通过、只差你交代（nextActor 是 being）：证据能复查就用 @task end 的 done 交代做完，否则说明还缺哪条证据。`,
   queued: () => '读 stateReason 说明为什么还没有开始：还没有检查项、还没有人认领、还没有派发，被负责人放回了排队，或有检查被退回、没跑成、判不了等重做。没有检查项时，根据任务说明提出可验证的检查项，等我确认后用 @work criteria 逐条添加。等我明确要求开工后再派发。',
   done: (id: string) => `按 acceptedDeliveryVersion 找到确认完成时的交付版本，用 @work result <result_id> 读取归档并总结成果、文件和遗留项。没有交付版本时，用 @work results ${id} 查已有记录并注明。任务已经结束，只读。`,
   cancelled: (id: string) => `用 @work results ${id} 查看最后一轮，结合任务动态说明取消前的进展、可保留的产物和已记录的原因。不推测取消原因。任务已经结束，只读。`,
@@ -92,7 +92,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     '通过本机 Portal 的 portal_exec 调用 @work。直接在命令名后放 JSON 对象。只发 /work 时，简短说明用法并给出自然语言示例。',
     '用户想直接在项目开工时，选择或添加项目即可，goal_id 可省略。用户要按目标管理时，用 @work goals 查找已有目标，或用 @work create-goal {"title":"标题","outcome":"预期结果","acceptanceCriteria":["目标验收条件"],"status":"active"} 新建。用 @work link-project {"project_id":"项目 ID","goal_id":"目标 ID"} 关联已有项目，或添加目录时传入 goal_id。',
     '1. 建任务。用 @work projects 找项目，用 @work project <project_id> 找已有任务。新建用 @work create {"title":"标题","description":"背景","specification":"规格","acceptanceCriteria":"每行一条检查项","projectId":"项目 ID"}。acceptanceCriteria 的每一行成为任务的一条检查项；之后补充用 @work criteria {"item_id":"work_…","text":"一条检查项"}。新任务排队中，省略未指定的属性。用户指定执行器时加 executor，子任务用 parentId 指向同项目父任务。只在用户要求开工时派发；没有检查项的任务不能开工，先补至少一条。',
-    '任务状态是这七个词之一：等你、等别人、等你检查、在做、排队中、已做完、已取消。它由发生过的事推出来，回复时用返回的 label，不能直接设置。改变它的动作是 @work claim（认领）、@work handoff（交接）、@work wait（等待）、@work criteria（加检查项）、@work verdict（判定）、@work end（一轮结束前交代去向：做完、在等、要问、放回）；做完用 @work end 的 done 结案，用户本人也可以在任务面板确认完成；取消和重新打开由用户本人操作。',
+    '任务状态是这七个词之一：等你、等别人、等你检查、在做、排队中、已做完、已取消。它由发生过的事推出来，回复时用返回的 label，不能直接设置。改变它的动作是 @work claim（认领）、@work handoff（交接）、@work wait（等待）、@work criteria（加检查项）、@task verify（判定）、@task end（一轮结束前交代去向：做完、在等、要问、放回）；做完用 @task end 的 done 结案，用户本人也可以在任务面板确认完成；取消和重新打开由用户本人操作。',
     '2. 选执行器。三个通道是内置 Subagent（internal）、Codex（codex）、DeepSeek（deepseek）。保留已指定执行器；未指定时，从 @work agents 中选择 available 且 canExecute 的执行器，优先项目默认。',
     `3. 派发。用 @work run {"item_id":"work_…","executor":"执行器 ID"} 启动原任务，独立任务可并行。${workLaunchInstructions}`,
     `4. 查结果和检查。${workResultInstructions}${workCloseInstructions}需要详情时用 @work <work_id> 或 @work <task_id>，按 next 翻页并按 offset 拼接。`,

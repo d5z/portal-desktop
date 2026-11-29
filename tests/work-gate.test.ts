@@ -22,7 +22,7 @@ const claimed = { type: 'owner_changed', owner: judy } as const;
 const blocked = { type: 'turn_blocked', actor: { kind: 'system' } } as const;
 const ended = { type: 'turn_ended', outcome: 'putback' } as const;
 const gate = (events: WorkEvent[], items: WorkItem[] = [item('work_a')], turnStartSeq = 0, townId?: string) => turnGate({ items, events, turnStartSeq, being: { townId } });
-const a = { verdict: 'block', itemId: 'work_a', prompt: '你手上有『做活动报名页』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @work end。' };
+const a = { verdict: 'block', itemId: 'work_a', prompt: '你手上有『做活动报名页』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @task end。' };
 
 describe('turnGate', () => {
   it('passes when the Being has no task in its hands', () => {

@@ -155,7 +155,7 @@ export function workChecks(data: Pick<WorkBoardData, 'verdicts'>, item: WorkBoar
 }
 export const workAllPassed = (checks: readonly WorkCheck[]) => checks.length > 0 && checks.every(check => check.verdict?.result === 'pass');
 
-/** Turn one sentence into a task draft. Whatever it cannot find stays empty and is highlighted on the confirmation card. */
+/** Turn one sentence into a task draft. Whatever it cannot find stays empty: the task goes out without it, and the line under the box says so. */
 export function workDraftFromSentence(sentence: string, data: Pick<WorkBoardData, 'people' | 'projects'>, projectId = ''): WorkDispatchDraft {
   let body = sentence.trim();
   let owner: WorkPerson | undefined;
@@ -180,11 +180,11 @@ export function workDraftFromSentence(sentence: string, data: Pick<WorkBoardData
   return {
     title: what.replace(/[。.！!，,；;\s]+$/, '').slice(0, 80), owner,
     criteria: done.split(/[、；;]|并且|而且/).map(value => value.trim()).filter(Boolean),
-    projectId: project, workdir: project ? 'project' : /不(?:需要|用)(?:工作)?目录/.test(sentence) ? 'none' : undefined,
+    projectId: project, workdir: project ? 'project' : /不(?:需要|用)(?:工作)?目录/.test(sentence) ? 'none' : /(?:单独|空|隔离)的?(?:工作)?目录/.test(sentence) ? 'isolated' : undefined,
     goal: '', nonGoals: '',
   };
 }
-/** The three things the confirmation card must show before a task goes out. */
+/** What the sentence did not say, of the three things a run needs. A task goes out without them, and starts once it has them. */
 export function workDraftMissing(draft: WorkDispatchDraft) {
   const missing: ('owner' | 'criteria' | 'workdir')[] = [];
   if (!draft.owner) missing.push('owner');
@@ -534,14 +534,16 @@ export class WorkBoardModel extends Store {
   }
 
   /**
-   * Send a confirmed draft out: create the task, write who is responsible and how it is judged, then start it.
+   * Send the draft of a sentence out. The task is made at once, with who is responsible and how it is judged as far as
+   * the sentence said: nobody named leaves it unclaimed, and no finish line leaves it without a check. It is started
+   * when the sentence left nothing out. Answers the ID of the new task.
    * A task sent to an executor is yours: the executor runs it and you stay responsible.
    */
   async dispatch(draft: WorkDispatchDraft) {
-    if (this.busy) return false;
-    const doer = draft.owner!;
-    const executor = doer.kind === 'executor' ? doer.id || '' : '';
-    const owner: WorkOwnerChoice = doer.kind === 'executor' ? { kind: 'human', display: '你' } : { ...doer, kind: doer.kind };
+    if (this.busy) return;
+    const doer = draft.owner;
+    const executor = doer?.kind === 'executor' ? doer.id || '' : '';
+    const owner: WorkOwnerChoice | undefined = doer && (doer.kind === 'executor' ? { kind: 'human', display: '你' } : { ...doer, kind: doer.kind });
     const criteria = draft.criteria.map(value => value.trim()).filter(Boolean);
     const nonGoals = draft.nonGoals.split('\n').map(value => value.trim()).filter(Boolean);
     this.busy = true; this.problem = undefined; this.changed();
@@ -550,34 +552,34 @@ export class WorkBoardModel extends Store {
     try {
       if (this.mode === 'sample') {
         const data = this.sample!, at = this.now(), id = `work_sample_new_${data.items.length + 1}`;
-        const who: WorkOwner = { kind: owner.kind, id: owner.id, display: owner.kind === 'unclaimed' ? undefined : owner.display, since: at, reason: '派任务时指定' };
+        const who: WorkOwner | undefined = owner && { kind: owner.kind, id: owner.id, display: owner.kind === 'unclaimed' ? undefined : owner.display, since: at, reason: '派任务时指定' };
         data.items = [...data.items, {
           id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
           executor, labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
-          runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, owner: who, ownerHistory: [who], workdirPolicy: draft.workdir,
+          runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, ...(who ? { owner: who, ownerHistory: [who] } : {}), workdirPolicy: draft.workdir,
           criteria: criteria.map((text, index) => ({ id: `${id}_c${index + 1}`, text, addedAt: at, addedBy: '你' })),
         }];
-        this.record(data, id, 'work_created', '你派了这个任务', `交给${doer.display}。`);
+        this.record(data, id, 'work_created', '你派了这个任务', doer ? `交给${doer.display}。` : '还没说谁来做。');
         this.sample = { ...data };
-        return true;
+        return id;
       }
       created = await this.request<WorkBoardItem>('items', '建任务', 'POST', {
         title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
         executor, labels: [], dueDate: '', parentId: '', goal: draft.goal, nonGoals, workdirPolicy: draft.workdir,
       });
       step = '任务建好了，但「谁来做」没有写进去';
-      await this.request(`items/${created.id}/owner`, '交接', 'POST', { kind: owner.kind, id: owner.id, display: owner.display,
-        reason: executor ? `派给${doer.display}执行，我负责` : '派任务时指定' });
+      if (owner) await this.request(`items/${created.id}/owner`, '交接', 'POST', { kind: owner.kind, id: owner.id, display: owner.display,
+        reason: executor ? `派给${doer!.display}执行，我负责` : '派任务时指定' });
       step = '任务建好了，但「怎么算做完」没有写全';
       for (const text of criteria) await this.request(`items/${created.id}/criteria`, '加标准', 'POST', { text });
       step = '任务建好了，但没有开始执行';
-      if (executor && this.sceneId) await this.request(`items/${created.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId });
+      if (executor && this.sceneId && !workDraftMissing(draft).length) await this.request(`items/${created.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId });
       await this.load();
-      return true;
+      return created.id;
     } catch (failure) {
       if (created) await this.load();
       this.problem = { what: step, why: whyFailed(failure), next: created ? '在「全部」里打开这个任务，把缺的补上。' : '这句话还在输入框里，点「再试一次」重新派。' };
-      return false;
+      return;
     } finally { this.busy = false; this.changed(); }
   }
 }

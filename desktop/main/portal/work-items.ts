@@ -177,7 +177,7 @@ export function workDoneGate(item: WorkItem, verdicts: readonly WorkVerdict[] | 
     if (source === 'self_report') return [`${name(row)}的「通过」只有执行者自述`];
     return checkableEvidence(evidence) ? [] : [`${name(row)}的证据里没有可以复查的东西`];
   });
-  if (weak.length) return { code: 'missing_evidence_source', message: `还不能算做完：${weak.join('；')}。用 @work verdict 重新判定，证据里要有这三样之一：命令和它的退出码（写出 exit 或「退出码」）、文件路径和 sha256、回执编号（job / run / message id）。` };
+  if (weak.length) return { code: 'missing_evidence_source', message: `还不能算做完：${weak.join('；')}。用 @task verify 重新判定，证据里要有这三样之一：命令和它的退出码（写出 exit 或「退出码」）、文件路径和 sha256、回执编号（job / run / message id）。` };
   return { verdictIds: results.map(row => row.verdict!.id) };
 }
 
@@ -261,7 +261,7 @@ function acceptanceLines(value: string | string[]) {
 export function workItemFields(input: unknown): WorkItemFields {
   const body = input as (Partial<Omit<WorkItemFields, 'acceptanceCriteria'>> & { acceptanceCriteria?: string | string[]; stage?: unknown }) | null;
   // An item has no stage to set. Saying so beats dropping the field: a caller that sent `stage: "done"` must not read the answer as a completion.
-  if (body?.stage !== undefined) throw new AgentError('任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @work end 交代，取消由人操作。', 400);
+  if (body?.stage !== undefined) throw new AgentError('任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @task end 交代，取消由人操作。', 400);
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
       typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
       typeof body.projectId !== 'string' || typeof body.executor !== 'string' ||
@@ -394,7 +394,8 @@ export class WorkItems {
       return created;
     });
   }
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', origin?: WorkOrigin) {
+  /** `owner` is given when the creator is responsible for the item from the start: a Being that took it down with `@task note` or `@task plan`. */
+  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', origin?: WorkOrigin, owner?: Pick<WorkOwner, 'kind' | 'reason'>) {
     return this.update(endpoint, data => {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
@@ -404,10 +405,11 @@ export class WorkItems {
       // Acceptance text alone gives nothing to judge, so each line also becomes a check the result has to pass.
       const criteria = fields.acceptanceCriteria?.map((text): WorkCriterion => ({ id: 'crit_' + randomUUID(), text, addedAt: now, addedBy: workActorName(actor) }));
       const item: WorkItem = { ...fields, blockedBy: fields.blockedBy ?? [], id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
-        planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}), ...(origin ? { origin } : {}) };
+        planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}), ...(origin ? { origin } : {}),
+        ...(owner ? { owner: { ...owner, since: now }, ownerHistory: [{ ...owner, since: now }] } : {}) };
       data.items.push(item);
       recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
-        detail: criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : undefined });
+        detail: criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : undefined, ...(owner ? { owner: { kind: owner.kind } } : {}) });
       return item;
     });
   }
@@ -505,7 +507,7 @@ export class WorkItems {
   }
   async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor }) {
     if ((input.kind as string) === 'executor') throw new WorkError('invalid_argument', '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。', 400,
-      { next_action: '要让执行器做，用 @work run（任务还是你负责）', retryable: false });
+      { next_action: '要让执行器做，用 @task dispatch（任务还是你负责）', retryable: false });
     const kind = oneOf(input.kind, 'kind', workOwnerKinds);
     const reason = requiredText(input.reason, 'reason', '换负责人必须写明理由。', 1000);
     const id = optionalText(input.id, 'id', 200);
@@ -567,7 +569,7 @@ export class WorkItems {
     const source = requiredSource(input.source);
     // The done gate takes a person's confirmation as it is, without evidence. The side the gate holds cannot sign for the person.
     if (input.actor.kind === 'being' && source === 'human_confirmed')
-      throw new WorkError('forbidden_boundary', '人确认只能由人记录。你自己的判定用 verified，证据里写出可以复查的东西；要人确认，就请人来看（@work end 的 waiting 带 human_check:true）。', 403);
+      throw new WorkError('forbidden_boundary', '人确认只能由人记录。你自己的判定用 verified，证据里写出可以复查的东西；要人确认，就请人来看（@task end 的 waiting 带 human_check:true）。', 403);
     const judgedBy = requiredText(input.judgedBy, 'judgedBy', '请写明是谁判的。', 200);
     if (input.deliveryVersion !== undefined && !Number.isInteger(input.deliveryVersion))
       throw new WorkError('invalid_argument', 'deliveryVersion 必须是成果的版本号（整数）。');
@@ -732,7 +734,7 @@ export class WorkItems {
         let waiting: WorkWaiting;
         if (key === 'run_id') {
           const ref = (input.run_id as string).trim();
-          if (workSelfRun(ref)) throw new WorkError('invalid_argument', `${ref} 是你自己在做的这一次，没有执行器会交回结果，不能拿来等。在等别的就带那个句柄（decision_id、at 或 human_check:true）；现在不做了就放回（outcome: putback）。`);
+          if (workSelfRun(ref)) throw new WorkError('invalid_argument', `${ref} 是你自己在做的这一次，没有执行器会交回结果，不能拿来等。在等别的就带那个句柄（decision_id、at 或 human_check:true）；现在不做了就放回（outcome: drop）。`);
           const out = item.activeRun?.taskId === ref || item.launches?.some(row => (row.id === ref || row.taskId === ref) && (row.status === 'starting' || row.status === 'unconfirmed'));
           if (!out) {
             if (item.runIds.includes(ref) || item.launches?.some(row => row.id === ref || row.taskId === ref))

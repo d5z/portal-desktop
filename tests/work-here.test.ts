@@ -403,7 +403,7 @@ describe('1.2 workHere', () => {
 });
 
 describe('1.3 @work here', () => {
-  it('reads and writes nothing, and the usage text says to read it first', async () => {
+  it('reads and writes nothing, and the overview carries no usage text', async () => {
     const { task, claim, raw, stored, command, network } = await service();
     const id = await task({ acceptanceCriteria: '报名页能打开' });
     await claim(id);
@@ -415,9 +415,8 @@ describe('1.3 @work here', () => {
     // No line of the answer is long enough to be clipped on the way to the Being.
     expect(Math.max(...output.split('\n').map(line => line.length))).toBeLessThan(workHereCap * 2);
 
-    const { usage } = JSON.parse(await network.context('')) as { usage: string };
-    expect(usage).toContain('@work here {} reads 我在哪 and changes nothing; 醒来或被打断后先读它 (read it first after you wake up or are interrupted).');
-    expect(usage).toContain('read it after @work here for what happened since a restart or a wake-up');
+    // Reading it first is taught by the @task manual; the overview of @work carries no usage text any more.
+    expect(JSON.parse(await network.context(''))).not.toHaveProperty('usage');
     // The board is what it was.
     expect(Object.keys(await command('board', {}))).toEqual(['view', 'latest', 'items']);
     expect(Object.keys((await command('board', {})).items[0])).toEqual(['id', 'work_id', 'work_url', 'title', 'uiState', 'label', 'nextActor', 'owner', 'waiting', 'latestDelivery', 'verdictSummary', 'resume']);
@@ -454,9 +453,6 @@ describe('1.4 the words a task came from', () => {
     for (const origin of ['一句话', ['一句话'], { excerpt: 7 }, { messageRef: 'm'.repeat(129) }, null])
       expect((await being('items', 'POST', { ...fields, origin })).status).toBe(400);
     expect((await person('items')).body).toHaveLength(5);
-    const { usage } = JSON.parse(await network.context('')) as { usage: string };
-    expect(usage).toContain('labels,dueDate,parentId,blockedBy,origin}');
-    expect(usage).toContain('origin {messageRef?,excerpt?} keeps the words of the person the task came from');
   });
 });
 
@@ -655,8 +651,8 @@ describe('1.6 a wake-up', () => {
 });
 
 describe('2.1 a task a Being owns whose checks all passed', () => {
-  it('9. is 在做 and the Being\'s move, says so on its card, and is told so in the usage text', async () => {
-    const { task, claim, deliver, judge, read, command, stored, person, network } = await service();
+  it('9. is 在做 and the Being\'s move, and says so on its card', async () => {
+    const { task, claim, deliver, judge, read, command, stored, person } = await service();
     const id = await task({ acceptanceCriteria: '报名页能打开' });
     await person(`items/${id}/owner`, 'POST', { kind: 'being', id: 't_judy', display: 'Judy', reason: '报名页归 Judy 跟' });
     await deliver(id);
@@ -684,8 +680,6 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
     // A run that is out says nothing on its card, as before: the sentence is for the task that waits for its Being.
     expect(workTaskView(data, { ...view, nextActor: 'executor', stateReason: '执行器正在做' }).why).toBe('');
 
-    const { usage } = JSON.parse(await network.context('')) as { usage: string };
-    expect(usage).toContain('doing means a run is out, or a task you own has passed every check and only waits for you to end it as done, or the last run of a task you own failed and you decide whether to run it again or to ask (nextActor is being, stateReason says so).');
   });
 
   it('9. shows the sentence on the card the board draws', async () => {

@@ -8,6 +8,7 @@ import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scen
 import { gateMessageCap } from '../../shared/work-gate-message';
 import { scheduleMessageCap } from '../../shared/work-schedule-message';
 import { withWorkHere } from '../../shared/work-here-block';
+import { taskSaid } from '../../shared/work-task';
 
 /** How long a message may wait for 我在哪, in milliseconds. Past it the message goes out without. */
 export const workHereWait = 300;
@@ -24,8 +25,8 @@ export interface ClientChat {
 
 /** What the proxy asks of the task service to hold the turn-end gate. The proxy never reads the task store itself. */
 export interface TurnGate {
-  /** The newest work event seq of the Being, taken when a turn is sent. `person` says the person sent it, not the client. */
-  turnStart(endpoint: string, person: boolean): Promise<number>;
+  /** The newest work event seq of the Being, taken when a turn is sent. `said` is what the person said in this chat; it is absent when the client sent the message itself. */
+  turnStart(endpoint: string, sceneId: string, said?: string): Promise<number>;
   /** A turn of the main conversation ended. `since` is the seq when the person last spoke in this chat. */
   afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, chat: ClientChat & { since: number }): Promise<void>;
   /** 我在哪 for a message to the Being: the text while a task is in its hands, nothing when none is. */
@@ -218,6 +219,7 @@ export class ChatProxy {
         // scope or any scene fields supplied by the renderer, splices or retries.
         // The short Portal cue is opt-in for desktop sends, and is generated
         // from main-process identity rather than renderer-supplied metadata.
+        const said = clientMessage ? undefined : typeof message.message === 'string' ? taskSaid(message.message) : '';
         if (this.notifyScenePortal && scene && typeof message.message === 'string') {
           notice = { key: JSON.stringify([connection.endpoint, scene, this.portalRevision]), sequence: ++this.noticeSequence };
           message.message = stripScenePortalNotice(message.message);
@@ -241,7 +243,7 @@ export class ChatProxy {
         if (gate && scene) {
           const { endpoint } = connection, sceneId = scene.scene_id;
           // Started here and awaited only when the turn ends, so the send does not wait for the task store.
-          const turnStart = Promise.resolve().then(() => gate.turnStart(endpoint, !clientMessage));
+          const turnStart = Promise.resolve().then(() => gate.turnStart(endpoint, sceneId, said));
           turnStart.catch(() => {});
           // The person speaking starts the counts of gate messages and schedule messages in this chat again.
           if (!clientMessage) this.gateChats.set(JSON.stringify([endpoint, sceneId]), { since: turnStart, sent: 0, scheduled: 0 });
