@@ -813,8 +813,12 @@ try {
   const decidedLine=decisionSection.getByRole('paragraph').filter({has:page.getByText('已定',{exact:true})});
   // 验：选完以后，这条决定在详情里收成一行「已定」。
   await decidedLine.waitFor();
-  // 验：那一行写着问题、选的是 A 的哪一项、是你定的。
-  assert((await decidedLine.textContent()).startsWith(`已定：${question} → A. ${choices[0].label} · 你`));
+  // 验：那一行写着问题；选的是 A 的哪一项、是你定的，另起一行写在它下面（S7a 第 7 条）。
+  assert.equal(await decidedLine.textContent(),`已定：${question}`);
+  const chosenLine=decisionSection.getByRole('paragraph').filter({hasText:'→'});
+  assert((await chosenLine.textContent()).startsWith(`→ A. ${choices[0].label} · 你`));
+  // 验：选的那一项的名字整个在一行上，没有从中间折开。
+  assert.equal(await chosenLine.locator('strong').evaluate(node=>node.getClientRects().length),1);
   await decidedLine.scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'decision-decided-light.png')});
   // 验：定了以后不能再选：这张卡收起来了。
@@ -884,9 +888,11 @@ try {
   const runPosted=()=>page.waitForResponse(response=>/^beings:\/\/desktop\/api\/work\/items\/work_[0-9a-f-]+\/runs$/.test(response.url())&&response.request().method()==='POST');
   await home();
   // 原来在确认卡上选的两样（谁来做＝内置 Subagent、单独开一个空目录），现在都写在那句话里。
-  const rerunTitle='清点导出目录（单独开一个空目录做）';
+  // 括号里那句只说在哪做，说一遍就够：它定了工作目录，不留在标题里（S7a 第 9 条）。
+  // 标题故意写得长：窄分栏里一行放不下它，要截短的是标题，不是把整行撑出右边界（S7a 第 12 条）。
+  const rerunTitle='清点导出目录里每一个文件的大小并且按从大到小排好';
   const writesBefore=itemWrites.length;
-  await dispatchInput.fill(`让内置 Subagent ${rerunTitle}，做到列出每个文件的大小`);
+  await dispatchInput.fill(`让内置 Subagent ${rerunTitle}（单独开一个空目录做），做到列出每个文件的大小`);
   // 验：没有确认卡：按「派出去」之前没有新的写入。
   assert.equal(await page.getByRole('form',{name:'派任务前确认',exact:true}).count(),0);
   assert.equal(itemWrites.length,writesBefore);
@@ -897,6 +903,18 @@ try {
   await dispatchBox.getByRole('status').waitFor();
   assert.equal(await dispatchBox.getByRole('status').textContent(),`已派出：「${rerunTitle}」。打开这张卡，去改或撤`);
   await page.screenshot({path:path.join(output,'dispatch-started-light.png')});
+  // 验（S7a 第 12 条）：左边对话、右边任务的窄分栏里，任务行不横向溢出：列表区没有横向滚动，每一行、每一行上的时间和快捷动作都在列表区右边界以内。
+  const narrowFit=await page.evaluate(()=>{
+    const main=document.querySelector('nav[aria-label="任务视图"]').nextElementSibling;
+    const right=main.getBoundingClientRect().right-parseFloat(getComputedStyle(main).paddingRight);
+    const rows=[...main.querySelectorAll('li[data-state]')];
+    const ends=rows.flatMap(row=>[...row.firstElementChild.lastElementChild.children]);
+    return {chat:document.querySelector('#chat-view').getBoundingClientRect().width>200,pane:Math.round(main.parentElement.getBoundingClientRect().width),rows:rows.length,
+      scrolls:main.scrollWidth>main.clientWidth,over:rows.filter(row=>row.getBoundingClientRect().right>right+.5).length,cut:ends.filter(node=>node.getBoundingClientRect().right>right+.5).length};
+  });
+  assert.deepEqual({...narrowFit,pane:undefined},{chat:true,pane:undefined,rows:1,scrolls:false,over:0,cut:0},JSON.stringify(narrowFit));
+  // 验：量的时候任务这一栏确实是和对话并排的窄栏（S6b 截到溢出的就是这个宽度段），不是全宽。
+  assert(narrowFit.pane>640&&narrowFit.pane<800,JSON.stringify(narrowFit));
   // 验：这一下写进去的依次是：建任务、谁负责、一条标准、开工。
   assert.deepEqual(itemWrites.slice(writesBefore).map(line=>line.replace(/work_[0-9a-f-]+/,':id').replace('beings://desktop/api/work/','')),
     ['POST items','POST items/:id/owner','POST items/:id/criteria','POST items/:id/runs']);
@@ -966,6 +984,36 @@ try {
   assert.equal(await rerunButton.count(),0);
   // 验：任务服务那头，状态回到在做，两轮都挂在这条任务上，等的是第 2 轮，结束的只有失败的第 1 轮。
   assert.deepEqual(await readRerun(),{uiState:'doing',label:'在做',runIds:['sub_rerun_1','sub_rerun_2'],waitingFor:'sub_rerun_2',ended:[['sub_rerun_1','failed']]});
+  // S7a 第 8 条：第 2 轮连不上执行器。这是人能动手解决的那一种，标题下面写人话；执行器的原话一字不动，折在「详细」里。
+  const refusedError='connect ECONNREFUSED 127.0.0.1:8443';
+  Object.assign(tasks.find(task=>task.id==='sub_rerun_2'),{status:'failed',error:refusedError,endedAt:Date.now()});
+  await rerunButton.waitFor();
+  // 验：标题下面那一行是人话，没有执行器的原话。
+  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),'上一轮失败：连不上执行器，过一会儿再试一次');
+  const rerunSaid=rerunHead.locator('details');
+  // 验：下面有一个「详细」，没点开：原话在里面，但看不见。
+  assert.equal(await rerunSaid.locator('summary').textContent(),'详细');
+  assert.equal(await rerunSaid.evaluate(node=>node.open),false);
+  assert.equal(await rerunSaid.locator('q').isVisible(),false);
+  await page.screenshot({path:path.join(output,'run-error-plain-light.png')});
+  await rerunSaid.locator('summary').click();
+  // 验：点开「详细」，看到的就是执行器的原话，一个字没改。
+  assert.equal(await rerunSaid.locator('q').isVisible(),true);
+  assert.equal(await rerunSaid.locator('q').textContent(),refusedError);
+  await page.screenshot({path:path.join(output,'run-error-detail-light.png')});
+  // 验：「这一路做过什么」里点开第 2 轮，写的也是人话，原话折在它自己的「详细」里；第 1 轮那句没有对应人话的报错照原样引着。
+  const rerunRounds=rerunDetail.locator('section[data-section="history"] details').filter({has:page.locator('summary strong')});
+  assert.equal(await rerunRounds.count(),2);
+  await rerunRounds.nth(1).locator('summary').first().click();
+  assert.equal(await rerunRounds.nth(1).getByText('连不上执行器，过一会儿再试一次',{exact:true}).isVisible(),true);
+  assert.equal(await rerunRounds.nth(1).locator('details summary').textContent(),'详细');
+  assert.equal(await rerunRounds.nth(1).locator('details q').isVisible(),false);
+  assert.equal(await rerunRounds.nth(1).locator('details q').textContent(),refusedError);
+  await rerunRounds.nth(0).locator('summary').first().click();
+  assert.equal(await rerunRounds.nth(0).locator('q').textContent(),rerunError);
+  assert.equal(await rerunRounds.nth(0).locator('details').count(),0);
+  await rerunRounds.nth(1).scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(output,'run-error-rounds-light.png')});
   await home();
   await openMore('长期目标');
   const goalView=page.getByRole('region',{name:'长期目标',exact:true});

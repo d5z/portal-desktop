@@ -17,7 +17,7 @@ export type {
 } from '../../../shared/work';
 export {
   workOwnerKinds, workSources, workWaitingKinds, workVerdictResults, workDecisionStatus, workEventTypes, workUiStates,
-  workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns, workEndOutcomes, workUnpassedResults,
+  workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns, workFailedLead, workNoError, workEndOutcomes, workUnpassedResults,
   workSelfExecutor, workSelfRun, workDecisionWithdrawn, workTouches, workTouchKinds, workRuleCovers, workSettings, workSettingRefusals, workThresholdChoices, workThresholdOptions,
 } from '../../../shared/work';
 

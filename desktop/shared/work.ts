@@ -306,7 +306,7 @@ export const workWaitingKinds = {
   human_check: '等你检查',
   external: '等外部',
   resource: '等资源',
-  authorization: '等授权',
+  authorization: '等你点头',
   schedule: '等时间',
 } as const;
 export type WorkWaitingKind = keyof typeof workWaitingKinds;
@@ -352,8 +352,8 @@ export interface WorkVerdictSummary { pass: number; return: number; pending: num
  */
 export const workDecisionStatus = { open: '待定', decided: '已定', deferred: '暂缓', withdrawn: '已作废' } as const;
 export type WorkDecisionStatus = keyof typeof workDecisionStatus;
-/** Why a decision was withdrawn, as the line it folds into says it to the person. */
-export const workDecisionWithdrawn = { putback: '任务被放回，这个问题跟着撤回了', started: '你自己点了「开始」，这个问题不用再答' } as const;
+/** Why a decision was withdrawn, as the line it folds into says it to the person. `button` is the one the person started the task with, by the name it has on the page. */
+export const workDecisionWithdrawn = { putback: '任务被放回，这个问题跟着撤回了', started: (button: string) => `你自己点了「${button}」，这个问题不用再答` } as const;
 export type WorkDecisionWithdrawnBy = keyof typeof workDecisionWithdrawn;
 export interface WorkDecisionOption { id: string; label: string; consequence: string }
 export interface WorkDecision {
@@ -587,6 +587,12 @@ export function checkableEvidence(text: string): boolean {
  * open like a failed one. An item closes when a person confirms or cancels it, or when its owner ends it as done.
  */
 export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exhausted: '预算用尽', interrupted: '中断', cancelled: '被取消' } as const;
+/**
+ * How the reason of an item whose last round failed begins. The executor's own error follows it unchanged, or `workNoError`
+ * when it gave none, so whoever shows the sentence can tell the executor's words from ours.
+ */
+export const workFailedLead = (status: keyof typeof workFailedRuns) => `上一轮${workFailedRuns[status]}：`;
+export const workNoError = '执行器没有给出错误信息';
 
 /**
  * The only place that derives an item's state, who has to move and why. An item stores no state of its own: this reads
@@ -645,7 +651,7 @@ function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: give
   if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
     return owner?.kind === 'being'
       ? { state: 'doing', nextActor: 'being', reason: `${last.lost ? `上一次执行失联（${last.error}）` : '上一轮执行失败'}，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
-      : { state: 'waiting_you', nextActor: 'you', reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
+      : { state: 'waiting_you', nextActor: 'you', reason: `${workFailedLead(last.status as keyof typeof workFailedRuns)}${last.error?.trim() || workNoError}` };
   // A rule tried to start it and stopped for want of a check. It no longer tries, so someone has to add a check and open it
   // again: the Being that owns the item, or the person who does. An item nobody owns waits for nobody, and says it is unclaimed.
   if (!item.criteria?.length && workRuleStoppedOn(item))

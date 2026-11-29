@@ -406,7 +406,7 @@ describe('1.3 when the Being asks first', () => {
     const board = await sampleBoard();
     await board.openRules();
     const ask = block(panel(board), 'ask');
-    expect(/<header>.*?<p>([^<]*)<\/p>/s.exec(ask)![1]).toBe('Being 派出去的活里出现这些词，开工前会先问你。你自己点「开始」不会被问。');
+    expect(/<header>.*?<p>([^<]*)<\/p>/s.exec(ask)![1]).toBe('Being 派出去的活里出现这些词，开工前会先问你。你自己点「派出去」「开始执行」或「再执行一轮」开的工，不会被问。');
     expect([...ask.matchAll(/<h4 id="work-keywords-[a-z]+">([^<]+)</g)].map(match => match[1])).toEqual(titles);
     // Each word is a block of its own with a way to remove it, and each kind ends in a box that adds one.
     const words = board.settings!.keywords;
@@ -501,11 +501,11 @@ describe('1.4 what a top-level task hands over', () => {
       '第 1 版成果等你检查。先看结论，再对一遍每条检查的证据。',
       `结论：定价页已经换成新版三档价格：九个价格和价目表逐个对过，每一档下面都列了功能。手机上的排版我只在模拟窗口里看过，真机请你看一眼。 · 阿青 写的 · ${workClock(NOW - (4 * 60 + 40) * 60_000)}`,
       '第 1 条 三档价格和财务给的价目表一致：通过',
-      '证据：node scripts/check-prices.mjs，exit 0：九个价格都和价目表一样。 · 阿青 · 我方核验',
+      '证据：node scripts/check-prices.mjs，exit 0：九个价格都和价目表一样。 · 阿青 · 核对过的',
       '第 2 条 每一档都列出包含的功能：通过',
-      '证据：npm test -- pricing，exit 0：三档下面的功能列表都显示出来了。 · 阿青 · 我方核验',
+      '证据：npm test -- pricing，exit 0：三档下面的功能列表都显示出来了。 · 阿青 · 核对过的',
       '第 3 条 手机上三档上下排开，不用横向滚动：待看',
-      '证据：我这边没有真机，只在 390 宽的模拟窗口里看过，没有横向滚动条。真机请你看一眼。 · 阿青 · 执行者自述',
+      '证据：我这边没有真机，只在 390 宽的模拟窗口里看过，没有横向滚动条。真机请你看一眼。 · 阿青 · 做的人自己说的',
       'index.tsxsrc/pages/pricing/index.tsx',
       'tiers.jsonsrc/pages/pricing/tiers.json',
       'pricing.module.scsssrc/pages/pricing/pricing.module.scss',
@@ -572,7 +572,7 @@ describe('1.4 what a top-level task hands over', () => {
     expect(text).toContain('第 2 版成果等你检查。');
     expect([...handed.matchAll(/<li><p><strong>第 (\d) 条<\/strong>/g)].map(match => match[1])).toEqual(['1', '2', '3']);
     // A check somebody judged shows the result and its evidence; one nobody has looked at says so.
-    expect(text).toContain('第 1 条 首屏在 1440 和 390 两个宽度下都不出现横向滚动条：通过证据：阿青重新截图核对：两个宽度都没有横向滚动条。 · 阿青 · 我方核验');
+    expect(text).toContain('第 1 条 首屏在 1440 和 390 两个宽度下都不出现横向滚动条：通过证据：阿青重新截图核对：两个宽度都没有横向滚动条。 · 阿青 · 核对过的');
     expect(text).toContain('第 2 条 首屏主按钮跳到 /signup：还没人看这一版还没有人看过这一条，没有证据。');
     // No task below it: the line that counts them is not there.
     expect(text).not.toContain('拆成');
@@ -617,7 +617,9 @@ describe('1.5 the decision card', () => {
     expect(told).toEqual({ at: NOW, error: undefined, retrying: false });
     const line = card(decided, { told });
     expect(line).not.toContain('<article');
-    expect(said(line)).toContain(`已定：${asked.question} → 这次可以 · 你 · ${workClock(NOW)} · 已告诉 Being · ${workClock(NOW)}`);
+    // The question is one paragraph and the answer the next (S7a 1.7), so nothing stands between them once the tags are gone.
+    expect(line).toContain(`<p><strong>已定</strong>：${asked.question}</p><p>→ <strong>这次可以</strong>`);
+    expect(said(line)).toContain(`已定：${asked.question}→ 这次可以 · 你 · ${workClock(NOW)} · 已告诉 Being · ${workClock(NOW)}`);
     expect(line).toMatch(new RegExp(`<span[^>]*role="status"> · 已告诉 Being · ${workClock(NOW)}</span>`));
     // On the page, in the task: the same line.
     board.open(decided.workId!);
@@ -680,7 +682,7 @@ describe('1.5 the decision card', () => {
     // The card folds into its line, and says the Being was told once it has been.
     await until(async () => { await board.sync(); return !!workTold(board.data.events, board.data.decisions.find(row => row.id === asked.id)!)?.at; }, 'the Being to be told of the answer');
     board.open(id);
-    expect(said(block(render(board), 'decision'))).toMatch(/已定：.* → 这一类以后你自己定 · 你 · [\d/: ]+ · 已告诉 Being · \d/);
+    expect(said(block(render(board), 'decision'))).toMatch(/已定：.*可以吗？→ 这一类以后你自己定 · 你 · [\d/: ]+ · 已告诉 Being · \d/);
   });
 });
 
@@ -776,7 +778,7 @@ describe('words, and the keyboard', () => {
     for (const line of ['什么时候先问你', '撤不回的', '给「撤不回的」加一个词', 'Being 自己能跑多远', '你答过「以后你自己定」的事']) expect(emptied, line).toContain(line);
 
     // 1. Wording of the page with `run` in it, inside the same block of the panel and right beside the word blocks, is reported.
-    const sentence = 'Being 派出去的活里出现这些词，开工前会先问你。你自己点「开始」不会被问。';
+    const sentence = 'Being 派出去的活里出现这些词，开工前会先问你。你自己点「派出去」「开始执行」或「再执行一轮」开的工，不会被问。';
     expect(html).toContain(`<p>${sentence}</p>`);
     expect(scan(html.replace(sentence, `${sentence}每次 run 之前都查。`))).toEqual(['run']);
     expect(scan(html.replace('>撤不回的<span', '>撤不回的（dry run 不算）<span'))).toEqual(['run']);
@@ -948,11 +950,17 @@ describe('S6b 6.3 the person starts a task whose question nobody answered', () =
     board.open(id);
     const after = detail(render(board));
     // The card is one line, in the shape of a card whose task was put back, and it says why. Nothing is left to press on it.
-    expect(said(after)).toContain(`已作废：${question} · 你自己点了「开始」，这个问题不用再答`);
+    // It names the button that was pressed, by the name it has on the page (S7a 1.4): this task had run once, so it was 「再执行一轮」.
+    expect(after).toContain(`<p><strong>已作废</strong>：${question}</p><p class="${/class="([^"]*meta[^"]*)"/.exec(after)![1]}">你自己点了「再执行一轮」，这个问题不用再答</p>`);
+    expect(said(after)).not.toContain('「开始」');
     for (const name of ['这次可以', '不行', '这一类以后你自己定', '先不决定', '怎么改主意', '现在决定']) expect(after, name).not.toMatch(new RegExp(`<button[^>]*>${name}`));
     // The updates of the task say what happened to the card and why.
     expect(said(after)).toContain(`决定作废：${question}`);
-    expect(said(after)).toContain('人自己点了「开始」，这件任务已经开工。这张没有人答的卡随之作废，不用再答；三个选项一个都没有选。');
+    expect(said(after)).toContain('你自己点了「再执行一轮」，这件任务已经开工。这张没有人答的卡跟着作废，不用再答；三个选项一个都没有选。');
+    // S7a 1.1: the press itself and the wait it ended are said in a reader's words, with the same button in them, and nothing lists what was not found.
+    expect(said(after)).toContain('你：自己点的开工，不用先问');
+    expect(said(after)).toContain('你：不用再等你点头了你自己点了「再执行一轮」，那张卡作废了。');
+    expect(said(after)).not.toMatch(/关键词命中|申报过的条目|门槛|等授权|「开始」/);
     // No answer was written anywhere: the decision has no choice, and no rule came of it.
     expect((await decisions())[0]).toMatchObject({ status: 'withdrawn', withdrawnBy: 'started' });
     expect((await decisions())[0]).not.toHaveProperty('choice');

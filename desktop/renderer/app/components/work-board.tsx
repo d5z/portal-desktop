@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useModel } from '../../shared/hooks/use-model';
 import {
-  workBoardViews, workClock, workRunOutcome, workViewTasks,
+  workBoardViews, workClock, workEventWords, workRunOutcome, workViewTasks,
   type WorkBoardModel, type WorkBoardViewId, type WorkTaskView,
 } from '../models/work-board';
 import { workUiStates, type WorkUiState } from '../models/work-view';
@@ -65,7 +65,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
   const card = (row: WorkTaskView) => {
     const open = panel?.id === row.item.id ? panel.kind : undefined;
     const toggle = (kind: 'handoff' | 'claim' | 'note') => { setNote(''); setPanel(open === kind ? undefined : { kind, id: row.item.id }); };
-    return <WorkTaskCard key={row.item.id} task={row} now={now} showWhy={board.view === 'mine' || row.nextActor !== 'you'} onOpen={() => board.open(row.item.id)}
+    return <WorkTaskCard key={row.item.id} task={row} now={now} onOpen={() => board.open(row.item.id)}
       onOwner={() => toggle('handoff')} onClaim={() => toggle('claim')} onNote={() => toggle('note')}
       onReopen={row.item.closed ? () => void board.reopen(row.item.id) : undefined}>
       {(open === 'handoff' || open === 'claim') && <WorkHandoffPanel key={open} task={row} people={data.people} busy={board.busy} claim={open === 'claim'}
@@ -98,7 +98,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
       {aside}
     </nav>
     <div className={styles.main}>
-      {board.catchUp && <WorkCatchUpBanner catchUp={board.catchUp} titleOf={id => tasks.find(row => row.item.id === id)?.item.title}
+      {board.catchUp && <WorkCatchUpBanner catchUp={board.catchUp} titleOf={id => tasks.find(row => row.item.id === id)?.item.title} wordsOf={event => workEventWords(event, data)}
         onToggle={() => board.toggleCatchUp()} onDismiss={() => board.dismissCatchUp()} onRetry={() => void board.sync(true)} onOpen={id => board.open(id)} />}
       {board.sampleWhy && board.mode === 'sample' && <WorkProblemNote problem={board.sampleWhy} tone="sample">
         <button type="button" disabled={board.busy} onClick={() => void board.retry()}>{board.work.snapshot ? '回到真实任务' : '再试一次'}</button>
@@ -115,7 +115,9 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
         : <>
           <WorkDispatch data={data} projectId={board.filter.project === 'unassigned' ? '' : board.filter.project} busy={board.busy}
             initialSentence={initial?.sentence} initialSent={initial?.sent} onDispatch={draft => board.dispatch(draft)} onOpen={id => board.open(id)} />
-          <h2 className={styles.listTitle}>{workBoardViews.find(([id]) => id === board.view)![1]}<span className={styles.meta}>{rows.length} 个</span></h2>
+          {/* The number beside 全部 on the left counts every task; this list leaves out what the filters leave out, and says both when they differ. */}
+          <h2 className={styles.listTitle}>{workBoardViews.find(([id]) => id === board.view)![1]}
+            <span className={styles.meta}>{rows.length === counts[board.view] ? `${rows.length} 个` : `筛选后 ${rows.length} 个，共 ${counts[board.view]} 个`}</span></h2>
           {board.view === 'all' && <div className={styles.filters} role="group" aria-label="筛选">
             <label>状态<select value={board.filter.state} onChange={event => setFilter({ state: event.target.value as WorkBoardModel['filter']['state'] })}>
               <option value="open">没做完的</option>

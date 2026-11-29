@@ -243,7 +243,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
     expect(cards[0].options.map(option => option.label)).toEqual(Object.values(workThresholdChoices));
 
     expect(await read(id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you',
-      stateReason: '等授权：开工会碰到「会被外面看到的」这种事，要人拍板', waiting: { kind: 'authorization', detail: '开工会碰到「会被外面看到的」这种事，要人拍板', handle: { kind: 'decision', ref: asked.decision_id } } });
+      stateReason: '等你点头：开工会碰到「会被外面看到的」这种事，要人拍板', waiting: { kind: 'authorization', detail: '开工会碰到「会被外面看到的」这种事，要人拍板', handle: { kind: 'decision', ref: asked.decision_id } } });
     expect(((await atTask('board')).items as Reply[]).find(row => row.item_id === id)).toMatchObject({ label: '等你', nextActor: 'you' });
     // The Being has nothing left to say about the task this turn: the dispatch that was stopped is its account of it.
     expect(await item(id)).toMatchObject({ lastEnd: { outcome: 'ask', by: { kind: 'system', id: 'threshold' }, handle: { kind: 'decision', ref: asked.decision_id } } });
@@ -288,7 +288,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
     expect(card).toMatchObject({ workId: id, status: 'open', question: '「新版官网上线」要开工，会碰到「会被外面看到的」这种事。要做的是：接着办。可以吗？',
       threshold: { itemId: id, touches: ['outward'], words: { outward: ['上线'] }, dispatch: { by: 'system', automatic: 'wakeup', instruction: '接着办' } } });
     expect(await read(id)).toMatchObject({ label: '等你', nextActor: 'you', waiting: { kind: 'authorization', handle: { kind: 'decision', ref: card.id } }, wakeup: { status: 'armed' } });
-    expect((await events('waiting_set')).filter(event => event.workId === id)).toMatchObject([{ actor: { kind: 'system', id: 'threshold' }, title: '进入等待：等授权', cause: { kind: 'decision', ref: card.id } }]);
+    expect((await events('waiting_set')).filter(event => event.workId === id)).toMatchObject([{ actor: { kind: 'system', id: 'threshold' }, title: '进入等待：等你点头', cause: { kind: 'decision', ref: card.id } }]);
     // Asked once, however often the patrol comes by.
     for (let round = 0; round < 4; round++) await patrol();
     expect(await decisions()).toHaveLength(1);
@@ -1014,7 +1014,8 @@ describe('11. where a keyword is found (S5c 1.6)', () => {
 describe('12. a person presses 「开始」 while the question is still open (S6b 6.3)', () => {
   /** What the card of a withdrawn decision folds into, as the page prints it. */
   const line = (decision: WorkDecision) => renderToStaticMarkup(createElement(WorkDecisionCard, { decision, busy: false, onDecide() {}, onDefer() {} }));
-  const words = (html: string) => html.replace(/<[^>]*>/g, '');
+  /** The words of that line, its two paragraphs joined with the dot they used to be joined with. */
+  const words = (html: string) => html.replace(/<\/p><p[^>]*>/g, ' · ').replace(/<[^>]*>/g, '');
 
   it('withdraws the unanswered card once the run has started, says why in an update, and takes none of its options', async () => {
     const { atTask, note, person, decisions, native, read, events, rules, stored, left, started } = await service();
@@ -1042,7 +1043,10 @@ describe('12. a person presses 「开始」 while the question is still open (S6
     expect(await rules()).toEqual([]);
     expect((await stored()).authRules || []).toEqual([]);
     // On the page it folds into one line, the same shape as a card whose task was put back, and offers nothing to press.
-    expect(words(line(gone))).toBe(`已作废：${card.question} · 你自己点了「开始」，这个问题不用再答`);
+    // It names the button by its name on the page (S7a 1.4). The task had never run when the person started it, so the button was 「开始执行」.
+    expect(words(line(gone))).toBe(`已作废：${card.question} · 你自己点了「开始执行」，这个问题不用再答`);
+    expect(words(renderToStaticMarkup(createElement(WorkDecisionCard, { decision: gone, busy: false, startedWith: '再执行一轮', onDecide() {}, onDefer() {} }))))
+      .toBe(`已作废：${card.question} · 你自己点了「再执行一轮」，这个问题不用再答`);
     expect(line(gone)).not.toContain('<button');
     expect(words(line({ ...gone, withdrawnBy: 'putback' }))).toBe(`已作废：${card.question} · 任务被放回，这个问题跟着撤回了`);
     // A card withdrawn before the reason was recorded was put back: that is all that withdrew one then.
@@ -1059,7 +1063,7 @@ describe('12. a person presses 「开始」 while the question is still open (S6
       ['threshold_passed', 'human', '门槛放行：人点了「开始」'],
       ['run_started', 'system', '开始执行：codex'],
       ['decision_withdrawn', 'human', `决定作废：${card.question}`],
-      ['waiting_cleared', 'human', '结束等待：等授权'],
+      ['waiting_cleared', 'human', '结束等待：等你点头'],
     ]);
     expect(since[2]).toMatchObject({ workId: id, source: 'human_confirmed', cause: { kind: 'decision', ref: card.id },
       detail: '人自己点了「开始」，这件任务已经开工。这张没有人答的卡随之作废，不用再答；三个选项一个都没有选。' });

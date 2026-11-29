@@ -677,8 +677,8 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
     const filter = { state: 'open', owner: '', project: '' } as const;
     expect(workViewTasks(tasks, 'doing', filter).map(row => row.item.id)).toEqual([id]);
     expect(workViewTasks(tasks, 'mine', filter).map(row => row.item.id)).toEqual([own]);
-    // A run that is out says nothing on its card, as before: the sentence is for the task that waits for its Being.
-    expect(workTaskView(data, { ...view, nextActor: 'executor', stateReason: '执行器正在做' }).why).toBe('');
+    // A run that is out says so on its card too (S7a 1.5): every task that is not over carries the task service's sentence.
+    expect(workTaskView(data, { ...view, nextActor: 'executor', stateReason: '执行器正在做' }).why).toBe('执行器正在做');
 
   });
 
@@ -705,9 +705,9 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
       expect(card(view)).toMatch(/<p[^>]*>全部检查已通过，等 Judy 交代做完<\/p>/);
     }
     expect(card('mine')).toBeUndefined();
-    // A task that waits for the reader still says why only in 该我动.
+    // A task that waits for the reader says why in 全部 as well as in 该我动 (S7a 1.5).
     board.show('all');
-    expect(renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now }))).not.toContain('第 2 版成果还有 2 条检查没看');
+    expect(renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now }))).toContain('第 2 版成果还有 2 条检查没看');
     vi.restoreAllMocks();
   });
 });

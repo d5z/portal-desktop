@@ -425,9 +425,10 @@ try {
     await gone.waitFor({ timeout: 60_000 });
     await page.waitForTimeout(800);
     const after = await shot('51-start-after', '人点了「再执行一轮」以后');
-    const lineText = (await page.locator('p').filter({ has: gone }).first().innerText()).replace(/\s+/g, ' ');
-    note(`卡变成的那一行：${lineText}`);
-    check('点了以后：卡不见了，变成一行「已作废：…· 你自己点了「开始」，这个问题不用再答」', (await cards.count()) === 0 && lineText.startsWith('已作废：') && lineText.endsWith('你自己点了「开始」，这个问题不用再答'));
+    // S7a 起这是两行：上一行「已作废：问题」，下一行是为什么作废，说的是按钮上的名字（原来是一行，说的是「开始」）。
+    const lineText = (await page.locator('p').filter({ has: gone }).first().locator('xpath=..').innerText()).replace(/\s+/g, ' ');
+    note(`卡变成的那两行：${lineText}`);
+    check('点了以后：卡不见了，变成「已作废：…」和下一行「你自己点了「再执行一轮」，这个问题不用再答」', (await cards.count()) === 0 && lineText.startsWith('已作废：') && lineText.endsWith('你自己点了「再执行一轮」，这个问题不用再答'));
     check('点了以后：动态里有一条作废的记录', after.includes('决定作废：') && after.includes('三个选项一个都没有选'));
     check('点了以后：页面上没有「已定」，「规则与设置」里也没有多出规则', !after.includes('已定：'));
     const line = page.locator('div').filter({ has: gone }).last();

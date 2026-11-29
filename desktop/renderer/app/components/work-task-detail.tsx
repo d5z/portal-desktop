@@ -1,13 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  workActorLabel, workChecks, workClock, workHanded, workOwnerLabel, workRunOutcome, workSourceLabels, workTold,
+  workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workPlainError, workRunOutcome, workSourceLabels, workStartButton, workStartedWith, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
 import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
-import { WorkOwnerButton, WorkStateMark, WorkWhy } from './work-task-card';
+import { WorkOwnerButton, WorkSaid, WorkStateMark, WorkWhy } from './work-task-card';
 import styles from './work-board.module.scss';
 
 export interface WorkTaskAction { label: string; run: () => void; danger?: boolean }
@@ -59,7 +59,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     ...(item.executions || []).filter(execution => execution.deliveryVersion).map(execution => ({ version: execution.deliveryVersion!, at: execution.at,
       by: nameOf(execution.executor), files: execution.files })),
     ...(item.deliveries || []).map(delivery => ({ version: delivery.version, at: delivery.at,
-      by: `${delivery.registeredBy}（${delivery.source === 'human_confirmed' ? '人确认' : 'Being 自报'}）`, files: delivery.files })),
+      by: `${delivery.registeredBy}（${workSourceLabels[delivery.source === 'human_confirmed' ? 'human_confirmed' : 'self_report']}）`, files: delivery.files })),
   ].sort((a, b) => a.version - b.version);
   const shown = versions.find(delivery => delivery.version === version);
   const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
@@ -68,6 +68,14 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const decisions = data.decisions.filter(decision => decision.workId === item.id || decision.threshold?.itemId === item.id)
     .sort((a, b) => settled[a.status] - settled[b.status] || b.createdAt - a.createdAt);
   const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
+  // What you wrote is read by the Being; what anyone else wrote is read by you.
+  const readAt = (event: typeof events[number]) => event.actor.kind === 'human' ? event.beingReadAt : event.readAt;
+  const unread = events.filter(event => !readAt(event)).length;
+  /** The button the person pressed that withdrew a decision. With no update of the withdrawal to read it from, it is named by the executions the task has now. */
+  const startedWith = (decisionId: string) => {
+    const gone = data.events.find(event => event.type === 'decision_withdrawn' && event.cause?.ref === decisionId);
+    return gone ? workStartedWith(data.events, gone) : workStartButton(task.rounds > 1);
+  };
   const handed = workHanded(data, task);
   const closed = task.state === 'done' || task.state === 'cancelled';
   const actions = host.taskActions?.(task) || [];
@@ -93,7 +101,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
         {!task.active && !closed && (task.failed || (!!item.executor && item.owner?.kind !== 'being' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
           title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
-          disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
+          disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{workStartButton(!!task.rounds)}</button>}
         {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
         {!closed && <button type="button" onClick={() => setPanel(panel === 'cancel' ? undefined : 'cancel')}>取消任务</button>}
         {!!actions.length && <>
@@ -212,6 +220,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
 
     {!!decisions.length && <Section id="decision" title="决定" subtitle="要你来定的事。选了才会接着往下做。">
       {decisions.map(decision => <WorkDecisionCard key={decision.id} decision={decision} busy={board.busy} told={workTold(data.events, decision)}
+        startedWith={decision.withdrawnBy === 'started' ? startedWith(decision.id) : undefined}
         onDecide={choice => void board.decide(decision, choice)} onDefer={(why, reviewAt) => void board.defer(decision, why, reviewAt)} />)}
     </Section>}
 
@@ -229,20 +238,20 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       </dl>
     </Section>}
 
-    <Section id="events" title="动态" subtitle="最新的在最下面。每条都写了是谁说的，以及有没有被读到。">
+    <Section id="events" title="动态" subtitle={`最新的在最下面。每条都写了是谁说的。读过的打 ✓，还没被读到的打 ○${unread ? `，现在有 ${unread} 条` : ''}。`}>
       {events.length ? <ol className={styles.events}>
         {events.map(event => {
-          // What you wrote is read by the Being; what anyone else wrote is read by you.
-          const mine = event.actor.kind === 'human';
-          const readAt = mine ? event.beingReadAt : event.readAt;
-          return <li key={event.id} data-unread={!readAt || undefined}>
+          const mine = event.actor.kind === 'human', read = readAt(event), words = workEventWords(event, data);
+          return <li key={event.id} data-unread={!read || undefined}>
             <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
             <div>
-              <p><strong>{workActorLabel(event.actor)}</strong>：{event.title}</p>
-              {event.detail && <p className={styles.eventDetail}>{event.detail}</p>}
+              <p><strong>{words.who}</strong>：{words.title}</p>
+              {words.detail && <p className={styles.eventDetail}>{words.detail}</p>}
+              {words.said && <WorkSaid said={words.said} />}
               <p className={styles.eventMeta}>
                 <span className={styles.source}>{workSourceLabels[event.source]}</span>
-                <span>{mine ? (readAt ? `对方已读 ${workClock(readAt)}` : '已发出 · 未读') : readAt ? `已读 ${workClock(readAt)}` : '未读'}</span>
+                <span className={styles.readMark} aria-hidden="true">{read ? '✓' : '○'}</span>
+                <span>{mine ? (read ? `对方已读 ${workClock(read)}` : '已发出 · 未读') : read ? `你已读 ${workClock(read)}` : '未读'}</span>
               </p>
             </div>
           </li>;
@@ -273,9 +282,10 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
               <span>{run ? `${workClock(run.createdAt)} 开始` : execution ? workClock(execution.at) : ''}</span>
               <span>{outcome}</span>
             </summary>
-            {execution?.sideEffectsMayRemain && <p className={styles.eventDetail}>上一次执行可能还有副作用在跑：没能确认它起的进程都停了。</p>}
+            {execution?.sideEffectsMayRemain && <p className={styles.eventDetail}>{workMayStillRun}</p>}
             {execution?.lost && records.some(row => row.late) && <p className={styles.meta}>判失联以后它又交回了结果。任务状态没有因此改变，交回的内容在「动态」里。</p>}
-            {run?.error && <p className={styles.eventDetail}><q className={styles.said}>{run.error}</q></p>}
+            {run?.error && (workPlainError(run.error) ? <><p className={styles.eventDetail}>{workPlainError(run.error)}</p><WorkSaid said={run.error} /></>
+              : <p className={styles.eventDetail}><q className={styles.said}>{run.error}</q></p>)}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
             {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>

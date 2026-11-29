@@ -29,14 +29,26 @@ export function WorkOwnerButton({ owner, onClick }: { owner: string; onClick: ()
   </button>;
 }
 
-/** Why it is the reader's move, or what the task waits for from its Being. What the executor said stays word for word and is set apart as a quotation: it is not our wording. */
-export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said'> }) {
-  return <p className={styles.why}>{task.why}{task.said && <q className={styles.said}>{task.said}</q>}</p>;
+/** What an executor said, word for word, folded under 「详细」. It follows a sentence of ours that says what it comes to. */
+export function WorkSaid({ said }: { said: string }) {
+  return <details className={styles.saidMore}><summary>详细</summary><q className={styles.said}>{said}</q></details>;
 }
 
-/** One line that can be read in full; a second line says why it is the reader's move, in 该我动, or what a task that passed every check waits for from its Being. */
-export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onNote, onReopen, children }: {
-  task: WorkTaskView; now: number; showWhy: boolean;
+/**
+ * Why the task is where it is, in one sentence. It is drawn as the reader's own move only when it is theirs. What the
+ * executor said is not our wording: it stays word for word, set apart as a quotation, or folded under 「详细」 when there is a
+ * sentence of ours that says what it comes to and what to do.
+ */
+export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'plain' | 'nextActor'> }) {
+  return <>
+    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined}>{task.why}{task.plain || (task.said && <q className={styles.said}>{task.said}</q>)}</p>
+    {task.plain && <WorkSaid said={task.said!} />}
+  </>;
+}
+
+/** One line that can be read in full; a second line says why the task is in its state, whatever the state, for every task that is not over. */
+export function WorkTaskCard({ task, now, onOpen, onOwner, onClaim, onNote, onReopen, children }: {
+  task: WorkTaskView; now: number;
   onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void;
   /** Given for a closed task: the reader takes the close back. */
   onReopen?: () => void; children?: ReactNode;
@@ -58,7 +70,7 @@ export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onN
         </span>
       </span>
     </div>
-    {showWhy && task.why && <WorkWhy task={task} />}
+    {task.why && <WorkWhy task={task} />}
     {task.closedBy && <p className={styles.why}>{task.closedBy}</p>}
     {children}
   </li>;

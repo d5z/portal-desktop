@@ -174,7 +174,7 @@ describe('workStateReason', () => {
       workStateReason(item({ criteria, owner: { kind: 'being', id: 't_judy', display: 'Judy', since: 1 }, activeRun: { taskId: 'self_1' } }), { runs: running }),
     ]).toEqual([
       '任务已取消',
-      '等你决定：GitHub，等 CI 跑完', '等授权：GitHub，等 CI 跑完',
+      '等你决定：GitHub，等 CI 跑完', '等你点头：GitHub，等 CI 跑完',
       '等外部：GitHub，等 CI 跑完', '等资源：GitHub，等 CI 跑完', '等你检查：GitHub，等 CI 跑完',
       '等外部',
       '已做完',

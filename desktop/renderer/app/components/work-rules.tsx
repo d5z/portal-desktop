@@ -143,7 +143,7 @@ export function WorkRulesPanel({ board, now, initial }: { board: WorkBoardModel;
       <section className={styles.section} aria-labelledby="work-rules-ask" data-section="ask">
         <header>
           <h3 id="work-rules-ask">什么时候先问你</h3>
-          <p>Being 派出去的活里出现这些词，开工前会先问你。你自己点「开始」不会被问。</p>
+          <p>Being 派出去的活里出现这些词，开工前会先问你。你自己点「派出去」「开始执行」或「再执行一轮」开的工，不会被问。</p>
         </header>
         {kinds.map(([touch, title]) => <Keywords key={touch} touch={touch} title={title} words={view.keywords[touch] || []} busy={busy} initial={initial}
           onAdd={word => board.changeKeyword(touch, word, 'added')} onRemove={(word, reason) => board.changeKeyword(touch, word, 'removed', reason)} />)}

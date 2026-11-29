@@ -400,7 +400,7 @@ describe('Work board', () => {
     expect(waiting).not.toContain('等你检查');
   });
 
-  it('gives every card a state, title, owner, last action and three quick actions; the reason only on 该我动', async () => {
+  it('gives every card a state, title, owner, last action and three quick actions; the reason in 该我动 and in every other view (S7a 1.5)', async () => {
     const board = await sampleBoard();
     const mine = card(show(board, 'mine'), '官网首页首屏改版');
     expect(mine).toContain('等你检查');
@@ -408,7 +408,7 @@ describe('Work board', () => {
     expect(mine).toMatch(/最后动作 \d+ 分钟前/);
     expect([...mine.matchAll(/<button type="button">([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['接手', '留言', '打开']);
     expect(mine).toContain('第 2 版成果还有 2 条检查没看');
-    expect(card(show(board, 'all'), '官网首页首屏改版')).not.toContain('第 2 版成果还有 2 条检查没看');
+    expect(card(show(board, 'all'), '官网首页首屏改版')).toContain('第 2 版成果还有 2 条检查没看');
     expect(readable(show(board, 'all'))).not.toMatch(/\d+\s*%/);
   });
 
@@ -433,10 +433,7 @@ describe('Work board', () => {
     expect(html).toMatch(/验收标准<small>怎么算做完[^<]*<\/small>/);
     expect(html).toContain('未读');
     expect(html).toMatch(/已读 \d/);
-    expect(html).toContain('执行者自述');
-    expect(html).toContain('我方核验');
-    expect(html).toContain('人确认');
-    expect(html).toContain('外部系统返回');
+    for (const source of ['做的人自己说的', '核对过的', '人确认的', '系统记下的']) expect(html).toContain(`>${source}</span>`);
     // A returned row on 第 1 版 stays on record; the other rows are not touched by it.
     expect(html).toContain('第 1 版 · 退回');
     expect(html).toContain('点了主按钮，跳到的是 /login，不是 /signup。');
@@ -474,7 +471,7 @@ describe('Work board', () => {
     theirs.beingReadAt = NOW;
     expect(line(theirs.title)).toMatch(/<span>未读<\/span>/);
     theirs.readAt = NOW;
-    expect(line(theirs.title)).toMatch(/<span>已读 \d/);
+    expect(line(theirs.title)).toMatch(/<span>你已读 \d/);
     expect(line(theirs.title)).not.toContain('对方已读');
   });
 
@@ -876,7 +873,7 @@ describe('decision card', () => {
     const decided = board.data.decisions[0];
     expect(decided).toMatchObject({ status: 'decided', choice: 'a', decidedBy: '你' });
     const html = cardOf({ decision: decided });
-    expect(html).toContain('<strong>已定</strong>：旧订单要不要按新税率重算？ → A. 只算新订单');
+    expect(html).toContain('<p><strong>已定</strong>：旧订单要不要按新税率重算？</p><p>→ <strong>A. 只算新订单</strong>');
     expect(button(html, '怎么改主意').disabled).toBe(false);
     expect(html).not.toContain('<article');
     // The task stops waiting on the reader once the decision is made.
@@ -1106,14 +1103,14 @@ describe('catching up after being away', () => {
     await board.load();
     return board;
   }
-  const banner = (html: string) => /<section[^>]*aria-label="你不在期间的动态".*?<\/section>/s.exec(html)?.[0] || '';
+  const banner = (html: string) => /<section[^>]*aria-label="新动态".*?<\/section>/s.exec(html)?.[0] || '';
 
   it('says exactly as many updates as the task service returned since the reader left', async () => {
     const state = { total: 8 };
     const board = await returning(3, state);
     expect(board.catchUp?.events.map(row => row.seq)).toEqual([4, 5, 6, 7, 8]);
     const html = render(board);
-    expect(banner(html)).toContain('你不在期间的 5 条动态，已补齐');
+    expect(banner(html)).toContain('有 5 条新动态');
     expect(banner(html).match(/<li>/g)).toHaveLength(5);
     expect(banner(html)).toMatch(/<ol[^>]*hidden=""/);
     expect(html).not.toMatch(/<dialog|role="alertdialog"/);
@@ -1127,7 +1124,7 @@ describe('catching up after being away', () => {
     state.total = 12;
     await board.sync(true);
     expect(board.catchUp?.events.map(row => row.seq)).toEqual([9, 10, 11, 12]);
-    expect(banner(render(board))).toContain('你不在期间的 4 条动态，已补齐');
+    expect(banner(render(board))).toContain('有 4 条新动态');
     expect(board.data.events).toHaveLength(12);
   });
 
@@ -1140,7 +1137,7 @@ describe('catching up after being away', () => {
     const board = await returning(3, { total: 10, failAfter: 8 });
     expect(board.mode).toBe('live');
     const html = banner(render(board));
-    expect(html).toContain('已补 5 条，另 2 条取不到');
+    expect(html).toContain('读到 5 条新动态，另 2 条没读到');
     expect(html).toContain('任务服务正在重启');
     expect(html).toContain('返回 503');
     expect(button(html, '再试一次').disabled).toBe(false);
@@ -1149,7 +1146,7 @@ describe('catching up after being away', () => {
 
   it('renders the banner as a status line that can be dismissed', () => {
     const html = renderToStaticMarkup(createElement(WorkCatchUpBanner, {
-      catchUp: { events: [event(1), event(2)], missing: 0, open: true }, titleOf: () => '官网首页首屏改版',
+      catchUp: { events: [event(1), event(2)], missing: 0, open: true }, titleOf: () => '官网首页首屏改版', wordsOf: row => ({ who: '阿青', title: row.title }),
       onToggle() {}, onDismiss() {}, onRetry() {}, onOpen() {},
     }));
     expect(html).toContain('role="status"');

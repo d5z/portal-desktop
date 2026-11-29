@@ -318,7 +318,7 @@ export function workSample(now: number): WorkBoardData {
   event(ago(4 * hour + 40 * minute), pricing, 'delivery_ready', aqing, 'self_report', '阿青交了第 1 版成果', '改了 3 个文件。', 1);
   event(ago(4 * hour + 30 * minute), pricing, 'waiting_set', aqing, 'self_report', '阿青请你检查', '第 3 条要在真机上看，阿青没有真机。');
   event(ago(4 * hour + 10 * minute), publish, 'work_created', aqing, 'self_report', '阿青记了这个任务', '定价页你看过以后就能发。');
-  event(ago(4 * hour), publish, 'decision_opened', system('门槛'), 'external_receipt', '开工前有一件事要你定', `会碰到${workTouchKinds(['outward'])}：把新版定价页发布到线上。`);
+  event(ago(4 * hour), publish, 'decision_opened', { kind: 'system', id: 'threshold', display: '门槛' }, 'external_receipt', '开工前有一件事要你定', `会碰到${workTouchKinds(['outward'])}：把新版定价页发布到线上。`);
   event(ago(4 * hour), csv, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', '工作目录不存在：/Users/you/Projects/billing-old（这个项目已被移动）。');
   event(ago(3 * hour + 50 * minute), backup, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(3 * hour + 30 * minute), backup, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', backupError);

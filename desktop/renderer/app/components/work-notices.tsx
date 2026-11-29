@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { workActorLabel, workCatchUpText, workClock, type WorkCatchUp, type WorkProblem } from '../models/work-board';
+import { workCatchUpText, workClock, type WorkCatchUp, type WorkEventWords, type WorkProblem } from '../models/work-board';
 import styles from './work-board.module.scss';
 
 /** 发生了什么（为什么）。下一步点哪里. */
@@ -10,12 +10,14 @@ export function WorkProblemNote({ problem, tone = 'error', children }: { problem
   </div>;
 }
 
-/** One line at the top of the task view after the reader comes back. Never a dialog, never one notice per update. */
-export function WorkCatchUpBanner({ catchUp, titleOf, onToggle, onDismiss, onRetry, onOpen }: {
+/** One line at the top of the task view that counts the updates the reader has not read. Never a dialog, never one notice per update. */
+export function WorkCatchUpBanner({ catchUp, titleOf, wordsOf, onToggle, onDismiss, onRetry, onOpen }: {
   catchUp: WorkCatchUp; titleOf: (workId?: string) => string | undefined;
+  /** An update in the reader's words, the same as 动态 says it. */
+  wordsOf: (event: WorkCatchUp['events'][number]) => WorkEventWords;
   onToggle: () => void; onDismiss: () => void; onRetry: () => void; onOpen: (workId: string) => void;
 }) {
-  return <section className={styles.catchUp} aria-label="你不在期间的动态" data-failed={!!catchUp.problem || undefined}>
+  return <section className={styles.catchUp} aria-label="新动态" data-failed={!!catchUp.problem || undefined}>
     <div className={styles.catchUpLine} role="status">
       <button type="button" className={styles.catchUpToggle} aria-expanded={catchUp.open} aria-controls="work-catch-up-list"
         disabled={!catchUp.events.length} onClick={onToggle}>
@@ -30,7 +32,7 @@ export function WorkCatchUpBanner({ catchUp, titleOf, onToggle, onDismiss, onRet
         <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
         {event.workId && titleOf(event.workId)
           ? <button type="button" onClick={() => onOpen(event.workId!)}>{titleOf(event.workId)}</button> : <span>没有挂在任务上</span>}
-        <span>{workActorLabel(event.actor)}：{event.title}</span>
+        <span>{wordsOf(event).who}：{wordsOf(event).title}</span>
       </li>)}
     </ol>
   </section>;

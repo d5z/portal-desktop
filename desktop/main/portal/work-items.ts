@@ -270,6 +270,8 @@ export interface WorkEndInput {
   outcome: unknown;
   /** Required for `putback`; with `done`, what was done. */
   reason?: unknown;
+  /** With `putback` only, and only `'any'`: the owner gives the item up for whoever takes it. Without it the owner keeps the item. */
+  handoff?: unknown;
   /** With `waiting`: what exactly is waited for, in words. */
   detail?: unknown;
   /** `waiting` takes exactly one of these four handles. */
@@ -774,7 +776,9 @@ export class WorkItems {
    * - `waiting`: names a real thing that is still out: a run of this item, an open decision on it, a time to come, or
    *   unjudged checks of its latest delivery for a person to look at.
    * - `ask`: opens a decision and waits for the person's answer.
-   * - `putback`: with a reason. The wait goes, the owner stays, and the item is 排队中 again.
+   * - `putback`: with a reason. The wait goes and the item is 排队中 again. The owner stays: it stopped for now and the
+   *   item is still its own. With `handoff: 'any'` the owner says it gives the item to someone else, and the item is
+   *   unclaimed (待认领) from then on. Which of the two it is, is said by that field and never read out of the reason.
    *
    * A Being ends only items it owns. `guard` runs inside the write before a `done` and throws to refuse it, e.g. while a run is still out.
    */
@@ -784,6 +788,8 @@ export class WorkItems {
     const reason = outcome === 'putback' ? requiredText(input.reason, 'reason', '放回必须写明理由：为什么现在不接着做。', 1000) : optionalText(input.reason, 'reason', 1000);
     const detail = optionalText(input.detail, 'detail', 1000);
     const draft = outcome === 'ask' ? decisionDraft(input) : undefined;
+    if (input.handoff !== undefined && (outcome !== 'putback' || input.handoff !== 'any'))
+      throw new WorkError('invalid_argument', 'handoff 只能是 "any"，并且只跟放回一起用：带上它是把这件任务交给别人接，任务进待认领；不带是自己先停一下，任务还归你。');
     const handles = (['run_id', 'decision_id', 'at', 'human_check'] as const).filter(key => input[key] !== undefined && input[key] !== null);
     if (outcome === 'waiting') {
       if (handles.length !== 1) throw new WorkError('invalid_argument', `在等必须带一个句柄，说清等的是什么：run_id（这个任务在途的执行）、decision_id（这个任务上待定的决定）、at（将来的时间，毫秒时间戳）或 human_check:true（请人看最新成果）。${handles.length ? `这次带了 ${handles.length} 个：${handles.join('、')}。` : '这次一个也没带。'}`);
@@ -892,7 +898,14 @@ export class WorkItems {
       item.lastEnd = { outcome, at, by: actor, reason: said, handle };
       recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source, outcome, handle, verdictIds,
         cause: handle?.kind === 'run' ? { kind: 'run', ref: handle.ref } : handle?.kind === 'decision' ? { kind: 'decision', ref: handle.ref } : undefined,
-        title: `交代去向：${workEndOutcomes[outcome]}${item.waiting && outcome !== 'done' ? `（${workWaitingKinds[item.waiting.kind]}）` : ''}`, detail: said });
+        title: `交代去向：${workEndOutcomes[outcome]}${item.waiting && outcome !== 'done' ? `（${workWaitingKinds[item.waiting.kind]}）` : ''}${input.handoff ? '（交给别人接）' : ''}`, detail: said });
+      // Put back for someone else to take: nobody is responsible from here on, so the item waits in 待认领 and not in the owner's queue.
+      if (input.handoff) {
+        item.owner = { kind: 'unclaimed', since: at, reason };
+        (item.ownerHistory ??= []).push({ ...item.owner });
+        recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor, source: workActorSource(actor), owner: { kind: 'unclaimed' },
+          title: `负责人改为 ${workOwnerKinds.unclaimed}`, detail: reason });
+      }
       return { item, end: { outcome, handle, verdictIds }, decision };
     });
   }

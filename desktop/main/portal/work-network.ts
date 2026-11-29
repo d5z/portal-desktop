@@ -1675,7 +1675,7 @@ export class WorkNetwork {
 
   /** `@work end` and its HTTP route: where the item goes when the turn ends. A `done` is refused while a run of the item is still out. */
   private async endItem(endpoint: string, itemId: string, input: Record<string, unknown>, actor: WorkEventActor) {
-    const { end, decision } = await this.items.endTurn(endpoint, itemId, { outcome: input.outcome, reason: input.reason, detail: input.detail, run_id: input.run_id,
+    const { end, decision } = await this.items.endTurn(endpoint, itemId, { outcome: input.outcome, reason: input.reason, handoff: input.handoff, detail: input.detail, run_id: input.run_id,
       decision_id: input.decision_id, at: input.at, human_check: input.human_check, question: input.question, options: input.options, recommendation: input.recommendation, actor },
     (item, data) => {
       if (this.unsettled(endpoint, item, data))

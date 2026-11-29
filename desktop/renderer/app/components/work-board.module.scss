@@ -346,9 +346,10 @@
   gap: 8px;
 }
 
-// Task cards.
+// Task cards. The one column is as wide as the list and no wider: a card's own width never pushes it past the edge, its title is cut short instead.
 .cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .card {
@@ -433,11 +434,18 @@
     visibility: visible;
   }
 }
+
+// Why the task is where it is. It takes the colour and the weight of the reader's own move only when it is theirs.
 .why {
   padding: 0 8px 6px 10px;
-  color: var(--board-you);
+  color: var(--secondary);
   font-size: 12px;
-  font-weight: 550;
+  overflow-wrap: anywhere;
+
+  &[data-yours] {
+    color: var(--board-you);
+    font-weight: 550;
+  }
 }
 
 // What the executor said, word for word. The marks come from here, so the text itself is never touched.
@@ -446,6 +454,18 @@
   font-weight: 400;
   overflow-wrap: anywhere;
   quotes: '「' '」';
+}
+
+// The executor's own words, kept folded behind the sentence that says what they come to.
+.saidMore {
+  padding: 0 8px 6px 10px;
+  color: var(--secondary);
+  font-size: 12px;
+
+  summary {
+    width: fit-content;
+    cursor: pointer;
+  }
 }
 .state {
   display: inline-flex;
@@ -520,6 +540,9 @@
   .why {
     padding: 0;
     font-size: 13px;
+  }
+  .saidMore {
+    padding: 0;
   }
 }
 .detailFacts,
@@ -717,6 +740,10 @@
     color: var(--secondary);
   }
 }
+.decisionActions > span {
+  flex: 1 1 240px;
+  align-self: center;
+}
 .decisionLine {
   display: flex;
   flex-wrap: wrap;
@@ -726,6 +753,15 @@
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--board-radius);
+}
+
+// A decided question: the question on one line, the answer on the next.
+.decisionSaid {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 // Checks.
@@ -867,11 +903,26 @@
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+
+// Read or not, at a glance down the list: a tick, or a ring in the colour of what still waits, next to the words that say it.
+.readMark {
+  color: var(--green);
+  font-weight: 700;
+}
+.events > li[data-unread] .readMark,
+.events > li[data-unread] .readMark + span {
+  color: var(--board-you);
+  font-weight: 650;
+}
+.events .saidMore {
+  padding: 0;
+}
 .rounds {
   display: grid;
   gap: 4px;
 
-  details {
+  // One box per round. The folded words inside a round are no round of their own and keep their own look.
+  > details {
     padding: 6px 10px;
     border: 1px solid var(--line);
     border-radius: var(--board-radius);
@@ -880,7 +931,10 @@
       margin-top: 6px;
     }
   }
-  summary {
+  .saidMore {
+    padding: 0;
+  }
+  > details > summary {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 14px;
@@ -902,22 +956,9 @@
   }
 }
 
-// Narrow panes: the four views become a row above the list.
-@container board (max-width: 640px) {
-  .board .layout {
-    flex-direction: column;
-  }
-  .views {
-    flex: 0 0 auto;
-    flex-flow: row wrap;
-    padding: 8px 12px;
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--line);
-    overflow: visible;
-  }
-  .main {
-    padding: 12px 12px 24px;
-  }
+// A pane beside the conversation: the list is too narrow for a title next to the time and the quick actions, so those take
+// a line of their own and the title keeps the first.
+@container board (max-width: 760px) {
   .cardRow {
     flex-wrap: wrap;
   }
@@ -934,6 +975,24 @@
   }
   .card:is(:hover, :focus-within) .cardTime {
     visibility: visible;
+  }
+}
+
+// Narrow panes: the four views become a row above the list.
+@container board (max-width: 640px) {
+  .board .layout {
+    flex-direction: column;
+  }
+  .views {
+    flex: 0 0 auto;
+    flex-flow: row wrap;
+    padding: 8px 12px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+    overflow: visible;
+  }
+  .main {
+    padding: 12px 12px 24px;
   }
   .what > div,
   .options li,
