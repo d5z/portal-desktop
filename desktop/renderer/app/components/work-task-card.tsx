@@ -35,9 +35,11 @@ export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said'> }) 
 }
 
 /** One line that can be read in full; a second line says why it is the reader's move, in 该我动 only. */
-export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onNote, children }: {
+export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onNote, onReopen, children }: {
   task: WorkTaskView; now: number; showWhy: boolean;
-  onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void; children?: ReactNode;
+  onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void;
+  /** Given for a closed task: the reader takes the close back. */
+  onReopen?: () => void; children?: ReactNode;
 }) {
   return <li className={styles.card} data-state={task.state}>
     <div className={styles.cardRow}>
@@ -52,10 +54,12 @@ export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onN
           <button type="button" onClick={onClaim}>接手</button>
           <button type="button" onClick={onNote}>留言</button>
           <button type="button" onClick={onOpen}>打开</button>
+          {onReopen && task.item.closed && <button type="button" onClick={onReopen}>重新打开</button>}
         </span>
       </span>
     </div>
     {showWhy && task.why && <WorkWhy task={task} />}
+    {task.closedBy && <p className={styles.why}>{task.closedBy}</p>}
     {children}
   </li>;
 }

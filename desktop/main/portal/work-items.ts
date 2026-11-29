@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workCriterionResults, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaiting } from '../../shared/work';
+import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
+import { gateDecisionDraft, gatePrompt } from './work-gate';
 
 export interface PendingWorkResult {
   taskId: string;
@@ -97,13 +98,13 @@ export function recordWorkEvent(data: WorkData, input: WorkEventInput): WorkEven
   if (saved) return saved;
   const event: WorkEvent = { seq: data.eventSeq = (data.eventSeq || 0) + 1, id, at: Date.now(), ...fields };
   events.push(event);
-  // A note changes no state, so it does not replace the item's last source.
-  const item = event.type === 'note_added' ? undefined : data.items.find(row => row.id === event.workId);
+  // A note changes no state, and neither does a turn the gate stopped, so they do not replace the item's last source.
+  const item = event.type === 'note_added' || event.type === 'turn_blocked' ? undefined : data.items.find(row => row.id === event.workId);
   if (item) item.lastSource = event.source;
   return event;
 }
 
-function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventActor, detail: string) {
+export function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventActor, detail: string) {
   if (!item.waiting) return;
   recordWorkEvent(data, { type: 'waiting_cleared', workId: item.id, actor, source: workActorSource(actor),
     title: `结束等待：${workWaitingKinds[item.waiting.kind]}${item.waiting.on ? `（${item.waiting.on}）` : ''}`, detail });
@@ -120,13 +121,87 @@ export function workCompletionGate(item: WorkItem, verdicts: readonly WorkVerdic
   const name = (rows: typeof results) => rows.map(row => `第 ${row.number} 条「${row.criterion.text}」`).join('、');
   const pending = results.filter(row => row.result === 'pending');
   const returned = results.filter(row => row.result === 'return');
+  const notRun = results.filter(row => row.result === 'not_run');
+  const undeterminable = results.filter(row => row.result === 'undeterminable');
   const open = [
     pending.length && (delivery ? `第 ${delivery.version} 版成果还有 ${pending.length} 条检查没有判定：${name(pending)}。` : `还没有成果，${pending.length} 条检查都还没有判定：${name(pending)}。`),
     returned.length && `${name(returned)}被退回，退回之后还没有新成果。`,
+    notRun.length && `${name(notRun)}没跑成，还没有重新检查。`,
+    undeterminable.length && `${name(undeterminable)}判不了，还没有人下结论。`,
   ].filter(Boolean).join('');
   if (by.kind !== 'human' || source !== 'human_confirmed') return { code: 'forbidden_boundary', message: `${open}完成需要人确认。`, status: 403 } as const;
   // A person can close an item that never had a delivery to check. With a delivery, every criterion is judged first.
   if (open && delivery) return { code: 'unspecified', message: `${open}请先把每条检查判完，被退回的等新成果通过后，再确认完成。`, status: 409 } as const;
+}
+
+/**
+ * Why an item cannot be ended as done, or the verdicts the completion rests on when it can. This is the gate of
+ * `@work end` with `done`: the item has checks, every check has a pass on the latest delivery, and every pass can be
+ * re-checked. A person's own judgement counts as it is. An executor's own report never counts, and any other pass
+ * counts only with evidence that `checkableEvidence` accepts.
+ */
+export function workDoneGate(item: WorkItem, verdicts: readonly WorkVerdict[] | undefined):
+  { code: 'forbidden_boundary' | 'missing_evidence_source'; message: string } | { verdictIds: string[] } {
+  if (!item.criteria?.length)
+    return { code: 'forbidden_boundary', message: '没有检查项，不能算做完。先用 @work criteria 写下怎么算做完，交出成果并逐条判定，再交代做完。' };
+  const delivery = workLatestDelivery(item);
+  const results = workCriterionResults(item, verdicts);
+  const name = (row: typeof results[number]) => `第 ${row.number} 条「${row.criterion.text}」`;
+  const unpassed = results.flatMap(row => row.result === 'pass' ? [] : [name(row) + (!row.verdict ? '还没有判定'
+    : row.result === 'pending' ? '待看，还没有下结论' : workUnpassedResults[row.result as keyof typeof workUnpassedResults])]);
+  if (unpassed.length) return { code: 'forbidden_boundary', message: `还不能算做完：${unpassed.join('；')}。${delivery
+    ? `每条检查项对第 ${delivery.version} 版成果都要有「通过」的判定。` : '还没有成果：先交出成果（执行器交付，或 @work deliver 登记），再逐条判定。'}` };
+  const weak = results.flatMap(row => {
+    const { source, evidence } = row.verdict!;
+    if (source === 'human_confirmed') return [];
+    if (source === 'self_report') return [`${name(row)}的「通过」只有执行者自述`];
+    return checkableEvidence(evidence) ? [] : [`${name(row)}的证据里没有可以复查的东西`];
+  });
+  if (weak.length) return { code: 'missing_evidence_source', message: `还不能算做完：${weak.join('；')}。用 @work verdict 重新判定，证据里要有这三样之一：命令和它的退出码（写出 exit 或「退出码」）、文件路径和 sha256、回执编号（job / run / message id）。` };
+  return { verdictIds: results.map(row => row.verdict!.id) };
+}
+
+/** A decision as it is asked: a question and at least two options, each with what choosing it leads to. */
+function decisionDraft(input: { question?: unknown; options?: unknown; recommendation?: unknown; rule?: unknown }) {
+  const question = requiredText(input.question, 'question', '请写明要决定的问题。', 500);
+  if (!Array.isArray(input.options) || input.options.length < 2 || input.options.length > 10)
+    throw new WorkError('invalid_argument', 'options 至少要有 2 个选项（最多 10 个）：只有一条路就不需要决定。');
+  const options = (input.options as Partial<WorkDecisionOption>[]).map((option, index) => ({
+    id: optionalText(option?.id, `options[${index}].id`, 80) || 'opt_' + randomUUID(),
+    label: requiredText(option?.label, `options[${index}].label`, '每个选项都要有名字。', 200),
+    consequence: requiredText(option?.consequence, `options[${index}].consequence`, '每个选项都要写明选了它的后果。', 1000),
+  }));
+  if (new Set(options.map(option => option.id)).size !== options.length) throw new WorkError('invalid_argument', 'options 里的 id 不能重复。');
+  return { question, options, recommendation: optionalText(input.recommendation, 'recommendation'), rule: optionalText(input.rule, 'rule', 1000) };
+}
+
+/** Saves a decision together with its `decision_opened` event. */
+function openDecision(data: WorkData, draft: ReturnType<typeof decisionDraft>, workId: string | undefined, actor: WorkEventActor, sceneId = actor.sceneId) {
+  const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, ...draft, status: 'open', createdAt: Date.now(), createdBy: workActorName(actor), sceneId };
+  data.decisions!.push(decision);
+  recordWorkEvent(data, { type: 'decision_opened', workId, actor, source: workActorSource(actor),
+    cause: { kind: 'decision', ref: decision.id }, title: `待你决定：${draft.question}`, detail: draft.recommendation && `建议：${draft.recommendation}` });
+  return decision;
+}
+
+/** A time the way a person reads it, in the machine's own zone. */
+function clock(at: number) {
+  const date = new Date(at), two = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** What `@work end` takes. Which fields are needed depends on `outcome`. */
+export interface WorkEndInput {
+  outcome: unknown;
+  /** Required for `putback`; with `done`, what was done. */
+  reason?: unknown;
+  /** With `waiting`: what exactly is waited for, in words. */
+  detail?: unknown;
+  /** `waiting` takes exactly one of these four handles. */
+  run_id?: unknown; decision_id?: unknown; at?: unknown; human_check?: unknown;
+  /** `ask` takes a decision: a question and at least two options. */
+  question?: unknown; options?: unknown; recommendation?: unknown;
+  actor: WorkEventActor;
 }
 
 /** What a closed item answers to anything that would change how it ended. */
@@ -166,7 +241,7 @@ function acceptanceLines(value: string | string[]) {
 export function workItemFields(input: unknown): WorkItemFields {
   const body = input as (Partial<Omit<WorkItemFields, 'acceptanceCriteria'>> & { acceptanceCriteria?: string | string[]; stage?: unknown }) | null;
   // An item has no stage to set. Saying so beats dropping the field: a caller that sent `stage: "done"` must not read the answer as a completion.
-  if (body?.stage !== undefined) throw new AgentError('任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；完成由人确认，取消由人操作。', 400);
+  if (body?.stage !== undefined) throw new AgentError('任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @work end 交代，取消由人操作。', 400);
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
       typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
       typeof body.projectId !== 'string' || typeof body.executor !== 'string' ||
@@ -323,33 +398,21 @@ export class WorkItems {
       return events;
     });
   }
-  /** Open decisions first, then deferred, then decided; newest first within each. */
+  /**
+   * Open decisions first, then deferred, then decided; newest first within each. Two decisions opened in the same
+   * millisecond keep that order too: the one saved later comes first.
+   */
   async decisions(endpoint: string, workId?: string) {
     const order = { open: 0, deferred: 1, decided: 2 };
-    return ((await this.read(endpoint)).decisions || []).filter(row => !workId || row.workId === workId)
-      .sort((a, b) => order[a.status] - order[b.status] || b.createdAt - a.createdAt);
+    return ((await this.read(endpoint)).decisions || []).map((row, saved) => ({ row, saved })).filter(({ row }) => !workId || row.workId === workId)
+      .sort((a, b) => order[a.row.status] - order[b.row.status] || b.row.createdAt - a.row.createdAt || b.saved - a.saved).map(({ row }) => row);
   }
   async addDecision(endpoint: string, input: { workId?: string; question: string; options: Partial<WorkDecisionOption>[]; recommendation?: string; rule?: string; actor: WorkEventActor }) {
-    const question = requiredText(input.question, 'question', '请写明要决定的问题。', 500);
-    if (!Array.isArray(input.options) || input.options.length < 2 || input.options.length > 10)
-      throw new WorkError('invalid_argument', 'options 至少要有 2 个选项（最多 10 个）：只有一条路就不需要决定。');
-    const options = input.options.map((option, index) => ({
-      id: optionalText(option?.id, `options[${index}].id`, 80) || 'opt_' + randomUUID(),
-      label: requiredText(option?.label, `options[${index}].label`, '每个选项都要有名字。', 200),
-      consequence: requiredText(option?.consequence, `options[${index}].consequence`, '每个选项都要写明选了它的后果。', 1000),
-    }));
-    if (new Set(options.map(option => option.id)).size !== options.length) throw new WorkError('invalid_argument', 'options 里的 id 不能重复。');
+    const draft = decisionDraft(input);
     const workId = optionalText(input.workId, 'workId', 80);
-    const recommendation = optionalText(input.recommendation, 'recommendation');
-    const rule = optionalText(input.rule, 'rule', 1000);
     return this.update(endpoint, data => {
       if (workId) workItem(data, workId);
-      const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, question, options, recommendation, status: 'open', rule,
-        createdAt: Date.now(), createdBy: workActorName(input.actor), sceneId: input.actor.sceneId };
-      data.decisions!.push(decision);
-      recordWorkEvent(data, { type: 'decision_opened', workId, actor: input.actor, source: workActorSource(input.actor),
-        cause: { kind: 'decision', ref: decision.id }, title: `待你决定：${question}`, detail: recommendation && `建议：${recommendation}` });
-      return decision;
+      return openDecision(data, draft, workId, input.actor);
     });
   }
   async decide(endpoint: string, id: string, input: { choice: string; decidedBy: string; note?: string; actor: WorkEventActor }) {
@@ -364,6 +427,12 @@ export class WorkItems {
       if (!option) throw new WorkError('invalid_argument',
         `choice 不在选项里${typeof input.choice === 'string' ? `：${input.choice}` : ''}。可选：${decision.options.map(row => `${row.id}（${row.label}）`).join('、')}`);
       Object.assign(decision, { status: 'decided', choice: option.id, decidedBy, decidedAt: Date.now(), deferReason: undefined, reviewAt: undefined });
+      // An item that was waiting for exactly this decision stops waiting with it.
+      const waiter = data.items.find(row => row.id === decision.workId);
+      if (waiter?.waiting?.handle?.kind === 'decision' && waiter.waiting.handle.ref === decision.id) {
+        clearWaiting(data, waiter, input.actor, `决定已下：${option.label}`);
+        waiter.updatedAt = decision.decidedAt!;
+      }
       recordWorkEvent(data, { type: 'decision_made', workId: decision.workId, actor: { ...input.actor, display: decidedBy }, source: workActorSource(input.actor),
         cause: { kind: 'decision', ref: decision.id }, title: `决定已下：${decision.question} → ${option.label}`, detail: note,
         // A person's answer is what the Being was waiting for.
@@ -397,7 +466,7 @@ export class WorkItems {
       item.owner = owner;
       (item.ownerHistory ??= []).push({ ...owner });
       item.updatedAt = owner.since;
-      recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor: input.actor, source: workActorSource(input.actor),
+      recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor: input.actor, source: workActorSource(input.actor), owner: { kind, id },
         title: `负责人改为 ${display || id || workOwnerKinds[kind]}`, detail: reason });
       return item;
     });
@@ -461,8 +530,8 @@ export class WorkItems {
       item.updatedAt = verdict.judgedAt;
       recordWorkEvent(data, { type: 'verdict_recorded', workId: item.id, runId: delivery.runId, deliveryVersion: delivery.version, actor: input.actor, source,
         cause: { kind: 'delivery', ref: delivery.resultId }, title: `检查${workVerdictResults[result]}：${criterion.text}`, detail: evidence,
-        // A check a person returned means work for the Being's side.
-        wake: result === 'return' && input.actor.kind === 'human' ? { class: 'needs_you', sceneId: workScene(data, item.id) } : undefined });
+        // A check a person returned, could not run or could not decide means work for the Being's side.
+        wake: Object.hasOwn(workUnpassedResults, result) && input.actor.kind === 'human' ? { class: 'needs_you', sceneId: workScene(data, item.id) } : undefined });
       return verdict;
     });
   }
@@ -489,7 +558,7 @@ export class WorkItems {
     });
   }
   /**
-   * A person confirms the item is done. This and `cancelWork` are the only two writers of `closed`.
+   * A person confirms the item is done. `closed` has three writers: this, `endTurn` with `done`, and `cancelWork`.
    * `guard` runs inside the write and throws to refuse closing, e.g. while a run is still in flight.
    */
   async completeWork(endpoint: string, itemId: string, input: { source: WorkSource; by: WorkEventActor; note?: string }, guard?: (item: WorkItem, data: WorkData) => void) {
@@ -522,6 +591,169 @@ export class WorkItems {
       item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
       recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
       return item;
+    });
+  }
+  /**
+   * A person takes a close back: the item is open again and its state is derived from what happened to it, as before.
+   * Whatever a Being closed, a person can overturn here. A Being cannot reopen anything.
+   */
+  async reopenWork(endpoint: string, itemId: string, input: { reason?: string; by: WorkEventActor }) {
+    const reason = optionalText(input.reason, 'reason', 1000);
+    if (input.by.kind !== 'human') throw new WorkError('forbidden_boundary', '重新打开要由人来做。你觉得结错了，用 @work note 留言说明，或开一张决定卡请人定。', 403);
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      const closed = item.closed;
+      if (!closed) throw new WorkError('unspecified', '这个任务没有结束，不需要重新打开。', 409);
+      delete item.closed;
+      delete item.acceptedDeliveryVersion;
+      item.updatedAt = Date.now();
+      const who = closed.by.kind === 'human' ? closed.by.display || '人' : closed.by.kind === 'being' ? closed.by.display || 'Being' : '系统';
+      recordWorkEvent(data, { type: 'work_reopened', workId: item.id, actor: input.by, source: 'human_confirmed', title: `重新打开：${item.title}`,
+        detail: [`之前由${who}${closed.outcome === 'done' ? '判定做完' : '取消'}`, reason].filter(Boolean).join('。') });
+      return item;
+    });
+  }
+  /**
+   * `@work end`: whoever has the item says where it goes when the turn ends, one of four. The checks and the record are
+   * one write, and the write appends a `turn_ended` event that carries the outcome and what it rests on.
+   *
+   * - `done`: the item has checks, each with a pass on the latest delivery that can be re-checked (`workDoneGate`). Writes `closed`.
+   * - `waiting`: names a real thing that is still out: a run of this item, an open decision on it, a time to come, or
+   *   unjudged checks of its latest delivery for a person to look at.
+   * - `ask`: opens a decision and waits for the person's answer.
+   * - `putback`: with a reason. The wait goes, the owner stays, and the item is 排队中 again.
+   *
+   * A Being ends only items it owns. `guard` runs inside the write before a `done` and throws to refuse it, e.g. while a run is still out.
+   */
+  async endTurn(endpoint: string, itemId: string, input: WorkEndInput, guard?: (item: WorkItem, data: WorkData) => void) {
+    const outcome: WorkEndOutcome = oneOf(input.outcome, 'outcome', workEndOutcomes);
+    const { actor } = input;
+    const reason = outcome === 'putback' ? requiredText(input.reason, 'reason', '放回必须写明理由：为什么现在不接着做。', 1000) : optionalText(input.reason, 'reason', 1000);
+    const detail = optionalText(input.detail, 'detail', 1000);
+    const draft = outcome === 'ask' ? decisionDraft(input) : undefined;
+    const handles = (['run_id', 'decision_id', 'at', 'human_check'] as const).filter(key => input[key] !== undefined && input[key] !== null);
+    if (outcome === 'waiting') {
+      if (handles.length !== 1) throw new WorkError('invalid_argument', `在等必须带一个句柄，说清等的是什么：run_id（这个任务在途的执行）、decision_id（这个任务上待定的决定）、at（将来的时间，毫秒时间戳）或 human_check:true（请人看最新成果）。${handles.length ? `这次带了 ${handles.length} 个：${handles.join('、')}。` : '这次一个也没带。'}`);
+      const [key] = handles;
+      if ((key === 'run_id' || key === 'decision_id') && (typeof input[key] !== 'string' || !input[key].trim()))
+        throw new WorkError('invalid_argument', `${key} 必须是编号文本。`);
+      if (key === 'at' && (typeof input.at !== 'number' || !Number.isFinite(input.at))) throw new WorkError('invalid_argument', 'at 必须是毫秒时间戳（数字）。');
+      if (key === 'human_check' && input.human_check !== true) throw new WorkError('invalid_argument', 'human_check 只能是 true。');
+    }
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      if (item.closed) throw new WorkError('already_exists', `${closedMessage(item.closed)}已经结束的任务没有去向可交代。`, 409);
+      // One store belongs to one Being, so an item a Being owns is this Being's.
+      if (actor.kind === 'being' && item.owner?.kind !== 'being') {
+        const owner = item.owner;
+        throw new WorkError('forbidden_boundary', owner && owner.kind !== 'unclaimed'
+          ? `这个任务的负责人是${owner.display || owner.id || workOwnerKinds[owner.kind]}，不是你。只有负责人能交代它的去向。`
+          : '这个任务的负责人是待认领，还不是你。先用 @work claim 认领，再交代它的去向。', 403);
+      }
+      const at = Date.now();
+      let handle: WorkWaitHandle | undefined;
+      let verdictIds: string[] | undefined;
+      let decision: WorkDecision | undefined;
+      let source = workActorSource(actor);
+      let said = reason;
+      if (outcome === 'done') {
+        guard?.(item, data);
+        const gate = workDoneGate(item, data.verdicts);
+        if ('code' in gate) throw new WorkError(gate.code, gate.message, 409);
+        ({ verdictIds } = gate);
+        clearWaiting(data, item, actor, '任务做完，等待随之结束。');
+        // The close names who judged it done, so the page can say so.
+        const by: WorkEventActor = { ...actor, ...(actor.kind === 'being' && item.owner ? { id: actor.id ?? item.owner.id, display: actor.display ?? item.owner.display } : {}) };
+        // Every pass was checked against the gate, which is more than the actor's own word.
+        source = actor.kind === 'human' ? 'human_confirmed' : 'verified';
+        item.closed = { outcome: 'done', at, by, reason };
+        item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
+        recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: by, source, title: `任务完成：${item.title}`, detail: reason });
+      } else if (outcome === 'waiting') {
+        const [key] = handles;
+        let waiting: WorkWaiting;
+        if (key === 'run_id') {
+          const ref = (input.run_id as string).trim();
+          const out = item.activeRun?.taskId === ref || item.launches?.some(row => (row.id === ref || row.taskId === ref) && (row.status === 'starting' || row.status === 'unconfirmed'));
+          if (!out) {
+            if (item.runIds.includes(ref) || item.launches?.some(row => row.id === ref || row.taskId === ref))
+              throw new WorkError('invalid_argument', `执行 ${ref} 已经结束，不能再等它。先读它的结果（@work results ${item.id}），再交代去向。`);
+            throw new WorkError('not_found', `这个任务没有在途的执行 ${ref}。${item.activeRun ? `在途的是 ${item.activeRun.taskId}。` : '它现在没有在途的执行。'}`, 404);
+          }
+          handle = { kind: 'run', ref };
+          waiting = { kind: 'external', on: '执行器', detail: detail || '等这次执行交回结果', since: at, handle };
+        } else if (key === 'decision_id') {
+          const ref = (input.decision_id as string).trim();
+          const waited = data.decisions!.find(row => row.id === ref);
+          if (!waited || waited.workId !== item.id) throw new WorkError('not_found', `这个任务上没有这个决定：${ref}`, 404);
+          if (waited.status !== 'open') throw new WorkError('invalid_argument', waited.status === 'decided'
+            ? `这个决定已经定了（${waited.options.find(row => row.id === waited.choice)?.label}），没有可等的。按决定接着做，或交代别的去向。`
+            : '这个决定被暂缓了，不是待定的，不能拿来等。要人现在定，就重新问一次（outcome: ask）。');
+          handle = { kind: 'decision', ref };
+          waiting = { kind: 'human_decision', detail: detail || waited.question, since: at, handle };
+        } else if (key === 'at') {
+          const when = input.at as number;
+          if (when <= at) throw new WorkError('invalid_argument', `at 必须是将来的时间（毫秒时间戳）。收到的是 ${when}，也就是 ${clock(when)}，已经过去了。`);
+          handle = { kind: 'at', ref: String(when) };
+          waiting = { kind: 'schedule', detail: [`到 ${clock(when)}`, detail].filter(Boolean).join('，'), since: at, handle };
+        } else {
+          const delivery = workLatestDelivery(item);
+          const pending = workCriterionResults(item, data.verdicts).filter(row => row.result === 'pending');
+          if (!delivery) throw new WorkError('invalid_argument', '还没有成果，没有可以请人看的。先交出成果，再请人检查。');
+          if (!pending.length) throw new WorkError('invalid_argument', item.criteria?.length
+            ? `第 ${delivery.version} 版成果的检查项都判过了，没有待看的。全部通过就交代做完（outcome: done），有没通过的就重做或放回。`
+            : '这个任务没有检查项，没有可以请人逐条看的。先用 @work criteria 加检查项。');
+          handle = { kind: 'check', ref: String(delivery.version) };
+          waiting = { kind: 'human_check', detail: detail || `第 ${delivery.version} 版成果还有 ${pending.length} 条检查待看`, since: at, handle };
+        }
+        item.waiting = waiting;
+        said = waiting.detail;
+      } else if (outcome === 'ask') {
+        decision = openDecision(data, draft!, item.id, actor);
+        handle = { kind: 'decision', ref: decision.id };
+        item.waiting = { kind: 'human_decision', detail: decision.question, since: at, handle };
+        said = decision.question;
+      } else clearWaiting(data, item, actor, `放回排队：${reason}`);
+      item.updatedAt = at;
+      item.lastEnd = { outcome, at, by: actor, reason: said, handle };
+      recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source, outcome, handle, verdictIds,
+        cause: handle?.kind === 'run' ? { kind: 'run', ref: handle.ref } : handle?.kind === 'decision' ? { kind: 'decision', ref: handle.ref } : undefined,
+        title: `交代去向：${workEndOutcomes[outcome]}${item.waiting && outcome !== 'done' ? `（${workWaitingKinds[item.waiting.kind]}）` : ''}`, detail: said });
+      return { item, end: { outcome, handle, verdictIds }, decision };
+    });
+  }
+  /** The gate stopped a turn that left this item without an account. `turnGate` counts these until the item's next `turn_ended`. */
+  async recordGateBlock(endpoint: string, itemId: string) {
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      return recordWorkEvent(data, { type: 'turn_blocked', workId: item.id, actor: { kind: 'system' }, source: 'external_receipt',
+        title: `没交代被拦：${item.title}`, detail: gatePrompt(item.title) });
+    });
+  }
+  /**
+   * The gate gives up stopping the Being and asks a person instead: it opens the decision `turnGate` drafted and marks the
+   * item as waiting for it, with 人 · 受阻 next to the owner. The owner does not change. This is the account the Being did
+   * not give, recorded as a `turn_ended` by the system, so the gate lets the next turn end and the count starts over.
+   */
+  async escalateGate(endpoint: string, itemId: string) {
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      if (item.closed) throw new WorkError('already_exists', `${closedMessage(item.closed)}已经结束的任务不需要转给人决定。`, 409);
+      const actor: WorkEventActor = { kind: 'system', id: 'turn-gate', display: '回合结束闸' };
+      const open = item.waiting?.handle?.kind === 'decision' ? data.decisions!.find(row => row.id === item.waiting!.handle!.ref && row.status === 'open' && row.createdBy === workActorName(actor)) : undefined;
+      // Asked once. A second call while the person has not answered returns the same decision.
+      if (open) return { item, decision: open };
+      const draft = gateDecisionDraft(item.title);
+      // The answer goes back to the chat the Being works on this item in.
+      const decision = openDecision(data, { ...draft, recommendation: undefined, rule: undefined }, item.id, actor, workScene(data, item.id));
+      const at = Date.now();
+      const handle: WorkWaitHandle = { kind: 'decision', ref: decision.id };
+      item.waiting = { kind: 'human_decision', detail: '人 · 受阻：连续两轮没交代去向', since: at, handle };
+      item.updatedAt = at;
+      item.lastEnd = { outcome: 'ask', at, by: actor, reason: draft.question, handle };
+      recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source: 'external_receipt', outcome: 'ask', handle, cause: { kind: 'decision', ref: decision.id },
+        title: `交代去向：${workEndOutcomes.ask}（连续两轮没交代，转给人决定）`, detail: draft.question });
+      return { item, decision };
     });
   }
 }

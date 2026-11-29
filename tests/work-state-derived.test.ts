@@ -116,7 +116,7 @@ describe('types', () => {
   it('have no stage on an item, its fields or its view', () => {
     const fields: WorkItemFields = { title: '整理归档', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
     const saved = item();
-    const view: WorkItemView = { ...saved, ...workItemState(saved), criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 } };
+    const view: WorkItemView = { ...saved, ...workItemState(saved), criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 0 } };
     // @ts-expect-error WorkItemFields has no stage: nothing sets one.
     expect(fields.stage).toBeUndefined();
     // @ts-expect-error WorkItem has no stage: none is stored.
@@ -272,7 +272,7 @@ describe('the task service', () => {
     expect(await create()).not.toHaveProperty('criteria');
   });
 
-  it('closes a task as done when a person confirms it, and for no one else', async () => {
+  it('closes a task as done when a person confirms it; a Being has no complete, only @work end, which its evidence has to carry', async () => {
     const { create, read, person, being, command, finish, stored } = await service();
     const { id, criteria: [check] } = await create({ acceptanceCriteria: '每条结论都有出处' }) as WorkItemView & { criteria: NonNullable<WorkItemView['criteria']> };
     await person(`items/${id}/runs`, 'POST', { scene_id: 'scene' });
@@ -280,10 +280,13 @@ describe('the task service', () => {
     expect((await being(`items/${id}/verdicts`, 'POST', { criterionId: check.id, result: 'pass', evidence: '逐条对过出处', source: 'verified' })).status).toBe(201);
     expect(await read(id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成' });
 
-    // Every check passed and it is still not done: the Being cannot complete it, and a person only by confirming.
+    // Every check passed and it is still not done: the complete route is the person's, and a person only by confirming.
     for (const source of ['self_report', 'verified', 'external_receipt', 'human_confirmed'])
       expect(await being(`items/${id}/complete`, 'POST', { source })).toMatchObject({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary', message: '完成需要人确认。' } } });
-    await expect(command('complete', { item_id: id })).rejects.toThrow('完成要由人确认');
+    await expect(command('complete', { item_id: id })).rejects.toThrow('没有 @work complete。做完用 @work end 交代');
+    // The Being's own way to close is @work end, and a pass whose evidence cannot be re-checked does not carry it.
+    await being(`items/${id}/owner`, 'POST', { kind: 'being', reason: '调研归我' });
+    expect(await being(`items/${id}/end`, 'POST', { outcome: 'done' })).toMatchObject({ status: 409, body: { ok: false, error: { code: 'missing_evidence_source', message: expect.stringContaining('第 1 条「每条结论都有出处」的证据里没有可以复查的东西') } } });
     expect(await person(`items/${id}/complete`, 'POST', { source: 'verified' })).toMatchObject({ status: 403, body: { error: { code: 'forbidden_boundary' } } });
     expect(await read(id)).not.toHaveProperty('closed');
 
@@ -324,7 +327,7 @@ describe('the task service', () => {
   it('has no way to set a state: not on create, not on edit, not for the Being, and the board routes are gone', async () => {
     const { fields, create, read, person, being, command } = await service();
     const { id } = await create({ acceptanceCriteria: '每条结论都有出处' });
-    const noStage = '任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；完成由人确认，取消由人操作。';
+    const noStage = '任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @work end 交代，取消由人操作。';
     expect(await person('items', 'POST', { ...fields, stage: 'in_progress' })).toEqual({ status: 400, body: { error: noStage } });
     for (const stage of ['todo', 'in_progress', 'review', 'done', 'cancelled']) {
       expect(await person(`items/${id}`, 'PATCH', { ...fields, stage })).toEqual({ status: 400, body: { error: noStage } });
@@ -351,7 +354,7 @@ describe('the page', () => {
     expect(derived.label).toBe(workUiStates[derived.state]);
     // A real task arrives as a view. Its values are shown as given, even where the page's own data would say otherwise.
     const given: WorkItemView = { ...sample, uiState: 'waiting_others', label: '服务给的词', nextActor: 'nobody', stateReason: '服务给的原因',
-      criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 } };
+      criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 0 } };
     expect(given.uiState).not.toBe(derived.state);
     expect(workTaskView(data, given)).toMatchObject({ state: 'waiting_others', label: '服务给的词', nextActor: 'nobody' });
     const mine: WorkItemView = { ...given, uiState: 'waiting_you', label: '等你', nextActor: 'you' };

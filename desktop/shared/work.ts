@@ -118,10 +118,23 @@ export interface WorkItem extends WorkItemFields {
   latestDelivery?: WorkDeliveryRef;
   /** Deliveries registered outside a run, oldest first. Kept apart from executions so they never read as a run. */
   deliveries?: WorkDelivery[];
+  /** Where the item was said to go the last time a turn on it ended (`@work end`). Written together with its `turn_ended` event. */
+  lastEnd?: WorkLastEnd;
 }
 
-/** How an item ended. Only a person writes it, by confirming completion or by cancelling, and an event is recorded in the same write. */
+/**
+ * How an item ended, recorded together with an event. Done is written when a person confirms completion, or when a Being
+ * ends its turn as done and every check has a pass that can be re-checked. Cancelled is written by a person only.
+ * A person can take either back by reopening the item.
+ */
 export interface WorkClosed { outcome: 'done' | 'cancelled'; at: number; by: WorkEventActor; reason?: string }
+
+/** The four places an item can go when a turn on it ends. */
+export const workEndOutcomes = { done: '做完', waiting: '在等', ask: '要问', putback: '放回' } as const;
+export type WorkEndOutcome = keyof typeof workEndOutcomes;
+/** What a wait is checked against: a run that is out, an open decision, a time, or the unjudged checks of a delivery. */
+export interface WorkWaitHandle { kind: 'run' | 'decision' | 'at' | 'check'; ref: string }
+export interface WorkLastEnd { outcome: WorkEndOutcome; at: number; by: WorkEventActor; reason?: string; handle?: WorkWaitHandle }
 
 // The current owner is mutable state. Every change is appended to ownerHistory.
 export const workOwnerKinds = { human: '人', being: 'Being', executor: '执行器', unclaimed: '待认领' } as const;
@@ -150,6 +163,7 @@ export const workWaitingKinds = {
   external: '等外部',
   resource: '等资源',
   authorization: '等授权',
+  schedule: '等时间',
 } as const;
 export type WorkWaitingKind = keyof typeof workWaitingKinds;
 export interface WorkWaiting {
@@ -158,6 +172,8 @@ export interface WorkWaiting {
   on?: string;
   detail?: string;
   since: number;
+  /** The real object the wait is for. Present when the wait was set by `@work end`. */
+  handle?: WorkWaitHandle;
 }
 
 /** The newest delivery of an item, read from its executions. */
@@ -167,7 +183,11 @@ export interface WorkDeliveryRef { version: number; resultId?: string; runId?: s
 
 // Criteria are append-only and verdicts are immutable; a new judgement is a new verdict.
 export interface WorkCriterion { id: string; text: string; addedAt: number; addedBy: string }
-export const workVerdictResults = { pass: '通过', return: '退回', pending: '待看' } as const;
+/**
+ * `return` says the work did not pass. `not_run` says the check itself could not be run and `undeterminable` that it ran
+ * but cannot be told either way: neither is a pass, and neither says the work is wrong.
+ */
+export const workVerdictResults = { pass: '通过', return: '退回', pending: '待看', not_run: '没跑成', undeterminable: '判不了' } as const;
 export type WorkVerdictResult = keyof typeof workVerdictResults;
 export interface WorkVerdict {
   id: string;
@@ -180,7 +200,7 @@ export interface WorkVerdict {
   judgedBy: string;
   source: WorkSource;
 }
-export interface WorkVerdictSummary { pass: number; return: number; pending: number; total: number }
+export interface WorkVerdictSummary { pass: number; return: number; pending: number; not_run: number; undeterminable: number; total: number }
 
 export const workDecisionStatus = { open: '待定', decided: '已定', deferred: '暂缓' } as const;
 export type WorkDecisionStatus = keyof typeof workDecisionStatus;
@@ -225,6 +245,11 @@ export const workEventTypes = {
   work_deleted: '任务删除',
   /** The launch never reached a running executor. A run that started and then failed is a `run_finished`. */
   run_failed_to_start: '没能开始执行',
+  /** `@work end`: whoever had the item said where it goes. Carries `outcome`, and the handle or the verdicts it rests on. */
+  turn_ended: '交代去向',
+  /** The turn-end gate stopped a turn that left its item without saying where it goes. */
+  turn_blocked: '没交代被拦',
+  work_reopened: '重新打开',
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
 
@@ -261,6 +286,16 @@ export interface WorkEvent {
   /** When the Being acknowledged it. */
   beingReadAt?: number;
   wake?: WorkEventWake;
+  /** `owner_changed`: who the owner is from this event on. */
+  owner?: Pick<WorkOwner, 'kind' | 'id'>;
+  /** `run_started`: who asked for the run, when a person or a Being did. */
+  requestedBy?: Pick<WorkEventActor, 'kind' | 'id'>;
+  /** `turn_ended`: where the item was said to go. */
+  outcome?: WorkEndOutcome;
+  /** `turn_ended` with `waiting` or `ask`: what is waited for. */
+  handle?: WorkWaitHandle;
+  /** `turn_ended` with `done`: the verdicts the completion rests on, one per check. */
+  verdictIds?: string[];
 }
 
 /** The seven state words, listed in the order a board shows them. */
@@ -311,19 +346,38 @@ export function workLatestDelivery(item: Pick<WorkItem, 'latestDelivery' | 'exec
 /** Each criterion with its newest verdict on the latest delivery. Verdicts on older deliveries do not carry over. */
 export function workCriterionResults(item: Pick<WorkItem, 'criteria' | 'latestDelivery' | 'executions'>, verdicts: readonly WorkVerdict[] = []) {
   const version = workLatestDelivery(item)?.version;
-  return (item.criteria || []).map((criterion, index) => ({ criterion, number: index + 1,
-    result: verdicts.filter(row => row.criterionId === criterion.id && row.deliveryVersion === version).at(-1)?.result || 'pending' as WorkVerdictResult }));
+  return (item.criteria || []).map((criterion, index) => {
+    const verdict = verdicts.filter(row => row.criterionId === criterion.id && row.deliveryVersion === version).at(-1);
+    return { criterion, number: index + 1, verdict, result: verdict?.result || 'pending' as WorkVerdictResult };
+  });
 }
 
 export function workVerdictSummary(item: Pick<WorkItem, 'criteria' | 'latestDelivery' | 'executions'>, verdicts: readonly WorkVerdict[] = []): WorkVerdictSummary {
-  const summary = { pass: 0, return: 0, pending: 0, total: item.criteria?.length || 0 };
+  const summary = { pass: 0, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: item.criteria?.length || 0 };
   for (const { result } of workCriterionResults(item, verdicts)) summary[result]++;
   return summary;
 }
 
+/** The results that are a judgement and not a pass. They are counted and worded apart, and all three leave the item to be done again. */
+export const workUnpassedResults = { return: '被退回', not_run: '没跑成', undeterminable: '判不了' } as const;
+
+/**
+ * Whether the evidence of a verdict holds something another reader can check again. One of three is enough: a command with
+ * its exit code (`exit`, 退出码), a file with its hash (`sha256`, or 64 hex digits), or the number of a receipt
+ * (a job, run, message or task ID). The rule is deliberately narrow: "看过了，没问题" is a claim, not evidence.
+ */
+export function checkableEvidence(text: string): boolean {
+  // `exit` as a word of its own or the tail of a name (EXIT=0, exit_code), not the inside of another word (complexity).
+  if (/(?<![a-z])exit/i.test(text) || text.includes('退出码')) return true;
+  if (/sha-?256/i.test(text) || /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/i.test(text)) return true;
+  // A receipt number: job_…, run-…, msg_…, sub_…, agent_…, task_…, or "run id: …". The ID needs a digit, so "run-time" is not one.
+  return /(?<![a-z0-9])(?:job|run|msg|message|task|sub|agent)[_-](?=[a-z0-9_-]*\d)[a-z0-9_-]+/i.test(text)
+    || /(?<![a-z])(?:job|run|msg|message|task)[ _-]?id\s*[:：=#]?\s*(?=[a-z0-9_-]*\d)[a-z0-9_-]+/i.test(text);
+}
+
 /**
  * A run that ended without finishing its work. A run does not end the item it belongs to: a cancelled run leaves the item
- * open like a failed one, and only a person closes an item.
+ * open like a failed one. An item closes when a person confirms or cancels it, or when its owner ends it as done.
  */
 export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exhausted: '预算用尽', interrupted: '中断', cancelled: '被取消' } as const;
 
@@ -338,20 +392,28 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  * whose checks all passed is 等你 until a person confirms. Everything else is 排队中: nobody is working on it and it waits
  * for nobody. That covers an item that was never started, one whose returned checks wait for a redo, and one that has no
  * check and therefore cannot start.
+ *
+ * Two things `@work end` adds. A wait for a run of the item itself is not a wait for somebody else: the run tells the
+ * state (在做 while it is out, then what it left). And an item its owner put back is 排队中 until something is run or
+ * delivered after that, whatever the last run left: putting it back says nobody is on it and it waits for nobody.
  */
-function workState(item: WorkItem, { runs = [], verdicts = [], waiting = item.waiting }: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
+function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
   const owner = item.owner;
   if (item.closed?.outcome === 'cancelled') return { state: 'cancelled', nextActor: 'nobody', reason: '任务已取消' };
+  const waiting = given?.handle?.kind === 'run' ? undefined : given;
   const waitingFor = waiting && `${workWaitingKinds[waiting.kind]}${[waiting.on, waiting.detail].some(Boolean) ? '：' + [waiting.on, waiting.detail].filter(Boolean).join('，') : ''}`;
   if (waiting?.kind === 'human_decision' || waiting?.kind === 'authorization') return { state: 'waiting_you', nextActor: 'you', reason: waitingFor! };
-  if (waiting?.kind === 'external' || waiting?.kind === 'resource') return { state: 'waiting_others', nextActor: 'nobody', reason: waitingFor! };
+  if (waiting?.kind === 'external' || waiting?.kind === 'resource' || waiting?.kind === 'schedule') return { state: 'waiting_others', nextActor: 'nobody', reason: waitingFor! };
   if (waiting?.kind === 'human_check') return { state: 'waiting_check', nextActor: 'you', reason: waitingFor! };
   if (item.closed?.outcome === 'done') return { state: 'done', nextActor: 'nobody', reason: '已做完' };
   const active = runs.find(run => run.status === 'running' || run.status === 'queued');
   if (active) return { state: 'doing', nextActor: 'executor', reason: active.status === 'queued' ? '已经派出去，等执行器开始' : '执行器正在做' };
   const delivery = workLatestDelivery(item);
-  // A failed run with no newer delivery needs a person: nothing else will pick the item up. A delivery registered after it takes over.
   const last = runs.at(-1);
+  const putback = item.lastEnd?.outcome === 'putback' ? item.lastEnd : undefined;
+  if (putback && putback.at >= Math.max(last?.at ?? 0, delivery?.at ?? 0))
+    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', reason: `放回排队：${putback.reason || '没写理由'}` };
+  // A failed run with no newer delivery needs a person: nothing else will pick the item up. A delivery registered after it takes over.
   if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
     return { state: 'waiting_you', nextActor: owner?.kind === 'being' ? 'being' : 'you',
       reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
@@ -360,10 +422,14 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting = item.wa
     if (!results.length) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果已就绪，等你检查` };
     const pending = results.filter(row => row.result === 'pending').length;
     if (pending) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果还有 ${pending} 条检查没看` };
-    const returned = results.filter(row => row.result === 'return');
-    // Only a person completes an item, so a fully passed delivery still waits for one.
-    if (!returned.length) return { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
-    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `第 ${returned.map(row => row.number).join('、')} 条被退回，等重做` };
+    // Returned, not run and undeterminable are told apart in the reason. None of them is a pass, so the item goes back to be done again.
+    const unpassed = (Object.keys(workUnpassedResults) as (keyof typeof workUnpassedResults)[]).map(result => {
+      const rows = results.filter(row => row.result === result);
+      return rows.length ? `第 ${rows.map(row => row.number).join('、')} 条${workUnpassedResults[result]}` : '';
+    }).filter(Boolean);
+    // A fully passed delivery waits for a person to confirm, unless a Being ends it as done on evidence that can be re-checked.
+    if (!unpassed.length) return { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
+    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `${unpassed.join('，')}，等重做` };
   }
   // Not started. Whoever owns the item has to move; an executor cannot write the checks it is missing.
   const name = owner?.display || owner?.id;

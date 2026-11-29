@@ -779,6 +779,12 @@
     &[data-result='return'] {
       border-inline-start: 4px solid var(--error);
     }
+
+    // Not a pass and not a return: the check itself did not give an answer. The dashed edge keeps it apart from both.
+    &[data-result='not_run'],
+    &[data-result='undeterminable'] {
+      border-inline-start: 4px dashed var(--error);
+    }
     &[data-result='pass'] {
       border-inline-start: 4px solid var(--green);
     }

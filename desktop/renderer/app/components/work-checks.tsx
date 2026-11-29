@@ -4,7 +4,7 @@ import { workVerdictResults, type WorkVerdict, type WorkVerdictResult } from '..
 import styles from './work-board.module.scss';
 
 const results = Object.keys(workVerdictResults) as WorkVerdictResult[];
-const marks: Record<WorkVerdictResult, string> = { pass: '☑', return: '↩', pending: '□' };
+const marks: Record<WorkVerdictResult, string> = { pass: '☑', return: '↩', pending: '□', not_run: '⊘', undeterminable: '？' };
 
 function VerdictLine({ verdict, version }: { verdict: WorkVerdict; version?: boolean }) {
   return <p className={styles.evidence}>
@@ -15,8 +15,9 @@ function VerdictLine({ verdict, version }: { verdict: WorkVerdict; version?: boo
 }
 
 /**
- * One row per criterion. Any of the three results needs evidence before it can be recorded, and
- * returning one row leaves the others as they are. Only a person can mark the task complete.
+ * One row per criterion. Every result needs evidence before it can be recorded, and returning one row leaves the
+ * others as they are. 没跑成 and 判不了 are their own results, shown apart from 退回: none of the three is a pass.
+ * The button here is the person's own confirmation; a Being closes a task through `@work end`, and the person can reopen it.
  * Before the first delivery there is nothing to judge: the rows are the criteria alone, under one line that says so.
  */
 export function WorkChecks({ task, checks, version, busy, initialDraft, onJudge, onComplete }: {
@@ -71,7 +72,7 @@ export function WorkChecks({ task, checks, version, busy, initialDraft, onJudge,
     </ol>
     {!closed && <div className={styles.complete}>
       <button type="button" className={styles.primary} disabled={busy || !latest || !workAllPassed(checks)} onClick={onComplete}>标记完成</button>
-      <p className={styles.hint}>每一条都通过后才能点。只有你能点——执行的人自己说做完不算。</p>
+      <p className={styles.hint}>每一条都通过后才能点。没跑成和判不了都不算通过。执行的人自己说做完不算；Being 判定做完的，你可以重新打开。</p>
     </div>}
   </>;
 }

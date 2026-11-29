@@ -69,6 +69,27 @@ describe('workUiState', () => {
     // A returned criterion does not hide one that nobody has looked at.
     expect(workUiState(returned(), { verdicts: [verdict('crit_b', 'return')] })).toBe('waiting_check');
   });
+  it('S1. counts 没跑成 and 判不了 with the unpassed: queued for a redo, each named in its own words and never a pass', () => {
+    const judged = item({ latestDelivery: delivery, criteria });
+    const state = (verdicts: WorkVerdict[]) => [workUiState(judged, { verdicts }), workNextActor(judged, { verdicts }), workStateReason(judged, { verdicts })];
+    expect(state([verdict('crit_a', 'pass'), verdict('crit_b', 'not_run')])).toEqual(['queued', 'executor', '第 2 条没跑成，等重做']);
+    expect(state([verdict('crit_a', 'undeterminable'), verdict('crit_b', 'pass')])).toEqual(['queued', 'executor', '第 1 条判不了，等重做']);
+    expect(state([verdict('crit_a', 'not_run'), verdict('crit_b', 'undeterminable')])).toEqual(['queued', 'executor', '第 1 条没跑成，第 2 条判不了，等重做']);
+    expect(state([verdict('crit_a', 'return'), verdict('crit_b', 'not_run')])).toEqual(['queued', 'executor', '第 1 条被退回，第 2 条没跑成，等重做']);
+    // A check nobody has looked at still comes first.
+    expect(state([verdict('crit_b', 'undeterminable')])[0]).toBe('waiting_check');
+  });
+  it('S1. is queued again after the owner put it back, until a newer run or delivery; a wait on a run does not hide the run', () => {
+    const owner = { kind: 'being' as const, id: 't_judy', since: 1 };
+    const put = item({ criteria, owner, latestDelivery: delivery, lastEnd: { outcome: 'putback', at: 9, by: { kind: 'being' }, reason: '先做更急的' } });
+    expect([workUiState(put), workNextActor(put), workStateReason(put)]).toEqual(['queued', 'being', '放回排队：先做更急的']);
+    expect(workUiState(put, { runs: running })).toBe('doing');
+    expect(workUiState({ ...put, latestDelivery: { ...delivery, version: 3, at: 10 } })).toBe('waiting_check');
+    // Waiting for its own run is still 在做; waiting for a time is 等别人.
+    const out = item({ criteria, owner, waiting: { kind: 'external', on: '执行器', since: 2, handle: { kind: 'run', ref: 'sub_1' } } });
+    expect(workUiState(out, { runs: running })).toBe('doing');
+    expect(workUiState(item({ criteria, owner, waiting: { kind: 'schedule', detail: '到 2027-01-01 09:00', since: 2, handle: { kind: 'at', ref: '1' } } }), { runs: running })).toBe('waiting_others');
+  });
   it.each(['failed', 'timeout', 'budget_exhausted', 'interrupted', 'cancelled'])('R2. waits for you with the real error when the latest run ended as %s', status => {
     const error = "ENOENT: no such file or directory, open '/srv/site/config.json'";
     const input = { runs: [{ status: 'done' }, { status, error }] };
@@ -96,10 +117,13 @@ describe('workUiState', () => {
 describe('workVerdictSummary', () => {
   it('counts each criterion once by its newest verdict on the latest delivery', () => {
     const judged = item({ latestDelivery: delivery, criteria });
-    expect(workVerdictSummary(judged)).toEqual({ pass: 0, return: 0, pending: 2, total: 2 });
-    expect(workVerdictSummary(judged, [verdict('crit_a', 'return'), verdict('crit_a', 'pass'), verdict('crit_b', 'pass', 1)])).toEqual({ pass: 1, return: 0, pending: 1, total: 2 });
-    expect(workVerdictSummary(item({ criteria }), [verdict('crit_a', 'pass')])).toEqual({ pass: 0, return: 0, pending: 2, total: 2 });
-    expect(workVerdictSummary(item())).toEqual({ pass: 0, return: 0, pending: 0, total: 0 });
+    const none = { not_run: 0, undeterminable: 0 };
+    expect(workVerdictSummary(judged)).toEqual({ pass: 0, return: 0, pending: 2, ...none, total: 2 });
+    expect(workVerdictSummary(judged, [verdict('crit_a', 'return'), verdict('crit_a', 'pass'), verdict('crit_b', 'pass', 1)])).toEqual({ pass: 1, return: 0, pending: 1, ...none, total: 2 });
+    expect(workVerdictSummary(item({ criteria }), [verdict('crit_a', 'pass')])).toEqual({ pass: 0, return: 0, pending: 2, ...none, total: 2 });
+    expect(workVerdictSummary(item())).toEqual({ pass: 0, return: 0, pending: 0, ...none, total: 0 });
+    // 没跑成 and 判不了 are counted on their own, apart from 退回 and from each other.
+    expect(workVerdictSummary(judged, [verdict('crit_a', 'not_run'), verdict('crit_b', 'undeterminable')])).toEqual({ pass: 0, return: 0, pending: 0, not_run: 1, undeterminable: 1, total: 2 });
   });
   it('reads the latest delivery from executions saved before latestDelivery existed', () => {
     const files = [{ source: '/p/a.html', path: '/d/a.html', name: 'a.html', sha256: 'a', bytes: 1 }];

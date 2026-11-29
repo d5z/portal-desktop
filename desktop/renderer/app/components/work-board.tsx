@@ -64,7 +64,8 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
     const open = panel?.id === row.item.id ? panel.kind : undefined;
     const toggle = (kind: 'handoff' | 'claim' | 'note') => { setNote(''); setPanel(open === kind ? undefined : { kind, id: row.item.id }); };
     return <WorkTaskCard key={row.item.id} task={row} now={now} showWhy={board.view === 'mine'} onOpen={() => board.open(row.item.id)}
-      onOwner={() => toggle('handoff')} onClaim={() => toggle('claim')} onNote={() => toggle('note')}>
+      onOwner={() => toggle('handoff')} onClaim={() => toggle('claim')} onNote={() => toggle('note')}
+      onReopen={row.item.closed ? () => void board.reopen(row.item.id) : undefined}>
       {(open === 'handoff' || open === 'claim') && <WorkHandoffPanel key={open} task={row} people={data.people} busy={board.busy} claim={open === 'claim'}
         onClose={() => setPanel(undefined)}
         onSubmit={(person, reason) => void board.setOwner(row.item.id, person, reason).then(done => { if (done) setPanel(undefined); })} />}

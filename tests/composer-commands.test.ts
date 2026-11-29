@@ -111,8 +111,12 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(request).toContain('@work results <work_id> [<work_id> ...]');
   expect(request).toContain('只查刚才开工回执中的对应任务');
   expect(request).toContain('只把回执中的 files[].path 作为本轮交付链接');
-  expect(request).toContain('完成由用户本人在任务面板确认，Being 不替用户结案');
-  expect(request).toContain('"kind":"human_check"');
+  // Closing is taught as @work end with its four outcomes; a wait is no longer taught in place of a completion.
+  expect(request).toContain('每一轮结束前用 @work end 交代手上任务的去向');
+  expect(request).toContain('@work end {"item_id":"work_…","outcome":"done","reason":"做了什么"}');
+  expect(request).toContain('"human_check":true');
+  expect(request).toContain('做完用 @work end 的 done 结案');
+  for (const retired of ['Being 不替用户结案', '@work wait {"item_id":"work_…","kind":"human_check"', '完成由用户本人确认']) expect(request).not.toContain(retired);
   expect(request).toContain('[任务标题](beings://work/<work_id>)');
   for (const operation of ['@work create', '@work run', '@work add-project', '@work artifact', '@work update', '@work automate', '@work steer', '@work retry', 'children_done', 'task_done']) expect(request).toContain(operation);
   expect(withComposerCommandContext(request, false)).toBe(request);
@@ -219,8 +223,8 @@ it.each(['a', 'b'])('keeps Work result guidance after a file-only reply in the o
     await runtime.send(question);
     await vi.advanceTimersByTimeAsync(20);
     expect(received).toHaveLength(1);
-    // The follow-up guidance no longer tells the Being to close the task with @work update: it asks the person to check instead.
-    for (const command of ['@work results <work_id>', '@work artifact', '@work wait', '完成由用户本人在任务面板确认', '状态用面板里的中文名称']) {
+    // The follow-up guidance no longer tells the Being to close the task with @work update: it says where the task goes with @work end.
+    for (const command of ['@work results <work_id>', '@work artifact', '@work end', '每一轮结束前用 @work end 交代手上任务的去向', '状态用面板里的中文名称']) {
       expect(received[0].includes(command)).toBe(replyScene === 'a');
     }
     expect(received[0]).not.toContain('@work update');

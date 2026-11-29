@@ -815,7 +815,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(await request(`work/items/${id}/complete`, 'POST', { source: 'verified' })).toMatchObject(refused(403, 'forbidden_boundary', '完成需要人确认。'));
     expect(await request(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).toMatchObject(refused(409, 'unspecified', '第 2 条「移动端能看」被退回，退回之后还没有新成果。请先把每条检查判完'));
     // There is no way around the checks: no route sets a state, for a person or for a Being, and the board routes are gone.
-    const noStage = { status: 400, body: { error: '任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；完成由人确认，取消由人操作。' } };
+    const noStage = { status: 400, body: { error: '任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @work end 交代，取消由人操作。' } };
     expect(await request(`work/items/${id}`, 'PATCH', { ...fields, stage: 'done' })).toEqual(noStage);
     expect(await request(`work/items/${id}`, 'PATCH', { ...fields, stage: 'done' }, true)).toEqual(noStage);
     for (const route of ['batch', 'order']) expect((await send(`work/items/${route}`, 'POST', JSON.stringify({ id, ids: [id], before: '' }), false)).status).toBe(404);

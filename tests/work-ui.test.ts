@@ -697,6 +697,119 @@ describe('checks', () => {
     expect(readable(delivered)).toContain('这一版还没有人看过这一条。');
     expect(readable(delivered)).not.toContain('还没有成果');
   });
+
+  it('shows 没跑成 and 判不了 as results of their own, apart from 退回, and neither lets the task be completed', async () => {
+    const board = await sampleBoard();
+    const hero = () => board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const rows = () => workChecks(board.data, hero().item, 2);
+    const list = (draft?: { result: 'not_run' | 'undeterminable'; evidence?: string }) => renderToStaticMarkup(createElement(WorkChecks, {
+      task: hero(), checks: rows(), version: 2, busy: false, initialDraft: draft && { criterionId: rows()[1].criterion.id, ...draft }, onJudge: async () => true, onComplete() {},
+    }));
+    // Both can be picked for any row, and both need evidence like every other result.
+    for (const label of ['通过', '退回', '待看', '没跑成', '判不了']) expect(button(list(), label).disabled).toBe(false);
+    expect(button(list({ result: 'not_run' }), '记下「没跑成」').disabled).toBe(true);
+    expect(button(list({ result: 'undeterminable', evidence: '规格没写按钮跳到哪' }), '记下「判不了」').disabled).toBe(false);
+
+    await board.judge('work_sample_hero', rows()[1].criterion, 1, 2, 'not_run', '预览环境打不开，没法点按钮');
+    await board.judge('work_sample_hero', rows()[2].criterion, 2, 2, 'undeterminable', 'Lighthouse 三次跑出 88、91、86，说不准');
+    expect(rows().map(row => row.verdict?.result)).toEqual(['pass', 'not_run', 'undeterminable']);
+    const html = list();
+    // Each row carries its own result, its own mark and its own word: neither is drawn as a return or as a pass.
+    expect([...html.matchAll(/<li data-result="([^"]+)"/g)].map(match => match[1])).toEqual(['pass', 'not_run', 'undeterminable']);
+    expect([...html.matchAll(/<span[^>]*aria-hidden="true">([^<]*)<\/span>/g)].map(match => match[1])).toEqual(['☑', '⊘', '？']);
+    const words = [...html.matchAll(/<li data-result="[^"]+">.*?<\/p>/gs)].map(match => match[0].replace(/<[^>]*>/g, ''));
+    expect(words[1]).toMatch(/没跑成$/);
+    expect(words[2]).toMatch(/判不了$/);
+    expect(words.join('')).not.toContain('退回');
+    expect(readable(html)).toContain('证据：预览环境打不开，没法点按钮');
+    expect(readable(html)).toContain('没跑成和判不了都不算通过');
+    expect(button(html, '标记完成').disabled).toBe(true);
+    // Neither is a pass, so the task goes back to be done again, and 动态 says which it was.
+    expect(hero()).toMatchObject({ state: 'queued', label: '排队中' });
+    expect(workItemState(hero().item, { verdicts: board.data.verdicts }).stateReason).toBe('第 2 条没跑成，第 3 条判不了，等重做');
+    expect(board.data.events.slice(-2).map(event => event.title)).toEqual(['第 2 条没跑成', '第 3 条判不了']);
+    expect(found(readable(html), forbidden)).toEqual([]);
+    expect(found(readable(html), retired)).toEqual([]);
+  });
+});
+
+describe('a task a Being judged done', () => {
+  const sample = workSample(NOW);
+  const source = sample.items.find(row => row.title === '修复登录页在 Safari 下的白屏')!;
+  const byJudy: WorkViewItem = { ...source, closed: { outcome: 'done', at: NOW - 3_600_000, by: { kind: 'being', id: 't_judy', display: 'Judy' }, reason: 'Safari 17 真机截图里登录页正常' },
+    uiState: 'done', label: '已做完', nextActor: 'nobody', stateReason: '已做完', criteriaCount: 1, verdictSummary: { pass: 1, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 1 } };
+  const { closed: _closed, acceptedDeliveryVersion: _accepted, ...open } = byJudy;
+  const reopened: WorkViewItem = { ...open, uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成' };
+
+  it('names who judged it, in the Being\'s own name, and only when it was not the reader', () => {
+    const view = (closed?: WorkClosed) => workTaskView(sample, { ...source, closed }).closedBy;
+    expect(view(byJudy.closed)).toBe('Judy 判定做完');
+    expect(view({ outcome: 'done', at: 3, by: { kind: 'being' } })).toBe('Being 判定做完');
+    expect(view({ outcome: 'done', at: 3, by: { kind: 'human', display: '你' } })).toBe('');
+    expect(view({ outcome: 'cancelled', at: 3, by: { kind: 'human' }, reason: '不做了' })).toBe('');
+    expect(view(undefined)).toBe('');
+  });
+
+  it('says so on the card and on the task, and gives the reader 重新打开, which asks the task service to reopen it', async () => {
+    const calls: { url: string; method?: string }[] = [];
+    let current = byJudy;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method });
+      if (url.includes('/api/subagent/tasks')) return new Response(JSON.stringify({ endpoint: ENDPOINT, tasks: [], items: [current], projects: [], goals: [] }), { headers: { 'Content-Type': 'application/json' } });
+      if (init?.method === 'POST' && url.endsWith('/reopen')) current = reopened;
+      const data = url.includes('/events') ? { events: [], latest: 0, hasMore: false } : init?.method === 'POST' ? { item: current } : [];
+      return new Response(JSON.stringify({ ok: true, data }), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    expect(board.mode).toBe('live');
+
+    // The card: the state word is the one the task service gave, and the line under it says who closed it.
+    const row = card(show(board, 'all', 'done'), source.title);
+    expect(readable(row)).toContain('已做完');
+    expect(row).toMatch(/<p[^>]*>Judy 判定做完<\/p>/);
+    expect(button(row, '重新打开').disabled).toBe(false);
+
+    // The task itself: who, why, and the same way back.
+    board.open(source.id);
+    const detail = render(board);
+    const text = readable(detail);
+    expect(text).toContain('Judy 判定做完：Safari 17 真机截图里登录页正常');
+    expect(text).toContain('觉得不对可以重新打开');
+    expect(text).toContain('（Judy 判定做完的那一版）');
+    expect(text).not.toContain('你确认过的那一版');
+    expect(button(detail, '重新打开').disabled).toBe(false);
+    expect(found(text, forbidden)).toEqual([]);
+    expect(found(text, retired)).toEqual([]);
+
+    expect(await board.reopen(source.id)).toBe(true);
+    expect(calls.filter(call => call.method === 'POST')).toEqual([{ url: `beings://desktop/api/work/items/${source.id}/reopen`, method: 'POST' }]);
+    // Open again: the state is whatever the task service says now, and nothing claims a Being closed it.
+    const after = render(board);
+    expect(board.task).toMatchObject({ state: 'waiting_you', label: '等你', closedBy: '' });
+    expect(readable(after)).not.toContain('Judy 判定做完');
+    expect(after).not.toMatch(/<button[^>]*>重新打开/);
+  });
+
+  it('shows no such line for a task the reader completed, still offers 重新打开, and reopens a sample task in place', async () => {
+    const board = await sampleBoard();
+    const safari = () => board.tasks.find(row => row.item.id === source.id)!;
+    expect(safari()).toMatchObject({ state: 'done', closedBy: '' });
+    const row = card(show(board, 'all', 'done'), source.title);
+    expect(readable(row)).not.toContain('判定做完');
+    expect(button(row, '重新打开').disabled).toBe(false);
+    // An open task has nothing to reopen.
+    expect(card(show(board, 'all'), '官网首页首屏改版')).not.toMatch(/<button[^>]*>重新打开/);
+
+    expect(await board.reopen(source.id)).toBe(true);
+    expect(safari().item.closed).toBeUndefined();
+    expect(safari().item.acceptedDeliveryVersion).toBeUndefined();
+    expect(safari().state).not.toBe('done');
+    expect(board.data.events.at(-1)).toMatchObject({ type: 'work_reopened', workId: source.id, title: '你重新打开了这个任务', source: 'human_confirmed' });
+  });
 });
 
 describe('decision card', () => {

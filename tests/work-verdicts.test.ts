@@ -66,7 +66,7 @@ it('keeps the earlier verdict when the same criterion and delivery are judged ag
   expect(passed.id).not.toBe(returned.id);
   let { item, verdicts } = await state();
   expect(verdicts).toEqual([returned, kept, passed]);
-  expect(workVerdictSummary(item, verdicts)).toEqual({ pass: 2, return: 0, pending: 0, total: 2 });
+  expect(workVerdictSummary(item, verdicts)).toEqual({ pass: 2, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 2 });
   expect((await items.events(endpoint, { workId: work.id })).events.filter(event => event.type === 'verdict_recorded')).toMatchObject([
     { deliveryVersion: 1, runId: 'sub_1', source: 'verified', actor: being, cause: { kind: 'delivery', ref: 'sub_1' }, title: '检查退回：测试通过', detail: 'work.test.ts:42 失败' },
     { title: '检查通过：归档干净' }, { source: 'human_confirmed', actor: human, title: '检查通过：测试通过' },
@@ -77,7 +77,7 @@ it('keeps the earlier verdict when the same criterion and delivery are judged ag
   await items.addVerdict(endpoint, work.id, { criterionId: archive.id, result: 'return', evidence: '第 2 版归档里多了 README.md', judgedBy: 'judy', source: 'verified', actor: being });
   ({ item, verdicts } = await state());
   expect(verdicts.map(verdict => [verdict.deliveryVersion, verdict.result])).toEqual([[1, 'return'], [1, 'pass'], [1, 'pass'], [2, 'return']]);
-  expect(workVerdictSummary(item, verdicts)).toEqual({ pass: 0, return: 1, pending: 1, total: 2 });
+  expect(workVerdictSummary(item, verdicts)).toEqual({ pass: 0, return: 1, pending: 1, not_run: 0, undeterminable: 0, total: 2 });
   await expect(items.addVerdict(endpoint, work.id, { criterionId: tests.id, deliveryVersion: 1, result: 'pass', evidence: '迟到的第 1 版判定', judgedBy: 'judy', source: 'verified', actor: being }))
     .rejects.toMatchObject({ code: 'version_conflict', status: 409 });
 });

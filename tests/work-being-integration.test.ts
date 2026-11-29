@@ -229,8 +229,8 @@ it('keeps a Being command without a conversation as a Being, including completio
     await expect(network.context(`update ${JSON.stringify({ ...startable, item_id: created.id, stage: 'done' })}`))
       .rejects.toThrow('任务没有可以直接设置的阶段');
     expect(statuses).toEqual([400]);
-    // The Being is told completion is the person's, with or without a conversation.
-    await expect(network.context(`complete ${JSON.stringify({ item_id: created.id })}`)).rejects.toThrow('完成要由人确认');
+    // There is still no @work complete, with or without a conversation. The refusal names the command that closes a task now.
+    await expect(network.context(`complete ${JSON.stringify({ item_id: created.id })}`)).rejects.toThrow('没有 @work complete。做完用 @work end 交代');
     forwarded.mockRestore();
     // The desktop route refuses the Being as well, and a person's cancel is not the Being's either.
     const asBeing = async (action: string, body: object) => {
@@ -259,7 +259,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(board.items.map((row: { work_id: string }) => row.work_id).sort()).toEqual([id, other].sort());
     expect(board.items.find((row: { work_id: string }) => row.work_id === id)).toEqual({
       id, work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'queued', label: '排队中', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
-      verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 },
+      verdictSummary: { pass: 0, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 0 },
       resume: { why: '周五前让人能报名', doneWhen: null, owner: '待认领', waitingOn: null, pickUp: '还没有检查项，不能开工' },
     });
     expect((await being('board', { view: 'unclaimed' })).items).toHaveLength(2);
@@ -373,8 +373,8 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
       .toMatchObject({ work_id: other, owner: { kind: 'executor', id: 'codex', display: 'Codex' }, uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '已交给 Codex，还没有开始' });
     expect(await being('claim', {})).toEqual({ error: '缺少 item_id：请指明是哪条任务。' });
 
-    // complete: the Being cannot, and is told what it can do instead. The person cannot either until the returned checks pass on a new delivery.
-    expect(await being('complete', { item_id: id })).toEqual({ error: '完成要由人确认，你可以用 @work wait 把任务标成等你检查：@work wait {"item_id":"…","kind":"human_check","detail":"请你看什么"}。' });
+    // complete: there is no such command, and the Being is told to say where the task goes with @work end. The person cannot complete either until the returned checks pass on a new delivery.
+    expect(await being('complete', { item_id: id })).toEqual({ error: '没有 @work complete。做完用 @work end 交代：@work end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。' });
     expect((await person(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).body).toMatchObject({ ok: false,
       error: { message: '第 1 条「手机上能填完表单」、第 2 条「提交后能收到确认邮件」被退回，退回之后还没有新成果。请先把每条检查判完，被退回的等新成果通过后，再确认完成。' } });
     await being('run', { item_id: id, executor: 'codex', request_id: 'second-run' });
@@ -578,8 +578,13 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
 
     const { usage } = await being('') as { usage: string };
-    for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions']) expect(usage).toContain(`@work ${command} {`);
-    expect(usage).toContain('There is no @work complete: a person confirms completion');
+    for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'end', 'gate']) expect(usage).toContain(`@work ${command} {`);
+    // Closing is taught as @work end, one line each for end and gate, and nothing teaches a wait in place of a completion.
+    expect(usage).toContain('There is no @work complete: say where the task goes with @work end.');
+    expect(usage).toContain('\n@work end {item_id,outcome:"done|waiting|ask|putback",…}：一轮结束前交代手上任务的去向。');
+    expect(usage).toContain('\n@work gate {turn_start_seq}：只读，查这一轮能不能结束。');
+    expect(usage).toContain('result:"pass|return|pending|not_run|undeterminable"');
+    for (const retired of ['a person confirms completion; use @work wait', 'use @work wait with kind human_check to ask them to look']) expect(usage).not.toContain(retired);
     expect(usage).toContain('to redo a task whose check was returned or whose last run failed, run again without request_id');
     // The state words, where they come from, and the two rules of this slice are all in the text a Being reads.
     expect(usage).toContain('one of waiting_you, waiting_others, waiting_check, doing, queued, done, cancelled');
@@ -589,5 +594,59 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     expect(usage).toContain('each line becomes one check of the task');
     for (const column of ['stage', 'backlog', 'blocked', 'planning column']) expect(usage).not.toContain(column);
     expect(usage).toContain('the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value');
+  } finally { await close(); }
+});
+
+it('answers @work end and @work gate on the Being\'s command channel in fixed shapes', async () => {
+  const { native, being, person, finishNative, close, startable } = await taskFixture();
+  try {
+    const id: string = (await person('work/items', 'POST', startable)).body.id;
+    const turn: number = (await being('board')).latest;
+    // gate: nothing in hand, then the task the Being just took.
+    expect(await being('gate', { turn_start_seq: turn })).toEqual({ verdict: 'pass', why: 'no_active_item' });
+    await being('claim', { item_id: id, reason: '报名页归我跟' });
+    expect(await being('gate', { turn_start_seq: turn })).toEqual({ verdict: 'block', itemId: id, blocksSoFar: 0,
+      prompt: '你手上有『做活动报名页』在进行，这一轮结束前要交代：做完、在等、要问，还是放回？用 @work end。' });
+    expect(await being('gate', {})).toEqual({ error: 'turn_start_seq 必须是不小于 0 的整数：这一轮开始时 @work events 返回的 latest。' });
+
+    // end waiting: the reply is the task as the board shows it, plus what was said.
+    const receipt = await being('run', { item_id: id, executor: 'codex' });
+    const owner = { kind: 'being', since: expect.any(Number), reason: '报名页归我跟' };
+    const waiting = await being('end', { item_id: id, outcome: 'waiting', run_id: receipt.task_id });
+    expect(waiting).toEqual({ work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'doing', label: '在做', nextActor: 'executor', stateReason: '执行器正在做', owner,
+      waiting: { kind: 'external', on: '执行器', detail: '等这次执行交回结果', since: expect.any(Number), handle: { kind: 'run', ref: receipt.task_id } },
+      verdictSummary: { pass: 0, return: 0, pending: 1, not_run: 0, undeterminable: 0, total: 1 },
+      end: { outcome: 'waiting', handle: { kind: 'run', ref: receipt.task_id }, verdictIds: null } });
+    expect(await being('gate', { turn_start_seq: turn })).toEqual({ verdict: 'pass', why: 'ended' });
+    await finishNative(native[0]);
+
+    // end done: refused with the reason in words, then accepted once the pass can be re-checked.
+    const criterionId: string = (await person(`work/items/${id}`)).body.criteria[0].id;
+    expect(await being('end', { item_id: id, outcome: 'done' })).toEqual({ error: '还不能算做完：第 1 条「报名页能打开」还没有判定。每条检查项对第 1 版成果都要有「通过」的判定。' });
+    await being('verdict', { item_id: id, criterionId, result: 'pass', evidence: '打开看过，没问题' });
+    expect(await being('end', { item_id: id, outcome: 'done' })).toEqual({ error: expect.stringContaining('第 1 条「报名页能打开」的证据里没有可以复查的东西') });
+    const verdict = await being('verdict', { item_id: id, criterionId, result: 'pass', evidence: 'curl -sI http://localhost:4321/signup → 200，exit 0' });
+    const done = await being('end', { item_id: id, outcome: 'done', reason: '报名页能打开了' });
+    expect(done).toEqual({ work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'done', label: '已做完', nextActor: 'nobody', stateReason: '已做完', owner, waiting: null,
+      verdictSummary: { pass: 1, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 1 },
+      end: { outcome: 'done', handle: null, verdictIds: [verdict.verdict.id] } });
+    expect((await person(`work/items/${id}`)).body.closed).toEqual({ outcome: 'done', at: expect.any(Number), by: { kind: 'being', sceneId: 'calling-scene' }, reason: '报名页能打开了' });
+    expect(await being('end', { item_id: id, outcome: 'putback', reason: '再放回去' })).toEqual({ error: '这个任务已经完成。已经结束的任务没有去向可交代。' });
+    expect(await being('reopen', { item_id: id })).toEqual({ error: '重新打开要由人来做。你觉得结错了，用 @work note 留言说明，或开一张决定卡请人定。' });
+
+    // end ask: the reply carries the decision it opened. end without an item, or for a task that is not the Being's, says so.
+    const other: string = (await person('work/items', 'POST', { ...startable, title: '整理活动照片' })).body.id;
+    expect(await being('end', { outcome: 'putback', reason: '不做了' })).toEqual({ error: '缺少 item_id：请指明是哪条任务。' });
+    expect(await being('end', { item_id: other, outcome: 'putback', reason: '不做了' })).toEqual({ error: '这个任务的负责人是待认领，还不是你。先用 @work claim 认领，再交代它的去向。' });
+    await being('claim', { item_id: other, reason: '照片也归我' });
+    const options = [{ id: 'date', label: '按日期分', consequence: '找某一天的方便' }, { id: 'person', label: '按人分', consequence: '找某个人的方便，要先认脸' }];
+    const asked = await being('end', { item_id: other, outcome: 'ask', question: '照片怎么分', options });
+    expect(asked).toMatchObject({ work_id: other, uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '等你决定：照片怎么分',
+      waiting: { kind: 'human_decision', detail: '照片怎么分', handle: { kind: 'decision', ref: asked.decision.id } },
+      end: { outcome: 'ask', handle: { kind: 'decision', ref: asked.decision.id }, verdictIds: null },
+      decision: { id: expect.stringMatching(/^decision_/), workId: other, status: 'open', question: '照片怎么分', options, createdBy: 'being' } });
+    expect(Object.keys(asked).sort()).toEqual(['decision', 'end', 'label', 'nextActor', 'owner', 'stateReason', 'title', 'uiState', 'verdictSummary', 'waiting', 'work_id', 'work_url']);
+    // The same answer on the desktop route, wrapped as every task route is.
+    expect((await person(`work/gate?turn_start_seq=${turn}`)).body).toEqual({ ok: true, data: { verdict: 'pass', why: 'ended' } });
   } finally { await close(); }
 });

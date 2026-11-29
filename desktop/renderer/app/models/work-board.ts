@@ -3,7 +3,7 @@ import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
   workFailedRuns, workItemState, workOwnerKinds, workUiStateOrder, workVerdictResults,
-  type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
+  type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
   type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
 } from './work-view';
@@ -45,6 +45,8 @@ export interface WorkTaskView {
   said?: string;
   /** The newest execution ended without finishing its work (`workFailedRuns`). Read from the executions, never from `why`. */
   failed: boolean;
+  /** Who judged the task done, when it was a Being and not the reader: 「Judy 判定做完」. Empty otherwise. */
+  closedBy: string;
   project?: WorkProject;
   goal?: WorkGoal;
 }
@@ -62,6 +64,8 @@ export const workSourceLabels: Record<WorkSource, string> = {
 export const workOwnerLabel = (owner: Pick<WorkOwner, 'kind' | 'id' | 'display'> | undefined) => !owner ? '没记负责人'
   : owner.display || (owner.kind === 'human' ? '你' : owner.kind === 'unclaimed' ? workOwnerKinds.unclaimed : owner.id || workOwnerKinds[owner.kind]);
 export const workActorLabel = (actor: WorkEventActor) => actor.display || (actor.kind === 'human' ? '你' : actor.kind === 'being' ? 'Being' : '系统');
+/** A task a Being closed says so, by name, so the reader knows it was not their own confirmation and can reopen it. */
+export const workClosedBy = (closed: WorkClosed | undefined) => closed?.outcome === 'done' && closed.by.kind === 'being' ? `${closed.by.display || 'Being'} 判定做完` : '';
 export const workClock = (at: number) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function workAgo(at: number, now: number) {
   const minutes = Math.floor(Math.max(0, now - at) / 60_000);
@@ -105,7 +109,7 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const error = failed ? last.error?.trim() : undefined;
   const said = error && reason.endsWith(error) ? error : undefined;
   return {
-    item, state, label, nextActor, version, project, failed, said,
+    item, state, label, nextActor, version, project, failed, said, closedBy: workClosedBy(item.closed),
     why: said ? reason.slice(0, -said.length) : reason,
     owner: workOwnerLabel(item.owner),
     active: !!item.activeRun || runs.some(active),
@@ -479,6 +483,15 @@ export class WorkBoardModel extends Store {
       data => {
         this.change(data, id, { closed: { outcome: 'cancelled', at: this.now(), by: { kind: 'human', display: '你' }, reason }, waiting: undefined });
         this.record(data, id, 'work_cancelled', '你取消了这个任务', reason);
+      });
+  }
+  /** Take a close back, whoever made it. The task is open again and its state is worked out from what happened, as before. */
+  reopen(id: string) {
+    return this.act('任务没有重新打开', '任务保持原样。再点一次「重新打开」。',
+      () => this.request(`items/${id}/reopen`, '重新打开', 'POST', {}),
+      data => {
+        this.change(data, id, { closed: undefined, acceptedDeliveryVersion: undefined });
+        this.record(data, id, 'work_reopened', '你重新打开了这个任务');
       });
   }
   /** Ask the executor that owns the task for one more round. */

@@ -133,3 +133,19 @@ it('lists open decisions first, then deferred, then decided, and filters by item
   expect((await items.decisions(endpoint)).map(row => row.id)).toEqual([newer.id, older.id, deferred.id, decided.id]);
   expect((await items.decisions(endpoint, work.id)).map(row => row.id)).toEqual([older.id, decided.id]);
 });
+
+it('keeps decisions opened in the same millisecond in one order: the one saved later comes first', async () => {
+  const { items, work } = await fixture();
+  vi.spyOn(Date, 'now').mockReturnValue(5000);
+  const opened = [];
+  for (const question of ['第一个', '第二个', '第三个', '第四个']) opened.push(await items.addDecision(endpoint, { workId: question === '第三个' ? undefined : work.id, question, options, actor: being }));
+  const [first, second, third, fourth] = opened.map(row => row.id);
+  expect(new Set(opened.map(row => row.createdAt))).toEqual(new Set([5000]));
+  // Read any number of times, the order is the same.
+  for (let read = 0; read < 5; read++) expect((await items.decisions(endpoint)).map(row => row.id)).toEqual([fourth, third, second, first]);
+  expect((await items.decisions(endpoint, work.id)).map(row => row.id)).toEqual([fourth, second, first]);
+  // The status still comes first; within one status the later one still leads.
+  await items.decide(endpoint, fourth, { choice: 'diff', decidedBy: '泽平', actor: human });
+  await items.decide(endpoint, second, { choice: 'diff', decidedBy: '泽平', actor: human });
+  expect((await items.decisions(endpoint)).map(row => row.id)).toEqual([third, first, fourth, second]);
+});

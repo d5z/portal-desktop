@@ -76,7 +76,10 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
       </div>
       {task.why && <WorkWhy task={task} />}
+      {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
+        <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p>}
       <div className={styles.detailActions}>
+        {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
         {!task.active && !closed && (task.failed || (item.owner?.kind === 'executor' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
           title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
           disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
@@ -157,7 +160,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           {versions.map(delivery => <button key={delivery.version} type="button" aria-pressed={delivery.version === version}
             onClick={() => setViewing({ id: item.id, version: delivery.version })}>第 {delivery.version} 版</button>)}
         </div>}
-        <p className={styles.resultLead}><strong>第 {version} 版</strong>{version === item.acceptedDeliveryVersion ? '（你确认过的那一版）' : ''}
+        <p className={styles.resultLead}><strong>第 {version} 版</strong>{version !== item.acceptedDeliveryVersion ? '' : task.closedBy ? `（${task.closedBy}的那一版）` : '（你确认过的那一版）'}
           <span className={styles.meta}> · {shown ? `${shown.by} 交的 · ${workClock(shown.at)}` : item.latestDelivery ? workClock(item.latestDelivery.at) : ''}</span></p>
         {files.length ? <ul className={styles.files} aria-label={`第 ${version} 版改了哪些文件`}>
           {files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}
@@ -181,7 +184,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
 
     {item.waiting && <Section id="waiting" title="在等什么">
       <dl className={styles.what}>
-        <div><dt>等谁</dt><dd>{item.waiting.on || '没写。'}</dd></div>
+        <div><dt>等谁</dt><dd>{item.waiting.on || (item.waiting.kind === 'human_decision' || item.waiting.kind === 'human_check' ? '你' : item.waiting.kind === 'schedule' ? '到时间再接着做' : '没写。')}</dd></div>
         <div><dt>等什么</dt><dd>{workWaitingKinds[item.waiting.kind]}{item.waiting.detail ? `：${item.waiting.detail}` : '。没写具体在等什么。'}</dd></div>
         <div><dt>从什么时候开始等</dt><dd><time dateTime={new Date(item.waiting.since).toISOString()}>{workClock(item.waiting.since)}</time></dd></div>
       </dl>
