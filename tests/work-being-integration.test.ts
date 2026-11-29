@@ -9,7 +9,7 @@ import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/type
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
 import type { WorkModelSelection } from '../desktop/shared/work';
 
-it('lets Being discover projects, launch independent executors, continue, cancel and collect complete histories through its authenticated command channel', async () => {
+it('lets Being discover projects, launch executors through tasks, cancel and collect complete histories through its authenticated command channel, and is refused a run outside a task', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-being-')));
   const directories = [path.join(root, '中文 Project-A'), path.join(root, 'Project-B')];
   await Promise.all(directories.map(directory => mkdir(directory)));
@@ -104,9 +104,19 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     const snapshot = await network.snapshot();
     expect(ids.map(id => snapshot.tasks.find(task => task.id === id)?.projectId)).toEqual(projects.map((project: { id: string }) => project.id));
     expect(planned.map((item, index) => snapshot.items?.find(row => row.id === item.id)?.runIds.includes(ids[index]))).toEqual([true, true]);
-    expect((await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Premature continuation' })}`)).error).toContain('会话正在执行');
+    // Since S6a the Being goes on with no run by itself: `@work send`, `steer` and `retry` are refused in one shape and the executor hears nothing.
+    const person = (route: string, body: object) => network.handle(new Request(`beings://desktop/api/subagent/tasks/${route}`, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    for (const verb of ['send', 'steer', 'retry']) {
+      const refusal = JSON.parse((await command(`${verb} ${JSON.stringify({ task_id: ids[0], message: 'Follow-up from Being' })}`)).error!);
+      expect(refusal).toMatchObject({ ok: false, error: { code: 'forbidden_boundary' }, retryable: false });
+      expect(refusal.next_action).toContain('@task dispatch');
+    }
+    expect(histories.get(ids[0])!.steps).toHaveLength(2);
+    // The person goes on with it from the page, as before.
+    expect(await (await person(`${ids[0]}/messages`, { message: 'Premature continuation' })).text()).toContain('会话正在执行');
     tasks.find(task => task.id === ids[0])!.status = 'done'; network.bridge.invalidate();
-    await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Actual follow-up from Being' })}`);
+    expect((await person(`${ids[0]}/messages`, { message: 'Actual follow-up from the person' })).status).toBe(200);
     await command(`cancel ${JSON.stringify({ task_id: ids[1] })}`);
     const cancelled = JSON.parse((await command(ids[1])).text!);
     // Large histories are immutable JSON text pages, including partial cancelled output.
@@ -121,11 +131,16 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(pageCount).toBeGreaterThan(2);
     expect(collected.conversation[0].steps[1].output).toBe('完整中文🙂'.repeat(5000) + 'FIRST_RESULT_END');
     expect(collected.conversation[0].steps.at(-1).output).toBe('FOLLOWUP_PRIVATE_MARKER_917');
-    expect(collected.conversation[0].steps.at(-2).input).toBe('Actual follow-up from Being');
+    expect(collected.conversation[0].steps.at(-2).input).toBe('Actual follow-up from the person');
     expect(collected.tasks[0].status).toBe('done');
     const project = JSON.parse((await command(`project ${projects[1].id}`)).text!);
     expect(project.tasks.map((task: SceneTask) => [task.id, task.status])).toEqual([[ids[1], 'interrupted']]);
-    expect((await command(`start ${JSON.stringify({ executor: 'codex', workdir: root, brief: 'Unregistered directory' })}`)).error).toContain('请先添加此项目目录');
+    // Nor does it start an executor outside a task, in a registered directory or any other: the refusal sends it to @task note and @task dispatch.
+    for (const workdir of [root, directories[0]]) {
+      const refusal = JSON.parse((await command(`start ${JSON.stringify({ executor: 'codex', workdir, brief: 'Outside any task' })}`)).error!);
+      expect(refusal).toMatchObject({ ok: false, error: { code: 'forbidden_boundary', message: expect.stringContaining('这次没有开工') }, retryable: false });
+      expect(refusal.next_action).toMatch(/@task note .*@task dispatch /);
+    }
     expect(starts).toHaveLength(2);
     expect((await command('agent_codex_unknown')).error).toContain('不存在');
     const beforeSwitch = page;

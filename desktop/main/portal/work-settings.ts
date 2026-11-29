@@ -1,55 +1,46 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workTouches, type WorkEventActor, type WorkTouch } from '../../shared/work';
+import { workSettings, workTouches, type WorkEventActor, type WorkKeywords, type WorkKeywordTouch, type WorkSettingKey, type WorkSettingValues } from '../../shared/work';
 import { WorkError } from './work-items';
 
-/**
- * What a person and their Being may tune (D12: few at first). A smaller number is always the tighter one. One table
- * holds the default and the range of each; nothing else in the client repeats them.
- */
-export const workSettings = {
-  /** How long an executor may stay silent before its run counts as lost and is read as failed (D8). */
-  graceMinutes: { initial: 15, min: 1, max: 1440, unit: '分钟' },
-  /** How many items the Being may end as done in a row with no person looking. */
-  autoRunLimit: { initial: 10, min: 1, max: 100, unit: '件' },
-  /** How long the Being may run on its own with no person looking. */
-  autoRunHours: { initial: 8, min: 0.5, max: 72, unit: '小时' },
-} as const;
-export type WorkSettingKey = keyof typeof workSettings;
-export type WorkSettingValues = Record<WorkSettingKey, number>;
+// The table of the three settings is in the task contract, where the page reads it too. It is passed on from here.
+export { workSettings };
+export type { WorkKeywords, WorkKeywordTouch, WorkSettingKey, WorkSettingValues };
 
 const keys = Object.keys(workSettings) as WorkSettingKey[];
 
 /**
  * One change to one setting, checked: the key is one of the three, the value is a finite number in its range, and a
  * larger value than the current one comes with a reason. Tightening needs none.
+ *
+ * A refusal a person can run into says it in the words the page shows for the setting, and its `next_action` gives the
+ * Being the key and the field to send.
  */
 export function settingChange(current: WorkSettingValues, input: { key?: unknown; value?: unknown; reason?: unknown }) {
   const key = keys.find(row => row === input.key);
   if (!key) throw new WorkError('invalid_argument', `key 无效：只能是 ${keys.join(' / ')}。`);
-  const { min, max, unit } = workSettings[key];
+  const { label, min, max, unit } = workSettings[key];
   const { value } = input;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
-    throw new WorkError('invalid_argument', `${key} 必须是 ${min} 到 ${max} 之间的数字（${unit}）。`);
+    throw new WorkError('invalid_argument', `「${label}」只能填 ${min} 到 ${max} 之间的数（${unit}）。`, 400,
+      { next_action: `key 是 ${key}，value 填 ${min} 到 ${max} 之间的数字`, retryable: false });
   if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 1000))
     throw new WorkError('invalid_argument', 'reason 必须是不超过 1000 个字符的文本。');
   const reason = input.reason?.trim() || '';
   if (value > current[key] && !reason)
-    throw new WorkError('invalid_argument', `放宽 ${key}（${current[key]}→${value}）必须写明理由（reason）。收紧不用。`);
+    throw new WorkError('invalid_argument', `把「${label}」从 ${current[key]} 调大到 ${value} ${unit}是放宽，要写一句为什么。调小不用。`, 400,
+      { next_action: `带上 reason 再发一次：@work config {"key":"${key}","value":${value},"reason":"为什么要放宽"}`, retryable: false });
   return { key, from: current[key], to: value, reason };
 }
 
-/** The entries a keyword can stand for. `ambiguous` is not among them: two readings are not found by a word, only declared. */
-export type WorkKeywordTouch = Exclude<WorkTouch, 'ambiguous'>;
-export type WorkKeywords = Record<WorkKeywordTouch, string[]>;
 /**
  * The keyword table a dispatch is read against before it starts (D10), as it is until someone changes it. A word that
  * is found in what is to be done says the dispatch may touch its entry. This is the only place the defaults are written.
  */
 export const workThresholdKeywords: Readonly<Record<WorkKeywordTouch, readonly string[]>> = {
   irreversible: ['push --force', 'force push', 'rm -rf', 'drop table', 'truncate'],
-  outward: ['deploy', '部署', '上线', 'merge 到 main', 'merge 到 master', '合进主干', '发邮件', 'send email', '发帖', '发布', 'publish'],
+  outward: ['deploy', '部署', '上线', 'merge 到 main', 'merge 到 master', '合进主干', '合进 main', '合进 master', '发邮件', 'send email', '发帖', '发布', 'publish'],
   spend: ['付费', '购买', 'purchase', '订阅'],
   others: [],
 };
@@ -91,9 +82,10 @@ export function keywordChange(current: WorkKeywords, input: { touch?: unknown; a
   const word = keywordText(said), reason = input.reason?.trim() || '';
   if (change === 'removed' && actor.kind !== 'human')
     throw new WorkError('forbidden_boundary', '关键词只有人能删。你可以加词：@work config {"touch":"…","add":"…"}。', 403);
-  if (change === 'removed' && !reason) throw new WorkError('invalid_argument', `删掉「${word}」以后，带这个词的派发不再被拦下来确认，必须写明理由（reason）。加词不用。`);
+  // Only a person gets this far with a removal, so both refusals are worded for a person: no field name, no key.
+  if (change === 'removed' && !reason) throw new WorkError('invalid_argument', `删掉「${word}」以后，带这个词的派发不再被拦下来确认，要写一句为什么。加词不用。`);
   const has = current[touch].includes(word);
-  if (change === 'removed' && !has) throw new WorkError('not_found', `${touch} 的关键词里没有「${word}」。现在有：${current[touch].join('、') || '（空）'}`, 404);
+  if (change === 'removed' && !has) throw new WorkError('not_found', `「${workTouches[touch]}」这一类的关键词里没有「${word}」。现在有：${current[touch].join('、') || '（空）'}`, 404);
   return { touch, word, change, reason, changed: change === 'removed' || !has };
 }
 

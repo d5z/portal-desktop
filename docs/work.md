@@ -73,7 +73,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - `@work <task_id>` 读取完整会话：从首轮或任意续聊 ID 均可读取首轮及所有后续轮次，保留用户补充、公开回复、工具参数、结果和错误。原生会话附其接口公开的对话记录（不包含运行时注入的配置提示）。超过 12000 字符时返回固定快照的 JSON 文本分页，按 offset 拼接 content，并跟随 next 读取至 null；无最近六轮或单条截断。每个快照保留 10 分钟、最多保留 8 个，过期明确报错并要求重读。重启后可重新读取原生持久历史。
 - `portal_subagent_control` 新增 `action: "continue"`，参数为 `task_id` 和 `message`。Being 和 Work 页面使用同一续聊实现。
 - 续聊继承原任务 scene、session、工作目录和现有权限；执行器接受续聊后，关联任务回到「进行中」，本轮成功后进入「待审核」，失败进入「已阻塞」，取消进入「已取消」。保留原来的 `steer`、`follow_up` 和 `cancel` 行为。
-- Work 续聊发送本轮填写的消息和附件，Being 可以在 `@work send` 的 `message` 字段中明确补充本轮信息。Work 记录发送时关联的任务要求和目标版本。重试一次失败的执行沿用该次指令和版本。派发或交付还未确认时，结案请求会被拒绝。
+- Work 续聊发送本轮填写的消息和附件，由人在会话里发。Being 不能用 `@work send`、`@work steer`、`@work retry` 直接接着一轮执行往下说：这三条命令被拒绝（`forbidden_boundary`），要补的话写进下一次 `@task dispatch` 的 `instruction`。Work 记录发送时关联的任务要求和目标版本。重试一次失败的执行沿用该次指令和版本。派发或交付还未确认时，结案请求会被拒绝。
 - 每轮关联 `parent_task_id` 与 `user_message`，在启动任务时与 ledger 一起写入，不根据相同 session 名称把无关任务合并。
 - 对于无持久会话的运行模式，显式携带任务说明与各轮最后回复，历史预算为 44000 字节，较早内容可能截断。工具明细仍可在 Work 查看，文件继续保留在原工作目录。完成通知继续走原 Heart callback。
 
@@ -127,7 +127,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 
 `desktop/main/agent-bridge/` 提供注册表及独立适配器：Codex 使用 CLI app-server 的 project/thread/turn 协议；DeepSeek 直接连接其原生桌面宿主；内置任务仍使用 Portal 已有运行时。DeepSeek 不经过 Codex 委派。原生 session ID 不复制、不改写，Work 仅加执行器命名空间，并把同目录项目合并展示。
 
-- `@work agents` 查看执行器的连接和可执行状态。没有关联长期目标的项目可用 `@work start` 创建独立会话。需要任务看板、目标继承和交付版本时，使用 `@work create` 和 `@work run`。
+- `@work agents` 查看执行器的连接和可执行状态。Being 发的 `@work start` 被拒绝（`forbidden_boundary`）：它不挂在任务上、不过门槛、不留动态。Being 要让执行器开工，先 `@task note` 记成任务，再 `@task dispatch` 派出去；人从界面开始不受影响。
 - 新会话选择执行器；已有会话保持其原生执行器。项目下展示 session，历史轮次与工具活动复用主对话的折叠执行组件。
 - Renderer 的外部执行操作使用原生资源路径：`beings://codex/project/create`、`thread/start`、`thread/resume`、`turn/start`、`turn/interrupt`；`beings://deepseek/api/workspace/create`、`session/create`、`commands/execute`（仅权限同步）、`session/prompt`、`session/cancel`。请求体保留原生协议；主进程管理凭据，保留 HTTP 状态及原始错误正文。Work 聚合读取沿用本地任务 API。
 - Codex 优先通过本机私有 control socket 连接共享 App Server。同一 App Server 上的 Codex 客户端会收到新会话及项目事件。独立 App Server 创建的会话也会保存到 Codex 本机历史，可以在 Work 会话菜单点「在 Codex 打开」加载同一个会话 ID。完成后解除订阅，续聊时恢复原会话并应用当前客户端权限。

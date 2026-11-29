@@ -80,7 +80,8 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     const network = open();
     await request(network, 'subagent/projects', { directory });
     await request(network, 'work/imports', { projectIds: [], taskIds: ['agent_codex_manual'] });
-    const submit = (brief: string) => network.context('start ' + JSON.stringify({ executor: 'codex', workdir: directory, brief }), undefined, 'scene-main');
+    // Since S6a a Being starts no executor by `@work start`: the two sessions are started from the page, by the person.
+    const submit = async (brief: string) => (await request(network, 'subagent/tasks', { executor: 'codex', workdir: directory, brief, scene_id: 'scene-main' })).text();
     const [first, second, ui, selection] = await Promise.all([
       submit('being-one'), submit('being-two'),
       network.native(new Request('beings://codex/thread/start', { method: 'POST', headers: { 'X-Being-Endpoint': endpoint } })),

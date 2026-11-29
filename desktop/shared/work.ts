@@ -106,7 +106,54 @@ export interface WorkThresholdHit { touch: WorkTouch; word: string }
  */
 export interface WorkAuthRule { id: string; project: string; touch: WorkTouch; keyword?: string; by: string; at: number; fromDecision: string; revokedAt?: number; revokedBy?: string }
 /** The three answers a person has to a dispatch that touches an entry no rule covers. */
-export const workThresholdChoices = { once: '这次可以', no: '不做', always: '这一类以后你自己定' } as const;
+export const workThresholdChoices = { once: '这次可以', no: '不行', always: '这一类以后你自己定' } as const;
+
+/**
+ * What a person and their Being may tune (D12: few at first). A smaller number is always the tighter one. One table
+ * holds the default, the range and the words the page shows for each; nothing else in the client repeats them.
+ */
+export const workSettings = {
+  /** How long an executor may stay silent before its run counts as lost and is read as failed (D8). */
+  graceMinutes: { label: '执行器多久没动静算失联', initial: 15, min: 1, max: 1440, unit: '分钟' },
+  /** How many items the Being may end as done in a row with no person looking. */
+  autoRunLimit: { label: '连续做完几件没人看就停下', initial: 10, min: 1, max: 100, unit: '件' },
+  /** How long the Being may run on its own with no person looking. */
+  autoRunHours: { label: '没人看最多自己跑多久', initial: 8, min: 0.5, max: 72, unit: '小时' },
+} as const;
+export type WorkSettingKey = keyof typeof workSettings;
+export type WorkSettingValues = Record<WorkSettingKey, number>;
+/** What the page needs to show one setting and to check a new value before it is sent: its words, default, range and unit. */
+export interface WorkSettingMeta { label: string; initial: number; min: number; max: number; unit: string }
+
+/** The entries a keyword can stand for. `ambiguous` is not among them: two readings are not found by a word, only declared. */
+export type WorkKeywordTouch = Exclude<WorkTouch, 'ambiguous'>;
+export type WorkKeywords = Record<WorkKeywordTouch, string[]>;
+
+/** Who made a change to the settings and when, and whether the person has seen it (`readAt`, the read mark of its event). */
+interface WorkSettingsChangeRow { id: string; at: number; by: WorkEventActor['kind']; reason: string | null; readAt?: number }
+export interface WorkSettingChange extends WorkSettingsChangeRow { key: string; from: number; to: number }
+export interface WorkKeywordChange extends WorkSettingsChangeRow { touch: WorkTouch; word: string; change: 'added' | 'removed' }
+/** A directory the Being registered as a project by itself. */
+export interface WorkProjectChange extends WorkSettingsChangeRow { directory: string }
+/**
+ * What `GET /api/work/settings` and `@work config` answer: the three settings with their last five changes, the keyword
+ * table with its last five changes, every authorization rule, and the last five directories the Being registered.
+ *
+ * `meta` is the table above, so the page copies no default and no range. `unseen` is every change the Being made that
+ * the person has not read yet, by event ID, however long ago: the page counts them and marks them read with
+ * `POST /api/work/events/read`. `revert` is what 「撤回上一次改动」 would do now, or null when the person has changed nothing.
+ */
+export interface WorkSettingsView {
+  settings: Record<string, number>;
+  meta: Record<string, WorkSettingMeta>;
+  changes: WorkSettingChange[];
+  keywords: WorkKeywords;
+  keywordChanges: WorkKeywordChange[];
+  rules: WorkAuthRule[];
+  projects: WorkProjectChange[];
+  unseen: string[];
+  revert: { key: string; from: number; to: number } | null;
+}
 
 export interface WorkItemFields extends WorkPlanFields {
   title: string;
@@ -295,6 +342,8 @@ export interface WorkDecision {
    */
   threshold?: {
     itemId: string; touches: WorkTouch[]; words?: Partial<Record<WorkTouch, string[]>>; usedAt?: number; endedAt?: number;
+    /** How the top-level item ended at `endedAt`. A card that asks again because the item was put back says so. */
+    endedBy?: 'done' | 'putback' | 'cancelled';
     dispatch: { by: WorkEventActor['kind']; sceneId?: string; executor?: string; instruction?: string; automatic?: 'handoff' | 'wakeup'; declared?: WorkTouchDeclaration };
   };
 }
@@ -334,7 +383,7 @@ export const workEventTypes = {
   /** The scheduler stopped handing items over: the Being ran on its own up to a limit, and a person is asked. */
   budget_stop: '自己跑到上限',
   /** One setting was changed, or one word of the keyword table. Carries `setting` or `keyword`; the reason is the detail. */
-  settings_changed: '配置改动',
+  settings_changed: '设置改动',
   /** A dispatch whose words hit the keyword table went ahead because the Being said why the entries it did not declare do not count. Carries `threshold`: those hits, and the Being's reason as it wrote it. */
   threshold_declined: '申报不碰门槛',
   /**
@@ -347,6 +396,8 @@ export const workEventTypes = {
   rule_created: '授权规则生成',
   /** A person revoked an authorization rule. Carries `threshold`: the rule. */
   rule_revoked: '授权规则撤销',
+  /** The Being registered a directory as a project by itself. Carries `project`; the reason it gave is the detail. */
+  project_registered: '登记项目目录',
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
 
@@ -401,6 +452,8 @@ export interface WorkEvent {
   setting?: { key: string; from: number; to: number };
   /** `settings_changed`: the word that was added to or removed from the keywords of an entry. */
   keyword?: { touch: WorkTouch; word: string; change: 'added' | 'removed' };
+  /** `project_registered`: the project and its directory. */
+  project?: { id: string; directory: string };
   /** The threshold events: the entries, and what the event is about. */
   threshold?: { touches: WorkTouch[]; hits?: WorkThresholdHit[]; reason?: string; rules?: string[]; decisions?: string[] };
 }

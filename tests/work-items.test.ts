@@ -126,7 +126,10 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const stale = await request(`subagent/tasks/${root}/messages`, 'POST', { message: '增加标题搜索' }, { 'X-Work-Plan-Version': '1' });
     expect(stale.status).toBe(409);
     expect(followUp).toBe('');
-    await network.context(`send ${JSON.stringify({ task_id: root, message: '增加标题搜索' })}`, undefined, 'scene');
+    // Since S6a a Being cannot go on with a run by `@work send`: it is refused and the executor hears nothing. The person goes on with it from the page.
+    await expect(network.context(`send ${JSON.stringify({ task_id: root, message: '增加标题搜索' })}`, undefined, 'scene')).rejects.toThrow('"code":"forbidden_boundary"');
+    expect(followUp).toBe('');
+    expect((await request(`subagent/tasks/${root}/messages`, 'POST', { message: '增加标题搜索' })).status).toBeLessThan(300);
     expect(followUp).toBe('增加标题搜索');
     expect((await complete()).status).toBe(409);
     await finish('<h1>新版议程</h1><input type="search">', true);

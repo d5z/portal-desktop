@@ -141,8 +141,9 @@ function endSelfRun(data: WorkData, item: WorkItem, done: boolean, at: number) {
  * cancelled, the answer allows nothing: a task below asks again, and so does the item's own next dispatch, also after
  * the item is opened again. A rule a person made with 「这一类以后你自己定」 is not an answer of this kind and stays.
  */
-function endGrants(data: WorkData, item: WorkItem, at: number) {
-  for (const row of data.decisions!) if (row.workId === item.id && row.threshold && row.status === 'decided' && row.choice === 'once') row.threshold.endedAt ??= at;
+function endGrants(data: WorkData, item: WorkItem, at: number, by: NonNullable<NonNullable<WorkDecision['threshold']>['endedBy']>) {
+  for (const row of data.decisions!) if (row.workId === item.id && row.threshold && row.status === 'decided' && row.choice === 'once' && !row.threshold.endedAt)
+    Object.assign(row.threshold, { endedAt: at, endedBy: by });
 }
 
 /**
@@ -534,7 +535,7 @@ export class WorkItems {
           recordWorkEvent(data, { type: 'rule_created', workId: waiter.id, actor: { ...input.actor, display: decidedBy }, source: 'human_confirmed', cause: { kind: 'decision', ref: decision.id },
             title: `授权规则生成：这个项目里碰「${workTouches[touch]}」${keyword ? `、带「${keyword}」` : ''}的派发以后不再问`, detail: `规则 ${rule.id}，随时可以撤销。`, threshold: { touches: [touch], rules: [rule.id] } });
         }
-        // 「不做」 to a rule that would have started by itself stops the rule: it does not ask again at every patrol.
+        // 「不行」 to a rule that would have started by itself stops the rule: it does not ask again at every patrol.
         const rule = dispatch.automatic && waiter[dispatch.automatic];
         if (option.id === 'no' && rule && rule.status === 'armed') Object.assign(rule, { status: 'failed', error: '人没有批准这次自动开工。' });
       }
@@ -700,7 +701,7 @@ export class WorkItems {
       clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
       item.updatedAt = Date.now();
       endSelfRun(data, item, true, item.updatedAt);
-      endGrants(data, item, item.updatedAt);
+      endGrants(data, item, item.updatedAt, 'done');
       item.closed = { outcome: 'done', at: item.updatedAt, by: input.by, reason: note };
       item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
       recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: input.by, source,
@@ -718,7 +719,7 @@ export class WorkItems {
       clearWaiting(data, item, input.by, '任务取消，等待随之结束。');
       item.updatedAt = Date.now();
       endSelfRun(data, item, false, item.updatedAt);
-      endGrants(data, item, item.updatedAt);
+      endGrants(data, item, item.updatedAt, 'cancelled');
       item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
       recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
       return item;
@@ -867,7 +868,7 @@ export class WorkItems {
         }
       }
       endSelfRun(data, item, outcome === 'done', at);
-      if (outcome === 'done' || outcome === 'putback') endGrants(data, item, at);
+      if (outcome === 'done' || outcome === 'putback') endGrants(data, item, at, outcome);
       item.updatedAt = at;
       item.lastEnd = { outcome, at, by: actor, reason: said, handle };
       recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source, outcome, handle, verdictIds,

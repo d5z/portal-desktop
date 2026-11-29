@@ -26,13 +26,16 @@ const refused = (message: string) => ({ status: 400, body: { ok: false, error: {
 const defaults = { graceMinutes: 15, autoRunLimit: 10, autoRunHours: 8 };
 /** What the same answer says about the threshold since S5b, while nobody has changed a keyword or made a rule. */
 const threshold = { keywords: workThresholdKeywords, keywordChanges: [], rules: [] };
+/** And since S6a: the label and the range of each setting, for the page, and the directories the Being registered by itself. */
+const page = { meta: workSettings, projects: [] };
 
 describe('the three settings', () => {
   it('are graceMinutes, autoRunLimit and autoRunHours, with their defaults, until one is changed', async () => {
     const { person, root } = await service();
     expect(Object.fromEntries(Object.entries(workSettings).map(([key, row]) => [key, [row.initial, row.min, row.max]])))
       .toEqual({ graceMinutes: [15, 1, 1440], autoRunLimit: [10, 1, 100], autoRunHours: [8, 0.5, 72] });
-    expect((await person('settings')).body).toEqual({ ok: true, data: { settings: defaults, changes: [], ...threshold } });
+    // A person is also told what the Being changed that they have not seen, and what taking back their last change would do.
+    expect((await person('settings')).body).toEqual({ ok: true, data: { settings: defaults, changes: [], ...threshold, ...page, unseen: [], revert: null } });
     await expect(readFile(path.join(root, 'work-projects', 'settings', createHash('sha256').update(endpoint).digest('hex') + '.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
@@ -58,22 +61,22 @@ describe('a change', () => {
 
   it('to a larger value is refused without a reason, and takes effect with one', async () => {
     const { put, settings, changes } = await service();
-    expect(await put({ key: 'autoRunLimit', value: 20 })).toMatchObject(refused('放宽 autoRunLimit（10→20）必须写明理由（reason）'));
-    for (const reason of ['', '   ', '\n']) expect(await put({ key: 'autoRunLimit', value: 20, reason })).toMatchObject(refused('必须写明理由'));
+    expect(await put({ key: 'autoRunLimit', value: 20 })).toMatchObject(refused('把「连续做完几件没人看就停下」从 10 调大到 20 件是放宽，要写一句为什么。调小不用。'));
+    for (const reason of ['', '   ', '\n']) expect(await put({ key: 'autoRunLimit', value: 20, reason })).toMatchObject(refused('要写一句为什么'));
     expect(await settings()).toEqual(defaults);
     expect(await changes()).toEqual([]);
     expect((await put({ key: 'autoRunLimit', value: 20, reason: '这周出差，白天看不了' })).status).toBe(200);
     expect(await settings()).toEqual({ ...defaults, autoRunLimit: 20 });
     // Larger is measured against the value now, not against the default.
     expect((await put({ key: 'autoRunLimit', value: 15 })).status).toBe(200);
-    expect(await put({ key: 'autoRunLimit', value: 16 })).toMatchObject(refused('放宽 autoRunLimit（15→16）'));
+    expect(await put({ key: 'autoRunLimit', value: 16 })).toMatchObject(refused('从 15 调大到 16 件是放宽'));
   });
 
   it('is refused when the value is out of range or not a finite number, whoever asks', async () => {
     const { put, settings, changes, being } = await service();
-    for (const [key, { min, max }] of Object.entries(workSettings)) {
+    for (const [key, { label, min, max, unit }] of Object.entries(workSettings)) {
       for (const value of [min - 0.01, max + 0.01, 0, -1, NaN, Infinity, -Infinity, '5', null, undefined, true, [5]])
-        expect(() => settingChange(defaults, { key, value, reason: '有理由也不行' }), `${key} = ${String(value)}`).toThrow(`${key} 必须是 ${min} 到 ${max} 之间的数字`);
+        expect(() => settingChange(defaults, { key, value, reason: '有理由也不行' }), `${key} = ${String(value)}`).toThrow(`「${label}」只能填 ${min} 到 ${max} 之间的数（${unit}）。`);
       // Both ends of the range are in it.
       expect(settingChange(defaults, { key, value: min })).toMatchObject({ key, to: min });
       expect(settingChange(defaults, { key, value: max, reason: '试试上限' })).toMatchObject({ key, to: max });
@@ -84,9 +87,9 @@ describe('a change', () => {
     // The same through the route. JSON has no NaN and no Infinity: they arrive as null.
     for (const by of [undefined, being]) {
       for (const value of [0, 101, -3, null, '5', JSON.parse(JSON.stringify(NaN)), JSON.parse(JSON.stringify(Infinity))])
-        expect(await put({ key: 'autoRunLimit', value, reason: '有理由也不行' }, by)).toMatchObject(refused('autoRunLimit 必须是 1 到 100 之间的数字（件）'));
-      expect(await put({ key: 'autoRunHours', value: 0.4 }, by)).toMatchObject(refused('autoRunHours 必须是 0.5 到 72 之间的数字（小时）'));
-      expect(await put({ key: 'graceMinutes', value: 1441, reason: '多等一会' }, by)).toMatchObject(refused('graceMinutes 必须是 1 到 1440 之间的数字（分钟）'));
+        expect(await put({ key: 'autoRunLimit', value, reason: '有理由也不行' }, by)).toMatchObject(refused('「连续做完几件没人看就停下」只能填 1 到 100 之间的数（件）。'));
+      expect(await put({ key: 'autoRunHours', value: 0.4 }, by)).toMatchObject(refused('「没人看最多自己跑多久」只能填 0.5 到 72 之间的数（小时）。'));
+      expect(await put({ key: 'graceMinutes', value: 1441, reason: '多等一会' }, by)).toMatchObject(refused('「执行器多久没动静算失联」只能填 1 到 1440 之间的数（分钟）。'));
       expect(await put({ key: 'somethingElse', value: 5 }, by)).toMatchObject(refused('key 无效'));
       expect(await put(null, by)).toMatchObject(refused('key 无效'));
     }
@@ -101,10 +104,10 @@ describe('a change', () => {
     await command('config', { key: 'autoRunLimit', value: 3 });
     await put({ key: 'autoRunLimit', value: 6, reason: '3 件太碎了' });
     expect(await changes()).toEqual([
-      { by: 'human', key: 'autoRunLimit', from: 10, to: 5, reason: undefined, title: '配置改动：autoRunLimit 10→5' },
-      { by: 'human', key: 'autoRunHours', from: 8, to: 4, reason: '晚上不想被吵', title: '配置改动：autoRunHours 8→4' },
-      { by: 'being', key: 'autoRunLimit', from: 5, to: 3, reason: undefined, title: '配置改动：autoRunLimit 5→3' },
-      { by: 'human', key: 'autoRunLimit', from: 3, to: 6, reason: '3 件太碎了', title: '配置改动：autoRunLimit 3→6' },
+      { by: 'human', key: 'autoRunLimit', from: 10, to: 5, reason: undefined, title: '设置改动：连续做完几件没人看就停下 10→5 件' },
+      { by: 'human', key: 'autoRunHours', from: 8, to: 4, reason: '晚上不想被吵', title: '设置改动：没人看最多自己跑多久 8→4 小时' },
+      { by: 'being', key: 'autoRunLimit', from: 5, to: 3, reason: undefined, title: '设置改动：连续做完几件没人看就停下 5→3 件' },
+      { by: 'human', key: 'autoRunLimit', from: 3, to: 6, reason: '3 件太碎了', title: '设置改动：连续做完几件没人看就停下 3→6 件' },
     ]);
     // Setting the value it already has is no change, and a refused one is none either.
     await put({ key: 'autoRunLimit', value: 6 });
@@ -119,10 +122,10 @@ describe('a change', () => {
 describe('@work config', () => {
   it('reads the three values and the last five changes, the person\'s among them', async () => {
     const { put, command } = await service();
-    expect(await command('config')).toEqual({ settings: defaults, changes: [], ...threshold });
+    expect(await command('config')).toEqual({ settings: defaults, changes: [], ...threshold, ...page });
     await put({ key: 'autoRunLimit', value: 5, reason: '先收紧看看' });
     expect(await command('config')).toEqual({ settings: { ...defaults, autoRunLimit: 5 },
-      changes: [{ at: expect.any(Number), by: 'human', key: 'autoRunLimit', from: 10, to: 5, reason: '先收紧看看' }], ...threshold });
+      changes: [{ id: expect.any(String), at: expect.any(Number), by: 'human', key: 'autoRunLimit', from: 10, to: 5, reason: '先收紧看看' }], ...threshold, ...page });
     for (const value of [9, 8, 7, 6, 5]) await put({ key: 'graceMinutes', value });
     const { changes } = await command('config');
     expect(changes.map((row: { key: string; to: number }) => [row.key, row.to])).toEqual([['graceMinutes', 9], ['graceMinutes', 8], ['graceMinutes', 7], ['graceMinutes', 6], ['graceMinutes', 5]]);
@@ -132,8 +135,13 @@ describe('@work config', () => {
   it('writes one setting by the same rules: tightening is free, loosening needs a reason', async () => {
     const { command, settings, changes } = await service();
     expect((await command('config', { key: 'autoRunHours', value: 2 })).settings).toEqual({ ...defaults, autoRunHours: 2 });
-    await expect(command('config', { key: 'autoRunHours', value: 6 })).rejects.toThrow('放宽 autoRunHours（2→6）必须写明理由（reason）');
-    await expect(command('config', { key: 'autoRunHours', value: 100, reason: '想多跑会' })).rejects.toThrow('autoRunHours 必须是 0.5 到 72 之间的数字');
+    // The refusal names the setting in the page's words for the person, and gives the Being the key and the field in `next_action`.
+    expect(JSON.parse(await command('config', { key: 'autoRunHours', value: 6 }).catch(error => error.message))).toEqual({ ok: false,
+      error: { code: 'invalid_argument', message: '把「没人看最多自己跑多久」从 2 调大到 6 小时是放宽，要写一句为什么。调小不用。' },
+      next_action: '带上 reason 再发一次：@work config {"key":"autoRunHours","value":6,"reason":"为什么要放宽"}', retryable: false });
+    expect(JSON.parse(await command('config', { key: 'autoRunHours', value: 100, reason: '想多跑会' }).catch(error => error.message))).toEqual({ ok: false,
+      error: { code: 'invalid_argument', message: '「没人看最多自己跑多久」只能填 0.5 到 72 之间的数（小时）。' },
+      next_action: 'key 是 autoRunHours，value 填 0.5 到 72 之间的数字', retryable: false });
     await expect(command('config', { value: 6 })).rejects.toThrow('key 无效');
     expect((await command('config', { key: 'autoRunHours', value: 6, reason: '这批任务都很长，2 小时做不完一件' })).settings.autoRunHours).toBe(6);
     expect(await settings()).toEqual({ ...defaults, autoRunHours: 6 });
@@ -151,7 +159,7 @@ describe('taking a change back', () => {
     // Loosening back needs no reason: it is the person's own change that is undone.
     expect(await person('settings/revert', 'POST')).toMatchObject({ status: 200, body: { ok: true, data: { settings: { ...defaults, autoRunLimit: 5 } } } });
     expect(await settings()).toEqual({ ...defaults, autoRunLimit: 5 });
-    expect((await changes()).at(-1)).toEqual({ by: 'human', key: 'autoRunHours', from: 4, to: 8, reason: '撤回上一次改动', title: '撤回配置改动：autoRunHours 4→8' });
+    expect((await changes()).at(-1)).toEqual({ by: 'human', key: 'autoRunHours', from: 4, to: 8, reason: '撤回上一次改动', title: '撤回设置改动：没人看最多自己跑多久 4→8 小时' });
     expect(await changes()).toHaveLength(3);
   });
 
@@ -173,7 +181,7 @@ describe('taking a change back', () => {
     expect(await settings()).toEqual({ ...defaults, autoRunLimit: 5 });
     expect(await changes()).toHaveLength(1);
     // Nor can it loosen it back without saying why.
-    expect(await put({ key: 'autoRunLimit', value: 10 }, being)).toMatchObject(refused('必须写明理由'));
+    expect(await put({ key: 'autoRunLimit', value: 10 }, being)).toMatchObject(refused('要写一句为什么'));
   });
 });
 

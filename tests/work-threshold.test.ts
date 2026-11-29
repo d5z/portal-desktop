@@ -236,9 +236,9 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
       question: '「给客户发版本说明」要开工，会碰到：对外。要做的是：给客户发版本说明。可以吗？',
       threshold: { itemId: id, touches: ['outward'], dispatch: { by: 'being', sceneId: scene.scene_id, executor: 'self', declared: { touches: ['outward'] } } } });
     expect(cards[0].options).toEqual([
-      { id: 'once', label: '这次可以', consequence: '只放行这一次派发，马上按原样开工。下一次碰到同样的事还会再问。' },
-      { id: 'no', label: '不做', consequence: '不开工。Being 会被叫醒，由它交代这件任务的去向。' },
-      { id: 'always', label: '这一类以后你自己定', consequence: '生成授权规则：这个项目里碰「对外」的派发以后不再问，随时可以撤销。这一次马上按原样开工。' }]);
+      { id: 'once', label: '这次可以', consequence: '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。' },
+      { id: 'no', label: '不行', consequence: '这次不开工；Being 会被叫醒，由它交代这件任务接下来怎么办。' },
+      { id: 'always', label: '这一类以后你自己定', consequence: '这次马上按原样开工，并记成一条规则：这个项目里碰「对外」的派发以后不再问你，在「规则与设置」里随时能撤销。' }]);
     expect(cards[0].options.map(option => option.label)).toEqual(Object.values(workThresholdChoices));
 
     expect(await read(id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you',
@@ -303,7 +303,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
     for (let round = 0; round < 3; round++) await patrol();
     expect(native).toHaveLength(1);
 
-    // 「不做」: nothing starts, and the rule stops instead of asking again at every patrol.
+    // 「不行」: nothing starts, and the rule stops instead of asking again at every patrol.
     const second = await armed('老版官网下线前先发布公告');
     await patrol();
     const refused = (await decisions()).find(row => row.threshold?.itemId === second)!;
@@ -372,7 +372,7 @@ describe('3. after the person answers (1.3)', () => {
     expect(told).toHaveLength(1);
   });
 
-  it('「不做」 starts nothing and wakes the Being, which then says where the task goes', async () => {
+  it('「不行」 starts nothing and wakes the Being, which then says where the task goes', async () => {
     const { atTask, note, self, decide, read, started, told, until, left, rules } = await service();
     const id = await note('给客户发版本说明');
     const asked = await self(id, { touches: ['outward'] });
@@ -501,7 +501,7 @@ describe('3. after the person answers (1.3)', () => {
     expect(await self(guests, { touches: ['spend'] })).toMatchObject({ ok: true, label: '在做' });
     await drop(guests);
 
-    // An answer of 「不做」 on the top-level task allows nothing below it: the next task that touches the entry is asked about again.
+    // An answer of 「不行」 on the top-level task allows nothing below it: the next task that touches the entry is asked about again.
     const refused = await self(guests, { touches: ['irreversible'] });
     expect(refused).toEqual(ask('不可逆', '办新品发布会'));
     await decide(refused.decision_id, 'no');
@@ -552,7 +552,7 @@ describe('4. the keyword table (1.4)', () => {
     const { command, person } = await service();
     expect(workThresholdKeywords).toEqual({
       irreversible: ['push --force', 'force push', 'rm -rf', 'drop table', 'truncate'],
-      outward: ['deploy', '部署', '上线', 'merge 到 main', 'merge 到 master', '合进主干', '发邮件', 'send email', '发帖', '发布', 'publish'],
+      outward: ['deploy', '部署', '上线', 'merge 到 main', 'merge 到 master', '合进主干', '合进 main', '合进 master', '发邮件', 'send email', '发帖', '发布', 'publish'],
       spend: ['付费', '购买', 'purchase', '订阅'],
       others: [],
     });
@@ -569,9 +569,9 @@ describe('4. the keyword table (1.4)', () => {
     // The Being adds a word, by the command it reads the settings with. The table then stops what it did not stop before.
     const added = await command('config', { touch: 'outward', add: ' 推送 ', reason: '推送是发给别人看的' });
     expect(added.keywords.outward).toEqual([...workThresholdKeywords.outward, '推送']);
-    expect(added.keywordChanges).toEqual([{ at: expect.any(Number), by: 'being', touch: 'outward', word: '推送', change: 'added', reason: '推送是发给别人看的' }]);
+    expect(added.keywordChanges).toEqual([{ id: expect.any(String), at: expect.any(Number), by: 'being', touch: 'outward', word: '推送', change: 'added', reason: '推送是发给别人看的' }]);
     expect((await events('settings_changed')).map(event => [event.actor.kind, event.title, event.detail, event.keyword, event.setting])).toEqual([
-      ['being', '配置改动：对外的关键词加了「推送」', '推送是发给别人看的', { touch: 'outward', word: '推送', change: 'added' }, undefined]]);
+      ['being', '设置改动：对外的关键词加了「推送」', '推送是发给别人看的', { touch: 'outward', word: '推送', change: 'added' }, undefined]]);
     const next = await note('把月报推送给全员');
     expect(await self(next)).toEqual(unconfirmed(['outward', '推送']));
     // A word that is there already changes nothing and leaves no second event.
@@ -592,8 +592,8 @@ describe('4. the keyword table (1.4)', () => {
 
     // A person removes one, with the reason. One change at a time, a word that is there, an entry that has words.
     const wrong = (message: string, status = 400) => ({ status, body: { ok: false, error: { code: status === 404 ? 'not_found' : 'invalid_argument', message } } });
-    expect(await person('settings/keywords', 'PUT', { touch: 'outward', remove: '推送' })).toEqual(wrong('删掉「推送」以后，带这个词的派发不再被拦下来确认，必须写明理由（reason）。加词不用。'));
-    expect(await person('settings/keywords', 'PUT', { touch: 'outward', remove: '群发', reason: '没有这个词' })).toEqual(wrong(`outward 的关键词里没有「群发」。现在有：${added.keywords.outward.join('、')}`, 404));
+    expect(await person('settings/keywords', 'PUT', { touch: 'outward', remove: '推送' })).toEqual(wrong('删掉「推送」以后，带这个词的派发不再被拦下来确认，要写一句为什么。加词不用。'));
+    expect(await person('settings/keywords', 'PUT', { touch: 'outward', remove: '群发', reason: '没有这个词' })).toEqual(wrong(`「对外」这一类的关键词里没有「群发」。现在有：${added.keywords.outward.join('、')}`, 404));
     expect(await person('settings/keywords', 'PUT', { touch: 'outward', add: '群发', remove: '推送', reason: '换一个' })).toEqual(wrong('一次改一个词：带 add 或 remove 其中一个，是不超过 80 个字符的文字。'));
     expect(await person('settings/keywords', 'PUT', { touch: 'everything', add: '群发' })).toEqual(wrong('touch 无效：只能是 irreversible / outward / spend / others。'));
     const removed = await person('settings/keywords', 'PUT', { touch: 'outward', remove: '推送', reason: '周报月报每周都推，不用每次确认' });
@@ -601,7 +601,7 @@ describe('4. the keyword table (1.4)', () => {
     expect(removed.body.data.keywords).toEqual(workThresholdKeywords);
     expect(removed.body.data.keywordChanges.map((row: Reply) => [row.by, row.word, row.change, row.reason])).toEqual([
       ['being', '推送', 'added', '推送是发给别人看的'], ['human', '推送', 'removed', '周报月报每周都推，不用每次确认']]);
-    expect((await events('settings_changed')).at(-1)).toMatchObject({ actor: { kind: 'human' }, title: '配置改动：对外的关键词删了「推送」', detail: '周报月报每周都推，不用每次确认',
+    expect((await events('settings_changed')).at(-1)).toMatchObject({ actor: { kind: 'human' }, title: '设置改动：对外的关键词删了「推送」', detail: '周报月报每周都推，不用每次确认',
       keyword: { touch: 'outward', word: '推送', change: 'removed' } });
     expect(await self(next)).toMatchObject({ ok: true, label: '在做' });
     // A person adds too, and to an entry that had none; and removes a default.
@@ -610,7 +610,7 @@ describe('4. the keyword table (1.4)', () => {
     expect(await events('settings_changed')).toHaveLength(4);
 
     // Taking back the last change of a number is still about the numbers: a keyword change is not what it undoes.
-    expect(await person('settings/revert', 'POST')).toMatchObject({ status: 404, body: { error: { message: '没有可以撤回的改动：你还没有改过配置。' } } });
+    expect(await person('settings/revert', 'POST')).toMatchObject({ status: 404, body: { error: { message: '没有可以撤回的改动：你还没有改过设置。' } } });
     expect((await person('settings')).body.data.changes).toEqual([]);
   });
 });

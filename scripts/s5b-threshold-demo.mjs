@@ -95,7 +95,7 @@ try {
   for (const option of card.options) console.log(`     · ${option.label}：${option.consequence}`);
   check('卡开在这件（顶层）任务上，问题里有任务名、要做什么、碰到哪一条', card.id === asked.decision_id && card.workId === first && card.status === 'open'
     && card.question === `「官网改版收尾」要开工，会碰到：对外。要做的是：${instruction}。可以吗？`);
-  check('三个选项：这次可以、不做、这一类以后你自己定', same(card.options.map(option => option.label), ['这次可以', '不做', '这一类以后你自己定']));
+  check('三个选项：这次可以、不行、这一类以后你自己定', same(card.options.map(option => option.label), ['这次可以', '不行', '这一类以后你自己定']));
   const waiting = (await at('board')).items.find(row => row.item_id === first);
   const saved = (await store()).items.find(item => item.id === first);
   check('任务读成「等你」，该人动', waiting.label === '等你' && waiting.nextActor === 'you');

@@ -47,16 +47,21 @@ export interface ThresholdRequest {
 /** Who records what the threshold decided. */
 const threshold: WorkEventActor = { kind: 'system', id: 'threshold', display: '门槛' };
 
-/** The decision a person gets when a dispatch touches an entry no rule covers. */
-function thresholdDraft(item: WorkItem, top: WorkItem, touches: WorkTouch[], request: ThresholdRequest) {
+export const thresholdLapsed = '上一次的「这次可以」在任务放回时失效了，所以再问一次。';
+/**
+ * The decision a person gets when a dispatch touches an entry no rule covers. `lapsed` says that a 「这次可以」 for one of
+ * these entries was given on the top-level item before and stopped counting when that item was put back: the card says
+ * so, or the person would take it for the same question asked twice. Every option says in one sentence what pressing it does.
+ */
+function thresholdDraft(item: WorkItem, top: WorkItem, touches: WorkTouch[], request: ThresholdRequest, lapsed: boolean) {
   const what = (request.instruction || item.goal || item.description || item.title).slice(0, 200);
   const where = top === item ? '' : `（「${top.title.slice(0, 80)}」下面的一件）`;
   return {
-    question: `「${item.title.slice(0, 80)}」${where}要开工，会碰到：${names(touches)}。要做的是：${what}。可以吗？`,
+    question: `「${item.title.slice(0, 80)}」${where}要开工，会碰到：${names(touches)}。要做的是：${what}。可以吗？${lapsed ? thresholdLapsed : ''}`,
     options: [
-      { id: 'once', label: workThresholdChoices.once, consequence: '只放行这一次派发，马上按原样开工。下一次碰到同样的事还会再问。' },
-      { id: 'no', label: workThresholdChoices.no, consequence: '不开工。Being 会被叫醒，由它交代这件任务的去向。' },
-      { id: 'always', label: workThresholdChoices.always, consequence: `生成授权规则：这个项目里碰「${names(touches)}」的派发以后不再问，随时可以撤销。这一次马上按原样开工。` },
+      { id: 'once', label: workThresholdChoices.once, consequence: '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。' },
+      { id: 'no', label: workThresholdChoices.no, consequence: '这次不开工；Being 会被叫醒，由它交代这件任务接下来怎么办。' },
+      { id: 'always', label: workThresholdChoices.always, consequence: `这次马上按原样开工，并记成一条规则：这个项目里碰「${names(touches)}」的派发以后不再问你，在「规则与设置」里随时能撤销。` },
     ],
     recommendation: undefined, rule: undefined,
   };
@@ -155,7 +160,12 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
   const pending = data.decisions!.find(row => row.threshold?.itemId === item.id && (row.status === 'open' || row.status === 'deferred'));
   if (pending) return { ask: pending };
   const sceneId = request.sceneId || workScene(data, item.id);
-  const decision = openDecision(data, thresholdDraft(item, top, open, request), top.id, threshold, sceneId, { itemId: item.id, touches: open,
+  // The last answer a person gave on the top-level item about one of these entries. When it was 「这次可以」 and it went with the
+  // item being put back (`endedBy`), that is why a task below is asked about again; and the item itself, when the answer was never used.
+  const last = data.decisions!.filter(row => row.workId === top.id && row.threshold && row.status === 'decided' && open.some(touch => row.threshold!.touches.includes(touch)))
+    .sort((a, b) => (a.decidedAt || 0) - (b.decidedAt || 0)).at(-1);
+  const lapsed = last?.choice === 'once' && last.threshold!.endedBy === 'putback' && (top !== item || (last.threshold!.itemId === item.id && !last.threshold!.usedAt));
+  const decision = openDecision(data, thresholdDraft(item, top, open, request, lapsed), top.id, threshold, sceneId, { itemId: item.id, touches: open,
     ...(Object.keys(words).length ? { words } : {}),
     dispatch: { by: request.actor.kind, sceneId, executor: request.executor, instruction: request.instruction, automatic: request.automatic, declared: request.declared } });
   const at = Date.now();

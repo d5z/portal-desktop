@@ -11,14 +11,14 @@ import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
 import { taskAddChecks, taskChecksCap, taskChecksNextAction, taskChildFields, taskEndOutcomes, taskManual, taskSelfEvidenceBytes, taskVerbs, type TaskVerb } from '../../shared/work-task';
-import type { WorkDecision, WorkTouchDeclaration } from '../../shared/work';
+import type { WorkDecision, WorkSettingsView, WorkTouchDeclaration } from '../../shared/work';
 import { scheduleMessage } from '../../shared/work-schedule-message';
 import type { ClientChat } from '../chat/proxy';
 import { heldItem, turnGate } from './work-gate';
 import { reapGroup } from './work-reap';
 import { workHere, type WorkHere } from './work-here';
 import { autoRun, schedule } from './work-next';
-import { keywordChange, settingChange, WorkSettings } from './work-settings';
+import { keywordChange, settingChange, workSettings, WorkSettings, type WorkSettingKey } from './work-settings';
 import { judgeThreshold, thresholdAsk, touchDeclaration } from './work-threshold';
 import { requireBlockers, clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
@@ -174,6 +174,23 @@ function workCommandPayload(raw: string) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new AgentError('请在 Work 命令后传入 JSON 对象。', 400);
   return payload;
 }
+
+/**
+ * What a Being may no longer do to an executor directly (D10, S5c 交回后的第 2 条). Each of these started a run, or told one
+ * what to do, with no item under it, no threshold in front of it and no event after it: a way round the five actions.
+ * A person does all four from the page as before. `message` is for the person, `next_action` is for the Being.
+ */
+const workSideDoors = {
+  start: { message: '这次没有开工：Being 想不经过任务、直接让执行器开工，这条路已经关了。活要先记成任务再派出去；你这边不用做什么，想自己开工可以在任务上点「开始」。',
+    next_action: '先记成任务：@task note {"title":"…","checks":["…"]}，再派出去：@task dispatch {"item_id":"<上一步返回的 id>","executor":"<执行器>","instruction":"…"}' },
+  send: { message: '这句话没有送到执行器：Being 想不经过任务、直接接着上一轮往下说，这条路已经关了。要接着做得再派一轮；你这边不用做什么，想自己补一句可以打开那次会话直接说。',
+    next_action: '等这一轮交回后再派一轮，把要补的话写进 instruction：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}。成果已经交了又要改的，先 @task verify {"item_id":"…","check":1,"result":"return","evidence":"…"}' },
+  steer: { message: '这句话没有送到执行器：Being 想不经过任务、直接给正在做的这一轮改方向，这条路已经关了。要改方向得停掉再派一轮；你这边不用做什么，想自己补一句可以打开那次会话直接说。',
+    next_action: '先停掉这一轮：@work cancel {"task_id":"…"}，再派一轮，把新的方向写进 instruction：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}' },
+  retry: { message: '这次没有重试：Being 想不经过任务、直接让执行器把上一轮再做一遍，这条路已经关了。要再做一遍得再派一轮；你这边不用做什么，想自己重试可以在任务上点「重试」。',
+    next_action: '再派一轮就是重试：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}' },
+} as const;
+const workSideDoor = (door: keyof typeof workSideDoors) => new WorkError('forbidden_boundary', workSideDoors[door].message, 403, { next_action: workSideDoors[door].next_action, retryable: false });
 
 const unsupportedWake = '这个 Portal 只接收 Codex 和 DeepSeek 的执行结果，这条动态没法主动告诉 Being。Being 下次读动态的时候能看到。';
 
@@ -1487,12 +1504,34 @@ export class WorkNetwork {
    * The three settings and the last five changes to them, for the page and for `@work config`. With them, what the
    * threshold goes by: the keyword table with its last five changes, and every authorization rule, revoked ones too.
    */
-  private async settingsView(endpoint: string) {
+  private async settingsView(endpoint: string): Promise<WorkSettingsView> {
     const [settings, keywords, data] = await Promise.all([this.settings.read(endpoint), this.settings.keywords(endpoint), this.items.read(endpoint)]);
-    const changed = (data.events || []).filter(event => event.type === 'settings_changed');
-    return { settings, changes: changed.filter(event => event.setting).slice(-5).map(({ at, actor, setting, detail }) => ({ at, by: actor.kind, ...setting, reason: detail ?? null })),
-      keywords, keywordChanges: changed.filter(event => event.keyword).slice(-5).map(({ at, actor, keyword, detail }) => ({ at, by: actor.kind, ...keyword, reason: detail ?? null })),
-      rules: data.authRules || [] };
+    const events = data.events || [];
+    const changed = events.filter(event => event.type === 'settings_changed');
+    const row = ({ id, at, actor, detail, readAt }: WorkEvent) => ({ id, at, by: actor.kind, reason: detail ?? null, ...(readAt ? { readAt } : {}) });
+    // What 「撤回上一次改动」 would do now: the person's own last change, set back to the value before it.
+    const last = changed.filter(event => event.setting && event.actor.kind === 'human').at(-1)?.setting as { key: WorkSettingKey; from: number } | undefined;
+    return { settings, meta: workSettings,
+      changes: changed.filter(event => event.setting).slice(-5).map(event => ({ ...row(event), ...event.setting! })),
+      keywords, keywordChanges: changed.filter(event => event.keyword).slice(-5).map(event => ({ ...row(event), ...event.keyword! })),
+      rules: data.authRules || [],
+      // What the Being did by itself and a person may not have seen: the directories it registered, and every change of its own that has no read mark yet.
+      projects: events.filter(event => event.type === 'project_registered' && event.project).slice(-5).map(event => ({ ...row(event), directory: event.project!.directory })),
+      unseen: events.filter(event => (event.type === 'settings_changed' || event.type === 'project_registered') && event.actor.kind === 'being' && !event.readAt).map(event => event.id),
+      revert: last && settings[last.key] !== last.from ? { key: last.key, from: settings[last.key], to: last.from } : null };
+  }
+  /**
+   * The Being registered a directory as a project by itself (D10, S5c 第 3 条). It counts, and it is not stopped: what
+   * keeps it safe is that a person sees it. One event says who, when, which directory and why, and stays among what the
+   * person has not seen until 「规则与设置」 is opened. A directory a person or the Being had registered before is no news.
+   */
+  private async registerOwnProject(endpoint: string, directory: string, reason: unknown, sceneId: string | undefined, goalId?: string) {
+    const known = (await this.projects.explicit(endpoint)).some(row => row.directory === directory);
+    const project = await this.projects.add(endpoint, { directory }, 'being', goalId);
+    const why = typeof reason === 'string' ? reason.trim().slice(0, 1000) : '';
+    if (!known) await this.items.appendEvent(endpoint, { type: 'project_registered', actor: { kind: 'being', sceneId }, source: 'self_report',
+      project: { id: project.id, directory: project.directory }, title: `Being 登记了项目目录：${project.directory}`, detail: why || undefined });
+    return { project, recorded: !known, why };
   }
   /** One word is added to the keywords of an entry or removed from it, and the event says who did it and why. A word that is already there changes nothing. */
   private async changeKeyword(endpoint: string, input: { touch?: unknown; add?: unknown; remove?: unknown; reason?: unknown }, actor: WorkEventActor) {
@@ -1502,7 +1541,7 @@ export class WorkNetwork {
       return made;
     });
     if (changed) await this.items.appendEvent(endpoint, { type: 'settings_changed', actor, source: workActorSource(actor), keyword: { touch, word, change },
-      title: `配置改动：${workTouches[touch]}的关键词${change === 'added' ? '加了' : '删了'}「${word}」`, detail: reason || undefined });
+      title: `设置改动：${workTouches[touch]}的关键词${change === 'added' ? '加了' : '删了'}「${word}」`, detail: reason || undefined });
     return this.settingsView(endpoint);
   }
   /**
@@ -1547,15 +1586,16 @@ export class WorkNetwork {
       values[change.key] = change.to;
       return change;
     });
+    // The title is what a person reads among the updates, so it names the setting in the page's words. The key stays in `setting`.
     if (from !== to) await this.items.appendEvent(endpoint, { type: 'settings_changed', actor, source: workActorSource(actor), setting: { key, from, to },
-      title: `配置改动：${key} ${from}→${to}`, detail: reason || undefined });
+      title: `设置改动：${workSettings[key].label} ${from}→${to} ${workSettings[key].unit}`, detail: reason || undefined });
     return this.settingsView(endpoint);
   }
   /** A person takes back their own last change: the setting goes back to what it was before it. A Being takes back nothing. */
   private async revertSetting(endpoint: string, actor: WorkEventActor) {
     if (actor.kind !== 'human') throw new WorkError('forbidden_boundary', '撤回只能由人来做，撤回的是人自己的上一次改动。你要改配置，用 @work config {key,value,reason?}。', 403);
     const last = (await this.items.read(endpoint)).events?.filter(event => event.type === 'settings_changed' && event.actor.kind === 'human' && event.setting).at(-1)?.setting;
-    if (!last) throw new WorkError('not_found', '没有可以撤回的改动：你还没有改过配置。', 404);
+    if (!last) throw new WorkError('not_found', '没有可以撤回的改动：你还没有改过设置。', 404);
     const key = last.key as keyof Awaited<ReturnType<WorkSettings['read']>>;
     const from = await this.settings.update(endpoint, values => {
       const current = values[key];
@@ -1563,7 +1603,7 @@ export class WorkNetwork {
       return current;
     });
     if (from !== last.from) await this.items.appendEvent(endpoint, { type: 'settings_changed', actor, source: workActorSource(actor), setting: { key, from, to: last.from },
-      title: `撤回配置改动：${key} ${from}→${last.from}`, detail: '撤回上一次改动' });
+      title: `撤回设置改动：${workSettings[key].label} ${from}→${last.from} ${workSettings[key].unit}`, detail: '撤回上一次改动' });
     return this.settingsView(endpoint);
   }
 
@@ -1721,8 +1761,12 @@ export class WorkNetwork {
     const itemId = input.item_id as string;
     if (command === 'complete') throw new WorkError('forbidden_boundary', '没有 @work complete。做完用 @task end 交代：@task end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。', 403);
     if (command === 'gate') return JSON.stringify(await this.gate(endpoint, input.turn_start_seq));
-    if (command === 'config') return JSON.stringify(input.touch !== undefined || input.add !== undefined || input.remove !== undefined ? await this.changeKeyword(endpoint, input, actor)
-      : input.key === undefined && input.value === undefined ? await this.settingsView(endpoint) : await this.changeSetting(endpoint, input, actor));
+    if (command === 'config') {
+      // Two fields are about the person's side of the page (what they have not seen, what their take-back would do). The Being is not given them.
+      const { unseen: _unseen, revert: _revert, ...config } = input.touch !== undefined || input.add !== undefined || input.remove !== undefined ? await this.changeKeyword(endpoint, input, actor)
+        : input.key === undefined && input.value === undefined ? await this.settingsView(endpoint) : await this.changeSetting(endpoint, input, actor);
+      return JSON.stringify(config);
+    }
     if (command === 'board' || command === 'events' || command === 'here') {
       // A result that just came in belongs on the board, in the events and in 我在哪 before the Being reads them.
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1981,6 +2025,8 @@ export class WorkNetwork {
     }
     const separator = id.indexOf(' ');
     const command = separator < 0 ? id : id.slice(0, separator);
+    // Refused before anything is read or sent: no executor hears of it.
+    if (Object.hasOwn(workSideDoors, command)) throw new Error(workSideDoor(command as keyof typeof workSideDoors).body);
     if (['here', 'board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions', 'complete', 'end', 'gate', 'reopen', 'config'].includes(command))
       // A refusal that says what to do next reaches the Being whole, as the commands that go through a route already do. Any other one stays its sentence.
       return this.taskCommand(endpoint, command, separator < 0 ? {} : workCommandPayload(id.slice(separator + 1)), sceneId).catch(error => {
@@ -1989,8 +2035,7 @@ export class WorkNetwork {
     const commands: Record<string, [method: string, pathname: string]> = {
       'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
       create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'], note: ['POST', '/api/work/items'],
-      artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], steer: ['POST', '/api/subagent/tasks'],
-      retry: ['POST', '/api/subagent/tasks'], decline: ['PATCH', '/api/work/items'],
+      artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], decline: ['PATCH', '/api/work/items'],
     };
     if (id === 'goals' || id.startsWith('goal ') || /^goal_[0-9a-f-]{36}$/.test(id)) {
       const goalId = command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id;
@@ -2011,13 +2056,12 @@ export class WorkNetwork {
       const [method, resource] = commands[command];
       const input = workCommandPayload(id.slice(separator + 1));
       const sourceScene = sceneId || input.scene_id;
-      const suffix = command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch'
-        : command === 'steer' || command === 'retry' ? '/' + command : '';
+      const suffix = command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch' : '';
       const target = command === 'create' || command === 'create-goal' ? '' : '/' + encodeURIComponent(
         command === 'update-goal' ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
       const response = await this.handle(new Request('beings://desktop' + resource + target + suffix, {
         method, headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
-        body: JSON.stringify(command === 'automate' || command === 'decline' ? { ...input, scene_id: sourceScene } : command === 'steer' ? { message: input.message }
+        body: JSON.stringify(command === 'automate' || command === 'decline' ? { ...input, scene_id: sourceScene }
           : command === 'link-project' ? { goalId: input.goal_id, expectedGoalId: input.expectedGoalId } : input),
         signal,
       }));
@@ -2061,6 +2105,7 @@ export class WorkNetwork {
       const input = id === 'add-project' ? {} : workCommandPayload(id.slice('add-project '.length));
       if (input.directory !== undefined && (typeof input.directory !== 'string' || !path.isAbsolute(input.directory))) throw new Error('请提供绝对项目目录。');
       if (input.create !== undefined && typeof input.create !== 'boolean') throw new Error('create 只能是 true 或 false。');
+      if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 1000)) throw new Error('reason 是一句不超过 1000 个字符的话：为什么登记这个目录。');
       const goalId = await this.projectGoal(endpoint, input.goal_id);
       let directory: string;
       let created: boolean | undefined;
@@ -2098,9 +2143,13 @@ export class WorkNetwork {
         if (path.relative(directory, home) === '') throw new Error('不能把用户主目录本身添加为项目目录，请选择它下面的子目录。');
         created = !info;
       }
-      const project = await this.projects.add(endpoint, { directory }, source, goalId);
-      if (created !== undefined) this.log('work-project-added', JSON.stringify({ directory, created, source: 'being' }));
-      return JSON.stringify({ project, usage: '用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。' });
+      const usage = '用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。';
+      if (source === 'human') return JSON.stringify({ project: await this.projects.add(endpoint, { directory }, source, goalId), usage });
+      // The Being named the directory itself. It is registered, and a person is shown that it was, with the reason as the Being wrote it.
+      const { project, recorded, why } = await this.registerOwnProject(endpoint, directory, input.reason, sceneId, goalId);
+      this.log('work-project-added', JSON.stringify({ directory, created, source: 'being' }));
+      return JSON.stringify({ project, usage, ...(recorded ? { recorded: why ? '这次登记记了一条动态，人打开「规则与设置」会看到目录和你写的理由。'
+        : '这次登记记了一条动态，人会看到「没写理由」。下次带上 reason：一句话说为什么登记这个目录。' } : {}) });
     }
     if (id.startsWith('directory ')) {
       const directory: unknown = JSON.parse(id.slice('directory '.length));
@@ -2108,14 +2157,13 @@ export class WorkNetwork {
       const resolved = await realpath(directory);
       return JSON.stringify({ allowed: !!directoryProject(await this.projects.registered(endpoint), resolved) || await this.isolatedRun(resolved) });
     }
-    if (/^(start|send|cancel) /.test(id)) {
-      const operation = id.slice(0, id.indexOf(' '));
-      const input = workCommandPayload(id.slice(id.indexOf(' ') + 1));
+    // Stopping a run is the one thing a Being still does to a run directly: it starts nothing and tells an executor nothing new.
+    if (id.startsWith('cancel ')) {
+      const input = workCommandPayload(id.slice('cancel '.length));
       const sourceScene = sceneId || input.scene_id;
-      const url = operation === 'start' ? '/api/subagent/tasks' : `/api/subagent/tasks/${input.task_id}/${operation === 'send' ? 'messages' : 'cancel'}`;
-      const response = await this.handle(new Request(`beings://desktop${url}`, {
+      const response = await this.handle(new Request(`beings://desktop/api/subagent/tasks/${input.task_id}/cancel`, {
         method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json', 'X-Work-Actor': 'being', ...(typeof sourceScene === 'string' ? { 'X-Work-Scene': sourceScene } : {}) },
-        body: JSON.stringify(operation === 'start' ? { ...input, scene_id: sourceScene } : operation === 'send' ? { message: input.message } : {}), signal,
+        body: '{}', signal,
       }));
       if (!response.ok) throw new Error(await response.text());
       return response.text();
@@ -2310,10 +2358,21 @@ export class WorkNetwork {
         if (request.method === 'GET') return Response.json(await this.projects.registered(runtime.endpoint), { headers });
         const input = await request.json();
         const goalId = await this.projectGoal(runtime.endpoint, input?.goalId);
-        try { return Response.json(await this.projects.add(runtime.endpoint, input, this.actor(request).kind === 'being' ? 'being' : 'human', goalId), { status: 201, headers }); }
+        try {
+          const actor = this.actor(request);
+          if (actor.kind !== 'being' || typeof input?.directory !== 'string') return Response.json(await this.projects.add(runtime.endpoint, input, 'human', goalId), { status: 201, headers });
+          // The directory is the one the store would keep, so a second registration of it is told from the first.
+          const directory = path.isAbsolute(input.directory) ? await realpath(input.directory).catch(() => input.directory as string) : input.directory;
+          return Response.json((await this.registerOwnProject(runtime.endpoint, directory, input.reason, actor.sceneId, goalId)).project, { status: 201, headers });
+        }
         catch (error) { if (error instanceof AgentError) throw error; return Response.json({ error: (error as Error).message }, { status: 400, headers }); }
       }
       const [, , , , id, action] = url.pathname.split('/');
+      // The same refusal a Being gets for the command, for a request that says it is a Being's and never went through one.
+      if (request.method === 'POST' && request.headers.get('X-Work-Actor') === 'being' && url.pathname.startsWith('/api/subagent/tasks')) {
+        const door = !id ? 'start' : action === 'messages' ? 'send' : action === 'steer' || action === 'retry' ? action : undefined;
+        if (door) throw workSideDoor(door);
+      }
       // History reads must not wait for every executor's project/session discovery.
       if (id && request.method === 'GET' && !action) {
         if (id.startsWith('agent_')) {
