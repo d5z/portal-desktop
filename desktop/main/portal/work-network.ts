@@ -9,6 +9,7 @@ import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-ident
 import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workOwnerKinds, workPlanVersionHeader, workPlanVersionToken, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
+import { gateMessage } from '../../shared/work-gate-message';
 import { turnGate } from './work-gate';
 import { clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
@@ -1110,10 +1111,43 @@ export class WorkNetwork {
     return Response.json({ ...goal, work_url: `beings://work/${goal.id}` }, { status: id ? 200 : 201, headers });
   }
 
+  /** The newest event seq of this Being. The chat proxy takes it when it sends a turn and gives it back to `afterTurn`. */
+  async turnStart(endpoint: string) {
+    return (await this.items.read(endpoint)).eventSeq || 0;
+  }
+
   /**
-   * The turn-end gate, read only: whether the Being may stop here or still owes an account of the item in its hands.
-   * The caller that enforces it records a block with `WorkItems.recordGateBlock` and an escalation with `WorkItems.escalateGate`.
+   * The turn-end gate, held as far as a client can hold it: Heart ends the turn, so this runs after it. The chat proxy
+   * calls it when a turn of the main conversation has ended, i.e. its stream was read to the end.
+   *
+   * With no task in the Being's hands, or with the task accounted for, nothing happens: chat stays chat. Otherwise the block
+   * is recorded and `send` puts a gate message into the same chat, which gives the Being another turn to say where the
+   * task goes. That turn ends here too. A task blocked `gateBlockLimit` times since the person last spoke (`since` is the
+   * seq at that moment) goes to a person as a decision, and no further message is sent.
+   *
+   * `send` answers whether the Being took the message. It refuses once the chat has had its `gateMessageCap` messages.
    */
+  async afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, { since, send }: { since: number; send(message: string): Promise<boolean> }) {
+    const data = await this.items.read(endpoint);
+    // One store belongs to one Being, so every Being-owned item in it is this Being's.
+    const gate = turnGate({ items: data.items, events: data.events || [], turnStartSeq, blocksSince: since, being: {} });
+    if (gate.verdict === 'pass') return;
+    if (gate.verdict === 'escalate') {
+      const { decision } = await this.items.escalateGate(endpoint, gate.itemId);
+      this.log('turn-gate', JSON.stringify({ event: 'escalated', sceneId, itemId: gate.itemId, decisionId: decision.id }));
+      return;
+    }
+    const { title } = data.items.find(row => row.id === gate.itemId)!;
+    const n = gate.blocksSoFar + 1;
+    const message = gateMessage(title, gate.itemId, n);
+    await this.items.recordGateBlock(endpoint, gate.itemId);
+    const sent = await send(message);
+    if (sent) await this.items.appendEvent(endpoint, { type: 'gate_message_sent', workId: gate.itemId, actor: { kind: 'system', id: 'turn-gate', display: '回合结束闸' },
+      source: 'external_receipt', title: `闸消息已发（第 ${n} 次）：${title}`, detail: message });
+    this.log('turn-gate', JSON.stringify({ event: sent ? 'message-sent' : 'message-not-sent', sceneId, itemId: gate.itemId, n }));
+  }
+
+  /** The turn-end gate, read only: whether the Being may stop here or still owes an account of the item in its hands. `afterTurn` is what enforces it. */
   private async gate(endpoint: string, turnStartSeq: unknown) {
     if (!Number.isSafeInteger(turnStartSeq) || (turnStartSeq as number) < 0)
       throw new WorkError('invalid_argument', 'turn_start_seq 必须是不小于 0 的整数：这一轮开始时 @work events 返回的 latest。');
@@ -1193,7 +1227,7 @@ export class WorkNetwork {
       else if (itemAction === 'end') said = await this.endItem(endpoint, itemId, input, actor);
       else if (itemAction === 'reopen') await this.items.reopenWork(endpoint, itemId, { reason: input.reason, by: actor });
       else await this.items.cancelWork(endpoint, itemId, { reason: input.reason, by: actor });
-      if (itemAction === 'verdicts') void this.publishWakes(this.runtime());
+      if (itemAction === 'verdicts' || itemAction === 'reopen') void this.publishWakes(this.runtime());
       const data = await this.items.read(endpoint);
       return ok({ item: this.itemView(endpoint, data.items.find(row => row.id === itemId)!, data), ...created, ...said }, created ? 201 : 200);
     } catch (error) {

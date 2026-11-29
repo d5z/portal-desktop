@@ -249,6 +249,8 @@ export const workEventTypes = {
   turn_ended: '交代去向',
   /** The turn-end gate stopped a turn that left its item without saying where it goes. */
   turn_blocked: '没交代被拦',
+  /** After a block, the gate put its message into the chat and the Being took it. */
+  gate_message_sent: '闸消息已发',
   work_reopened: '重新打开',
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
@@ -428,7 +430,9 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
       return rows.length ? `第 ${rows.map(row => row.number).join('、')} 条${workUnpassedResults[result]}` : '';
     }).filter(Boolean);
     // A fully passed delivery waits for a person to confirm, unless a Being ends it as done on evidence that can be re-checked.
-    if (!unpassed.length) return { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
+    // Only the sentence differs by owner: an item a Being owns is the Being's to end, so it does not say 等你. The state and the next actor stay.
+    if (!unpassed.length) return { state: 'waiting_you', nextActor: 'you',
+      reason: owner?.kind === 'being' ? `全部检查已通过，等 ${owner.display || owner.id || 'Being'} 交代做完` : '全部检查已通过，等你确认完成' };
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `${unpassed.join('，')}，等重做` };
   }
   // Not started. Whoever owns the item has to move; an executor cannot write the checks it is missing.

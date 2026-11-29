@@ -1,12 +1,14 @@
+import { parseGateMessage } from './work-gate-message';
+
 export const DEFAULT_CHAT_HISTORY_LIMIT = 100;
 export const MAX_CHAT_HISTORY_LIMIT = 1000;
 export const CHAT_HISTORY_LIMIT_KEY = 'beings:chat-history-limit';
 
-/** History may label internal breath markers as user messages. */
+/** History may label internal breath markers as user messages, and it keeps a message of the turn-end gate as one. */
 export function isHistoryQuestion(row: { role?: unknown; content?: unknown; from?: unknown; type?: unknown }): boolean {
   return row.role === 'user' && row.from !== 'system' && row.type !== 'marker' &&
     typeof row.content === 'string' && !!row.content.trim() &&
-    !/^\[breath (?:yielded|interrupted|superseded)\b[^\]\r\n]*\]$/i.test(row.content.trim());
+    !/^\[breath (?:yielded|interrupted|superseded)\b[^\]\r\n]*\]$/i.test(row.content.trim()) && !parseGateMessage(row.content);
 }
 
 export function validChatHistoryLimit(value: unknown): value is number {

@@ -5,6 +5,18 @@ import { handleImageGeneration, imageGenerationRoute } from './image-generations
 import type { Connection } from './connection';
 import type { ChatScene } from '../../shared/types';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
+import { gateMessageCap } from '../../shared/work-gate-message';
+
+/** What the proxy asks of the task service to hold the turn-end gate. The proxy never reads the task store itself. */
+export interface TurnGate {
+  /** The newest work event seq of the Being, taken when a turn is sent. */
+  turnStart(endpoint: string): Promise<number>;
+  /**
+   * A turn of the main conversation ended. `since` is the seq when the person last spoke in this chat; `send` puts a
+   * gate message into the same chat and answers whether the Being took it.
+   */
+  afterTurn(endpoint: string, sceneId: string, turnStartSeq: number, gate: { since: number; send(message: string): Promise<boolean> }): Promise<void>;
+}
 
 const routes: Record<string, string[]> = {
   '/health': ['GET'], '/api/status': ['GET'], '/api/history': ['GET'],
@@ -40,10 +52,36 @@ export class ChatProxy {
   private noticeSequence = 0;
   private portalRevision = 0;
   private acceptedNotice?: { key: string; sequence: number };
-  constructor(private getConnection: () => Connection | null, private fetchUpstream: typeof fetch, private scene?: ChatScene | (() => ChatScene | undefined), private resolveScene?: (id: string) => ChatScene | undefined, private notifyScenePortal = false) {}
+  /** Per Being and scene: the work seq when the person last spoke there, and the gate messages sent since. */
+  private gateChats = new Map<string, { since: Promise<number>; sent: number }>();
+  /**
+   * `turnGate` is looked up when a turn is sent, because the task service is built after the proxy. Without one, no
+   * turn is judged. What the gate throws goes to `reportGate` and nowhere else.
+   */
+  constructor(private getConnection: () => Connection | null, private fetchUpstream: typeof fetch, private scene?: ChatScene | (() => ChatScene | undefined), private resolveScene?: (id: string) => ChatScene | undefined, private notifyScenePortal = false,
+    private turnGate?: () => TurnGate | undefined, private reportGate: (error: unknown) => void = () => {}) {}
   abortAll() { for (const controller of this.requests) controller.abort(); this.requests.clear(); }
   portalStateChanged() { this.portalRevision++; }
-  async handle(request: Request): Promise<Response> {
+  /**
+   * The turn-end gate, once the stream of a turn was read to its end. A gate message goes out as a chat send of this
+   * same proxy, in the same scene, and its stream is read here: nobody on the page asked for it, and reading it to
+   * its end is what ends that turn and judges it in its place.
+   */
+  private async judgeTurn(gate: TurnGate, endpoint: string, sceneId: string, turnStart: Promise<number>) {
+    const key = JSON.stringify([endpoint, sceneId]);
+    await gate.afterTurn(endpoint, sceneId, await turnStart, { since: await this.gateChats.get(key)!.since, send: async message => {
+      // Read when the message goes out: the person may have spoken again since the turn ended.
+      const chat = this.gateChats.get(key)!;
+      if (chat.sent >= gateMessageCap) return false;
+      chat.sent++;
+      const response = await this.handle(new Request('beings://chat/api/chat/stream', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Portal-Being-Endpoint': endpoint, 'X-Portal-Scene-Id': sceneId }, body: JSON.stringify({ message }) }), true);
+      void response.body?.pipeTo(new WritableStream()).catch(() => {});
+      return response.ok;
+    } });
+  }
+  /** `gateMessage` marks a send the gate made itself. Every other chat send is the person speaking. */
+  async handle(request: Request, gateMessage = false): Promise<Response> {
     const connection = this.getConnection();
     let scene = typeof this.scene === "function" ? this.scene() : this.scene;
     if (!connection) return Response.json({ error: '请先连接 Being。' }, { status: 401 });
@@ -128,6 +166,7 @@ export class ChatProxy {
     // Header timeout only. Long-running chat streams must remain open.
     const timeout = setTimeout(abort, 30_000);
     let notice: { key: string; sequence: number } | undefined;
+    let turnEnded: (() => void) | undefined;
     try {
       let body: ArrayBuffer | string | undefined = ['POST', 'PATCH'].includes(request.method) ? await request.arrayBuffer() : undefined;
       if (body && ['/api/llm/config', '/api/llm/keys'].includes(local.pathname)) {
@@ -161,6 +200,16 @@ export class ChatProxy {
         }
         body = JSON.stringify({ ...message, ...scene });
         upstream.headers.set('content-type', 'application/json');
+        const gate = this.turnGate?.();
+        if (gate && scene) {
+          const { endpoint } = connection, sceneId = scene.scene_id;
+          // Started here and awaited only when the turn ends, so the send does not wait for the task store.
+          const turnStart = Promise.resolve().then(() => gate.turnStart(endpoint));
+          turnStart.catch(() => {});
+          // The person speaking starts the count of gate messages in this chat again.
+          if (!gateMessage) this.gateChats.set(JSON.stringify([endpoint, sceneId]), { since: turnStart, sent: 0 });
+          turnEnded = () => void this.judgeTurn(gate, endpoint, sceneId, turnStart).catch(this.reportGate);
+        }
       }
       const response = await this.fetchUpstream(upstream.url, {
         method: request.method, headers: upstream.headers, redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -176,11 +225,14 @@ export class ChatProxy {
         cleanup(); return new Response(null, { status: response.status, headers });
       }
       const reader = response.body.getReader();
+      // A turn is a 200 whose stream is read to its end. A 202 only queued the message into a turn already running,
+      // and a stream that was cancelled or broke did not end one.
+      const ended = response.status === 200 ? turnEnded : undefined;
       return new Response(new ReadableStream({
         async pull(stream) {
           try {
             const result = await reader.read();
-            if (result.done) { cleanup(); stream.close(); } else stream.enqueue(result.value);
+            if (result.done) { cleanup(); stream.close(); ended?.(); } else stream.enqueue(result.value);
           } catch (error) { cleanup(); stream.error(error); }
         },
         async cancel() { controller.abort(); cleanup(); await reader.cancel().catch(() => {}); },

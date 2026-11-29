@@ -4,7 +4,8 @@ import type { WorkDecisionOption, WorkEvent, WorkItem, WorkOwner } from '../../s
  * The turn-end gate: may a Being stop here, or does the item in its hands still need an account of where it goes?
  *
  * Nothing in this file writes. `turnGate` reads the items and the events and answers; the caller records a block with
- * `WorkItems.recordGateBlock` and turns an escalation into a decision with `WorkItems.escalateGate`.
+ * `WorkItems.recordGateBlock` and turns an escalation into a decision with `WorkItems.escalateGate`. The caller is
+ * `WorkNetwork.afterTurn`, which the chat proxy runs when a turn of the main conversation has ended.
  */
 
 /** How many turns in a row may be stopped for the same item before the question goes to a person instead. */
@@ -20,6 +21,8 @@ export interface TurnGateInput {
   events: readonly WorkEvent[];
   /** The newest event seq when the turn began. A `turn_ended` after it was said in this turn. */
   turnStartSeq: number;
+  /** Blocks up to this seq are not counted: the newest seq when the person last spoke in the chat. Left out, every block since the last account counts. */
+  blocksSince?: number;
   /** One store belongs to one Being, so the Town ID only narrows owners that recorded one. */
   being: { townId?: string };
 }
@@ -44,7 +47,7 @@ export function gateDecisionDraft(title: string): { question: string; options: W
  *
  * Chat that touches no item leaves no event here, so it always passes: the gate never turns a conversation into a task.
  */
-export function turnGate({ items, events, turnStartSeq, being }: TurnGateInput): TurnGateResult {
+export function turnGate({ items, events, turnStartSeq, blocksSince = 0, being }: TurnGateInput): TurnGateResult {
   const mine = (owner?: Pick<WorkOwner, 'kind' | 'id'>) => owner?.kind === 'being' && (!being.townId || !owner.id || owner.id === being.townId);
   const unowned = (owner?: Pick<WorkOwner, 'kind' | 'id'>) => !owner || owner.kind === 'unclaimed';
   const ownerAt = new Map<string, Pick<WorkOwner, 'kind' | 'id'>>();
@@ -66,7 +69,7 @@ export function turnGate({ items, events, turnStartSeq, being }: TurnGateInput):
     } else if (event.type === 'turn_ended' && hand) {
       hand.ended = event.seq;
       hand.blocks = 0;
-    } else if (event.type === 'turn_blocked' && hand) hand.blocks++;
+    } else if (event.type === 'turn_blocked' && hand && event.seq > blocksSince) hand.blocks++;
   }
   let held: { item: WorkItem; since: number; blocks: number } | undefined;
   let endedThisTurn = false;

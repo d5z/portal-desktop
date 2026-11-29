@@ -154,7 +154,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       portal.state = { phase: 'error', message: startupNotice, logs: [] };
     }
     if (!background.state.supported) store.settings.backgroundEnabled = false;
-    const chat = await createDesktopChat({ directory, store, portal, background, errorLog });
+    let workNetwork: WorkNetwork | undefined;
+    const chat = await createDesktopChat({ directory, store, portal, background, errorLog, turnGate: () => workNetwork });
     proxy = chat.proxy;
     const chatSessions = chat.sessions;
     const assets = options.assets;
@@ -187,7 +188,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         return net.fetch(request, { bypassCustomProtocolHandlers: true });
       });
     }
-    const workNetwork = new WorkNetwork(shellURL, () => ({ directory: portal.state.runtimePath || directory, pid: portal.state.pid, endpoint: store.connection?.endpoint || '' }), (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
+    workNetwork = new WorkNetwork(shellURL, () => ({ directory: portal.state.runtimePath || directory, pid: portal.state.pid, endpoint: store.connection?.endpoint || '' }), (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
     const adapters = [new CodexAdapter(), new DeepSeekAdapter()];
     const agentBridge = new AgentBridge(adapters, path.join(directory, 'work-agent-connections.json'));
     await agentBridge.loadSettings().catch(error => errorLog.report('work-agent-connections', error));

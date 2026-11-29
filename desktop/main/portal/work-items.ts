@@ -98,8 +98,8 @@ export function recordWorkEvent(data: WorkData, input: WorkEventInput): WorkEven
   if (saved) return saved;
   const event: WorkEvent = { seq: data.eventSeq = (data.eventSeq || 0) + 1, id, at: Date.now(), ...fields };
   events.push(event);
-  // A note changes no state, and neither does a turn the gate stopped, so they do not replace the item's last source.
-  const item = event.type === 'note_added' || event.type === 'turn_blocked' ? undefined : data.items.find(row => row.id === event.workId);
+  // A note changes no state, and neither does a turn the gate stopped or the message it sent, so they do not replace the item's last source.
+  const item = event.type === 'note_added' || event.type === 'turn_blocked' || event.type === 'gate_message_sent' ? undefined : data.items.find(row => row.id === event.workId);
   if (item) item.lastSource = event.source;
   return event;
 }
@@ -514,6 +514,9 @@ export class WorkItems {
     const result = oneOf(input.result, 'result', workVerdictResults);
     const evidence = requiredText(input.evidence, 'evidence', '判定必须写明证据：看到什么、跑了什么、在哪一行。', 4000);
     const source = requiredSource(input.source);
+    // The done gate takes a person's confirmation as it is, without evidence. The side the gate holds cannot sign for the person.
+    if (input.actor.kind === 'being' && source === 'human_confirmed')
+      throw new WorkError('forbidden_boundary', '人确认只能由人记录。你自己的判定用 verified，证据里写出可以复查的东西；要人确认，就请人来看（@work end 的 waiting 带 human_check:true）。', 403);
     const judgedBy = requiredText(input.judgedBy, 'judgedBy', '请写明是谁判的。', 200);
     if (input.deliveryVersion !== undefined && !Number.isInteger(input.deliveryVersion))
       throw new WorkError('invalid_argument', 'deliveryVersion 必须是成果的版本号（整数）。');
@@ -609,7 +612,9 @@ export class WorkItems {
       item.updatedAt = Date.now();
       const who = closed.by.kind === 'human' ? closed.by.display || '人' : closed.by.kind === 'being' ? closed.by.display || 'Being' : '系统';
       recordWorkEvent(data, { type: 'work_reopened', workId: item.id, actor: input.by, source: 'human_confirmed', title: `重新打开：${item.title}`,
-        detail: [`之前由${who}${closed.outcome === 'done' ? '判定做完' : '取消'}`, reason].filter(Boolean).join('。') });
+        detail: [`之前由${who}${closed.outcome === 'done' ? '判定做完' : '取消'}`, reason].filter(Boolean).join('。'),
+        // An item a person opened again is work for the Being's side, like a check a person returned.
+        wake: { class: 'needs_you', sceneId: workScene(data, item.id) } });
       return item;
     });
   }

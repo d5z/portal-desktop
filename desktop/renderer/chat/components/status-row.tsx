@@ -37,6 +37,11 @@ export function ChatStatusRow({ title, detail, tone = 'neutral', retry, children
   </div>;
 }
 
+/** A message the turn-end gate sent to the Being. It reads as a line from the system, never as the person's bubble. */
+export function GateStatusRow({ gate }: { gate: { n: number; title: string } }) {
+  return <ChatStatusRow title={`闸 · 第 ${gate.n} 次`} detail={`「${gate.title}」这一轮没交代去向，系统已自动提醒 Being 交代。这不是你发的消息。`} />;
+}
+
 export function SystemStatusRow({ item, sceneLabel, children, inActions }: { item: Message; sceneLabel?: string; children?: ReactNode; inActions?: boolean }) {
   const warningPrefix = /^⚠\uFE0F?\s*/u;
   const warning = warningPrefix.test(item.text);

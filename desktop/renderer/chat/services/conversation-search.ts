@@ -1,11 +1,13 @@
 import { stripClientMessageContext } from './local-file-context';
+import { parseGateMessage } from '../../../shared/work-gate-message';
 import type { HistoryMessage } from './history-cache';
 import { messageScene, stripSceneTransition } from '../models/scenes';
 export interface SearchEntry { id: string; text: string; sceneId: string; sceneLabel: string; role: string; at: string }
 export function searchEntries(rows: HistoryMessage[], query: string): SearchEntry[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
-  return rows.filter(row => ['user','being','assistant'].includes(row.role)).flatMap(row => {
+  // A message of the turn-end gate is kept as a user row. It is not something the person said, so it is not found as one.
+  return rows.filter(row => ['user','being','assistant'].includes(row.role) && !(row.role === 'user' && parseGateMessage(row.content || ''))).flatMap(row => {
     const text = stripSceneTransition(row.role === 'user' ? stripClientMessageContext(row.content || '') : row.content || ''), position = text.toLocaleLowerCase().indexOf(needle);
     if (position < 0) return [];
     const scene = messageScene(row), start = Math.max(0, position - 55);

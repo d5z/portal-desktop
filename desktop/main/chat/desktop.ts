@@ -7,12 +7,14 @@ import type { Exclusive } from '../app/mutations';
 import type { SettingsStore } from '../app/settings';
 import type { BackgroundPortal } from '../portal/background';
 import type { PortalSupervisor } from '../portal/supervisor';
-import { ChatProxy } from './proxy';
+import { ChatProxy, type TurnGate } from './proxy';
 import { ChatSessions, loadDesktopScene } from './scene';
 import { withScenePortal } from './scene-portal';
 
 export async function createDesktopChat(options: {
   directory: string; store: SettingsStore; portal: PortalSupervisor; background: BackgroundPortal; errorLog: ClientErrorLog;
+  /** The task service that holds the turn-end gate. It is built after the chat, so the proxy asks for it when a turn is sent. */
+  turnGate: () => TurnGate | undefined;
 }) {
   const { directory, store, portal, background, errorLog } = options;
   let chatScene: ChatScene | undefined;
@@ -26,7 +28,8 @@ export async function createDesktopChat(options: {
   }
   catch { chatSceneNotice = '桌面场景标识未能读取或保存，暂时无法发送消息。请检查客户端配置目录后重启。'; }
   const sceneWithPortal = (scene: ChatScene | undefined) => withScenePortal(scene, portal.state, store.connection?.endpoint);
-  const proxy = new ChatProxy(() => store.connection, (url, init) => init?.body instanceof ReadableStream ? fetch(url, init) : net.fetch(url as string, init), () => sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene), id => sceneWithPortal(chatSessions?.list(store.connection?.endpoint).find(scene => scene.scene_id === id)), true);
+  const proxy = new ChatProxy(() => store.connection, (url, init) => init?.body instanceof ReadableStream ? fetch(url, init) : net.fetch(url as string, init), () => sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene), id => sceneWithPortal(chatSessions?.list(store.connection?.endpoint).find(scene => scene.scene_id === id)), true,
+    options.turnGate, error => { errorLog.report('turn-gate', error); });
   const currentPluginScene = () => chatSessions?.current(store.connection?.endpoint) || chatScene;
   return {
     proxy, sessions: chatSessions, currentScene: currentPluginScene,

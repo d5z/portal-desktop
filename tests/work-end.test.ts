@@ -438,7 +438,8 @@ describe('reopen', () => {
 
     const reply = await person(`items/${id}/reopen`, 'POST', { reason: '安卓上日期选择器点不开' });
     // Open again, and the state is worked out from what happened: every check still passes on the latest delivery.
-    expect(reply).toMatchObject({ status: 200, body: { ok: true, data: { item: { uiState: 'waiting_you', label: '等你', stateReason: '全部检查已通过，等你确认完成', owner: { kind: 'being', display: 'Judy' } } } } });
+    // The task is Judy's, so the next word on it is Judy's account, not the person's confirmation.
+    expect(reply).toMatchObject({ status: 200, body: { ok: true, data: { item: { uiState: 'waiting_you', label: '等你', stateReason: '全部检查已通过，等 Judy 交代做完', owner: { kind: 'being', display: 'Judy' } } } } });
     expect(reply.body.data.item).not.toHaveProperty('closed');
     expect(reply.body.data.item).not.toHaveProperty('acceptedDeliveryVersion');
     expect((await events(id)).at(-1)).toMatchObject({ type: 'work_reopened', actor: { kind: 'human' }, source: 'human_confirmed', title: '重新打开：做活动报名页',

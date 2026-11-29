@@ -125,7 +125,9 @@ export interface Run extends MessageScene {
 export type ChatItem =
   | Message
   | Run
-  | ({ kind: "separator"; id: string; text: string; historySeq?: number; marker?: boolean; handoffMarker?: boolean; stopMarker?: boolean } & MessageScene);
+  | ({ kind: "separator"; id: string; text: string; historySeq?: number; marker?: boolean; handoffMarker?: boolean; stopMarker?: boolean;
+    /** A message the turn-end gate sent: which reminder it was, and about which task. The person did not say it. */
+    gate?: { n: number; title: string } } & MessageScene);
 export interface Preset {
   base_url?: string;
   api?: string;
