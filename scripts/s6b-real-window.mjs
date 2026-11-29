@@ -302,9 +302,10 @@ try {
     await rulesButton.click();
     await page.waitForTimeout(800);
     await shot('30-rules-panel', '规则与设置（第一屏）');
-    for (const [file, heading] of [['31-rules-words', '什么时候先问你'], ['32-rules-limits', 'Being 自己能跑多远'], ['33-rules-projects', 'Being 自己登记的项目目录'], ['34-rules-answers', '你答过「以后你自己定」的事']]) {
+    // 「Being 自己登记的项目目录」和「Being 自己能跑多远」在界面上是同一块，拍一张，名字里写清楚。
+    for (const [file, heading, what] of [['31-rules-words', '什么时候先问你'], ['32-rules-limits-and-projects', 'Being 自己能跑多远', 'Being 自己能跑多远（下半块是 Being 自己登记的项目目录）'], ['34-rules-answers', '你答过「以后你自己定」的事']]) {
       const block = page.locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) }).last();
-      await part(block, file, `规则与设置 · ${heading}`);
+      await part(block, file, `规则与设置 · ${what || heading}`);
     }
   }
 
@@ -431,7 +432,8 @@ try {
     await line.screenshot({ path: path.join(output, '52-start-withdrawn-line.png') });
     shots.push({ name: '52-start-withdrawn-line', what: '作废的那一行', file: path.join(output, '52-start-withdrawn-line.png') });
     const rulesAfter = await rulesInUse();
-    await shot('53-start-rules', '点了以后的规则与设置');
+    await page.getByRole('heading', { name: '你答过「以后你自己定」的事', exact: true }).scrollIntoViewIfNeeded();
+    await shot('53-start-rules', '点了以后的规则与设置（滚到「你答过『以后你自己定』的事」）');
     check(`点了以后：「你答过『以后你自己定』的事」里在用的规则没有多（点之前 ${rulesBefore} 条，点之后 ${rulesAfter} 条）`, rulesAfter === rulesBefore);
   }
 
