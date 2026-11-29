@@ -364,6 +364,9 @@ try {
     note(`任务行（等到的）：${last}`);
     check(`③④ 回报一次、状态变了：任务行从「${first.split(' ')[0]}」变成「${last.split(' ')[0]}」`, last.split(' ')[0] !== first.split(' ')[0]);
     await shot('43-run-after', '执行器回报以后的看板');
+    // 执行器把它跑过的每个目录都当成自己的项目，名字取目录名；单独开的空目录是一串编号，不该出现在看板的「项目」筛选里。
+    const projectNames = await page.locator('label').filter({ hasText: /^项目/ }).locator('option').allTextContents();
+    check(`看板的「项目」筛选里没有编号当名字的项目（现在是：${projectNames.join(' / ')}）`, projectNames.length >= 2 && !projectNames.some(name => /[0-9a-f]{8}-[0-9a-f]{4}/.test(name)));
     await row.getByRole('button').first().click();
     await page.waitForTimeout(1500);
     await shot('44-run-detail', '这件任务的详情');

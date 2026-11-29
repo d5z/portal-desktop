@@ -1,13 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
-import type { SceneTask, SubagentStep } from '../desktop/shared/types';
+import type { SceneTask, SubagentStep, WorkProject } from '../desktop/shared/types';
 import type { WorkEvent } from '../desktop/shared/work';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
 
@@ -38,15 +38,19 @@ async function service() {
   closers.push(() => clock.mockRestore());
   const advance = (ms: number) => { ahead += ms; };
   const native: SceneTask[] = [];
+  const nativeProjects: WorkProject[] = [];
   const steps = new Map<string, SubagentStep[]>();
   const cancelled: string[] = [];
   const options: { group?: number; refuseCancel?: boolean } = {};
   fixture.network.bridge = new AgentBridge([{
     id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
-    list: async () => ({ projects: [], tasks: native }),
+    list: async () => ({ projects: nativeProjects, tasks: native }),
     start: async (directory, message) => {
       const nativeId = `n${native.length + 1}`;
-      native.push({ id: `agent_codex_${nativeId}`, nativeId, executor: 'codex', workdir: directory, status: 'running', createdAt: Date.now(), sceneId: '', brief: message });
+      // As the real Codex does: every directory it runs in becomes a project of its own, named after the folder.
+      let project = nativeProjects.find(row => row.directory === directory);
+      if (!project) nativeProjects.push(project = { id: `codex_project_p${nativeProjects.length + 1}_0`, nativeId: `p${nativeProjects.length + 1}`, executor: 'codex', name: path.basename(directory), directory, createdAt: Date.now() });
+      native.push({ id: `agent_codex_${nativeId}`, nativeId, executor: 'codex', projectId: project.id, workdir: directory, status: 'running', createdAt: Date.now(), sceneId: '', brief: message });
       steps.set(nativeId, [{ at: Date.now(), kind: 'started', input: message }]);
       return nativeId;
     },
@@ -77,8 +81,38 @@ async function service() {
   const forCodex = { executor: 'codex', workdirPolicy: 'isolated' };
   const item = async (id: string) => (await fixture.stored()).items.find(row => row.id === id)!;
   const eventsOf = async (id: string, type?: WorkEvent['type']) => (await fixture.events(type)).filter(event => event.workId === id);
-  return { ...fixture, advance, native, cancelled, options, patrol, step, report, forCodex, item, eventsOf };
+  return { ...fixture, advance, native, nativeProjects, cancelled, options, patrol, step, report, forCodex, item, eventsOf };
 }
+
+describe('the empty directory of a run is not a project (S6b 3)', () => {
+  it('leaves it out of the projects the board lists, though the executor calls it one, and keeps the person\'s own', async () => {
+    const { network, native, nativeProjects, forCodex, task, person, root } = await service();
+    const alone = await task('写一个 hello.txt', forCodex);
+    expect((await person(`items/${alone}/runs`, 'POST', { scene_id: scene.scene_id })).status).toBe(201);
+    // The run got a directory of its own under <state>/runs, named by an ID, and the executor made that a project by that name.
+    const [{ workdir }] = native;
+    expect(path.dirname(workdir!)).toBe(path.join(await realpath(root), 'runs'));
+    expect(nativeProjects.map(project => project.name)).toEqual([path.basename(workdir!)]);
+    expect(nativeProjects[0].name).toMatch(/^[0-9a-f-]{36}$/);
+    // The board's 项目 filter is this list: the ID is not in it, and the run belongs to no project.
+    const first = await network.snapshot();
+    expect(first.projects).toEqual([]);
+    expect(first.tasks.find(row => row.id === native[0].id)).toMatchObject({ workdir });
+    expect(first.tasks.find(row => row.id === native[0].id)!.projectId).toBeUndefined();
+
+    // A directory the person added is listed once, under the name it has here, when the executor runs in it too.
+    const directory = path.join(root, '活动报名');
+    await mkdir(directory);
+    const project = await (await network.handle(new Request('beings://desktop/api/subagent/projects', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify({ directory }) }))).json();
+    const inProject = await task('做报名页', { executor: 'codex', projectId: project.id });
+    expect((await person(`items/${inProject}/runs`, 'POST', { scene_id: scene.scene_id })).status).toBe(201);
+    expect(nativeProjects).toHaveLength(2);
+    const second = await network.snapshot();
+    expect(second.projects.map(row => [row.id, row.name])).toEqual([[project.id, '活动报名']]);
+    expect(second.tasks.find(row => row.id === native[1].id)!.projectId).toBe(project.id);
+  });
+});
 
 describe('1.1 开工拦: nothing starts without a check', () => {
   it('refuses every way a run starts, says what to do next, sends nothing to an executor and leaves the task as it was', async () => {

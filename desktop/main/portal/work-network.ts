@@ -279,7 +279,11 @@ export class WorkNetwork {
     const projectIds = new Set(selection.projectIds);
     const tasks = external?.tasks.filter(task => taskIds.has(task.id)) || [];
     for (const task of tasks) if (task.projectId) projectIds.add(task.projectId);
-    const projects = mergeProjects(await this.projects.list(snapshot.endpoint), external?.projects.filter(project => projectIds.has(project.id)) || []);
+    // A native executor calls every directory it ran in a project, and names it after the folder. The empty directory of
+    // an isolated run is named by an ID and is no project of the person's, so it is not listed as one.
+    const runRoots = [this.runsDirectory, await realpath(this.runsDirectory).catch(() => undefined)].filter((root): root is string => !!root);
+    const ownRun = (directory: string) => runRoots.some(root => directory !== root && !!directoryProject([{ directory: root }], directory));
+    const projects = mergeProjects(await this.projects.list(snapshot.endpoint), external?.projects.filter(project => projectIds.has(project.id) && !ownRun(project.directory)) || []);
     const associated = nativeSourceScenes(data);
     const items = data.items.map(item => {
       const launch = item.launches?.at(-1);
