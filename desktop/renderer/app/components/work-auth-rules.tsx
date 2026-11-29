@@ -14,7 +14,7 @@ export function WorkAuthRules({ rules, projects, busy, onRevoke }: {
   return <section className={styles.section} aria-labelledby="work-rules-standing" data-section="standing">
     <header>
       <h3 id="work-rules-standing">你答过「以后你自己定」的事</h3>
-      <p>{inForce} 条在用。在用的规则管着的派发不再问你；撤销以后，同类的事重新要问。</p>
+      <p>{rules.length ? `${inForce} 条在用。` : ''}在用的规则管着的派发不再问你；撤销以后，同类的事重新要问。</p>
     </header>
     {rules.length ? <ul className={styles.files} aria-label="规则列表">
       {[...rules].sort((a, b) => Number(!!a.revokedAt) - Number(!!b.revokedAt) || b.at - a.at).map(rule => <li key={rule.id} className={styles.decisionLine}>

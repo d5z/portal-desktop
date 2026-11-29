@@ -661,6 +661,8 @@ describe('1.5 the decision card', () => {
     expect(asked.options).toEqual(workThresholdOptions(['outward']));
     await board.openRules();
     expect(said(block(panel(board), 'standing'))).toContain('还没有规则。开工前问你的时候，点「这一类以后你自己定」，这里就会多一条。');
+    // With no rule there is nothing to count.
+    expect(said(block(panel(board), 'standing'))).not.toContain('条在用');
 
     calls.length = 0;
     expect(await board.decide(asked, 'always')).toBe(true);
