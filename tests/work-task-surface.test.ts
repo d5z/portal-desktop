@@ -7,7 +7,7 @@ import { ClientCommandServer } from '../desktop/main/chat/client-server';
 import { withComposerCommandContext } from '../desktop/renderer/chat/services/composer-command-context';
 import { withScenePortalNotice } from '../desktop/shared/scene-portal-context';
 import type { SceneTask } from '../desktop/shared/types';
-import { workDispatchReply, workNoCheckStop } from '../desktop/shared/work';
+import { workDispatchReply, workNoCheckStop, workRuleStopped } from '../desktop/shared/work';
 import { gateMessage } from '../desktop/shared/work-gate-message';
 import { scheduleMessage } from '../desktop/shared/work-schedule-message';
 import { taskChecksNextAction, taskManual, taskManualCap, taskVerbs } from '../desktop/shared/work-task';
@@ -18,9 +18,9 @@ import { endpoint, hereItem, scene, scheduleFixture } from './work-schedule-fixt
 const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
-/** What S4 answers when something is started that has no check. */
-const noCheck = { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
-  next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false };
+/** What S4 answers when something is started that has no check. Since S5b it names the verb of `@task` that adds one, with the task filled in. */
+const noCheck = (id: string) => ({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
+  next_action: `先用 @task note {"item_id":"${id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false });
 const selfReply = '这一次由你自己做，没有执行器在跑。做完或放下时用 @task end 交代去向，这次执行跟着结束。';
 type Reply = Record<string, any>;
 
@@ -199,8 +199,8 @@ describe('2. checks are an array', () => {
       const noted = await atTask('note', { title: '想想年会怎么办', checks, projectId: project.id, executor: 'codex' });
       expect(noted).toEqual({ ok: true, item_id: expect.any(String), title: '想想年会怎么办', label: '排队中', nextActor: 'being', stateReason: '还没有检查项，不能开工', checks: 0, origin: { sceneId: scene.scene_id } });
       expect((await item(noted.item_id)).criteria).toBeUndefined();
-      expect(await atTask('dispatch', { item_id: noted.item_id, executor: 'self' })).toEqual(noCheck);
-      expect(await atTask('dispatch', { item_id: noted.item_id })).toEqual(noCheck);
+      expect(await atTask('dispatch', { item_id: noted.item_id, executor: 'self' })).toEqual(noCheck(noted.item_id));
+      expect(await atTask('dispatch', { item_id: noted.item_id })).toEqual(noCheck(noted.item_id));
     }
     expect(native).toEqual([]);
     expect(await events('run_started')).toEqual([]);
@@ -282,7 +282,7 @@ describe('5. end', () => {
   });
 
   it('takes the other three: done when every check passed, waiting with a handle, ask with a question', async () => {
-    const { atTask, read, decisions } = await service();
+    const { atTask, read, decisions, person } = await service();
     const id: string = (await atTask('note', { title: '做报名页', checks: ['手机上能填完'] })).item_id;
     await atTask('dispatch', { item_id: id, executor: 'self' });
     // Done needs every check judged. What the Being did itself is handed in by judging, so that is what it is told to do.
@@ -293,10 +293,15 @@ describe('5. end', () => {
     expect((await decisions()).map(row => row.id)).toEqual([asked.decision_id]);
     const waiting = await atTask('end', { item_id: id, outcome: 'waiting', decision_id: asked.decision_id });
     expect(waiting).toMatchObject({ ok: true, label: '等你', outcome: 'waiting', handle: { kind: 'decision', ref: asked.decision_id } });
+    // S5b 1.6.10: the person answers first. The Being then goes on, judges and says done.
+    const answer = (await decisions())[0].options[1].id;
+    expect((await person(`decisions/${asked.decision_id}/decide`, 'POST', { choice: answer, decidedBy: '景明' })).status).toBe(200);
+    expect(await read(id)).toMatchObject({ label: '排队中', nextActor: 'being' });
     await atTask('dispatch', { item_id: id, executor: 'self' });
     await atTask('verify', { item_id: id, check: 1, result: 'pass', evidence: '真机上填了一遍：npm run e2e -- signup，exit 0' });
     expect(await atTask('end', { item_id: id, outcome: 'done', reason: '做好了' })).toMatchObject({ ok: true, label: '已做完', nextActor: 'nobody', outcome: 'done' });
     expect((await read(id)).closed).toMatchObject({ outcome: 'done', by: { kind: 'being' } });
+    expect(await decisions()).toMatchObject([{ id: asked.decision_id, status: 'decided', choice: answer }]);
   });
 });
 
@@ -399,7 +404,7 @@ describe('8. a rule that would start a task with no check (REPORT-S4 7.3)', () =
   const wakeup = { kind: 'children_done', executor: 'codex', instruction: '接着办' };
 
   it('stops at the first try with one event, is not tried again, and runs once a check is added and the rule is opened again', async () => {
-    const { atTask, command, task, person, patrol, item, read, events, native, project } = await service();
+    const { atTask, command, task, person, patrol, item, read, row, events, native, project } = await service();
     /** A parent with no check that is to start by itself once its one child is done, and that child done. */
     const ready = async (parent: string) => {
       const child = await task('定场地', { projectId: project.id, parentId: parent });
@@ -428,18 +433,22 @@ describe('8. a rule that would start a task with no check (REPORT-S4 7.3)', () =
     await command('criteria', { item_id: own, text: '年会办完了' });
     await patrol();
     expect(native).toEqual([]);
-    expect(await read(own)).toMatchObject({ label: '排队中', nextActor: 'being', stateReason: 'Being 负责，还没有开始', wakeup: { status: 'failed' } });
+    // S5b 1.6.9: the reason goes on saying that the rule is stopped, for as long as it is.
+    expect(await read(own)).toMatchObject({ label: '排队中', nextActor: 'being', stateReason: `Being 负责，还没有开始；${workRuleStopped}`, wakeup: { status: 'failed' } });
+    expect(workRuleStopped).toBe('自动规则还停着，要重新打开才会再试');
+    expect(await row(own)).toMatchObject({ stateReason: `Being 负责，还没有开始；${workRuleStopped}` });
     // The Being opens it again with @work automate, and the next patrol starts the task.
     await command('automate', { item_id: own, wakeup });
     expect((await item(own)).wakeup).toMatchObject({ status: 'armed' });
     await patrol();
     expect(native).toHaveLength(1);
     expect(await read(own)).toMatchObject({ label: '在做', nextActor: 'executor', runIds: [native[0].id] });
+    expect((await read(own)).stateReason).not.toContain(workRuleStopped);
     expect(await stops(own)).toHaveLength(1);
   });
 
-  it('reads 等你 when a person owns the task or nobody does, and the person opens the rule again on the page', async () => {
-    const { task, person, patrol, read, events, native, project } = await service();
+  it('reads 等你 when a person owns the task and 待认领 when nobody does (S5b 1.6.8), and the person opens the rule again on the page', async () => {
+    const { atTask, task, person, patrol, read, events, native, project } = await service();
     const mine = await task('办年会', { projectId: project.id, acceptanceCriteria: '' });
     await person(`items/${mine}/owner`, 'POST', { kind: 'human', display: '景明', reason: '年会我自己盯' });
     const nobody = await task('办团建', { projectId: project.id, acceptanceCriteria: '' });
@@ -449,10 +458,12 @@ describe('8. a rule that would start a task with no check (REPORT-S4 7.3)', () =
       expect((await person(`items/${parent}/automation`, 'POST', { scene_id: scene.scene_id, wakeup })).status).toBe(200);
     }
     for (let round = 0; round < 3; round++) await patrol();
-    for (const parent of [mine, nobody]) {
-      expect(await read(parent)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '自动开跑停下：这件事还没有检查项' });
-      expect((await events()).filter(event => event.workId === parent && event.title === workNoCheckStop)).toHaveLength(1);
-    }
+    expect(await read(mine)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '自动开跑停下：这件事还没有检查项' });
+    // A task nobody owns waits for nobody. It is not the person's move: it is unclaimed, and says so.
+    expect(await read(nobody)).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '自动开跑停下：这件事还没有检查项；待认领，还没有人负责' });
+    expect((await read(nobody)).owner).toBeUndefined();
+    expect(((await atTask('board', { view: 'unclaimed' })).items as Reply[]).map(entry => [entry.item_id, entry.label, entry.nextActor, entry.owner])).toEqual([[nobody, '排队中', 'nobody', '待认领']]);
+    for (const parent of [mine, nobody]) expect((await events()).filter(event => event.workId === parent && event.title === workNoCheckStop)).toHaveLength(1);
     expect(native).toEqual([]);
 
     // The person adds a check and turns the rule on again: the page's own two requests.
@@ -463,7 +474,239 @@ describe('8. a rule that would start a task with no check (REPORT-S4 7.3)', () =
     await patrol();
     expect(native).toHaveLength(1);
     expect(await read(mine)).toMatchObject({ label: '在做', nextActor: 'executor' });
-    // The other one still waits for its check.
-    expect(await read(nobody)).toMatchObject({ label: '等你', stateReason: workNoCheckStop });
+    // The other one still waits for its check, and for someone to take it.
+    expect(await read(nobody)).toMatchObject({ label: '排队中', nextActor: 'nobody', stateReason: `${workNoCheckStop}；待认领，还没有人负责` });
+  });
+});
+
+// SPEC-S5b 1.6: what REPORT-S5a section 8 left to be decided, as it was decided. 1.6.1 is the Portal's Rust test, 1.6.5 is in
+// work-ui.test.ts, and 1.6.8 is the second test of section 8 above.
+describe('9. what S5a left open (SPEC-S5b 1.6)', () => {
+  it('1.6.3 note with an item_id adds checks to a task that exists, by the rules of a new one, and changes nothing else of it', async () => {
+    const { atTask, item, events, project } = await service();
+    const id: string = (await atTask('note', { title: '想想年会怎么办', goal: '年底前办完', projectId: project.id, priority: 'high' })).item_id;
+    const before = await item(id);
+    expect(await atTask('dispatch', { item_id: id, executor: 'self' })).toEqual(noCheck(id));
+
+    // The command the refusal names, with the checks filled in.
+    expect(await atTask('note', { item_id: id, checks: ['场地定了', '邀请发了'] })).toEqual({ ok: true, item_id: id, title: '想想年会怎么办', label: '排队中', nextActor: 'being',
+      stateReason: 'Being 负责，还没有开始', checks: 2, added: 2 });
+    const { criteria, updatedAt: _after, ...rest } = await item(id);
+    const { updatedAt: _before, ...was } = before;
+    expect(criteria!.map(row => row.text)).toEqual(['场地定了', '邀请发了']);
+    expect(rest).toEqual(was);
+    expect((await events('work_updated')).filter(event => event.workId === id).map(event => [event.title, event.actor.kind])).toEqual([['新增检查项：场地定了', 'being'], ['新增检查项：邀请发了', 'being']]);
+    // They are added behind the ones that are there, and the answer counts all of them.
+    expect(await atTask('note', { item_id: id, checks: ['节目排好了'] })).toMatchObject({ ok: true, checks: 3, added: 1 });
+    expect((await item(id)).criteria!.map(row => row.text)).toEqual(['场地定了', '邀请发了', '节目排好了']);
+
+    // An array only, each element a sentence, and at least one.
+    expect(await atTask('note', { item_id: id, checks: '再加一条' })).toEqual({ ok: false, error: { code: 'invalid_argument', message: 'checks 只收数组：一条检查项一个元素。' }, next_action: taskChecksNextAction, retryable: false });
+    expect(await atTask('note', { item_id: id, checks: ['能打开', ' '] })).toMatchObject({ ok: false, error: { code: 'invalid_argument', message: 'checks 最多 20 条，每条是一句不超过 400 字节的文字。' } });
+    const onlyChecks = `只带 item_id 和 checks：@task note {"item_id":"${id}","checks":["…"]}`;
+    for (const none of [{ item_id: id }, { item_id: id, checks: [] }])
+      expect(await atTask('note', none)).toEqual({ ok: false, error: { code: 'invalid_argument', message: '没有要加的检查项：checks 至少一条。' }, next_action: onlyChecks, retryable: false });
+    // Nothing else of the task is changed this way.
+    expect(await atTask('note', { item_id: id, title: '改个名', priority: 'low', checks: ['蛋糕订了'] })).toEqual({ ok: false,
+      error: { code: 'invalid_argument', message: '带 item_id 的 @task note 只给已有任务补检查项，不改别的：title、priority 不收。' }, next_action: onlyChecks, retryable: false });
+    expect(await atTask('note', { item_id: 'work_none', checks: ['蛋糕订了'] })).toMatchObject({ ok: false, error: { code: 'not_found' } });
+
+    // Twenty at most, counting the ones that are there. One too many adds none of them.
+    const more = (count: number) => Array.from({ length: count }, (_, index) => `第 ${index + 4} 条`);
+    expect(await atTask('note', { item_id: id, checks: more(18) })).toEqual({ ok: false, error: { code: 'invalid_argument', message: '这件任务已有 3 条检查项，再加 18 条就超过 20 条了。' },
+      next_action: '最多还能加 17 条；检查项只能加不能改，挑最要紧的加', retryable: false });
+    expect((await item(id)).criteria).toHaveLength(3);
+    expect(await atTask('note', { item_id: id, checks: more(17) })).toMatchObject({ ok: true, checks: 20, added: 17 });
+    expect(await atTask('note', { item_id: id, checks: ['第 21 条'] })).toMatchObject({ ok: false, error: { message: '这件任务已有 20 条检查项，再加 1 条就超过 20 条了。' }, next_action: '最多还能加 0 条；检查项只能加不能改，挑最要紧的加' });
+    expect((await item(id)).criteria).toHaveLength(20);
+    expect(taskManual).toContain('带 item_id 是补 checks');
+
+    // It can start now. Without an item_id, note is what it was: a new task.
+    expect(await atTask('dispatch', { item_id: id, executor: 'self' })).toMatchObject({ ok: true, label: '在做' });
+    expect(await atTask('note', { title: '订蛋糕', checks: ['蛋糕订了'] })).toMatchObject({ ok: true, item_id: expect.not.stringMatching(id), checks: 1 });
+  });
+
+  it('1.6.3 every refusal for want of a check names @task note with the task filled in, and none names @work criteria, claim or deliver', async () => {
+    const { atTask, command, inHand, task, read } = await service();
+    const id = await inHand('想想年会怎么办', { acceptanceCriteria: '' });
+    const add = `@task note {"item_id":"${id}","checks":["…"]}`;
+    expect(await atTask('dispatch', { item_id: id, executor: 'self' })).toEqual(noCheck(id));
+    expect(await atTask('end', { item_id: id, outcome: 'done' })).toEqual({ ok: false, error: { code: 'forbidden_boundary', message: `没有检查项，不能算做完。先用 ${add} 写下怎么算做完，交出成果并逐条判定，再交代做完。` } });
+    await command('deliver', { item_id: id, summary: '想了三个方案' });
+    expect(await atTask('end', { item_id: id, outcome: 'waiting', human_check: true })).toEqual({ ok: false, error: { code: 'invalid_argument', message: `这个任务没有检查项，没有可以请人逐条看的。先用 ${add} 加检查项。` } });
+    // No claim is needed: giving a task nobody owns to itself is how the Being takes it, and that is what it is told.
+    const unowned = await task('订场地');
+    expect(await atTask('end', { item_id: unowned, outcome: 'drop', reason: '不是我的' })).toEqual({ ok: false, error: { code: 'forbidden_boundary',
+      message: `这个任务的负责人是待认领，还不是你。先用 @task dispatch {"item_id":"${unowned}","executor":"self"} 派给自己（待认领的任务这样就归你），再交代它的去向。` } });
+    expect(await atTask('dispatch', { item_id: unowned, executor: 'self' })).toMatchObject({ ok: true, label: '在做', nextActor: 'being' });
+    expect((await read(unowned)).owner).toMatchObject({ kind: 'being', reason: '派给自己，认领了这件任务' });
+    expect(await atTask('end', { item_id: unowned, outcome: 'drop', reason: '先做急的' })).toMatchObject({ ok: true, label: '排队中' });
+
+    const sources = (readdirSync('desktop', { recursive: true }) as string[]).filter(file => /\.(?:ts|tsx)$/.test(file));
+    expect(sources.filter(file => /@work (?:criteria|claim|deliver)/.test(readFileSync(path.join('desktop', file), 'utf8')))).toEqual([]);
+  });
+
+  it('1.6.4 the first check a Being judges on what it did itself needs evidence, which is the delivery; the done gate is as strict as it was', async () => {
+    const { atTask, item, stored, events } = await service();
+    const id: string = (await atTask('note', { title: '做报名页', checks: ['手机上能填完', '提交后收到邮件'] })).item_id;
+    await atTask('dispatch', { item_id: id, executor: 'self' });
+    const missing = (check: number, result: string) => ({ ok: false, error: { code: 'invalid_argument', message: '自己做的任务，第一次判要带 evidence：一句不超过 400 字节的话，写做了什么、在哪能看到。这句话登记成第 1 版成果。' },
+      next_action: `补上 evidence 再发一次：@task verify {"item_id":"${id}","check":${check},"result":"${result}","evidence":"做了什么、在哪能看到"}`, retryable: false });
+    expect(await atTask('verify', { item_id: id, check: 1, result: 'pass' })).toEqual(missing(1, 'pass'));
+    expect(await atTask('verify', { item_id: id, check: 2, result: 'return', evidence: '  ' })).toEqual(missing(2, 'return'));
+    expect(await atTask('verify', { item_id: id, check: 1, result: 'pass', evidence: 42 })).toEqual(missing(1, 'pass'));
+    // 400 bytes at most: 134 Chinese characters are 402.
+    expect(Buffer.byteLength('写'.repeat(134))).toBe(402);
+    expect(await atTask('verify', { item_id: id, check: 1, result: 'pass', evidence: '写'.repeat(134) })).toEqual(missing(1, 'pass'));
+    // A result that is none is refused before anything is handed in, too.
+    expect(await atTask('verify', { item_id: id, check: 1, result: 'ok', evidence: '表单写好了' })).toMatchObject({ ok: false, error: { code: 'invalid_argument' } });
+    // Not one of the refusals registered a delivery or a verdict.
+    expect(await item(id)).not.toHaveProperty('deliveries');
+    expect(await item(id)).not.toHaveProperty('latestDelivery');
+    expect((await stored()).verdicts).toEqual([]);
+    expect(await events('delivery_ready')).toEqual([]);
+
+    // With it, the sentence is the delivery: the Being's own report, in its own words.
+    const evidence = `${'写'.repeat(133)}a`;
+    expect(Buffer.byteLength(evidence)).toBe(400);
+    expect(await atTask('verify', { item_id: id, check: 1, result: 'pass', evidence })).toMatchObject({ ok: true, check: 1, result: 'pass', verdictSummary: { pass: 1, pending: 1, total: 2 } });
+    expect((await item(id)).deliveries).toEqual([{ id: expect.stringMatching(/^delivery_/), version: 1, at: expect.any(Number), summary: evidence, files: [], source: 'self_report', registeredBy: 'being' }]);
+    expect((await events('delivery_ready')).map(event => [event.workId, event.source, event.deliveryVersion, event.detail])).toEqual([[id, 'self_report', 1, evidence]]);
+    expect((await stored()).verdicts).toMatchObject([{ deliveryVersion: 1, result: 'pass', evidence, source: 'verified' }]);
+    // The next check is judged on that delivery. It is handed in once.
+    expect(await atTask('verify', { item_id: id, check: 2, result: 'pass', evidence: '收件箱里看到了确认邮件' })).toMatchObject({ ok: true, verdictSummary: { pass: 2, total: 2 } });
+    expect((await item(id)).deliveries).toHaveLength(1);
+
+    // Both checks passed on the Being's word alone, with nothing in it another reader could check again: not done.
+    expect(await atTask('end', { item_id: id, outcome: 'done' })).toMatchObject({ ok: false, error: { code: 'missing_evidence_source',
+      message: expect.stringContaining('第 1 条「手机上能填完」的证据里没有可以复查的东西；第 2 条「提交后收到邮件」的证据里没有可以复查的东西') } });
+    expect((await item(id)).closed).toBeUndefined();
+    await atTask('verify', { item_id: id, check: 1, result: 'pass', evidence: 'npm run e2e -- signup，exit 0' });
+    await atTask('verify', { item_id: id, check: 2, result: 'pass', evidence: '确认邮件的回执编号 message id 8841' });
+    expect(await atTask('end', { item_id: id, outcome: 'done', reason: '做好了' })).toMatchObject({ ok: true, label: '已做完' });
+  });
+
+  it('1.6.5 the working directory of a task is changed with the request the page sends when 要做什么 is edited', async () => {
+    const { task, person, read, events, project, root, network } = await service();
+    const id = await task('做报名页', { projectId: project.id });
+    const second = path.join(root, 'second');
+    await mkdir(second);
+    const other = await (await network.handle(new Request('beings://desktop/api/subagent/projects', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify({ directory: second }) }))).json() as { id: string };
+    const { title, description, executor, priority, labels, dueDate, parentId } = await read(id);
+    const fields = { title, description, executor, priority, labels, dueDate, parentId, goal: '', specification: '', nonGoals: [], expectedVersion: 1 };
+    expect(await read(id)).not.toHaveProperty('workdirPolicy');
+    expect((await person(`items/${id}`, 'PATCH', { ...fields, projectId: project.id, workdirPolicy: 'isolated' })).body).toMatchObject({ projectId: project.id, workdirPolicy: 'isolated' });
+    expect((await person(`items/${id}`, 'PATCH', { ...fields, projectId: other.id, workdirPolicy: 'project' })).body).toMatchObject({ projectId: other.id, workdirPolicy: 'project' });
+    expect((await person(`items/${id}`, 'PATCH', { ...fields, projectId: other.id, workdirPolicy: 'none' })).body).toMatchObject({ projectId: other.id, workdirPolicy: 'none' });
+    expect((await events('work_updated')).filter(event => event.workId === id)).toHaveLength(3);
+    expect(await person(`items/${id}`, 'PATCH', { ...fields, projectId: other.id, workdirPolicy: 'elsewhere' })).toMatchObject({ status: 400 });
+  });
+
+  it('1.6.7 the usage a Being is given is in Chinese and names @task, /work teaches @task alone, and a refusal names a verb of @task where there is one', async () => {
+    const { network, atTask, being, task, root } = await service();
+    const projects = JSON.parse(await network.context('projects'));
+    const added = JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: path.join(root, 'second'), create: true })}`));
+    expect(projects.usage).toBe('往项目里记任务：@task note {"title":"…","projectId":"<项目的 id>","checks":["…"]}；任务的状态看 @task board。');
+    expect(added.usage).toBe('用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。');
+    // What the usage says works as it says: a task is taken down in the project that was just added.
+    expect(await atTask('note', { title: '做报名页', projectId: added.project.id, checks: ['能打开'] })).toMatchObject({ ok: true, checks: 1 });
+    const sources = (readdirSync('desktop', { recursive: true }) as string[]).filter(file => /\.(?:ts|tsx)$/.test(file));
+    expect(sources.filter(file => /usage: 'Use /.test(readFileSync(path.join('desktop', file), 'utf8')))).toEqual([]);
+
+    const slash = withComposerCommandContext('/work 帮我建一个任务', false, undefined, undefined, scene.scene_id);
+    expect(slash).toContain(taskManual);
+    expect(slash).not.toContain('@work');
+    const scope = readFileSync('desktop/renderer/app/components/work.tsx', 'utf8').split('\n').filter(line => line.includes('scope: `Work'));
+    expect(scope).toHaveLength(1);
+    expect(scope[0]).toContain('通过 portal_exec 的 @task 命令记任务、派发、判定和交代去向，用法看 @task help');
+    expect(scope[0]).not.toContain('@work');
+
+    // Refusals that used to name @work wait, claim and deliver.
+    const id = await task('订场地');
+    expect(await being(`items/${id}/cancel`, 'POST', { reason: '不办了' })).toEqual({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary',
+      message: '取消任务要由人来做。你可以用 @task end 的 ask 问人要不要取消，写明为什么建议取消。' } } });
+    const mine: string = (await atTask('note', { title: '写周报', checks: ['三件事都写了'] })).item_id;
+    await atTask('dispatch', { item_id: mine, executor: 'self' });
+    await atTask('verify', { item_id: mine, check: 1, result: 'return', evidence: '只写了两件' });
+    expect((await being(`items/${mine}/end`, 'POST', { outcome: 'done' })).body.error.message).toBe('还不能算做完：第 1 条「三件事都写了」被退回。每条检查项对第 1 版成果都要有「通过」的判定。');
+    const none: string = (await atTask('note', { title: '写月报', checks: ['写完了'] })).item_id;
+    expect((await being(`items/${none}/end`, 'POST', { outcome: 'done' })).body.error.message).toBe(
+      '还不能算做完：第 1 条「写完了」还没有判定。还没有成果：派给执行器的等它交回；自己做的用 @task verify 判第一条，带上 evidence（做了什么、在哪能看到），那句话登记成第 1 版成果。');
+  });
+
+  it('1.6.9 a handoff rule that stops for want of a check reads like a wake-up that did, and the reason keeps saying so once there is a check', async () => {
+    const { atTask, person, patrol, read, item, events, native, project } = await service();
+    const handoff = { executor: 'codex', instruction: '复查一遍' };
+    const stopped = async (title: string, owner?: object) => {
+      const id: string = (await atTask('note', { title, projectId: project.id })).item_id;
+      if (owner) expect((await person(`items/${id}/owner`, 'POST', owner)).status).toBe(200);
+      // A handoff follows a delivery, and this one was handed in without a run.
+      expect((await person(`items/${id}/deliveries`, 'POST', { summary: '初稿写好了' })).status).toBe(201);
+      expect(await read(id)).toMatchObject({ label: '等你检查', stateReason: '第 1 版成果已就绪，等你检查' });
+      expect((await person(`items/${id}/automation`, 'POST', { scene_id: scene.scene_id, handoff })).status).toBe(200);
+      return id;
+    };
+    const own = await stopped('写周报');
+    const theirs = await stopped('写月报', { kind: 'human', display: '景明', reason: '月报我自己写' });
+    const nobody = await stopped('写年报', { kind: 'unclaimed', reason: '还没定谁写' });
+    for (let round = 0; round < 3; round++) await patrol();
+    for (const id of [own, theirs, nobody]) {
+      expect(await item(id)).toMatchObject({ handoff: { status: 'failed', error: workNoCheckStop }, runIds: [] });
+      expect((await events('run_failed_to_start')).filter(event => event.workId === id).map(event => [event.title, event.cause])).toEqual([[workNoCheckStop, { kind: 'system', ref: 'handoff' }]]);
+    }
+    // The three readings a stopped wake-up has (section 8), now for a handoff.
+    expect(await read(own)).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: workNoCheckStop });
+    expect(await read(theirs)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: workNoCheckStop });
+    expect(await read(nobody)).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: `${workNoCheckStop}；待认领，还没有人负责` });
+    expect(native).toEqual([]);
+
+    // A check alone does not open the rule again, and the reason says so whatever else it says.
+    expect(await atTask('note', { item_id: own, checks: ['三件事都写了'] })).toMatchObject({ ok: true, label: '等你检查', stateReason: `第 1 版成果还有 1 条检查没看；${workRuleStopped}` });
+    await patrol();
+    expect(native).toEqual([]);
+    expect(await read(own)).toMatchObject({ label: '等你检查', stateReason: `第 1 版成果还有 1 条检查没看；${workRuleStopped}`, handoff: { status: 'failed' } });
+    // Opened again, the reminder goes and the next patrol starts the handoff.
+    expect((await person(`items/${own}/automation`, 'POST', { scene_id: scene.scene_id, handoff })).status).toBe(200);
+    expect(await read(own)).toMatchObject({ stateReason: '第 1 版成果还有 1 条检查没看', handoff: { status: 'armed' } });
+    await patrol();
+    expect(native).toHaveLength(1);
+    expect(await read(own)).toMatchObject({ label: '在做', nextActor: 'executor', stateReason: expect.not.stringContaining(workRuleStopped) });
+  });
+
+  it('1.6.10 does not take done while a decision on the task is unanswered, and drop takes the question back with the task', async () => {
+    const { atTask, read, decisions, person, events } = await service();
+    const id: string = (await atTask('note', { title: '做报名页', checks: ['手机上能填完'] })).item_id;
+    await atTask('dispatch', { item_id: id, executor: 'self' });
+    await atTask('verify', { item_id: id, check: 1, result: 'pass', evidence: '真机上填了一遍：npm run e2e -- signup，exit 0' });
+    const asked = await atTask('end', { item_id: id, outcome: 'ask', question: '报名要不要收手机号？', options: [{ label: '收', consequence: '表单多一栏' }, { label: '不收', consequence: '只能发邮件通知' }] });
+    const [card] = await decisions();
+    expect(card).toMatchObject({ id: asked.decision_id, status: 'open' });
+
+    // The Being goes on by itself and would close the task with its question still open.
+    await atTask('dispatch', { item_id: id, executor: 'self' });
+    expect(await atTask('end', { item_id: id, outcome: 'done', reason: '做好了' })).toEqual({ ok: false, error: { code: 'forbidden_boundary', message: '还不能算做完：这件任务上有 1 张决定卡还没有人答：「报名要不要收手机号？」。' },
+      next_action: `等人答：@task end {"item_id":"${id}","outcome":"waiting","decision_id":"${card.id}"}，答了你会被叫醒；不等了就先撤回那张卡：@task end {"item_id":"${id}","outcome":"drop","reason":"…"}，放回时卡随之作废`, retryable: false });
+    expect((await read(id)).closed).toBeUndefined();
+    expect(await events('work_completed')).toEqual([]);
+    // Either thing the refusal names works as it is written. Waiting first:
+    expect(await atTask('end', { item_id: id, outcome: 'waiting', decision_id: card.id })).toMatchObject({ ok: true, label: '等你', handle: { kind: 'decision', ref: card.id } });
+    expect((await decisions())[0].status).toBe('open');
+
+    // Then drop: the card goes with the task, on the record.
+    expect(await atTask('end', { item_id: id, outcome: 'drop', reason: '手机号的事先不问了' })).toMatchObject({ ok: true, label: '排队中', nextActor: 'being' });
+    expect(await decisions()).toMatchObject([{ id: card.id, status: 'withdrawn' }]);
+    expect((await events('decision_withdrawn')).map(event => [event.workId, event.actor.kind, event.cause, event.title, event.detail])).toEqual([
+      [id, 'being', { kind: 'decision', ref: card.id }, '决定作废：报名要不要收手机号？', '任务被放回，这张没有人答的决定卡随之作废。']]);
+    // A card that went can be neither answered, deferred nor waited for.
+    const gone = { status: 409, body: { ok: false, error: { code: 'already_exists', message: '这张决定卡已经作废：它所在的任务被放回了，问题随之撤回。' } } };
+    expect(await person(`decisions/${card.id}/decide`, 'POST', { choice: card.options[0].id, decidedBy: '景明' })).toEqual(gone);
+    expect(await person(`decisions/${card.id}/defer`, 'POST', { reason: '再想想', reviewAt: Date.now() + 60_000 })).toEqual(gone);
+    expect(await atTask('end', { item_id: id, outcome: 'waiting', decision_id: card.id })).toMatchObject({ ok: false, error: { code: 'invalid_argument', message: expect.stringContaining('这个决定已经作废了') } });
+
+    // With no question open the same done goes through.
+    await atTask('dispatch', { item_id: id, executor: 'self' });
+    expect(await atTask('end', { item_id: id, outcome: 'done', reason: '做好了' })).toMatchObject({ ok: true, label: '已做完', nextActor: 'nobody' });
+    expect((await decisions())[0].status).toBe('withdrawn');
   });
 });

@@ -341,7 +341,7 @@ it('exposes project creation and context through real resources and authorizes o
     await expect(network.context('add-project', aborted.signal)).rejects.toThrow('取消');
     expect(snapshot.tasks.map((task: SceneTask) => task.projectId)).toEqual([project.id, undefined]);
     const projects = JSON.parse(await network.context('projects'));
-    expect(projects).toEqual({ projects: [project], usage: 'Use @work project <project_id> to read a project and its tasks.' });
+    expect(projects).toEqual({ projects: [project], usage: '往项目里记任务：@task note {"title":"…","projectId":"<项目的 id>","checks":["…"]}；任务的状态看 @task board。' });
     expect(projects.usage.length).toBeLessThanOrEqual(200);
     const overview = JSON.parse(await network.context(''));
     // The long English usage is gone from what a Being reads: tasks are taught by the @task manual alone.
@@ -376,7 +376,7 @@ it('registers an absolute directory directly and only creates missing directorie
   try {
     const first = await add({ directory: existing });
     expect(first.project).toMatchObject({ name: 'existing', directory: existing });
-    expect(first.usage).toBe('Use @work create with the returned projectId, then @work run for each independent task.');
+    expect(first.usage).toBe('用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。');
     expect(chooseProject).not.toHaveBeenCalled();
     expect(logs).toEqual([{ context: 'work-project-added', detail: JSON.stringify({ directory: existing, created: false, source: 'being' }) }]);
 
@@ -429,7 +429,7 @@ it('keeps the folder chooser answer for a Being whose add-project wait expired',
     choices[0](quick);
     const added = JSON.parse(await selected);
     expect(added).toEqual({ project: expect.objectContaining({ directory: quick }),
-      usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
+      usage: '用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。' });
     expect(added.waiting_for_user).toBeUndefined();
     expect(told).toEqual([]);
 

@@ -82,7 +82,8 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     // Without a check the run is refused and nothing starts. One check each, and the same command goes through.
     const refused = await command(`run ${JSON.stringify({ item_id: planned[0].id, executor: 'codex' })}`);
     expect(refused.error).toContain('"code":"forbidden_boundary"');
-    expect(refused.error).toContain('这件事还没有检查项，先用 @work criteria 加至少一条再开工。');
+    expect(refused.error).toContain('这件事还没有检查项，先用 @task note 加至少一条再开工。');
+    expect(JSON.parse(refused.error!).next_action).toContain(`@task note {"item_id":"${planned[0].id}","checks":["…"]}`);
     expect(starts).toHaveLength(0);
     for (const item of planned) expect(JSON.parse((await command(`criteria ${JSON.stringify({ item_id: item.id, text: '页面能离线打开' })}`)).text!))
       .toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领' });
@@ -275,8 +276,8 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect((await being('board', { view: 'mine' })).items.map((row: { work_id: string }) => row.work_id)).toEqual([id]);
 
     // run is refused while the task has no check: nothing is started, and the answer says what to do.
-    expect(await being('run', { item_id: id, executor: 'codex' })).toEqual({ error: JSON.stringify({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
-      next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false }) });
+    expect(await being('run', { item_id: id, executor: 'codex' })).toEqual({ error: JSON.stringify({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
+      next_action: `先用 @task note {"item_id":"${id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false }) });
     expect(native).toHaveLength(0);
     // criteria ×2: claimed and with checks, it is still queued until a run is out.
     const first = await being('criteria', { item_id: id, text: '手机上能填完表单' });
@@ -372,7 +373,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(seen.every(event => typeof event.beingReadAt === 'number' && event.readAt === undefined)).toBe(true);
 
     // handoff: to a person or a Being, with a reason. Taking a task itself is claim.
-    expect(await being('handoff', { item_id: other, to: { kind: 'unclaimed' }, reason: '我来' })).toEqual({ error: 'to.kind 无效：只能交给 human（人）或 being。自己接手用 @work claim。' });
+    expect(await being('handoff', { item_id: other, to: { kind: 'unclaimed' }, reason: '我来' })).toEqual({ error: 'to.kind 无效：只能交给 human（人）或 being。自己接手用 @task dispatch 派给自己（executor 填 self）。' });
     expect(await being('handoff', { item_id: other, to: { kind: 'human' } })).toEqual({ error: '缺少 reason：换负责人必须写明理由。' });
     expect(await being('handoff', { item_id: 'work_00000000-0000-4000-8000-000000000000', to: { kind: 'human' }, reason: '交给泽平' })).toEqual({ error: expect.stringContaining('任务不存在') });
     // An executor is not an owner. The refusal says what to use instead, and the owner stays who it was.
@@ -638,7 +639,7 @@ it('answers @work end and @work gate on the Being\'s command channel in fixed sh
     // end ask: the reply carries the decision it opened. end without an item, or for a task that is not the Being's, says so.
     const other: string = (await person('work/items', 'POST', { ...startable, title: '整理活动照片' })).body.id;
     expect(await being('end', { outcome: 'putback', reason: '不做了' })).toEqual({ error: '缺少 item_id：请指明是哪条任务。' });
-    expect(await being('end', { item_id: other, outcome: 'putback', reason: '不做了' })).toEqual({ error: '这个任务的负责人是待认领，还不是你。先用 @work claim 认领，再交代它的去向。' });
+    expect(await being('end', { item_id: other, outcome: 'putback', reason: '不做了' })).toEqual({ error: `这个任务的负责人是待认领，还不是你。先用 @task dispatch {"item_id":"${other}","executor":"self"} 派给自己（待认领的任务这样就归你），再交代它的去向。` });
     await being('claim', { item_id: other, reason: '照片也归我' });
     const options = [{ id: 'date', label: '按日期分', consequence: '找某一天的方便' }, { id: 'person', label: '按人分', consequence: '找某个人的方便，要先认脸' }];
     const asked = await being('end', { item_id: other, outcome: 'ask', question: '照片怎么分', options });

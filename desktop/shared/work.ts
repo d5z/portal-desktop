@@ -83,6 +83,11 @@ export const workLostReason = (graceMinutes: number) => `执行器失联超过 $
  * that records the stop has it as its title, and it is the reason the item's state gives until the item has a check.
  */
 export const workNoCheckStop = '自动开跑停下：这件事还没有检查项';
+/** What the reason of an item goes on saying once it has a check, for as long as the rule that stopped is not opened again. */
+export const workRuleStopped = '自动规则还停着，要重新打开才会再试';
+/** Whether a rule of the item, a wake-up or a handoff, stopped for want of a check and has not been opened again. */
+export const workRuleStoppedOn = (item: Pick<WorkItem, 'handoff' | 'wakeup'>) =>
+  [item.wakeup, item.handoff].some(rule => rule?.status === 'failed' && rule.error === workNoCheckStop);
 
 export interface WorkItemFields extends WorkPlanFields {
   title: string;
@@ -231,7 +236,8 @@ export interface WorkVerdict {
 }
 export interface WorkVerdictSummary { pass: number; return: number; pending: number; not_run: number; undeterminable: number; total: number }
 
-export const workDecisionStatus = { open: '待定', decided: '已定', deferred: '暂缓' } as const;
+/** `withdrawn` is a decision nobody answered whose item was put back: the question went with it, and it cannot be answered any more. */
+export const workDecisionStatus = { open: '待定', decided: '已定', deferred: '暂缓', withdrawn: '已作废' } as const;
 export type WorkDecisionStatus = keyof typeof workDecisionStatus;
 export interface WorkDecisionOption { id: string; label: string; consequence: string }
 export interface WorkDecision {
@@ -268,6 +274,8 @@ export const workEventTypes = {
   decision_opened: '待你决定',
   decision_made: '决定已下',
   decision_deferred: '决定暂缓',
+  /** The item was put back while a decision on it was unanswered. The decision goes with it. */
+  decision_withdrawn: '决定作废',
   note_added: '留言',
   work_completed: '任务完成',
   work_cancelled: '任务取消',
@@ -437,8 +445,11 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  * whose checks all passed is 等你 until a person confirms, or 在做 when a Being owns the item: the Being still has to end
  * it as done, and no person is waited for. Everything else is 排队中: nobody is working on it and it waits
  * for nobody. That covers an item that was never started, one whose returned checks wait for a redo, and one that has no
- * check and therefore cannot start. One exception: an item with no check that a rule tried to start by itself
- * (`workNoCheckStop`) is 等你 unless a Being owns it, because the rule stopped and somebody has to add a check and open it again.
+ * check and therefore cannot start. One exception: an item with no check that a rule, a wake-up or a handoff, tried to
+ * start by itself (`workNoCheckStop`) is 等你 when a person owns it, because the rule stopped and the person has to add a
+ * check and open it again. A Being that owns it reads the same reason as 排队中, its own move. An item nobody owns waits
+ * for nobody: it is 排队中 and 待认领. Once the item has a check the reason goes on saying that the rule is still
+ * stopped (`workRuleStopped`), until the rule is opened again.
  *
  * Two things `@work end` adds. A wait for a run of the item itself is not a wait for somebody else: the run tells the
  * state (在做 while it is out, then what it left). And an item its owner put back is 排队中 until something is run or
@@ -452,7 +463,11 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  * as the next actor means a run is out (or a redo is due), and a run the Being does itself (`workSelfRun`) is the Being's
  * move. A run whose executor went silent past the grace period comes in as a failed run marked `lost`.
  */
-function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
+function workState(item: WorkItem, input: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
+  const read = workStateRead(item, input);
+  return item.criteria?.length && !item.closed && workRuleStoppedOn(item) ? { ...read, reason: `${read.reason}；${workRuleStopped}` } : read;
+}
+function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
   const owner = item.owner;
   if (item.closed?.outcome === 'cancelled') return { state: 'cancelled', nextActor: 'nobody', reason: '任务已取消' };
   const delivery = workLatestDelivery(item);
@@ -477,6 +492,12 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
     return owner?.kind === 'being'
       ? { state: 'doing', nextActor: 'being', reason: `${last.lost ? `上一次执行失联（${last.error}）` : '上一轮执行失败'}，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
       : { state: 'waiting_you', nextActor: 'you', reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
+  // A rule tried to start it and stopped for want of a check. It no longer tries, so someone has to add a check and open it
+  // again: the Being that owns the item, or the person who does. An item nobody owns waits for nobody, and says it is unclaimed.
+  if (!item.criteria?.length && workRuleStoppedOn(item))
+    return owner?.kind === 'being' ? { state: 'queued', nextActor: 'being', reason: workNoCheckStop }
+      : owner?.kind === 'human' ? { state: 'waiting_you', nextActor: 'you', reason: workNoCheckStop }
+      : { state: 'queued', nextActor: 'nobody', reason: `${workNoCheckStop}；${workOwnerKinds.unclaimed}，还没有人负责` };
   if (delivery) {
     if (!results.length) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果已就绪，等你检查` };
     const pending = results.filter(row => row.result === 'pending').length;
@@ -494,12 +515,8 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `${unpassed.join('，')}，等重做` };
   }
   // Not started. Whoever owns the item has to move.
-  if (!item.criteria?.length) {
-    // A rule tried to start it and stopped for want of a check. It no longer tries, so someone is waited for: the Being that owns the item, or else a person.
-    if (item.wakeup?.status === 'failed' && item.wakeup.error === workNoCheckStop)
-      return owner?.kind === 'being' ? { state: 'queued', nextActor: 'being', reason: workNoCheckStop } : { state: 'waiting_you', nextActor: 'you', reason: workNoCheckStop };
+  if (!item.criteria?.length)
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', reason: '还没有检查项，不能开工' };
-  }
   if (owner?.kind === 'human') return { state: 'queued', nextActor: 'you', reason: '你负责，还没有开始' };
   if (owner?.kind === 'being') return { state: 'queued', nextActor: 'being', reason: `${owner.display || owner.id || 'Being'} 负责，还没有开始` };
   return { state: 'queued', nextActor: 'nobody', reason: '还没有人认领' };

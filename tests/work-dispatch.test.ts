@@ -18,8 +18,8 @@ const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
 const minute = 60_000;
-const noCheck = { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
-  next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false };
+const noCheck = (id: string) => ({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
+  next_action: `先用 @task note {"item_id":"${id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false });
 /** What the Being reads when a command is refused. */
 const refusal = (run: Promise<unknown>) => run.then(() => { throw new Error('the command was not refused'); }, (error: Error) => JSON.parse(error.message));
 
@@ -86,11 +86,11 @@ describe('1.1 开工拦: nothing starts without a check', () => {
     const id = await inHand('做报名页', { ...forCodex, acceptanceCriteria: '' });
     const before = await item(id);
     // The Being's command, the page's 开始, the page's handover to the Being, and a run the Being would do itself.
-    expect(await refusal(command('run', { item_id: id }))).toEqual(noCheck);
-    expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual(noCheck);
-    expect(await person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id })).toEqual({ status: 409, body: noCheck });
-    expect(await being(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex' })).toEqual({ status: 409, body: noCheck });
-    expect(await person(`items/${id}/dispatch`, 'POST', { scene_id: scene.scene_id, before: '' })).toEqual({ status: 409, body: noCheck });
+    expect(await refusal(command('run', { item_id: id }))).toEqual(noCheck(id));
+    expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual(noCheck(id));
+    expect(await person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id })).toEqual({ status: 409, body: noCheck(id) });
+    expect(await being(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex' })).toEqual({ status: 409, body: noCheck(id) });
+    expect(await person(`items/${id}/dispatch`, 'POST', { scene_id: scene.scene_id, before: '' })).toEqual({ status: 409, body: noCheck(id) });
     // Nothing went out, and the task is where it was: no run, no launch, no event of one.
     expect(native).toEqual([]);
     expect(told).toEqual([]);
@@ -104,7 +104,7 @@ describe('1.1 开工拦: nothing starts without a check', () => {
     expect(native).toHaveLength(1);
     // A task a person owns is held to the same.
     const theirs = await task('订场地', { ...forCodex, acceptanceCriteria: '' });
-    expect(await person(`items/${theirs}/runs`, 'POST', { scene_id: scene.scene_id })).toEqual({ status: 409, body: noCheck });
+    expect(await person(`items/${theirs}/runs`, 'POST', { scene_id: scene.scene_id })).toEqual({ status: 409, body: noCheck(theirs) });
     expect(native).toHaveLength(1);
   });
 
@@ -170,7 +170,7 @@ describe('1.3 an executor is not an owner', () => {
     // The owner did not change and no change was recorded.
     expect((await read(id)).owner).toMatchObject({ kind: 'being', reason: '这件归我跟' });
     expect((await eventsOf(id, 'owner_changed'))).toHaveLength(1);
-    await expect(command('handoff', { item_id: id, to: { kind: 'unclaimed' }, reason: '放回去' })).rejects.toThrow('to.kind 无效：只能交给 human（人）或 being。自己接手用 @work claim。');
+    await expect(command('handoff', { item_id: id, to: { kind: 'unclaimed' }, reason: '放回去' })).rejects.toThrow('to.kind 无效：只能交给 human（人）或 being。自己接手用 @task dispatch 派给自己（executor 填 self）。');
     expect(await command('handoff', { item_id: id, to: { kind: 'being', id: 't_other', display: '阿青' }, reason: '阿青更熟这一块' })).toMatchObject({ owner: { kind: 'being', id: 't_other', display: '阿青' } });
     expect(await command('handoff', { item_id: id, to: { kind: 'human', display: '泽平' }, reason: '要泽平自己定' })).toMatchObject({ owner: { kind: 'human', display: '泽平' }, nextActor: 'you' });
   });
@@ -264,16 +264,26 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     expect(await read(handed)).toMatchObject({ uiState: 'queued', nextActor: 'you', stateReason: '你负责，还没有开始' });
   });
 
-  it('is only for a task the Being owns', async () => {
-    const { native, task, command, person, item } = await service();
+  it('takes a task nobody owns for the Being (S5b 1.6.3: no claim is needed), and is refused on a task a person owns', async () => {
+    const { native, task, command, person, item, read, eventsOf } = await service();
     const id = await task('订场地');
-    const claimFirst = { ok: false, error: { code: 'forbidden_boundary', message: '派给自己只能用在 Being 自己负责的任务上。' },
-      next_action: '先用 @work claim 认领这件任务，再用 @task dispatch 派给自己', retryable: false };
-    expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual(claimFirst);
-    await command('claim', { item_id: id, reason: '我来' });
-    // The page is a person: it cannot start the Being's own run for it.
-    expect(await person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'self' })).toEqual({ status: 403, body: claimFirst });
-    expect((await item(id)).runIds).toEqual([]);
+    expect((await item(id)).owner).toBeUndefined();
+    // Giving an unclaimed task to itself is how the Being takes it: it owns the task from this run on.
+    expect(await command('run', { item_id: id, executor: 'self' })).toMatchObject({ status: 'started', executor: 'self', task_id: expect.stringMatching(/^self_/) });
+    expect(await item(id)).toMatchObject({ owner: { kind: 'being', reason: '派给自己，认领了这件任务' }, ownerHistory: [{ kind: 'being' }] });
+    expect((await eventsOf(id)).map(event => [event.type, event.owner?.kind])).toEqual([['work_created', undefined], ['owner_changed', 'being'], ['run_started', undefined]]);
+    expect(await read(id)).toMatchObject({ label: '在做', nextActor: 'being', stateReason: 'Being 自己在做' });
+
+    // A task a person owns is not taken this way, and the refusal does not send the Being to a command it was never taught.
+    const theirs = await task('订酒店');
+    await person(`items/${theirs}/owner`, 'POST', { kind: 'human', display: '泽平', reason: '我自己订' });
+    expect(await refusal(command('run', { item_id: theirs, executor: 'self' }))).toEqual({ ok: false, error: { code: 'forbidden_boundary', message: '这件任务的负责人是人，不能派给自己。' },
+      next_action: '要接手，在对话里问人；人把它交给你以后再派给自己', retryable: false });
+    // The page is a person: it cannot start the Being's own run for it, on a task nobody owns either.
+    const unowned = await task('订车');
+    expect(await person(`items/${unowned}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'self' })).toEqual({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary', message: '派给自己只能由 Being 自己来做。' } } });
+    for (const untouched of [theirs, unowned]) expect((await item(untouched)).runIds).toEqual([]);
+    expect((await item(unowned)).owner).toBeUndefined();
     expect(native).toEqual([]);
   });
 });

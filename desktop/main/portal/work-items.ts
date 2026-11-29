@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workSelfExecutor, workSelfRun, workSources, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
+import { taskAddChecks, taskChecksCap, taskDispatchSelf } from '../../shared/work-task';
 import { AgentError, type ErrorNext } from '../agent-bridge/types';
 import { gateDecisionDraft, gatePrompt } from './work-gate';
 
@@ -163,14 +164,14 @@ export function workCompletionGate(item: WorkItem, verdicts: readonly WorkVerdic
 export function workDoneGate(item: WorkItem, verdicts: readonly WorkVerdict[] | undefined):
   { code: 'forbidden_boundary' | 'missing_evidence_source'; message: string } | { verdictIds: string[] } {
   if (!item.criteria?.length)
-    return { code: 'forbidden_boundary', message: '没有检查项，不能算做完。先用 @work criteria 写下怎么算做完，交出成果并逐条判定，再交代做完。' };
+    return { code: 'forbidden_boundary', message: `没有检查项，不能算做完。先用 ${taskAddChecks(item.id)} 写下怎么算做完，交出成果并逐条判定，再交代做完。` };
   const delivery = workLatestDelivery(item);
   const results = workCriterionResults(item, verdicts);
   const name = (row: typeof results[number]) => `第 ${row.number} 条「${row.criterion.text}」`;
   const unpassed = results.flatMap(row => row.result === 'pass' ? [] : [name(row) + (!row.verdict ? '还没有判定'
     : row.result === 'pending' ? '待看，还没有下结论' : workUnpassedResults[row.result as keyof typeof workUnpassedResults])]);
   if (unpassed.length) return { code: 'forbidden_boundary', message: `还不能算做完：${unpassed.join('；')}。${delivery
-    ? `每条检查项对第 ${delivery.version} 版成果都要有「通过」的判定。` : '还没有成果：先交出成果（执行器交付，或 @work deliver 登记），再逐条判定。'}` };
+    ? `每条检查项对第 ${delivery.version} 版成果都要有「通过」的判定。` : '还没有成果：派给执行器的等它交回；自己做的用 @task verify 判第一条，带上 evidence（做了什么、在哪能看到），那句话登记成第 1 版成果。'}` };
   const weak = results.flatMap(row => {
     const { source, evidence } = row.verdict!;
     if (source === 'human_confirmed') return [];
@@ -195,6 +196,9 @@ function decisionDraft(input: { question?: unknown; options?: unknown; recommend
   return { question, options, recommendation: optionalText(input.recommendation, 'recommendation'), rule: optionalText(input.rule, 'rule', 1000) };
 }
 
+/** What a decision that went with its item answers to anyone who would still settle it. */
+const withdrawnMessage = '这张决定卡已经作废：它所在的任务被放回了，问题随之撤回。';
+
 /** Saves a decision together with its `decision_opened` event. */
 function openDecision(data: WorkData, draft: ReturnType<typeof decisionDraft>, workId: string | undefined, actor: WorkEventActor, sceneId = actor.sceneId) {
   const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, ...draft, status: 'open', createdAt: Date.now(), createdBy: workActorName(actor), sceneId };
@@ -202,6 +206,24 @@ function openDecision(data: WorkData, draft: ReturnType<typeof decisionDraft>, w
   recordWorkEvent(data, { type: 'decision_opened', workId, actor, source: workActorSource(actor),
     cause: { kind: 'decision', ref: decision.id }, title: `待你决定：${draft.question}`, detail: draft.recommendation && `建议：${draft.recommendation}` });
   return decision;
+}
+
+/**
+ * A delivery made outside a run gets the next version and does not pretend to be an executor's result: the record and
+ * the event name who registered it. A person's is confirmed by the person; a Being's is its own report.
+ */
+function recordDelivery(data: WorkData, item: WorkItem, summary: string, files: WorkDeliveryFile[], actor: WorkEventActor) {
+  const at = Date.now();
+  const source = actor.kind === 'human' ? 'human_confirmed' as const : 'self_report' as const;
+  const delivery: WorkDelivery = { id: 'delivery_' + randomUUID(), version: nextWorkDeliveryVersion(item), at, summary, files, source, registeredBy: workActorName(actor) };
+  (item.deliveries ??= []).push(delivery);
+  item.latestDelivery = { version: delivery.version, deliveryId: delivery.id, at, files: delivery.files, source, registeredBy: delivery.registeredBy };
+  item.updatedAt = at;
+  recordWorkEvent(data, { type: 'delivery_ready', workId: item.id, actor, source, deliveryVersion: delivery.version,
+    cause: { kind: 'delivery', ref: delivery.id },
+    title: `成果就绪：第 ${delivery.version} 版（${source === 'human_confirmed' ? '人确认' : 'Being 自报'}）${delivery.files.length ? `，${delivery.files.length} 个文件` : ''}`,
+    detail: summary, wake: actor.kind === 'human' ? { class: 'delivery_ready', sceneId: workScene(data, item.id) } : undefined });
+  return delivery;
 }
 
 /** A time the way a person reads it, in the machine's own zone. */
@@ -453,7 +475,7 @@ export class WorkItems {
    * millisecond keep that order too: the one saved later comes first.
    */
   async decisions(endpoint: string, workId?: string) {
-    const order = { open: 0, deferred: 1, decided: 2 };
+    const order = { open: 0, deferred: 1, decided: 2, withdrawn: 3 };
     return ((await this.read(endpoint)).decisions || []).map((row, saved) => ({ row, saved })).filter(({ row }) => !workId || row.workId === workId)
       .sort((a, b) => order[a.row.status] - order[b.row.status] || b.row.createdAt - a.row.createdAt || b.saved - a.saved).map(({ row }) => row);
   }
@@ -473,6 +495,7 @@ export class WorkItems {
       if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
       if (decision.status === 'decided')
         throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了：${decision.options.find(row => row.id === decision.choice)?.label}`, 409);
+      if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage, 409);
       const option = decision.options.find(row => row.id === input.choice);
       if (!option) throw new WorkError('invalid_argument',
         `choice 不在选项里${typeof input.choice === 'string' ? `：${input.choice}` : ''}。可选：${decision.options.map(row => `${row.id}（${row.label}）`).join('、')}`);
@@ -499,6 +522,7 @@ export class WorkItems {
       const decision = data.decisions!.find(row => row.id === id);
       if (!decision) throw new WorkError('not_found', `决定不存在：${id}`, 404);
       if (decision.status === 'decided') throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了，不能再暂缓。`, 409);
+      if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage, 409);
       Object.assign(decision, { status: 'deferred', deferReason: reason, reviewAt: input.reviewAt });
       recordWorkEvent(data, { type: 'decision_deferred', workId: decision.workId, actor: input.actor, source: workActorSource(input.actor),
         cause: { kind: 'decision', ref: decision.id }, title: `决定暂缓：${decision.question}`, detail: reason });
@@ -561,8 +585,25 @@ export class WorkItems {
       return criterion;
     });
   }
+  /** `@task note` with an `item_id`: checks added to a task that exists, all of them in one write or none. The task has `taskChecksCap` at most. */
+  async addCriteria(endpoint: string, itemId: string, texts: string[], by: WorkEventActor) {
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      const had = item.criteria?.length || 0;
+      if (had + texts.length > taskChecksCap) throw new WorkError('invalid_argument', `这件任务已有 ${had} 条检查项，再加 ${texts.length} 条就超过 ${taskChecksCap} 条了。`, 400,
+        { next_action: `最多还能加 ${taskChecksCap - had} 条；检查项只能加不能改，挑最要紧的加`, retryable: false });
+      const at = Date.now();
+      const added = texts.map((text): WorkCriterion => ({ id: 'crit_' + randomUUID(), text, addedAt: at, addedBy: workActorName(by) }));
+      (item.criteria ??= []).push(...added);
+      item.updatedAt = at;
+      for (const criterion of added) recordWorkEvent(data, { type: 'work_updated', workId: item.id, actor: by, source: workActorSource(by), title: `新增检查项：${criterion.text}` });
+      return item;
+    });
+  }
   /** A verdict judges one criterion on the latest delivery. Judging the same pair again adds a verdict and keeps the earlier ones. */
-  async addVerdict(endpoint: string, itemId: string, input: Pick<WorkVerdict, 'criterionId' | 'result' | 'evidence' | 'judgedBy' | 'source'> & { deliveryVersion?: number; actor: WorkEventActor }) {
+  async addVerdict(endpoint: string, itemId: string, input: Pick<WorkVerdict, 'criterionId' | 'result' | 'evidence' | 'judgedBy' | 'source'> & { deliveryVersion?: number; actor: WorkEventActor;
+    /** The item has no delivery yet and the judge did the work itself: its evidence is registered as the delivery this verdict judges, in the same write. */
+    selfReport?: boolean }) {
     const criterionId = requiredText(input.criterionId, 'criterionId', '请指明判的是哪条检查项。', 80);
     const result = oneOf(input.result, 'result', workVerdictResults);
     const evidence = requiredText(input.evidence, 'evidence', '判定必须写明证据：看到什么、跑了什么、在哪一行。', 4000);
@@ -577,6 +618,7 @@ export class WorkItems {
       const item = workItem(data, itemId);
       const criterion = item.criteria?.find(row => row.id === criterionId);
       if (!criterion) throw new WorkError('not_found', `检查项不属于这个任务：${criterionId}`, 404);
+      if (input.selfReport && !workLatestDelivery(item)) recordDelivery(data, item, evidence, [], input.actor);
       const delivery = workLatestDelivery(item);
       if (!delivery) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409);
       if (input.deliveryVersion !== undefined && input.deliveryVersion !== delivery.version)
@@ -591,27 +633,10 @@ export class WorkItems {
       return verdict;
     });
   }
-  /**
-   * Records a delivery made outside a run, e.g. a fix finished in another editor while the last run failed.
-   * It gets the next version and does not pretend to be an executor's result: the event and the record name the registrant.
-   */
+  /** Records a delivery made outside a run, e.g. a fix finished in another editor while the last run failed (`recordDelivery`). */
   async registerDelivery(endpoint: string, itemId: string, input: { summary: string; files: WorkDeliveryFile[]; actor: WorkEventActor }) {
     const summary = requiredText(input.summary, 'summary', '请写明这次交付做了什么、在哪里改的。', 4000);
-    return this.update(endpoint, data => {
-      const item = workItem(data, itemId);
-      const at = Date.now();
-      const source = input.actor.kind === 'human' ? 'human_confirmed' as const : 'self_report' as const;
-      const delivery: WorkDelivery = { id: 'delivery_' + randomUUID(), version: nextWorkDeliveryVersion(item), at, summary,
-        files: input.files, source, registeredBy: workActorName(input.actor) };
-      (item.deliveries ??= []).push(delivery);
-      item.latestDelivery = { version: delivery.version, deliveryId: delivery.id, at, files: delivery.files, source, registeredBy: delivery.registeredBy };
-      item.updatedAt = at;
-      recordWorkEvent(data, { type: 'delivery_ready', workId: item.id, actor: input.actor, source, deliveryVersion: delivery.version,
-        cause: { kind: 'delivery', ref: delivery.id },
-        title: `成果就绪：第 ${delivery.version} 版（${source === 'human_confirmed' ? '人确认' : 'Being 自报'}）${delivery.files.length ? `，${delivery.files.length} 个文件` : ''}`,
-        detail: summary, wake: input.actor.kind === 'human' ? { class: 'delivery_ready', sceneId: workScene(data, item.id) } : undefined });
-      return delivery;
-    });
+    return this.update(endpoint, data => recordDelivery(data, workItem(data, itemId), summary, input.files, input.actor));
   }
   /**
    * A person confirms the item is done. `closed` has three writers: this, `endTurn` with `done`, and `cancelWork`.
@@ -639,7 +664,7 @@ export class WorkItems {
   /** A person cancels the item. A cancelled run does not come here: it ends the run, not the item. */
   async cancelWork(endpoint: string, itemId: string, input: { reason: string; by: WorkEventActor }) {
     const reason = requiredText(input.reason, 'reason', '取消任务必须写明原因。', 1000);
-    if (input.by.kind !== 'human') throw new WorkError('forbidden_boundary', '取消任务要由人来做。你可以用 @work wait 把它标成等你决定，写明为什么建议取消。', 403);
+    if (input.by.kind !== 'human') throw new WorkError('forbidden_boundary', '取消任务要由人来做。你可以用 @task end 的 ask 问人要不要取消，写明为什么建议取消。', 403);
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
       if (item.closed) throw new WorkError('already_exists', closedMessage(item.closed), 409);
@@ -708,7 +733,7 @@ export class WorkItems {
         const owner = item.owner;
         throw new WorkError('forbidden_boundary', owner && owner.kind !== 'unclaimed'
           ? `这个任务的负责人是${owner.display || owner.id || workOwnerKinds[owner.kind]}，不是你。只有负责人能交代它的去向。`
-          : '这个任务的负责人是待认领，还不是你。先用 @work claim 认领，再交代它的去向。', 403);
+          : `这个任务的负责人是待认领，还不是你。先用 ${taskDispatchSelf(item.id)} 派给自己（待认领的任务这样就归你），再交代它的去向。`, 403);
       }
       const at = Date.now();
       let handle: WorkWaitHandle | undefined;
@@ -716,7 +741,13 @@ export class WorkItems {
       let decision: WorkDecision | undefined;
       let source = workActorSource(actor);
       let said = reason;
+      // Decisions on the item nobody has answered. A person who deferred one has not answered it either.
+      const unanswered = data.decisions!.filter(row => row.workId === item.id && (row.status === 'open' || row.status === 'deferred'));
       if (outcome === 'done') {
+        // A question that was put to a person is answered before the item it is about is called done.
+        const open = unanswered.filter(row => row.status === 'open');
+        if (open.length) throw new WorkError('forbidden_boundary', `还不能算做完：这件任务上有 ${open.length} 张决定卡还没有人答：${open.map(row => `「${row.question}」`).join('、')}。`, 409,
+          { next_action: `等人答：@task end {"item_id":"${item.id}","outcome":"waiting","decision_id":"${open[0].id}"}，答了你会被叫醒；不等了就先撤回那张卡：@task end {"item_id":"${item.id}","outcome":"drop","reason":"…"}，放回时卡随之作废`, retryable: false });
         guard?.(item, data);
         const gate = workDoneGate(item, data.verdicts);
         if ('code' in gate) throw new WorkError(gate.code, gate.message, 409);
@@ -749,6 +780,7 @@ export class WorkItems {
           if (!waited || waited.workId !== item.id) throw new WorkError('not_found', `这个任务上没有这个决定：${ref}`, 404);
           if (waited.status !== 'open') throw new WorkError('invalid_argument', waited.status === 'decided'
             ? `这个决定已经定了（${waited.options.find(row => row.id === waited.choice)?.label}），没有可等的。按决定接着做，或交代别的去向。`
+            : waited.status === 'withdrawn' ? '这个决定已经作废了（任务放回时撤回的），不能拿来等。还要人定，就重新问一次（outcome: ask）。'
             : '这个决定被暂缓了，不是待定的，不能拿来等。要人现在定，就重新问一次（outcome: ask）。');
           handle = { kind: 'decision', ref };
           waiting = { kind: 'human_decision', detail: detail || waited.question, since: at, handle };
@@ -763,7 +795,7 @@ export class WorkItems {
           if (!delivery) throw new WorkError('invalid_argument', '还没有成果，没有可以请人看的。先交出成果，再请人检查。');
           if (!pending.length) throw new WorkError('invalid_argument', item.criteria?.length
             ? `第 ${delivery.version} 版成果的检查项都判过了，没有待看的。全部通过就交代做完（outcome: done），有没通过的就重做或放回。`
-            : '这个任务没有检查项，没有可以请人逐条看的。先用 @work criteria 加检查项。');
+            : `这个任务没有检查项，没有可以请人逐条看的。先用 ${taskAddChecks(item.id)} 加检查项。`);
           handle = { kind: 'check', ref: String(delivery.version) };
           waiting = { kind: 'human_check', detail: detail || `第 ${delivery.version} 版成果还有 ${pending.length} 条检查待看`, since: at, handle };
         }
@@ -774,7 +806,15 @@ export class WorkItems {
         handle = { kind: 'decision', ref: decision.id };
         item.waiting = { kind: 'human_decision', detail: decision.question, since: at, handle };
         said = decision.question;
-      } else clearWaiting(data, item, actor, `放回排队：${reason}`);
+      } else {
+        clearWaiting(data, item, actor, `放回排队：${reason}`);
+        // What was asked about the item goes back with it: nobody is on it, so nobody waits for the answer.
+        for (const row of unanswered) {
+          Object.assign(row, { status: 'withdrawn', deferReason: undefined, reviewAt: undefined });
+          recordWorkEvent(data, { type: 'decision_withdrawn', workId: item.id, actor, source: workActorSource(actor), cause: { kind: 'decision', ref: row.id },
+            title: `决定作废：${row.question}`, detail: '任务被放回，这张没有人答的决定卡随之作废。' });
+        }
+      }
       endSelfRun(data, item, outcome === 'done', at);
       item.updatedAt = at;
       item.lastEnd = { outcome, at, by: actor, reason: said, handle };

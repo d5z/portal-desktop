@@ -463,19 +463,25 @@ export class WorkBoardModel extends Store {
         this.record(data, id, 'work_updated', `加了第 ${criteria.length} 条标准`, text);
       });
   }
-  /** Rewrite 要做什么. Criteria are not edited here: they can only be added. */
-  edit(task: WorkTaskView, fields: { title: string; goal: string; nonGoals: string[]; specification: string }) {
+  /**
+   * Rewrite 要做什么. Criteria are not edited here: they can only be added. `workdir` is given when the working directory
+   * changes: `project:<id>` is that project's directory, `isolated` an empty one per execution, `none` no directory.
+   * A task keeps its project when its directory becomes an empty one or none.
+   */
+  edit(task: WorkTaskView, { workdir, ...fields }: { title: string; goal: string; nonGoals: string[]; specification: string; workdir?: string }) {
     const { item } = task;
+    const where = workdir === undefined ? {} : workdir.startsWith('project:') ? { projectId: workdir.slice('project:'.length), workdirPolicy: 'project' as const }
+      : { workdirPolicy: workdir as 'isolated' | 'none' };
     const next = {
       title: fields.title, description: item.description, projectId: item.projectId, executor: item.executor, modelSelection: item.modelSelection,
       priority: item.priority, labels: item.labels, dueDate: item.dueDate, parentId: item.parentId,
-      goal: fields.goal, specification: fields.specification, acceptanceCriteria: item.acceptanceCriteria, nonGoals: fields.nonGoals,
+      goal: fields.goal, specification: fields.specification, acceptanceCriteria: item.acceptanceCriteria, nonGoals: fields.nonGoals, ...where,
     };
     return this.act('改动没有存下来', '你写的还在表单里，再点一次「存下来」。',
       () => this.request(`items/${item.id}`, '改任务', 'PATCH', { ...next, expectedVersion: item.planHistory?.at(-1)?.version || 1 }),
       data => {
-        this.change(data, item.id, fields);
-        this.record(data, item.id, 'work_updated', '你改了「要做什么」');
+        this.change(data, item.id, { ...fields, ...where });
+        this.record(data, item.id, 'work_updated', workdir === undefined ? '你改了「要做什么」' : '你改了「要做什么」和工作目录');
       });
   }
   complete(task: WorkTaskView) {

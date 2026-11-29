@@ -10,7 +10,7 @@ import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, wor
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
-import { taskChecksNextAction, taskChildFields, taskEndOutcomes, taskManual, taskVerbs, type TaskVerb } from '../../shared/work-task';
+import { taskAddChecks, taskChecksCap, taskChecksNextAction, taskChildFields, taskEndOutcomes, taskManual, taskSelfEvidenceBytes, taskVerbs, type TaskVerb } from '../../shared/work-task';
 import { scheduleMessage } from '../../shared/work-schedule-message';
 import type { ClientChat } from '../chat/proxy';
 import { heldItem, turnGate } from './work-gate';
@@ -85,8 +85,8 @@ function settleRun(item: WorkItem) {
 /** Starting work needs something to check the result against, and an item that has ended does not start again. Every way a run starts comes through here. */
 function requireStartable(item: WorkItem) {
   if (item.closed) throw new WorkError('already_exists', closedMessage(item.closed), 409);
-  if (!item.criteria?.length) throw new WorkError('forbidden_boundary', '这件事还没有检查项，先用 @work criteria 加至少一条再开工。', 409,
-    { next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false });
+  if (!item.criteria?.length) throw new WorkError('forbidden_boundary', '这件事还没有检查项，先用 @task note 加至少一条再开工。', 409,
+    { next_action: `先用 ${taskAddChecks(item.id)} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false });
 }
 
 /** A run of the item is still out, so another one does not start. The answer names the run and how to look at it. */
@@ -144,8 +144,8 @@ async function routeFailure(response: Response) {
 function taskChecks(value: unknown) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new WorkError('invalid_argument', 'checks 只收数组：一条检查项一个元素。', 400, { next_action: taskChecksNextAction, retryable: false });
-  if (value.length > 20 || !value.every(text => typeof text === 'string' && text.trim() && Buffer.byteLength(text) <= 400))
-    throw new WorkError('invalid_argument', 'checks 最多 20 条，每条是一句不超过 400 字节的文字。', 400, { next_action: taskChecksNextAction, retryable: false });
+  if (value.length > taskChecksCap || !value.every(text => typeof text === 'string' && text.trim() && Buffer.byteLength(text) <= 400))
+    throw new WorkError('invalid_argument', `checks 最多 ${taskChecksCap} 条，每条是一句不超过 400 字节的文字。`, 400, { next_action: taskChecksNextAction, retryable: false });
   return (value as string[]).map(text => text.trim());
 }
 
@@ -1010,11 +1010,19 @@ export class WorkNetwork {
       const item = data.items.find(row => row.id === id);
       if (!item) throw new AgentError('工作不存在。', 404);
       requireStartable(item);
-      if (actor.kind !== 'being' || item.owner?.kind !== 'being') throw new WorkError('forbidden_boundary', '派给自己只能用在 Being 自己负责的任务上。', 403,
-        { next_action: '先用 @work claim 认领这件任务，再用 @task dispatch 派给自己', retryable: false });
+      if (actor.kind !== 'being') throw new WorkError('forbidden_boundary', '派给自己只能由 Being 自己来做。', 403);
+      if (item.owner?.kind === 'human') throw new WorkError('forbidden_boundary', '这件任务的负责人是人，不能派给自己。', 403,
+        { next_action: '要接手，在对话里问人；人把它交给你以后再派给自己', retryable: false });
       const out = this.runOut(item, data, tasks);
       if (out) throw runStillOut(id, out);
       if (this.unsettled(endpoint, item, data)) throw new AgentError('任务已在安排或执行中。', 409);
+      // Giving a task nobody owns to itself is how a Being takes it: it owns the task from this run on.
+      if (item.owner?.kind !== 'being') {
+        const owner = { kind: 'being' as const, since: Date.now(), reason: '派给自己，认领了这件任务' };
+        item.owner = owner;
+        (item.ownerHistory ??= []).push({ ...owner });
+        recordWorkEvent(data, { type: 'owner_changed', workId: id, actor, source: 'self_report', owner: { kind: 'being' }, title: `负责人改为 ${workOwnerKinds.being}`, detail: owner.reason });
+      }
       item.runIds.push(taskId);
       item.activeRun = { taskId };
       item.updatedAt = Date.now();
@@ -1675,7 +1683,7 @@ export class WorkNetwork {
     else if (command === 'handoff') {
       const to = input.to as { kind?: unknown; id?: unknown; display?: unknown } | undefined;
       // An executor is not an owner. `setOwner` refuses it and says what to use instead.
-      if (to?.kind !== 'human' && to?.kind !== 'being' && to?.kind !== 'executor') throw new WorkError('invalid_argument', 'to.kind 无效：只能交给 human（人）或 being。自己接手用 @work claim。');
+      if (to?.kind !== 'human' && to?.kind !== 'being' && to?.kind !== 'executor') throw new WorkError('invalid_argument', 'to.kind 无效：只能交给 human（人）或 being。自己接手用 @task dispatch 派给自己（executor 填 self）。');
       await this.items.setOwner(endpoint, itemId, { kind: to.kind as 'human' | 'being', id: to.id as string | undefined, display: to.display as string | undefined, reason: input.reason as string, actor });
     } else if (command === 'wait') {
       await this.items.setWaiting(endpoint, itemId, input.clear === true ? null : { kind: input.kind, on: input.on, detail: input.detail } as never,
@@ -1775,6 +1783,16 @@ export class WorkNetwork {
       return `{"ok":true,"view":${JSON.stringify(board.view)},"items":[\n${board.items.map(row => JSON.stringify({ item_id: row.id, title: row.title, label: row.label, nextActor: row.nextActor,
         stateReason: row.resume.pickUp, owner: row.resume.owner, goal: row.resume.why, checks: row.verdictSummary.total })).join(',\n')}\n]}`;
     }
+    if (verb === 'note' && input.item_id !== undefined) {
+      // With an `item_id` it adds checks to a task that exists, and changes nothing else of it.
+      const { id } = await item(input.item_id);
+      const others = Object.keys(input).filter(key => key !== 'item_id' && key !== 'checks');
+      const checks = taskChecks(input.checks);
+      if (others.length || !checks.length) throw new WorkError('invalid_argument', others.length ? `带 item_id 的 @task note 只给已有任务补检查项，不改别的：${others.join('、')} 不收。` : '没有要加的检查项：checks 至少一条。', 400,
+        { next_action: `只带 item_id 和 checks：${taskAddChecks(id)}`, retryable: false });
+      const { criteria } = await this.items.addCriteria(endpoint, id, checks, actor);
+      return ok({ ...await view(id), checks: criteria!.length, added: checks.length });
+    }
     if (verb === 'note') {
       const parent = input.parent === undefined ? undefined : await item(input.parent);
       // Without an origin of its own, a task taken down in the turn after a message of the person comes from those words.
@@ -1813,7 +1831,7 @@ export class WorkNetwork {
       const ending = await item(input.item_id), { id } = ending;
       if (!(taskEndOutcomes as readonly unknown[]).includes(input.outcome))
         throw new WorkError('invalid_argument', `outcome 只能是 ${taskEndOutcomes.join(' / ')}。`, 400, { next_action: 'done 是做完，waiting 是在等，ask 是要问，drop 是放回（带 reason）', retryable: false });
-      // What the Being did itself is handed in by judging its checks. Until then the store would send it to `@work deliver`, which is not a verb of `@task`.
+      // What the Being did itself is handed in by judging its checks, so that is what it is told to do first.
       if (input.outcome === 'done' && workSelfRun(ending.activeRun?.taskId) && !workLatestDelivery(ending))
         throw new WorkError('forbidden_boundary', '还不能算做完：这件任务的检查项还没有判过。', 409,
           { next_action: `先用 @task verify 逐条判（check 从 1 到 ${ending.criteria?.length || 0}，证据要能复查），每条都通过再交代 done`, retryable: false });
@@ -1825,13 +1843,18 @@ export class WorkNetwork {
     const criterion = typeof check === 'number' ? target.criteria?.[check - 1] : target.criteria?.find(row => row.id === check);
     if (!criterion) throw new WorkError('not_found', `这件任务没有这条检查项：${JSON.stringify(check)}`, 404,
       { next_action: target.criteria?.length ? `check 填 1 到 ${target.criteria.length} 的序号，或那条检查项的编号（@task here 里的 criterionId）` : '这件任务还没有检查项，没有可判的', retryable: false });
-    if (!workLatestDelivery(target)) {
+    // What the Being did itself has no executor to hand it in. The first check it judges hands it in: the evidence of that
+    // verdict says what was done and where it can be seen, and is registered as the delivery, the Being's own report.
+    const selfReport = !workLatestDelivery(target);
+    if (selfReport) {
       if (!workSelfRun(target.activeRun?.taskId)) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409,
         { next_action: `自己做的：先 @task dispatch {"item_id":"${target.id}","executor":"self"}，做完再判；派给执行器的：等它交回成果再判`, retryable: false });
-      // What the Being did itself has no executor to hand it in. The first check it judges registers it, as the Being's own report.
-      await this.items.registerDelivery(endpoint, target.id, { summary: `Being 自己做的这一次（${target.activeRun!.taskId}），判第一条检查项时登记`, files: [], actor });
+      const { evidence } = input;
+      if (typeof evidence !== 'string' || !evidence.trim() || Buffer.byteLength(evidence.trim()) > taskSelfEvidenceBytes)
+        throw new WorkError('invalid_argument', `自己做的任务，第一次判要带 evidence：一句不超过 ${taskSelfEvidenceBytes} 字节的话，写做了什么、在哪能看到。这句话登记成第 1 版成果。`, 400,
+          { next_action: `补上 evidence 再发一次：@task verify {"item_id":"${target.id}","check":${target.criteria!.indexOf(criterion) + 1},"result":${JSON.stringify(input.result ?? '…')},"evidence":"做了什么、在哪能看到"}`, retryable: false });
     }
-    await this.items.addVerdict(endpoint, target.id, { criterionId: criterion.id, result: input.result as never, evidence: input.evidence as string, source: 'verified', judgedBy: workActorName(actor), actor });
+    await this.items.addVerdict(endpoint, target.id, { criterionId: criterion.id, result: input.result as never, evidence: input.evidence as string, source: 'verified', judgedBy: workActorName(actor), actor, selfReport });
     const data = await this.items.read(endpoint);
     return ok({ ...await view(target.id), check: target.criteria!.indexOf(criterion) + 1, criterionId: criterion.id, result: input.result,
       verdictSummary: workVerdictSummary(data.items.find(row => row.id === target.id)!, data.verdicts) });
@@ -1971,7 +1994,7 @@ export class WorkNetwork {
       }
       const project = await this.projects.add(endpoint, { directory }, goalId);
       if (created !== undefined) this.log('work-project-added', JSON.stringify({ directory, created, source: 'being' }));
-      return JSON.stringify({ project, usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
+      return JSON.stringify({ project, usage: '用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。' });
     }
     if (id.startsWith('directory ')) {
       const directory: unknown = JSON.parse(id.slice('directory '.length));
@@ -1993,7 +2016,7 @@ export class WorkNetwork {
     }
     const snapshot = await this.snapshot();
     if (id === 'agents') return JSON.stringify(snapshot.agents);
-    if (id === 'projects') return JSON.stringify({ projects: snapshot.projects, usage: 'Use @work project <project_id> to read a project and its tasks.' });
+    if (id === 'projects') return JSON.stringify({ projects: snapshot.projects, usage: '往项目里记任务：@task note {"title":"…","projectId":"<项目的 id>","checks":["…"]}；任务的状态看 @task board。' });
     if (!id) return JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: snapshot.items, tasks: snapshot.tasks.map(({ userMessage: _message, ...task }) => task) });
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));

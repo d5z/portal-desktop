@@ -849,6 +849,75 @@ describe('decision card', () => {
   });
 });
 
+describe('what S5a left open on the page (SPEC-S5b 1.6)', () => {
+  it('1.6.10 a card whose task was put back is one line that offers nothing to choose', async () => {
+    const board = await sampleBoard();
+    const html = renderToStaticMarkup(createElement(WorkDecisionCard, { decision: { ...board.data.decisions[0], status: 'withdrawn' }, busy: false, onDecide() {}, onDefer() {} }));
+    expect(html).toContain('<strong>已作废</strong>：旧订单要不要按新税率重算？');
+    expect(readable(html)).toContain('任务被放回，这个问题跟着撤回了');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('<article');
+    expect(found(readable(html), [...forbidden, ...retired])).toEqual([]);
+  });
+
+  it('1.6.5 「改一改」 offers the working directory: each project, an empty directory per execution, or none', async () => {
+    const board = await sampleBoard();
+    const form = (id: string) => {
+      board.open(id);
+      const html = render(board, { detail: 'edit' });
+      return /<form[^>]*aria-label="改「要做什么」".*?<\/form>/s.exec(html)![0];
+    };
+    const options = (html: string) => [.../<label>工作目录<select[^>]*>(.*?)<\/select>/s.exec(html)![1].matchAll(/<option value="([^"]*)"( selected="")?>([^<]*)<\/option>/g)].map(match => [match[1], match[3], !!match[2]]);
+    // A task in a project that has been executed: its project is the one chosen, and it is told what it may still change to.
+    const hero = form('work_sample_hero');
+    expect(options(hero)).toEqual([
+      ['project:proj_sample_site', '官网改版 · /Users/you/Projects/site', true], ['project:proj_sample_billing', '结算服务 · /Users/you/Projects/billing', false],
+      ['isolated', '每次执行单独开一个空目录', false], ['none', '不需要目录', false]]);
+    expect(readable(hero)).toContain('已经执行过的任务不能换到另一个项目的目录；可以改成单独的空目录，或不需要目录。');
+    // One that needs none and was never executed: none is chosen and there is nothing to warn about.
+    const notes = form('work_sample_notes');
+    expect(options(notes).filter(option => option[2])).toEqual([['none', '不需要目录', true]]);
+    expect(readable(notes)).not.toContain('已经执行过的任务');
+    // One with neither a project nor a choice says so, and that is the one chosen.
+    const bare = await board.dispatch(workDraftFromSentence('整理一下上周的会议记录', board.data));
+    expect(options(form(bare!))[0]).toEqual(['', '没有指定', true]);
+    expect(found(readable(hero + notes), [...forbidden, ...retired])).toEqual([]);
+  });
+
+  it('1.6.5 saving sends the directory with 要做什么 only when it changed: a project by its id, the other two with the project as it was', async () => {
+    const sent: { url: string; body: Record<string, unknown> }[] = [];
+    const sample = workSample(NOW);
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'PATCH') sent.push({ url: url.replace('beings://desktop/api/work/', ''), body: JSON.parse(String(init.body)) });
+      const body = url.includes('/api/subagent/tasks') ? { endpoint: ENDPOINT, tasks: [], items: sample.items, projects: sample.projects, goals: [] }
+        : url.includes('/events') ? { ok: true, data: { events: [], latest: 0, hasMore: false } } : { ok: true, data: [] };
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    const board = new WorkBoardModel(work, () => NOW);
+    await board.load();
+    expect(board.mode).toBe('live');
+    const notes = () => board.tasks.find(row => row.item.id === 'work_sample_notes')!;
+    const fields = { title: notes().item.title, goal: notes().item.goal!, nonGoals: [], specification: '' };
+    expect(notes().item).toMatchObject({ projectId: 'proj_sample_site', workdirPolicy: 'none' });
+
+    expect(await board.edit(notes(), fields)).toBe(true);
+    expect(sent.at(-1)!.url).toBe('items/work_sample_notes');
+    expect(sent.at(-1)!.body).toMatchObject({ projectId: 'proj_sample_site', title: fields.title });
+    expect(sent.at(-1)!.body).not.toHaveProperty('workdirPolicy');
+
+    expect(await board.edit(notes(), { ...fields, workdir: 'project:proj_sample_billing' })).toBe(true);
+    expect(sent.at(-1)!.body).toMatchObject({ projectId: 'proj_sample_billing', workdirPolicy: 'project' });
+    expect(await board.edit(notes(), { ...fields, workdir: 'isolated' })).toBe(true);
+    expect(sent.at(-1)!.body).toMatchObject({ projectId: 'proj_sample_site', workdirPolicy: 'isolated' });
+    expect(await board.edit(notes(), { ...fields, workdir: 'none' })).toBe(true);
+    expect(sent.at(-1)!.body).toMatchObject({ projectId: 'proj_sample_site', workdirPolicy: 'none' });
+    expect(sent).toHaveLength(4);
+  });
+});
+
 describe('one-sentence dispatch', () => {
   const dispatch = (fields: Partial<Parameters<typeof WorkDispatch>[0]>, board: WorkBoardModel) => renderToStaticMarkup(createElement(WorkDispatch, {
     data: board.data, projectId: '', busy: false, onDispatch: async () => undefined, onOpen() {}, ...fields,

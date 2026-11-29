@@ -9,6 +9,7 @@ import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
 import { HistoryCache } from '../desktop/renderer/chat/services/history-cache';
 import { workDraftLink } from '../desktop/renderer/shared/lib/navigation';
 import { workUiStates, type WorkUiState } from '../desktop/shared/work';
+import { taskManual, taskVerbs } from '../desktop/shared/work-task';
 
 it('sends the Work handover instructions with the selected scene and keeps the visible message short', () => {
   const text = '请接管这项 Work 任务。';
@@ -61,7 +62,7 @@ it('scopes Being interaction by task state without dispatching on review or prog
     waiting_check: [`@work results ${item}`, '@work result <result_id>', 'planVersion、goalRevision', '无法核验', '只做评估'],
     // 在做 is a run that is out, or a task the Being owns that passed every check and only waits for its account.
     doing: [`@work status ${item}`, '结合 activeRun', '读 stateReason 分清是哪一种在做', '任务由你负责、检查全部通过、只差你交代（nextActor 是 being）：证据能复查就用 @task end 的 done 交代做完'],
-    queued: ['为什么还没有开始', '还没有检查项', '@work criteria', '等我明确要求开工后再派发'],
+    queued: ['为什么还没有开始', '还没有检查项', `@task note {"item_id":"${item}","checks":["…"]}`, '等我明确要求开工后再派发'],
     done: ['acceptedDeliveryVersion', '任务已经结束，只读'],
     cancelled: [`@work results ${item}`, '不推测取消原因', '任务已经结束，只读'],
   };
@@ -89,41 +90,30 @@ it('allows subagent commands without a separate client-side configuration gate',
   expect(canUseComposerCommand('ui', {}, configure)).toBe(true);
   expect(configure).not.toHaveBeenCalled();
 });
-it('exposes Work and its client operations through slash commands without leaking instruction text into messages', () => {
+it('teaches /work the seven verbs of @task and nothing of @work, without leaking instruction text into messages (S5b 1.6.7)', () => {
   const text = '/work 在 Project-A 生成一份测试 HTML';
   expect(parseComposerCommands(text).commands).toEqual(['work']);
   expect(matchingComposerCommands('项目').map(command => command.id)).toEqual(['work']);
   const request = withComposerCommandContext(text, false);
-  for (const executor of ['内置 Subagent（internal）', 'Codex（codex）', 'DeepSeek（deepseek）']) expect(request).toContain(executor);
-  expect(request).toContain('@work agents');
-  expect(request).toContain('新任务排队中，省略未指定的属性');
-  expect(request).toContain('acceptanceCriteria 的每一行成为任务的一条检查项');
-  expect(request).toContain('没有检查项的任务不能开工');
+  // The manual a Being reads with `@task help`, word for word, and the seven verbs by name.
+  expect(request).toContain(taskManual);
+  expect(request).toContain(`七个动词 ${Object.keys(taskVerbs).join('、')}`);
+  expect(Object.keys(taskVerbs)).toEqual(['note', 'plan', 'dispatch', 'end', 'verify', 'here', 'board']);
+  // No command of @work is taught on this path any more: not the ones with a verb of @task, and not the ones without.
+  expect(request).not.toContain('@work');
+  for (const gone of ['内置 Subagent（internal）', 'acceptanceCriteria', 'create-goal', 'add-project', 'automate', 'scene_id']) expect(request).not.toContain(gone);
   expect(request).toContain('等你、等别人、等你检查、在做、排队中、已做完、已取消');
-  expect(request).toContain('回复时用返回的 label，不能直接设置');
+  expect(request).toContain('回复时照抄返回的 label，不能直接设置');
   for (const column of ['backlog', 'in_progress', 'blocked', '待规划', '已阻塞', 'stage']) expect(request).not.toContain(column);
   expect(request).toContain('原始日志、校验码和长路径留在工具里');
   expect(request).toContain('只在用户要求开工时派发');
-  expect(request).toContain('收到各项启动回执后立即结束本轮');
-  expect(request).toContain('收到 starting 就回复「正在启动」');
-  expect(request).toContain('@work status <work_id> 查原派发');
-  expect(request).toContain('沿用原任务和派发请求');
-  expect(request).toContain('在同一 Being 对话');
-  expect(request).toContain('@work results <work_id> [<work_id> ...]');
-  expect(request).toContain('只查刚才开工回执中的对应任务');
-  expect(request).toContain('只把回执中的 files[].path 作为本轮交付链接');
-  // Closing is taught as @task end with its four outcomes; a wait is no longer taught in place of a completion.
-  expect(request).toContain('每一轮结束前用 @task end 交代手上任务的去向');
-  expect(request).toContain('@task end {"item_id":"work_…","outcome":"done","reason":"做了什么"}');
-  expect(request).toContain('"human_check":true');
-  expect(request).toContain('做完用 @task end 的 done 结案');
-  for (const retired of ['Being 不替用户结案', '@work wait {"item_id":"work_…","kind":"human_check"', '完成由用户本人确认']) expect(request).not.toContain(retired);
-  expect(request).toContain('[任务标题](beings://work/<work_id>)');
-  for (const operation of ['@work create', '@work run', '@work add-project', '@work artifact', '@work update', '@work automate', '@work steer', '@work retry', 'children_done', 'task_done']) expect(request).toContain(operation);
+  expect(request).toContain('把需要的内容写入 @task dispatch 的可选 instruction 字段');
+  expect(request).toContain('[任务标题](beings://work/<item_id>)');
   expect(withComposerCommandContext(request, false)).toBe(request);
   expect(stripClientMessageContext(request)).toBe(text);
+  // `@task` takes the conversation from the channel it is called on. A scene_id would be a field it refuses.
   const scoped = withComposerCommandContext(text, false, undefined, undefined, 'desktop-work-scene');
-  expect(scoped).toContain('"scene_id":"desktop-work-scene"');
+  expect(scoped).not.toContain('scene_id');
   expect(stripClientMessageContext(scoped)).toBe(text);
 });
 

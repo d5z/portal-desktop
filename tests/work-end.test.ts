@@ -394,7 +394,7 @@ describe('who may end, and what', () => {
     const unclaimed = await task(undefined, null);
     for (const outcome of [{ outcome: 'putback', reason: '不做了' }, { outcome: 'done' }, { outcome: 'waiting', at: Date.now() + 60_000 }, { outcome: 'ask', question: '怎么办', options }]) {
       expect(await end(human.id, outcome)).toMatchObject(refused(403, 'forbidden_boundary', '这个任务的负责人是泽平，不是你'));
-      expect(await end(unclaimed.id, outcome)).toMatchObject(refused(403, 'forbidden_boundary', '这个任务的负责人是待认领，还不是你', '先用 @work claim 认领'));
+      expect(await end(unclaimed.id, outcome)).toMatchObject(refused(403, 'forbidden_boundary', '这个任务的负责人是待认领，还不是你', `先用 @task dispatch {"item_id":"${unclaimed.id}","executor":"self"} 派给自己`));
     }
     for (const row of [human, unclaimed]) expect((await events(row.id)).some(event => event.type === 'turn_ended')).toBe(false);
     // A person is not held to this: whoever is at the desktop can say where a task goes.

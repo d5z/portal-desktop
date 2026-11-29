@@ -92,7 +92,7 @@ export function Work({ app }: { app: AppModel }) {
   const goalContext = activeGoal;
   useEffect(() => {
     if (app.view === 'work') app.workspace.scenes.update({ status: work.error ? 'error' : work.loading ? 'loading' : 'ready',
-      scope: `Work；通过 portal_exec 的 @work 命令读取目标、项目和执行会话${goalContext ? `；当前目标 ${goalContext.title}，用 @work goal ${goalContext.id} 读取` : ''}${work.itemId ? `；当前任务 ID ${work.itemId}` : ''}`,
+      scope: `Work；通过 portal_exec 的 @task 命令记任务、派发、判定和交代去向，用法看 @task help${goalContext ? `；当前目标 ${goalContext.title}（${goalContext.id}）` : ''}${work.itemId ? `；当前任务 ID ${work.itemId}，就是 @task 的 item_id` : ''}`,
       count: work.threads.length });
   }, [app, goalContext, work.threads.length, work.error, work.loading, work.itemId]);
 

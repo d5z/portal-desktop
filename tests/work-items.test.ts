@@ -346,8 +346,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     const dispatchBody = { scene_id: 'scene', before: child.id };
     // A task with no check cannot be handed out. One check added afterwards is enough.
     const unchecked = await request(dispatchPath, 'POST', dispatchBody);
-    expect([unchecked.status, await unchecked.json()]).toEqual([409, { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
-      next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false }]);
+    expect([unchecked.status, await unchecked.json()]).toEqual([409, { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
+      next_action: `先用 @task note {"item_id":"${plan.id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false }]);
     expect((await request(`work/items/${plan.id}/criteria`, 'POST', { text: '验收文件读得到' })).status).toBe(201);
     const dispatchResponse = await request(dispatchPath, 'POST', dispatchBody);
     expect(dispatchResponse.status).toBe(201);
@@ -744,8 +744,8 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(await item()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', lastSource: 'human_confirmed', criteriaCount: 0 });
     expect((await request('work/items')).body[0].stateReason).toBe('还没有检查项，不能开工');
     expect((await request('subagent/tasks')).body.items[0].stateReason).toBe('还没有检查项，不能开工');
-    const unchecked = { status: 409, body: { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
-      next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false } };
+    const unchecked = { status: 409, body: { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
+      next_action: `先用 @task note {"item_id":"${id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false } };
     expect(await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene' })).toEqual(unchecked);
     expect(await request(`work/items/${id}/dispatch`, 'POST', { scene_id: 'scene', before: '' })).toEqual(unchecked);
     expect(tasks).toEqual([]);

@@ -20,6 +20,10 @@ export function WorkDecisionCard({ decision, busy, initialMode = 'view', initial
   const chosen = decision.options.findIndex(option => option.id === decision.choice);
   const titleId = `work-decision-${decision.id}`;
 
+  // Its task was put back before anyone answered. There is nothing left to choose.
+  if (decision.status === 'withdrawn') return <div className={styles.decisionLine}>
+    <p><strong>已作废</strong>：{decision.question}<span className={styles.meta}> · 任务被放回，这个问题跟着撤回了</span></p>
+  </div>;
   if (decision.status === 'decided' && mode !== 'change') return <div className={styles.decisionLine}>
     <p><strong>已定</strong>：{decision.question} → {chosen < 0 ? '选项已不在' : `${letter(chosen)}. ${decision.options[chosen].label}`}
       <span className={styles.meta}> · {decision.decidedBy}{decision.decidedAt ? ` · ${workClock(decision.decidedAt)}` : ''}</span></p>

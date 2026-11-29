@@ -189,8 +189,8 @@ async function service() {
   const stored = async () => readFile(path.join(root, 'work-projects', 'items', createHash('sha256').update(endpoint).digest('hex') + '.json'), 'utf8');
   return { network, tasks, person, being, command, fields, create, read, finish, stored };
 }
-const unchecked = { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
-  next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false };
+const unchecked = (id: string) => ({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
+  next_action: `先用 @task note {"item_id":"${id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false });
 
 describe('the task service', () => {
   it('shows a new task that nobody owns and nothing runs as 排队中', async () => {
@@ -244,12 +244,12 @@ describe('the task service', () => {
     const { tasks, create, read, person, being, command } = await service();
     // Creating it is not refused.
     const { id } = await create();
-    expect(await person(`items/${id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 409, body: unchecked });
-    expect(await being(`items/${id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 409, body: unchecked });
-    expect(await person(`items/${id}/dispatch`, 'POST', { scene_id: 'scene', before: '' })).toEqual({ status: 409, body: unchecked });
+    expect(await person(`items/${id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 409, body: unchecked(id) });
+    expect(await being(`items/${id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 409, body: unchecked(id) });
+    expect(await person(`items/${id}/dispatch`, 'POST', { scene_id: 'scene', before: '' })).toEqual({ status: 409, body: unchecked(id) });
     // The Being's run command is refused with the same code and sentence, which tells it what to do next.
     const refusal = await command('run', { item_id: id }).catch((error: Error) => error.message);
-    expect(JSON.parse(refusal)).toEqual(unchecked);
+    expect(JSON.parse(refusal)).toEqual(unchecked(id));
     // Nothing was sent to an executor and the task is where it was.
     expect(tasks).toEqual([]);
     expect(await read(id)).toMatchObject({ uiState: 'queued', label: '排队中', stateReason: '还没有检查项，不能开工', runIds: [], criteriaCount: 0 });

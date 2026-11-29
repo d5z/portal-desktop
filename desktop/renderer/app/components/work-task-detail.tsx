@@ -11,6 +11,9 @@ import { WorkOwnerButton, WorkStateMark, WorkWhy } from './work-task-card';
 import styles from './work-board.module.scss';
 
 export interface WorkTaskAction { label: string; run: () => void; danger?: boolean }
+/** Where a task works, as one value of the 工作目录 choice: a project's directory, an empty one per execution, or none. */
+const workdirChoice = (item: WorkTaskView['item']) => item.workdirPolicy === 'none' || item.workdirPolicy === 'isolated' ? item.workdirPolicy
+  : item.projectId ? `project:${item.projectId}` : '';
 export interface WorkBoardHost {
   /** Open the conversation of one execution. Absent where there is none to open (sample tasks). */
   openRun?: (id: string) => void;
@@ -43,7 +46,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const [note, setNote] = useState('');
   const [criterion, setCriterion] = useState('');
   const [reason, setReason] = useState('');
-  const [draft, setDraft] = useState({ title: item.title, goal: item.goal || '', nonGoals: item.nonGoals?.join('\n') || '', specification: item.specification || '' });
+  const [draft, setDraft] = useState({ title: item.title, goal: item.goal || '', nonGoals: item.nonGoals?.join('\n') || '', specification: item.specification || '',
+    workdir: workdirChoice(item) });
   const version = viewing?.id === item.id ? viewing.version : task.version;
   const nameOf = (executor: string) => executor === workSelfExecutor ? `${task.owner}自己`
     : data.people.find(person => person.kind === 'executor' && person.id === executor)?.display || executor || '没记是谁';
@@ -56,8 +60,9 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   ].sort((a, b) => a.version - b.version);
   const shown = versions.find(delivery => delivery.version === version);
   const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
+  const settled = { open: 0, deferred: 0, decided: 1, withdrawn: 2 };
   const decisions = data.decisions.filter(decision => decision.workId === item.id)
-    .sort((a, b) => Number(a.status === 'decided') - Number(b.status === 'decided') || b.createdAt - a.createdAt);
+    .sort((a, b) => settled[a.status] - settled[b.status] || b.createdAt - a.createdAt);
   const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
   const closed = task.state === 'done' || task.state === 'cancelled';
   const actions = host.taskActions?.(task) || [];
@@ -118,12 +123,20 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           if (draft.title.trim() && !board.busy) void board.edit(task, {
             title: draft.title.trim(), goal: draft.goal.trim(), specification: draft.specification.trim(),
             nonGoals: draft.nonGoals.split('\n').map(value => value.trim()).filter(Boolean),
+            ...(draft.workdir !== workdirChoice(item) ? { workdir: draft.workdir } : {}),
           }).then(saved => { if (saved) setPanel(undefined); });
         }}>
         <label>标题<input autoFocus required maxLength={200} value={draft.title} disabled={board.busy} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
         <label>目标<textarea rows={2} value={draft.goal} disabled={board.busy} onChange={event => setDraft({ ...draft, goal: event.target.value })} /></label>
         <label>非目标（每行一条）<textarea rows={2} value={draft.nonGoals} disabled={board.busy} onChange={event => setDraft({ ...draft, nonGoals: event.target.value })} /></label>
         <label>补充说明<textarea rows={3} value={draft.specification} disabled={board.busy} onChange={event => setDraft({ ...draft, specification: event.target.value })} /></label>
+        <label>工作目录<select value={draft.workdir} disabled={board.busy} onChange={event => setDraft({ ...draft, workdir: event.target.value })}>
+          {!draft.workdir && <option value="">没有指定</option>}
+          {data.projects.map(project => <option key={project.id} value={`project:${project.id}`}>{project.name} · {project.directory}</option>)}
+          <option value="isolated">每次执行单独开一个空目录</option>
+          <option value="none">不需要目录</option>
+        </select></label>
+        {!!item.runIds.length && <p className={styles.hint}>已经执行过的任务不能换到另一个项目的目录；可以改成单独的空目录，或不需要目录。</p>}
         <p className={styles.hint}>标准不在这里改：它只能加，不能改。</p>
         <div className={styles.panelActions}>
           <button type="button" disabled={board.busy} onClick={() => setPanel(undefined)}>不改了</button>
