@@ -17,7 +17,7 @@ afterEach(async () => { for (const close of closers.splice(0).reverse()) await c
 
 const minute = 60_000;
 const lostReason = '执行器失联超过 15 分钟';
-const mayRemain = '没能确认它起的进程都停了，可能还有副作用在跑。';
+const mayRemain = '没能确认它已经完全停下，它也许还在后台改东西。';
 const lostMessage = scheduleMessage('lost', '写调研', `${lostReason}。${mayRemain}`);
 const lostState = { uiState: 'doing', label: '在做', nextActor: 'being', stateReason: `上一次执行失联（${lostReason}），等 Being 决定重跑还是要问` };
 
@@ -258,7 +258,7 @@ describe('1.3 the Being is told of a lost built-in run, once (S4c)', () => {
     advance(minute + 1000);
     await patrol();
     expect(heard()).toEqual([lostMessage]);
-    expect(lostMessage).toBe('【排程】执行失联：『写调研』。执行器失联超过 15 分钟。没能确认它起的进程都停了，可能还有副作用在跑。');
+    expect(lostMessage).toBe('【排程】执行失联：『写调研』。执行器失联超过 15 分钟。没能确认它已经完全停下，它也许还在后台改东西。');
     // The message came with 我在哪 of the task whose run it is, and that was the only turn.
     expect(sent.map(hereItem)).toEqual([id]);
     expect(await lostWake(id)).toMatchObject({ class: 'failure', sceneId: scene.scene_id, at: expect.any(Number) });

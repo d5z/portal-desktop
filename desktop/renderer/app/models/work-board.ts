@@ -2,12 +2,15 @@ import type { SceneTask, WorkProject } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
-  workEventTypes, workFailedLead, workFailedRuns, workItemState, workNoError, workOwnerKinds, workThresholdChoices, workTouchKinds, workUiStateOrder, workVerdictResults,
+  workBuiltInExecutor, workDispatchedTo, workEventTypes, workFailedLead, workFailedRuns, workItemState, workNoError, workOwnerKinds, workStartedWith, workUiStateOrder, workUpdateWords,
+  workVerdictResults,
   type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType,
   type WorkGoal, type WorkKeywordTouch, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSettingsView, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
 } from './work-view';
 import { workSample, workSampleAwayCount } from './work-view-fixtures';
+
+export { workStartButton, workStartedWith } from './work-view';
 
 /** `nonGoals` has no field in the backend contract yet; see NOTES-ui.md. */
 export type WorkBoardItem = WorkViewItem & { nonGoals?: string[] };
@@ -103,18 +106,18 @@ export function workAgo(at: number, now: number) {
 }
 
 const active = (run: Pick<WorkRun, 'status'>) => run.status === 'running' || run.status === 'queued';
-/** The button that starts a task, by the name it has on the page: 「开始执行」 on a task that never ran, 「再执行一轮」 after that. */
-export const workStartButton = (ran: boolean) => ran ? '再执行一轮' : '开始执行';
-/** The button a person started a task with, read from the update `after` that their start led to: 「再执行一轮」 when an execution of the task had started before theirs. */
-export const workStartedWith = (events: readonly WorkEvent[], after: Pick<WorkEvent, 'workId' | 'seq'>) =>
-  workStartButton(events.filter(row => row.type === 'run_started' && row.workId === after.workId && row.seq < after.seq).length > 1);
 /**
  * What an executor's error comes to in the reader's words, for the two failures that are the reader's to fix: it is not
  * signed in, or it cannot be reached. Any other error has no such sentence and is shown as the executor said it.
+ *
+ * 「连不上」 is said only of an error of the network itself: one of the codes a failed connection has, or 「timed out」
+ * next to a word that says what timed out was the connection. An executor whose own work ran out of time also says
+ * 「timeout」; that it could not be reached would be untrue of it, so the word alone says nothing here.
  */
 export function workPlainError(said: string) {
   if (/\b401\b|unauthorized|missing bearer/i.test(said)) return '执行器没有登录，需要你先登录一次';
-  if (/ENOTFOUND|ECONNREFUSED|timeout/i.test(said)) return '连不上执行器，过一会儿再试一次';
+  if (/\b(?:ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN)\b/.test(said) || (/timed out/i.test(said) && /connect|network|socket|request/i.test(said)))
+    return '连不上执行器，过一会儿再试一次';
 }
 /** How one round ended. This describes a single execution, never the task's state. */
 export const workRoundEnd: Record<SceneTask['status'], string> = {
@@ -166,52 +169,73 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   };
 }
 
-/** One update as the page says it: who, what, and the line under it. `said` is what an executor said word for word, when `detail` says it in the reader's words. */
-export interface WorkEventWords { who: string; title: string; detail?: string; said?: string }
-/** What a turn that ended with a wait is waiting for, by the thing the wait is checked against. */
-const waitsFor = { run: '等执行器交回结果', decision: '等你决定', at: '到时间再接着做', check: '等你检查' } as const;
-/** What the task service writes under a lost execution it could not confirm stopped, and how the page says the same to a reader. */
-const stillRunning = '没能确认它起的进程都停了，可能还有副作用在跑。';
-export const workMayStillRun = '没能确认它已经完全停下，它也许还在后台改东西。';
 /**
- * An update in the reader's words. The task service writes each one for the record and for the Being that reads it back:
- * it names rules and decisions by their IDs and uses the task system's own terms (门槛, 交代去向, 等授权). The page says
- * the same thing the way a person would, and it decides what to say from the fields the update carries (its type, the
- * outcome, what it asked about, who asked for the run), never from the stored sentence. An update with nothing to
- * reword is shown as stored.
+ * One update as the page says it: who, what, and the line under it. `said` is what an executor said word for word, when
+ * `detail` says it in the reader's words. `more` is what the sentence left out to stay short and nobody's words, the
+ * whole path of a directory: both are kept folded under 「详细」.
  */
-export function workEventWords(event: WorkEvent, data: Pick<WorkBoardData, 'events' | 'decisions' | 'items'>): WorkEventWords {
+export interface WorkEventWords { who: string; title: string; detail?: string; said?: string; more?: string }
+export const workMayStillRun = workUpdateWords.mayStillRun;
+/**
+ * What the task service wrote before it wrote its updates in a reader's words (S7b). A record made then still has
+ * these: a title that begins with the task system's own name for the kind of update (交代去向, 门槛放行, 授权规则生成),
+ * the sentences below, an executor by its ID, a directory by its whole path.
+ */
+const before = {
+  titled: (event: WorkEvent) => event.title.startsWith(`${workEventTypes[event.type]}：`),
+  withdrawnByStart: '人自己点了「开始」，这件任务已经开工。这张没有人答的卡随之作废，不用再答；三个选项一个都没有选。',
+  stillRunning: '没能确认它起的进程都停了，可能还有副作用在跑。',
+  dispatchedTo: /^派给(\S+(?: \S+)*)执行，我负责$/,
+};
+/** Why someone is the owner, as it was written. 「派给Codex执行」, as the page wrote it before, gets the spaces round the name it has now. */
+export const workOwnerReason = (reason: string) => {
+  const name = before.dispatchedTo.exec(reason)?.[1];
+  return name ? workDispatchedTo(name) : reason;
+};
+/**
+ * An update as the page says it. The task service writes every update in the words a reader would use, and the page
+ * shows them as stored: a person and a Being that reads the record back read the same sentence.
+ *
+ * Three things are the page's own. Who wrote it is said by a name a reader knows. What an executor said when its run
+ * failed is said in the reader's words where there is such a sentence (`workPlainError`), with the original folded.
+ * And the whole path of a directory a Being registered is folded, because the sentence names only its last part.
+ *
+ * A record made before the task service wrote this way (`before`) is worded here, from the fields the update carries
+ * (its type, the outcome, what it asked about, who asked for the run), by the sentences the task service writes now.
+ * `people` are the executors by the names they have on the page.
+ */
+export function workEventWords(event: WorkEvent, data: Pick<WorkBoardData, 'events' | 'decisions' | 'items'> & { people?: readonly WorkPerson[] }): WorkEventWords {
   const who = workActorLabel(event.actor), { threshold: asked, detail } = event;
   const decision = (id?: string) => data.decisions.find(row => row.id === id);
   const button = () => workStartedWith(data.events, event);
-  if ((event.type === 'turn_ended' || event.type === 'waiting_set') && asked)
-    return { who, title: '这件事要你点头才能开工', detail: `开工会碰到${workTouchKinds(asked.touches)}。在上面的「决定」里选一个，才会接着做。` };
+  if (event.type === 'run_finished' && detail && event.source !== 'self_report') {
+    const plain = workPlainError(detail);
+    if (plain) return { who, title: event.title, detail: plain, said: detail };
+    return { who, title: event.title, detail: detail.replace(before.stillRunning, workMayStillRun) };
+  }
+  if (event.type === 'project_registered' && event.project)
+    return { who, title: workUpdateWords.projectRegistered(event.project.directory), detail, more: event.project.directory };
+  if (event.type === 'run_started') {
+    // A record made before names its executor by its ID (「开始执行：codex」): it is said by the name the executor has on the page.
+    const id = event.actor.id || '', name = id === workBuiltInExecutor.id ? workBuiltInExecutor.name : data.people?.find(person => person.kind === 'executor' && person.id === id)?.display;
+    return { who, title: id && name && event.title === workUpdateWords.started(id) ? workUpdateWords.started(name) : event.title, detail };
+  }
+  if (event.type === 'owner_changed' && detail) return { who, title: event.title, detail: workOwnerReason(detail) };
+  if (event.type === 'decision_withdrawn' && detail === before.withdrawnByStart) return { who, title: event.title, detail: workUpdateWords.withdrawnByStart(button()) };
+  if (!before.titled(event)) return { who, title: event.title, detail };
+  if ((event.type === 'turn_ended' || event.type === 'waiting_set') && asked) return { who, ...workUpdateWords.held(asked) };
   if (event.type === 'turn_ended' && event.outcome) {
-    const waits = event.handle?.kind === 'decision' && decision(event.handle.ref)?.threshold ? '等你点头' : event.handle ? waitsFor[event.handle.kind] : '';
-    return { who, detail, title: { done: '做完了', waiting: `先停下，${waits}`, ask: '先停下，有件事要问你', putback: '先不做了，放回去' }[event.outcome] };
+    const waits = event.handle && (event.handle.kind === 'decision' && decision(event.handle.ref)?.threshold ? 'nod' : event.handle.kind);
+    return { who, detail, title: workUpdateWords.turnEnded(event.outcome, waits) };
   }
-  if (event.type === 'threshold_passed' && asked) {
-    const touches = [...new Set([...asked.touches, ...(asked.hits || []).map(hit => hit.touch)])];
-    if (event.requestedBy?.kind === 'human')
-      return { who, title: '自己点的开工，不用先问', detail: touches.length ? `这件事会碰到${workTouchKinds(touches)}；是你自己点的，所以没有先问。` : undefined };
-    const basis = [asked.rules?.length && `你之前答过「${workThresholdChoices.always}」`, asked.decisions?.length && `你答过「${workThresholdChoices.once}」`].filter(Boolean).join('，');
-    return { who, title: '不用先问你，可以开工', detail: `开工会碰到${workTouchKinds(touches)}。${basis ? `依据：${basis}。` : ''}` };
-  }
+  if (event.type === 'threshold_passed' && asked) return { who, ...(event.requestedBy?.kind === 'human' ? workUpdateWords.pressed(asked) : workUpdateWords.passed(asked)) };
   if (event.type === 'rule_created' || event.type === 'rule_revoked')
-    return { who, title: event.title.replace(`${workEventTypes[event.type]}：`, ''), detail: event.type === 'rule_created' ? '在「规则与设置」里随时可以撤销。' : undefined };
-  if (event.type === 'decision_withdrawn' && decision(event.cause?.ref)?.withdrawnBy === 'started')
-    return { who, title: event.title, detail: `你自己点了「${button()}」，这件任务已经开工。这张没有人答的卡跟着作废，不用再答；三个选项一个都没有选。` };
+    return { who, title: event.title.replace(`${workEventTypes[event.type]}：`, ''), detail: event.type === 'rule_created' ? workUpdateWords.ruleRevocable : undefined };
   if (event.type === 'waiting_cleared') {
     // The wait that ended is the one the task's last turn or wait set. When it was for a card that asks before a dispatch, it was for the reader's nod.
     const wait = data.events.filter(row => row.workId === event.workId && row.seq < event.seq && (row.type === 'turn_ended' || row.type === 'waiting_set')).at(-1);
     const card = decision(wait?.handle?.kind === 'decision' ? wait.handle.ref : wait?.threshold?.decisions?.[0]);
-    if (card?.threshold) return { who, title: '不用再等你点头了', detail: card.withdrawnBy === 'started' ? `你自己点了「${button()}」，那张卡作废了。` : detail };
-  }
-  if (event.type === 'run_finished' && detail && event.source !== 'self_report') {
-    const plain = workPlainError(detail);
-    if (plain) return { who, title: event.title, detail: plain, said: detail };
-    if (data.items.find(row => row.id === event.workId)?.executions?.some(row => row.taskId === event.runId && row.sideEffectsMayRemain))
-      return { who, title: event.title, detail: detail.replace(stillRunning, workMayStillRun) };
+    if (card?.threshold) return { who, title: workUpdateWords.nodOver, detail: card.withdrawnBy === 'started' ? workUpdateWords.nodOverByStart(button()) : detail };
   }
   return { who, title: event.title, detail };
 }
@@ -818,7 +842,7 @@ export class WorkBoardModel extends Store {
       });
       step = '任务建好了，但「谁来做」没有写进去';
       if (owner) await this.request(`items/${created.id}/owner`, '交接', 'POST', { kind: owner.kind, id: owner.id, display: owner.display,
-        reason: executor ? `派给${doer!.display}执行，我负责` : '派任务时指定' });
+        reason: executor ? workDispatchedTo(doer!.display) : '派任务时指定' });
       step = '任务建好了，但「怎么算做完」没有写全';
       for (const text of criteria) await this.request(`items/${created.id}/criteria`, '加标准', 'POST', { text });
       step = '任务建好了，但没有开始执行';

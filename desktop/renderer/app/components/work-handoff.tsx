@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { workClock, workOwnerLabel, type WorkOwnerChoice, type WorkPerson, type WorkTaskView } from '../models/work-board';
+import { workClock, workOwnerLabel, workOwnerReason, type WorkOwnerChoice, type WorkPerson, type WorkTaskView } from '../models/work-board';
 import styles from './work-board.module.scss';
 
 /** Change who is responsible: pick a person, a Being or nobody and say why. The reason is required. An executor is not offered: it runs a task and is never responsible for it. */
@@ -19,7 +19,7 @@ export function WorkHandoffPanel({ task, people, busy, claim = false, initialRea
   return <form className={styles.panel} role="dialog" aria-label={`交接「${task.item.title}」`}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
     onSubmit={event => { event.preventDefault(); if (person && reason.trim() && !busy) onSubmit(person, reason.trim()); }}>
-    <p className={styles.panelLead}>现在的负责人：{task.owner}{current?.reason ? `（${current.reason}）` : ''}</p>
+    <p className={styles.panelLead}>现在的负责人：{task.owner}{current?.reason ? `（${workOwnerReason(current.reason)}）` : ''}</p>
     <label>交给谁
       <select autoFocus value={index} disabled={busy} onChange={event => setIndex(Number(event.target.value))}>
         {choices.map((choice, position) => <option key={`${choice.kind}:${choice.id || ''}`} value={position}>
@@ -31,7 +31,7 @@ export function WorkHandoffPanel({ task, people, busy, claim = false, initialRea
       <input value={reason} maxLength={200} disabled={busy} placeholder="为什么换人，对方接手时要知道什么" onChange={event => setReason(event.target.value)} />
     </label>
     {!!earlier.length && <ul className={styles.panelHistory} aria-label="之前的负责人">
-      {earlier.map(owner => <li key={owner.since}>之前：{workOwnerLabel(owner)} · {workClock(owner.since)} 起{owner.reason ? ` · ${owner.reason}` : ''}</li>)}
+      {earlier.map(owner => <li key={owner.since}>之前：{workOwnerLabel(owner)} · {workClock(owner.since)} 起{owner.reason ? ` · ${workOwnerReason(owner.reason)}` : ''}</li>)}
     </ul>}
     <div className={styles.panelActions}>
       <button type="button" disabled={busy} onClick={onClose}>不换了</button>

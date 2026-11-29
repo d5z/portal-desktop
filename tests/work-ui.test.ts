@@ -261,7 +261,7 @@ describe('Work board', () => {
     expect(mine).toMatch(/<p[^>]*>全部检查已通过，等你确认完成<\/p>/);
   });
 
-  it('says on 该我动 that the last round failed, and sets what the executor said apart as a quotation, word for word', async () => {
+  it('says on 该我动 that the last round failed, and keeps what the executor said apart from our sentence, word for word', async () => {
     const sample = workSample(NOW);
     const backup = sample.items.find(row => row.id === 'work_sample_backup')!;
     const failed = sample.runs.find(row => row.id === backup.runIds.at(-1))!;
@@ -269,16 +269,20 @@ describe('Work board', () => {
     expect(failed).toMatchObject({ status: 'failed', error: '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432' });
     const reason = workStateReason(backup, { runs: [failed] });
     expect(reason).toBe(`上一轮失败：${failed.error}`);
+    // S7b 1.4 reads ETIMEDOUT as 「连不上执行器」. So this error is no longer set into the line as a quotation: the line says that
+    // sentence, and the executor's own words are folded under 「详细」, a letter unchanged. (What could not be reached here was a
+    // database, which the code alone does not tell: REPORT-S7b 0.1.)
     const said = (html: string) => {
-      const match = /<p[^>]*>([^<]*)<q[^>]*>([^<]*)<\/q><\/p>/.exec(card(html, backup.title));
-      if (!match) throw new Error('No quotation on the card');
+      const match = /<p[^>]*>([^<]*)<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>([^<]*)<\/q><\/details>/.exec(card(html, backup.title));
+      if (!match) throw new Error('No folded quotation on the card');
       return { ours: match[1], theirs: match[2] };
     };
+    const plain = '上一轮失败：连不上执行器，过一会儿再试一次';
 
     // Among the samples, which is where the wording scan reads it.
     const samples = await sampleBoard();
     expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', said: failed.error });
-    expect(said(show(samples, 'mine'))).toEqual({ ours: '上一轮失败：', theirs: failed.error });
+    expect(said(show(samples, 'mine'))).toEqual({ ours: plain, theirs: failed.error });
 
     // And read from the task service: the same sentence, cut at the same place, nothing reworded or shortened.
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -294,9 +298,10 @@ describe('Work board', () => {
     await board.load();
     expect(board.mode).toBe('live');
     expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true });
-    const live = said(show(board, 'mine'));
-    expect(live.ours + live.theirs).toBe(reason);
-    expect(live.theirs).toBe(failed.error);
+    // The task service's sentence is the lead and the executor's words, whole. The page keeps both: the lead, and the words under 「详细」.
+    expect(board.tasks[0]).toMatchObject({ why: '上一轮失败：', said: failed.error });
+    expect(board.tasks[0].why + board.tasks[0].said).toBe(reason);
+    expect(said(show(board, 'mine'))).toEqual({ ours: plain, theirs: failed.error });
   });
 
   it('keeps our own sentence whole when the executor gave no error, and quotes nothing', () => {
@@ -313,12 +318,13 @@ describe('Work board', () => {
     board.open('work_sample_backup');
     expect(board.task).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, active: false, rounds: 1 });
     const html = render(board);
-    expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p>/);
+    // S7b 1.4: ETIMEDOUT is read as 「连不上执行器」, and what the executor said is folded under it.
+    expect(html).toMatch(/<p[^>]*>上一轮失败：连不上执行器，过一会儿再试一次<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/details>/);
     expect(button(html, '再执行一轮').disabled).toBe(false);
-    // A native button, in the tab order right after the owner: Tab reaches it, Enter or Space presses it. The task was sent to Codex and is
-    // still yours, so there is no 接手 to offer.
+    // A native button, in the tab order after the owner and the folded words of the executor: Tab reaches it, Enter or Space presses it.
+    // The task was sent to Codex and is still yours, so there is no 接手 to offer.
     const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
-    expect(stops.slice(0, 3)).toEqual(['负责人：你。点开交接', '再执行一轮', '取消任务']);
+    expect(stops.slice(0, 4)).toEqual(['负责人：你。点开交接', '详细', '再执行一轮', '取消任务']);
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
     // Beside 接手 it says how the two differ: this one keeps the owner.
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).toContain('title="用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。"');

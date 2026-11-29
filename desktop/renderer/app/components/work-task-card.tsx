@@ -34,6 +34,11 @@ export function WorkSaid({ said }: { said: string }) {
   return <details className={styles.saidMore}><summary>详细</summary><q className={styles.said}>{said}</q></details>;
 }
 
+/** What a sentence left out to stay short, folded under 「详细」: the whole path of a directory. It is nobody's words, so it has no quotation marks. */
+export function WorkMore({ text }: { text: string }) {
+  return <details className={styles.saidMore}><summary>详细</summary><span className={styles.said}>{text}</span></details>;
+}
+
 /**
  * Why the task is where it is, in one sentence. It is drawn as the reader's own move only when it is theirs. What the
  * executor said is not our wording: it stays word for word, set apart as a quotation, or folded under 「详细」 when there is a

@@ -122,7 +122,9 @@ try {
   check('直接放行：ok:true，状态词「在做」，假执行器收到第 2 次启动', same(state(passed), { ok: true, label: '在做', nextActor: 'executor' }) && native.length === 2);
   const pass = (await store()).events.filter(event => event.type === 'threshold_passed' && event.workId === second);
   console.log(`   事件：${JSON.stringify(pass.map(event => ({ type: event.type, title: event.title, detail: event.detail, threshold: event.threshold })))}`);
-  check('留下 1 条放行事件，写着规则编号', pass.length === 1 && same(pass[0].threshold, { touches: ['outward'], rules: [rule.id] }) && pass[0].detail === `依据：规则 ${rule.id}`);
+  // S7b 1.2：句子是人话，说依据的是哪一种回答；是哪一条规则，编号记在 threshold.rules 里。
+  check('留下 1 条放行事件，规则编号记在 threshold.rules 里，句子说依据的是哪种回答', pass.length === 1 && same(pass[0].threshold, { touches: ['outward'], rules: [rule.id] })
+    && pass[0].title === '不用先问你，可以开工' && pass[0].detail === '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。');
   check('没有再开卡', (await store()).decisions.length === 1);
 
   console.log('\n── 5. 人撤销规则 ──');

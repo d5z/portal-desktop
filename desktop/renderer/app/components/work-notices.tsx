@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { workCatchUpText, workClock, type WorkCatchUp, type WorkEventWords, type WorkProblem } from '../models/work-board';
+import { WorkMore } from './work-task-card';
 import styles from './work-board.module.scss';
 
 /** 发生了什么（为什么）。下一步点哪里. */
@@ -28,12 +29,15 @@ export function WorkCatchUpBanner({ catchUp, titleOf, wordsOf, onToggle, onDismi
       <button type="button" onClick={onDismiss}>知道了</button>
     </div>
     <ol id="work-catch-up-list" className={styles.catchUpList} hidden={!catchUp.open}>
-      {catchUp.events.map(event => <li key={event.id}>
-        <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
-        {event.workId && titleOf(event.workId)
-          ? <button type="button" onClick={() => onOpen(event.workId!)}>{titleOf(event.workId)}</button> : <span>没有挂在任务上</span>}
-        <span>{wordsOf(event).who}：{wordsOf(event).title}</span>
-      </li>)}
+      {catchUp.events.map(event => {
+        const words = wordsOf(event);
+        return <li key={event.id}>
+          <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
+          {event.workId && titleOf(event.workId)
+            ? <button type="button" onClick={() => onOpen(event.workId!)}>{titleOf(event.workId)}</button> : <span>没有挂在任务上</span>}
+          {words.more ? <div><span>{words.who}：{words.title}</span><WorkMore text={words.more} /></div> : <span>{words.who}：{words.title}</span>}
+        </li>;
+      })}
     </ol>
   </section>;
 }

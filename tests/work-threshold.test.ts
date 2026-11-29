@@ -233,7 +233,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
 
     const cards = await decisions();
     expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ id: asked.decision_id, workId: id, status: 'open', createdBy: '门槛', sceneId: scene.scene_id,
+    expect(cards[0]).toMatchObject({ id: asked.decision_id, workId: id, status: 'open', createdBy: '系统', sceneId: scene.scene_id,
       question: '「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？',
       threshold: { itemId: id, touches: ['outward'], dispatch: { by: 'being', sceneId: scene.scene_id, executor: 'self', declared: { touches: ['outward'] } } } });
     expect(cards[0].options).toEqual([
@@ -288,7 +288,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
     expect(card).toMatchObject({ workId: id, status: 'open', question: '「新版官网上线」要开工，会碰到「会被外面看到的」这种事。要做的是：接着办。可以吗？',
       threshold: { itemId: id, touches: ['outward'], words: { outward: ['上线'] }, dispatch: { by: 'system', automatic: 'wakeup', instruction: '接着办' } } });
     expect(await read(id)).toMatchObject({ label: '等你', nextActor: 'you', waiting: { kind: 'authorization', handle: { kind: 'decision', ref: card.id } }, wakeup: { status: 'armed' } });
-    expect((await events('waiting_set')).filter(event => event.workId === id)).toMatchObject([{ actor: { kind: 'system', id: 'threshold' }, title: '进入等待：等你点头', cause: { kind: 'decision', ref: card.id } }]);
+    expect((await events('waiting_set')).filter(event => event.workId === id)).toMatchObject([{ actor: { kind: 'system', id: 'threshold' }, title: '这件事要你点头才能开工', cause: { kind: 'decision', ref: card.id } }]);
     // Asked once, however often the patrol comes by.
     for (let round = 0; round < 4; round++) await patrol();
     expect(await decisions()).toHaveLength(1);
@@ -356,8 +356,9 @@ describe('3. after the person answers (1.3)', () => {
     expect(await read(id)).toMatchObject({ label: '在做', nextActor: 'being', activeRun: { taskId: expect.stringMatching(/^self_/) } });
     expect(await read(id)).not.toHaveProperty('waiting');
     expect(await item(id)).toMatchObject({ runTouches: { [(await item(id)).activeRun!.taskId]: { touches: ['outward'] } } });
-    expect((await left()).map(event => [event.type, event.title, event.detail, event.threshold])).toEqual([
-      ['threshold_passed', '门槛放行：「会被外面看到的」这种事', `依据：决定 ${asked.decision_id}（这次可以）`, { touches: ['outward'], decisions: [asked.decision_id] }]]);
+    // The sentence says which answer it rests on; which decision that was is in `threshold`, by its ID. The system judged this, so the word is the system's (S7b 1.3).
+    expect((await left()).map(event => [event.type, event.source, event.title, event.detail, event.threshold])).toEqual([
+      ['threshold_passed', 'external_receipt', '不用先问你，可以开工', '开工会碰到「会被外面看到的」这种事。依据：你答过「这次可以」。', { touches: ['outward'], decisions: [asked.decision_id] }]]);
     // The Being is woken with the answer, once, about the task that was dispatched.
     await until(() => told.length === 1, 'the Being to be told');
     expect(told).toMatchObject([{ scene_id: scene.scene_id, event: { type: 'decision_made', workId: id } }]);
@@ -398,7 +399,7 @@ describe('3. after the person answers (1.3)', () => {
     const made = await rules();
     expect(made).toEqual([{ id: expect.stringMatching(/^rule_[0-9a-f-]{36}$/), project: project.id, touch: 'outward', by: '景明', at: expect.any(Number), fromDecision: asked.decision_id }]);
     expect((await events('rule_created')).map(event => [event.workId, event.actor.kind, event.title, event.threshold])).toEqual([
-      [id, 'human', '授权规则生成：这个项目里碰到「会被外面看到的」这种事，以后不用先问', { touches: ['outward'], rules: [made[0].id] }]]);
+      [id, 'human', '这个项目里碰到「会被外面看到的」这种事，以后不用先问', { touches: ['outward'], rules: [made[0].id] }]]);
     // Then it starts like 「这次可以」, and the Being is woken.
     expect(await started(id)).toHaveLength(1);
     expect(await read(id)).toMatchObject({ label: '在做', nextActor: 'being' });
@@ -406,12 +407,12 @@ describe('3. after the person answers (1.3)', () => {
     // The Being reads the rules with @work config. The board does not carry them.
     expect((await command('config')).rules).toEqual(made);
 
-    // The same entry, the same project: it goes ahead, and the event names the rule.
+    // The same entry, the same project: it goes ahead, and the event names the rule, by its ID in `threshold`.
     await drop(id);
     const next = await note('给渠道发报价单');
     expect(await self(next, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做', nextActor: 'being' });
     expect((await left()).filter(event => event.workId === next).map(event => [event.type, event.detail, event.threshold])).toEqual([
-      ['threshold_passed', `依据：规则 ${made[0].id}`, { touches: ['outward'], rules: [made[0].id] }]]);
+      ['threshold_passed', '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。', { touches: ['outward'], rules: [made[0].id] }]]);
     // The task it was made on does not ask again either.
     expect(await self(id, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做' });
     // Another entry in the same project asks, and so does the same entry in another project.
@@ -452,7 +453,7 @@ describe('3. after the person answers (1.3)', () => {
     expect(revoked).toEqual({ status: 200, body: { ok: true, data: { ...rule, revokedAt: expect.any(Number), revokedBy: '你' } } });
     expect(await rules()).toEqual([revoked.body.data]);
     expect((await events('rule_revoked')).map(event => [event.actor.kind, event.actor.display, event.title, event.detail, event.threshold])).toEqual([
-      ['human', '你', '授权规则撤销：碰到「会被外面看到的」这种事，重新要先问', `规则 ${rule.id}`, { touches: ['outward'], rules: [rule.id] }]]);
+      ['human', '你', '碰到「会被外面看到的」这种事，重新要先问', undefined, { touches: ['outward'], rules: [rule.id] }]]);
     expect(await person(`rules/${rule.id}/revoke`, 'POST', { revokedBy: '你' })).toMatchObject({ status: 409, body: { error: { code: 'already_exists', message: '这条授权规则已经由 你 撤销了。' } } });
     expect(await person('rules/rule_00000000-0000-0000-0000-000000000000/revoke', 'POST', { revokedBy: '你' })).toMatchObject({ status: 404, body: { error: { code: 'not_found' } } });
 
@@ -478,7 +479,7 @@ describe('3. after the person answers (1.3)', () => {
     // A task below it touches the same entry: it goes ahead, and the event names that decision.
     expect(await self(venue, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做' });
     expect((await left()).filter(event => event.workId === venue).map(event => [event.type, event.detail, event.threshold, event.cause])).toEqual([
-      ['threshold_passed', `依据：决定 ${asked.decision_id}（这次可以）`, { touches: ['outward'], decisions: [asked.decision_id] }, { kind: 'decision', ref: asked.decision_id }]]);
+      ['threshold_passed', '开工会碰到「会被外面看到的」这种事。依据：你答过「这次可以」。', { touches: ['outward'], decisions: [asked.decision_id] }, { kind: 'decision', ref: asked.decision_id }]]);
     await drop(venue);
     // So does one two levels down.
     expect(await self(letter, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做' });
@@ -561,7 +562,7 @@ describe('3b. a task with no project says where its rule will count (S6b 3)', ()
     expect((await decide(asked.decision_id, 'always')).status).toBe(200);
     const made = await rules();
     expect(made).toMatchObject([{ project: '', touch: 'outward', fromDecision: asked.decision_id }]);
-    expect((await events('rule_created')).map(event => event.title)).toEqual(['授权规则生成：没有项目的任务里碰到「会被外面看到的」这种事，以后不用先问']);
+    expect((await events('rule_created')).map(event => event.title)).toEqual(['没有项目的任务里碰到「会被外面看到的」这种事，以后不用先问']);
     expect(await started(id)).toHaveLength(1);
     // The rule covers the tasks it said it would: another one without a project goes ahead, one in a project still asks.
     const next = await note('给合作方发会后总结', { projectId: '' });
@@ -694,7 +695,8 @@ describe('7. a person presses 「开始」 (S5c 1.1)', () => {
     const { task, note, person, decisions, native, project, read, left, started } = await service();
     const start = (id: string, input: object = {}) => person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex', ...input });
     const passed = async (id: string) => (await left()).filter(event => event.workId === id).map(event => [event.type, event.actor.kind, event.source, event.requestedBy, event.title, event.detail, event.threshold]);
-    const pressed = (detail: string, threshold: object) => [['threshold_passed', 'human', 'human_confirmed', { kind: 'human' }, '门槛放行：人点了「开始」', detail, threshold]];
+    // The sentence names the entries the task touches. Which words were found and what had been declared are in `threshold`.
+    const pressed = (detail: string | undefined, threshold: object) => [['threshold_passed', 'human', 'human_confirmed', { kind: 'human' }, '自己点的开工，不用先问', detail, threshold]];
 
     // Words of two entries, in the title and in the instruction.
     const id = await task('发布三月版本', { projectId: project.id });
@@ -703,18 +705,18 @@ describe('7. a person presses 「开始」 (S5c 1.1)', () => {
     expect(await decisions()).toEqual([]);
     expect(await read(id)).toMatchObject({ label: '在做', nextActor: 'executor' });
     expect(await read(id)).not.toHaveProperty('waiting');
-    expect(await passed(id)).toEqual(pressed('这次是人点的开始，不用再问。关键词命中：部署（会被外面看到的）、发布（会被外面看到的）、购买（要花钱的）。申报过的条目：无。',
+    expect(await passed(id)).toEqual(pressed('这件事会碰到「会被外面看到的」、「要花钱的」这种事；是你自己点的，所以没有先问。',
       { touches: [], hits: [{ touch: 'outward', word: '部署' }, { touch: 'outward', word: '发布' }, { touch: 'spend', word: '购买' }] }));
     expect(await started(id)).toMatchObject([{ requestedBy: { kind: 'human' } }]);
 
     // What the Being declared on the task goes ahead the same way, and the event lists it.
     const declared = await note('给客户发版本说明', { touches: ['spend', 'outward'] });
     expect((await start(declared)).status).toBe(201);
-    expect(await passed(declared)).toEqual(pressed('这次是人点的开始，不用再问。关键词命中：无。申报过的条目：「会被外面看到的」、「要花钱的」。', { touches: ['outward', 'spend'], hits: [] }));
+    expect(await passed(declared)).toEqual(pressed('这件事会碰到「会被外面看到的」、「要花钱的」这种事；是你自己点的，所以没有先问。', { touches: ['outward', 'spend'], hits: [] }));
     // A press that hits nothing and touches nothing is on the record too.
     const plain = await task('写周报', { projectId: project.id });
     expect((await start(plain)).status).toBe(201);
-    expect(await passed(plain)).toEqual(pressed('这次是人点的开始，不用再问。关键词命中：无。申报过的条目：无。', { touches: [], hits: [] }));
+    expect(await passed(plain)).toEqual(pressed(undefined, { touches: [], hits: [] }));
     expect(native).toHaveLength(3);
     expect(await decisions()).toEqual([]);
     expect((await left()).map(event => event.type)).toEqual(['threshold_passed', 'threshold_passed', 'threshold_passed']);
@@ -744,7 +746,7 @@ describe('7. a person presses 「开始」 (S5c 1.1)', () => {
     // The same task, when a person presses 「开始」 on the page.
     expect((await person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex' })).status).toBe(201);
     expect(native).toHaveLength(1);
-    expect(await left()).toMatchObject([{ type: 'threshold_passed', actor: { kind: 'human' }, title: '门槛放行：人点了「开始」' }]);
+    expect(await left()).toMatchObject([{ type: 'threshold_passed', actor: { kind: 'human' }, title: '自己点的开工，不用先问' }]);
   });
 });
 
@@ -783,7 +785,7 @@ describe('8. declaring one entry does not carry the others (S5c 1.2)', () => {
     expect(await self(next, { touches: ['outward'], instruction: '顺手把订阅续上' })).toMatchObject({ ok: false, error: { code: 'threshold_unconfirmed' }, hits: [{ touch: 'spend', word: '订阅' }] });
     expect(await self(next, { touches: ['outward'], touches_reason: '续订是下个月的事，这次只发报价', instruction: '顺手把订阅续上' })).toMatchObject({ ok: true, label: '在做' });
     expect((await left()).filter(event => event.workId === next).map(event => [event.type, event.detail])).toEqual([
-      ['threshold_declined', '命中的词：订阅。Being 的理由：续订是下个月的事，这次只发报价'], ['threshold_passed', expect.stringMatching(/^依据：规则 rule_/)]]);
+      ['threshold_declined', '命中的词：订阅。Being 的理由：续订是下个月的事，这次只发报价'], ['threshold_passed', '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。']]);
 
     // What the task declared when it was taken down counts like what the dispatch declares: only the other entry is named.
     const noted = await note('续费域名', { touches: ['spend'] });
@@ -853,7 +855,7 @@ describe('9. how long 「这次可以」 lasts (S5c 1.3, 1.4)', () => {
     expect(native).toHaveLength(1);
     expect(await decisions()).toHaveLength(1);
     expect((await decisions())[0].threshold).toMatchObject({ usedAt: expect.any(Number) });
-    expect((await left()).at(-1)).toMatchObject({ type: 'threshold_passed', workId: id, detail: `依据：决定 ${asked.decision_id}（这次可以）`, threshold: { touches: ['outward'], decisions: [asked.decision_id] } });
+    expect((await left()).at(-1)).toMatchObject({ type: 'threshold_passed', workId: id, detail: '开工会碰到「会被外面看到的」这种事。依据：你答过「这次可以」。', threshold: { touches: ['outward'], decisions: [asked.decision_id] } });
 
     // It was good for one start. When that run has ended, the same dispatch a third time is asked about again.
     await report('agent_codex_n1', 'failed', '邮件服务拒绝了');
@@ -950,8 +952,8 @@ describe('10. whose ground a directory is (S5c 1.5)', () => {
     const first = await task('改别人仓库里的配置', { projectId: 'proj_imported' });
     expect(await person(`items/${first}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'internal' })).toMatchObject({ status: 201, body: { task_id: 'sub_ran_in_x' } });
     expect(submitted).toEqual([directory]);
-    expect((await left()).at(-1)).toMatchObject({ type: 'threshold_passed', workId: first, title: '门槛放行：人点了「开始」',
-      detail: `这次是人点的开始，不用再问。关键词命中：${hit}（会动到别人东西的）。申报过的条目：无。`, threshold: { touches: [], hits: [{ touch: 'others', word: hit }] } });
+    expect((await left()).at(-1)).toMatchObject({ type: 'threshold_passed', workId: first, title: '自己点的开工，不用先问',
+      detail: '这件事会碰到「会动到别人东西的」这种事；是你自己点的，所以没有先问。', threshold: { touches: [], hits: [{ touch: 'others', word: hit }] } });
     // The run put the directory among the Being's own projects, and the record says that this is how it got there.
     expect((await projects()).find(row => row.id === 'proj_imported')).toEqual({ id: 'proj_imported', name: 'elsewhere', directory, createdAt: 1, source: 'run' });
 
@@ -1060,24 +1062,25 @@ describe('12. a person presses 「开始」 while the question is still open (S6
     // What the record says since the press, in order: the press went through, the run started, the card went and why, the wait ended.
     const since = (await events()).slice(before);
     expect(since.map(event => [event.type, event.actor.kind, event.title])).toEqual([
-      ['threshold_passed', 'human', '门槛放行：人点了「开始」'],
-      ['run_started', 'system', '开始执行：codex'],
+      ['threshold_passed', 'human', '自己点的开工，不用先问'],
+      ['run_started', 'system', '开始执行：Codex'],
       ['decision_withdrawn', 'human', `决定作废：${card.question}`],
-      ['waiting_cleared', 'human', '结束等待：等你点头'],
+      ['waiting_cleared', 'human', '不用再等你点头了'],
     ]);
+    // Both name the button the person pressed by the name it has on the page: the task had never run, so it was 「开始执行」 (S7b 1.7).
     expect(since[2]).toMatchObject({ workId: id, source: 'human_confirmed', cause: { kind: 'decision', ref: card.id },
-      detail: '人自己点了「开始」，这件任务已经开工。这张没有人答的卡随之作废，不用再答；三个选项一个都没有选。' });
-    expect(since[3]).toMatchObject({ workId: id, detail: '人自己点了「开始」，等的那张决定卡作废了，等待随之结束。' });
+      detail: '你自己点了「开始执行」，这件任务已经开工。这张没有人答的卡跟着作废，不用再答；三个选项一个都没有选。' });
+    expect(since[3]).toMatchObject({ workId: id, detail: '你自己点了「开始执行」，那张卡作废了。' });
     // Nothing reads as an answer: no decision was made, no rule, and the only thing the threshold left is the press.
     const all = await events();
     expect(all.filter(event => event.cause?.ref === card.id || event.threshold?.decisions?.includes(card.id)).map(event => event.type).sort())
       .toEqual(['decision_opened', 'decision_withdrawn', 'turn_ended']);
     expect(all.filter(event => /^(?:decision_made|decision_decided|decision_deferred|rule_)/.test(event.type))).toEqual([]);
-    expect((await left()).map(event => event.title)).toEqual(['门槛放行：人点了「开始」']);
+    expect((await left()).map(event => event.title)).toEqual(['自己点的开工，不用先问']);
     for (const label of Object.values(workThresholdChoices)) expect(JSON.stringify(since), label).not.toContain(label);
 
     // It cannot be answered afterwards, and the refusal says why. No second run starts from it.
-    const refused = { status: 409, body: { ok: false, error: { code: 'already_exists', message: '这张决定卡已经作废：人自己点了「开始」，任务已经开工，这个问题不用再答。' } } };
+    const refused = { status: 409, body: { ok: false, error: { code: 'already_exists', message: '这张决定卡已经作废：人自己点了「开始执行」，任务已经开工，这个问题不用再答。' } } };
     for (const choice of ['once', 'always', 'no']) expect(await person(`decisions/${card.id}/decide`, 'POST', { choice, decidedBy: '景明' })).toEqual(refused);
     expect(await person(`decisions/${card.id}/defer`, 'POST', { reason: '先放放', reviewAt: Date.now() + 3_600_000 })).toEqual(refused);
     expect(native).toHaveLength(1);

@@ -20,6 +20,8 @@ export class AgentBridge {
     this.invalidate();
   }
   adapter(id: string) { const adapter = this.adapters.get(id); if (!adapter) throw new AgentError('未知的执行器。', 400); return adapter; }
+  /** The name the executor has on the page, or nothing when no executor of this ID is registered. */
+  name(id: string) { return this.adapters.get(id)?.name; }
   hasNative(id: string) { return !!this.adapters.get(id)?.native; }
   invalidate() { this.cached = undefined; }
   async loadSettings() {

@@ -95,14 +95,16 @@ try {
   check('没有开卡', (await store()).decisions.length === 0);
   const press = await eventsOf(pressed, 'threshold_passed');
   console.log(`   事件：${said(press)}`);
-  check('留下 1 条放行事件，写明是人点的、命中了哪些词', press.length === 1 && press[0].actor.kind === 'human' && same(press[0].requestedBy, { kind: 'human' })
-    && press[0].title === '门槛放行：人点了「开始」'
-    && press[0].detail === '这次是人点的开始，不用再问。关键词命中：部署（会被外面看到的）、发布（会被外面看到的）、购买（要花钱的）。申报过的条目：无。'
+  // S7b 1.2：句子是人话，说这件事碰到哪几种事；命中了哪些词记在 threshold.hits 里。
+  check('留下 1 条放行事件，写明是人点的、碰到哪几种事；命中了哪些词记在 threshold.hits 里', press.length === 1 && press[0].actor.kind === 'human' && same(press[0].requestedBy, { kind: 'human' })
+    && press[0].title === '自己点的开工，不用先问'
+    && press[0].detail === '这件事会碰到「会被外面看到的」、「要花钱的」这种事；是你自己点的，所以没有先问。'
     && same(press[0].threshold, { touches: [], hits: [{ touch: 'outward', word: '部署' }, { touch: 'outward', word: '发布' }, { touch: 'spend', word: '购买' }] }));
   const plain = (await human('再建一件「写周报」', 'items', { ...fields, title: '写周报' })).body.id;
   await human('点「开始」', `items/${plain}/runs`, { scene_id: scene.scene_id, executor: 'codex' });
   const quiet = await eventsOf(plain, 'threshold_passed');
-  check(`没命中也留一条，写「无」：${quiet[0]?.detail}`, quiet.length === 1 && quiet[0].detail === '这次是人点的开始，不用再问。关键词命中：无。申报过的条目：无。' && native.length === 2);
+  check(`没命中也留一条，命中和申报都是空的：${JSON.stringify(quiet[0]?.threshold)}`, quiet.length === 1 && quiet[0].title === '自己点的开工，不用先问' && quiet[0].detail === undefined
+    && same(quiet[0].threshold, { touches: [], hits: [] }) && native.length === 2);
 
   console.log('\n── 1b. 同样的词，being 自己派：过完整判定，也冒充不了人 ──');
   const own = await note('发布四月版本');
@@ -140,8 +142,9 @@ try {
   const let_go = await at(`dispatch ${JSON.stringify({ item_id: quote, executor: 'codex', instruction: renew, touches: ['outward'], touches_reason: '续订是下个月的事，这次只发报价' })}`);
   const trail = (await eventsOf(quote)).filter(event => /^threshold_/.test(event.type));
   console.log(`   事件：${said(trail)}`);
-  check('带理由重发：直接放行开工，留下「申报不碰」（带理由原文）和「门槛放行」（写着规则）两条', let_go.ok === true && let_go.label === '在做' && native.length === 4
-    && same(trail.map(event => event.type), ['threshold_declined', 'threshold_passed']) && trail[0].detail === '命中的词：订阅。Being 的理由：续订是下个月的事，这次只发报价');
+  check('带理由重发：直接放行开工，留下「申报不碰」（带理由原文）和放行（规则记在 threshold.rules 里）两条', let_go.ok === true && let_go.label === '在做' && native.length === 4
+    && same(trail.map(event => event.type), ['threshold_declined', 'threshold_passed']) && trail[0].detail === '命中的词：订阅。Being 的理由：续订是下个月的事，这次只发报价'
+    && trail[1].threshold.rules?.length === 1 && trail[1].detail === '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。');
   check('哪条事件里都没有「（没有写）」', !JSON.stringify((await store()).events).includes('没有写'));
 
   console.log('\n── 3. 人批准了，执行器没起来（S5c 1.4）──');
@@ -164,7 +167,7 @@ try {
   check('原样重派：直接开工，没有出卡', second.ok === true && second.label === '在做' && native.length === 5 && (await store()).decisions.filter(row => row.threshold.itemId === paid).length === 1);
   check('这一刻授权才用掉：卡上有了 usedAt', Number.isFinite((await card()).threshold.usedAt));
   const went = (await eventsOf(paid, 'threshold_passed')).at(-1);
-  check(`放行事件写着那张卡：${went.detail}`, went.detail === `依据：决定 ${asked.decision_id}（这次可以）`);
+  check(`放行事件记着那张卡（threshold.decisions），句子说依据：${went.detail}`, same(went.threshold.decisions, [asked.decision_id]) && went.detail === '开工会碰到「要花钱的」这种事。依据：你答过「这次可以」。');
   // The run ends, so that the task can be dispatched again.
   const ran = native.at(-1);
   steps.get(ran.nativeId).push({ at: Date.now(), kind: 'message', output: '注册商后台登不上' });

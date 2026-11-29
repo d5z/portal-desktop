@@ -71,6 +71,8 @@ export interface WorkExecutionVersion {
   lost?: true;
   /** The run's processes could not be confirmed stopped when it was called lost, so something it started may still be running. */
   sideEffectsMayRemain?: true;
+  /** What the executor said when the run ended without finishing its work, word for word. A run that was called lost has none: no executor said anything. */
+  error?: string;
 }
 
 /** A run a Being does itself: no executor is started, and the run ends when the Being says where the item goes (`@work end`). */
@@ -277,7 +279,14 @@ export const workEndOutcomes = { done: '做完', waiting: '在等', ask: '要问
 export type WorkEndOutcome = keyof typeof workEndOutcomes;
 /** What a wait is checked against: a run that is out, an open decision, a time, or the unjudged checks of a delivery. */
 export interface WorkWaitHandle { kind: 'run' | 'decision' | 'at' | 'check'; ref: string }
-export interface WorkLastEnd { outcome: WorkEndOutcome; at: number; by: WorkEventActor; reason?: string; handle?: WorkWaitHandle }
+/** `handoff` is on a put-back whose owner gave the item to someone else (`handoff: "any"`): nobody is responsible from then on. */
+export interface WorkLastEnd { outcome: WorkEndOutcome; at: number; by: WorkEventActor; reason?: string; handle?: WorkWaitHandle; handoff?: 'any' }
+/**
+ * How the reason of an item that was put back begins. An owner that only stopped for now keeps the item, and it waits in
+ * its queue. One that gave it away left it for whoever takes it: the item is 排队中 all the same, and the reason says
+ * that it waits for someone, until someone has taken it.
+ */
+export const workPutBackLeads = { kept: '放回排队', handedOver: '交出来等人接' } as const;
 
 // The current owner is mutable state. Every change is appended to ownerHistory.
 // An executor is never an owner: who is responsible is one of these, and who is doing the work is on the run record.
@@ -448,6 +457,61 @@ export const workEventTypes = {
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
 
+/**
+ * What an update says (S7b 1.2, 1.6). The task service writes these sentences when it records what happened, so a
+ * person on the page and a Being that reads the record back (`@work events`, a wake-up) read the same words. 「你」 in
+ * them is the person, as in 「等你点头」. What an update is about stays in its fields (`outcome`, `handle`, `threshold`,
+ * `cause`, `project`): a rule or a decision is named there by its ID, and not in the sentence.
+ *
+ * The page words an update itself only when it was stored before this, in the task system's own terms
+ * (`workEventWords`), and takes its sentences from here too.
+ */
+/** The button that starts a task, by the name it has on the page: 「开始执行」 on a task that never ran, 「再执行一轮」 after that. */
+export const workStartButton = (ran: boolean) => ran ? '再执行一轮' : '开始执行';
+/** The button a person started a task with, read from the update `after` that their start led to: 「再执行一轮」 when an execution of the task had started before theirs. */
+export const workStartedWith = (events: readonly Pick<WorkEvent, 'type' | 'workId' | 'seq'>[], after: { workId?: string; seq: number }) =>
+  workStartButton(events.filter(row => row.type === 'run_started' && row.workId === after.workId && row.seq < after.seq).length > 1);
+/** The executor that is part of the client, by the name it has everywhere on the page. Its ID is `internal`. */
+export const workBuiltInExecutor = { id: 'internal', name: '内置 Subagent' } as const;
+/** A name set into a Chinese sentence: a space goes where the name begins or ends with a Latin letter or a digit. 「派给 Codex 执行」. */
+export const workNamed = (before: string, name: string, after = '') =>
+  `${before}${before && /^[A-Za-z0-9]/.test(name) ? ' ' : ''}${name}${after && /[A-Za-z0-9]$/.test(name) ? ' ' : ''}${after}`;
+/** Why a person who gave a task to an executor is its owner, as the page writes it when it dispatches. */
+export const workDispatchedTo = (name: string) => workNamed('派给', name, '执行，我负责');
+/** What a turn that ended with a wait is waiting for, by the thing the wait is checked against. `nod` is a card that asks before a dispatch. */
+export const workTurnWaits = { run: '等执行器交回结果', decision: '等你决定', at: '到时间再接着做', check: '等你检查', nod: '等你点头' } as const;
+type WorkEventThreshold = NonNullable<WorkEvent['threshold']>;
+/** Every entry an update about a dispatch names: the ones that were declared, and the ones a keyword was found for. */
+const touched = (asked: WorkEventThreshold) => [...new Set([...asked.touches, ...(asked.hits || []).map(hit => hit.touch)])];
+export const workUpdateWords = {
+  /** A dispatch that was stopped until a person allows it. */
+  held: (asked: WorkEventThreshold) => ({ title: '这件事要你点头才能开工', detail: `开工会碰到${workTouchKinds(asked.touches)}。在上面的「决定」里选一个，才会接着做。` }),
+  /** Where a turn went. */
+  turnEnded: (outcome: WorkEndOutcome, waits?: keyof typeof workTurnWaits) =>
+    ({ done: '做完了', waiting: `先停下，${waits ? workTurnWaits[waits] : ''}`, ask: '先停下，有件事要问你', putback: '先不做了，放回去' })[outcome],
+  /** A person started the task themselves. What it touches is said only when it touches something. */
+  pressed: (asked: WorkEventThreshold) => ({ title: '自己点的开工，不用先问',
+    detail: touched(asked).length ? `这件事会碰到${workTouchKinds(touched(asked))}；是你自己点的，所以没有先问。` : undefined }),
+  /** A dispatch went ahead on an answer a person gave before: one for the kind, or one for this once. */
+  passed: (asked: WorkEventThreshold) => {
+    const basis = [asked.rules?.length && `你之前答过「${workThresholdChoices.always}」`, asked.decisions?.length && `你答过「${workThresholdChoices.once}」`].filter(Boolean).join('，');
+    return { title: '不用先问你，可以开工', detail: `开工会碰到${workTouchKinds(touched(asked))}。${basis ? `依据：${basis}。` : ''}` };
+  },
+  /** Under a standing answer that was just made: where it can be taken back. */
+  ruleRevocable: '在「规则与设置」里随时可以撤销。',
+  /** A card nobody answered went because the person started the task. `button` is the one they pressed. */
+  withdrawnByStart: (button: string) => `你自己点了「${button}」，这件任务已经开工。这张没有人答的卡跟着作废，不用再答；三个选项一个都没有选。`,
+  /** A wait for a person's nod is over, and why when the card went with the person's own start. */
+  nodOver: '不用再等你点头了',
+  nodOverByStart: (button: string) => `你自己点了「${button}」，那张卡作废了。`,
+  /** Under a lost execution that could not be confirmed stopped. */
+  mayStillRun: '没能确认它已经完全停下，它也许还在后台改东西。',
+  /** An execution started, and who does it: an executor by the name it has on the page. */
+  started: (name: string) => `开始执行：${name}`,
+  /** A Being registered a directory as a project. Only the last part of the path is said: the whole path is in `project`. */
+  projectRegistered: (directory: string) => `Being 登记了项目目录：${directory.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || directory}`,
+} as const;
+
 /** `sceneId` is the Being chat an action came from; reports about the item go back to that chat. */
 export interface WorkEventActor { kind: 'human' | 'being' | 'system'; id?: string; display?: string; sceneId?: string }
 /** Why an event wakes the Being, and whether the report got through. Events without one are progress and stay silent. */
@@ -487,6 +551,8 @@ export interface WorkEvent {
   requestedBy?: Pick<WorkEventActor, 'kind' | 'id'>;
   /** `turn_ended`: where the item was said to go. */
   outcome?: WorkEndOutcome;
+  /** `turn_ended` with `putback`: the owner gave the item to someone else, and nobody is responsible from this update on. */
+  handoff?: 'any';
   /** `turn_ended` with `waiting` or `ask`: what is waited for. */
   handle?: WorkWaitHandle;
   /** `turn_ended` with `done`: the verdicts the completion rests on, one per check. */
@@ -646,7 +712,8 @@ function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: give
   const last = runs.at(-1);
   const putback = item.lastEnd?.outcome === 'putback' ? item.lastEnd : undefined;
   if (putback && putback.at >= Math.max(last?.at ?? 0, delivery?.at ?? 0))
-    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', reason: `放回排队：${putback.reason || '没写理由'}` };
+    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody',
+      reason: `${workPutBackLeads[putback.handoff && owner?.kind === 'unclaimed' ? 'handedOver' : 'kept']}：${putback.reason || '没写理由'}` };
   // A failed run with no newer delivery needs someone to decide: the Being that owns the item, or else a person. A delivery registered after it takes over.
   if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
     return owner?.kind === 'being'

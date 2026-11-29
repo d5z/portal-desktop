@@ -72,7 +72,7 @@ describe('2. a Being starts no executor outside a task', () => {
     const { refusal, native, directory, events, session } = await service();
     const said = await refusal('start', { executor: 'codex', workdir: directory, brief: '顺手把首页改了' });
     expect(said).toEqual({ ok: false,
-      error: { code: 'forbidden_boundary', message: '这次没有开工：Being 想不经过任务、直接让执行器开工，这条路已经关了。活要先记成任务再派出去；你这边不用做什么，想自己开工可以在任务上点「开始」。' },
+      error: { code: 'forbidden_boundary', message: '这次没有开工：Being 想不经过任务、直接让执行器开工，这条路已经关了。活要先记成任务再派出去；你这边不用做什么，想自己开工可以在任务上点「开始执行」。' },
       next_action: '先记成任务：@task note {"title":"…","checks":["…"]}，再派出去：@task dispatch {"item_id":"<上一步返回的 id>","executor":"<执行器>","instruction":"…"}', retryable: false });
     // The sentence for the person has no command in it; the one for the Being has both, in order.
     expect(said.error.message).not.toMatch(/@|item_id|executor/);
@@ -135,8 +135,10 @@ describe('3. a directory the Being registers by itself is on the record', () => 
     expect(added.project).toMatchObject({ directory: expect.stringContaining('side'), source: 'being' });
     expect(added.recorded).toBe('这次登记记了一条动态，人打开「规则与设置」会看到目录和你写的理由。');
     const [event] = await events('project_registered');
-    expect(event).toMatchObject({ actor: { kind: 'being', sceneId: scene.scene_id }, source: 'self_report', title: `Being 登记了项目目录：${added.project.directory}`,
+    expect(event).toMatchObject({ actor: { kind: 'being', sceneId: scene.scene_id }, source: 'self_report', title: 'Being 登记了项目目录：side',
       detail: '这个仓库要改文档，先登记进来', project: { id: added.project.id, directory: added.project.directory } });
+    // The sentence names the last part of the path only; the whole path is in `project` (S7b 1.6).
+    expect(event.title).not.toContain(path.dirname(added.project.directory));
     expect(event.at).toBeGreaterThanOrEqual(before);
     expect(event).not.toHaveProperty('workId');
     expect(await view()).toMatchObject({ unseen: [event.id],

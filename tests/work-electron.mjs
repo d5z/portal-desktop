@@ -738,7 +738,8 @@ try {
   const handoff=page.getByRole('dialog',{name:'交接「把导出说明改成中文」',exact:true});
   await handoff.waitFor();
   // 验：派给执行器的任务从派出去那一刻起就是你负责（执行器只管跑，不当负责人）：面板写着现在的负责人是你，「交给谁」里没有「我自己」。
-  assert.equal(await handoff.getByText('现在的负责人：你（派给Codex执行，我负责）',{exact:true}).count(),1);
+  // S7b 第 6 条：中文和英文名之间有空格。
+  assert.equal(await handoff.getByText('现在的负责人：你（派给 Codex 执行，我负责）',{exact:true}).count(),1);
   const handTo=handoff.locator('label',{hasText:'交给谁'}).locator('select');
   assert.deepEqual(await handTo.locator('option').allTextContents(),['Willow','先放回待认领']);
   assert.equal(await handoff.getByRole('button',{name:'交接',exact:true}).isEnabled(),false);

@@ -1,4 +1,4 @@
-import { workEndOutcomes, workThresholdLapsed, workThresholdOptions, workTouchKinds, workTouchNames, workTouches, workWaitingKinds, type WorkDecision, type WorkEventActor, type WorkItem, type WorkThresholdHit, type WorkTouch, type WorkTouchDeclaration, type WorkWaitHandle } from '../../shared/work';
+import { workThresholdLapsed, workThresholdOptions, workTouchKinds, workTouchNames, workTouches, workUpdateWords, type WorkDecision, type WorkEventActor, type WorkItem, type WorkThresholdHit, type WorkTouch, type WorkTouchDeclaration, type WorkWaitHandle } from '../../shared/work';
 import { openDecision, recordWorkEvent, WorkError, workScene, type WorkData } from './work-items';
 import { keywordFound, keywordText, type WorkKeywords } from './work-settings';
 
@@ -43,8 +43,8 @@ export interface ThresholdRequest {
   outside?: string;
 }
 
-/** Who records what the threshold decided. */
-const threshold: WorkEventActor = { kind: 'system', id: 'threshold', display: '门槛' };
+/** Who records what the threshold decided. To whoever reads the record it is the system: the name of the mechanism is not theirs to know. */
+const threshold: WorkEventActor = { kind: 'system', id: 'threshold', display: '系统' };
 
 /**
  * The decision a person gets when a dispatch touches an entry no rule covers. `lapsed` says that a 「这次可以」 for one of
@@ -84,11 +84,10 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
   const hits = request.outside ? [...found, { touch: 'others' as const, word: `工作目录 ${request.outside} 不在登记过的项目目录之下` }] : found;
   const known = new Set<WorkTouch>([...(item.touches || []), ...(request.declared?.touches || [])]);
   if (request.actor.kind === 'human') {
-    const declared = touchOrder.filter(touch => known.has(touch));
+    // What was declared and which words were found stay in `threshold`; the sentence names the entries only.
+    const asked = { touches: touchOrder.filter(touch => known.has(touch)), hits };
     recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: request.actor, source: 'human_confirmed', requestedBy: { kind: 'human' },
-      title: '门槛放行：人点了「开始」',
-      detail: `这次是人点的开始，不用再问。关键词命中：${hits.map(hit => `${hit.word}（${workTouches[hit.touch]}）`).join('、') || '无'}。申报过的条目：${workTouchNames(declared) || '无'}。`,
-      threshold: { touches: declared, hits } });
+      ...workUpdateWords.pressed(asked), threshold: asked });
     return {};
   }
   // A hit on an entry that was declared, on the task or with this dispatch, says nothing new.
@@ -143,10 +142,10 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     open = [];
   }
   if (!open.length) {
-    const by = [...covered.map(rule => `规则 ${rule.id}`), ...new Set(allowed)].map(row => typeof row === 'string' ? row : `决定 ${row.id}（${row.options.find(option => option.id === row.choice)!.label}）`);
-    recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: threshold, source: 'human_confirmed', cause: allowed[0] && { kind: 'decision', ref: allowed[0].id },
-      title: `门槛放行：${workTouchKinds(touches)}`, detail: `依据：${by.join('、')}`,
-      threshold: { touches, ...(covered.length ? { rules: covered.map(rule => rule.id) } : {}), ...(allowed.length ? { decisions: [...new Set(allowed.map(row => row.id))] } : {}) } });
+    // Which rules and which decisions it rests on are in `threshold`, by their IDs. The system judged this by them: no person confirmed this dispatch.
+    const asked = { touches, ...(covered.length ? { rules: covered.map(rule => rule.id) } : {}), ...(allowed.length ? { decisions: [...new Set(allowed.map(row => row.id))] } : {}) };
+    recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: threshold, source: 'external_receipt', cause: allowed[0] && { kind: 'decision', ref: allowed[0].id },
+      ...workUpdateWords.passed(asked), threshold: asked });
     return { grant };
   }
 
@@ -164,15 +163,17 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     dispatch: { by: request.actor.kind, sceneId, executor: request.executor, instruction: request.instruction, automatic: request.automatic, declared: request.declared } });
   const at = Date.now();
   const handle: WorkWaitHandle = { kind: 'decision', ref: decision.id };
+  // The question itself is on the card, and the update before this one says it. This one says what the person has to do.
+  const asked = { touches: open, decisions: [decision.id] };
   item.waiting = { kind: 'authorization', detail: `开工会碰到${workTouchKinds(open)}，要人拍板`, since: at, handle };
   item.updatedAt = at;
   // The dispatch is the Being's account of the item for this turn: it asked, and the question is with a person. The turn gate does not ask it again.
   if (request.actor.kind === 'being') {
     item.lastEnd = { outcome: 'ask', at, by: threshold, reason: decision.question, handle };
     recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor: threshold, source: 'external_receipt', outcome: 'ask', handle, cause: { kind: 'decision', ref: decision.id },
-      title: `交代去向：${workEndOutcomes.ask}（${workWaitingKinds.authorization}，派发被门槛拦下）`, detail: decision.question, threshold: { touches: open, decisions: [decision.id] } });
+      ...workUpdateWords.held(asked), threshold: asked });
   } else recordWorkEvent(data, { type: 'waiting_set', workId: item.id, actor: threshold, source: 'external_receipt', cause: { kind: 'decision', ref: decision.id },
-    title: `进入等待：${workWaitingKinds.authorization}`, detail: decision.question, threshold: { touches: open, decisions: [decision.id] } });
+    ...workUpdateWords.held(asked), threshold: asked });
   return { ask: decision };
 }
 

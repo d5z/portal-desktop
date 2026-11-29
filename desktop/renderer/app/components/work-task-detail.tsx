@@ -7,7 +7,7 @@ import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } f
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
-import { WorkOwnerButton, WorkSaid, WorkStateMark, WorkWhy } from './work-task-card';
+import { WorkMore, WorkOwnerButton, WorkSaid, WorkStateMark, WorkWhy } from './work-task-card';
 import styles from './work-board.module.scss';
 
 export interface WorkTaskAction { label: string; run: () => void; danger?: boolean }
@@ -248,6 +248,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
               <p><strong>{words.who}</strong>：{words.title}</p>
               {words.detail && <p className={styles.eventDetail}>{words.detail}</p>}
               {words.said && <WorkSaid said={words.said} />}
+              {words.more && <WorkMore text={words.more} />}
               <p className={styles.eventMeta}>
                 <span className={styles.source}>{workSourceLabels[event.source]}</span>
                 <span className={styles.readMark} aria-hidden="true">{read ? '✓' : '○'}</span>
@@ -276,6 +277,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           // A round the Being did itself has no executor record, and a lost one is over whatever its executor still shows.
           const outcome = workSelfRun(id) ? (!execution ? '还在做' : execution.status === 'done' ? '做完了' : '放下了，没做完')
             : execution?.lost ? '执行器失联，按没做成算' : workRunOutcome(run, execution?.deliveryVersion);
+          // What the executor said when the round failed. Its own record of the run may not have it; the task service kept it with the round.
+          const error = run?.error || execution?.error;
           return <details key={id}>
             <summary><strong>第 {index + 1} 轮</strong>
               <span>{nameOf(workSelfRun(id) ? workSelfExecutor : run?.executor || execution?.executor || '')}</span>
@@ -284,8 +287,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
             </summary>
             {execution?.sideEffectsMayRemain && <p className={styles.eventDetail}>{workMayStillRun}</p>}
             {execution?.lost && records.some(row => row.late) && <p className={styles.meta}>判失联以后它又交回了结果。任务状态没有因此改变，交回的内容在「动态」里。</p>}
-            {run?.error && (workPlainError(run.error) ? <><p className={styles.eventDetail}>{workPlainError(run.error)}</p><WorkSaid said={run.error} /></>
-              : <p className={styles.eventDetail}><q className={styles.said}>{run.error}</q></p>)}
+            {error && (workPlainError(error) ? <><p className={styles.eventDetail}>{workPlainError(error)}</p><WorkSaid said={error} /></>
+              : <p className={styles.eventDetail}><q className={styles.said}>{error}</q></p>)}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
             {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>

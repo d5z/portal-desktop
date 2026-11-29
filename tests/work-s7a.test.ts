@@ -92,8 +92,8 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
       ['系统：待你决定：「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？', '', '系统记下的'],
       ['系统：这件事要你点头才能开工', '开工会碰到「会被外面看到的」这种事。在上面的「决定」里选一个，才会接着做。', '系统记下的'],
     ]);
-    // What the task service wrote is unchanged: the page words it, the record keeps its own.
-    expect(board.data.events.filter(event => event.workId === id).map(event => event.title).at(-1)).toBe('交代去向：要问（等你点头，派发被门槛拦下）');
+    // The task service wrote that sentence itself (S7b 1.2): the record and the page say the same.
+    expect(board.data.events.filter(event => event.workId === id).map(event => event.title).at(-1)).toBe('这件事要你点头才能开工');
     expect(said(section(render(board), 'waiting'))).toContain('等你点头：开工会碰到「会被外面看到的」这种事，要人拍板');
     expect(said(render(board))).not.toMatch(engineering);
 
@@ -106,12 +106,13 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
       ['你：不用再等你点头了', '决定已下：这一类以后你自己定', '人确认的'],
       ['你：没有项目的任务里碰到「会被外面看到的」这种事，以后不用先问', '在「规则与设置」里随时可以撤销。', '人确认的'],
       ['你：决定已下：「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？ → 这一类以后你自己定', '', '人确认的'],
-      ['系统：不用先问你，可以开工', '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。', '人确认的'],
-      ['系统：开始执行：Being 自己做', '', '做的人自己说的'],
+      // What the system judged and what it started are the system's word, not a person's and not the doer's (S7b 1.3).
+      ['系统：不用先问你，可以开工', '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。', '系统记下的'],
+      ['系统：开始执行：Being 自己做', '', '系统记下的'],
     ]);
-    // The rule has a number in the record, and the Being is told it. The page shows none.
+    // The rule has a number in the record, in the field that names it, and the Being reads it there. No sentence carries it, and the page shows none.
     const rule = board.data.events.find(event => event.type === 'rule_created')!;
-    expect(rule.detail).toMatch(/^规则 rule_[0-9a-f-]+，随时可以撤销。$/);
+    expect(rule).toMatchObject({ detail: '在「规则与设置」里随时可以撤销。', threshold: { rules: [expect.stringMatching(/^rule_[0-9a-f-]+$/)] } });
     expect(said(render(board))).not.toMatch(engineering);
     // A result the Being hands in itself says where the word comes from with the same name as an update does.
     await command('deliver', { item_id: id, summary: '版本说明写好了，还没有发' });
@@ -141,13 +142,16 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
   });
 
   it('says which answer a dispatch went ahead on: one given for this once, or one given for the kind', () => {
-    const passed = (threshold: WorkEvent['threshold']) => workEventWords(event(1, 'threshold_passed', { actor: { kind: 'system', id: 'threshold', display: '门槛' }, source: 'human_confirmed', threshold }), none);
+    // A record made before S7b: the title names the mechanism and the detail names the rule or the decision by its ID.
+    const passed = (threshold: WorkEvent['threshold']) => workEventWords(event(1, 'threshold_passed', { actor: { kind: 'system', id: 'threshold', display: '门槛' }, source: 'human_confirmed',
+      title: '门槛放行：「要花钱的」这种事', detail: '依据：规则 rule_2ec01a0c-0000-4000-8000-000000000000', threshold }), none);
     expect(passed({ touches: ['spend'], decisions: ['decision_1'] })).toEqual({ who: '系统', title: '不用先问你，可以开工', detail: '开工会碰到「要花钱的」这种事。依据：你答过「这次可以」。' });
     expect(passed({ touches: ['spend'], rules: ['rule_2ec01a0c-0000-4000-8000-000000000000'] }).detail).toBe('开工会碰到「要花钱的」这种事。依据：你之前答过「这一类以后你自己定」。');
   });
 
   it('words where a turn went: done, waiting for what, a question, or put back', () => {
-    const ended = (fields: Partial<WorkEvent>) => workEventWords(event(1, 'turn_ended', { detail: 'Being 写的那句', ...fields }), { ...none, decisions: [{ id: 'decision_card', threshold: {} } as WorkDecision] });
+    // Records made before S7b: every title begins 「交代去向：」.
+    const ended = (fields: Partial<WorkEvent>) => workEventWords(event(1, 'turn_ended', { title: '交代去向：在等（等外部）', detail: 'Being 写的那句', ...fields }), { ...none, decisions: [{ id: 'decision_card', threshold: {} } as WorkDecision] });
     expect(ended({ outcome: 'done', title: '交代去向：做完' })).toEqual({ who: '阿青', title: '做完了', detail: 'Being 写的那句' });
     expect(ended({ outcome: 'putback', title: '交代去向：放回' }).title).toBe('先不做了，放回去');
     expect(ended({ outcome: 'ask', title: '交代去向：要问（等你决定）', handle: { kind: 'decision', ref: 'decision_other' } }).title).toBe('先停下，有件事要问你');
@@ -311,21 +315,21 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
     const { atTask, id, read, inView, board } = await ownedByBeing('核对报名表的导出');
     const reason = '我读不了后台的导出表，要有后台权限的人来接';
     expect(await atTask('end', { item_id: id, outcome: 'drop', handoff: 'any', reason }))
-      .toMatchObject({ ok: true, label: '排队中', nextActor: 'nobody', stateReason: `放回排队：${reason}`, outcome: 'drop' });
+      .toMatchObject({ ok: true, label: '排队中', nextActor: 'nobody', stateReason: `交出来等人接：${reason}`, outcome: 'drop' });
     const item = await read();
     expect(item).toMatchObject({ owner: { kind: 'unclaimed', reason }, uiState: 'queued', label: '排队中', nextActor: 'nobody' });
     expect(item.ownerHistory?.map(owner => owner.kind).slice(-2)).toEqual(['being', 'unclaimed']);
     expect(await inView('unclaimed')).toEqual([id]);
     expect(await inView('mine')).toEqual([]);
-    // The record: the turn ended, then the owner changed, both said by the Being.
-    expect(board.data.events.filter(event => event.workId === id).slice(-2).map(event => [event.type, event.actor.kind, event.title, event.detail])).toEqual([
-      ['turn_ended', 'being', '交代去向：放回（交给别人接）', reason],
-      ['owner_changed', 'being', '负责人改为 待认领', reason],
+    // The record: the turn ended, then the owner changed, both said by the Being. That it was given away is a field of the first, not a word in its title.
+    expect(board.data.events.filter(event => event.workId === id).slice(-2).map(event => [event.type, event.actor.kind, event.title, event.detail, event.handoff])).toEqual([
+      ['turn_ended', 'being', '先不做了，放回去', reason, 'any'],
+      ['owner_changed', 'being', '负责人改为 待认领', reason, undefined],
     ]);
     // On the page: the card says nobody is responsible and how to take it; 动态 says who put it back and why.
     const card = cards(show(board, 'unclaimed')).get('核对报名表的导出')!;
     expect(card).toContain('aria-label="负责人：待认领。点开交接"');
-    expect(reasons(card)).toEqual([{ yours: false, text: `放回排队：${reason}。还没有人负责。点右边的「待认领」，交给自己或别人。` }]);
+    expect(reasons(card)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责。点右边的「待认领」，交给自己或别人。` }]);
     board.open(id);
     expect(updates(render(board)).slice(-2).map(row => [row.title, row.detail])).toEqual([['Being：先不做了，放回去', reason], ['Being：负责人改为 待认领', reason]]);
     // The Being no longer has it: it cannot end it again.
@@ -433,8 +437,11 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
       'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses',
       'HTTP 401', 'Unauthorized', 'missing bearer token',
     ].map(workPlainError)).toEqual([login, login, login, login]);
-    expect(['getaddrinfo ENOTFOUND api.openai.com', 'connect ECONNREFUSED 127.0.0.1:8443', 'request timeout after 30000ms', 'Timeout'].map(workPlainError)).toEqual([network, network, network, network]);
-    expect(['导出目录读不出来：EACCES exports/', '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432', 'exit code 4010', ''].map(workPlainError)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(['getaddrinfo ENOTFOUND api.openai.com', 'connect ECONNREFUSED 127.0.0.1:8443'].map(workPlainError)).toEqual([network, network]);
+    // S7b 1.4: 「timeout」 by itself is no longer read as 「连不上」, and ETIMEDOUT now is. tests/work-s7b.test.ts has the whole list.
+    expect(['request timeout after 30000ms', 'Timeout'].map(workPlainError)).toEqual([undefined, undefined]);
+    expect(workPlainError('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432')).toBe(network);
+    expect(['导出目录读不出来：EACCES exports/', 'exit code 4010', ''].map(workPlainError)).toEqual([undefined, undefined, undefined]);
   });
 
   const failed = (error: string) => {

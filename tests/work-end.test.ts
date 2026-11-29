@@ -129,7 +129,7 @@ describe('done', () => {
     // One write: the close and the account of it, and the account names the verdicts.
     expect((await events(id)).slice(before)).toMatchObject([
       { type: 'work_completed', actor: { kind: 'being', display: 'Judy' }, source: 'verified', deliveryVersion: 1, title: '任务完成：做活动报名页', detail: '表单和确认邮件都通了' },
-      { type: 'turn_ended', actor: { kind: 'being' }, source: 'verified', outcome: 'done', verdictIds: [first, second], title: '交代去向：做完', detail: '表单和确认邮件都通了' },
+      { type: 'turn_ended', actor: { kind: 'being' }, source: 'verified', outcome: 'done', verdictIds: [first, second], title: '做完了', detail: '表单和确认邮件都通了' },
     ]);
     expect((await read(id)).closed).toEqual(reply.body.data.item.closed);
   });
@@ -218,7 +218,7 @@ describe('waiting', () => {
     expect(reply).toMatchObject({ status: 200, body: { ok: true, data: { end: { outcome: 'waiting', handle: { kind: 'run', ref: run }, verdictIds: null },
       item: { uiState: 'doing', label: '在做', waiting: { kind: 'external', on: '执行器', since: expect.any(Number), handle: { kind: 'run', ref: run } },
         lastEnd: { outcome: 'waiting', handle: { kind: 'run', ref: run } } } } } });
-    expect((await events(id)).at(-1)).toMatchObject({ type: 'turn_ended', outcome: 'waiting', handle: { kind: 'run', ref: run }, cause: { kind: 'run', ref: run }, title: '交代去向：在等（等外部）' });
+    expect((await events(id)).at(-1)).toMatchObject({ type: 'turn_ended', outcome: 'waiting', handle: { kind: 'run', ref: run }, cause: { kind: 'run', ref: run }, title: '先停下，等执行器交回结果' });
     await finish();
     const after = await read(id);
     expect(after).toMatchObject({ uiState: 'waiting_check', label: '等你检查', latestDelivery: { version: 1 } });
@@ -246,7 +246,7 @@ describe('waiting', () => {
     expect(await end(id, { outcome: 'waiting', at, detail: '域名解析要一小时生效' })).toMatchObject({ status: 200, body: { data: { end: { outcome: 'waiting', handle: { kind: 'at', ref: String(at) } },
       item: { uiState: 'waiting_others', label: '等别人', nextActor: 'nobody', stateReason: expect.stringMatching(/^等时间：到 \d{4}-\d{2}-\d{2} \d{2}:\d{2}，域名解析要一小时生效$/),
         waiting: { kind: 'schedule', handle: { kind: 'at', ref: String(at) } } } } } });
-    expect((await events(id)).at(-1)).toMatchObject({ type: 'turn_ended', outcome: 'waiting', handle: { kind: 'at', ref: String(at) }, title: '交代去向：在等（等时间）' });
+    expect((await events(id)).at(-1)).toMatchObject({ type: 'turn_ended', outcome: 'waiting', handle: { kind: 'at', ref: String(at) }, title: '先停下，到时间再接着做' });
   });
 
   it('waits for a person to look, when the latest delivery has checks nobody has judged', async () => {
@@ -337,7 +337,7 @@ describe('ask', () => {
         waiting: { kind: 'human_decision', detail: '确认邮件怎么发', handle: { kind: 'decision', ref: decision.id } }, owner: { kind: 'being', display: 'Judy' } } } } });
     expect((await events(id)).slice(before)).toMatchObject([
       { type: 'decision_opened', cause: { kind: 'decision', ref: decision.id }, title: '待你决定：确认邮件怎么发' },
-      { type: 'turn_ended', outcome: 'ask', handle: { kind: 'decision', ref: decision.id }, title: '交代去向：要问（等你决定）', detail: '确认邮件怎么发' },
+      { type: 'turn_ended', outcome: 'ask', handle: { kind: 'decision', ref: decision.id }, title: '先停下，有件事要问你', detail: '确认邮件怎么发' },
     ]);
     expect((await person(`decisions?workId=${id}`)).body.data).toMatchObject([{ id: decision.id, status: 'open' }]);
   });
@@ -380,7 +380,7 @@ describe('putback', () => {
     expect(reply.body.data.item).not.toHaveProperty('closed');
     expect((await events(id)).slice(before)).toMatchObject([
       { type: 'waiting_cleared', detail: '放回排队：先做更急的发布，这件下午再接' },
-      { type: 'turn_ended', actor: { kind: 'being' }, source: 'self_report', outcome: 'putback', title: '交代去向：放回', detail: '先做更急的发布，这件下午再接' },
+      { type: 'turn_ended', actor: { kind: 'being' }, source: 'self_report', outcome: 'putback', title: '先不做了，放回去', detail: '先做更急的发布，这件下午再接' },
     ]);
     // The owner did not change, so it is still on the Being's list.
     expect((await command('board', { view: 'mine' })).items).toMatchObject([{ id, label: '排队中', owner: { kind: 'being', display: 'Judy' }, resume: { pickUp: '放回排队：先做更急的发布，这件下午再接' } }]);

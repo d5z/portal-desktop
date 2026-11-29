@@ -6,7 +6,7 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
+import { workBuiltInExecutor, workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workStartButton, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workUpdateWords, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
@@ -35,6 +35,9 @@ function wakeEnvelope(event: WorkEvent, here: string) {
     title: event.title, actor: event.actor, source: event.source, here };
 }
 
+/** How much of what an executor said when its run failed is kept with the run, in characters: its end, as a result's summary is cut for the Being. */
+const workRunErrorCap = 2000;
+
 /**
  * Files a run's result under its item. `late` marks a result of a run that is no longer the item's current one:
  * it is kept as an event and in the run history, but it gives the item no delivery and does not wake anyone.
@@ -45,7 +48,9 @@ function recordWorkExecution(data: WorkData, item: WorkItem, result: WorkResult,
   const finished = !run;
   if (!run) {
     run = { resultId: result.id, taskId: result.taskId, status: result.status, executor: result.executor, at: result.at, planVersion: result.planVersion, goalRevision: result.goalRevision,
-      ...(late ? { late: true as const } : {}), ...(result.lost ? { lost: true as const } : {}), ...(result.sideEffectsMayRemain ? { sideEffectsMayRemain: true as const } : {}) };
+      ...(late ? { late: true as const } : {}), ...(result.lost ? { lost: true as const } : {}), ...(result.sideEffectsMayRemain ? { sideEffectsMayRemain: true as const } : {}),
+      // A run that did not finish its work keeps what its executor said, so the round can show why. A lost run was called failed by the patrol: nobody said anything.
+      ...(result.status !== 'done' && !result.lost && result.summary.trim() ? { error: result.summary.slice(-workRunErrorCap) } : {}) };
     executions.push(run);
   } else {
     run.planVersion ??= result.planVersion;
@@ -65,7 +70,7 @@ function recordWorkExecution(data: WorkData, item: WorkItem, result: WorkResult,
   if (finished && !late && item.waiting?.handle?.kind === 'run' && item.waiting.handle.ref === result.taskId)
     clearWaiting(data, item, { kind: 'system', id: result.executor }, `等的执行结束了：${resultStatuses[result.status]}`);
   const event = { workId: item.id, runId: result.taskId, deliveryVersion: run.deliveryVersion, actor: { kind: 'system', id: result.executor }, cause: { kind: 'run', ref: result.id } } as const;
-  const summary = (result.sideEffectsMayRemain ? `${result.summary && `${result.summary}。`}没能确认它起的进程都停了，可能还有副作用在跑。` : result.summary).slice(0, 300);
+  const summary = (result.sideEffectsMayRemain ? `${result.summary && `${result.summary}。`}${workUpdateWords.mayStillRun}` : result.summary).slice(0, 300);
   // "Done" is the executor's own claim until someone checks it. The other endings are read from the run record.
   if (finished) recordWorkEvent(data, { ...event, type: 'run_finished', source: result.status === 'done' ? 'self_report' : 'external_receipt',
     title: `执行结束：${resultStatuses[result.status]}`, detail: late ? `这是较早一次执行的迟到结果，任务状态没有变。${summary}` : summary || undefined,
@@ -181,13 +186,13 @@ function workCommandPayload(raw: string) {
  * A person does all four from the page as before. `message` is for the person, `next_action` is for the Being.
  */
 const workSideDoors = {
-  start: { message: '这次没有开工：Being 想不经过任务、直接让执行器开工，这条路已经关了。活要先记成任务再派出去；你这边不用做什么，想自己开工可以在任务上点「开始」。',
+  start: { message: `这次没有开工：Being 想不经过任务、直接让执行器开工，这条路已经关了。活要先记成任务再派出去；你这边不用做什么，想自己开工可以在任务上点「${workStartButton(false)}」。`,
     next_action: '先记成任务：@task note {"title":"…","checks":["…"]}，再派出去：@task dispatch {"item_id":"<上一步返回的 id>","executor":"<执行器>","instruction":"…"}' },
   send: { message: '这句话没有送到执行器：Being 想不经过任务、直接接着上一轮往下说，这条路已经关了。要接着做得再派一轮；你这边不用做什么，想自己补一句可以打开那次会话直接说。',
     next_action: '等这一轮交回后再派一轮，把要补的话写进 instruction：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}。成果已经交了又要改的，先 @task verify {"item_id":"…","check":1,"result":"return","evidence":"…"}' },
   steer: { message: '这句话没有送到执行器：Being 想不经过任务、直接给正在做的这一轮改方向，这条路已经关了。要改方向得停掉再派一轮；你这边不用做什么，想自己补一句可以打开那次会话直接说。',
     next_action: '先停掉这一轮：@work cancel {"task_id":"…"}，再派一轮，把新的方向写进 instruction：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}' },
-  retry: { message: '这次没有重试：Being 想不经过任务、直接让执行器把上一轮再做一遍，这条路已经关了。要再做一遍得再派一轮；你这边不用做什么，想自己重试可以在任务上点「重试」。',
+  retry: { message: `这次没有重试：Being 想不经过任务、直接让执行器把上一轮再做一遍，这条路已经关了。要再做一遍得再派一轮；你这边不用做什么，想自己再做一遍可以在任务上点「${workStartButton(true)}」。`,
     next_action: '再派一轮就是重试：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}' },
 } as const;
 const workSideDoor = (door: keyof typeof workSideDoors) => new WorkError('forbidden_boundary', workSideDoors[door].message, 403, { next_action: workSideDoors[door].next_action, retryable: false });
@@ -1107,8 +1112,9 @@ export class WorkNetwork {
       item.activeRun = { taskId };
       if (declared) (item.runTouches ??= {})[taskId] = declared;
       item.updatedAt = Date.now();
-      recordWorkEvent(data, { type: 'run_started', workId: id, runId: taskId, actor: { kind: 'system', id: workSelfExecutor }, source: 'self_report',
-        title: '开始执行：Being 自己做', requestedBy: { kind: 'being' } });
+      // The system writes this when the dispatch is taken: it is on the record, and nobody's own account of the work.
+      recordWorkEvent(data, { type: 'run_started', workId: id, runId: taskId, actor: { kind: 'system', id: workSelfExecutor }, source: 'external_receipt',
+        title: workUpdateWords.started('Being 自己做'), requestedBy: { kind: 'being' } });
     });
     if (asked) throw asked;
     return Response.json({ work_id: id, task_id: taskId, status: 'started', executor: workSelfExecutor, reused: false }, { status: 201, headers });
@@ -1284,6 +1290,11 @@ export class WorkNetwork {
     }
   }
 
+  /** An executor by the name it has on the page. Its ID is for the record (`actor.id`) and is not what an update says. */
+  private executorName(id: string) {
+    return id === workBuiltInExecutor.id ? workBuiltInExecutor.name : this.bridge?.name(id) || id;
+  }
+
   private async finishLaunch(endpoint: string, id: string, taskId: string, options: {
     executor: string; sceneId: string; planVersion: number; goalRevision?: WorkGoalRevision; launch?: WorkLaunch; handoff?: WorkProjectRules['handoff'];
     automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult; requestedBy?: WorkEventActor; declared?: WorkTouchDeclaration;
@@ -1300,7 +1311,7 @@ export class WorkNetwork {
       if (!saved.runIds.includes(taskId)) {
         saved.runIds.push(taskId);
         recordWorkEvent(state, { type: 'run_started', workId: saved.id, runId: taskId, actor: { kind: 'system', id: options.executor }, source: 'external_receipt',
-          cause: options.automatic && { kind: 'system', ref: options.automatic }, title: `开始执行：${options.executor}`,
+          cause: options.automatic && { kind: 'system', ref: options.automatic }, title: workUpdateWords.started(this.executorName(options.executor)),
           requestedBy: options.requestedBy && { kind: options.requestedBy.kind, id: options.requestedBy.id } });
       }
       // A person started the item and the executor has answered with a run: whether this dispatch may start is no longer a
@@ -1367,7 +1378,8 @@ export class WorkNetwork {
         const saved = data.items.find(row => row.id === item.id);
         const original = saved?.launches?.find(row => row.id === launch.id && row.recovery?.key === recovery.key);
         if (saved && original && original.status !== 'started') {
-          Object.assign(original, { status: 'failed', error: '已确认原派发未被执行器接收，可以重试。' });
+          // Who can send it again is the one who sent it: a person presses the button the task has now, a Being dispatches once more.
+          Object.assign(original, { status: 'failed', error: `已确认原派发未被执行器接收，${original.byPerson ? `可以再点一次「${workStartButton(!!saved.runIds.length)}」` : '可以再派一次'}。` });
           if (saved.dispatch?.id === original.id) saved.dispatch.error = original.error;
           recordLaunchFailure(data, saved, original.error!, recovery.executor);
         }
@@ -1587,7 +1599,7 @@ export class WorkNetwork {
     const project = await this.projects.add(endpoint, { directory }, 'being', goalId);
     const why = typeof reason === 'string' ? reason.trim().slice(0, 1000) : '';
     if (!known) await this.items.appendEvent(endpoint, { type: 'project_registered', actor: { kind: 'being', sceneId }, source: 'self_report',
-      project: { id: project.id, directory: project.directory }, title: `Being 登记了项目目录：${project.directory}`, detail: why || undefined });
+      project: { id: project.id, directory: project.directory }, title: workUpdateWords.projectRegistered(project.directory), detail: why || undefined });
     return { project, recorded: !known, why };
   }
   /** One word is added to the keywords of an entry or removed from it, and the event says who did it and why. A word that is already there changes nothing. */
@@ -2471,7 +2483,7 @@ export class WorkNetwork {
       const task = snapshot.tasks.find(task => task.id === id);
       if (task && request.method === 'GET' && !action) return Response.json(await this.detail(task, runtime.endpoint), { headers });
       if (task && request.method === 'POST' && action === 'retry') {
-        if (!this.resultStatus(task.status) || task.status === 'done') throw new AgentError('只能重试未成功结束的运行。', 409);
+        if (!this.resultStatus(task.status) || task.status === 'done') throw new AgentError('只有没做成的那一轮才能点「再执行一次」。', 409);
         if (task.executor) {
           const last = (await this.detail(task, runtime.endpoint)).turns?.at(-1);
           const message = last?.task.userMessage || last?.steps.find(step => step.kind === 'started')?.input;

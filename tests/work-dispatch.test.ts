@@ -256,7 +256,8 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     expect(await read(id)).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'being', stateReason: 'Being 自己在做',
       owner: { kind: 'being', reason: '这件归我跟' }, runIds: [run.task_id], activeRun: { taskId: run.task_id } });
     expect((await item(id)).ownerHistory).toHaveLength(1);
-    expect((await eventsOf(id, 'run_started'))).toMatchObject([{ runId: run.task_id, title: '开始执行：Being 自己做', requestedBy: { kind: 'being' } }]);
+    // The system wrote both ends of the run down: neither is the Being's own account of the work (S7b 1.3).
+    expect((await eventsOf(id, 'run_started'))).toMatchObject([{ runId: run.task_id, title: '开始执行：Being 自己做', source: 'external_receipt', requestedBy: { kind: 'being' } }]);
     // While the Being is on it nothing else runs it, and the answer says why.
     expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual({ error: '已有运行尚未结束。', retryable: true,
       next_action: `这件任务你自己正在做（${run.task_id}）。先用 @task end 交代它的去向，再派给执行器` });
@@ -270,7 +271,7 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     expect(done.closed).toMatchObject({ outcome: 'done' });
     expect(done.activeRun).toBeUndefined();
     expect(done.executions).toMatchObject([{ resultId: run.task_id, taskId: run.task_id, executor: 'self', status: 'done' }]);
-    expect((await eventsOf(id, 'run_finished'))).toMatchObject([{ runId: run.task_id, title: '执行结束：完成', source: 'self_report' }]);
+    expect((await eventsOf(id, 'run_finished'))).toMatchObject([{ runId: run.task_id, title: '执行结束：完成', source: 'external_receipt' }]);
     expect(await read(id)).toMatchObject({ uiState: 'done', label: '已做完' });
   });
 
@@ -442,7 +443,7 @@ describe('1.5 a run whose executor went silent is read as failed (D8)', () => {
     const { text } = await command('here');
     expect(text.split('\n').slice(1, 4)).toEqual(['检查项（还没有成果）：', '1. 做出来能用：没判', '上一次执行可能还有副作用在跑']);
     expect(text.split('\n')[4]).toMatch(/^卡在谁：/);
-    expect((await eventsOf(id, 'run_finished'))[0].detail).toBe('执行器失联超过 15 分钟。没能确认它起的进程都停了，可能还有副作用在跑。');
+    expect((await eventsOf(id, 'run_finished'))[0].detail).toBe('执行器失联超过 15 分钟。没能确认它已经完全停下，它也许还在后台改东西。');
     // A run that then ends cleanly takes the line away.
     options.refuseCancel = false;
     const again = await command('run', { item_id: id });
