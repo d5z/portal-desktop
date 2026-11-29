@@ -6,21 +6,25 @@
  * `desktop/shared/work`, which is also what the backend runs. No interface file imports
  * `desktop/shared/work` for these names directly.
  */
-import type { WorkDecision, WorkEvent, WorkItem, WorkVerdict } from '../../../shared/work';
+import type { WorkDecision, WorkEvent, WorkItem, WorkItemView, WorkVerdict } from '../../../shared/work';
 
 export type {
   WorkAssignee, WorkDeliveryFile, WorkExecutionVersion, WorkGoal, WorkItem, WorkItemFields, WorkModelSelection, WorkResult,
   WorkOwner, WorkOwnerKind, WorkSource, WorkWaiting, WorkWaitingKind, WorkDeliveryRef, WorkCriterion, WorkVerdict, WorkVerdictResult,
   WorkDecision, WorkDecisionOption, WorkDecisionStatus, WorkEvent, WorkEventType, WorkEventActor, WorkEventCause, WorkUiState, WorkNextActor, WorkStateInput,
+  WorkItemState, WorkItemView, WorkClosed,
 } from '../../../shared/work';
 export {
   workOwnerKinds, workSources, workWaitingKinds, workVerdictResults, workDecisionStatus, workEventTypes, workUiStates,
-  workUiState, workNextActor, workStateReason, workFailedRuns,
+  workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns,
 } from '../../../shared/work';
 
 /** The fields the task contract added to a task. Every one is optional, so records written before them still read. */
 export type WorkItemAdditions = Pick<WorkItem, 'owner' | 'ownerHistory' | 'waiting' | 'criteria' | 'lastSource' | 'latestDelivery' | 'workdirPolicy'>;
 /** What the task contract added next to the tasks. */
 export interface WorkDataAdditions { events?: WorkEvent[]; decisions?: WorkDecision[]; verdicts?: WorkVerdict[]; eventSeq?: number }
-/** A task as the interface reads it. */
-export type WorkViewItem = WorkItem;
+/**
+ * A task as the interface reads it. A task from the task service carries the state derived there (`uiState`, `label`, `nextActor`,
+ * `stateReason`), and the interface shows it as given. A sample task has no service behind it, so `workItemState` derives its state.
+ */
+export type WorkViewItem = WorkItem | WorkItemView;

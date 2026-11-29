@@ -1,22 +1,24 @@
 import type { ReactNode } from 'react';
 import { workAgo, type WorkTaskView } from '../models/work-board';
-import { workUiStates, type WorkUiState } from '../models/work-view';
+import type { WorkUiState } from '../models/work-view';
 import styles from './work-board.module.scss';
 
 /** Each state has its own shape as well as its own word, so it never depends on colour. */
 const shapes: Record<WorkUiState, ReactNode> = {
   waiting_you: <circle cx="6" cy="6" r="4.5" fill="currentColor" stroke="none" />,
   doing: <circle cx="6" cy="6" r="4" />,
+  queued: <path d="M2.5 6h.01M6 6h.01M9.5 6h.01" />,
   done: <path d="M2.3 6.4 5 9l4.7-5.6" />,
   waiting_check: <path d="M6 1.2 10.8 6 6 10.8 1.2 6Z" fill="currentColor" stroke="none" />,
   waiting_others: <path d="M4 2.5v7M8 2.5v7" />,
   cancelled: <path d="M2.5 6h7" />,
 };
 
-export function WorkStateMark({ state }: { state: WorkUiState }) {
+/** `label` is the word the task contract gave the state; this only draws it. */
+export function WorkStateMark({ state, label }: { state: WorkUiState; label: string }) {
   return <span className={styles.state} data-state={state}>
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shapes[state]}</svg>
-    {workUiStates[state]}
+    {label}
   </span>;
 }
 
@@ -40,7 +42,7 @@ export function WorkTaskCard({ task, now, showWhy, onOpen, onOwner, onClaim, onN
   return <li className={styles.card} data-state={task.state}>
     <div className={styles.cardRow}>
       <button type="button" className={styles.cardMain} onClick={onOpen}>
-        <WorkStateMark state={task.state} />
+        <WorkStateMark state={task.state} label={task.label} />
         <span className={styles.cardTitle}>{task.item.title}</span>
       </button>
       <WorkOwnerButton owner={task.owner} onClick={onOwner} />

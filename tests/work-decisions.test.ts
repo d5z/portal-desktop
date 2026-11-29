@@ -12,7 +12,7 @@ const being: WorkEventActor = { kind: 'being' };
 const roots: string[] = [];
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 
-const fields: WorkItemFields = { title: '归档改成按实际改动收', description: '', projectId: '', executor: '', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
+const fields: WorkItemFields = { title: '归档改成按实际改动收', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
 const options = [
   { id: 'diff', label: '按 git diff 收', consequence: '只对 git 项目有效' },
   { id: 'mtime', label: '按修改时间收', consequence: '会混进编辑器的临时文件' },

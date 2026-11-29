@@ -138,7 +138,7 @@ export function WorkGoalsPanel({ work, projects, tasks, openProject, openTask, a
                 {!!projectTasks.length && <ul className={styles.goalTaskRows} aria-label={`${project.name} 的任务`}>{projectTasks.map(task =>
                   <li key={task.item.id}>
                     <button type="button" className={styles.goalTaskTitle} onClick={() => openTask(task.item.id)}>{task.item.title}</button>
-                    <span className={styles.goalTaskState} data-state={task.state}>{workUiStates[task.state]}</span>
+                    <span className={styles.goalTaskState} data-state={task.state}>{task.label}</span>
                   </li>)}</ul>}
               </li>;
             })}</ul> : <p className={styles.hint}>这个目标下还没有项目。</p>}

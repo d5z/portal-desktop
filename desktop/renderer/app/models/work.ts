@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from './work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection } from '../../../shared/work';
 import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
 import { workImageMime } from '../../../shared/work-attachments';
 
@@ -312,13 +312,14 @@ export class WorkModel extends Store {
     const value = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : { error: await response.text() };
     if (!response.ok) {
       if (response.status === 404 && value.error === 'Not found') throw new Error('Work 接口未找到（404），请重启客户端后重试。');
-      throw new Error(value.error || `Work 请求失败（${response.status}）`);
+      // The item routes answer `{ error: text }`; the task contract's refusals answer `{ error: { code, message } }`.
+      throw new Error((typeof value.error === 'string' ? value.error : value.error?.message) || `Work 请求失败（${response.status}）`);
     }
     return value;
   }
-  async saveItem(id: string, fields: WorkItemFields, expectedVersion?: number, expectedStage?: WorkStage) {
+  async saveItem(id: string, fields: WorkItemFields, expectedVersion?: number) {
     const endpoint = this.endpoint;
-    const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion, expectedStage });
+    const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
       this.itemEditor = undefined;
       await this.refresh();
@@ -341,15 +342,10 @@ export class WorkModel extends Store {
     if (this.panel !== 'items') this.openPanel('items');
     const executor = this.executorChoices.find(agent => agent.id === defaults.executor)?.id || '';
     this.itemEditor = { id: '', fields: {
-      title: '', description: '', projectId: this.project?.id || '', stage: 'todo',
+      title: '', description: '', projectId: this.project?.id || '',
       priority: 'none', labels: [], dueDate: '', parentId: '', ...defaults, executor,
     } };
     this.changed();
-  }
-  async moveItems(ids: string[], stage: WorkStage) {
-    const endpoint = this.endpoint;
-    await this.workRequest('items/batch', 'POST', { ids, stage });
-    if (endpoint === this.endpoint) await this.refresh();
   }
   startNew(projectId = this.project?.id, kind: WorkModel['newWorkKind'] = 'session') {
     this.overview = kind === 'task' && projectId ? { panel: 'items', projectId }
@@ -387,7 +383,7 @@ export class WorkModel extends Store {
         const title = workTitleFromMessage(message);
         const item = await this.workRequest<WorkItem>('items', 'POST', {
           title, description: message === title ? '' : message, projectId: project.id, executor: this.executor,
-          modelSelection: this.newModel, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
+          modelSelection: this.newModel, priority: 'none', labels: [], dueDate: '', parentId: '',
         });
         if (endpoint !== this.endpoint) return;
         itemId = item.id;

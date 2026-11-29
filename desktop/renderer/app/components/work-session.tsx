@@ -134,7 +134,7 @@ export function WorkSession({ app, work, endpoint, sceneId, onPlace, showPropert
   };
   const steering = latest?.status === 'running';
   // The task service is still filing the last round's result; a new message now would race it.
-  const collecting = !work.creating && structured && item?.stage === 'in_progress' && latest && !workActive(latest);
+  const collecting = !work.creating && structured && !!item?.activeRun && latest && !workActive(latest);
   const canSubmit = !work.sending && !collecting && (!!draft.trim() || draftAttachments.length > 0) &&
     (!draftAttachments.length || !!work.attachmentMode) && (!steering || work.currentAgent?.capabilities?.steer !== false) &&
     work.ready && (work.creating ? !!work.newProjectId && !!sceneId : latest?.status !== 'queued');

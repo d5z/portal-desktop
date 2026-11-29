@@ -300,7 +300,7 @@ try {
       const site = await request('subagent/projects', 'POST', {directory:siteDirectory, goalId:siteGoal.id});
       const billing = await request('subagent/projects', 'POST', {directory:billingDirectory, goalId:billingGoal.id});
       const create = async (title, projectId, waiting) => {
-        const item = await request('work/items', 'POST', {title, projectId, stage:'in_progress'});
+        const item = await request('work/items', 'POST', {title, projectId});
         if (waiting) await request(`work/items/${item.id}/waiting`, 'POST', waiting);
       };
       await create('核对上线前的三张检查截图', site.id, {kind:'human_check', on:'景明', detail:'确认三个宽度都没有横向滚动'});
@@ -839,8 +839,8 @@ try {
   const rerunId=firstRunReply.url().split('/').at(-2);
   const readRerun=()=>page.evaluate(async id=>{
     const response=await fetch(`beings://desktop/api/work/items/${id}`,{headers:{'X-Being-Endpoint':'fixture-being'}});
-    const {stage,uiState,runIds,activeRun,executions}=await response.json();
-    return {stage,uiState,runIds,waitingFor:activeRun?.taskId??null,ended:(executions||[]).map(run=>[run.taskId,run.status])};
+    const {uiState,label,runIds,activeRun,executions}=await response.json();
+    return {uiState,label,runIds,waitingFor:activeRun?.taskId??null,ended:(executions||[]).map(run=>[run.taskId,run.status])};
   },rerunId);
   await showAll();
   await page.getByRole('button',{name:/清点导出目录/}).click();
@@ -858,13 +858,13 @@ try {
   // 验：这一轮没有结果之前也不给「开始执行」。
   assert.equal(await startButton.count(),0);
   // 验：任务服务那头，这一轮还记在 activeRun 上，还没有哪一轮结束。
-  assert.deepEqual(await readRerun(),{stage:'in_progress',uiState:'doing',runIds:['sub_rerun_1'],waitingFor:'sub_rerun_1',ended:[]});
+  assert.deepEqual(await readRerun(),{uiState:'doing',label:'在做',runIds:['sub_rerun_1'],waitingFor:'sub_rerun_1',ended:[]});
   const rerunError='导出目录读不出来：EACCES exports/';
   Object.assign(tasks.find(task=>task.id==='sub_rerun_1'),{status:'failed',error:rerunError,endedAt:Date.now()});
   // 验：第 1 轮失败、结果被任务服务收下以后，「再执行一轮」自己出现在详情里；页面里的数据没有人动过。
   await rerunButton.waitFor();
-  // 验：按钮出现时任务服务那头的数据：阶段卡住、状态等你、失败的那一轮记下了、activeRun 已经清掉。
-  assert.deepEqual(await readRerun(),{stage:'blocked',uiState:'waiting_you',runIds:['sub_rerun_1'],waitingFor:null,ended:[['sub_rerun_1','failed']]});
+  // 验：按钮出现时任务服务那头的数据：状态等你（失败不单设状态词）、失败的那一轮记下了、activeRun 已经清掉。
+  assert.deepEqual(await readRerun(),{uiState:'waiting_you',label:'等你',runIds:['sub_rerun_1'],waitingFor:null,ended:[['sub_rerun_1','failed']]});
   // 验：详情的状态变成「等你」。
   assert.equal((await rerunState.textContent()).trim(),'等你');
   // 验：标题下面那一行写的是上一轮失败，后面是执行器的原话。
@@ -896,8 +896,8 @@ try {
   assert.equal((await rerunState.textContent()).trim(),'在做');
   // 验：第 2 轮在跑，「再执行一轮」又不在了。
   assert.equal(await rerunButton.count(),0);
-  // 验：任务服务那头，阶段回到在做，两轮都挂在这条任务上，等的是第 2 轮，结束的只有失败的第 1 轮。
-  assert.deepEqual(await readRerun(),{stage:'in_progress',uiState:'doing',runIds:['sub_rerun_1','sub_rerun_2'],waitingFor:'sub_rerun_2',ended:[['sub_rerun_1','failed']]});
+  // 验：任务服务那头，状态回到在做，两轮都挂在这条任务上，等的是第 2 轮，结束的只有失败的第 1 轮。
+  assert.deepEqual(await readRerun(),{uiState:'doing',label:'在做',runIds:['sub_rerun_1','sub_rerun_2'],waitingFor:'sub_rerun_2',ended:[['sub_rerun_1','failed']]});
   await home();
   await openMore('长期目标');
   const goalView=page.getByRole('region',{name:'长期目标',exact:true});

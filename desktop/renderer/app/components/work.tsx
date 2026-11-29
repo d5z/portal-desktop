@@ -22,6 +22,7 @@ import styles from './work.module.scss';
 /** What to ask the Being about a task, by where the task stands. */
 const askBeing: Record<WorkUiState, (task: string) => string> = {
   doing: task => `帮我看看 ${task} 现在做到哪了。`,
+  queued: task => `帮我看看 ${task} 为什么还没开始，开工前还缺什么。`,
   waiting_you: task => `帮我看看 ${task} 现在要我定什么。`,
   waiting_others: task => `帮我看看 ${task} 卡在哪儿了，接下来怎么办？`,
   waiting_check: task => `帮我看看 ${task} 做好的结果，符合之前说的要求吗？`,
@@ -100,7 +101,7 @@ export function Work({ app }: { app: AppModel }) {
     const { item } = task;
     const runId = item.activeRun?.taskId || item.runIds.at(-1);
     const origin = work.snapshot?.tasks.find(row => row.id === runId)?.sceneId || item.launches?.at(-1)?.sceneId;
-    draft(askBeing[task.state](workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), origin);
+    draft(askBeing[task.state](workDraftLink(item.title, item.id, { kind: 'state', value: task.state })), origin);
   };
   const discussGoal = (goal?: WorkGoal) => draft(goal ? `一起看看 ${workDraftLink(goal.title, goal.id)} 做到哪了。` : '/work 帮我创建一个长期目标：');
   const copy = (value: string, label: string) => void app.run(async () => {

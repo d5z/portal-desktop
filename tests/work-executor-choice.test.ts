@@ -45,7 +45,8 @@ it('uses the executor a run names and refuses an unavailable one instead of fall
   };
   try {
     const { id: projectId } = await person<{ id: string }>('subagent/projects', 'POST', { directory: projectDirectory });
-    const fields = { title: '做报名页', description: '', projectId, executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
+    // A task starts only with something to check its result against, so these are planned with one check.
+    const fields = { title: '做报名页', description: '', projectId, executor: 'codex', acceptanceCriteria: '页面能打开', priority: 'none', labels: [], dueDate: '', parentId: '' };
     const planned = await person<{ id: string }>('work/items', 'POST', fields);
 
     // The task is planned for Codex, but this run names the built-in executor.

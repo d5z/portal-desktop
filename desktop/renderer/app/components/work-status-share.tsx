@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WorkTaskView } from '../models/work-board';
-import { workUiStates, type WorkAssignee } from '../models/work-view';
+import type { WorkAssignee } from '../models/work-view';
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import { Dialog } from '../../shared/components/dialog';
 import styles from './work.module.scss';
@@ -20,7 +20,7 @@ export function WorkStatusShareDialog({ task, self, close, prepare }: {
   const confirmed = task.state === 'done' ? task.item.acceptedDeliveryVersion : undefined;
   const version = confirmed || task.version;
   const content = editedContent ?? [
-    `任务：${task.item.title}`, `现在：${workUiStates[task.state]}`, `负责人：${task.owner}`,
+    `任务：${task.item.title}`, `现在：${task.label}`, `负责人：${task.owner}`,
     version && `${confirmed ? '确认过的成果' : '最新成果'}：第 ${version} 版`,
   ].filter(Boolean).join('\n');
   const [busy, setBusy] = useState(false);

@@ -75,7 +75,7 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
   }));
   try {
     const ledger = new WorkItems(path.join(directory, 'work-projects', 'items'));
-    const linked = await ledger.create(endpoint, { title: 'Earlier task', description: '', projectId: '', executor: 'codex', stage: 'done', priority: 'none', labels: [], dueDate: '', parentId: '' });
+    const linked = await ledger.create(endpoint, { title: 'Earlier task', description: '', projectId: '', executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' });
     await ledger.update(endpoint, data => { data.items.find(item => item.id === linked.id)!.runIds.push('agent_codex_linked'); });
     const network = open();
     await request(network, 'subagent/projects', { directory });

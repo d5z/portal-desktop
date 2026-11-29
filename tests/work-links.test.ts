@@ -100,7 +100,7 @@ it('opens the latest execution conversation for a managed task and keeps task de
   const work = new WorkModel();
   work.configure('one');
   const itemId = 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';
-  const item = { id: itemId, title: '生成欢迎页', description: '', projectId: '', executor: '', stage: 'review' as const, priority: 'none' as const,
+  const item = { id: itemId, title: '生成欢迎页', description: '', projectId: '', executor: '', priority: 'none' as const,
     labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 2, runIds: ids.slice(1), artifacts: [], notes: [] };
   const tasks = ids.slice(1).map((id, index) => ({ id, status: 'done' as const, createdAt: index + 1, sceneId: 'scene' }));
   vi.spyOn(work, 'request').mockImplementation(async (path = '') => (path ? { taskId: path.slice(1), steps: [{ at: 1, kind: 'message', output: path }] }

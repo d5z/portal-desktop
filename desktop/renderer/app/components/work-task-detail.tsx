@@ -71,15 +71,15 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     <header className={styles.detailHead}>
       <h2 id="work-task-title" tabIndex={-1}>{item.title}</h2>
       <div className={styles.detailFacts}>
-        <WorkStateMark state={task.state} />
+        <WorkStateMark state={task.state} label={task.label} />
         <WorkOwnerButton owner={task.owner} onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
         <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
       </div>
       {task.why && <WorkWhy task={task} />}
       <div className={styles.detailActions}>
-        {!task.active && !closed && (task.failed || (item.owner?.kind === 'executor' && (task.state === 'doing' || task.state === 'waiting_check'))) && <button type="button"
-          title={task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
-          disabled={board.busy || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
+        {!task.active && !closed && (task.failed || (item.owner?.kind === 'executor' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
+          title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
+          disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
         {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
         {!closed && <button type="button" onClick={() => setPanel(panel === 'cancel' ? undefined : 'cancel')}>取消任务</button>}
         {!!actions.length && <>

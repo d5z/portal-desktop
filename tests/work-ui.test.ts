@@ -15,15 +15,15 @@ import {
   WorkBoardModel, workBoardViews, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
   type WorkBoardViewId, type WorkTaskView,
 } from '../desktop/renderer/app/models/work-board';
-import { workFailedRuns, workNextActor, workStateReason, workUiState, workUiStates, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
+import { workFailedRuns, workItemState, workNextActor, workStateReason, workUiState, workUiStateOrder, workUiStates, type WorkClosed, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
 import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
 
 const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
 const ENDPOINT = 'https://being.test/willow';
 /** Words the interface must never print (SPEC-ui §0.2). */
 const forbidden = ['投影', '对账', '拓扑', '编排', '收敛', '账本', '承诺账', '幂等', '游标', '回执', '落盘', 'payload', 'item', 'run', 'delivery', 'verdict', 'artifact'];
-/** State words and stock phrases the new board replaces. */
-const retired = ['进行中', '待审核', '已阻塞', '执行中', '已完成', '待规划', '待办', '排队中', '执行失败', '已中断', '状态同步中', '已达限额', '已超时', '加载失败', '暂无数据', '操作失败', '网络错误', '运行', '交付'];
+/** State words and stock phrases the new board replaces. 排队中 is not among them: it is the board's own word for a task nobody is working on. */
+const retired = ['进行中', '待审核', '已阻塞', '执行中', '已完成', '待规划', '待办', '执行失败', '已中断', '状态同步中', '已达限额', '已超时', '加载失败', '暂无数据', '操作失败', '网络错误', '运行', '交付'];
 
 /** Everything a reader can see or hear: text nodes plus the attributes assistive technology reads out. */
 const readable = (html: string) => [
@@ -86,9 +86,11 @@ const card = (html: string, title: string) => {
   return match[0];
 };
 const item = (fields: Partial<WorkViewItem> = {}): WorkViewItem => ({
-  id: 'work_1', title: '任务', description: '', projectId: '', executor: '', stage: 'in_progress', priority: 'none', labels: [], dueDate: '', parentId: '',
+  id: 'work_1', title: '任务', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
   createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
+const closed = (outcome: WorkClosed['outcome']): WorkClosed => ({ outcome, at: 3, by: { kind: 'human', display: '你' } });
+const criteria = [{ id: 'work_1_c1', text: '能打开', addedAt: 1, addedBy: '你' }];
 const delivered = { latestDelivery: { version: 1, resultId: 'r', runId: 'sub_1', at: 2 } };
 
 beforeEach(() => { storage(); });
@@ -97,18 +99,25 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe('state derivation (SPEC-backend §2)', () => {
   it('takes the first rule that holds, top to bottom', () => {
     const waiting = (kind: NonNullable<WorkViewItem['waiting']>['kind']) => ({ waiting: { kind, since: 1 } });
-    expect(workUiState(item({ stage: 'cancelled', ...waiting('human_decision') }))).toBe('cancelled');
+    expect(workUiState(item({ closed: closed('cancelled'), ...waiting('human_decision') }))).toBe('cancelled');
     expect(workUiState(item(waiting('human_decision')))).toBe('waiting_you');
-    expect(workUiState(item({ stage: 'done', ...waiting('authorization') }))).toBe('waiting_you');
+    expect(workUiState(item({ closed: closed('done'), ...waiting('authorization') }))).toBe('waiting_you');
     expect(workUiState(item(waiting('external')))).toBe('waiting_others');
     expect(workUiState(item(waiting('resource')), { runs: [{ status: 'running' }] })).toBe('waiting_others');
     expect(workUiState(item(waiting('human_check')))).toBe('waiting_check');
-    expect(workUiState(item({ stage: 'done', ...delivered }))).toBe('done');
+    expect(workUiState(item({ closed: closed('done'), ...delivered }))).toBe('done');
     expect(workUiState(item(delivered), { runs: [{ status: 'queued' }] })).toBe('doing');
     expect(workUiState(item(delivered), { runs: [{ status: 'done' }] })).toBe('waiting_check');
-    expect(workUiState(item({ ...delivered, acceptedDeliveryVersion: 1 }))).toBe('doing');
-    expect(workUiState(item())).toBe('doing');
-    for (const stage of ['backlog', 'todo', 'in_progress', 'review', 'blocked'] as const) expect(workUiState(item({ stage }))).toBe('doing');
+    // Only a recorded close ends a task: an accepted version on an open one is still a result to look at.
+    expect(workUiState(item({ ...delivered, acceptedDeliveryVersion: 1 }))).toBe('waiting_check');
+    // With nothing running and nothing handed in, a task is 排队中, whoever owns it and whether or not it has a check yet.
+    expect(workUiState(item())).toBe('queued');
+    expect(workUiState(item({ criteria }))).toBe('queued');
+    for (const kind of ['human', 'being', 'executor', 'unclaimed'] as const) expect(workUiState(item({ criteria, owner: { kind, since: 1 } }))).toBe('queued');
+    // 在做 takes a round that is going.
+    expect(workUiState(item({ criteria, owner: { kind: 'being', since: 1 } }), { runs: [{ status: 'running' }] })).toBe('doing');
+    // The word comes with the state, from the same derivation.
+    expect(workItemState(item())).toEqual({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工' });
   });
 
   it('shows 等别人, not 等你检查, when a task waits on something external and also has a result', () => {
@@ -125,12 +134,12 @@ describe('state derivation (SPEC-backend §2)', () => {
     expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ owner: { kind: 'being', id: 't_1', since: 1 } }))).toBe('being');
     expect(workNextActor(item({ owner: { kind: 'unclaimed', since: 1 } }))).toBe('nobody');
-    expect(workNextActor(item({ stage: 'done', owner: { kind: 'human', since: 1 } }))).toBe('nobody');
-    expect(workNextActor(item({ stage: 'cancelled', owner: { kind: 'human', since: 1 } }))).toBe('nobody');
+    expect(workNextActor(item({ closed: closed('done'), owner: { kind: 'human', since: 1 } }))).toBe('nobody');
+    expect(workNextActor(item({ closed: closed('cancelled'), owner: { kind: 'human', since: 1 } }))).toBe('nobody');
   });
 
   it('is derived in one place: only the board model calls it, and nothing outside work-view imports the new contract from shared', () => {
-    const contract = /\b(?:WorkOwner|WorkSource|WorkWaiting|WorkCriterion|WorkVerdict|WorkDecision|WorkEvent|WorkUiState|workUiState|workNextActor|workStateReason|workUiStates|workOwnerKinds|workSources|workWaitingKinds|workVerdictResults|workDecisionStatus|workEventTypes)\b/;
+    const contract = /\b(?:WorkOwner|WorkSource|WorkWaiting|WorkCriterion|WorkVerdict|WorkDecision|WorkEvent|WorkUiState|WorkItemState|WorkItemView|WorkClosed|workUiState|workNextActor|workStateReason|workItemState|workUiStateOrder|workUiStates|workOwnerKinds|workSources|workWaitingKinds|workVerdictResults|workDecisionStatus|workEventTypes)\b/;
     const callers: string[] = [];
     // work-view only passes the task contract on; it derives nothing itself.
     expect(readFileSync('desktop/renderer/app/models/work-view.ts', 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '')).not.toMatch(/\bfunction\b|=>/);
@@ -138,7 +147,10 @@ describe('state derivation (SPEC-backend §2)', () => {
       for (const name of readdirSync(directory)) {
         if (!/\.tsx?$/.test(name) || name === 'work-view.ts') continue;
         const source = readFileSync(`${directory}/${name}`, 'utf8');
-        if (/\bwork(?:UiState|NextActor|StateReason)\(/.test(source)) callers.push(name);
+        if (/\bwork(?:UiState|NextActor|StateReason|ItemState)\(/.test(source)) callers.push(name);
+        // No file turns a task's state into a word: the word arrives with the task as `label`. The word list is only read for the
+        // filter's options and the goal counts, which name a state and no task.
+        expect(source, name).not.toMatch(/workUiStates\[[^\]]*\.(?:state|uiState)\]/);
         for (const [statement] of source.matchAll(/import[^;]*from '[^']*shared\/work';/g)) expect(statement, name).not.toMatch(contract);
         if (/^work-(?:board|checks|decision-card|dispatch|handoff|notices|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
           expect(source, name).not.toMatch(/from '[^']*shared\/work'/);
@@ -198,13 +210,13 @@ describe('goal rail', () => {
     expect(siteHtml).toContain(`${site.title}，在做 ${siteCounts.doing} 个，等你 ${siteCounts.waiting_you} 个，等你检查 ${siteCounts.waiting_check} 个`);
     expect(siteHtml).toContain(`${billing.title}，在做 ${billingCounts.doing} 个，等你 ${billingCounts.waiting_you} 个，等你检查 ${billingCounts.waiting_check} 个`);
     expect(siteHtml).toContain('官网首页首屏改版');
-    expect(siteHtml).toContain(workUiStates[workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_hero')!).state]);
+    expect(siteHtml).toContain(workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_hero')!).label);
     expect(siteHtml).not.toContain('把结算页的税费算法换成新规则');
 
     work.openGoals(billing.id);
     const billingHtml = readable(renderGoals());
     expect(billingHtml).toContain('把结算页的税费算法换成新规则');
-    expect(billingHtml).toContain(workUiStates[workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_tax')!).state]);
+    expect(billingHtml).toContain(workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_tax')!).label);
     expect(billingHtml).not.toContain('官网首页首屏改版');
   });
 });
@@ -230,8 +242,8 @@ describe('Work board', () => {
     expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，5 个任务"/);
     expect(nav).toMatch(/data-badge="true"[^>]*>1</);
     expect(nav).toContain('aria-label="待认领，1 个任务"');
-    // Ordered by who has to move: what waits on the reader first, then checks, then what is simply in the reader's hands.
-    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'doing']);
+    // Ordered by state: what waits on the reader first, then checks, then what is in the reader's hands and not started.
+    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'queued']);
     expect(html).toContain('有一条决定等你');
     expect(html).toContain('第 2 版成果还有 2 条检查没看');
   });
@@ -240,7 +252,7 @@ describe('Work board', () => {
     const board = await sampleBoard();
     const task = board.tasks.find(row => row.item.id === 'work_sample_mail')!;
     expect(workChecks(board.data, task.item, task.version).map(row => row.verdict?.result)).toEqual(['pass', 'pass']);
-    expect(task.item.stage).not.toBe('done');
+    expect(task.item.closed).toBeUndefined();
     expect(task).toMatchObject({ state: 'waiting_you', nextActor: 'you' });
     const mine = card(show(board, 'mine'), '把发票邮件换成中文模板');
     expect(mine).toContain('data-state="waiting_you"');
@@ -334,8 +346,9 @@ describe('Work board', () => {
       return { task: board.task!, stops: tabStops(render(board)) };
     };
     const round = (status: Round['status'], error?: string): Round[] => [{ id: 'sub_1', status, error }];
-    // No owner at all, so only the failed round can be what offers it. Each of the four endings does, with or without an error.
-    const bare = item({ id: 'work_bare', runIds: ['sub_1'] });
+    // No owner at all, so only the failed round can be what offers it. Each failed ending does, with or without an error. A round a
+    // person stopped is one of them: it ends the round, not the task.
+    const bare = item({ id: 'work_bare', runIds: ['sub_1'], criteria });
     for (const status of Object.keys(workFailedRuns) as (keyof typeof workFailedRuns)[]) {
       for (const error of [undefined, '随便一句别的话']) {
         const shown = await detail(bare, round(status, error));
@@ -343,16 +356,16 @@ describe('Work board', () => {
         expect(shown.stops, status).toContain('再执行一轮');
       }
     }
-    // A reason that reads like a failure does not: the round itself ended well, was stopped by a person, or left no word.
+    // A reason that reads like a failure does not: the round itself ended well or left no word.
     const worded = item({ id: 'work_worded', runIds: ['sub_1'], waiting: { kind: 'human_decision', on: '你', detail: '上一轮失败：要不要重做', since: 1 } });
-    for (const status of ['done', 'cancelled', 'unknown'] as const) {
+    for (const status of ['done', 'unknown'] as const) {
       const shown = await detail(worded, round(status));
       expect(shown.task, status).toMatchObject({ state: 'waiting_you', why: '等你决定：你，上一轮失败：要不要重做', failed: false });
       expect(shown.stops, status).not.toContain('再执行一轮');
     }
     // Not on a task that is over, and not while a newer round is already going.
-    expect((await detail({ ...bare, stage: 'cancelled' }, round('failed'))).stops).not.toContain('再执行一轮');
-    expect((await detail({ ...bare, stage: 'done' }, round('failed'))).stops).not.toContain('再执行一轮');
+    expect((await detail({ ...bare, closed: closed('cancelled') }, round('failed'))).stops).not.toContain('再执行一轮');
+    expect((await detail({ ...bare, closed: closed('done') }, round('failed'))).stops).not.toContain('再执行一轮');
     const again = await detail({ ...bare, runIds: ['sub_1', 'sub_2'] }, [...round('failed'), { id: 'sub_2', status: 'running' }]);
     expect(again.task).toMatchObject({ state: 'doing', failed: false, active: true });
     expect(again.stops).not.toContain('再执行一轮');
@@ -375,8 +388,8 @@ describe('Work board', () => {
       expect(mark![1]).toContain('aria-hidden="true"');
       shapes.add(mark![1]);
     }
-    expect(shapes.size).toBe(6);
-    expect(Object.values(workUiStates)).toEqual(['在做', '等你', '等别人', '等你检查', '已做完', '已取消']);
+    expect(shapes.size).toBe(7);
+    expect(Object.values(workUiStates)).toEqual(['等你', '等别人', '等你检查', '在做', '排队中', '已做完', '已取消']);
     // Waiting on something external wins over an unchecked result.
     const waiting = card(html, '接入新的短信服务商');
     expect(waiting).toContain('data-state="waiting_others"');
@@ -521,10 +534,11 @@ describe('Work board', () => {
     // Our own words, alone: the prefix and what stands in when the executor gave no error.
     expect(reasons()).toEqual([
       '上一轮失败：执行器没有给出错误信息', '上一轮超时：执行器没有给出错误信息', '上一轮预算用尽：执行器没有给出错误信息', '上一轮中断：执行器没有给出错误信息',
+      '上一轮被取消：执行器没有给出错误信息',
     ]);
     // And the whole sentence as the samples show it.
     const error = workSample(NOW).runs.find(row => row.id === 'sub_sample_backup_1')!.error!;
-    expect(reasons(error)).toEqual([`上一轮失败：${error}`, `上一轮超时：${error}`, `上一轮预算用尽：${error}`, `上一轮中断：${error}`]);
+    expect(reasons(error)).toEqual([`上一轮失败：${error}`, `上一轮超时：${error}`, `上一轮预算用尽：${error}`, `上一轮中断：${error}`, `上一轮被取消：${error}`]);
     for (const reason of [...reasons(), ...reasons(error)]) {
       expect(found(reason, forbidden), reason).toEqual([]);
       expect(found(reason, retired), reason).toEqual([]);
@@ -861,12 +875,14 @@ describe('problems', () => {
     expect(readable(render(board))).not.toMatch(/\/api\/|verdicts/);
   });
 
-  it('lists tasks by who has to move, not by time', () => {
+  it('lists tasks by state, 等你 first and 排队中 last of the open ones, not by time', () => {
     const data = workSample(NOW);
     const tasks = data.items.map(row => workTaskView(data, row));
     const all = workViewTasks(tasks, 'all', { state: 'open', owner: '', project: '' });
-    const order = all.map(row => row.nextActor);
-    expect(order).toEqual([...order].sort((a, b) => ['you', 'executor', 'being', 'nobody'].indexOf(a) - ['you', 'executor', 'being', 'nobody'].indexOf(b)));
+    const order = all.map(row => row.state);
+    expect(workUiStateOrder).toEqual({ waiting_you: 0, waiting_others: 1, waiting_check: 2, doing: 3, queued: 4, done: 5, cancelled: 6 });
+    expect(order).toEqual([...order].sort((a, b) => workUiStateOrder[a] - workUiStateOrder[b]));
+    expect(new Set(order)).toEqual(new Set(['waiting_you', 'waiting_others', 'waiting_check', 'doing', 'queued']));
     expect(all.every(row => row.state !== 'done' && row.state !== 'cancelled')).toBe(true);
     expect(workViewTasks(tasks, 'doing', { state: 'open', owner: '', project: '' }).map(row => row.item.id)).toEqual(['work_sample_csv']);
     expect(workViewTasks(tasks, 'all', { state: 'open', owner: '', project: 'proj_sample_site' }).map(row => row.item.id).sort()).toEqual(['work_sample_hero', 'work_sample_notes']);

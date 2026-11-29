@@ -1,10 +1,10 @@
 import { validTownIdentity } from '../../../shared/town-identity';
-import { workStages, type WorkStage } from '../../../shared/work';
+import { workUiStates, type WorkUiState } from '../../../shared/work';
 
 export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: 'Work' } as const;
 export type PlaceView = keyof typeof placeNames;
 export interface PlaceTarget { view: PlaceView; id?: string }
-type WorkDraftAction = { kind: 'read' | 'project' } | { kind: 'run' | 'result' | 'assign' | 'share'; value: string } | { kind: 'stage'; value: WorkStage };
+type WorkDraftAction = { kind: 'read' | 'project' } | { kind: 'run' | 'result' | 'assign' | 'share'; value: string } | { kind: 'state'; value: WorkUiState };
 export const isWorkProjectId = (id: string) => /^(?:proj_|codex_project_|deepseek_project_)[a-zA-Z0-9_-]{1,160}$/.test(id);
 
 export function workMentionMarkdown(label: string, href: string) {
@@ -17,7 +17,7 @@ export function workDraftLink(title: string, id: string, action: WorkDraftAction
 }
 
 export function workDraftReference(raw: string): (WorkDraftAction & { id: string }) | undefined {
-  const link = /^beings:\/\/work\/([a-zA-Z0-9_-]{1,180})#(read|project|run|result|assign|share|stage)(?:=([a-zA-Z0-9_:%-]{1,960}))?$/.exec(raw);
+  const link = /^beings:\/\/work\/([a-zA-Z0-9_-]{1,180})#(read|project|run|result|assign|share|state)(?:=([a-zA-Z0-9_:%-]{1,960}))?$/.exec(raw);
   if (!link) return;
   const [, id, kind, encoded] = link;
   if (kind === 'project' && !encoded && isWorkProjectId(id)) return { id, kind };
@@ -25,7 +25,7 @@ export function workDraftReference(raw: string): (WorkDraftAction & { id: string
   const session = /^(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}$/.test(id);
   if (kind === 'read' && !encoded && (item || session || /^goal_[0-9a-f-]{36}$/.test(id))) return { id, kind };
   if (kind === 'run' && item && encoded && /^[a-zA-Z0-9-]{1,80}$/.test(encoded)) return { id, kind, value: encoded };
-  if (kind === 'stage' && item && encoded && Object.hasOwn(workStages, encoded)) return { id, kind, value: encoded as WorkStage };
+  if (kind === 'state' && item && encoded && Object.hasOwn(workUiStates, encoded)) return { id, kind, value: encoded as WorkUiState };
   if ((kind === 'assign' || kind === 'share') && item && encoded?.startsWith('t_') && validTownIdentity(encoded)) return { id, kind, value: encoded };
   if (kind === 'result' && session && encoded) {
     const resultId = encoded.replace(/%3A/gi, ':');

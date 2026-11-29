@@ -11,7 +11,7 @@ const being: WorkEventActor = { kind: 'being' };
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 
-const fields: WorkItemFields = { title: '归档只收真改过的文件', description: '', projectId: '', executor: 'codex', stage: 'review', priority: 'none', labels: [], dueDate: '', parentId: '' };
+const fields: WorkItemFields = { title: '归档只收真改过的文件', description: '', projectId: '', executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' };
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'work-verdicts-'));
   roots.push(root);
@@ -106,7 +106,7 @@ it('refuses completion while a criterion of the delivery is unjudged or returned
   await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({
     code: 'unspecified', message: '第 2 条「归档干净」被退回，退回之后还没有新成果。请先把每条检查判完，被退回的等新成果通过后，再确认完成。' });
   await expect(items.completeWork(endpoint, work.id, { source: '' as never, by: being })).rejects.toMatchObject({ code: 'missing_evidence_source' });
-  expect((await state()).item.stage).toBe('review');
+  expect((await state()).item.closed).toBeUndefined();
 
   // A new delivery starts the checks over: passes on the old one do not carry.
   await deliver(2);
@@ -115,19 +115,26 @@ it('refuses completion while a criterion of the delivery is unjudged or returned
     await items.addVerdict(endpoint, work.id, { criterionId: criterion.id, result: 'pass', evidence: '第 2 版逐条看过', judgedBy: 'judy', source: 'verified', actor: being });
   await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human }, () => { throw new Error('还有执行没结束'); })).rejects.toThrow('还有执行没结束');
   const done = await items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human, note: '三条检查都过了' });
-  expect(done).toMatchObject({ stage: 'done', acceptedDeliveryVersion: 2, lastSource: 'human_confirmed', stageHistory: [{ from: 'review', to: 'done' }] });
+  expect(done).toMatchObject({ closed: { outcome: 'done', at: expect.any(Number), by: human, reason: '三条检查都过了' }, acceptedDeliveryVersion: 2, lastSource: 'human_confirmed' });
   expect((await items.events(endpoint, { workId: work.id })).events.at(-1)).toMatchObject({ type: 'work_completed', source: 'human_confirmed', deliveryVersion: 2, detail: '三条检查都过了' });
   await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).rejects.toMatchObject({ code: 'already_exists', status: 409 });
 });
 
-it('completes for any source once every criterion passed, or when the item has no criteria', async () => {
-  const { items, work, deliver } = await fixture();
+it('completes only when a person confirms, even after every criterion passed or when the item has no criteria', async () => {
+  const { items, work, deliver, state } = await fixture();
   const criterion = await items.addCriterion(endpoint, work.id, '测试通过', human);
   await deliver(1);
   await items.addVerdict(endpoint, work.id, { criterionId: criterion.id, result: 'pass', evidence: '184 通过', judgedBy: 'judy', source: 'verified', actor: being });
-  expect(await items.completeWork(endpoint, work.id, { source: 'verified', by: being })).toMatchObject({ stage: 'done', lastSource: 'verified' });
+  // Every check passed, and it is still not the Being's to close, nor a person's under any other source.
+  const refused = { code: 'forbidden_boundary', status: 403, message: '完成需要人确认。' };
+  await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: being })).rejects.toMatchObject(refused);
+  await expect(items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: being })).rejects.toMatchObject(refused);
+  await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: human })).rejects.toMatchObject(refused);
+  expect((await state()).item.closed).toBeUndefined();
+  expect(await items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human })).toMatchObject({ closed: { outcome: 'done', by: human }, lastSource: 'human_confirmed' });
   const plain = await items.create(endpoint, { ...fields, title: '没有检查项的小事' });
-  expect(await items.completeWork(endpoint, plain.id, { source: 'self_report', by: being })).toMatchObject({ stage: 'done' });
+  await expect(items.completeWork(endpoint, plain.id, { source: 'self_report', by: being })).rejects.toMatchObject(refused);
+  expect(await items.completeWork(endpoint, plain.id, { source: 'human_confirmed', by: human })).toMatchObject({ closed: { outcome: 'done' } });
 });
 
 it('lets only a person complete an item that has criteria but never had a delivery, and ends the wait with the completion', async () => {
@@ -137,15 +144,16 @@ it('lets only a person complete an item that has criteria but never had a delive
   await expect(items.completeWork(endpoint, work.id, { source: 'verified', by: being })).rejects.toMatchObject({
     code: 'forbidden_boundary', status: 403, message: '还没有成果，1 条检查都还没有判定：第 1 条「测试通过」。完成需要人确认。' });
   const done = await items.completeWork(endpoint, work.id, { source: 'human_confirmed', by: human });
-  expect(done).toMatchObject({ stage: 'done', lastSource: 'human_confirmed' });
+  expect(done).toMatchObject({ closed: { outcome: 'done', by: human }, lastSource: 'human_confirmed' });
   expect((await state()).item.waiting).toBeUndefined();
   expect((await items.events(endpoint, { workId: work.id })).events.slice(-2).map(event => event.type)).toEqual(['waiting_cleared', 'work_completed']);
 });
 
-it('cancels with a reason only', async () => {
+it('cancels with a reason only, and only for a person', async () => {
   const { items, work } = await fixture();
   await expect(items.cancelWork(endpoint, work.id, { reason: ' ', by: human })).rejects.toMatchObject({ code: 'invalid_argument', message: expect.stringContaining('缺少 reason') });
-  expect(await items.cancelWork(endpoint, work.id, { reason: '方向变了，不做了', by: human })).toMatchObject({ stage: 'cancelled', stageHistory: [{ from: 'review', to: 'cancelled' }] });
+  await expect(items.cancelWork(endpoint, work.id, { reason: '我觉得不用做了', by: being })).rejects.toMatchObject({ code: 'forbidden_boundary', status: 403, message: expect.stringContaining('取消任务要由人来做') });
+  expect(await items.cancelWork(endpoint, work.id, { reason: '方向变了，不做了', by: human })).toMatchObject({ closed: { outcome: 'cancelled', at: expect.any(Number), by: human, reason: '方向变了，不做了' } });
   expect((await items.events(endpoint, { workId: work.id })).events.at(-1)).toMatchObject({ type: 'work_cancelled', actor: human, source: 'human_confirmed', detail: '方向变了，不做了' });
   await expect(items.cancelWork(endpoint, work.id, { reason: '再取消一次', by: human })).rejects.toMatchObject({ code: 'already_exists', status: 409 });
 });

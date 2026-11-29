@@ -2,7 +2,7 @@
  * Sample tasks for the Work board. They are shown, clearly labelled, when the task service cannot
  * be read at all, so the interface can be reviewed before the backend lands.
  *
- * Coverage: the five states plus 已取消, one open decision, one returned check (第 1 版) with the
+ * Coverage: all seven states (排队中 is the unclaimed task), one open decision, one returned check (第 1 版) with the
  * re-submitted 第 2 版 waiting, one task whose checks all passed and only waits to be marked
  * finished, one task whose only round failed with nothing started since, one handoff, one
  * unclaimed task, a line of yours the Being has read, and seven updates that arrived while the
@@ -38,7 +38,7 @@ export function workSample(now: number): WorkBoardData {
   const criteria = (workId: string, at: number, ...texts: string[]): WorkCriterion[] =>
     texts.map((text, index) => ({ id: `${workId}_c${index + 1}`, text, addedAt: at, addedBy: '你' }));
   const task = (fields: Partial<WorkBoardItem> & Pick<WorkBoardItem, 'id' | 'title' | 'createdAt'>): WorkBoardItem => ({
-    description: '', projectId: '', executor: '', stage: 'in_progress', priority: 'none', labels: [], dueDate: '', parentId: '',
+    description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
     updatedAt: fields.createdAt, runIds: [], artifacts: [], notes: [], ...fields,
   });
 
@@ -168,7 +168,7 @@ export function workSample(now: number): WorkBoardData {
       workdirPolicy: 'none',
     }),
     task({
-      id: safari, title: '修复登录页在 Safari 下的白屏', createdAt: ago(7 * day), updatedAt: ago(2 * day), stage: 'done',
+      id: safari, title: '修复登录页在 Safari 下的白屏', createdAt: ago(7 * day), updatedAt: ago(2 * day), closed: { outcome: 'done', at: ago(2 * day), by: you },
       projectId: 'proj_sample_site', executor: 'codex',
       goal: 'Safari 17 打开登录页能正常显示。',
       owner: { kind: 'human', display: '你', since: ago(3 * day), reason: '最后由我在真机上确认' },
@@ -183,7 +183,7 @@ export function workSample(now: number): WorkBoardData {
       acceptedDeliveryVersion: 1, lastSource: 'human_confirmed',
     }),
     task({
-      id: dark, title: '给旧版后台加深色模式', createdAt: ago(9 * day), updatedAt: ago(4 * day), stage: 'cancelled',
+      id: dark, title: '给旧版后台加深色模式', createdAt: ago(9 * day), updatedAt: ago(4 * day), closed: { outcome: 'cancelled', at: ago(4 * day), by: you, reason: '旧版后台下个月下线' },
       projectId: 'proj_sample_site', executor: 'claude',
       goal: '旧版后台支持深色模式。',
       owner: { kind: 'executor', id: 'claude', display: 'Claude', since: ago(9 * day), reason: '样式改动' },

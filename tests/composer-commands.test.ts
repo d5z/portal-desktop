@@ -8,7 +8,7 @@ import { createChatRuntime } from '../desktop/renderer/chat/services/runtime';
 import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
 import { HistoryCache } from '../desktop/renderer/chat/services/history-cache';
 import { workDraftLink } from '../desktop/renderer/shared/lib/navigation';
-import type { WorkStage } from '../desktop/shared/work';
+import { workUiStates, type WorkUiState } from '../desktop/shared/work';
 
 it('sends the Work handover instructions with the selected scene and keeps the visible message short', () => {
   const text = '请接管这项 Work 任务。';
@@ -37,7 +37,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`@work goal ${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`@work project ${project}`, `projectId 固定为 ${project}`, '@work create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],
-    [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：待审核`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
+    [`请私信「协作者」，分享 ${share} 的当前状态。\n\n> 当前状态：等你检查`, ['完整 Town ID t_status_recipient', '保持任务负责人、状态和执行原样']],
   ] as const;
   for (const [visible, instructions] of inputs) {
     const request = withComposerCommandContext(visible, false, undefined, undefined, 'desktop-scene', undefined, true);
@@ -54,22 +54,28 @@ it('expands Work references into scoped commands only while sending', () => {
 
 it('scopes Being interaction by task state without dispatching on review or progress checks', () => {
   const item = 'work_12345678-abcd-4321-9876-123456789abc';
-  const scenarios: [WorkStage, string[]][] = [
-    ['backlog', ['目标、规格和可验证的验收标准', '等我确认后再修改']],
-    ['in_progress', [`@work status ${item}`, '结合 activeRun']],
-    ['review', [`@work results ${item}`, '@work result <result_id>', 'planVersion、goalRevision', '无法核验', '只做评估']],
-    ['blocked', [`@work status ${item}`, `@work results ${item}`, '等我确认再重试']],
-    ['done', ['acceptedDeliveryVersion', '保持结案状态']],
-    ['cancelled', [`@work results ${item}`, '保持已取消状态']],
-  ];
-  for (const [stage, instructions] of scenarios) {
-    const text = `帮我看看 ${workDraftLink('库存看板', item, { kind: 'stage', value: stage })}。`;
+  // One scenario per state word: the reference carries the derived state, and nothing in it sets a state.
+  const scenarios: Record<WorkUiState, string[]> = {
+    waiting_you: ['读 stateReason', `@work status ${item}`, `@work results ${item}`, '等我决定后再重试或继续'],
+    waiting_others: ['在等谁、等什么', '等我确认后再用 @work wait 的 clear 结束'],
+    waiting_check: [`@work results ${item}`, '@work result <result_id>', 'planVersion、goalRevision', '无法核验', '只做评估'],
+    doing: [`@work status ${item}`, '结合 activeRun'],
+    queued: ['为什么还没有开始', '还没有检查项', '@work criteria', '等我明确要求开工后再派发'],
+    done: ['acceptedDeliveryVersion', '任务已经结束，只读'],
+    cancelled: [`@work results ${item}`, '不推测取消原因', '任务已经结束，只读'],
+  };
+  for (const [state, instructions] of Object.entries(scenarios) as [WorkUiState, string[]][]) {
+    const text = `帮我看看 ${workDraftLink('库存看板', item, { kind: 'state', value: state })}。`;
     const transport = withComposerCommandContext(text, false);
     expect(stripClientMessageContext(transport)).toBe(text);
     expect(transport).toContain(`@work ${item}`);
+    expect(transport).toContain(`引用时是「${workUiStates[state]}」`);
     for (const instruction of instructions) expect(transport).toContain(instruction);
-    for (const mutation of ['@work run ', '@work update ', '@work send ']) expect(transport).not.toContain(mutation);
+    for (const mutation of ['@work run ', '@work update ', '@work send ', '@work complete']) expect(transport).not.toContain(mutation);
   }
+  // The old board columns are not states: a reference that names one is left alone.
+  const column = `帮我看看 [@库存看板](beings://work/${item}#stage=review)。`;
+  expect(withComposerCommandContext(column, false)).toBe(column);
 });
 
 it('allows subagent commands without a separate client-side configuration gate', () => {
@@ -89,8 +95,12 @@ it('exposes Work and its client operations through slash commands without leakin
   const request = withComposerCommandContext(text, false);
   for (const executor of ['内置 Subagent（internal）', 'Codex（codex）', 'DeepSeek（deepseek）']) expect(request).toContain(executor);
   expect(request).toContain('@work agents');
-  expect(request).toContain('新任务默认待办，省略未指定的属性');
-  expect(request).toContain('已阻塞 blocked、已完成 done、已取消 cancelled');
+  expect(request).toContain('新任务排队中，省略未指定的属性');
+  expect(request).toContain('acceptanceCriteria 的每一行成为任务的一条检查项');
+  expect(request).toContain('没有检查项的任务不能开工');
+  expect(request).toContain('等你、等别人、等你检查、在做、排队中、已做完、已取消');
+  expect(request).toContain('回复时用返回的 label，不能直接设置');
+  for (const column of ['backlog', 'in_progress', 'blocked', '待规划', '已阻塞', 'stage']) expect(request).not.toContain(column);
   expect(request).toContain('原始日志、校验码和长路径留在工具里');
   expect(request).toContain('只在用户要求开工时派发');
   expect(request).toContain('收到各项启动回执后立即结束本轮');
@@ -101,8 +111,8 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(request).toContain('@work results <work_id> [<work_id> ...]');
   expect(request).toContain('只查刚才开工回执中的对应任务');
   expect(request).toContain('只把回执中的 files[].path 作为本轮交付链接');
-  expect(request).toContain('用户确认结案后');
-  expect(request).toContain('stage 改为 done');
+  expect(request).toContain('完成由用户本人在任务面板确认，Being 不替用户结案');
+  expect(request).toContain('"kind":"human_check"');
   expect(request).toContain('[任务标题](beings://work/<work_id>)');
   for (const operation of ['@work create', '@work run', '@work add-project', '@work artifact', '@work update', '@work automate', '@work steer', '@work retry', 'children_done', 'task_done']) expect(request).toContain(operation);
   expect(withComposerCommandContext(request, false)).toBe(request);
@@ -209,9 +219,11 @@ it.each(['a', 'b'])('keeps Work result guidance after a file-only reply in the o
     await runtime.send(question);
     await vi.advanceTimersByTimeAsync(20);
     expect(received).toHaveLength(1);
-    for (const command of ['@work results <work_id>', '@work artifact', '@work update', '状态用面板里的中文名称']) {
+    // The follow-up guidance no longer tells the Being to close the task with @work update: it asks the person to check instead.
+    for (const command of ['@work results <work_id>', '@work artifact', '@work wait', '完成由用户本人在任务面板确认', '状态用面板里的中文名称']) {
       expect(received[0].includes(command)).toBe(replyScene === 'a');
     }
+    expect(received[0]).not.toContain('@work update');
     expect(stripClientMessageContext(received[0]).endsWith(question)).toBe(true);
     expect(state.items.some(item => item.kind === 'message' && item.role === 'user' && item.text === question)).toBe(true);
   } finally { runtime.dispose(); }

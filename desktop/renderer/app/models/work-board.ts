@@ -2,7 +2,7 @@ import type { SceneTask, WorkProject } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
-  workFailedRuns, workNextActor, workOwnerKinds, workStateReason, workUiState, workVerdictResults,
+  workFailedRuns, workItemState, workOwnerKinds, workUiStateOrder, workVerdictResults,
   type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
   type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
@@ -31,6 +31,8 @@ export interface WorkBoardFilter { state: 'open' | WorkUiState; owner: string; p
 export interface WorkTaskView {
   item: WorkBoardItem;
   state: WorkUiState;
+  /** The state in the words the reader sees, as the task contract worded it. */
+  label: string;
   nextActor: WorkNextActor;
   owner: string;
   active: boolean;
@@ -85,17 +87,16 @@ export function workRunOutcome(run: Pick<WorkRun, 'status'> | undefined, version
 export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTaskView {
   const runs = data.runs.filter(run => item.runIds.includes(run.id)).sort((a, b) => a.createdAt - b.createdAt);
   const criteria = new Set(item.criteria?.map(criterion => criterion.id));
-  // The one place a state and a next actor are derived for the interface.
-  const input = { runs, verdicts: data.verdicts.filter(verdict => criteria.has(verdict.criterionId)) };
-  const state = workUiState(item, input);
-  const nextActor = workNextActor(item, input);
+  // The task service derived the state of a real task, and it is shown as given. Only a sample task is derived here, by the same function.
+  const { uiState: state, label, nextActor, stateReason } = 'label' in item ? item
+    : workItemState(item, { runs, verdicts: data.verdicts.filter(verdict => criteria.has(verdict.criterionId)) });
   const version = item.latestDelivery?.version ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
   // The task contract's reason does not count decisions, so an open one is named here. Everything else is its sentence.
   const reason = nextActor !== 'you' ? ''
     : open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你')
-    : workStateReason(item, input);
+    : stateReason;
   const last = runs.at(-1);
   // A delivery registered after the failed run takes over, so the failure no longer describes where the task stands.
   const failed = !!last && Object.hasOwn(workFailedRuns, last.status)
@@ -104,7 +105,7 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const error = failed ? last.error?.trim() : undefined;
   const said = error && reason.endsWith(error) ? error : undefined;
   return {
-    item, state, nextActor, version, project, failed, said,
+    item, state, label, nextActor, version, project, failed, said,
     why: said ? reason.slice(0, -said.length) : reason,
     owner: workOwnerLabel(item.owner),
     active: !!item.activeRun || runs.some(active),
@@ -114,20 +115,19 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   };
 }
 
-const actorOrder: Record<WorkNextActor, number> = { you: 0, executor: 1, being: 2, nobody: 3 };
-const mineOrder: Partial<Record<WorkUiState, number>> = { waiting_you: 0, waiting_check: 1 };
 const finished = (task: WorkTaskView) => task.state === 'done' || task.state === 'cancelled';
-/** Ordered by who has to move, not by time. Time only breaks ties. */
+const byState = (a: WorkTaskView, b: WorkTaskView) => workUiStateOrder[a.state] - workUiStateOrder[b.state];
+/** Ordered by state (`workUiStateOrder`), not by time. Time only breaks ties. */
 export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardViewId, filter: WorkBoardFilter) {
   if (view === 'mine') return tasks.filter(task => task.nextActor === 'you').sort((a, b) =>
-    (mineOrder[a.state] ?? 2) - (mineOrder[b.state] ?? 2) || (a.item.waiting?.since ?? a.lastActionAt) - (b.item.waiting?.since ?? b.lastActionAt));
+    byState(a, b) || (a.item.waiting?.since ?? a.lastActionAt) - (b.item.waiting?.since ?? b.lastActionAt));
   if (view === 'doing') return tasks.filter(task => task.state === 'doing' && task.active && task.nextActor !== 'you')
     .sort((a, b) => b.lastActionAt - a.lastActionAt);
   if (view === 'unclaimed') return tasks.filter(task => task.item.owner?.kind === 'unclaimed' && !finished(task))
     .sort((a, b) => (a.item.owner?.since ?? 0) - (b.item.owner?.since ?? 0));
   return tasks.filter(task => (filter.state === 'open' ? !finished(task) : task.state === filter.state)
     && (!filter.owner || task.owner === filter.owner) && (!filter.project || (task.item.projectId || 'unassigned') === filter.project))
-    .sort((a, b) => actorOrder[a.nextActor] - actorOrder[b.nextActor] || b.lastActionAt - a.lastActionAt);
+    .sort((a, b) => byState(a, b) || b.lastActionAt - a.lastActionAt);
 }
 
 /** One row per criterion: the latest judgement on `version`, and everything said about it before. */
@@ -455,7 +455,7 @@ export class WorkBoardModel extends Store {
     const { item } = task;
     const next = {
       title: fields.title, description: item.description, projectId: item.projectId, executor: item.executor, modelSelection: item.modelSelection,
-      stage: item.stage, priority: item.priority, labels: item.labels, dueDate: item.dueDate, parentId: item.parentId,
+      priority: item.priority, labels: item.labels, dueDate: item.dueDate, parentId: item.parentId,
       goal: fields.goal, specification: fields.specification, acceptanceCriteria: item.acceptanceCriteria, nonGoals: fields.nonGoals,
     };
     return this.act('改动没有存下来', '你写的还在表单里，再点一次「存下来」。',
@@ -469,7 +469,7 @@ export class WorkBoardModel extends Store {
     return this.act('没能标记完成', '检查结果都还在。点「再试一次」，或再点一次「标记完成」。',
       () => this.request(`items/${task.item.id}/complete`, '标记完成', 'POST', { source: 'human_confirmed' }),
       data => {
-        this.change(data, task.item.id, { stage: 'done', waiting: undefined, activeRun: undefined, acceptedDeliveryVersion: task.version || undefined, lastSource: 'human_confirmed' });
+        this.change(data, task.item.id, { closed: { outcome: 'done', at: this.now(), by: { kind: 'human', display: '你' } }, waiting: undefined, acceptedDeliveryVersion: task.version || undefined, lastSource: 'human_confirmed' });
         this.record(data, task.item.id, 'work_completed', '你确认做完了');
       });
   }
@@ -477,7 +477,7 @@ export class WorkBoardModel extends Store {
     return this.act('任务没有取消成', '任务保持原样。再点一次「取消任务」。',
       () => this.request(`items/${id}/cancel`, '取消任务', 'POST', { reason }),
       data => {
-        this.change(data, id, { stage: 'cancelled', waiting: undefined, activeRun: undefined });
+        this.change(data, id, { closed: { outcome: 'cancelled', at: this.now(), by: { kind: 'human', display: '你' }, reason }, waiting: undefined });
         this.record(data, id, 'work_cancelled', '你取消了这个任务', reason);
       });
   }
@@ -525,7 +525,7 @@ export class WorkBoardModel extends Store {
         const data = this.sample!, at = this.now(), id = `work_sample_new_${data.items.length + 1}`;
         const who: WorkOwner = { kind: owner.kind, id: owner.id, display: owner.kind === 'unclaimed' ? undefined : owner.display, since: at, reason: '派任务时指定' };
         data.items = [...data.items, {
-          id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', stage: 'todo', priority: 'none',
+          id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
           executor: owner.kind === 'executor' ? owner.id || '' : '', labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
           runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, owner: who, ownerHistory: [who], workdirPolicy: draft.workdir,
           criteria: criteria.map((text, index) => ({ id: `${id}_c${index + 1}`, text, addedAt: at, addedBy: '你' })),
@@ -535,7 +535,7 @@ export class WorkBoardModel extends Store {
         return true;
       }
       created = await this.request<WorkBoardItem>('items', '建任务', 'POST', {
-        title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', stage: 'todo', priority: 'none',
+        title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
         executor: owner.kind === 'executor' ? owner.id : '', labels: [], dueDate: '', parentId: '', goal: draft.goal, nonGoals, workdirPolicy: draft.workdir,
       });
       step = '任务建好了，但「谁来做」没有写进去';

@@ -473,7 +473,7 @@ try {
   const itemTitles = ['生成 [欢迎页] & 说明', '生成 HTML 使用指南'];
   await application.evaluate(async (_, { ids, items, titles }) => {
     await globalThis.fixture.work.items.update('https://fixture.test/being', data => {
-      data.items.push(...items.map((id, index) => ({id, title:titles[index], stage:'todo', runIds:[]})));
+      data.items.push(...items.map((id, index) => ({id, title:titles[index], runIds:[]})));
     });
     const history = globalThis.fixture.history;
     history.push({seq:history.length+1,role:'being',scene_id:'feishu-shared',at:new Date().toISOString(),content:
@@ -562,17 +562,17 @@ try {
   await dispatchChip.click();
   await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.work.itemId===id, itemIds[0]);
   const resultScene = await page.evaluate(() => window.fixtureApp.snapshot.chatSessions.find(scene => scene.scene_id !== window.fixtureApp.snapshot.chatScene.scene_id).scene_id);
-  const reviewText = `请按验收标准评估 [@${itemTitles[1]}](beings://work/${itemIds[1]}#stage=review) 的最新交付。`;
+  const reviewText = `请按验收标准评估 [@${itemTitles[1]}](beings://work/${itemIds[1]}#state=waiting_check) 的最新交付。`;
   await page.evaluate(([text,scene]) => window.fixtureApp.draftWorkMessage(text,scene), [reviewText,resultScene]);
   await workMention.getByText('@'+itemTitles[1],{exact:true}).waitFor();
   assert(!(await compose.innerText()).includes('@work'));
-  assert.equal((await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')))).length,0);
-  const reviewSend = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().postData()?.includes('#stage=review'));
+  assert.equal((await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#state=waiting_check')))).length,0);
+  const reviewSend = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().postData()?.includes('#state=waiting_check'));
   await chat.locator('#send-btn').click();
   const reviewResponse=await reviewSend;
   assert.equal(reviewResponse.status(),200);
   const reviewRequest=reviewResponse.request().postDataJSON();
-  const routedReviews=await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')));
+  const routedReviews=await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#state=waiting_check')));
   assert.equal(routedReviews.length,1);
   assert.equal(routedReviews[0].scene_id,resultScene);
   assert(reviewRequest.message.includes(`@work results ${itemIds[1]}`));

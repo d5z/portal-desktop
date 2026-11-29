@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workCriterionResults, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workStages, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkStage, type WorkVerdict, type WorkWaiting } from '../../shared/work';
+import { workCriterionResults, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaiting } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
@@ -80,15 +80,6 @@ export function nextWorkDeliveryVersion(item: Pick<WorkItem, 'executions' | 'del
     ...(item.deliveries || []).map(delivery => delivery.version)) + 1;
 }
 
-export function setWorkStage(item: WorkItem, stage: WorkStage) {
-  item.updatedAt = Date.now();
-  if (item.stage === stage) return;
-  if (stage === 'done') item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
-  else if (stage === 'in_progress') delete item.acceptedDeliveryVersion;
-  (item.stageHistory ??= []).push({ from: item.stage, to: stage, at: item.updatedAt });
-  item.stage = stage;
-}
-
 export type WorkEventInput = Omit<WorkEvent, 'seq' | 'id' | 'at' | 'readAt' | 'beingReadAt'> & { id?: string };
 
 /** The Being chat that last touched an item, or that launched it. Reports about the item go there. */
@@ -120,10 +111,10 @@ function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventActor, det
 }
 
 /**
- * Why an item cannot be completed yet, or nothing when it can. Every way of closing an item asks here,
- * so the checks cannot be skipped by using another route.
+ * Why an item cannot be completed, or nothing when it can. Completing is the one way an item becomes done, and only a
+ * person confirming it gets through: a Being or an executor can ask for the check, never close the item.
  */
-export function workCompletionGate(item: WorkItem, verdicts: readonly WorkVerdict[] | undefined, source: WorkSource) {
+export function workCompletionGate(item: WorkItem, verdicts: readonly WorkVerdict[] | undefined, by: WorkEventActor, source: WorkSource) {
   const delivery = workLatestDelivery(item);
   const results = workCriterionResults(item, verdicts);
   const name = (rows: typeof results) => rows.map(row => `第 ${row.number} 条「${row.criterion.text}」`).join('、');
@@ -133,9 +124,14 @@ export function workCompletionGate(item: WorkItem, verdicts: readonly WorkVerdic
     pending.length && (delivery ? `第 ${delivery.version} 版成果还有 ${pending.length} 条检查没有判定：${name(pending)}。` : `还没有成果，${pending.length} 条检查都还没有判定：${name(pending)}。`),
     returned.length && `${name(returned)}被退回，退回之后还没有新成果。`,
   ].filter(Boolean).join('');
-  if (open && source !== 'human_confirmed') return { code: 'forbidden_boundary', message: `${open}完成需要人确认。`, status: 403 } as const;
+  if (by.kind !== 'human' || source !== 'human_confirmed') return { code: 'forbidden_boundary', message: `${open}完成需要人确认。`, status: 403 } as const;
   // A person can close an item that never had a delivery to check. With a delivery, every criterion is judged first.
   if (open && delivery) return { code: 'unspecified', message: `${open}请先把每条检查判完，被退回的等新成果通过后，再确认完成。`, status: 409 } as const;
+}
+
+/** What a closed item answers to anything that would change how it ended. */
+export function closedMessage(closed: NonNullable<WorkItem['closed']>) {
+  return closed.outcome === 'done' ? '这个任务已经完成。' : '这个任务已经取消。';
 }
 
 export function managedNativeSessions(data: WorkData) {
@@ -161,12 +157,19 @@ export function workModelSelection(input: unknown, executor: string): WorkModelS
   return { model: selection.model, ...(selection.provider !== undefined ? { provider: selection.provider } : {}) };
 }
 
+/** Acceptance text as one check per line: blank lines go, and so does a leading `-`, `*` or list number (`1.`, `2)`, `3、`, `(4)`). */
+function acceptanceLines(value: string | string[]) {
+  return (Array.isArray(value) ? value : [value]).flatMap(text => text.split(/\r?\n/))
+    .map(line => line.replace(/^\s*(?:[-*•]|[（(]\d{1,3}[)）]|\d{1,3}[.)、．](?!\d))\s*/, '').trim()).filter(Boolean);
+}
+
 export function workItemFields(input: unknown): WorkItemFields {
-  const body = input as Partial<WorkItemFields> | null;
+  const body = input as (Partial<Omit<WorkItemFields, 'acceptanceCriteria'>> & { acceptanceCriteria?: string | string[]; stage?: unknown }) | null;
+  // An item has no stage to set. Saying so beats dropping the field: a caller that sent `stage: "done"` must not read the answer as a completion.
+  if (body?.stage !== undefined) throw new AgentError('任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；完成由人确认，取消由人操作。', 400);
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
       typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
       typeof body.projectId !== 'string' || typeof body.executor !== 'string' ||
-      typeof body.stage !== 'string' || !Object.hasOwn(workStages, body.stage) ||
       typeof body.priority !== 'string' || !Object.hasOwn(workPriorities, body.priority) ||
       !Array.isArray(body.labels) || body.labels.length > 20 || !body.labels.every(label => typeof label === 'string' && label.length <= 40) ||
       typeof body.dueDate !== 'string' || (body.dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ||
@@ -174,18 +177,21 @@ export function workItemFields(input: unknown): WorkItemFields {
       typeof body.parentId !== 'string') throw new AgentError('请检查工作标题、描述和属性。', 400);
   if ((body.goal !== undefined && (typeof body.goal !== 'string' || Buffer.byteLength(body.goal) > 2000)) ||
       (body.specification !== undefined && (typeof body.specification !== 'string' || Buffer.byteLength(body.specification) > 5000)) ||
-      (body.acceptanceCriteria !== undefined && (!Array.isArray(body.acceptanceCriteria) || body.acceptanceCriteria.length > 20 ||
-        !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400))))
+      (body.acceptanceCriteria !== undefined && typeof body.acceptanceCriteria !== 'string' &&
+        (!Array.isArray(body.acceptanceCriteria) || !body.acceptanceCriteria.every(value => typeof value === 'string'))))
     throw new AgentError('请检查目标、规格和验收标准。', 400);
+  const acceptanceCriteria = body.acceptanceCriteria === undefined ? undefined : acceptanceLines(body.acceptanceCriteria);
+  if (acceptanceCriteria && (acceptanceCriteria.length > 20 || acceptanceCriteria.some(value => Buffer.byteLength(value) > 400)))
+    throw new AgentError('验收标准最多 20 条，每条不超过 400 字节。', 400);
   if (body.workdirPolicy !== undefined && !['project', 'isolated', 'none'].includes(body.workdirPolicy))
     throw new AgentError('workdirPolicy 只能是 project、isolated 或 none。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
     ...(body.workdirPolicy === undefined ? {} : { workdirPolicy: body.workdirPolicy }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
-    ...(body.acceptanceCriteria === undefined ? {} : { acceptanceCriteria: body.acceptanceCriteria.map(value => value.trim()).filter(Boolean) }),
+    ...(acceptanceCriteria === undefined ? {} : { acceptanceCriteria }),
     ...(body.modelSelection === undefined ? {} : { modelSelection: workModelSelection(body.modelSelection, body.executor) }),
-    stage: body.stage, priority: body.priority, labels: [...new Set(body.labels.map(label => label.trim()).filter(Boolean))],
+    priority: body.priority, labels: [...new Set(body.labels.map(label => label.trim()).filter(Boolean))],
     dueDate: body.dueDate, parentId: body.parentId };
 }
 
@@ -271,11 +277,14 @@ export class WorkItems {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
       const now = Date.now();
-      const item: WorkItem = { ...fields, id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
-        planHistory: [workPlanVersion(fields, 1, now, source)] };
-      data.items.push(item);
       const actor: WorkEventActor = { kind: source === 'being' ? 'being' : 'human' };
-      recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}` });
+      // Acceptance text alone gives nothing to judge, so each line also becomes a check the result has to pass.
+      const criteria = fields.acceptanceCriteria?.map((text): WorkCriterion => ({ id: 'crit_' + randomUUID(), text, addedAt: now, addedBy: workActorName(actor) }));
+      const item: WorkItem = { ...fields, id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
+        planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}) };
+      data.items.push(item);
+      recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
+        detail: criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : undefined });
       return item;
     });
   }
@@ -472,8 +481,6 @@ export class WorkItems {
       (item.deliveries ??= []).push(delivery);
       item.latestDelivery = { version: delivery.version, deliveryId: delivery.id, at, files: delivery.files, source, registeredBy: delivery.registeredBy };
       item.updatedAt = at;
-      // A new delivery takes the item out of the failure that made it necessary.
-      if (item.stage === 'blocked') setWorkStage(item, 'review');
       recordWorkEvent(data, { type: 'delivery_ready', workId: item.id, actor: input.actor, source, deliveryVersion: delivery.version,
         cause: { kind: 'delivery', ref: delivery.id },
         title: `成果就绪：第 ${delivery.version} 版（${source === 'human_confirmed' ? '人确认' : 'Being 自报'}）${delivery.files.length ? `，${delivery.files.length} 个文件` : ''}`,
@@ -481,30 +488,38 @@ export class WorkItems {
       return delivery;
     });
   }
-  /** `guard` runs inside the write and throws to refuse closing, e.g. while a run is still in flight. */
+  /**
+   * A person confirms the item is done. This and `cancelWork` are the only two writers of `closed`.
+   * `guard` runs inside the write and throws to refuse closing, e.g. while a run is still in flight.
+   */
   async completeWork(endpoint: string, itemId: string, input: { source: WorkSource; by: WorkEventActor; note?: string }, guard?: (item: WorkItem, data: WorkData) => void) {
     const source = requiredSource(input.source);
     const note = optionalText(input.note, 'note');
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
-      if (item.stage === 'done') throw new WorkError('already_exists', '这个任务已经完成。', 409);
+      if (item.closed) throw new WorkError('already_exists', closedMessage(item.closed), 409);
       guard?.(item, data);
-      const refusal = workCompletionGate(item, data.verdicts, source);
+      const refusal = workCompletionGate(item, data.verdicts, input.by, source);
       if (refusal) throw new WorkError(refusal.code, refusal.message, refusal.status);
       clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
-      setWorkStage(item, 'done');
+      item.updatedAt = Date.now();
+      item.closed = { outcome: 'done', at: item.updatedAt, by: input.by, reason: note };
+      item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
       recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: input.by, source,
         title: `任务完成：${item.title}`, detail: note });
       return item;
     });
   }
+  /** A person cancels the item. A cancelled run does not come here: it ends the run, not the item. */
   async cancelWork(endpoint: string, itemId: string, input: { reason: string; by: WorkEventActor }) {
     const reason = requiredText(input.reason, 'reason', '取消任务必须写明原因。', 1000);
+    if (input.by.kind !== 'human') throw new WorkError('forbidden_boundary', '取消任务要由人来做。你可以用 @work wait 把它标成等你决定，写明为什么建议取消。', 403);
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
-      if (item.stage === 'cancelled') throw new WorkError('already_exists', '这个任务已经取消。', 409);
+      if (item.closed) throw new WorkError('already_exists', closedMessage(item.closed), 409);
       clearWaiting(data, item, input.by, '任务取消，等待随之结束。');
-      setWorkStage(item, 'cancelled');
+      item.updatedAt = Date.now();
+      item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
       recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
       return item;
     });

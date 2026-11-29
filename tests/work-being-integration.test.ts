@@ -72,11 +72,20 @@ it('lets Being discover projects, launch independent executors, continue, cancel
       const payload = JSON.stringify(fields);
       return JSON.parse((await command(`create ${index ? JSON.stringify(payload) : payload}`)).text!);
     }));
-    expect(planned.map(item => [item.stage, item.executor, item.runIds])).toEqual([['todo', 'codex', []], ['todo', 'deepseek', []]]);
+    // A new task is queued, and its answer already says what keeps it from starting.
+    expect(planned.map(item => [item.uiState, item.label, item.stateReason, item.executor, item.runIds])).toEqual([
+      ['queued', '排队中', '还没有检查项，不能开工', 'codex', []], ['queued', '排队中', '还没有检查项，不能开工', 'deepseek', []]]);
     expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: '' });
     const { modelSelection: _selection, ...legacyFields } = planned[0];
     await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id })}`);
     expect(starts).toHaveLength(0);
+    // Without a check the run is refused and nothing starts. One check each, and the same command goes through.
+    const refused = await command(`run ${JSON.stringify({ item_id: planned[0].id, executor: 'codex' })}`);
+    expect(refused.error).toContain('"code":"forbidden_boundary"');
+    expect(refused.error).toContain('这件事还没有检查项，先用 @work criteria 加至少一条再开工。');
+    expect(starts).toHaveLength(0);
+    for (const item of planned) expect(JSON.parse((await command(`criteria ${JSON.stringify({ item_id: item.id, text: '页面能离线打开' })}`)).text!))
+      .toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领' });
     const extraInstruction = '志愿者需要离线查看。完成后请用 Markdown 链接列出交付文件。';
     const receipts = await Promise.all(['codex', 'deepseek'].map((executor, index) => {
       const payload = JSON.stringify({ item_id: planned[index].id, executor, ...(index && { request_id: 'after-prior-run', instruction: extraInstruction }) });
@@ -194,19 +203,20 @@ async function taskFixture(capability: object = { events: true }) {
   };
   const close = async () => { await server.close(); network.bridge!.close(); await rm(root, { recursive: true, force: true }); };
   const projectId: string = (await person('subagent/projects', 'POST', { directory: project })).body.id;
-  const fields = { title: '做活动报名页', description: '', projectId, executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
-  return { network, native, internal, details, told, launched, being, person, finishNative, close, fields };
+  const fields = { title: '做活动报名页', description: '', projectId, executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' };
+  /** The same task with one check, which is what lets it start. */
+  const startable = { ...fields, acceptanceCriteria: '报名页能打开' };
+  return { network, native, internal, details, told, launched, being, person, finishNative, close, fields, startable };
 }
 
 it('keeps a Being command without a conversation as a Being, including completion checks', async () => {
-  const { network, native, person, finishNative, close, fields } = await taskFixture();
+  const { network, native, person, finishNative, close, startable } = await taskFixture();
   try {
-    const created = JSON.parse(await network.context(`create ${JSON.stringify(fields)}`));
-    expect((await person(`work/items/${created.id}`)).body).toMatchObject({ lastSource: 'self_report' });
+    const created = JSON.parse(await network.context(`create ${JSON.stringify(startable)}`));
+    expect((await person(`work/items/${created.id}`)).body).toMatchObject({ lastSource: 'self_report', criteria: [{ text: '报名页能打开', addedBy: 'being' }] });
 
     await network.context(`run ${JSON.stringify({ item_id: created.id, executor: 'codex' })}`, undefined, 'calling-scene');
     await finishNative(native[0]);
-    expect((await person(`work/items/${created.id}/criteria`, 'POST', { text: '检查还没判完' })).status).toBe(201);
 
     const statuses: number[] = [];
     const handle = network.handle.bind(network);
@@ -215,11 +225,25 @@ it('keeps a Being command without a conversation as a Being, including completio
       statuses.push(response.status);
       return response;
     });
-    await expect(network.context(`update ${JSON.stringify({ ...fields, item_id: created.id, stage: 'done' })}`))
-      .rejects.toThrow('完成需要人确认');
+    // No command sets a state. Sending the old column is refused out loud, so "done" is never read as a completion.
+    await expect(network.context(`update ${JSON.stringify({ ...startable, item_id: created.id, stage: 'done' })}`))
+      .rejects.toThrow('任务没有可以直接设置的阶段');
+    expect(statuses).toEqual([400]);
+    // The Being is told completion is the person's, with or without a conversation.
+    await expect(network.context(`complete ${JSON.stringify({ item_id: created.id })}`)).rejects.toThrow('完成要由人确认');
     forwarded.mockRestore();
-    expect(statuses).toEqual([403]);
-    expect((await person(`work/items/${created.id}`)).body.stage).toBe('review');
+    // The desktop route refuses the Being as well, and a person's cancel is not the Being's either.
+    const asBeing = async (action: string, body: object) => {
+      const response = await network.handle(new Request(`beings://desktop/api/work/items/${created.id}/${action}`, {
+        method: 'POST', headers: { 'X-Being-Endpoint': 'fixture-being', 'Content-Type': 'application/json', 'X-Work-Actor': 'being' }, body: JSON.stringify(body) }));
+      return { status: response.status, body: await response.json() };
+    };
+    expect(await asBeing('complete', { source: 'human_confirmed' })).toEqual({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary',
+      message: '第 1 版成果还有 1 条检查没有判定：第 1 条「报名页能打开」。完成需要人确认。' } } });
+    expect(await asBeing('cancel', { reason: '我觉得不用做了' })).toMatchObject({ status: 403, body: { ok: false, error: { code: 'forbidden_boundary' } } });
+    const after = (await person(`work/items/${created.id}`)).body;
+    expect(after.closed).toBeUndefined();
+    expect(after).toMatchObject({ uiState: 'waiting_check', label: '等你检查' });
   } finally { await close(); }
 });
 
@@ -227,16 +251,16 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
   const { network, native, told, being, person, finishNative, close, fields } = await taskFixture();
   try {
     const id: string = (await person('work/items', 'POST', { ...fields, goal: '周五前让人能报名' })).body.id;
-    const other: string = (await person('work/items', 'POST', { ...fields, title: '整理活动照片', executor: '' })).body.id;
+    const other: string = (await person('work/items', 'POST', { ...fields, title: '整理活动照片', executor: '', acceptanceCriteria: '照片按日期分好' })).body.id;
 
     // board: nobody has the task yet.
     const board = await being('board');
     expect(board).toMatchObject({ view: 'open', latest: 2 });
     expect(board.items.map((row: { work_id: string }) => row.work_id).sort()).toEqual([id, other].sort());
     expect(board.items.find((row: { work_id: string }) => row.work_id === id)).toEqual({
-      id, work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'doing', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
+      id, work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'queued', label: '排队中', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
       verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 },
-      resume: { why: '周五前让人能报名', doneWhen: null, owner: '待认领', waitingOn: null, pickUp: '还没有人认领' },
+      resume: { why: '周五前让人能报名', doneWhen: null, owner: '待认领', waitingOn: null, pickUp: '还没有检查项，不能开工' },
     });
     expect((await being('board', { view: 'unclaimed' })).items).toHaveLength(2);
     expect((await being('board', { view: 'mine' })).items).toEqual([]);
@@ -245,15 +269,24 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
 
     // claim: a reason is required.
     expect(await being('claim', { item_id: id })).toEqual({ error: '缺少 reason：换负责人必须写明理由。' });
-    expect(await being('claim', { item_id: id, reason: '报名页归我跟' })).toMatchObject({ work_id: id, owner: { kind: 'being' }, uiState: 'doing', nextActor: 'being', stateReason: 'Being 在做' });
+    expect(await being('claim', { item_id: id, reason: '报名页归我跟' })).toMatchObject({ work_id: id, owner: { kind: 'being' }, uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: '还没有检查项，不能开工' });
     // The one the Being has to move comes first.
     expect((await being('board')).items.map((row: { work_id: string; nextActor: string }) => [row.work_id, row.nextActor])).toEqual([[id, 'being'], [other, 'nobody']]);
     expect((await being('board', { view: 'mine' })).items.map((row: { work_id: string }) => row.work_id)).toEqual([id]);
 
+    // run is refused while the task has no check: nothing is started, and the answer says what to do.
+    expect(await being('run', { item_id: id, executor: 'codex' })).toEqual({ error: JSON.stringify({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' } }) });
+    expect(native).toHaveLength(0);
+    // criteria ×2: claimed and with checks, it is still queued until a run is out.
+    const first = await being('criteria', { item_id: id, text: '手机上能填完表单' });
+    const second = await being('criteria', { item_id: id, text: '提交后能收到确认邮件' });
+    expect(await being('criteria', { item_id: id })).toEqual({ error: '缺少 text：请写明这条检查项要验什么。' });
+    expect(first).toMatchObject({ work_id: id, uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: 'Being 负责，还没有开始', criterion: { id: expect.any(String), text: '手机上能填完表单' } });
+
     // run: Codex delivers, and the report that reaches the Being's conversation carries the event.
     const receipt = await being('run', { item_id: id, executor: 'codex' });
     expect(receipt).toMatchObject({ task_id: native[0].id, work_url: `beings://work/${id}` });
-    expect((await being('board', { view: 'doing' })).items[0]).toMatchObject({ work_id: id, uiState: 'doing', nextActor: 'executor', resume: { pickUp: '执行器正在做' } });
+    expect((await being('board', { view: 'doing' })).items[0]).toMatchObject({ work_id: id, uiState: 'doing', label: '在做', nextActor: 'executor', resume: { pickUp: '执行器正在做' } });
     await finishNative(native[0]);
     expect(told).toHaveLength(1);
     const ready = (await being('events', { since, workId: id })).events.find((event: Row) => event.type === 'delivery_ready');
@@ -261,11 +294,9 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
       event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex' }, source: 'self_report' } });
     expect(ready.wake).toEqual({ class: 'delivery_ready', sceneId: 'calling-scene', at: expect.any(Number) });
 
-    // criteria ×2, then one pass and one return. Evidence is required.
-    const first = await being('criteria', { item_id: id, text: '手机上能填完表单' });
-    const second = await being('criteria', { item_id: id, text: '提交后能收到确认邮件' });
-    expect(await being('criteria', { item_id: id })).toEqual({ error: '缺少 text：请写明这条检查项要验什么。' });
-    expect(first).toMatchObject({ work_id: id, uiState: 'waiting_check', criterion: { id: expect.any(String), text: '手机上能填完表单' } });
+    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_check', label: '等你检查', resume: { pickUp: '第 1 版成果还有 2 条检查没看' } });
+
+    // One pass and one return. Evidence is required.
     expect(await being('verdict', { item_id: id, criterionId: first.criterion.id, result: 'pass' })).toEqual({ error: '缺少 evidence：判定必须写明证据：看到什么、跑了什么、在哪一行。' });
     const passed = await being('verdict', { item_id: id, criterionId: first.criterion.id, result: 'pass', evidence: '用 375 宽度走完了一遍，四个字段都能填' });
     expect(passed).toMatchObject({ verdict: { criterionId: first.criterion.id, deliveryVersion: 1, result: 'pass', source: 'verified', judgedBy: 'being' }, verdictSummary: { pass: 1, return: 0, pending: 1 } });
@@ -273,7 +304,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(await being('verdict', { item_id: id, criterionId: second.criterion.id, result: 'pending', evidence: '邮件服务商说今天有延迟，先不判' }))
       .toMatchObject({ uiState: 'waiting_check', verdictSummary: { pass: 1, return: 0, pending: 1 } });
     const returned = await being('verdict', { item_id: id, criterionId: second.criterion.id, result: 'return', evidence: '提交后 5 分钟没有邮件，日志里没有发信记录' });
-    expect(returned).toMatchObject({ uiState: 'doing', nextActor: 'being', stateReason: '第 2 条被退回，等重做', verdictSummary: { pass: 1, return: 1, pending: 0 } });
+    expect(returned).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: '第 2 条被退回，等重做', verdictSummary: { pass: 1, return: 1, pending: 0 } });
     // The Being's own return does not wake the Being.
     await network.collectResults();
     expect(told).toHaveLength(1);
@@ -281,10 +312,10 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
       resume: { why: '周五前让人能报名', doneWhen: ['手机上能填完表单', '提交后能收到确认邮件'], owner: 'Being', waitingOn: null, pickUp: '第 2 条被退回，等重做' } });
 
     // wait: the Being says what it is waiting for, and ends the wait with what it got.
-    expect(await being('wait', { item_id: id, kind: 'external', on: '邮件服务商', detail: '等发信域名审核' })).toMatchObject({ uiState: 'waiting_others', waiting: { kind: 'external', on: '邮件服务商' } });
+    expect(await being('wait', { item_id: id, kind: 'external', on: '邮件服务商', detail: '等发信域名审核' })).toMatchObject({ uiState: 'waiting_others', label: '等别人', waiting: { kind: 'external', on: '邮件服务商' } });
     expect((await being('board', { view: 'mine' })).items[0].resume.waitingOn).toBe('等外部：邮件服务商：等发信域名审核');
     expect(await being('wait', { item_id: id, clear: true })).toEqual({ error: '缺少 detail：结束等待必须写清凭据，例如收到了什么回执、谁做了什么决定。' });
-    expect(await being('wait', { item_id: id, clear: true, detail: '审核邮件到了，域名已通过' })).toMatchObject({ uiState: 'doing', waiting: null });
+    expect(await being('wait', { item_id: id, clear: true, detail: '审核邮件到了，域名已通过' })).toMatchObject({ uiState: 'queued', waiting: null });
 
     // decide-open: the person answers on the desktop, and the Being is told once.
     const options = [{ id: 'resend', label: '换一家发信服务', consequence: '今天能发，要多付一份月费' }, { id: 'wait', label: '等现在这家修好', consequence: '不花钱，可能拖到下周' }];
@@ -317,7 +348,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(caught).toMatchObject({ latest: served.latest, hasMore: false });
     expect(caught.events).toHaveLength(caught.latest - since);
     expect(caught.events.map((event: Row) => event.seq)).toEqual(Array.from({ length: caught.latest - since }, (_, index) => since + 1 + index));
-    expect(caught.events.map((event: Row) => event.type)).toEqual(['owner_changed', 'run_started', 'run_finished', 'delivery_ready', 'work_updated', 'work_updated',
+    expect(caught.events.map((event: Row) => event.type)).toEqual(['owner_changed', 'work_updated', 'work_updated', 'run_started', 'run_finished', 'delivery_ready',
       'verdict_recorded', 'verdict_recorded', 'verdict_recorded', 'waiting_set', 'waiting_cleared', 'decision_opened', 'decision_made', 'verdict_recorded', 'owner_changed']);
     for (const { event } of told) expect(caught.events.find((row: Row) => row.seq === event!.seq)).toMatchObject({ id: event!.id, type: event!.type });
     expect(caught.events.filter((event: Row) => event.wake).map((event: Row) => [event.type, event.wake!.class, typeof event.wake!.at])).toEqual([
@@ -339,7 +370,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(await being('handoff', { item_id: other, to: { kind: 'executor', id: 'codex' } })).toEqual({ error: '缺少 reason：换负责人必须写明理由。' });
     expect(await being('handoff', { item_id: 'work_00000000-0000-4000-8000-000000000000', to: { kind: 'human' }, reason: '交给泽平' })).toEqual({ error: expect.stringContaining('任务不存在') });
     expect(await being('handoff', { item_id: other, to: { kind: 'executor', id: 'codex', display: 'Codex' }, reason: '照片批处理交给 Codex' }))
-      .toMatchObject({ work_id: other, owner: { kind: 'executor', id: 'codex', display: 'Codex' }, uiState: 'doing', nextActor: 'executor', stateReason: '已交给 Codex，还没有开始' });
+      .toMatchObject({ work_id: other, owner: { kind: 'executor', id: 'codex', display: 'Codex' }, uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '已交给 Codex，还没有开始' });
     expect(await being('claim', {})).toEqual({ error: '缺少 item_id：请指明是哪条任务。' });
 
     // complete: the Being cannot, and is told what it can do instead. The person cannot either until the returned checks pass on a new delivery.
@@ -349,18 +380,19 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     await being('run', { item_id: id, executor: 'codex', request_id: 'second-run' });
     await finishNative(native[1]);
     for (const criterion of [first, second]) await being('verdict', { item_id: id, criterionId: criterion.criterion.id, result: 'pass', evidence: '在第 2 版上重新走了一遍，通过' });
-    expect(await being('wait', { item_id: id, kind: 'human_check', detail: '两条都过了，请你确认' })).toMatchObject({ uiState: 'waiting_check', nextActor: 'you' });
-    expect((await person(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).body).toMatchObject({ ok: true, data: { item: { stage: 'done', uiState: 'done' } } });
+    expect(await being('wait', { item_id: id, kind: 'human_check', detail: '两条都过了，请你确认' })).toMatchObject({ uiState: 'waiting_check', label: '等你检查', nextActor: 'you' });
+    expect((await person(`work/items/${id}/complete`, 'POST', { source: 'human_confirmed' })).body).toMatchObject({ ok: true,
+      data: { item: { closed: { outcome: 'done', at: expect.any(Number), by: { kind: 'human' } }, uiState: 'done', label: '已做完', nextActor: 'nobody' } } });
     expect((await person(`work/items/${id}`)).body.waiting).toBeUndefined();
     expect((await being('board')).items.map((row: { work_id: string }) => row.work_id)).toEqual([other]);
-    expect((await being('board', { view: 'all' })).items.map((row: { work_id: string; uiState: string }) => [row.work_id, row.uiState])).toEqual([[other, 'doing'], [id, 'done']]);
+    expect((await being('board', { view: 'all' })).items.map((row: { work_id: string; uiState: string }) => [row.work_id, row.uiState])).toEqual([[other, 'queued'], [id, 'done']]);
   } finally { await close(); }
 });
 
 it('files a late report under its own run and leaves the newer run and the task as they are', async () => {
-  const { network, internal, told, launched, being, person, close, fields } = await taskFixture();
+  const { network, internal, told, launched, being, person, close, startable } = await taskFixture();
   try {
-    const id: string = (await person('work/items', 'POST', { ...fields, projectId: '', executor: 'internal', workdirPolicy: 'isolated' })).body.id;
+    const id: string = (await person('work/items', 'POST', { ...startable, projectId: '', executor: 'internal', workdirPolicy: 'isolated' })).body.id;
     const item = async () => (await person(`work/items/${id}`)).body;
     const finish = async (task: SceneTask, status: SceneTask['status'], error?: string) => { Object.assign(task, { status, error, endedAt: Date.now() }); await network.collectResults(); };
 
@@ -368,9 +400,10 @@ it('files a late report under its own run and leaves the newer run and the task 
     // Portal is told which task the run belongs to, so its own completion report can say so.
     expect(launched[0]).toMatchObject({ item: id, scene_id: 'calling-scene' });
     await finish(internal[0], 'done');
-    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_check', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect((await item()).activeRun).toBeUndefined();
     expect((await being('run', { item_id: id, executor: 'internal', request_id: 'second-run' })).task_id).toBe('sub_run2');
-    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor', activeRun: { taskId: 'sub_run2' } });
+    expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'executor', activeRun: { taskId: 'sub_run2' } });
     const since: number = (await being('events')).latest;
 
     // A continuation of the first run reports after the second run started: once as a failure, once as done.
@@ -383,12 +416,12 @@ it('files a late report under its own run and leaves the newer run and the task 
       ['run_finished', 'sub_late_failed', undefined, '这是较早一次执行的迟到结果，任务状态没有变。磁盘满了'],
       ['run_finished', 'sub_late_done', undefined, '这是较早一次执行的迟到结果，任务状态没有变。做完了。']]);
     // The second run is still the one in progress; the task has the delivery it had.
-    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor', stateReason: '执行器正在做', activeRun: { taskId: 'sub_run2' }, latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect(await item()).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'executor', stateReason: '执行器正在做', activeRun: { taskId: 'sub_run2' }, latestDelivery: { version: 1, runId: 'sub_run1' } });
     expect((await item()).executions.map((run: { taskId: string; late?: boolean; deliveryVersion?: number }) => [run.taskId, run.late, run.deliveryVersion])).toEqual([
       ['sub_run1', undefined, 1], ['sub_late_failed', true, undefined], ['sub_late_done', true, undefined]]);
 
     await finish(internal[1], 'done');
-    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', stateReason: '第 2 版成果已就绪，等你检查', latestDelivery: { version: 2, runId: 'sub_run2' } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_check', label: '等你检查', stateReason: '第 2 版成果还有 1 条检查没看', latestDelivery: { version: 2, runId: 'sub_run2' } });
     // Internal runs are reported to the Being by Portal itself; the desktop sent nothing for them.
     expect(told).toEqual([]);
   } finally { await close(); }
@@ -397,14 +430,16 @@ it('files a late report under its own run and leaves the newer run and the task 
 it('keeps an older follow-up late when its result comes in after the newer follow-up was collected', async () => {
   const { network, internal, being, person, close, fields } = await taskFixture();
   try {
+    // The check is added on its own, not written into the plan: a task with a written plan takes one follow-up at a time, and this one overlaps two.
     const id: string = (await person('work/items', 'POST', { ...fields, projectId: '', executor: 'internal', workdirPolicy: 'isolated' })).body.id;
+    expect((await person(`work/items/${id}/criteria`, 'POST', { text: '报名页能打开' })).status).toBe(201);
     const item = async () => (await person(`work/items/${id}`)).body;
     const runs = async () => (await item()).executions.map((run: { taskId: string; status: string; late?: boolean; deliveryVersion?: number }) => [run.taskId, run.status, run.late, run.deliveryVersion]);
     const finish = async (task: SceneTask, status: SceneTask['status'], error?: string) => { Object.assign(task, { status, error, endedAt: Date.now() }); await network.collectResults(); };
 
     expect((await being('run', { item_id: id, executor: 'internal' })).task_id).toBe('sub_run1');
     await finish(internal[0], 'done');
-    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_check', latestDelivery: { version: 1, runId: 'sub_run1' } });
     // The result is in, so the item no longer names a run it is waiting for.
     expect((await item()).activeRun).toBeUndefined();
 
@@ -413,18 +448,18 @@ it('keeps an older follow-up late when its result comes in after the newer follo
       expect(await person('subagent/tasks/sub_run1/messages', 'POST', { message })).toEqual({ status: 200, body: { task_id: taskId } });
       Object.assign(internal.at(-1)!, { parentTaskId: 'sub_run1', sceneId: 'calling-scene', workdir: internal[0].workdir });
     }
-    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor', activeRun: { taskId: 'sub_run3' } });
+    expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'executor', activeRun: { taskId: 'sub_run3' } });
     const since: number = (await being('events')).latest;
 
     // The newer follow-up fails first and is collected.
     await finish(internal[2], 'failed', '磁盘满了');
-    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：磁盘满了', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_you', label: '等你', stateReason: '上一轮失败：磁盘满了', latestDelivery: { version: 1, runId: 'sub_run1' } });
     expect((await item()).activeRun).toBeUndefined();
 
     // The older follow-up finishes after that. It is not the run the item last waited for, so it is late: no delivery, no change of state.
     await finish(internal[1], 'done');
     expect(await runs()).toEqual([['sub_run1', 'done', undefined, 1], ['sub_run3', 'failed', undefined, undefined], ['sub_run2', 'done', true, undefined]]);
-    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：磁盘满了', latestDelivery: { version: 1, runId: 'sub_run1' } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_you', label: '等你', stateReason: '上一轮失败：磁盘满了', latestDelivery: { version: 1, runId: 'sub_run1' } });
     expect((await item()).activeRun).toBeUndefined();
     const events = (await being('events', { since })).events as (Row & { runId: string; detail: string })[];
     expect(events.filter(event => event.runId === 'sub_run2').map(event => [event.type, event.wake, event.detail])).toEqual([
@@ -435,13 +470,15 @@ it('keeps an older follow-up late when its result comes in after the newer follo
 it('judges a native result that comes in after its run was collected by the submission that run was collected for', async () => {
   const { network, native, details, being, person, finishNative, close, fields } = await taskFixture();
   try {
+    // As above: the check is added on its own so that two follow-ups may overlap.
     const id: string = (await person('work/items', 'POST', fields)).body.id;
+    expect((await person(`work/items/${id}/criteria`, 'POST', { text: '报名页能打开' })).status).toBe(201);
     const item = async () => (await person(`work/items/${id}`)).body;
     const runs = async () => (await item()).executions.map((run: { resultId: string; status: string; late?: boolean; deliveryVersion?: number }) => [run.resultId, run.status, run.late, run.deliveryVersion]);
     await being('run', { item_id: id, executor: 'codex' });
     await finishNative(native[0]);
     const session = native[0].id;
-    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 1, resultId: `${session}:turn` } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_check', latestDelivery: { version: 1, resultId: `${session}:turn` } });
     expect((await item()).activeRun).toBeUndefined();
 
     const turns = details.get(session)!.turns!;
@@ -463,13 +500,13 @@ it('judges a native result that comes in after its run was collected by the subm
     // Two follow-ups overlap in the one session. The item waits for the newer submission.
     const older = await followUp('先改标题');
     const newer = await followUp('再改页脚');
-    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', nextActor: 'executor', activeRun: { taskId: session, submittedAt: expect.any(Number) } });
+    expect(await item()).toMatchObject({ uiState: 'doing', nextActor: 'executor', activeRun: { taskId: session, submittedAt: expect.any(Number) } });
 
     // The newer one fails first. Its result is of the current run and settles the item.
     await end(newer, 'failed', '页脚模板不存在');
     const settled = [[`${session}:turn`, 'done', undefined, 1], [newer.id, 'failed', undefined, undefined]];
     expect(await runs()).toEqual(settled);
-    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：页脚模板不存在', latestDelivery: { version: 1, resultId: `${session}:turn` } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_you', stateReason: '上一轮失败：页脚模板不存在', latestDelivery: { version: 1, resultId: `${session}:turn` } });
     expect((await item()).activeRun).toBeUndefined();
     // Collecting again does not read the collected turn a second time.
     await end(newer, 'failed', '页脚模板不存在');
@@ -478,22 +515,22 @@ it('judges a native result that comes in after its run was collected by the subm
     // The older one finishes afterwards, in the same session. It was submitted before the run the item settled on, so it is late.
     await end(older, 'done');
     expect(await runs()).toEqual([...settled, [older.id, 'done', true, undefined]]);
-    expect(await item()).toMatchObject({ stage: 'blocked', uiState: 'waiting_you', stateReason: '上一轮失败：页脚模板不存在', latestDelivery: { version: 1, resultId: `${session}:turn` } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_you', stateReason: '上一轮失败：页脚模板不存在', latestDelivery: { version: 1, resultId: `${session}:turn` } });
 
     // A follow-up sent now is the item's run again, and its result is the next delivery.
     const next = await followUp('页脚先不要了');
-    expect(await item()).toMatchObject({ stage: 'in_progress', uiState: 'doing', activeRun: { taskId: session, submittedAt: expect.any(Number) } });
+    expect(await item()).toMatchObject({ uiState: 'doing', activeRun: { taskId: session, submittedAt: expect.any(Number) } });
     await end(next, 'done');
     expect((await runs()).at(-1)).toEqual([next.id, 'done', undefined, 2]);
-    expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', latestDelivery: { version: 2, resultId: next.id } });
+    expect(await item()).toMatchObject({ uiState: 'waiting_check', latestDelivery: { version: 2, resultId: next.id } });
     expect((await item()).activeRun).toBeUndefined();
   } finally { await close(); }
 });
 
 it('keeps a wake-up it cannot send on the event, with the reason, when the Portal only accepts executor results', async () => {
-  const { network, native, told, being, person, finishNative, close, fields } = await taskFixture({});
+  const { network, native, told, being, person, finishNative, close, startable } = await taskFixture({});
   try {
-    const id: string = (await person('work/items', 'POST', fields)).body.id;
+    const id: string = (await person('work/items', 'POST', startable)).body.id;
     await being('claim', { item_id: id, reason: '报名页归我跟' });
     await being('run', { item_id: id, executor: 'codex' });
     await finishNative(native[0]);
@@ -511,9 +548,9 @@ it('keeps a wake-up it cannot send on the event, with the reason, when the Porta
 });
 
 it('starts a new run when a Being runs a failed task again without a request_id', async () => {
-  const { native, being, person, finishNative, close, fields } = await taskFixture();
+  const { native, being, person, finishNative, close, startable } = await taskFixture();
   try {
-    const id: string = (await person('work/items', 'POST', fields)).body.id;
+    const id: string = (await person('work/items', 'POST', startable)).body.id;
     const first = await being('run', { item_id: id, executor: 'codex' });
     expect(first).toMatchObject({ task_id: native[0].id, reused: false });
     await finishNative(native[0], 'failed', '找不到 node：/usr/local/bin/node');
@@ -527,9 +564,9 @@ it('starts a new run when a Being runs a failed task again without a request_id'
 });
 
 it('wakes the Being when a run fails, with the event of that failure, and describes every task command in the usage text', async () => {
-  const { native, told, being, person, finishNative, close, fields } = await taskFixture();
+  const { native, told, being, person, finishNative, close, startable } = await taskFixture();
   try {
-    const id: string = (await person('work/items', 'POST', fields)).body.id;
+    const id: string = (await person('work/items', 'POST', startable)).body.id;
     await being('claim', { item_id: id, reason: '报名页归我跟' });
     await being('run', { item_id: id, executor: 'codex' });
     await finishNative(native[0], 'failed', '找不到 node：/usr/local/bin/node');
@@ -538,14 +575,19 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     expect(told).toEqual([{ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'failed', summary: '找不到 node：/usr/local/bin/node',
       event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt' } }]);
     // The failure is the Being's to pick up, with the executor's own words.
-    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
+    expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
 
     const { usage } = await being('') as { usage: string };
     for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions']) expect(usage).toContain(`@work ${command} {`);
     expect(usage).toContain('There is no @work complete: a person confirms completion');
-    expect(usage).toContain('to redo a returned, failed or blocked task, run again without request_id');
-    expect(usage).toContain('stage is only the planning column and is not the state');
+    expect(usage).toContain('to redo a task whose check was returned or whose last run failed, run again without request_id');
+    // The state words, where they come from, and the two rules of this slice are all in the text a Being reads.
+    expect(usage).toContain('one of waiting_you, waiting_others, waiting_check, doing, queued, done, cancelled');
+    expect(usage).toContain('label is the same state in the words the person sees (等你, 等别人, 等你检查, 在做, 排队中, 已做完, 已取消)');
+    expect(usage).toContain('nothing sets it directly');
+    expect(usage).toContain('A task with no check cannot be started: run answers 409 forbidden_boundary until @work criteria has added at least one');
+    expect(usage).toContain('each line becomes one check of the task');
+    for (const column of ['stage', 'backlog', 'blocked', 'planning column']) expect(usage).not.toContain(column);
     expect(usage).toContain('the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value');
-    expect(usage).not.toContain('result and stage');
   } finally { await close(); }
 });

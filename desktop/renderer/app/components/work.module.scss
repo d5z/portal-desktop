@@ -1233,10 +1233,6 @@
     color: var(--green);
   }
   .goalChevron { color: var(--secondary); }
-  .itemStageMark {
-    width: 8px;
-    height: 8px;
-  }
 }
 .goalProjectGroup { padding: 4px 0 8px; }
 .goalProjectRow {
@@ -1462,19 +1458,6 @@
   color: var(--error);
   overflow-wrap: anywhere;
 }
-.itemStageMark {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border: 1.5px solid var(--secondary);
-  border-radius: 50%;
-}
-[data-stage='backlog'] .itemStageMark { border-style: dashed; }
-[data-stage='in_progress'] .itemStageMark,
-[data-stage='review'] .itemStageMark { border-color: var(--accent); }
-[data-stage='blocked'] .itemStageMark { border-color: var(--error); }
-[data-stage='done'] .itemStageMark { background: var(--text); }
-
 .automationRule {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
