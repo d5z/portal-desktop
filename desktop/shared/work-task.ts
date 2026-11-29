@@ -8,9 +8,9 @@ import { stripWorkHere } from './work-here-block';
 
 /** What each verb takes. A field that is not listed is refused, so a misspelt one is never dropped in silence. */
 export const taskVerbs = {
-  note: ['title', 'goal', 'checks', 'origin', 'parent', 'blockedBy', 'priority', 'dueDate', 'projectId', 'executor', 'item_id'],
+  note: ['title', 'goal', 'checks', 'origin', 'parent', 'blockedBy', 'priority', 'dueDate', 'projectId', 'executor', 'item_id', 'touches', 'touches_reason'],
   plan: ['item_id', 'children'],
-  dispatch: ['item_id', 'executor', 'instruction'],
+  dispatch: ['item_id', 'executor', 'instruction', 'touches', 'touches_reason'],
   end: ['item_id', 'outcome', 'reason', 'detail', 'run_id', 'decision_id', 'at', 'human_check', 'question', 'options', 'recommendation'],
   verify: ['item_id', 'check', 'result', 'evidence'],
   here: [],
@@ -19,7 +19,7 @@ export const taskVerbs = {
 export type TaskVerb = keyof typeof taskVerbs;
 
 /** What a child of `@task plan` takes. */
-export const taskChildFields = ['title', 'goal', 'checks'] as const;
+export const taskChildFields = ['title', 'goal', 'checks', 'touches', 'touches_reason'] as const;
 
 /** The four places `@task end` sends a task. `drop` is what the store records as `putback`. */
 export const taskEndOutcomes = ['done', 'waiting', 'ask', 'drop'] as const;
@@ -39,17 +39,18 @@ export const taskSelfEvidenceBytes = 400;
 export const taskManualCap = 800;
 
 /** The manual: what `@task` and `@task help` answer. Every verb has one line that can be copied and changed. */
-export const taskManual = `只用 @task 加 JSON。被拒照 next_action 做，retryable:true 才重试。
-醒来先 @task here。一轮结束前用 @task end 交代手上那件。状态照抄 label，不自己措辞。不可逆、对外发出、花钱、动别人的东西、有两种读法，先 ask 问。
-入账，答应的事也记（checks 只收数组，没有不能开工；带 item_id 是补 checks）：
-@task note {"title":"做报名页","goal":"周五能报名","checks":["手机能填完","收到邮件"]}
+export const taskManual = `只用 @task 加 JSON。被拒照 next_action 做。
+醒来先 @task here。一轮结束前用 @task end 交代手上那件。状态照抄 label。
+入账、拆、派可带 touches:[…] 申报碰什么：irreversible 不可逆、outward 对外、spend 花钱、others 别人的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason。被拦等人拍板。
+入账，答应的事也记（checks 只收数组，没有不能开工）：
+@task note {"title":"做报名页","checks":["手机能填完"]}
 拆（不写 item_id 是手上那件）：
 @task plan {"children":[{"title":"写表单","checks":["必填项有校验"]}]}
-派（self 是自己做）：
+派（self 自己做）：
 @task dispatch {"item_id":"…","executor":"self"}
-判（check 填序号；result：pass、return、not_run 没跑成、undeterminable 判不了；pass 要有退出码、sha256 或回执编号）：
+判（result：pass、return、not_run 没跑成、undeterminable 判不了；pass 要有退出码、sha256 或回执编号）：
 @task verify {"item_id":"…","check":1,"result":"pass","evidence":"npm test，exit 0"}
-交代：done（检查全过）；waiting 带 run_id、decision_id、at 毫秒或 human_check:true；ask 带 question 和至少两个 options:[{label,consequence}]；drop 是放回，带 reason：
+交代：done；waiting 带 run_id、decision_id、at 或 human_check:true；ask 带 question 和至少两个 options:[{label,consequence}]；drop 放回带 reason：
 @task end {"item_id":"…","outcome":"drop","reason":"先做急的"}
 看板：@task board`;
 

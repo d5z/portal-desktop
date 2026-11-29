@@ -5,6 +5,7 @@ import {
   type WorkBoardModel, type WorkBoardViewId, type WorkTaskView,
 } from '../models/work-board';
 import { workUiStates, type WorkUiState } from '../models/work-view';
+import { WorkAuthRules } from './work-auth-rules';
 import { WorkDispatch, type WorkDispatched } from './work-dispatch';
 import { WorkHandoffPanel } from './work-handoff';
 import { WorkCatchUpBanner, WorkProblemNote } from './work-notices';
@@ -135,6 +136,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
               <p>{board.view === 'all' && (filtered || tasks.length) ? '没有符合筛选的任务。' : empty[board.view][0]}</p>
               <p>{board.view === 'all' && (filtered || tasks.length) ? '做完和取消的任务在「状态」筛选里；或点「清掉筛选」。' : empty[board.view][1]}</p>
             </div>}
+          {board.view === 'all' && board.mode === 'live' && <WorkAuthRules rules={board.rules} projects={data.projects} busy={board.busy} onRevoke={rule => void board.revokeRule(rule)} />}
           {!!loose.length && <details className={styles.loose}>
             <summary>还没归到任务下的记录（{loose.length}）</summary>
             <ul>{loose.map(run => <li key={run.id}>

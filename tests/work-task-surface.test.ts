@@ -318,8 +318,11 @@ describe('6. the manual', () => {
       const input = JSON.parse(example.slice(`@task ${verb} `.length));
       for (const key of Object.keys(input)) expect(taskVerbs[verb] as readonly string[], `${verb}.${key}`).toContain(key);
     }
-    for (const said of ['一轮结束前用 @task end 交代', '醒来先 @task here', '状态照抄 label，不自己措辞', '不可逆、对外发出、花钱、动别人的东西、有两种读法，先 ask 问', 'checks 只收数组'])
+    // S5b 1.5: the sentence S5a kept a place for is now the declaration, each of the five values with its one word, and what happens when a dispatch is stopped.
+    for (const said of ['一轮结束前用 @task end 交代', '醒来先 @task here', '状态照抄 label', 'checks 只收数组',
+      '入账、拆、派可带 touches:[…] 申报碰什么：irreversible 不可逆、outward 对外、spend 花钱、others 别人的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason。被拦等人拍板。'])
       expect(taskManual).toContain(said);
+    expect(taskManual).not.toContain('先 ask 问');
     for (const outcome of ['done', 'waiting', 'ask', 'drop']) expect(taskManual).toContain(outcome);
     // It teaches @task alone.
     expect(taskManual).not.toContain('@work');
@@ -331,7 +334,7 @@ describe('6. the manual', () => {
     const example = (verb: string) => taskManual.split('\n').find(line => line.startsWith(`@task ${verb} {`))!.slice('@task '.length);
     const run = async (verb: string, id?: string) => JSON.parse(await network.task(id ? example(verb).replace('"item_id":"…"', `"item_id":"${id}"`) : example(verb), undefined, scene.scene_id));
     const noted = await run('note');
-    expect(noted).toMatchObject({ ok: true, title: '做报名页', checks: 2 });
+    expect(noted).toMatchObject({ ok: true, title: '做报名页', checks: 1 });
     expect(await run('dispatch', noted.item_id)).toMatchObject({ ok: true, label: '在做', executor: 'self' });
     // plan with no item_id splits the task in the Being's hands.
     expect(await run('plan')).toMatchObject({ ok: true, item_id: noted.item_id, children: [{ title: '写表单', checks: 1 }] });
@@ -519,7 +522,6 @@ describe('9. what S5a left open (SPEC-S5b 1.6)', () => {
     expect(await atTask('note', { item_id: id, checks: more(17) })).toMatchObject({ ok: true, checks: 20, added: 17 });
     expect(await atTask('note', { item_id: id, checks: ['第 21 条'] })).toMatchObject({ ok: false, error: { message: '这件任务已有 20 条检查项，再加 1 条就超过 20 条了。' }, next_action: '最多还能加 0 条；检查项只能加不能改，挑最要紧的加' });
     expect((await item(id)).criteria).toHaveLength(20);
-    expect(taskManual).toContain('带 item_id 是补 checks');
 
     // It can start now. Without an item_id, note is what it was: a new task.
     expect(await atTask('dispatch', { item_id: id, executor: 'self' })).toMatchObject({ ok: true, label: '在做' });

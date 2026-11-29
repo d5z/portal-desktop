@@ -152,7 +152,7 @@ describe('state derivation (SPEC-backend §2)', () => {
         // filter's options and the goal counts, which name a state and no task.
         expect(source, name).not.toMatch(/workUiStates\[[^\]]*\.(?:state|uiState)\]/);
         for (const [statement] of source.matchAll(/import[^;]*from '[^']*shared\/work';/g)) expect(statement, name).not.toMatch(contract);
-        if (/^work-(?:board|checks|decision-card|dispatch|handoff|notices|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
+        if (/^work-(?:auth-rules|board|checks|decision-card|dispatch|handoff|notices|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
           expect(source, name).not.toMatch(/from '[^']*shared\/work'/);
       }
     }

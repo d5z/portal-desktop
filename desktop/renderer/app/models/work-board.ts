@@ -3,7 +3,7 @@ import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
   workFailedRuns, workItemState, workOwnerKinds, workUiStateOrder, workVerdictResults,
-  type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
+  type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
   type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
 } from './work-view';
@@ -227,6 +227,8 @@ export class WorkBoardModel extends Store {
   private preferSample = false;
   private events: WorkEvent[] = [];
   private decisions: WorkDecision[] = [];
+  /** The authorization rules of this Being, revoked ones too. Read with 动态 and 决定; samples have none. */
+  rules: WorkAuthRule[] = [];
   private seq = 0;
   private liveCache?: { snapshot: unknown; events: WorkEvent[]; decisions: WorkDecision[]; being?: WorkPerson; data: WorkBoardData };
   private taskCache?: { data: WorkBoardData; tasks: WorkTaskView[] };
@@ -309,8 +311,9 @@ export class WorkBoardModel extends Store {
   async sync(returning = false) {
     const endpoint = this.work.endpoint;
     const first = !this.loaded, since = this.seq;
-    const [pulled, decisions] = await Promise.all([
+    const [pulled, decisions, rules] = await Promise.all([
       this.pull(since), this.request<WorkDecision[]>('decisions', '决定').catch((failure: WorkRequestFailure) => failure),
+      this.request<WorkAuthRule[]>('rules', '授权规则').catch((failure: WorkRequestFailure) => failure),
     ]);
     if (endpoint !== this.work.endpoint) return;
     const failure = pulled.failure || (decisions instanceof WorkRequestFailure ? decisions : undefined);
@@ -321,6 +324,7 @@ export class WorkBoardModel extends Store {
       this.seq = Math.max(this.seq, ...pulled.events.map(event => event.seq));
     }
     if (!(decisions instanceof WorkRequestFailure)) this.decisions = decisions;
+    if (!(rules instanceof WorkRequestFailure)) this.rules = rules;
     if (!this.work.snapshot) {
       this.useSample({
         what: '现在显示的是样例任务，不是你的真实任务',
@@ -433,6 +437,10 @@ export class WorkBoardModel extends Store {
         if (item.waiting?.kind === 'human_decision') this.change(data, item.id, { waiting: undefined });
         this.record(data, item.id, 'decision_made', `你定了：${option.label}`, decision.question);
       });
+  }
+  /** Take an authorization rule back. From then on the same kind of dispatch asks again. */
+  revokeRule(rule: WorkAuthRule) {
+    return this.act('这条规则没有撤销成', '规则还在用。再点一次「撤销」。', () => this.request(`rules/${rule.id}/revoke`, '授权规则', 'POST', { revokedBy: '你' }), () => {});
   }
   defer(decision: WorkDecision, reason: string, reviewAt: number) {
     return this.act('「先不决定」没有记下来', '理由和时间还在，再点一次「先放着」。',

@@ -6,24 +6,26 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
+import { workDispatchReply, workFailedRuns, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
 import { taskAddChecks, taskChecksCap, taskChecksNextAction, taskChildFields, taskEndOutcomes, taskManual, taskSelfEvidenceBytes, taskVerbs, type TaskVerb } from '../../shared/work-task';
+import type { WorkDecision, WorkTouchDeclaration } from '../../shared/work';
 import { scheduleMessage } from '../../shared/work-schedule-message';
 import type { ClientChat } from '../chat/proxy';
 import { heldItem, turnGate } from './work-gate';
 import { reapGroup } from './work-reap';
 import { workHere, type WorkHere } from './work-here';
 import { autoRun, schedule } from './work-next';
-import { settingChange, WorkSettings } from './work-settings';
+import { keywordChange, settingChange, WorkSettings } from './work-settings';
+import { judgeThreshold, thresholdAsk, touchDeclaration } from './work-threshold';
 import { requireBlockers, clearWaiting, closedMessage, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
 import { AgentBridge, mergeProjects } from '../agent-bridge/registry';
-import { AgentError, agentTaskId, type AgentTurn } from '../agent-bridge/types';
+import { AgentError, agentTaskId, type AgentTurn, type ErrorNext } from '../agent-bridge/types';
 
 const resultStatuses: Record<WorkResult['status'], string> = { done: '完成', failed: '失败', cancelled: '已取消', interrupted: '中断', timeout: '超时', budget_exhausted: '预算用尽' };
 
@@ -133,9 +135,10 @@ function workFailure(error: unknown) {
  */
 async function routeFailure(response: Response) {
   const text = await response.text();
-  let body: { error?: string | { code: WorkError['code']; message: string }; next_action?: string; retryable?: boolean } | null = null;
+  let body: ({ error?: string | { code: WorkError['code']; message: string } } & ErrorNext) | null = null;
   try { body = JSON.parse(text); } catch { /* an executor's own words */ }
-  const next = body?.next_action === undefined ? undefined : { next_action: body.next_action, retryable: body.retryable };
+  // What a refused dispatch names beside the sentence, the keywords that were found or the decision that was opened, is kept in the order it was said.
+  const next = body?.next_action === undefined ? undefined : { ...(body.hits ? { hits: body.hits } : {}), ...(body.decision_id ? { decision_id: body.decision_id } : {}), next_action: body.next_action, retryable: body.retryable };
   return body && typeof body.error === 'object' ? new WorkError(body.error.code, body.error.message, response.status, next)
     : new AgentError(typeof body?.error === 'string' ? body.error : text.slice(0, 300), response.status, next);
 }
@@ -162,7 +165,7 @@ const workSessionPath = /^\/api\/work\/sessions\/((?:sub_|agent_)[a-zA-Z0-9_-]{1
 const workGoalPath = /^\/api\/work\/goals(?:\/(goal_[0-9a-f-]{36}))?$/;
 const workProjectPath = /^\/api\/subagent\/projects(?:\/[a-zA-Z0-9_-]{1,160})?$/;
 const workAgentPath = /^\/api\/work\/agents(?:\/([a-z][a-z0-9-]*)(\/connect)?)?$/;
-const workTaskPath = /^\/api\/work\/(?:events(?:\/read)?|gate|settings(?:\/revert)?|decisions(?:\/(decision_[0-9a-f-]+)\/(decide|defer))?|items\/(work_[0-9a-f-]+)\/(owner|waiting|criteria|verdicts|deliveries|complete|cancel|end|reopen))$/;
+const workTaskPath = /^\/api\/work\/(?:events(?:\/read)?|gate|settings(?:\/revert|\/keywords)?|decisions(?:\/(decision_[0-9a-f-]+)\/(decide|defer))?|items\/(work_[0-9a-f-]+)\/(owner|waiting|criteria|verdicts|deliveries|complete|cancel|end|reopen)|rules(?:\/(rule_[0-9a-f-]+)(?:\/(revoke))?)?)$/;
 
 function workCommandPayload(raw: string) {
   const json = raw.trim();
@@ -993,9 +996,10 @@ export class WorkNetwork {
     if (request_id !== undefined && (dispatch_id !== undefined || typeof request_id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(request_id)))
       throw new AgentError('运行请求 ID 无效。', 400);
     if (instruction !== undefined && typeof instruction !== 'string') throw new AgentError('补充指令必须是文本。', 400);
-    if (executor === workSelfExecutor) return this.startSelf(endpoint, id, actor, headers);
+    const declared = touchDeclaration(input);
+    if (executor === workSelfExecutor) return this.startSelf(endpoint, id, actor, headers, declared, instruction?.trim());
     return this.startItem(endpoint, id, input.scene_id, request.signal, headers, undefined,
-      { dispatchId: dispatch_id, requestId: request_id, executor, instruction: instruction?.trim(), requestedBy: this.actor(request) });
+      { dispatchId: dispatch_id, requestId: request_id, executor, instruction: instruction?.trim(), requestedBy: this.actor(request), declared });
   }
 
   /**
@@ -1003,10 +1007,10 @@ export class WorkNetwork {
    * `self_<uuid>` that is out until the Being says where the item goes (`@task end`), so the turn gate, the budget and
    * the run history see the stretch the Being worked on it. The owner does not change.
    */
-  private async startSelf(endpoint: string, id: string, actor: WorkEventActor, headers: Record<string, string>) {
-    const { tasks } = await this.snapshot();
+  private async startSelf(endpoint: string, id: string, actor: WorkEventActor, headers: Record<string, string>, declared?: WorkTouchDeclaration, instruction?: string) {
+    const [{ tasks }, keywords] = await Promise.all([this.snapshot(), this.settings.keywords(endpoint)]);
     const taskId = 'self_' + randomUUID();
-    await this.items.update(endpoint, data => {
+    const asked = await this.items.update(endpoint, data => {
       const item = data.items.find(row => row.id === id);
       if (!item) throw new AgentError('工作不存在。', 404);
       requireStartable(item);
@@ -1016,6 +1020,9 @@ export class WorkNetwork {
       const out = this.runOut(item, data, tasks);
       if (out) throw runStillOut(id, out);
       if (this.unsettled(endpoint, item, data)) throw new AgentError('任务已在安排或执行中。', 409);
+      // The threshold comes last: the run would start now. When a person has to allow it first, the question is saved and nothing starts.
+      const decision = judgeThreshold(data, item, { actor, sceneId: actor.sceneId, executor: workSelfExecutor, instruction, declared, keywords });
+      if (decision) return thresholdAsk(decision, data);
       // Giving a task nobody owns to itself is how a Being takes it: it owns the task from this run on.
       if (item.owner?.kind !== 'being') {
         const owner = { kind: 'being' as const, since: Date.now(), reason: '派给自己，认领了这件任务' };
@@ -1025,16 +1032,20 @@ export class WorkNetwork {
       }
       item.runIds.push(taskId);
       item.activeRun = { taskId };
+      if (declared) (item.runTouches ??= {})[taskId] = declared;
       item.updatedAt = Date.now();
       recordWorkEvent(data, { type: 'run_started', workId: id, runId: taskId, actor: { kind: 'system', id: workSelfExecutor }, source: 'self_report',
         title: '开始执行：Being 自己做', requestedBy: { kind: 'being' } });
     });
+    if (asked) throw asked;
     return Response.json({ work_id: id, task_id: taskId, status: 'started', executor: workSelfExecutor, reused: false }, { status: 201, headers });
   }
 
   private async startItem(endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: { dispatchId?: string; requestId?: string; executor?: string; instruction?: string;
     /** Who asked for this run. The turn gate reads it from the `run_started` event. */
-    requestedBy?: WorkEventActor }) {
+    requestedBy?: WorkEventActor;
+    /** What the Being declared this dispatch touches. */
+    declared?: WorkTouchDeclaration }) {
     const dispatchId = selection?.dispatchId;
     const key = endpoint + ':' + id;
     const data = await this.items.read(endpoint);
@@ -1075,6 +1086,21 @@ export class WorkNetwork {
         { next_action: `这次的接管请求过期了或换了新的。用 @work ${id} 读任务上现在的 dispatch：有就带它的 id 重试，没有就不带 dispatch_id 重新 @work run`, retryable: true });
     if (dispatchId === undefined && current.dispatch && !current.dispatch.error && current.dispatch.expiresAt > Date.now())
       throw new AgentError('任务已交给 Being，启动时请使用接管请求 ID。', 409);
+    // The threshold comes last: a new run would start now. When a person has to allow it first, the question is saved and nothing starts.
+    const [keywords, registered] = await Promise.all([this.settings.keywords(endpoint), this.projects.registered(endpoint)]);
+    // A project that was registered is its own directory. Any other one, an executor's own project, is looked up to see where it is.
+    const elsewhere = (current.workdirPolicy || 'project') === 'project' && !registered.some(row => row.id === current!.projectId)
+      ? (await this.snapshot()).projects.find(row => row.id === current!.projectId)?.directory : undefined;
+    const asked = await this.items.update(endpoint, state => {
+      const item = state.items.find(row => row.id === id);
+      if (!item) throw new AgentError('工作不存在。', 404);
+      const decision = judgeThreshold(state, item, { actor: automatic ? { kind: 'system', id: automatic.rule.executor } : selection?.requestedBy ?? { kind: 'human' }, sceneId,
+        executor: selection?.executor, instruction: automatic ? automatic.rule.instruction : selection?.instruction, automatic: automatic?.key, declared: selection?.declared, keywords,
+        outside: elsewhere && !directoryProject(registered, elsewhere) ? elsewhere : undefined });
+      return decision && thresholdAsk(decision, state);
+    });
+    if (asked) throw asked;
+    if (this.startingItems.has(key)) throw new AgentError('工作正在启动。', 409);
     signal.throwIfAborted();
     this.startingItems.set(key, launchId);
     let launch: WorkLaunch | undefined;
@@ -1166,7 +1192,7 @@ export class WorkNetwork {
       }
       const receipt = await response.clone().json();
       await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision, handoff: project?.rules?.handoff, automatic: automatic?.key,
-        requestedBy: selection?.requestedBy });
+        requestedBy: selection?.requestedBy, declared: selection?.declared });
       // The receipt names the executor this launch actually used, so a Being can tell when its choice was not followed.
       return launch
         ? Response.json({ ...receipt, executor, reused: false }, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } })
@@ -1184,7 +1210,7 @@ export class WorkNetwork {
 
   private async finishLaunch(endpoint: string, id: string, taskId: string, options: {
     executor: string; sceneId: string; planVersion: number; goalRevision?: WorkGoalRevision; launch?: WorkLaunch; handoff?: WorkProjectRules['handoff'];
-    automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult; requestedBy?: WorkEventActor;
+    automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult; requestedBy?: WorkEventActor; declared?: WorkTouchDeclaration;
   }) {
     return this.items.update(endpoint, state => {
       const saved = state.items.find(row => row.id === id)!;
@@ -1197,6 +1223,7 @@ export class WorkNetwork {
           requestedBy: options.requestedBy && { kind: options.requestedBy.kind, id: options.requestedBy.id } });
       }
       (saved.runPlans ??= {})[taskId] = options.planVersion;
+      if (options.declared) (saved.runTouches ??= {})[taskId] = options.declared;
       if (options.goalRevision) (saved.runGoals ??= {})[taskId] = options.goalRevision;
       saved.activeRun = { taskId };
       saved.updatedAt = Date.now();
@@ -1446,11 +1473,47 @@ export class WorkNetwork {
     this.log('schedule', JSON.stringify({ event: sent ? 'due-message-sent' : 'due-message-not-sent', sceneId, itemId: held.item.id }));
   }
 
-  /** The three settings and the last five changes to them, for the page and for `@work config`. */
+  /**
+   * The three settings and the last five changes to them, for the page and for `@work config`. With them, what the
+   * threshold goes by: the keyword table with its last five changes, and every authorization rule, revoked ones too.
+   */
   private async settingsView(endpoint: string) {
-    const [settings, data] = await Promise.all([this.settings.read(endpoint), this.items.read(endpoint)]);
-    return { settings, changes: (data.events || []).filter(event => event.type === 'settings_changed').slice(-5)
-      .map(({ at, actor, setting, detail }) => ({ at, by: actor.kind, ...setting, reason: detail ?? null })) };
+    const [settings, keywords, data] = await Promise.all([this.settings.read(endpoint), this.settings.keywords(endpoint), this.items.read(endpoint)]);
+    const changed = (data.events || []).filter(event => event.type === 'settings_changed');
+    return { settings, changes: changed.filter(event => event.setting).slice(-5).map(({ at, actor, setting, detail }) => ({ at, by: actor.kind, ...setting, reason: detail ?? null })),
+      keywords, keywordChanges: changed.filter(event => event.keyword).slice(-5).map(({ at, actor, keyword, detail }) => ({ at, by: actor.kind, ...keyword, reason: detail ?? null })),
+      rules: data.authRules || [] };
+  }
+  /** One word is added to the keywords of an entry or removed from it, and the event says who did it and why. A word that is already there changes nothing. */
+  private async changeKeyword(endpoint: string, input: { touch?: unknown; add?: unknown; remove?: unknown; reason?: unknown }, actor: WorkEventActor) {
+    const { touch, word, change, reason, changed } = await this.settings.updateKeywords(endpoint, keywords => {
+      const made = keywordChange(keywords, input, actor);
+      keywords[made.touch] = made.change === 'added' ? [...new Set([...keywords[made.touch], made.word])] : keywords[made.touch].filter(row => row !== made.word);
+      return made;
+    });
+    if (changed) await this.items.appendEvent(endpoint, { type: 'settings_changed', actor, source: workActorSource(actor), keyword: { touch, word, change },
+      title: `配置改动：${workTouches[touch]}的关键词${change === 'added' ? '加了' : '删了'}「${word}」`, detail: reason || undefined });
+    return this.settingsView(endpoint);
+  }
+  /** A person allowed a dispatch the threshold had stopped, this once or from now on. It starts now, as it was asked for. */
+  private async resumeDispatch(endpoint: string, decision: WorkDecision) {
+    const { itemId, dispatch } = decision.threshold!;
+    if (decision.choice === 'no') return;
+    // The answer stands whether or not the run starts. A start that fails is said on the task, where the person and the Being both read it.
+    try {
+      if (dispatch.automatic) return await this.dispatchRules(endpoint);
+      const actor: WorkEventActor = { kind: dispatch.by, ...(dispatch.by === 'being' ? { sceneId: dispatch.sceneId } : {}) };
+      const response = dispatch.executor === workSelfExecutor ? await this.startSelf(endpoint, itemId, actor, {}, dispatch.declared, dispatch.instruction)
+        : await this.startItem(endpoint, itemId, dispatch.sceneId!, AbortSignal.timeout(30_000), {}, undefined,
+          { executor: dispatch.executor, instruction: dispatch.instruction, requestedBy: actor, declared: dispatch.declared });
+      // An executor that refused has said so on the task already.
+      if (!response.ok) this.log('threshold', JSON.stringify({ event: 'resume-refused', itemId, status: response.status }));
+    } catch (error) {
+      await this.items.update(endpoint, data => {
+        const item = data.items.find(row => row.id === itemId);
+        if (item) recordLaunchFailure(data, item, `人批准了这次派发，但没能按原样开工：${(error as Error).message}`, dispatch.executor);
+      });
+    }
   }
   /** One setting changes, and the event says who changed what and why. A value that is already the current one changes nothing. */
   private async changeSetting(endpoint: string, input: { key?: unknown; value?: unknown; reason?: unknown }, actor: WorkEventActor) {
@@ -1466,7 +1529,7 @@ export class WorkNetwork {
   /** A person takes back their own last change: the setting goes back to what it was before it. A Being takes back nothing. */
   private async revertSetting(endpoint: string, actor: WorkEventActor) {
     if (actor.kind !== 'human') throw new WorkError('forbidden_boundary', '撤回只能由人来做，撤回的是人自己的上一次改动。你要改配置，用 @work config {key,value,reason?}。', 403);
-    const last = (await this.items.read(endpoint)).events?.filter(event => event.type === 'settings_changed' && event.actor.kind === 'human').at(-1)?.setting;
+    const last = (await this.items.read(endpoint)).events?.filter(event => event.type === 'settings_changed' && event.actor.kind === 'human' && event.setting).at(-1)?.setting;
     if (!last) throw new WorkError('not_found', '没有可以撤回的改动：你还没有改过配置。', 404);
     const key = last.key as keyof Awaited<ReturnType<WorkSettings['read']>>;
     const from = await this.settings.update(endpoint, values => {
@@ -1500,7 +1563,7 @@ export class WorkNetwork {
   }
 
   /** Events, decisions, the turn gate and the owner, waiting, criteria, verdict, complete, cancel, end and reopen actions of an item. Answers `{ ok: true, data }` or `{ ok: false, error: { code, message } }`. */
-  private async taskRequest(request: Request, url: URL, endpoint: string, headers: Record<string, string>, [, decisionId, decisionAction, itemId, itemAction]: RegExpExecArray) {
+  private async taskRequest(request: Request, url: URL, endpoint: string, headers: Record<string, string>, [, decisionId, decisionAction, itemId, itemAction, ruleId, ruleAction]: RegExpExecArray) {
     const ok = (data: unknown, status = 200) => Response.json({ ok: true, data }, { status, headers });
     const actor = this.actor(request);
     try {
@@ -1527,6 +1590,17 @@ export class WorkNetwork {
         if (request.method !== 'PUT') return new Response(null, { status: 405, headers });
         return ok(await this.changeSetting(endpoint, await json() ?? {}, actor));
       }
+      if (url.pathname === '/api/work/settings/keywords') {
+        if (request.method !== 'PUT') return new Response(null, { status: 405, headers });
+        return ok(await this.changeKeyword(endpoint, await json() ?? {}, actor));
+      }
+      if (url.pathname.startsWith('/api/work/rules')) {
+        if (request.method === 'GET') return ruleId ? new Response(null, { status: 405, headers }) : ok((await this.items.read(endpoint)).authRules || []);
+        // A rule is a person's standing answer. A Being reads them and changes none: it would be allowing itself.
+        if (actor.kind !== 'human') throw new WorkError('forbidden_boundary', '授权规则只有人能撤，也只由人拍板生成。你能读：@work config。同类的事要再做，照常派发，没有规则就会问人。', 403);
+        if (request.method !== 'POST' || ruleAction !== 'revoke') return new Response(null, { status: 405, headers });
+        return ok(await this.items.revokeRule(endpoint, ruleId, { revokedBy: (await json())?.revokedBy, actor }));
+      }
       if (request.method !== 'POST' || url.pathname === '/api/work/events') return new Response(null, { status: 405, headers });
       if (url.pathname === '/api/work/settings/revert') return ok(await this.revertSetting(endpoint, actor));
       const body = await json();
@@ -1537,13 +1611,16 @@ export class WorkNetwork {
         workId: input.workId, question: input.question, options: input.options, recommendation: input.recommendation, rule: input.rule, actor }), 201);
       if (decisionAction === 'decide') {
         const decision = await this.items.decide(endpoint, decisionId, { choice: input.choice, decidedBy: input.decidedBy, note: input.note, actor });
+        // A dispatch the threshold stopped starts before the Being is told, so what it wakes up to is the run and not only the answer.
+        if (decision.threshold) await this.resumeDispatch(endpoint, decision);
+        const answered = decision.threshold ? (await this.items.read(endpoint)).decisions!.find(row => row.id === decision.id)! : decision;
         // The person's answer does not wait for the Being to be told. A report that fails stays on its event and is retried with the next result collection.
         void this.publishWakes(this.runtime());
         // 「接着做」 on the scheduler's question hands over the next item right away. Any answer by a person started the counts again.
         const stopped = (await this.items.read(endpoint)).events?.some(event => event.type === 'budget_stop' && event.cause?.ref === decision.id);
         if (stopped && actor.kind === 'human' && decision.choice === 'continue' && decision.sceneId && this.chat)
           void this.scheduleNext(endpoint, decision.sceneId, this.chat(endpoint, decision.sceneId, true)).catch(error => this.log('schedule', String(error)));
-        return ok(decision);
+        return ok(answered);
       }
       if (decisionAction === 'defer') return ok(await this.items.deferDecision(endpoint, decisionId, { reason: input.reason, reviewAt: input.reviewAt, actor }));
       const view = async () => {
@@ -1619,7 +1696,8 @@ export class WorkNetwork {
     const itemId = input.item_id as string;
     if (command === 'complete') throw new WorkError('forbidden_boundary', '没有 @work complete。做完用 @task end 交代：@task end {"item_id":"…","outcome":"done","reason":"做了什么"}。它要求每条检查项对最新成果都有通过的判定，证据能复查。', 403);
     if (command === 'gate') return JSON.stringify(await this.gate(endpoint, input.turn_start_seq));
-    if (command === 'config') return JSON.stringify(input.key === undefined && input.value === undefined ? await this.settingsView(endpoint) : await this.changeSetting(endpoint, input, actor));
+    if (command === 'config') return JSON.stringify(input.touch !== undefined || input.add !== undefined || input.remove !== undefined ? await this.changeKeyword(endpoint, input, actor)
+      : input.key === undefined && input.value === undefined ? await this.settingsView(endpoint) : await this.changeSetting(endpoint, input, actor));
     if (command === 'board' || command === 'events' || command === 'here') {
       // A result that just came in belongs on the board, in the events and in 我在哪 before the Being reads them.
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1698,10 +1776,11 @@ export class WorkNetwork {
    * A Being starts an item: `@work run` and `@task dispatch`. The answer comes within 6 seconds. A start that takes
    * longer goes on by itself, and the answer is the launch as it stands then.
    */
-  private async beingRun(endpoint: string, input: { item_id?: string; scene_id?: string; dispatch_id?: string; request_id?: string; executor?: unknown; instruction?: unknown }, signal: AbortSignal | undefined, sceneId: string | undefined) {
+  private async beingRun(endpoint: string, input: { item_id?: string; scene_id?: string; dispatch_id?: string; request_id?: string; executor?: unknown; instruction?: unknown; touches?: unknown; touches_reason?: unknown }, signal: AbortSignal | undefined, sceneId: string | undefined) {
     const operation = this.handle(new Request(`beings://desktop/api/work/items/${encodeURIComponent(input.item_id!)}/runs`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
-      body: JSON.stringify({ scene_id: sceneId || input.scene_id, dispatch_id: input.dispatch_id, request_id: input.request_id, executor: input.executor, instruction: input.instruction }),
+      body: JSON.stringify({ scene_id: sceneId || input.scene_id, dispatch_id: input.dispatch_id, request_id: input.request_id, executor: input.executor, instruction: input.instruction,
+        touches: input.touches, touches_reason: input.touches_reason }),
       signal,
     }));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1767,7 +1846,7 @@ export class WorkNetwork {
       return { ...await this.itemFields({ title: said.title, description: '', goal: said.goal, projectId: said.projectId ?? parent?.projectId ?? '', executor: said.executor ?? '',
         priority: said.priority ?? 'none', labels: [], dueDate: said.dueDate ?? '', parentId: parent?.id ?? '', blockedBy: said.blockedBy }), ...(checks.length ? { acceptanceCriteria: checks } : {}) };
     };
-    const take = (fields: WorkItemFields, origin?: WorkOrigin) => this.items.create(endpoint, fields, 'being', origin, { kind: 'being', reason: 'Being 自己记下的任务' });
+    const take = (fields: WorkItemFields, origin?: WorkOrigin, declared?: WorkTouchDeclaration) => this.items.create(endpoint, fields, 'being', origin, { kind: 'being', reason: 'Being 自己记下的任务' }, declared);
 
     if (verb === 'here') {
       const { text, held, others } = JSON.parse(await this.taskCommand(endpoint, 'here', {}, sceneId)) as WorkHere;
@@ -1797,8 +1876,8 @@ export class WorkNetwork {
       const parent = input.parent === undefined ? undefined : await item(input.parent);
       // Without an origin of its own, a task taken down in the turn after a message of the person comes from those words.
       const said = this.said.get(JSON.stringify([endpoint, sceneId]));
-      const created = await take(await draft(input, parent), workOrigin(input.origin ?? (said ? { excerpt: said } : undefined), sceneId));
-      return ok({ ...await view(created.id), checks: created.criteria?.length || 0, ...(created.origin ? { origin: created.origin } : {}) });
+      const created = await take(await draft(input, parent), workOrigin(input.origin ?? (said ? { excerpt: said } : undefined), sceneId), touchDeclaration(input));
+      return ok({ ...await view(created.id), checks: created.criteria?.length || 0, ...(created.origin ? { origin: created.origin } : {}), ...(created.touches ? { touches: created.touches } : {}) });
     }
     if (verb === 'plan') {
       const children = input.children;
@@ -1811,18 +1890,18 @@ export class WorkNetwork {
       const parent = input.item_id === undefined ? heldItem({ items: data.items, events: data.events || [], being: {} }).held?.item : await item(input.item_id);
       if (!parent) throw new WorkError('invalid_argument', '手上没有任务，要写明拆的是哪一件。', 400, { next_action: '带上 item_id 再发一次；@task board 里有每件任务的 item_id', retryable: false });
       // Every child is checked before the first one is made.
-      const drafts: WorkItemFields[] = [];
-      for (const child of children) drafts.push(await draft(child, parent));
+      const drafts: { fields: WorkItemFields; declared?: WorkTouchDeclaration }[] = [];
+      for (const child of children) drafts.push({ fields: await draft(child, parent), declared: touchDeclaration(child) });
       const rows: string[] = [];
-      for (const fields of drafts) {
-        const created = await take(fields, workOrigin(undefined, sceneId));
-        rows.push(JSON.stringify({ ...await view(created.id), checks: created.criteria?.length || 0 }));
+      for (const { fields, declared } of drafts) {
+        const created = await take(fields, workOrigin(undefined, sceneId), declared);
+        rows.push(JSON.stringify({ ...await view(created.id), checks: created.criteria?.length || 0, ...(created.touches ? { touches: created.touches } : {}) }));
       }
       return `${ok(await view(parent.id)).slice(0, -1)},"children":[\n${rows.join(',\n')}\n]}`;
     }
     if (verb === 'dispatch') {
       const { id } = await item(input.item_id);
-      const response = await this.beingRun(endpoint, { item_id: id, executor: input.executor, instruction: input.instruction }, signal, sceneId);
+      const response = await this.beingRun(endpoint, { item_id: id, executor: input.executor, instruction: input.instruction, touches: input.touches, touches_reason: input.touches_reason }, signal, sceneId);
       if (!response.ok) throw await routeFailure(response);
       const { task_id, status, executor, reused } = await response.json();
       return ok({ ...await view(id), run_id: task_id, status, executor, reused, next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });

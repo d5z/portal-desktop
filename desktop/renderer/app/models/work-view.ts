@@ -12,12 +12,12 @@ export type {
   WorkAssignee, WorkDeliveryFile, WorkExecutionVersion, WorkGoal, WorkItem, WorkItemFields, WorkModelSelection, WorkResult,
   WorkOwner, WorkOwnerKind, WorkSource, WorkWaiting, WorkWaitingKind, WorkDeliveryRef, WorkCriterion, WorkVerdict, WorkVerdictResult,
   WorkDecision, WorkDecisionOption, WorkDecisionStatus, WorkEvent, WorkEventType, WorkEventActor, WorkEventCause, WorkUiState, WorkNextActor, WorkStateInput,
-  WorkItemState, WorkItemView, WorkClosed, WorkEndOutcome, WorkLastEnd, WorkWaitHandle,
+  WorkItemState, WorkItemView, WorkClosed, WorkEndOutcome, WorkLastEnd, WorkWaitHandle, WorkAuthRule, WorkTouch,
 } from '../../../shared/work';
 export {
   workOwnerKinds, workSources, workWaitingKinds, workVerdictResults, workDecisionStatus, workEventTypes, workUiStates,
   workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns, workEndOutcomes, workUnpassedResults,
-  workSelfExecutor, workSelfRun,
+  workSelfExecutor, workSelfRun, workTouches,
 } from '../../../shared/work';
 
 /** The fields the task contract added to a task. Every one is optional, so records written before them still read. */

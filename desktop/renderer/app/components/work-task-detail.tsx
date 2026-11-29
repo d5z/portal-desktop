@@ -61,7 +61,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const shown = versions.find(delivery => delivery.version === version);
   const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
   const settled = { open: 0, deferred: 0, decided: 1, withdrawn: 2 };
-  const decisions = data.decisions.filter(decision => decision.workId === item.id)
+  // A decision on whether a task may be dispatched is on its top-level task, and is shown on the task it is about too.
+  const decisions = data.decisions.filter(decision => decision.workId === item.id || decision.threshold?.itemId === item.id)
     .sort((a, b) => settled[a.status] - settled[b.status] || b.createdAt - a.createdAt);
   const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
   const closed = task.state === 'done' || task.state === 'cancelled';

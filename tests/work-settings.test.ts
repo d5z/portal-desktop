@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { workHere, workHereCap, type WorkHere } from '../desktop/main/portal/work-here';
-import { settingChange, workSettings } from '../desktop/main/portal/work-settings';
+import { settingChange, workSettings, workThresholdKeywords } from '../desktop/main/portal/work-settings';
 import type { WorkEvent, WorkItem, WorkItemState } from '../desktop/shared/work';
 import { endpoint, scheduleFixture, type ScheduleFixture } from './work-schedule-fixture';
 
@@ -24,13 +24,15 @@ async function service() {
 }
 const refused = (message: string) => ({ status: 400, body: { ok: false, error: { code: 'invalid_argument', message: expect.stringContaining(message) } } });
 const defaults = { graceMinutes: 15, autoRunLimit: 10, autoRunHours: 8 };
+/** What the same answer says about the threshold since S5b, while nobody has changed a keyword or made a rule. */
+const threshold = { keywords: workThresholdKeywords, keywordChanges: [], rules: [] };
 
 describe('the three settings', () => {
   it('are graceMinutes, autoRunLimit and autoRunHours, with their defaults, until one is changed', async () => {
     const { person, root } = await service();
     expect(Object.fromEntries(Object.entries(workSettings).map(([key, row]) => [key, [row.initial, row.min, row.max]])))
       .toEqual({ graceMinutes: [15, 1, 1440], autoRunLimit: [10, 1, 100], autoRunHours: [8, 0.5, 72] });
-    expect((await person('settings')).body).toEqual({ ok: true, data: { settings: defaults, changes: [] } });
+    expect((await person('settings')).body).toEqual({ ok: true, data: { settings: defaults, changes: [], ...threshold } });
     await expect(readFile(path.join(root, 'work-projects', 'settings', createHash('sha256').update(endpoint).digest('hex') + '.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
@@ -117,10 +119,10 @@ describe('a change', () => {
 describe('@work config', () => {
   it('reads the three values and the last five changes, the person\'s among them', async () => {
     const { put, command } = await service();
-    expect(await command('config')).toEqual({ settings: defaults, changes: [] });
+    expect(await command('config')).toEqual({ settings: defaults, changes: [], ...threshold });
     await put({ key: 'autoRunLimit', value: 5, reason: '先收紧看看' });
     expect(await command('config')).toEqual({ settings: { ...defaults, autoRunLimit: 5 },
-      changes: [{ at: expect.any(Number), by: 'human', key: 'autoRunLimit', from: 10, to: 5, reason: '先收紧看看' }] });
+      changes: [{ at: expect.any(Number), by: 'human', key: 'autoRunLimit', from: 10, to: 5, reason: '先收紧看看' }], ...threshold });
     for (const value of [9, 8, 7, 6, 5]) await put({ key: 'graceMinutes', value });
     const { changes } = await command('config');
     expect(changes.map((row: { key: string; to: number }) => [row.key, row.to])).toEqual([['graceMinutes', 9], ['graceMinutes', 8], ['graceMinutes', 7], ['graceMinutes', 6], ['graceMinutes', 5]]);

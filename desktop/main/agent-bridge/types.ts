@@ -31,7 +31,9 @@ export interface AgentAdapter {
   close(): void;
 }
 /** What a refused caller can do about it: one sentence it can act on, and whether the same request can succeed later. */
-export interface ErrorNext { next_action?: string; retryable?: boolean }
+export interface ErrorNext { next_action?: string; retryable?: boolean;
+  /** A refused dispatch: the keywords that were found with the entry each stands for, or the decision a person now has to make. */
+  hits?: { touch: string; word: string }[]; decision_id?: string }
 /** `body` is the whole answer as text, or what the default answer `{ error }` says to do next. */
 export class AgentError extends Error {
   readonly body: string;

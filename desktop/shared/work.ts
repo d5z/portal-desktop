@@ -89,6 +89,25 @@ export const workRuleStopped = '自动规则还停着，要重新打开才会再
 export const workRuleStoppedOn = (item: Pick<WorkItem, 'handoff' | 'wakeup'>) =>
   [item.wakeup, item.handoff].some(rule => rule?.status === 'failed' && rule.error === workNoCheckStop);
 
+/**
+ * The five things a Being does not do on its own word (D10). A task or a dispatch that touches one says so, and a person
+ * settles it once: this time, never, or from now on for the project.
+ */
+export const workTouches = { irreversible: '不可逆', outward: '对外', spend: '花钱', others: '别人的东西', ambiguous: '有歧义' } as const;
+export type WorkTouch = keyof typeof workTouches;
+/** What was declared about touching them: which ones, or none (`[]`) with the reason there is none. */
+export interface WorkTouchDeclaration { touches: WorkTouch[]; reason?: string }
+/** A word of the keyword table that was found in what is to be done, or a working directory outside every registered project, and the entry it stands for. */
+export interface WorkThresholdHit { touch: WorkTouch; word: string }
+/**
+ * A person's standing answer: dispatches of this project that touch this entry go ahead without asking. One with a
+ * keyword covers only a dispatch whose words contain it. Only a person's answer on a decision makes one, and only a
+ * person revokes it; a revoked one stays on the record and covers nothing.
+ */
+export interface WorkAuthRule { id: string; project: string; touch: WorkTouch; keyword?: string; by: string; at: number; fromDecision: string; revokedAt?: number; revokedBy?: string }
+/** The three answers a person has to a dispatch that touches an entry no rule covers. */
+export const workThresholdChoices = { once: '这次可以', no: '不做', always: '这一类以后你自己定' } as const;
+
 export interface WorkItemFields extends WorkPlanFields {
   title: string;
   description: string;
@@ -145,6 +164,11 @@ export interface WorkItem extends WorkItemFields {
   lastEnd?: WorkLastEnd;
   /** The words the item came from. Set when the item is created and never edited. */
   origin?: WorkOrigin;
+  /** What the Being declared the item touches when it took it down. `[]` says it touches none, and `touchesReason` says why. */
+  touches?: WorkTouch[];
+  touchesReason?: string;
+  /** What was declared when a run was dispatched, by the run it started. */
+  runTouches?: Record<string, WorkTouchDeclaration>;
 }
 
 /** How long the excerpt of an item's origin may be, in characters. A longer one is cut when the item is created. */
@@ -259,6 +283,16 @@ export interface WorkDecision {
   createdBy: string;
   /** The Being chat that opened it; the answer is reported there. */
   sceneId?: string;
+  /**
+   * Present on a decision that asks whether a dispatch may go ahead (D10). The decision is on the top-level item;
+   * `itemId` is the item that was dispatched, `touches` the entries no rule covered, and `dispatch` what was asked for,
+   * so the same dispatch starts by itself once a person allows it. `words` are the keywords an entry was found by when
+   * nobody declared it. `usedAt` is when the one dispatch that 「这次可以」 allows went ahead.
+   */
+  threshold?: {
+    itemId: string; touches: WorkTouch[]; words?: Partial<Record<WorkTouch, string[]>>; usedAt?: number;
+    dispatch: { by: WorkEventActor['kind']; sceneId?: string; executor?: string; instruction?: string; automatic?: 'handoff' | 'wakeup'; declared?: WorkTouchDeclaration };
+  };
 }
 
 export const workEventTypes = {
@@ -295,8 +329,16 @@ export const workEventTypes = {
   schedule_next: '排程递下一件',
   /** The scheduler stopped handing items over: the Being ran on its own up to a limit, and a person is asked. */
   budget_stop: '自己跑到上限',
-  /** One setting was changed. Carries `setting`; the reason is the detail. */
+  /** One setting was changed, or one word of the keyword table. Carries `setting` or `keyword`; the reason is the detail. */
   settings_changed: '配置改动',
+  /** A dispatch whose words hit the keyword table went ahead because the Being declared that it does not touch the entry. Carries `threshold`: the hits, and the Being's reason. */
+  threshold_declined: '申报不碰门槛',
+  /** A dispatch that touches an entry went ahead without asking. Carries `threshold`: the rules, or the decisions, that cover it. */
+  threshold_passed: '门槛放行',
+  /** A person answered 「这一类以后你自己定」. Carries `threshold`: the rule that was made. */
+  rule_created: '授权规则生成',
+  /** A person revoked an authorization rule. Carries `threshold`: the rule. */
+  rule_revoked: '授权规则撤销',
 } as const;
 export type WorkEventType = keyof typeof workEventTypes;
 
@@ -349,6 +391,10 @@ export interface WorkEvent {
   rule?: number;
   /** `settings_changed`: which setting, and its value before and after. */
   setting?: { key: string; from: number; to: number };
+  /** `settings_changed`: the word that was added to or removed from the keywords of an entry. */
+  keyword?: { touch: WorkTouch; word: string; change: 'added' | 'removed' };
+  /** The threshold events: the entries, and what the event is about. */
+  threshold?: { touches: WorkTouch[]; hits?: WorkThresholdHit[]; reason?: string; rules?: string[]; decisions?: string[] };
 }
 
 /** The seven state words, listed in the order a board shows them. */
