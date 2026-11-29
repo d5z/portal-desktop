@@ -202,7 +202,7 @@ describe('a turn of the main conversation', () => {
 
     const [blocked, message] = (await events(id)).slice(-2);
     expect(blocked).toMatchObject({ type: 'turn_blocked', workId: id, actor: { kind: 'system' }, title: `没交代被拦：${title}` });
-    expect(message).toMatchObject({ type: 'gate_message_sent', workId: id, actor: { kind: 'system', display: '回合结束闸' }, title: `闸消息已发（第 1 次）：${title}`, detail: stripWorkHere(sent[1].message) });
+    expect(message).toMatchObject({ type: 'gate_message_sent', workId: id, actor: { kind: 'system', id: 'turn-gate', display: '系统' }, title: `提醒过 Being（第 1 次）：${title}`, detail: stripWorkHere(sent[1].message) });
 
     // The Being gives the account in that turn, and nothing more is sent.
     second.release();

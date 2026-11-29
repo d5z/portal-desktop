@@ -313,7 +313,8 @@ try {
     const handed = await updates();
     await part(section('events'), '19-handoff-updates', '带 handoff 放回的那件：动态');
     printUpdates(handed);
-    check('第 3 条 · 动态里先是 Being 放回，再是负责人改成待认领，理由是 Being 写的那句', handed.some(row => row.said === 'Being：先不做了，放回去') && handed.some(row => row.said === 'Being：负责人改为 待认领' && row.detail.includes('要有后台权限的人来接')));
+    // S7c 第 4 条把「负责人改为 待认领」这一句改成了「放回待认领，等人来接」。
+    check('第 3 条 · 动态里先是 Being 放回，再是放回待认领，理由是 Being 写的那句', handed.some(row => row.said === 'Being：先不做了，放回去') && handed.some(row => row.said === 'Being：放回待认领，等人来接' && row.detail.includes('要有后台权限的人来接')));
 
     // 第 1、7、10 条：开工前要问的那张卡。
     await openTask('给报名的人发确认邮件', '该我动');

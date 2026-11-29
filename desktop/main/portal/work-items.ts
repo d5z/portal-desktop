@@ -121,21 +121,27 @@ export function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventAct
   // A wait for a card that asks before a dispatch was a wait for a person's nod, and the update says that it is over in those words.
   const nod = handle?.kind === 'decision' && !!data.decisions?.find(row => row.id === handle.ref)?.threshold;
   recordWorkEvent(data, { type: 'waiting_cleared', workId: item.id, actor, source: workActorSource(actor),
-    title: nod ? workUpdateWords.nodOver : `结束等待：${workWaitingKinds[kind]}${on ? `（${on}）` : ''}`, detail });
+    title: nod ? workUpdateWords.nodOver : workUpdateWords.waitingCleared(kind, on), detail });
   delete item.waiting;
 }
 
 /**
  * A run the Being did itself ends when the item is accounted for, closed, or given to someone else. `done` is a success;
- * anything else puts the run down without calling it a failure. An item with no such run out is left as it is.
+ * anything else ends the run without calling it a failure. An item with no such run out is left as it is.
+ *
+ * `how` is where the Being said the item goes, when the run ends with its account (`endTurn`). It is kept with the run
+ * and on the update, and the update says it: a stop to ask is 「停下来问你：…」 with the question, a stop to wait says
+ * what for, and only work that was put down says 「放下了，没做完」 (S7c 2). Without `how` the run ended because the item
+ * went to another owner or was cancelled: the work was put down.
  */
-function endSelfRun(data: WorkData, item: WorkItem, done: boolean, at: number) {
+function endSelfRun(data: WorkData, item: WorkItem, at: number, how?: WorkEndOutcome, said?: Parameters<typeof workUpdateWords.selfRunEnded>[1]) {
   const run = item.activeRun;
   if (!run || !workSelfRun(run.taskId)) return;
-  (item.executions ??= []).push({ resultId: run.taskId, taskId: run.taskId, executor: workSelfExecutor, at, status: done ? 'done' : 'ended' });
+  const done = how === 'done';
+  (item.executions ??= []).push({ resultId: run.taskId, taskId: run.taskId, executor: workSelfExecutor, at, status: done ? 'done' : 'ended', ...(how && !done ? { endedAs: how } : {}) });
   // The system writes this: the Being said where the item goes, and that the run is over follows from it.
   recordWorkEvent(data, { type: 'run_finished', workId: item.id, runId: run.taskId, actor: { kind: 'system', id: workSelfExecutor }, source: 'external_receipt',
-    title: done ? '执行结束：完成' : '执行结束：放下了，没做完' });
+    ...(how ? { outcome: how } : {}), title: workUpdateWords.selfRunEnded(how, said) });
   item.settledRun = run;
   delete item.activeRun;
 }
@@ -248,8 +254,8 @@ export function withdrawThresholdOnStart(data: WorkData, item: WorkItem, actor: 
 }
 
 /** Saves a decision together with its `decision_opened` event. */
-export function openDecision(data: WorkData, draft: ReturnType<typeof decisionDraft>, workId: string | undefined, actor: WorkEventActor, sceneId = actor.sceneId, threshold?: WorkDecision['threshold']) {
-  const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, ...draft, status: 'open', createdAt: Date.now(), createdBy: workActorName(actor), sceneId, ...(threshold ? { threshold } : {}) };
+export function openDecision(data: WorkData, draft: ReturnType<typeof decisionDraft>, workId: string | undefined, actor: WorkEventActor, sceneId = actor.sceneId, threshold?: WorkDecision['threshold'], createdBy = workActorName(actor)) {
+  const decision: WorkDecision = { id: 'decision_' + randomUUID(), workId, ...draft, status: 'open', createdAt: Date.now(), createdBy, sceneId, ...(threshold ? { threshold } : {}) };
   data.decisions!.push(decision);
   recordWorkEvent(data, { type: 'decision_opened', workId, actor, source: workActorSource(actor),
     cause: { kind: 'decision', ref: decision.id }, title: `待你决定：${draft.question}`, detail: draft.recommendation && `建议：${draft.recommendation}` });
@@ -483,7 +489,7 @@ export class WorkItems {
       data.items.push(item);
       recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
         detail: [criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : '',
-          declared ? declared.touches.length ? `申报碰到：${workTouchNames(declared.touches)}` : `申报不碰门槛：${declared.reason}` : ''].filter(Boolean).join('。') || undefined,
+          declared ? declared.touches.length ? `申报碰到：${workTouchNames(declared.touches)}` : workUpdateWords.declaredNone(declared.reason) : ''].filter(Boolean).join('。') || undefined,
         ...(owner ? { owner: { kind: owner.kind } } : {}), ...(declared ? { threshold: { touches: declared.touches, reason: declared.reason } } : {}) });
       return item;
     });
@@ -550,7 +556,7 @@ export class WorkItems {
         throw new WorkError('already_exists', `这个决定已经由 ${decision.decidedBy} 定了：${decision.options.find(row => row.id === decision.choice)?.label}`, 409);
       if (decision.status === 'withdrawn') throw new WorkError('already_exists', withdrawnMessage(data, decision), 409);
       // Whether a dispatch may cross a threshold is a person's to say. A Being that answered it would be allowing itself.
-      if (decision.threshold && input.actor.kind !== 'human') throw new WorkError('forbidden_boundary', '这张卡问的是能不能越过门槛，只有人能拍板。等人拍，拍了你会被叫醒。', 403);
+      if (decision.threshold && input.actor.kind !== 'human') throw new WorkError('forbidden_boundary', '这张卡问的是这件事能不能开工，只有人能拍板。等人拍，拍了你会被叫醒。', 403);
       const option = decision.options.find(row => row.id === input.choice);
       if (!option) throw new WorkError('invalid_argument',
         `choice 不在选项里${typeof input.choice === 'string' ? `：${input.choice}` : ''}。可选：${decision.options.map(row => `${row.id}（${row.label}）`).join('、')}`);
@@ -612,7 +618,8 @@ export class WorkItems {
       return rule;
     });
   }
-  async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor }) {
+  /** `dispatchedTo` is the executor a person gave the task to while staying its owner, by the name it has on the page: the update says that, and not that the owner changed to themselves. */
+  async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor; dispatchedTo?: string }) {
     if ((input.kind as string) === 'executor') throw new WorkError('invalid_argument', '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。', 400,
       { next_action: '要让执行器做，用 @task dispatch（任务还是你负责）', retryable: false });
     const kind = oneOf(input.kind, 'kind', workOwnerKinds);
@@ -622,12 +629,12 @@ export class WorkItems {
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
       const owner: WorkOwner = { kind, id, display, since: Date.now(), reason };
-      if (kind !== 'being') endSelfRun(data, item, false, owner.since);
+      if (kind !== 'being') endSelfRun(data, item, owner.since);
       item.owner = owner;
       (item.ownerHistory ??= []).push({ ...owner });
       item.updatedAt = owner.since;
       recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor: input.actor, source: workActorSource(input.actor), owner: { kind, id },
-        title: `负责人改为 ${display || id || workOwnerKinds[kind]}`, detail: reason });
+        title: input.dispatchedTo ? workUpdateWords.handedTo(input.dispatchedTo) : workUpdateWords.ownerNow(kind, display || id), detail: reason });
       return item;
     });
   }
@@ -652,7 +659,7 @@ export class WorkItems {
       item.waiting = { kind, on, detail, since: Date.now() };
       item.updatedAt = item.waiting.since;
       recordWorkEvent(data, { type: 'waiting_set', workId: item.id, actor, source: workActorSource(actor),
-        title: `进入等待：${workWaitingKinds[kind]}${on ? `（${on}）` : ''}`, detail: detail || reason });
+        title: workUpdateWords.waitingSet(kind, on), detail: detail || reason });
       return item;
     });
   }
@@ -736,7 +743,7 @@ export class WorkItems {
       if (refusal) throw new WorkError(refusal.code, refusal.message, refusal.status);
       clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
       item.updatedAt = Date.now();
-      endSelfRun(data, item, true, item.updatedAt);
+      endSelfRun(data, item, item.updatedAt, 'done');
       endGrants(data, item, item.updatedAt, 'done');
       item.closed = { outcome: 'done', at: item.updatedAt, by: input.by, reason: note };
       item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
@@ -754,7 +761,7 @@ export class WorkItems {
       if (item.closed) throw new WorkError('already_exists', closedMessage(item.closed), 409);
       clearWaiting(data, item, input.by, '任务取消，等待随之结束。');
       item.updatedAt = Date.now();
-      endSelfRun(data, item, false, item.updatedAt);
+      endSelfRun(data, item, item.updatedAt);
       endGrants(data, item, item.updatedAt, 'cancelled');
       item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
       recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
@@ -907,12 +914,12 @@ export class WorkItems {
             clearWaiting(data, waiter, actor, '等的那张决定卡作废了，等待随之结束。');
         }
       }
-      endSelfRun(data, item, outcome === 'done', at);
+      // What is waited for is said by the thing the wait is checked against. A card that asks before a dispatch waits for a person's nod.
+      const waits = handle && (handle.kind === 'decision' && item.waiting?.kind === 'authorization' ? 'nod' : handle.kind);
+      endSelfRun(data, item, at, outcome, { question: decision?.question, waits });
       if (outcome === 'done' || outcome === 'putback') endGrants(data, item, at, outcome);
       item.updatedAt = at;
       item.lastEnd = { outcome, at, by: actor, reason: said, handle, ...(input.handoff ? { handoff: 'any' as const } : {}) };
-      // What is waited for is said by the thing the wait is checked against. A card that asks before a dispatch waits for a person's nod.
-      const waits = handle && (handle.kind === 'decision' && item.waiting?.kind === 'authorization' ? 'nod' : handle.kind);
       recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source, outcome, handle, verdictIds, ...(input.handoff ? { handoff: 'any' as const } : {}),
         cause: handle?.kind === 'run' ? { kind: 'run', ref: handle.ref } : handle?.kind === 'decision' ? { kind: 'decision', ref: handle.ref } : undefined,
         title: workUpdateWords.turnEnded(outcome, waits), detail: said });
@@ -921,7 +928,7 @@ export class WorkItems {
         item.owner = { kind: 'unclaimed', since: at, reason };
         (item.ownerHistory ??= []).push({ ...item.owner });
         recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor, source: workActorSource(actor), owner: { kind: 'unclaimed' },
-          title: `负责人改为 ${workOwnerKinds.unclaimed}`, detail: reason });
+          title: workUpdateWords.ownerNow('unclaimed'), detail: reason });
       }
       return { item, end: { outcome, handle, verdictIds }, decision };
     });
@@ -943,13 +950,14 @@ export class WorkItems {
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
       if (item.closed) throw new WorkError('already_exists', `${closedMessage(item.closed)}已经结束的任务不需要转给人决定。`, 409);
-      const actor: WorkEventActor = { kind: 'system', id: 'turn-gate', display: '回合结束闸' };
-      const open = item.waiting?.handle?.kind === 'decision' ? data.decisions!.find(row => row.id === item.waiting!.handle!.ref && row.status === 'open' && row.createdBy === workActorName(actor)) : undefined;
+      // The gate writes as the system (S7c 3). The decision it opens still says that the gate made it (`createdBy`), which is how a second call finds it.
+      const actor: WorkEventActor = { kind: 'system', id: 'turn-gate', display: '系统' };
+      const open = item.waiting?.handle?.kind === 'decision' ? data.decisions!.find(row => row.id === item.waiting!.handle!.ref && row.status === 'open' && row.createdBy === turnGateName) : undefined;
       // Asked once. A second call while the person has not answered returns the same decision.
       if (open) return { item, decision: open };
       const draft = gateDecisionDraft(item.title);
       // The answer goes back to the chat the Being works on this item in.
-      const decision = openDecision(data, { ...draft, recommendation: undefined, rule: undefined }, item.id, actor, workScene(data, item.id));
+      const decision = openDecision(data, { ...draft, recommendation: undefined, rule: undefined }, item.id, actor, workScene(data, item.id), undefined, turnGateName);
       const at = Date.now();
       const handle: WorkWaitHandle = { kind: 'decision', ref: decision.id };
       item.waiting = { kind: 'human_decision', detail: '人 · 受阻：连续两轮没交代去向', since: at, handle };
@@ -991,13 +999,19 @@ export class WorkItems {
       const decision = openDecision(data, { question, options: [
         { id: 'continue', label: '接着做', consequence: '计数清零，继续往下排。' },
         { id: 'look', label: '我先看看', consequence: '停着等你。' },
-      ], recommendation: undefined, rule: undefined }, undefined, scheduler, sceneId);
+      ], recommendation: undefined, rule: undefined }, undefined, scheduler, sceneId, undefined, schedulerName);
       recordWorkEvent(data, { type: 'budget_stop', at, actor: scheduler, source: 'external_receipt', cause: { kind: 'decision', ref: decision.id }, title: '自己跑到上限，停下等人', detail: question });
       return decision;
     });
   }
 }
 
-const scheduler: WorkEventActor = { kind: 'system', id: 'scheduler', display: '排程' };
+/**
+ * The scheduler and the turn-end gate write as the system (S7c 3): to a reader both are the task service, and neither
+ * name means anything to them. Which of the two wrote an update is told by the actor's ID. A decision either of them
+ * opens keeps the name it had in `createdBy`, which is a record of who asked and is not shown as a speaker.
+ */
+const scheduler: WorkEventActor = { kind: 'system', id: 'scheduler', display: '系统' };
+const schedulerName = '排程', turnGateName = '回合结束闸';
 /** The order the scheduler picks by (D6), by the number a `schedule_next` event carries. Line 3, going on with the item in hand, is not the scheduler's; 0 is no line at all. */
 export const scheduleRules: Record<number, string> = { 0: '只有这一件能开工', 1: '有人在等', 2: '优先级高', 4: '到期日早', 5: '创建得早', 6: '编号在前' };

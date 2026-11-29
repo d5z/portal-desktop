@@ -441,7 +441,7 @@ describe('1.5 a run whose executor went silent is read as failed (D8)', () => {
     // The board reads it on the item; the Being reads it under the checks of 我在哪 and in the event.
     expect((await read(id)).executions).toMatchObject([{ sideEffectsMayRemain: true }]);
     const { text } = await command('here');
-    expect(text.split('\n').slice(1, 4)).toEqual(['检查项（还没有成果）：', '1. 做出来能用：没判', '上一次执行可能还有副作用在跑']);
+    expect(text.split('\n').slice(1, 4)).toEqual(['检查项（还没有成果）：', '1. 做出来能用：没判', '上一次执行：没能确认它已经完全停下，它也许还在后台改东西。']);
     expect(text.split('\n')[4]).toMatch(/^卡在谁：/);
     expect((await eventsOf(id, 'run_finished'))[0].detail).toBe('执行器失联超过 15 分钟。没能确认它已经完全停下，它也许还在后台改东西。');
     // A run that then ends cleanly takes the line away.
@@ -511,7 +511,7 @@ describe('1.5 收进程: what a lost run left running (D8-3)', () => {
     // The child would have written its file 6 seconds after it started. It did not live to.
     await new Promise(resolve => setTimeout(resolve, Math.max(0, 7000 - (performance.now() - started))));
     expect(existsSync(path.join(work, 'child.txt'))).toBe(false);
-    expect((await command('here')).text).toContain('上一次执行可能还有副作用在跑');
+    expect((await command('here')).text).toContain('上一次执行：没能确认它已经完全停下，它也许还在后台改东西。');
   }, 30_000);
 
   it('leaves no mark when the group that was this run\'s alone is gone with everything it started', async () => {

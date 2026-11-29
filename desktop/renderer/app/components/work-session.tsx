@@ -3,7 +3,7 @@ import type { AppModel } from '../models/app';
 import type { SceneTask, SubagentStep } from '../../../shared/types';
 import { workImageAccept } from '../../../shared/work-attachments';
 import { workActive, workTurnRequest, type WorkModel } from '../models/work';
-import { workRoundEnd } from '../models/work-board';
+import { workRoundEnd, workStartButton } from '../models/work-board';
 import { Icon } from '../../shared/icons/icon';
 import { IconButton } from '../../shared/components/icon-button';
 import { cleanContent } from '../../shared/lib/clean-content';
@@ -208,7 +208,7 @@ export function WorkSession({ app, work, endpoint, sceneId, onPlace, showPropert
               </IconButton>
             </>}
             {latest && workActive(latest) && <IconButton type="button" label="停下这一轮" disabled={work.sending} onClick={() => void work.send(true).catch(app.toastError)}><Icon name="chat-stop" width="17" height="17" /></IconButton>}
-            {latest && !workActive(latest) && latest.status !== 'done' && latest.status !== 'unknown' && <button type="button" disabled={work.sending || !work.ready || collecting} onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}>再执行一次</button>}
+            {latest && !workActive(latest) && latest.status !== 'done' && latest.status !== 'unknown' && <button type="button" disabled={work.sending || !work.ready || collecting} onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}>{workStartButton(true)}</button>}
             {(!latest || !workActive(latest) || steering) && <IconButton className={`${styles.send} ${styles.primaryButton}`} type="submit" label={work.sending ? '正在发送' : steering ? '追加指令' : '发送'} disabled={!canSubmit}><Icon name="chat-send" width="17" height="17" /></IconButton>}
           </div></div>
         </form>

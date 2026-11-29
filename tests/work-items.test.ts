@@ -862,8 +862,8 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     ]);
     expect(events.events).toMatchObject([
       { actor: { kind: 'human' }, source: 'human_confirmed', title: '任务创建：出一份周报' },
-      { actor: { kind: 'being' }, source: 'self_report', title: '负责人改为 Judy', detail: '没人认领，我先接' },
-      { actor: { kind: 'human' }, title: '负责人改为 待认领', detail: '放回去，派给执行器跑' },
+      { actor: { kind: 'being' }, source: 'self_report', title: '改由 Judy 负责', detail: '没人认领，我先接' },
+      { actor: { kind: 'human' }, title: '放回待认领，等人来接', detail: '放回去，派给执行器跑' },
       { title: '新增检查项：数字和看板一致' }, { title: '新增检查项：移动端能看' },
       // S5c 1.1: a person pressed the button that starts the task. Every such start says so, and here that no keyword was found and nothing had been declared.
       { actor: { kind: 'human' }, source: 'human_confirmed', requestedBy: { kind: 'human' }, title: '自己点的开工，不用先问', threshold: { touches: [], hits: [] } },
@@ -871,8 +871,8 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
       { runId: 'sub_run1', actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '开始执行：内置 Subagent' },
       { runId: 'sub_run1', deliveryVersion: 1, source: 'self_report', cause: { kind: 'run', ref: 'sub_run1' }, title: '执行结束：完成' },
       { runId: 'sub_run1', deliveryVersion: 1, source: 'self_report', cause: { kind: 'run', ref: 'sub_run1' }, title: '成果就绪：第 1 版，1 个文件' },
-      { actor: { kind: 'being' }, title: '进入等待：等外部（GitHub 回执）', detail: '等 CI 跑完' },
-      { actor: { kind: 'human' }, title: '结束等待：等外部（GitHub 回执）', detail: 'CI #88 已通过' },
+      { actor: { kind: 'being' }, title: '开始等：GitHub 回执', detail: '等 CI 跑完' },
+      { actor: { kind: 'human' }, title: '不再等了：GitHub 回执', detail: 'CI #88 已通过' },
       { deliveryVersion: 1, source: 'verified', title: '检查通过：数字和看板一致' }, { deliveryVersion: 1, title: '检查退回：移动端能看', detail: 'iPhone SE 上表格溢出' },
       { title: '自己点的开工，不用先问' }, { runId: 'sub_run2' }, { runId: 'sub_run2', deliveryVersion: 2 }, { deliveryVersion: 2, title: '成果就绪：第 2 版，1 个文件' },
       { deliveryVersion: 2 }, { deliveryVersion: 2 },

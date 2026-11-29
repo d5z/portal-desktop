@@ -105,7 +105,7 @@ describe('1.4 what Portal says a stopped built-in run may have left running', ()
     expect((await eventsOf(id, 'run_finished')).map(event => event.detail)).toEqual([mayRemain]);
     expect((await read(id)).executions).toMatchObject([{ sideEffectsMayRemain: true }]);
     const { text } = await command('here');
-    expect(text.split('\n').slice(1, 4)).toEqual(['检查项（还没有成果）：', '1. 做出来能用：没判', '上一次执行可能还有副作用在跑']);
+    expect(text.split('\n').slice(1, 4)).toEqual(['检查项（还没有成果）：', '1. 做出来能用：没判', '上一次执行：没能确认它已经完全停下，它也许还在后台改东西。']);
 
     // A run Portal stopped and found nothing left of takes the line away.
     const again = await command('run', { item_id: id });
@@ -148,7 +148,7 @@ describe('1.4 a built-in run that went silent is read as failed (D8)', () => {
       sideEffectsMayRemain: true, sceneId: scene.scene_id, workItemId: id }]);
     expect(await eventsOf(id, 'run_finished')).toMatchObject([{ runId: taskId, title: '执行结束：失败', detail: `${lostReason}。${mayRemain}`, actor: { kind: 'system', id: 'internal' } }]);
     expect(await read(id)).toMatchObject(lostState);
-    expect((await command('here')).text).toContain('上一次执行可能还有副作用在跑');
+    expect((await command('here')).text).toContain('上一次执行：没能确认它已经完全停下，它也许还在后台改东西。');
     // Portal was asked for the launch and nothing since: the run was not stopped from here.
     expect(asked).toEqual(['/api/subagent/tasks']);
 

@@ -1,4 +1,4 @@
-import { workCriterionResults, workEndOutcomes, workLatestDelivery, workUnpassedResults, workVerdictResults, type WorkEvent, type WorkGoal, type WorkItem, type WorkItemState, type WorkLastEnd, type WorkOrigin, type WorkVerdict, type WorkVerdictResult } from '../../shared/work';
+import { workCriterionResults, workEndOutcomes, workLatestDelivery, workUnpassedResults, workUpdateWords, workVerdictResults, type WorkEvent, type WorkGoal, type WorkItem, type WorkItemState, type WorkLastEnd, type WorkOrigin, type WorkVerdict, type WorkVerdictResult } from '../../shared/work';
 import { heldItem, ownedByBeing } from './work-gate';
 
 /**
@@ -134,7 +134,7 @@ export function workHere({ items, events, verdicts, being, goals = [], projects 
       if (open.length < held.checks.length) lines.push(`其余 ${held.checks.length - open.length} 条已通过`);
     }
     // The last run was lost and what it started could not be confirmed stopped (D8).
-    if ((subject.executions || []).filter(run => !run.late).sort((a, b) => a.at - b.at).at(-1)?.sideEffectsMayRemain) lines.push('上一次执行可能还有副作用在跑');
+    if ((subject.executions || []).filter(run => !run.late).sort((a, b) => a.at - b.at).at(-1)?.sideEffectsMayRemain) lines.push(`上一次执行：${workUpdateWords.mayStillRun}`);
     lines.push(`卡在谁：${label}——${line(stateReason, cuts.reason)}`);
     lines.push(lastEnd ? `上一轮去向：${workEndOutcomes[lastEnd.outcome]}${lastEnd.reason ? '——' + line(lastEnd.reason, cuts.end) : ''}${lastEnd.handle ? `（${lastEnd.handle.kind} ${line(lastEnd.handle.ref, cuts.ref)}）` : ''}`
       : '上一轮去向：还没交代过');

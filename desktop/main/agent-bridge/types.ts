@@ -37,10 +37,25 @@ export interface ErrorNext { next_action?: string; retryable?: boolean;
 /** `body` is the whole answer as text, or what the default answer `{ error }` says to do next. */
 export class AgentError extends Error {
   readonly body: string;
+  /**
+   * The client itself could not reach the executor: it did not start, the handshake failed, or the connection to it was
+   * gone. Set only by `agentUnreachable`, at the place where the client's own connection failed. An answer the executor
+   * gave, whatever it says, is never one of these.
+   */
+  unreachable?: true;
   constructor(message: string, readonly status = 502, body?: string | ErrorNext, readonly contentType = 'application/json',
     readonly next = typeof body === 'object' ? body : undefined) {
     super(message);
     this.body = typeof body === 'string' ? body : JSON.stringify({ error: message, ...body });
   }
+}
+/**
+ * The failure of the client's own connection to an executor, as the error a caller gets (S7c 1). Whatever failed, a
+ * process that did not start, a socket that closed, a request nobody answered, is kept as it was said and marked.
+ */
+export function agentUnreachable(error: unknown, status = 503): AgentError {
+  const failure = error instanceof AgentError ? error : new AgentError((error as Error)?.message || String(error), status);
+  failure.unreachable = true;
+  return failure;
 }
 export const agentTaskId = (agent: string, id: string) => `agent_${agent}_${id}`;

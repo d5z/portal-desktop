@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import type { SceneTask, SubagentTaskDetail } from '../../shared/types';
 import type { WorkModelSelection } from '../../shared/work';
 import { deepseekUploadPath, type DeepSeekImageRef, type WorkAttachment } from '../../shared/work-attachments';
-import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
+import { AgentError, agentTaskId, agentUnreachable, type AgentAdapter, type AgentNativeLifecycle } from './types';
 import { installDeepSeekDiscovery } from './deepseek-discovery';
 
 type Workspace = { workspaceId: string; title: string; path: string; createdAt: string; sessionIds: string[] };
@@ -70,7 +70,9 @@ export class DeepSeekAdapter implements AgentAdapter {
   }
   async connect() { await installDeepSeekDiscovery(this.home); }
   async probe() { await this.call('session/modelCatalog'); }
-  private async connection() {
+  /** Finding DeepSeek Harness on this machine and signing in to it are the client's own connection: whatever fails here, it was not reached. */
+  private connection() { return this.reach().catch(error => { throw agentUnreachable(error); }); }
+  private async reach() {
     const discovery = JSON.parse(await readFile(path.join(this.home, 'town-bridge/host.json'), 'utf8'));
     const url = new URL(discovery.url);
     if (discovery.version !== 1 || !Number.isInteger(discovery.pid) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.protocol !== 'http:') throw new AgentError('DeepSeek 本机连接信息无效。', 503);
@@ -131,7 +133,9 @@ export class DeepSeekAdapter implements AgentAdapter {
   async call<T>(method: string, request?: object): Promise<T> {
     const auth = await this.connection();
     const response = await fetch(`${auth.origin}/api/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: auth.cookie },
-      body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args: method === 'commands/execute' ? request : method === 'session/list' ? { _request: request } : { request } } }), signal: AbortSignal.timeout(30000) });
+      body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args: method === 'commands/execute' ? request : method === 'session/list' ? { _request: request } : { request } } }), signal: AbortSignal.timeout(30000) })
+      // No answer at all: the request did not get there, or nothing came back in time.
+      .catch(error => { throw agentUnreachable(error); });
     const body = await response.text();
     if (!response.ok) throw new AgentError('DeepSeek 请求失败。', response.status, body, response.headers.get('content-type') || 'application/json');
     const data = JSON.parse(body);
@@ -142,7 +146,7 @@ export class DeepSeekAdapter implements AgentAdapter {
     const auth = await this.connection();
     return this.opening ??= new Promise<void>((resolve, reject) => {
       const socket = this.socket = new WebSocket(`${auth.origin.replace('http:', 'ws:')}/api/remote.mux`, { headers: { Cookie: auth.cookie } });
-      const timer = setTimeout(() => { socket.close(); reject(new AgentError('DeepSeek 项目同步超时。', 504)); }, 10000);
+      const timer = setTimeout(() => { socket.close(); reject(agentUnreachable(new AgentError('DeepSeek 项目同步超时。', 504))); }, 10000);
       socket.on('open', () => socket.send(JSON.stringify({ type: 'open', streamId: 'town-workspaces', endpoint: 'workspace/follow', payload: { args: {} } })));
       socket.on('message', bytes => {
         const envelope = JSON.parse(bytes.toString());
@@ -153,11 +157,11 @@ export class DeepSeekAdapter implements AgentAdapter {
         if (frame.type === 'remove') this.workspaces = this.workspaces.filter(p => p.workspaceId !== frame.workspaceId);
         if (frame.type === 'archived') this.archived = frame.archivedSessionIds;
       });
-      socket.on('error', error => { clearTimeout(timer); reject(error); });
+      socket.on('error', error => { clearTimeout(timer); reject(agentUnreachable(error)); });
       socket.on('close', () => {
         clearTimeout(timer);
         if (this.socket === socket) { this.socket = undefined; this.opening = undefined; }
-        reject(new AgentError('DeepSeek 连接已断开。', 503));
+        reject(agentUnreachable(new AgentError('DeepSeek 连接已断开。', 503)));
       });
     });
   }

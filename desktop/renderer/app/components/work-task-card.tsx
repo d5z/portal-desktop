@@ -39,15 +39,20 @@ export function WorkMore({ text }: { text: string }) {
   return <details className={styles.saidMore}><summary>详细</summary><span className={styles.said}>{text}</span></details>;
 }
 
+/** What follows a line about a failure: a sentence of ours, or the first sentence of the executor's as a quotation. */
+export function WorkFailureLine({ words }: { words: Pick<WorkTaskView, 'plain' | 'first'> }) {
+  return <>{words.plain || (words.first && <q className={styles.said}>{words.first}</q>)}</>;
+}
+
 /**
  * Why the task is where it is, in one sentence. It is drawn as the reader's own move only when it is theirs. What the
- * executor said is not our wording: it stays word for word, set apart as a quotation, or folded under 「详细」 when there is a
- * sentence of ours that says what it comes to and what to do.
+ * executor said is not our wording: the line shows its first sentence, set apart as a quotation, and the whole of it is
+ * folded under 「详细」. Where there is a sentence of ours that says what it comes to and what to do, the line says that.
  */
-export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'plain' | 'nextActor'> }) {
+export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'plain' | 'first' | 'nextActor'> }) {
   return <>
-    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined}>{task.why}{task.plain || (task.said && <q className={styles.said}>{task.said}</q>)}</p>
-    {task.plain && <WorkSaid said={task.said!} />}
+    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined}>{task.why}<WorkFailureLine words={task} /></p>
+    {task.said && <WorkSaid said={task.said} />}
   </>;
 }
 

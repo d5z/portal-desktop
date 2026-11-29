@@ -123,7 +123,7 @@ try {
   const buy = '先购买邮件群发额度，再按模板发';
   const partial = await at(`dispatch ${JSON.stringify({ item_id: mail, executor: 'codex', instruction: buy, touches: ['outward'] })}`);
   check('被拒：threshold_unconfirmed，hits 只列没申报的那一条', partial.ok === false && partial.error.code === 'threshold_unconfirmed' && same(partial.hits, [{ touch: 'spend', word: '购买' }]));
-  check(`message：${partial.error.message}`, partial.error.message === '这次派发没有开工：你申报了「会被外面看到的」，要做的事里还有别的门槛词，那些条目你没有申报。命中：购买（spend 要花钱的）。');
+  check(`message：${partial.error.message}`, partial.error.message === '这次派发没有开工：你申报了「会被外面看到的」，要做的事里还有别的要先问的词，那些条目你没有申报。命中：购买（spend 要花钱的）。');
   check(`next_action：${partial.next_action}`, partial.next_action === '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发');
   check('没有开工，没有开卡，没有留下事件', native.length === 2 && (await store()).decisions.length === 0 && !(await eventsOf(mail)).some(event => /^threshold_/.test(event.type)));
   const reason = '额度上个月买过了，这次不用再付';

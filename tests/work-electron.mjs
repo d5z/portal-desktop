@@ -966,7 +966,11 @@ try {
   assert.equal(await rerunButton.isEnabled(),true);
   await rerunHead.getByRole('button',{name:/^负责人：/}).focus();
   await page.keyboard.press('Tab');
-  // 验：键盘走得到它：从负责人按一下 Tab，焦点就落在「再执行一轮」上。
+  // S7c 第 1 条：执行器交回的失败，原话全文一律折在标题下面的「详细」里。它排在负责人和按钮之间，Tab 先落在它上面。
+  assert.equal(await rerunHead.locator('details summary').evaluate(summary=>document.activeElement===summary),true);
+  assert.equal(await rerunHead.locator('details q').textContent(),rerunError);
+  await page.keyboard.press('Tab');
+  // 验：键盘走得到它：从负责人按两下 Tab，焦点就落在「再执行一轮」上。
   assert.equal(await rerunButton.evaluate(button=>document.activeElement===button),true);
   const secondRun=runPosted();
   await page.keyboard.press('Enter');
@@ -985,12 +989,15 @@ try {
   assert.equal(await rerunButton.count(),0);
   // 验：任务服务那头，状态回到在做，两轮都挂在这条任务上，等的是第 2 轮，结束的只有失败的第 1 轮。
   assert.deepEqual(await readRerun(),{uiState:'doing',label:'在做',runIds:['sub_rerun_1','sub_rerun_2'],waitingFor:'sub_rerun_2',ended:[['sub_rerun_1','failed']]});
-  // S7a 第 8 条：第 2 轮连不上执行器。这是人能动手解决的那一种，标题下面写人话；执行器的原话一字不动，折在「详细」里。
+  // S7c 第 1 条：第 2 轮交回的报错里带一个网络错误码。这是执行器自己说的话，执行器本身是连上了的：
+  // 标题下面照引它的首句，不说「连不上执行器」（S7a 第 8 条、S7b 1.4 按错误码判的那条规则已经删掉）；原话全文折在「详细」里。
   const refusedError='connect ECONNREFUSED 127.0.0.1:8443';
   Object.assign(tasks.find(task=>task.id==='sub_rerun_2'),{status:'failed',error:refusedError,endedAt:Date.now()});
   await rerunButton.waitFor();
-  // 验：标题下面那一行是人话，没有执行器的原话。
-  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),'上一轮失败：连不上执行器，过一会儿再试一次');
+  // 验：标题下面那一行是「上一轮失败：」加执行器原话的首句。
+  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),`上一轮失败：${refusedError}`);
+  // 验：这一页上哪里都没有「连不上执行器」。
+  assert.equal(await rerunDetail.getByText('连不上执行器').count(),0);
   const rerunSaid=rerunHead.locator('details');
   // 验：下面有一个「详细」，没点开：原话在里面，但看不见。
   assert.equal(await rerunSaid.locator('summary').textContent(),'详细');
@@ -1002,17 +1009,19 @@ try {
   assert.equal(await rerunSaid.locator('q').isVisible(),true);
   assert.equal(await rerunSaid.locator('q').textContent(),refusedError);
   await page.screenshot({path:path.join(output,'run-error-detail-light.png')});
-  // 验：「这一路做过什么」里点开第 2 轮，写的也是人话，原话折在它自己的「详细」里；第 1 轮那句没有对应人话的报错照原样引着。
+  // 验：「这一路做过什么」里点开第 2 轮，引的也是执行器原话的首句，全文折在它自己的「详细」里；第 1 轮一样。
   const rerunRounds=rerunDetail.locator('section[data-section="history"] details').filter({has:page.locator('summary strong')});
   assert.equal(await rerunRounds.count(),2);
   await rerunRounds.nth(1).locator('summary').first().click();
-  assert.equal(await rerunRounds.nth(1).getByText('连不上执行器，过一会儿再试一次',{exact:true}).isVisible(),true);
+  assert.equal(await rerunRounds.nth(1).locator('> p q').isVisible(),true);
+  assert.equal(await rerunRounds.nth(1).locator('> p q').textContent(),refusedError);
   assert.equal(await rerunRounds.nth(1).locator('details summary').textContent(),'详细');
   assert.equal(await rerunRounds.nth(1).locator('details q').isVisible(),false);
   assert.equal(await rerunRounds.nth(1).locator('details q').textContent(),refusedError);
   await rerunRounds.nth(0).locator('summary').first().click();
-  assert.equal(await rerunRounds.nth(0).locator('q').textContent(),rerunError);
-  assert.equal(await rerunRounds.nth(0).locator('details').count(),0);
+  assert.equal(await rerunRounds.nth(0).locator('> p q').textContent(),rerunError);
+  assert.equal(await rerunRounds.nth(0).locator('details q').isVisible(),false);
+  assert.equal(await rerunRounds.nth(0).locator('details q').textContent(),rerunError);
   await rerunRounds.nth(1).scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'run-error-rounds-light.png')});
   await home();

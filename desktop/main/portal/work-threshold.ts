@@ -99,14 +99,14 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     if (stray.length && !reason) {
       const said = stray.map(hit => `${hit.word}（${hit.touch} ${workTouches[hit.touch]}）`).join('；');
       const some = request.declared?.touches.length ? workTouchNames(request.declared.touches) : '';
-      throw new WorkError('threshold_unconfirmed', some ? `这次派发没有开工：你申报了${some}，要做的事里还有别的门槛词，那些条目你没有申报。命中：${said}。`
-        : `这次派发没有开工：要做的事里有门槛词，而你没有申报碰不碰。命中：${said}。`, 409,
+      throw new WorkError('threshold_unconfirmed', some ? `这次派发没有开工：你申报了${some}，要做的事里还有别的要先问的词，那些条目你没有申报。命中：${said}。`
+        : `这次派发没有开工：要做的事里有要先问的词，而你没有申报碰不碰。命中：${said}。`, 409,
       { hits: stray, next_action: some ? '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发'
         : '碰了就带 touches:[…] 重发；没碰就带 touches:[] 和 touches_reason 重发', retryable: false });
     }
     // The Being has said why the words do not mean what they say. The dispatch goes ahead on its word, which stays on the record as it was written.
     if (stray.length) recordWorkEvent(data, { type: 'threshold_declined', workId: item.id, actor: request.actor, source: 'self_report',
-      title: `申报不碰门槛：不算${workTouchKinds([...new Set(stray.map(hit => hit.touch))])}`,
+      title: workUpdateWords.declined([...new Set(stray.map(hit => hit.touch))]),
       detail: `命中的词：${stray.map(hit => hit.word).join('、')}。Being 的理由：${reason}`,
       threshold: { touches: touchOrder.filter(touch => known.has(touch)), hits: stray, reason } });
   } else for (const hit of stray) {

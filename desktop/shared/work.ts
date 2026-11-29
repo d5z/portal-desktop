@@ -54,6 +54,22 @@ export interface WorkDelivery {
   source: Extract<WorkSource, 'self_report' | 'human_confirmed'>;
   registeredBy: string;
 }
+/**
+ * Why something failed, when the client knows it for itself and did not read it out of anyone's words (S7c 1).
+ * `executor_unreachable`: the client could not reach the executor. It could not start it, the handshake failed, Portal
+ * or the bridge to it was gone, or a run that was out showed nothing for the whole grace period. Only the main process
+ * writes this, at the place where its own connection failed. What an executor answered is never read for it: an executor
+ * that reports `ETIMEDOUT` says something of its own work, and that stays its words.
+ */
+export interface WorkFailure { kind: 'executor_unreachable' }
+export const workUnreachable: WorkFailure = { kind: 'executor_unreachable' };
+/** What an unreachable executor comes to for the reader, and what to do. The page and the task service say this one sentence. */
+export const workUnreachableWords = '连不上执行器，过一会儿再试一次';
+/** How the reason of an item begins whose newest start never reached its executor. `workUnreachableWords` follows it. */
+export const workNotStartedLead = '没能开工：';
+/** The header a route answers with when the client itself could not reach the executor. Only the task service sets it; an executor's answer never carries it. */
+export const workFailureHeader = 'X-Work-Failure';
+
 export interface WorkExecutionVersion {
   resultId: string;
   taskId: string;
@@ -69,10 +85,31 @@ export interface WorkExecutionVersion {
   late?: true;
   /** The run was called failed because its executor showed nothing for the whole grace period. */
   lost?: true;
+  /** The client itself could not reach the executor. A lost run has it; a run whose executor answered with a failure never does. */
+  failure?: WorkFailure;
   /** The run's processes could not be confirmed stopped when it was called lost, so something it started may still be running. */
   sideEffectsMayRemain?: true;
   /** What the executor said when the run ended without finishing its work, word for word. A run that was called lost has none: no executor said anything. */
   error?: string;
+  /**
+   * A run the Being did itself and did not finish (`ended`): where the Being said the item goes when the run ended.
+   * `ask` and `waiting` are a stop to hear from someone; only `putback` put the work down. A run that ended because
+   * the item went to another owner or was cancelled has none.
+   */
+  endedAs?: WorkEndOutcome;
+}
+
+/**
+ * The first sentence of what someone said, for a line that has to stay short: up to the first full stop, question mark,
+ * exclamation mark or line break, and never more than `cap` characters. A dot inside a word, a number or an address
+ * (`10.0.3.12`) ends nothing. The whole text is shown folded next to it by whoever shows this.
+ */
+export function workFirstSentence(text: string, cap = 100) {
+  const said = text.trim();
+  const end = /[。！？!?\r\n]|\.(?=\s|$)/.exec(said);
+  // A question keeps its mark; a full stop adds nothing to a line that ends there anyway.
+  const first = (end ? said.slice(0, end.index + (/[！？!?]/.test(end[0]) ? 1 : 0)) : said).trim();
+  return first.length > cap ? `${first.slice(0, cap)}…` : first;
 }
 
 /** A run a Being does itself: no executor is started, and the run ends when the Being says where the item goes (`@work end`). */
@@ -480,6 +517,10 @@ export const workNamed = (before: string, name: string, after = '') =>
 export const workDispatchedTo = (name: string) => workNamed('派给', name, '执行，我负责');
 /** What a turn that ended with a wait is waiting for, by the thing the wait is checked against. `nod` is a card that asks before a dispatch. */
 export const workTurnWaits = { run: '等执行器交回结果', decision: '等你决定', at: '到时间再接着做', check: '等你检查', nod: '等你点头' } as const;
+/** The waits that are for the reader: their names already say 「等你…」. */
+const workWaitsForYou = (kind: WorkWaitingKind) => kind === 'human_decision' || kind === 'human_check' || kind === 'authorization';
+/** What a wait that is not for the reader waits for, when it names nobody. */
+const workWaitsFor: Record<WorkWaitingKind, string> = { human_decision: '你决定', human_check: '你检查', authorization: '你点头', external: '外面的回音', resource: '资源', schedule: '时间到' };
 type WorkEventThreshold = NonNullable<WorkEvent['threshold']>;
 /** Every entry an update about a dispatch names: the ones that were declared, and the ones a keyword was found for. */
 const touched = (asked: WorkEventThreshold) => [...new Set([...asked.touches, ...(asked.hits || []).map(hit => hit.touch)])];
@@ -508,6 +549,32 @@ export const workUpdateWords = {
   mayStillRun: '没能确认它已经完全停下，它也许还在后台改东西。',
   /** An execution started, and who does it: an executor by the name it has on the page. */
   started: (name: string) => `开始执行：${name}`,
+  /**
+   * A run the Being did itself is over (S7c 2). `how` is where the Being said the item goes: it stopped to ask, it
+   * stopped to wait, or it put the work down. Only the last one says 「放下了」. Without it the run ended because the item
+   * went to someone else or was cancelled, and the work was put down too.
+   */
+  selfRunEnded: (how?: WorkEndOutcome, said?: { question?: string; waits?: keyof typeof workTurnWaits }) =>
+    how === 'done' ? '执行结束：完成'
+      : how === 'ask' ? `停下来问你${said?.question ? `：${workFirstSentence(said.question)}` : ''}`
+      : how === 'waiting' ? `停下来，${said?.waits ? workTurnWaits[said.waits] : '等一等再接着做'}`
+      : '执行结束：放下了，没做完',
+  /** A Being said why words that were found in a dispatch do not count (S7c 4). `touches` are the entries those words stand for. */
+  declined: (touches: readonly WorkTouch[]) => `申报：这件事不算${workTouchNames(touches)}`,
+  /** A task was taken down with the declaration that it touches none of the entries, and why. */
+  declaredNone: (reason?: string) => `申报什么都不碰${reason ? `：${reason}` : ''}`,
+  /** After a turn left its task without saying where it goes, the Being was told so in the chat. `n` counts the reminders since the person last spoke. */
+  reminded: (n: number | string, title: string) => `提醒过 Being（第 ${n} 次）：${title}`,
+  /** A wait began. The three waits for the reader are said whole (「开始等你决定」); any other names what is waited for. */
+  waitingSet: (kind: WorkWaitingKind, on?: string) => workWaitsForYou(kind) ? `开始${workWaitingKinds[kind]}${on ? `（${on}）` : ''}` : `开始等：${on || workWaitsFor[kind]}`,
+  /** A wait is over. */
+  waitingCleared: (kind: WorkWaitingKind, on?: string) => workWaitsForYou(kind) ? `不再${workWaitingKinds[kind]}了${on ? `（${on}）` : ''}` : `不再等了：${on || workWaitsFor[kind]}`,
+  /** A person gave the task to an executor and stays responsible for it. The executor by the name it has on the page. */
+  handedTo: (name: string) => workNamed('你交给', name, '去做'),
+  /** Who is responsible from now on. `name` is what the owner is called; nobody is 「待认领」. */
+  ownerNow: (kind: WorkOwnerKind, name?: string) => kind === 'unclaimed' ? `放回${workOwnerKinds.unclaimed}，等人来接` : workNamed('改由', name || workOwnerKinds[kind], '负责'),
+  /** A dispatch a person allowed did not start. What sending it again unchanged means, and what happens otherwise. */
+  resendUnchanged: '原样是指同一个执行器、同一条指令、touches 不比上次多：这样再派不用再问人。换了执行器或指令、多报了条目，照常要先问人。',
   /** A Being registered a directory as a project. Only the last part of the path is said: the whole path is in `project`. */
   projectRegistered: (directory: string) => `Being 登记了项目目录：${directory.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || directory}`,
 } as const;
@@ -549,8 +616,10 @@ export interface WorkEvent {
   owner?: Pick<WorkOwner, 'kind' | 'id'>;
   /** `run_started`: who asked for the run, when a person or a Being did. `threshold_passed`: the person who pressed 「开始」. */
   requestedBy?: Pick<WorkEventActor, 'kind' | 'id'>;
-  /** `turn_ended`: where the item was said to go. */
+  /** `turn_ended`: where the item was said to go. `run_finished` of a run the Being did itself and did not finish: where it said the item goes, which is how the run ended. */
   outcome?: WorkEndOutcome;
+  /** `run_finished`, `run_failed_to_start`: the client itself could not reach the executor. Whoever shows the update, the page or a Being that reads it back, tells that from this field and never from the words. */
+  failure?: WorkFailure;
   /** `turn_ended` with `putback`: the owner gave the item to someone else, and nobody is responsible from this update on. */
   handoff?: 'any';
   /** `turn_ended` with `waiting` or `ask`: what is waited for. */
@@ -594,6 +663,8 @@ export interface WorkItemState {
   stateReason: string;
   /** The state word to show, `workUiStates[uiState]`. Nothing else turns a state into a word. */
   label: string;
+  /** The item is where it is because the client could not reach the executor: its last run was lost, or its newest start never got to one. */
+  failure?: WorkFailure;
 }
 
 /** What Work adds when it returns an item: the state, its word, the next actor and the reason are derived here, never in the page. */
@@ -604,7 +675,7 @@ export interface WorkItemView extends WorkItem, WorkItemState {
 
 export interface WorkStateInput {
   /** The item's runs, oldest first. Queued and running ones are active; the last one tells whether the item failed. */
-  runs?: readonly { status: string; error?: string; at?: number; lost?: boolean }[];
+  runs?: readonly { status: string; error?: string; at?: number; lost?: boolean; failure?: WorkFailure }[];
   verdicts?: readonly WorkVerdict[];
   /** Defaults to the item's own waiting. */
   waiting?: WorkWaiting | null;
@@ -689,11 +760,25 @@ export const workNoError = '执行器没有给出错误信息';
  * as the next actor means a run is out (or a redo is due), and a run the Being does itself (`workSelfRun`) is the Being's
  * move. A run whose executor went silent past the grace period comes in as a failed run marked `lost`.
  */
-function workState(item: WorkItem, input: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
-  const read = workStateRead(item, input);
+type WorkStateRead = { state: WorkUiState; nextActor: WorkNextActor; reason: string; failure?: WorkFailure;
+  /** Nobody is on the item and nothing is waited for: it is 排队中, or its last run failed. A start that never reached the executor is what such an item says. */
+  idle?: true };
+function workState(item: WorkItem, input: WorkStateInput = {}): WorkStateRead {
+  const read = workStateStalled(item, input, workStateRead(item, input));
   return item.criteria?.length && !item.closed && workRuleStoppedOn(item) ? { ...read, reason: `${read.reason}；${workRuleStopped}` } : read;
 }
-function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
+/**
+ * The newest start of the item never reached its executor, and the client knows that for itself (`WorkLaunch.failure`).
+ * While nothing happened after it, no run, no delivery and no account of where the item goes, that is why the item is
+ * where it is. The state word and who moves next stay what they were: whoever started it has to try again.
+ */
+function workStateStalled(item: WorkItem, { runs = [] }: WorkStateInput, read: WorkStateRead): WorkStateRead {
+  const launch = item.launches?.at(-1);
+  if (!read.idle || launch?.status !== 'failed' || launch.failure?.kind !== 'executor_unreachable') return read;
+  const since = Math.max(runs.at(-1)?.at ?? 0, workLatestDelivery(item)?.at ?? 0, item.lastEnd?.at ?? 0);
+  return (launch.failedAt ?? 0) >= since ? { ...read, reason: `${workNotStartedLead}${workUnreachableWords}`, failure: workUnreachable } : read;
+}
+function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput): WorkStateRead {
   const owner = item.owner;
   if (item.closed?.outcome === 'cancelled') return { state: 'cancelled', nextActor: 'nobody', reason: '任务已取消' };
   const delivery = workLatestDelivery(item);
@@ -712,13 +797,16 @@ function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: give
   const last = runs.at(-1);
   const putback = item.lastEnd?.outcome === 'putback' ? item.lastEnd : undefined;
   if (putback && putback.at >= Math.max(last?.at ?? 0, delivery?.at ?? 0))
-    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody',
+    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', idle: true,
       reason: `${workPutBackLeads[putback.handoff && owner?.kind === 'unclaimed' ? 'handedOver' : 'kept']}：${putback.reason || '没写理由'}` };
   // A failed run with no newer delivery needs someone to decide: the Being that owns the item, or else a person. A delivery registered after it takes over.
-  if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
+  if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity))) {
+    // A run that was called lost is one the client could not reach. Any other failure is what its executor answered.
+    const failure = last.lost || last.failure?.kind === 'executor_unreachable' ? { failure: workUnreachable } : {};
     return owner?.kind === 'being'
-      ? { state: 'doing', nextActor: 'being', reason: `${last.lost ? `上一次执行失联（${last.error}）` : '上一轮执行失败'}，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
-      : { state: 'waiting_you', nextActor: 'you', reason: `${workFailedLead(last.status as keyof typeof workFailedRuns)}${last.error?.trim() || workNoError}` };
+      ? { state: 'doing', nextActor: 'being', idle: true, ...failure, reason: `${last.lost ? `上一次执行失联（${last.error}）` : '上一轮执行失败'}，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
+      : { state: 'waiting_you', nextActor: 'you', idle: true, ...failure, reason: `${workFailedLead(last.status as keyof typeof workFailedRuns)}${last.error?.trim() || workNoError}` };
+  }
   // A rule tried to start it and stopped for want of a check. It no longer tries, so someone has to add a check and open it
   // again: the Being that owns the item, or the person who does. An item nobody owns waits for nobody, and says it is unclaimed.
   if (!item.criteria?.length && workRuleStoppedOn(item))
@@ -739,20 +827,20 @@ function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: give
     if (!unpassed.length) return owner?.kind === 'being'
       ? { state: 'doing', nextActor: 'being', reason: `全部检查已通过，等 ${owner.display || owner.id || 'Being'} 交代做完` }
       : { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
-    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `${unpassed.join('，')}，等重做` };
+    return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', idle: true, reason: `${unpassed.join('，')}，等重做` };
   }
   // Not started. Whoever owns the item has to move.
   if (!item.criteria?.length)
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', reason: '还没有检查项，不能开工' };
-  if (owner?.kind === 'human') return { state: 'queued', nextActor: 'you', reason: '你负责，还没有开始' };
-  if (owner?.kind === 'being') return { state: 'queued', nextActor: 'being', reason: `${owner.display || owner.id || 'Being'} 负责，还没有开始` };
-  return { state: 'queued', nextActor: 'nobody', reason: '还没有人认领' };
+  if (owner?.kind === 'human') return { state: 'queued', nextActor: 'you', idle: true, reason: '你负责，还没有开始' };
+  if (owner?.kind === 'being') return { state: 'queued', nextActor: 'being', idle: true, reason: `${owner.display || owner.id || 'Being'} 负责，还没有开始` };
+  return { state: 'queued', nextActor: 'nobody', idle: true, reason: '还没有人认领' };
 }
 
 /** The state, its word, who has to move and why, derived once. The task service puts these on every item it returns. */
 export function workItemState(item: WorkItem, input?: WorkStateInput): WorkItemState {
-  const { state, nextActor, reason } = workState(item, input);
-  return { uiState: state, nextActor, stateReason: reason, label: workUiStates[state] };
+  const { state, nextActor, reason, failure } = workState(item, input);
+  return { uiState: state, nextActor, stateReason: reason, label: workUiStates[state], ...(failure ? { failure } : {}) };
 }
 export function workUiState(item: WorkItem, input?: WorkStateInput): WorkUiState { return workState(item, input).state; }
 export function workNextActor(item: WorkItem, input?: WorkStateInput): WorkNextActor { return workState(item, input).nextActor; }
@@ -765,6 +853,9 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
+  /** With `failed`: the client itself could not reach the executor, and when it knew. A start the executor answered and turned down has none. */
+  failure?: WorkFailure;
+  failedAt?: number;
   /** The decision whose 「这次可以」 this launch goes ahead on. It is used up when the launch has started a run. */
   grant?: string;
   /** A person asked for this launch. When it has started a run, a question nobody answered about dispatching the item is withdrawn. */
@@ -804,6 +895,8 @@ export interface WorkResult {
   filesNote?: string;
   /** Written by the patrol, not by an executor: the run showed nothing for the whole grace period (`workLostReason`). */
   lost?: true;
+  /** With `lost`: the client could not reach the executor. Written by the patrol, never taken from an executor's result. */
+  failure?: WorkFailure;
   /** With `lost`: the run's processes could not be confirmed stopped. */
   sideEffectsMayRemain?: true;
 }

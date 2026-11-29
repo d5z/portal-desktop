@@ -8,7 +8,7 @@ import type { WorkModelSelection } from '../../shared/work';
 import type { WorkAttachment } from '../../shared/work-attachments';
 import { localFileReference } from '../../shared/local-file';
 import { JsonRpcProcess } from './json-rpc';
-import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
+import { AgentError, agentTaskId, agentUnreachable, type AgentAdapter, type AgentNativeLifecycle } from './types';
 
 type Item = { id: string; type: string; text?: string; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };
 type Turn = { id: string; status: string; startedAt: number | null; completedAt: number | null; items: Item[]; error?: { message: string } };
@@ -106,7 +106,7 @@ export class CodexAdapter implements AgentAdapter {
     await this.rpc.request('model/list', { limit: 1 });
   }
   private async connectRPC() {
-    if (!(await this.status()).available) throw new AgentError('Codex CLI 未安装。', 503);
+    if (!(await this.status()).available) throw agentUnreachable(new AgentError('Codex CLI 未安装。', 503));
     return this.connecting ??= (async () => {
       const socket = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'app-server-control/app-server-control.sock');
       const owner = process.getuid?.();
@@ -117,7 +117,8 @@ export class CodexAdapter implements AgentAdapter {
       if (!shared) this.rpc.start(this.binary, ['app-server']);
       await this.rpc.request('initialize', { clientInfo: { name: 'town_work', title: 'Town Work', version: '1.0.0' }, capabilities: { experimentalApi: true } });
       this.rpc.notify('initialized');
-    })().catch(error => { this.connecting = undefined; this.rpc.close(); throw error; });
+    // Starting Codex and the handshake with it are the client's own connection: whatever failed here, Codex was not reached.
+    })().catch(error => { this.connecting = undefined; this.rpc.close(); throw agentUnreachable(error); });
   }
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const method = new URL(request.url).pathname.slice(1);

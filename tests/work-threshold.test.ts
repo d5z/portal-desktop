@@ -92,7 +92,7 @@ async function service() {
 
 /** What a dispatch that hit a keyword is told, word for word. */
 const unconfirmed = (...hits: [touch: keyof typeof workTouches, word: string][]) => ({ ok: false,
-  error: { code: 'threshold_unconfirmed', message: `这次派发没有开工：要做的事里有门槛词，而你没有申报碰不碰。命中：${hits.map(([touch, word]) => `${word}（${touch} ${workTouches[touch]}）`).join('；')}。` },
+  error: { code: 'threshold_unconfirmed', message: `这次派发没有开工：要做的事里有要先问的词，而你没有申报碰不碰。命中：${hits.map(([touch, word]) => `${word}（${touch} ${workTouches[touch]}）`).join('；')}。` },
   hits: hits.map(([touch, word]) => ({ touch, word })), next_action: '碰了就带 touches:[…] 重发；没碰就带 touches:[] 和 touches_reason 重发', retryable: false });
 /** What a dispatch a person has to allow first is told, word for word. */
 const ask = (touches: string, top: string, decisionId: unknown = expect.stringMatching(/^decision_/)) => ({ ok: false,
@@ -190,12 +190,12 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
     expect(await self(id, { touches: [], touches_reason: '只写文档，不动线上' })).toMatchObject({ ok: true, label: '在做', nextActor: 'being' });
     const declined = await left();
     expect(declined.map(event => event.type)).toEqual(['threshold_declined']);
-    expect(declined[0]).toMatchObject({ workId: id, actor: { kind: 'being' }, source: 'self_report', title: '申报不碰门槛：不算「会被外面看到的」这种事', detail: '命中的词：上线。Being 的理由：只写文档，不动线上',
+    expect(declined[0]).toMatchObject({ workId: id, actor: { kind: 'being' }, source: 'self_report', title: '申报：这件事不算「会被外面看到的」', detail: '命中的词：上线。Being 的理由：只写文档，不动线上',
       threshold: { touches: [], hits: [{ touch: 'outward', word: '上线' }], reason: '只写文档，不动线上' } });
     expect(await decisions()).toEqual([]);
     // A person reads it in the stream of events and on the task.
     const stream = (await person('events?since=0&limit=500')).body.data.events as WorkEvent[];
-    expect(stream.filter(event => event.type === 'threshold_declined').map(event => [event.workId, event.title])).toEqual([[id, '申报不碰门槛：不算「会被外面看到的」这种事']]);
+    expect(stream.filter(event => event.type === 'threshold_declined').map(event => [event.workId, event.title])).toEqual([[id, '申报：这件事不算「会被外面看到的」']]);
     expect(((await person(`events?since=0&workId=${id}`)).body.data.events as WorkEvent[]).some(event => event.type === 'threshold_declined')).toBe(true);
   });
 
@@ -348,7 +348,7 @@ describe('3. after the person answers (1.3)', () => {
     expect(asked).toEqual(ask('「会被外面看到的」', '给客户发版本说明'));
     // Only a person answers it. A Being that could would be allowing itself.
     expect(await being(`decisions/${asked.decision_id}/decide`, 'POST', { choice: 'once', decidedBy: 'Being' })).toEqual({ status: 403,
-      body: { ok: false, error: { code: 'forbidden_boundary', message: '这张卡问的是能不能越过门槛，只有人能拍板。等人拍，拍了你会被叫醒。' } } });
+      body: { ok: false, error: { code: 'forbidden_boundary', message: '这张卡问的是这件事能不能开工，只有人能拍板。等人拍，拍了你会被叫醒。' } } });
     expect(await started(id)).toEqual([]);
 
     expect((await decide(asked.decision_id, 'once')).body).toMatchObject({ ok: true, data: { status: 'decided', choice: 'once', threshold: { usedAt: expect.any(Number) } } });
@@ -755,7 +755,7 @@ describe('8. declaring one entry does not carry the others (S5c 1.2)', () => {
     const { note, self, drop, decide, decisions, left, started, events } = await service();
     const id = await note('给客户发版本说明');
     const instruction = '先购买邮件群发额度，再按模板发';
-    const partial = { ok: false, error: { code: 'threshold_unconfirmed', message: '这次派发没有开工：你申报了「会被外面看到的」，要做的事里还有别的门槛词，那些条目你没有申报。命中：购买（spend 要花钱的）。' },
+    const partial = { ok: false, error: { code: 'threshold_unconfirmed', message: '这次派发没有开工：你申报了「会被外面看到的」，要做的事里还有别的要先问的词，那些条目你没有申报。命中：购买（spend 要花钱的）。' },
       hits: [{ touch: 'spend', word: '购买' }], next_action: '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发', retryable: false };
     expect(await self(id, { touches: ['outward'], instruction })).toEqual(partial);
     // A reason of spaces is no reason.
@@ -775,7 +775,7 @@ describe('8. declaring one entry does not carry the others (S5c 1.2)', () => {
     const reasoned = await self(id, { touches: ['outward'], touches_reason: `  ${reason} `, instruction });
     expect(reasoned).toEqual(ask('「会被外面看到的」', '给客户发版本说明'));
     expect((await left()).map(event => [event.type, event.workId, event.actor.kind, event.source, event.title, event.detail, event.threshold])).toEqual([
-      ['threshold_declined', id, 'being', 'self_report', '申报不碰门槛：不算「要花钱的」这种事', `命中的词：购买。Being 的理由：${reason}`, { touches: ['outward'], hits: [{ touch: 'spend', word: '购买' }], reason }]]);
+      ['threshold_declined', id, 'being', 'self_report', '申报：这件事不算「要花钱的」', `命中的词：购买。Being 的理由：${reason}`, { touches: ['outward'], hits: [{ touch: 'spend', word: '购买' }], reason }]]);
 
     // An entry that is declared and covered by a rule goes ahead as it did (S5b). The other one still needs its own answer.
     await decide(reasoned.decision_id, 'always');
@@ -846,7 +846,7 @@ describe('9. how long 「这次可以」 lasts (S5c 1.3, 1.4)', () => {
     expect((await decisions())[0].threshold).not.toHaveProperty('usedAt');
     const failed = async () => (await events('run_failed_to_start')).filter(event => event.workId === id);
     expect((await failed()).at(-1)).toEqual(expect.objectContaining({ title: '人批准了这次派发，没能开工；可以原样再派一次', cause: { kind: 'decision', ref: asked.decision_id },
-      detail: expect.stringMatching(/^没能开工的原因：.+。原样是指同一个执行器、同一条指令、touches 不比上次多：这样再派不用再问人。换了执行器或指令、多报了条目，照常过门槛。$/) }));
+      detail: expect.stringMatching(/^没能开工的原因：.+。原样是指同一个执行器、同一条指令、touches 不比上次多：这样再派不用再问人。换了执行器或指令、多报了条目，照常要先问人。$/) }));
     expect(await read(id)).not.toHaveProperty('waiting');
 
     // Codex is back. The same dispatch, as it was, starts, and nobody is asked a second time.

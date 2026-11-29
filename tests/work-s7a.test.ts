@@ -324,14 +324,14 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
     // The record: the turn ended, then the owner changed, both said by the Being. That it was given away is a field of the first, not a word in its title.
     expect(board.data.events.filter(event => event.workId === id).slice(-2).map(event => [event.type, event.actor.kind, event.title, event.detail, event.handoff])).toEqual([
       ['turn_ended', 'being', '先不做了，放回去', reason, 'any'],
-      ['owner_changed', 'being', '负责人改为 待认领', reason, undefined],
+      ['owner_changed', 'being', '放回待认领，等人来接', reason, undefined],
     ]);
     // On the page: the card says nobody is responsible and how to take it; 动态 says who put it back and why.
     const card = cards(show(board, 'unclaimed')).get('核对报名表的导出')!;
     expect(card).toContain('aria-label="负责人：待认领。点开交接"');
-    expect(reasons(card)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责。点右边的「待认领」，交给自己或别人。` }]);
+    expect(reasons(card)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责。点「待认领」，交给自己或别人。` }]);
     board.open(id);
-    expect(updates(render(board)).slice(-2).map(row => [row.title, row.detail])).toEqual([['Being：先不做了，放回去', reason], ['Being：负责人改为 待认领', reason]]);
+    expect(updates(render(board)).slice(-2).map(row => [row.title, row.detail])).toEqual([['Being：先不做了，放回去', reason], ['Being：放回待认领，等人来接', reason]]);
     // The Being no longer has it: it cannot end it again.
     expect(await atTask('end', { item_id: id, outcome: 'drop', reason: '再放一次' })).toMatchObject({ ok: false });
   });
@@ -431,16 +431,16 @@ describe('S7a 1.7 and 1.10 the decision card', () => {
 });
 
 describe('S7a 1.8 an executor\'s error the reader can act on is said in their words, and kept word for word under 「详细」', () => {
-  it('knows two kinds: not signed in, and cannot be reached; anything else has no sentence of ours', () => {
-    const login = '执行器没有登录，需要你先登录一次', network = '连不上执行器，过一会儿再试一次';
+  it('knows one kind from what the executor said: not signed in. That it cannot be reached is never read from its words (S7c 1)', () => {
+    const login = '执行器没有登录，需要你先登录一次';
     expect([
       'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses',
       'HTTP 401', 'Unauthorized', 'missing bearer token',
     ].map(workPlainError)).toEqual([login, login, login, login]);
-    expect(['getaddrinfo ENOTFOUND api.openai.com', 'connect ECONNREFUSED 127.0.0.1:8443'].map(workPlainError)).toEqual([network, network]);
-    // S7b 1.4: 「timeout」 by itself is no longer read as 「连不上」, and ETIMEDOUT now is. tests/work-s7b.test.ts has the whole list.
+    // S7c 1 took the rule of S7b 1.4 out: no code and no 「timed out」 in an executor's words says that the executor could not be reached.
+    expect(['getaddrinfo ENOTFOUND api.openai.com', 'connect ECONNREFUSED 127.0.0.1:8443'].map(workPlainError)).toEqual([undefined, undefined]);
     expect(['request timeout after 30000ms', 'Timeout'].map(workPlainError)).toEqual([undefined, undefined]);
-    expect(workPlainError('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432')).toBe(network);
+    expect(workPlainError('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432')).toBeUndefined();
     expect(['导出目录读不出来：EACCES exports/', 'exit code 4010', ''].map(workPlainError)).toEqual([undefined, undefined, undefined]);
   });
 
@@ -454,29 +454,36 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
   it('reads the error out of the task service\'s sentence, whether or not the executor\'s own record of the run has it', () => {
     const raw = 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a6219c51fa25ab65-SIN';
     expect(failed(raw)).toMatchObject({ why: '上一轮失败：', said: raw, plain: '执行器没有登录，需要你先登录一次' });
-    expect(failed('执行器没有给出错误信息')).toMatchObject({ why: '上一轮失败：执行器没有给出错误信息', said: undefined, plain: undefined });
+    expect(failed('执行器没有给出错误信息')).toMatchObject({ why: '上一轮失败：执行器没有给出错误信息' });
+    expect(failed('执行器没有给出错误信息')).not.toHaveProperty('said');
+    expect(failed('执行器没有给出错误信息')).not.toHaveProperty('plain');
   });
 
   it('shows the sentence, and folds the original under 「详细」 without a letter changed', () => {
     const raw = 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a6219c51fa25ab65-SIN';
     expect(drawn(raw)).toMatch(new RegExp('<p class="[^"]*why[^"]*" data-yours="true">上一轮失败：执行器没有登录，需要你先登录一次</p>'
       + `<details class="[^"]*"><summary>详细</summary><q class="[^"]*">${raw.replace(/[.?]/g, '\\$&')}</q></details>`));
-    expect(drawn('connect ECONNREFUSED 127.0.0.1:8443')).toMatch(/上一轮失败：连不上执行器，过一会儿再试一次<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
+    // S7c 1: a code of the network in what the executor said is the executor's own report. It is quoted, and nothing of ours is said over it.
+    expect(drawn('connect ECONNREFUSED 127.0.0.1:8443')).toMatch(/上一轮失败：<q[^>]*>connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
+    expect(drawn('connect ECONNREFUSED 127.0.0.1:8443')).not.toContain('连不上执行器');
     // Not open until asked for: a closed <details> shows its summary only.
     expect(drawn(raw)).not.toMatch(/<details[^>]*\sopen/);
   });
 
-  it('leaves an error it has no sentence for as the executor said it, set apart as a quotation, with nothing folded', () => {
+  it('leaves an error it has no sentence for as the executor said it: its first sentence on the line as a quotation, the whole of it folded (S7c 1)', () => {
     const html = drawn('导出目录读不出来：EACCES exports/');
-    expect(html).toMatch(/<p class="[^"]*why[^"]*" data-yours="true">上一轮失败：<q class="[^"]*">导出目录读不出来：EACCES exports\/<\/q><\/p>/);
-    expect(html).not.toContain('<details');
+    expect(html).toMatch(/<p class="[^"]*why[^"]*" data-yours="true">上一轮失败：<q class="[^"]*">导出目录读不出来：EACCES exports\/<\/q><\/p><details class="[^"]*"><summary>详细<\/summary><q class="[^"]*">导出目录读不出来：EACCES exports\/<\/q><\/details>/);
+    const long = '导出目录读不出来。原因是 EACCES exports/，请检查目录权限\n  at export (file.js:10)';
+    expect(drawn(long)).toMatch(/上一轮失败：<q class="[^"]*">导出目录读不出来<\/q><\/p><details class="[^"]*"><summary>详细<\/summary><q class="[^"]*">导出目录读不出来。原因是 EACCES exports\/，请检查目录权限\n  at export \(file\.js:10\)<\/q><\/details>/);
   });
 
   it('does the same in 动态 for the update that ended the run, and leaves what a finished run said alone', () => {
     const ended = (fields: Partial<WorkEvent>): WorkEvent => ({ seq: 1, id: 'event_1', type: 'run_finished', at: NOW, workId: 'work_a', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt', title: '执行结束：失败', ...fields });
     const none = { events: [], decisions: [], items: [] };
-    expect(workEventWords(ended({ detail: 'connect ECONNREFUSED 127.0.0.1:8443' }), none))
-      .toEqual({ who: '系统', title: '执行结束：失败', detail: '连不上执行器，过一会儿再试一次', said: 'connect ECONNREFUSED 127.0.0.1:8443' });
+    expect(workEventWords(ended({ detail: 'HTTP 401 Unauthorized' }), none))
+      .toEqual({ who: '系统', title: '执行结束：失败', detail: '执行器没有登录，需要你先登录一次', said: 'HTTP 401 Unauthorized' });
+    // S7c 1: a code of the network in what the executor said stays what the executor said.
+    expect(workEventWords(ended({ detail: 'connect ECONNREFUSED 127.0.0.1:8443' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: 'connect ECONNREFUSED 127.0.0.1:8443' });
     expect(workEventWords(ended({ detail: '导出目录读不出来：EACCES exports/' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: '导出目录读不出来：EACCES exports/' });
     // A run that finished its work reports what it did. A report that mentions a timeout it fixed is not an error.
     expect(workEventWords(ended({ source: 'self_report', title: '执行结束：完成', detail: '把请求的 timeout 从 5 秒改成了 30 秒' }), none).detail).toBe('把请求的 timeout 从 5 秒改成了 30 秒');

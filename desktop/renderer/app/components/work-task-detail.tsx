@@ -1,13 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workPlainError, workRunOutcome, workSourceLabels, workStartButton, workStartedWith, workTold,
+  workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
-import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
+import { workOwnerKinds, workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
-import { WorkMore, WorkOwnerButton, WorkSaid, WorkStateMark, WorkWhy } from './work-task-card';
+import { WorkFailureLine, WorkMore, WorkOwnerButton, WorkSaid, WorkStateMark, WorkWhy } from './work-task-card';
 import styles from './work-board.module.scss';
 
 export interface WorkTaskAction { label: string; run: () => void; danger?: boolean }
@@ -275,10 +275,12 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           const records = (item.executions || []).filter(row => row.taskId === id);
           const execution = records.find(row => !row.late) || records[0];
           // A round the Being did itself has no executor record, and a lost one is over whatever its executor still shows.
-          const outcome = workSelfRun(id) ? (!execution ? '还在做' : execution.status === 'done' ? '做完了' : '放下了，没做完')
+          const outcome = workSelfRun(id) ? workSelfRoundEnd(execution)
             : execution?.lost ? '执行器失联，按没做成算' : workRunOutcome(run, execution?.deliveryVersion);
           // What the executor said when the round failed. Its own record of the run may not have it; the task service kept it with the round.
+          // A round the client could not reach has the task service's mark, and nothing an executor said is read for that.
           const error = run?.error || execution?.error;
+          const words = workFailureWords(error, !!execution?.lost || execution?.failure?.kind === 'executor_unreachable');
           return <details key={id}>
             <summary><strong>第 {index + 1} 轮</strong>
               <span>{nameOf(workSelfRun(id) ? workSelfExecutor : run?.executor || execution?.executor || '')}</span>
@@ -287,8 +289,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
             </summary>
             {execution?.sideEffectsMayRemain && <p className={styles.eventDetail}>{workMayStillRun}</p>}
             {execution?.lost && records.some(row => row.late) && <p className={styles.meta}>判失联以后它又交回了结果。任务状态没有因此改变，交回的内容在「动态」里。</p>}
-            {error && (workPlainError(error) ? <><p className={styles.eventDetail}>{workPlainError(error)}</p><WorkSaid said={error} /></>
-              : <p className={styles.eventDetail}><q className={styles.said}>{error}</q></p>)}
+            {(words.plain || words.first) && <p className={styles.eventDetail}><WorkFailureLine words={words} /></p>}
+            {words.said && <WorkSaid said={words.said} />}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
             {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>
@@ -297,7 +299,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         })}
       </div> : <p className={styles.empty}>还没有执行过。{item.executor ? '执行器开始做以后，每一轮会在这里留一行。'
         : item.owner && item.owner.kind !== 'unclaimed' ? `现在由${workOwnerLabel(item.owner)}负责，还没有派给执行器。`
-          : '这个任务还在待认领：没有人负责，也没有派给执行器。点上面的「待认领」，就能交给一个人。'}</p>}
+          : `这个任务还在待认领：没有人负责，也没有派给执行器。点「${workOwnerKinds.unclaimed}」，交给自己或别人。`}</p>}
       {(item.ownerHistory?.length || 0) > 1 && <p className={styles.meta}>换过 {item.ownerHistory!.length - 1} 次负责人：{item.ownerHistory!.map(owner => workOwnerLabel(owner)).join(' → ')}</p>}
     </Section>
 

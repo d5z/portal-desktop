@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
 import WebSocket from 'ws';
-import { AgentError } from './types';
+import { AgentError, agentUnreachable } from './types';
 
 type Frame = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Connection = { write(frame: string): void; close(): void };
@@ -20,7 +20,8 @@ export class JsonRpcProcess {
     // Credentials or model payloads can occur on stderr; never forward it to UI/logs.
     child.stderr.resume();
     createInterface({ input: child.stdout }).on('line', line => this.receive(connection, line));
-    child.once('error', error => { if (this.connection === connection) this.close(error); });
+    // The executor's process did not start.
+    child.once('error', error => { if (this.connection === connection) this.close(agentUnreachable(error)); });
     child.once('exit', () => { if (this.connection === connection) this.close(); });
   }
   async openSocket(path: string) {
@@ -30,7 +31,7 @@ export class JsonRpcProcess {
     await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
     const connection = this.connection = { write: frame => socket.send(frame), close: () => socket.close() };
     socket.on('message', data => this.receive(connection, data.toString()));
-    socket.on('error', error => { if (this.connection === connection) this.close(error); });
+    socket.on('error', error => { if (this.connection === connection) this.close(agentUnreachable(error)); });
     socket.once('close', () => { if (this.connection === connection) this.close(); });
   }
   private receive(connection: Connection, text: string) {
@@ -52,15 +53,16 @@ export class JsonRpcProcess {
   private write(frame: object) { this.connection?.write(JSON.stringify({ jsonrpc: '2.0', ...frame })); }
   notify(method: string, params?: unknown) { this.write({ method, params }); }
   request<T>(method: string, params: unknown): Promise<T> {
-    if (!this.connection) return Promise.reject(new AgentError('Agent is not connected.', 503));
+    if (!this.connection) return Promise.reject(agentUnreachable(new AgentError('Agent is not connected.', 503)));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new AgentError(`Agent request timed out: ${method}`, 504)); }, 30000);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(agentUnreachable(new AgentError(`Agent request timed out: ${method}`, 504))); }, 30000);
       this.pending.set(id, { resolve, reject, timer }); this.write({ id, method, params });
     });
   }
   private fail(error: Error) { for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(error); } this.pending.clear(); }
-  close(error: Error = new AgentError('Agent connection closed.')) {
+  /** Without an error of its own the connection is simply gone: the process exited or the socket closed. */
+  close(error: Error = agentUnreachable(new AgentError('Agent connection closed.'))) {
     const connection = this.connection; this.connection = undefined;
     connection?.close(); this.fail(error); this.closed();
   }

@@ -135,7 +135,7 @@ describe('S7b 1.1 a task given away says so in its reason', () => {
     // What a person reads on the two cards. The whole sentence of DECISION-S7a-report 8.1 is on the first.
     await board.load();
     const html = show(board, 'all');
-    expect(reasons(cards(html).get('整理上次活动的照片')!)).toEqual([`交出来等人接：${reason}。还没有人负责。点右边的「待认领」，交给自己或别人。`]);
+    expect(reasons(cards(html).get('整理上次活动的照片')!)).toEqual([`交出来等人接：${reason}。还没有人负责。点「待认领」，交给自己或别人。`]);
     expect(reasons(cards(html).get('核对报名名单')!)).toEqual(['放回排队：先做急的，下午接着做']);
     expect([...cards(html).values()].map(card => [/data-state="([^"]*)"/.exec(card)![1], /<span class="[^"]*state[^"]*" data-state="queued">.*?<\/svg>([^<]*)</s.exec(card)?.[1]])).toEqual([['queued', '排队中'], ['queued', '排队中']]);
     // The record keeps that it was given away as a field of the update, and the item keeps it with where its last turn went.
@@ -194,6 +194,7 @@ describe('S7b 1.2 an update is in a reader\'s words when it is written', () => {
     const question = '「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？';
     const held = ['turn_ended', '这件事要你点头才能开工', '开工会碰到「会被外面看到的」这种事。在上面的「决定」里选一个，才会接着做。'];
     const passed = ['threshold_passed', '不用先问你，可以开工', '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。'];
+    // S7c 2: a round the Being did itself ends as the Being said the task goes. Only the one it put back was put down.
     const round = [['run_started', '开始执行：Being 自己做', ''], ['run_finished', '执行结束：放下了，没做完', '']];
     expect(record).toEqual([
       ['work_created', '任务创建：给客户发版本说明', '带 1 条检查项：客户收到了'],
@@ -204,14 +205,14 @@ describe('S7b 1.2 an update is in a reader\'s words when it is written', () => {
       ['waiting_cleared', '不用再等你点头了', '决定已下：这一类以后你自己定'],
       ['rule_created', '这个项目里碰到「会被外面看到的」这种事，以后不用先问', '在「规则与设置」里随时可以撤销。'],
       ['decision_made', `决定已下：${question} → 这一类以后你自己定`, ''],
-      passed, ...round,
+      passed, round[0], ['run_finished', '停下来，到时间再接着做', ''],
       ['turn_ended', '先停下，到时间再接着做', expect.stringMatching(/^到 \d{4}-\d\d-\d\d \d\d:\d\d$/)],
       // The same dispatch again goes ahead on the rule; the turn ends with a question.
       passed, round[0],
       ['decision_opened', '待你决定：发给哪个邮箱', ''],
-      round[1],
+      ['run_finished', '停下来问你：发给哪个邮箱', ''],
       ['turn_ended', '先停下，有件事要问你', '发给哪个邮箱'],
-      ['waiting_cleared', '结束等待：等你决定', '决定已下：市场部'],
+      ['waiting_cleared', '不再等你决定了', '决定已下：市场部'],
       ['decision_made', '决定已下：发给哪个邮箱 → 市场部', ''],
       // Once more, and the Being puts it back.
       passed, ...round,
@@ -329,13 +330,16 @@ describe('S7b 1.3 what the system wrote down is marked as the system\'s', () => 
   });
 });
 
-describe('S7b 1.4 「连不上执行器」 is said of a connection only', () => {
-  const network = '连不上执行器，过一会儿再试一次';
-  it('reads the five codes, and 「timed out」 beside a word of the network, as not being able to reach the executor', () => {
+// S7c 1 took the rule of S7b 1.4 out. S7b read five codes of a failed connection, and 「timed out」 beside a word of the
+// network, in what the executor said, and called that 「连不上执行器」. An executor that reports such a code was itself
+// reached: what it could not get to was something of its own work. So nothing an executor says is read for it any more,
+// and these tests now hold the opposite. What does say 「连不上执行器」 is in tests/work-s7c.test.ts.
+describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「连不上执行器」', () => {
+  it('has no sentence of ours for the five codes, nor for 「timed out」 beside a word of the network', () => {
     for (const error of [
       'connect ETIMEDOUT 104.18.7.192:443', 'connect ECONNREFUSED 127.0.0.1:8443', 'read ECONNRESET', 'getaddrinfo ENOTFOUND api.openai.com', 'getaddrinfo EAI_AGAIN api.openai.com',
       'Connection timed out', 'Request timed out.', 'socket hang up: the socket timed out', 'network request timed out after 30s', 'stream error: request to https://api.openai.com/v1/responses timed out',
-    ]) expect(workPlainError(error), error).toBe(network);
+    ]) expect(workPlainError(error), error).toBeUndefined();
   });
 
   it('does not say it of an executor whose own work ran out of time, nor of the word timeout by itself', () => {
@@ -357,19 +361,21 @@ describe('S7b 1.4 「连不上执行器」 is said of a connection only', () => 
     expect(await read(id)).toMatchObject({ label: '等你', stateReason: `上一轮失败：${error}` });
     await board.load();
     const card = cards(show(board, 'all')).get('跑一遍全量测试')!;
-    expect(card).toMatch(new RegExp(`<p[^>]*>上一轮失败：<q[^>]*>${error}</q></p>`));
+    // S7c 1: the first sentence on the line, as a quotation, and the whole of it folded under 「详细」.
+    expect(card).toMatch(new RegExp(`<p[^>]*>上一轮失败：<q[^>]*>${error}</q></p><details[^>]*><summary>详细</summary><q[^>]*>${error}</q></details>`));
     expect(said(card)).not.toContain('连不上');
-    expect(card).not.toContain('<summary>详细</summary>');
     const html = await opened(board, id);
     expect(said(html)).not.toContain('连不上');
     expect(said(html)).toContain(error);
 
-    // The same run failing because the executor could not be reached is said so, with what it said folded.
+    // A run whose executor reports a code of the network was reached too: Codex answered, and this is what it said.
     await send('让 Codex 跑一遍冒烟测试，做到全部通过');
     await report('agent_codex_n2', 'failed', 'stream disconnected: connect ECONNREFUSED 127.0.0.1:8443');
     await board.load();
-    expect(cards(show(board, 'all')).get('跑一遍冒烟测试')).toMatch(
-      /<p[^>]*>上一轮失败：连不上执行器，过一会儿再试一次<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
+    const refused = cards(show(board, 'all')).get('跑一遍冒烟测试')!;
+    expect(refused).toMatch(
+      /<p[^>]*>上一轮失败：<q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
+    expect(said(refused)).not.toContain('连不上执行器');
   });
 });
 
@@ -507,10 +513,10 @@ describe('S7b 1.7 a refusal names a button by the name it has on the page', () =
     expect(await atTask('end', { item_id: again, outcome: 'waiting', decision_id: card.id, reason: '等人点头' })).toMatchObject({ ok: false,
       error: { message: expect.stringContaining('这个决定已经作废了（人自己点「再执行一轮」开了工，问题不用再答），不能拿来等。') } });
 
-    // The page of one execution has a button of its own, 「再执行一次」. It is refused by that name on a run that worked.
+    // The page of one execution has the same button, by the same name (S7c 5). It is refused by that name on a run that worked.
     await report('agent_codex_n1', 'done', '版本说明发出去了');
     const retried = await network.handle(new Request('beings://desktop/api/subagent/tasks/agent_codex_n1/retry', { method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: '{}' }));
-    expect([retried.status, await retried.json()]).toEqual([409, { error: '只有没做成的那一轮才能点「再执行一次」。' }]);
+    expect([retried.status, await retried.json()]).toEqual([409, { error: '只有没做成的那一轮才能点「再执行一轮」。' }]);
 
     // The side doors a Being may not use: each says which button the person has.
     const refusal = async (verb: string, input: object) => { try { await command(verb, input); } catch (error) { return JSON.parse((error as Error).message) as Reply; } throw new Error(`${verb} was not refused`); };

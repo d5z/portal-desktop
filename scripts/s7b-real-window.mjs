@@ -261,7 +261,7 @@ try {
     const givenLines = await under('核对报名表的导出'), keptLines = await under('整理上次活动的照片');
     await part(rowOf('核对报名表的导出'), '11-card-handed-over', '带 handoff 放回的那一行');
     await part(rowOf('整理上次活动的照片'), '12-card-put-back', '只说放回的那一行');
-    check(`第 1 条 · 带 handoff 的那一行，理由句是：${givenLines.join(' ｜ ')}`, givenLines.length === 1 && givenLines[0] === `交出来等人接：${givenReason}。还没有人负责。点右边的「待认领」，交给自己或别人。`);
+    check(`第 1 条 · 带 handoff 的那一行，理由句是：${givenLines.join(' ｜ ')}`, givenLines.length === 1 && givenLines[0] === `交出来等人接：${givenReason}。还没有人负责。点「待认领」，交给自己或别人。`);
     check(`第 1 条 · 不带 handoff 的那一行，理由句没变：${keptLines.join(' ｜ ')}`, keptLines.length === 1 && keptLines[0] === `放回排队：${keptReason}`);
     const words = [flat(await rowOf('核对报名表的导出').innerText()).split(' ')[0], flat(await rowOf('整理上次活动的照片').innerText()).split(' ')[0]];
     check(`第 1 条 · 两行的状态词都还是「排队中」：${words.join('、')}`, words.every(word => word === '排队中'));
@@ -399,8 +399,9 @@ try {
     printUpdates(events);
     const started = events.find(row => /开始执行/.test(row.said));
     check(`第 6 条 · 开始执行那一条写的是界面上的名字：${started?.said}`, started?.said === `系统：开始执行：${executor}`);
-    const owner = events.find(row => /负责人改为/.test(row.said));
-    check(`第 6 条 · 负责人那一条：${owner?.said} ｜ ${owner?.detail}`, owner?.detail === `派给 ${executor} 执行，我负责`);
+    // S7c 第 4 条把这一条的句子从「负责人改为 你」改成了「你交给 <执行器界面名> 去做」；下面那句理由没变。
+    const owner = events.find(row => /你交给/.test(row.said));
+    check(`第 6 条 · 负责人那一条：${owner?.said} ｜ ${owner?.detail}`, owner?.said === `你：你交给 ${executor} 去做` && owner?.detail === `派给 ${executor} 执行，我负责`);
     check('第 6 条 · 这一页上没有内部名、没有贴在一起的中英文', !/开始执行：(?:codex|internal)|派给Codex|Codex执行/.test(await pageText()));
     check(`第 3 条 · 开始执行那一条的来源是「${started?.meta.split(' ')[0]}」`, started?.meta.split(' ')[0] === '系统记下的');
     sameAsRead(title, events, read);

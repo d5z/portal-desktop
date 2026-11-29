@@ -308,7 +308,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(told).toHaveLength(1);
     const ready = (await being('events', { since, workId: id })).events.find((event: Row) => event.type === 'delivery_ready');
     expect(told[0]).toEqual({ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'done', summary: '报名页做好了',
-      event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex' }, source: 'self_report',
+      event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex', display: 'Codex' }, source: 'self_report',
         // The task the Being is woken for is the one in its hands, so the wake-up carries 我在哪 for it.
         here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：没判', '2. 提交后能收到确认邮件：没判',
           '卡在谁：等你检查——第 1 版成果还有 2 条检查没看', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } });

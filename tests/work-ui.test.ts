@@ -269,20 +269,22 @@ describe('Work board', () => {
     expect(failed).toMatchObject({ status: 'failed', error: '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432' });
     const reason = workStateReason(backup, { runs: [failed] });
     expect(reason).toBe(`上一轮失败：${failed.error}`);
-    // S7b 1.4 reads ETIMEDOUT as 「连不上执行器」. So this error is no longer set into the line as a quotation: the line says that
-    // sentence, and the executor's own words are folded under 「详细」, a letter unchanged. (What could not be reached here was a
-    // database, which the code alone does not tell: REPORT-S7b 0.1.)
+    // S7c 1: what an executor said is never read for 「连不上执行器」. ETIMEDOUT here is the executor's own report of a database
+    // it could not get to, so the line says the first sentence of it, as a quotation, and the whole of it is folded under
+    // 「详细」, a letter unchanged. (S7b 1.4 read the code and said 「连不上执行器」 of this card, which was not so.)
     const said = (html: string) => {
-      const match = /<p[^>]*>([^<]*)<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>([^<]*)<\/q><\/details>/.exec(card(html, backup.title));
+      const match = /<p[^>]*>([^<]*)<q[^>]*>([^<]*)<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>([^<]*)<\/q><\/details>/.exec(card(html, backup.title));
       if (!match) throw new Error('No folded quotation on the card');
-      return { ours: match[1], theirs: match[2] };
+      return { ours: match[1], first: match[2], theirs: match[3] };
     };
-    const plain = '上一轮失败：连不上执行器，过一会儿再试一次';
+    const plain = '上一轮失败：';
 
     // Among the samples, which is where the wording scan reads it.
     const samples = await sampleBoard();
-    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', said: failed.error });
-    expect(said(show(samples, 'mine'))).toEqual({ ours: plain, theirs: failed.error });
+    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', first: failed.error, said: failed.error });
+    expect(samples.tasks.find(row => row.item.id === backup.id)!.plain).toBeUndefined();
+    expect(said(show(samples, 'mine'))).toEqual({ ours: plain, first: failed.error, theirs: failed.error });
+    expect(show(samples, 'mine')).not.toContain('连不上执行器');
 
     // And read from the task service: the same sentence, cut at the same place, nothing reworded or shortened.
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -301,7 +303,7 @@ describe('Work board', () => {
     // The task service's sentence is the lead and the executor's words, whole. The page keeps both: the lead, and the words under 「详细」.
     expect(board.tasks[0]).toMatchObject({ why: '上一轮失败：', said: failed.error });
     expect(board.tasks[0].why + board.tasks[0].said).toBe(reason);
-    expect(said(show(board, 'mine'))).toEqual({ ours: plain, theirs: failed.error });
+    expect(said(show(board, 'mine'))).toEqual({ ours: plain, first: failed.error, theirs: failed.error });
   });
 
   it('keeps our own sentence whole when the executor gave no error, and quotes nothing', () => {
@@ -318,8 +320,9 @@ describe('Work board', () => {
     board.open('work_sample_backup');
     expect(board.task).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, active: false, rounds: 1 });
     const html = render(board);
-    // S7b 1.4: ETIMEDOUT is read as 「连不上执行器」, and what the executor said is folded under it.
-    expect(html).toMatch(/<p[^>]*>上一轮失败：连不上执行器，过一会儿再试一次<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/details>/);
+    // S7c 1: the executor's own words on the line, and the whole of them folded under it. Nothing here says 「连不上执行器」.
+    expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/details>/);
+    expect(html).not.toContain('连不上执行器');
     expect(button(html, '再执行一轮').disabled).toBe(false);
     // A native button, in the tab order after the owner and the folded words of the executor: Tab reaches it, Enter or Space presses it.
     // The task was sent to Codex and is still yours, so there is no 接手 to offer.
@@ -1001,7 +1004,7 @@ describe('one-sentence dispatch', () => {
     expect(readable(show(board, 'unclaimed'))).toContain('整理一下上周的会议记录');
     const waiting = board.tasks.find(task => task.item.id === bareId)!;
     expect(waiting.owner).toBe('待认领');
-    expect(waiting.why).toBe('还没有检查项，不能开工。还没有人负责。点右边的「待认领」，交给自己或别人。');
+    expect(waiting.why).toBe('还没有检查项，不能开工。还没有人负责。点「待认领」，交给自己或别人。');
     expect(readable(show(board, 'unclaimed'))).toContain(waiting.why);
     expect(readable(show(board, 'all'))).toContain(waiting.why);
     expect(readable(show(board, 'mine'))).not.toContain('整理一下上周的会议记录');
@@ -1015,7 +1018,7 @@ describe('one-sentence dispatch', () => {
     // The card of the new task offers both ways out: change it, or cancel it with a reason that stays on the record.
     board.open(bareId!);
     const detail = render(board);
-    expect(readable(detail)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。点上面的「待认领」，就能交给一个人。');
+    expect(readable(detail)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。点「待认领」，交给自己或别人。');
     expect(button(detail, '改一改').disabled).toBe(false);
     expect(button(detail, '取消任务').disabled).toBe(false);
     expect(await board.cancel(bareId!, '派错了')).toBe(true);
