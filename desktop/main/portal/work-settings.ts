@@ -59,6 +59,23 @@ const keywordTouches = Object.keys(workThresholdKeywords) as WorkKeywordTouch[];
 export const keywordText = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
+ * Whether a keyword is found in a text, both as `keywordText` gives them. The keyword is looked for as one string. An
+ * end of it that is a Latin letter or a digit has to be the end of a word: no Latin letter or digit comes right before
+ * or after it there. So `deploy` is found in "deploy to prod" and in "把deploy跑一下", and not in "redeployment";
+ * `rm -rf` is found in "rm -rf build/", and not in "farm -rf" or "rm -rfv". An end that is anything else, a Chinese
+ * character or a sign, is held to nothing: 发布 is found wherever those two characters are.
+ */
+export function keywordFound(text: string, word: string) {
+  const letter = (char: string | undefined) => !!char && /[a-z0-9]/.test(char);
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    // Here the keyword is a part of a longer word when a letter of its own meets a letter of the text.
+    const part = (letter(word[0]) && letter(text[at - 1])) || (letter(word.at(-1)) && letter(text[at + word.length]));
+    if (!part) return true;
+  }
+  return false;
+}
+
+/**
  * One change to the keyword table, checked: one word is added to an entry or removed from it. A person does either. A
  * Being only adds: the table is what stops it, so it may make it stop more often and never less. Removing a word needs a reason.
  */

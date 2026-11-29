@@ -1021,8 +1021,10 @@ export class WorkNetwork {
       if (out) throw runStillOut(id, out);
       if (this.unsettled(endpoint, item, data)) throw new AgentError('任务已在安排或执行中。', 409);
       // The threshold comes last: the run would start now. When a person has to allow it first, the question is saved and nothing starts.
-      const decision = judgeThreshold(data, item, { actor, sceneId: actor.sceneId, executor: workSelfExecutor, instruction, declared, keywords });
-      if (decision) return thresholdAsk(decision, data);
+      const { ask, grant } = judgeThreshold(data, item, { actor, sceneId: actor.sceneId, executor: workSelfExecutor, instruction, declared, keywords });
+      if (ask) return thresholdAsk(ask, data);
+      // The run starts in this write, so a 「这次可以」 it goes ahead on is used up here.
+      if (grant) grant.threshold!.usedAt = Date.now();
       // Giving a task nobody owns to itself is how a Being takes it: it owns the task from this run on.
       if (item.owner?.kind !== 'being') {
         const owner = { kind: 'being' as const, since: Date.now(), reason: '派给自己，认领了这件任务' };
@@ -1042,8 +1044,8 @@ export class WorkNetwork {
   }
 
   private async startItem(endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: { dispatchId?: string; requestId?: string; executor?: string; instruction?: string;
-    /** Who asked for this run. The turn gate reads it from the `run_started` event. */
-    requestedBy?: WorkEventActor;
+    /** Who asked for this run. The threshold reads it, and the turn gate reads it from the `run_started` event. */
+    requestedBy: WorkEventActor;
     /** What the Being declared this dispatch touches. */
     declared?: WorkTouchDeclaration }) {
     const dispatchId = selection?.dispatchId;
@@ -1087,19 +1089,22 @@ export class WorkNetwork {
     if (dispatchId === undefined && current.dispatch && !current.dispatch.error && current.dispatch.expiresAt > Date.now())
       throw new AgentError('任务已交给 Being，启动时请使用接管请求 ID。', 409);
     // The threshold comes last: a new run would start now. When a person has to allow it first, the question is saved and nothing starts.
-    const [keywords, registered] = await Promise.all([this.settings.keywords(endpoint), this.projects.registered(endpoint)]);
-    // A project that was registered is its own directory. Any other one, an executor's own project, is looked up to see where it is.
+    const [keywords, registered] = await Promise.all([this.settings.keywords(endpoint), this.projects.explicit(endpoint)]);
+    // A project a person or the Being registered is its own directory. Any other one, an executor's own project or a directory
+    // that is listed only because a run worked in it, is looked up to see where it is.
     const elsewhere = (current.workdirPolicy || 'project') === 'project' && !registered.some(row => row.id === current!.projectId)
       ? (await this.snapshot()).projects.find(row => row.id === current!.projectId)?.directory : undefined;
-    const asked = await this.items.update(endpoint, state => {
+    const judged = await this.items.update(endpoint, state => {
       const item = state.items.find(row => row.id === id);
       if (!item) throw new AgentError('工作不存在。', 404);
-      const decision = judgeThreshold(state, item, { actor: automatic ? { kind: 'system', id: automatic.rule.executor } : selection?.requestedBy ?? { kind: 'human' }, sceneId,
+      const { ask, grant } = judgeThreshold(state, item, { actor: automatic ? { kind: 'system', id: automatic.rule.executor } : selection!.requestedBy, sceneId,
         executor: selection?.executor, instruction: automatic ? automatic.rule.instruction : selection?.instruction, automatic: automatic?.key, declared: selection?.declared, keywords,
         outside: elsewhere && !directoryProject(registered, elsewhere) ? elsewhere : undefined });
-      return decision && thresholdAsk(decision, state);
+      return { refusal: ask && thresholdAsk(ask, state), grant: grant?.id };
     });
-    if (asked) throw asked;
+    if (judged.refusal) throw judged.refusal;
+    // A 「这次可以」 this dispatch goes ahead on is only held for now. It is used up when the executor has answered with a run (`finishLaunch`).
+    const { grant } = judged;
     if (this.startingItems.has(key)) throw new AgentError('工作正在启动。', 409);
     signal.throwIfAborted();
     this.startingItems.set(key, launchId);
@@ -1108,7 +1113,7 @@ export class WorkNetwork {
     let refused = false;
     let runDirectory: string | undefined;
     try {
-      if (launchId) launch = { id: launchId, sceneId, status: 'starting' };
+      if (launchId) launch = { id: launchId, sceneId, status: 'starting', ...(grant ? { grant } : {}) };
       const snapshot = await this.snapshot();
       if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
       // A run that is still out is named first, with how to look at it. What is left for the next check is a run that has ended and is not collected yet.
@@ -1192,7 +1197,7 @@ export class WorkNetwork {
       }
       const receipt = await response.clone().json();
       await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision, handoff: project?.rules?.handoff, automatic: automatic?.key,
-        requestedBy: selection?.requestedBy, declared: selection?.declared });
+        requestedBy: selection?.requestedBy, declared: selection?.declared, grant });
       // The receipt names the executor this launch actually used, so a Being can tell when its choice was not followed.
       return launch
         ? Response.json({ ...receipt, executor, reused: false }, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } })
@@ -1211,11 +1216,16 @@ export class WorkNetwork {
   private async finishLaunch(endpoint: string, id: string, taskId: string, options: {
     executor: string; sceneId: string; planVersion: number; goalRevision?: WorkGoalRevision; launch?: WorkLaunch; handoff?: WorkProjectRules['handoff'];
     automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult; requestedBy?: WorkEventActor; declared?: WorkTouchDeclaration;
+    /** The decision whose 「这次可以」 the launch went ahead on. */
+    grant?: string;
   }) {
     return this.items.update(endpoint, state => {
       const saved = state.items.find(row => row.id === id)!;
       const recorded = saved.launches?.find(row => row.id === options.launch?.id);
       if (options.launch && (recorded?.recovery?.key !== options.launch.recovery?.key || recorded?.status === 'started')) return saved;
+      // The executor has answered with a run. Only now is the 「这次可以」 the launch went ahead on used up.
+      const grant = state.decisions!.find(row => row.id === options.grant)?.threshold;
+      if (grant) grant.usedAt ??= Date.now();
       if (!saved.runIds.includes(taskId)) {
         saved.runIds.push(taskId);
         recordWorkEvent(state, { type: 'run_started', workId: saved.id, runId: taskId, actor: { kind: 'system', id: options.executor }, source: 'external_receipt',
@@ -1294,7 +1304,7 @@ export class WorkNetwork {
     if (!taskId || this.runtime().endpoint !== endpoint) return status;
     const project = (await this.projects.list(endpoint)).find(row => row.id === item.projectId);
     const saved = await this.finishLaunch(endpoint, item.id, taskId, { launch, pending, executor: recovery.executor,
-      sceneId: launch.sceneId, planVersion: recovery.planVersion, goalRevision: recovery.goalRevision, handoff: project?.rules?.handoff });
+      sceneId: launch.sceneId, planVersion: recovery.planVersion, goalRevision: recovery.goalRevision, handoff: project?.rules?.handoff, grant: launch.grant });
     return this.launchStatus(endpoint, saved, launch.id);
   }
   /** `refusal` is what the executor answered when it turned the launch down. */
@@ -1313,7 +1323,7 @@ export class WorkNetwork {
     if (this.runtime().endpoint !== endpoint) return;
     try {
       if (!chosen) return await this.reportProjectChoice(endpoint, sceneId, '项目添加已取消', '用户关闭了选目录窗口，没有添加项目。');
-      const project = await this.projects.add(endpoint, { directory: chosen }, goalId);
+      const project = await this.projects.add(endpoint, { directory: chosen }, 'human', goalId);
       await this.reportProjectChoice(endpoint, sceneId, `项目已添加：${project.name}`, `目录：${project.directory}。项目 ID：${project.id}。`);
     } catch (error) {
       await this.reportProjectChoice(endpoint, sceneId, '项目添加失败', (error as Error).message).catch(() => undefined);
@@ -1495,25 +1505,40 @@ export class WorkNetwork {
       title: `配置改动：${workTouches[touch]}的关键词${change === 'added' ? '加了' : '删了'}「${word}」`, detail: reason || undefined });
     return this.settingsView(endpoint);
   }
-  /** A person allowed a dispatch the threshold had stopped, this once or from now on. It starts now, as it was asked for. */
+  /**
+   * A person allowed a dispatch the threshold had stopped, this once or from now on. It starts now, as it was asked for.
+   *
+   * The answer stands whether or not the run starts. 「这次可以」 is used up by a run that started and by nothing else, so
+   * when the start fails the task says so, where the person and the Being both read it, and says the same dispatch can be sent again.
+   */
   private async resumeDispatch(endpoint: string, decision: WorkDecision) {
     const { itemId, dispatch } = decision.threshold!;
     if (decision.choice === 'no') return;
-    // The answer stands whether or not the run starts. A start that fails is said on the task, where the person and the Being both read it.
+    let failure: string | undefined;
     try {
-      if (dispatch.automatic) return await this.dispatchRules(endpoint);
-      const actor: WorkEventActor = { kind: dispatch.by, ...(dispatch.by === 'being' ? { sceneId: dispatch.sceneId } : {}) };
-      const response = dispatch.executor === workSelfExecutor ? await this.startSelf(endpoint, itemId, actor, {}, dispatch.declared, dispatch.instruction)
-        : await this.startItem(endpoint, itemId, dispatch.sceneId!, AbortSignal.timeout(30_000), {}, undefined,
-          { executor: dispatch.executor, instruction: dispatch.instruction, requestedBy: actor, declared: dispatch.declared });
-      // An executor that refused has said so on the task already.
-      if (!response.ok) this.log('threshold', JSON.stringify({ event: 'resume-refused', itemId, status: response.status }));
+      if (dispatch.automatic) await this.dispatchRules(endpoint);
+      else {
+        const actor: WorkEventActor = { kind: dispatch.by, ...(dispatch.by === 'being' ? { sceneId: dispatch.sceneId } : {}) };
+        const response = dispatch.executor === workSelfExecutor ? await this.startSelf(endpoint, itemId, actor, {}, dispatch.declared, dispatch.instruction)
+          : await this.startItem(endpoint, itemId, dispatch.sceneId!, AbortSignal.timeout(30_000), {}, undefined,
+            { executor: dispatch.executor, instruction: dispatch.instruction, requestedBy: actor, declared: dispatch.declared });
+        if (!response.ok) failure = `执行器没有接下这次任务（HTTP ${response.status}）`;
+      }
     } catch (error) {
-      await this.items.update(endpoint, data => {
-        const item = data.items.find(row => row.id === itemId);
-        if (item) recordLaunchFailure(data, item, `人批准了这次派发，但没能按原样开工：${(error as Error).message}`, dispatch.executor);
-      });
+      failure = (error as Error).message;
     }
+    await this.items.update(endpoint, data => {
+      const item = data.items.find(row => row.id === itemId);
+      if (!item) return;
+      // A rule that starts by itself stops when its start fails, and keeps why.
+      const rule = dispatch.automatic && item[dispatch.automatic];
+      if (rule && rule.status === 'failed') failure = rule.error;
+      // A launch whose receipt did not come may have started. Nothing is said about it until that is known.
+      if (failure === undefined || item.launches?.at(-1)?.status === 'unconfirmed') return;
+      recordWorkEvent(data, { type: 'run_failed_to_start', workId: itemId, actor: { kind: 'system', id: dispatch.executor }, source: 'external_receipt', cause: { kind: 'decision', ref: decision.id },
+        title: '人批准了这次派发，没能开工；可以原样再派一次',
+        detail: `没能开工的原因：${failure}。${rule ? '这是自动规则的派发：重新启用这条规则，它会按原样再派，不用再问人。' : '原样是指同一个执行器、同一条指令、touches 不比上次多：这样再派不用再问人。换了执行器或指令、多报了条目，照常过门槛。'}` });
+    });
   }
   /** One setting changes, and the event says who changed what and why. A value that is already the current one changes nothing. */
   private async changeSetting(endpoint: string, input: { key?: unknown; value?: unknown; reason?: unknown }, actor: WorkEventActor) {
@@ -2039,6 +2064,8 @@ export class WorkNetwork {
       const goalId = await this.projectGoal(endpoint, input.goal_id);
       let directory: string;
       let created: boolean | undefined;
+      // The person picks the folder in the chooser. A directory the Being names is the Being's own registration.
+      const source = input.directory === undefined ? 'human' : 'being';
       if (input.directory === undefined) {
         const choice = this.chooseProject();
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2071,7 +2098,7 @@ export class WorkNetwork {
         if (path.relative(directory, home) === '') throw new Error('不能把用户主目录本身添加为项目目录，请选择它下面的子目录。');
         created = !info;
       }
-      const project = await this.projects.add(endpoint, { directory }, goalId);
+      const project = await this.projects.add(endpoint, { directory }, source, goalId);
       if (created !== undefined) this.log('work-project-added', JSON.stringify({ directory, created, source: 'being' }));
       return JSON.stringify({ project, usage: '用返回的 project.id 往这个项目里记任务：@task note {"title":"…","projectId":"<project.id>","checks":["…"]}，再用 @task dispatch 一件件派出。' });
     }
@@ -2283,7 +2310,7 @@ export class WorkNetwork {
         if (request.method === 'GET') return Response.json(await this.projects.registered(runtime.endpoint), { headers });
         const input = await request.json();
         const goalId = await this.projectGoal(runtime.endpoint, input?.goalId);
-        try { return Response.json(await this.projects.add(runtime.endpoint, input, goalId), { status: 201, headers }); }
+        try { return Response.json(await this.projects.add(runtime.endpoint, input, this.actor(request).kind === 'being' ? 'being' : 'human', goalId), { status: 201, headers }); }
         catch (error) { if (error instanceof AgentError) throw error; return Response.json({ error: (error as Error).message }, { status: 400, headers }); }
       }
       const [, , , , id, action] = url.pathname.split('/');
@@ -2321,8 +2348,8 @@ export class WorkNetwork {
             planVersion: launch?.planVersion, goalRevision: launch?.goalRevision });
           return Response.json(receipt, { status: 201, headers });
         }
-        // Explicit submission authorizes the imported directory for the internal runtime.
-        if (!isolated) await this.projects.add(runtime.endpoint, { directory: input.workdir });
+        // Explicit submission authorizes the imported directory for the internal runtime. Nobody registered it by that: it is listed because a run works in it.
+        if (!isolated) await this.projects.add(runtime.endpoint, { directory: input.workdir }, 'run');
       }
       if (id && !snapshot.tasks.some(task => task.id === id)) return Response.json({ error: '任务不存在。' }, { status: 404, headers });
       const task = snapshot.tasks.find(task => task.id === id);

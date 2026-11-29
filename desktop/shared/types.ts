@@ -62,7 +62,14 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
   error: '本轮执行遇到异常。打开场景查看错误详情；修正原因后再重试。',
   timeout: '尚未收到回复。打开场景核对执行记录和连接状态，确认后再重试。',
 };
-export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules }
+/** How a directory came to be in a Being's project list: a person registered it, the Being registered it, or it is there only because a run worked in it. */
+export type WorkProjectSource = 'human' | 'being' | 'run';
+export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules;
+  /**
+   * Who put the directory in the list. The threshold (D10) takes a directory for the person's own ground only when a
+   * person or the Being registered it. An executor's own project has no source: nobody registered it here.
+   */
+  source?: WorkProjectSource }
 export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
 export interface WorkSnapshot extends SceneTaskSnapshot { projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItemView[]; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; agents?: import('./work-executor').WorkAgentDescriptor[] }

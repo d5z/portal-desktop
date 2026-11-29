@@ -853,7 +853,8 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(events.events.map((event: { seq: number }) => event.seq)).toEqual([...events.events.map((event: { seq: number }) => event.seq)].sort((a, b) => a - b));
     expect(events.events.map((event: { type: string }) => event.type)).toEqual([
       'work_created', 'owner_changed', 'owner_changed', 'work_updated', 'work_updated',
-      'run_started', 'run_finished', 'delivery_ready', 'waiting_set', 'waiting_cleared', 'verdict_recorded', 'verdict_recorded', 'run_started', 'run_finished', 'delivery_ready',
+      'threshold_passed', 'run_started', 'run_finished', 'delivery_ready', 'waiting_set', 'waiting_cleared', 'verdict_recorded', 'verdict_recorded',
+      'threshold_passed', 'run_started', 'run_finished', 'delivery_ready',
       'verdict_recorded', 'verdict_recorded', 'work_completed',
     ]);
     expect(events.events).toMatchObject([
@@ -861,13 +862,15 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
       { actor: { kind: 'being' }, source: 'self_report', title: '负责人改为 Judy', detail: '没人认领，我先接' },
       { actor: { kind: 'human' }, title: '负责人改为 待认领', detail: '放回去，派给执行器跑' },
       { title: '新增检查项：数字和看板一致' }, { title: '新增检查项：移动端能看' },
+      // S5c 1.1: a person pressed 「开始」. Every such start says so, and here that no keyword was found.
+      { actor: { kind: 'human' }, source: 'human_confirmed', requestedBy: { kind: 'human' }, title: '门槛放行：人点了「开始」', detail: '这次是人点的开始，不用再问。关键词命中：无。申报过的条目：无。' },
       { runId: 'sub_run1', actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '开始执行：internal' },
       { runId: 'sub_run1', deliveryVersion: 1, source: 'self_report', cause: { kind: 'run', ref: 'sub_run1' }, title: '执行结束：完成' },
       { runId: 'sub_run1', deliveryVersion: 1, source: 'self_report', cause: { kind: 'run', ref: 'sub_run1' }, title: '成果就绪：第 1 版，1 个文件' },
       { actor: { kind: 'being' }, title: '进入等待：等外部（GitHub 回执）', detail: '等 CI 跑完' },
       { actor: { kind: 'human' }, title: '结束等待：等外部（GitHub 回执）', detail: 'CI #88 已通过' },
       { deliveryVersion: 1, source: 'verified', title: '检查通过：数字和看板一致' }, { deliveryVersion: 1, title: '检查退回：移动端能看', detail: 'iPhone SE 上表格溢出' },
-      { runId: 'sub_run2' }, { runId: 'sub_run2', deliveryVersion: 2 }, { deliveryVersion: 2, title: '成果就绪：第 2 版，1 个文件' },
+      { title: '门槛放行：人点了「开始」' }, { runId: 'sub_run2' }, { runId: 'sub_run2', deliveryVersion: 2 }, { deliveryVersion: 2, title: '成果就绪：第 2 版，1 个文件' },
       { deliveryVersion: 2 }, { deliveryVersion: 2 },
       { actor: { kind: 'human' }, source: 'human_confirmed', deliveryVersion: 2, title: '任务完成：出一份周报', detail: '两条都过了' },
     ]);
@@ -1165,15 +1168,17 @@ it('records a deferred decision, a run that could not start and a deleted task a
     expect((await request(`work/items/${id}`, 'DELETE')).status).toBe(200);
 
     const read = await events({ since });
-    expect(read).toMatchObject({ latest: since + 4, hasMore: false });
+    // S5c 1.1: the person's 「开始」 is on the record before the executor answers, so it is there when the executor refuses.
+    expect(read).toMatchObject({ latest: since + 5, hasMore: false });
     expect(read.events.map((event: { type: string; seq: number }) => [event.seq, event.type])).toEqual([
-      [since + 1, 'decision_opened'], [since + 2, 'decision_deferred'], [since + 3, 'run_failed_to_start'], [since + 4, 'work_deleted']]);
+      [since + 1, 'decision_opened'], [since + 2, 'decision_deferred'], [since + 3, 'threshold_passed'], [since + 4, 'run_failed_to_start'], [since + 5, 'work_deleted']]);
     expect(read.events[1]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', cause: { kind: 'decision', ref: decision.id }, title: '决定暂缓：什么时候做', detail: expect.stringContaining('等客户回信') });
-    expect(read.events[2]).toMatchObject({ workId: id, actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '没能开始执行：写一份调研', detail: '执行器没有接下这次任务（HTTP 409）：{"error":"Portal 正在重启，暂时不能接任务"}' });
-    expect(read.events[3]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', title: '任务删除：写一份调研' });
+    expect(read.events[2]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', title: '门槛放行：人点了「开始」' });
+    expect(read.events[3]).toMatchObject({ workId: id, actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '没能开始执行：写一份调研', detail: '执行器没有接下这次任务（HTTP 409）：{"error":"Portal 正在重启，暂时不能接任务"}' });
+    expect(read.events[4]).toMatchObject({ workId: id, actor: { kind: 'human' }, source: 'human_confirmed', title: '任务删除：写一份调研' });
     // Reading from a later seq leaves the earlier ones out; the events endpoint agrees with the command.
-    expect((await events({ since: since + 3 })).events.map((event: { type: string }) => event.type)).toEqual(['work_deleted']);
-    expect((await request(`work/events?since=${since + 1}`)).body.data.events.map((event: { type: string }) => event.type)).toEqual(['decision_deferred', 'run_failed_to_start', 'work_deleted']);
+    expect((await events({ since: since + 4 })).events.map((event: { type: string }) => event.type)).toEqual(['work_deleted']);
+    expect((await request(`work/events?since=${since + 1}`)).body.data.events.map((event: { type: string }) => event.type)).toEqual(['decision_deferred', 'threshold_passed', 'run_failed_to_start', 'work_deleted']);
     expect(await network.context('events {"since":-1}', undefined, 'scene').catch(error => error.message)).toBe('since 必须是 0 到 9007199254740991 之间的整数。');
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { WorkProject } from '../../shared/types';
+import type { WorkProject, WorkProjectSource } from '../../shared/types';
 import type { WorkProjectRules } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
@@ -26,7 +26,10 @@ export class WorkProjects {
     } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   }
   async registered(endpoint: string) { return (await this.list(endpoint)).filter(project => !project.executor); }
-  async add(endpoint: string, input: unknown, goalId?: string) {
+  /** The projects a person or the Being registered. A directory that is listed because a run worked in it is not one of them. */
+  async explicit(endpoint: string) { return (await this.list(endpoint)).filter(project => project.source === 'human' || project.source === 'being'); }
+  /** Puts a directory in the list, or finds it there. `source` says who is doing it. A directory somebody registered stays registered when a run works in it later. */
+  async add(endpoint: string, input: unknown, source: WorkProjectSource, goalId?: string) {
     const value = input as { directory?: unknown } | null;
     if (!value || typeof value.directory !== 'string' || !path.isAbsolute(value.directory)) throw new Error('请选择项目目录。');
     const directory = await realpath(value.directory);
@@ -38,9 +41,10 @@ export class WorkProjects {
         if (goalId) existing.goalId = goalId;
         delete existing.executor;
         delete existing.nativeId;
+        if (existing.source !== 'human' && existing.source !== 'being') existing.source = source;
         return existing;
       }
-      const project = { id: `proj_${randomUUID()}`, name: path.basename(directory) || directory, directory, createdAt: Date.now(), goalId };
+      const project = { id: `proj_${randomUUID()}`, name: path.basename(directory) || directory, directory, createdAt: Date.now(), goalId, source };
       projects.push(project);
       return project;
     });

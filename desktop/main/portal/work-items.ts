@@ -137,6 +137,15 @@ function endSelfRun(data: WorkData, item: WorkItem, done: boolean, at: number) {
 }
 
 /**
+ * 「这次可以」 lasts as long as the item it was said on is open and in hand. Once that item is ended as done, put back or
+ * cancelled, the answer allows nothing: a task below asks again, and so does the item's own next dispatch, also after
+ * the item is opened again. A rule a person made with 「这一类以后你自己定」 is not an answer of this kind and stays.
+ */
+function endGrants(data: WorkData, item: WorkItem, at: number) {
+  for (const row of data.decisions!) if (row.workId === item.id && row.threshold && row.status === 'decided' && row.choice === 'once') row.threshold.endedAt ??= at;
+}
+
+/**
  * Why an item cannot be completed, or nothing when it can. Completing is the one way an item becomes done, and only a
  * person confirming it gets through: a Being or an executor can ask for the check, never close the item.
  */
@@ -691,6 +700,7 @@ export class WorkItems {
       clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
       item.updatedAt = Date.now();
       endSelfRun(data, item, true, item.updatedAt);
+      endGrants(data, item, item.updatedAt);
       item.closed = { outcome: 'done', at: item.updatedAt, by: input.by, reason: note };
       item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
       recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: input.by, source,
@@ -708,6 +718,7 @@ export class WorkItems {
       clearWaiting(data, item, input.by, '任务取消，等待随之结束。');
       item.updatedAt = Date.now();
       endSelfRun(data, item, false, item.updatedAt);
+      endGrants(data, item, item.updatedAt);
       item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
       recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
       return item;
@@ -856,6 +867,7 @@ export class WorkItems {
         }
       }
       endSelfRun(data, item, outcome === 'done', at);
+      if (outcome === 'done' || outcome === 'putback') endGrants(data, item, at);
       item.updatedAt = at;
       item.lastEnd = { outcome, at, by: actor, reason: said, handle };
       recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source, outcome, handle, verdictIds,

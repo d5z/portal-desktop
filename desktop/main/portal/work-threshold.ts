@@ -1,10 +1,12 @@
 import { workEndOutcomes, workThresholdChoices, workTouches, workWaitingKinds, type WorkDecision, type WorkEventActor, type WorkItem, type WorkThresholdHit, type WorkTouch, type WorkTouchDeclaration, type WorkWaitHandle } from '../../shared/work';
 import { openDecision, recordWorkEvent, WorkError, workScene, type WorkData } from './work-items';
-import { keywordText, type WorkKeywords } from './work-settings';
+import { keywordFound, keywordText, type WorkKeywords } from './work-settings';
 
 /**
- * The threshold (D10): what is decided before a dispatch starts. Every way a run starts comes through `judgeThreshold`:
- * `@task dispatch`, 「开始」 on the page, and a rule that starts a task by itself.
+ * The threshold (D10): what is decided before a dispatch starts. Every way a run of a task starts comes through
+ * `judgeThreshold`: `@task dispatch`, 「开始」 on the page, and a rule that starts a task by itself. It is a gate for the
+ * Being and for what starts with nobody there. A person who presses 「开始」 is the one who would be asked, so the press
+ * goes ahead and is recorded.
  */
 
 const touchOrder = Object.keys(workTouches) as WorkTouch[];
@@ -29,7 +31,7 @@ export function touchDeclaration(input: { touches?: unknown; touches_reason?: un
 
 /** One dispatch, as the threshold reads it. */
 export interface ThresholdRequest {
-  /** Who asked for the run: a Being, a person, or the system for a rule that starts by itself. */
+  /** Who asked for the run: a Being, a person who pressed 「开始」, or the system for a rule that starts by itself. */
   actor: WorkEventActor;
   sceneId?: string;
   executor?: string;
@@ -61,58 +63,83 @@ function thresholdDraft(item: WorkItem, top: WorkItem, touches: WorkTouch[], req
 }
 
 /**
+ * What judging one dispatch came to. With `ask` it does not start: a person has to allow it first, on that decision.
+ * With `grant` it starts on a person's 「这次可以」, that decision, which is used up when the run has really started.
+ */
+export interface ThresholdOutcome { ask?: WorkDecision; grant?: WorkDecision }
+
+/**
  * Decides whether one dispatch of `item` may start, inside the write that would start it.
  *
- * It returns nothing when the run may start, having recorded why if the dispatch touches anything. It returns the
- * decision when a person has to allow it first: the decision is opened on the top-level item, and the dispatched item
- * waits for it. It throws when a Being's dispatch hits the keyword table and the Being declared nothing; nothing is
- * written then.
+ * It answers nothing to wait for when the run may start, having recorded why if the dispatch touches anything. It
+ * answers the decision when a person has to allow it first: the decision is opened on the top-level item, and the
+ * dispatched item waits for it. It throws when a Being's dispatch hits the keyword table on an entry the Being neither
+ * declared nor gave a reason for; nothing is written then.
+ *
+ * A dispatch a person asked for is never stopped. One event says that a person started it, which words were found and
+ * what had been declared.
  */
-export function judgeThreshold(data: WorkData, item: WorkItem, request: ThresholdRequest): WorkDecision | undefined {
+export function judgeThreshold(data: WorkData, item: WorkItem, request: ThresholdRequest): ThresholdOutcome {
   const text = keywordText([request.instruction, item.title, item.goal, item.description, item.specification].filter(Boolean).join('\n'));
-  const found: WorkThresholdHit[] = (Object.keys(request.keywords) as (keyof WorkKeywords)[]).flatMap(touch => request.keywords[touch].filter(word => text.includes(word)).map(word => ({ touch, word })));
+  const found: WorkThresholdHit[] = (Object.keys(request.keywords) as (keyof WorkKeywords)[]).flatMap(touch => request.keywords[touch].filter(word => keywordFound(text, word)).map(word => ({ touch, word })));
   const hits = request.outside ? [...found, { touch: 'others' as const, word: `工作目录 ${request.outside} 不在登记过的项目目录之下` }] : found;
   const known = new Set<WorkTouch>([...(item.touches || []), ...(request.declared?.touches || [])]);
+  if (request.actor.kind === 'human') {
+    const declared = touchOrder.filter(touch => known.has(touch));
+    recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: request.actor, source: 'human_confirmed', requestedBy: { kind: 'human' },
+      title: '门槛放行：人点了「开始」',
+      detail: `这次是人点的开始，不用再问。关键词命中：${hits.map(hit => `${hit.word}（${workTouches[hit.touch]}）`).join('、') || '无'}。申报过的条目：${names(declared) || '无'}。`,
+      threshold: { touches: declared, hits } });
+    return {};
+  }
   // A hit on an entry that was declared, on the task or with this dispatch, says nothing new.
   const stray = hits.filter(hit => !known.has(hit.touch));
   const words: Partial<Record<WorkTouch, string[]>> = {};
   if (request.actor.kind === 'being') {
-    if (stray.length && !request.declared) throw new WorkError('threshold_unconfirmed',
-      `这次派发没有开工：要做的事里有门槛词，而你没有申报碰不碰。命中：${stray.map(hit => `${hit.word}（${hit.touch} ${workTouches[hit.touch]}）`).join('；')}。`, 409,
-      { hits: stray, next_action: '碰了就带 touches:[…] 重发；没碰就带 touches:[] 和 touches_reason 重发', retryable: false });
-    // The Being has said what this dispatch touches. A hit it did not own up to goes ahead on its word, and stays on the record.
+    const reason = request.declared?.reason;
+    // Declaring one entry does not carry the others. Every entry a word was found for is declared too, or this dispatch says why it does not count.
+    if (stray.length && !reason) {
+      const said = stray.map(hit => `${hit.word}（${hit.touch} ${workTouches[hit.touch]}）`).join('；');
+      const some = request.declared?.touches.length ? names(request.declared.touches) : '';
+      throw new WorkError('threshold_unconfirmed', some ? `这次派发没有开工：你申报了${some}，要做的事里还有别的门槛词，那些条目你没有申报。命中：${said}。`
+        : `这次派发没有开工：要做的事里有门槛词，而你没有申报碰不碰。命中：${said}。`, 409,
+      { hits: stray, next_action: some ? '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发'
+        : '碰了就带 touches:[…] 重发；没碰就带 touches:[] 和 touches_reason 重发', retryable: false });
+    }
+    // The Being has said why the words do not mean what they say. The dispatch goes ahead on its word, which stays on the record as it was written.
     if (stray.length) recordWorkEvent(data, { type: 'threshold_declined', workId: item.id, actor: request.actor, source: 'self_report',
       title: `申报不碰门槛：${names([...new Set(stray.map(hit => hit.touch))])}`,
-      detail: `命中的词：${stray.map(hit => hit.word).join('、')}。Being 的理由：${request.declared!.reason || '（没有写）'}`,
-      threshold: { touches: touchOrder.filter(touch => known.has(touch)), hits: stray, reason: request.declared!.reason } });
+      detail: `命中的词：${stray.map(hit => hit.word).join('、')}。Being 的理由：${reason}`,
+      threshold: { touches: touchOrder.filter(touch => known.has(touch)), hits: stray, reason } });
   } else for (const hit of stray) {
     // Nobody is there to ask whether the word means what it says, so it counts. The rule a person makes of it covers this word only.
     known.add(hit.touch);
     if (found.includes(hit)) (words[hit.touch] ??= []).push(hit.word);
   }
   const touches = touchOrder.filter(touch => known.has(touch));
-  if (!touches.length) return;
+  if (!touches.length) return {};
 
   // A rule covers an entry in its project. One with a keyword covers it only where the keyword is found.
-  const rules = (data.authRules || []).filter(rule => !rule.revokedAt && rule.project === item.projectId && (!rule.keyword || text.includes(rule.keyword)));
+  const rules = (data.authRules || []).filter(rule => !rule.revokedAt && rule.project === item.projectId && (!rule.keyword || keywordFound(text, rule.keyword)));
   const covered = touches.flatMap(touch => rules.find(rule => rule.touch === touch) ?? []);
   let open = touches.filter(touch => !covered.some(rule => rule.touch === touch));
   let top = item;
   for (let parent = data.items.find(row => row.id === top.parentId); parent; parent = data.items.find(row => row.id === top.parentId)) top = parent;
   const allowed: WorkDecision[] = [];
-  // Only the top-level item is confirmed: what a person allowed there, a task below it does not ask again. A decision whose rule was revoked allows nothing.
+  // Only the top-level item is confirmed: what a person allowed there, a task below it does not ask again. A decision whose rule
+  // was revoked allows nothing, and neither does a 「这次可以」 whose top-level item has ended or was put back since (`endedAt`).
   if (top !== item) {
     const revoked = new Set((data.authRules || []).filter(rule => rule.revokedAt).map(rule => rule.fromDecision));
-    const cards = data.decisions!.filter(row => row.workId === top.id && row.threshold && row.status === 'decided' && row.choice !== 'no' && !revoked.has(row.id));
+    const cards = data.decisions!.filter(row => row.workId === top.id && row.threshold && row.status === 'decided' && row.choice !== 'no' && !revoked.has(row.id) && !row.threshold.endedAt);
     for (const touch of open) allowed.push(...cards.filter(row => row.threshold!.touches.includes(touch)).slice(0, 1));
     open = open.filter(touch => !allowed.some(row => row.threshold!.touches.includes(touch)));
   }
-  // 「这次可以」 allows the one dispatch it was asked about, once.
-  const grant = open.length ? data.decisions!.find(row => row.threshold?.itemId === item.id && row.status === 'decided' && row.choice === 'once' && !row.threshold.usedAt
+  // 「这次可以」 allows the one dispatch it was asked about: the same executor, the same instruction, no entry more. It is good
+  // until that dispatch has started a run (`usedAt`), so one that did not start can be sent again as it was.
+  const grant = open.length ? data.decisions!.find(row => row.threshold?.itemId === item.id && row.status === 'decided' && row.choice === 'once' && !row.threshold.usedAt && !row.threshold.endedAt
     && (row.threshold.dispatch.executor || '') === (request.executor || '') && (row.threshold.dispatch.instruction || '') === (request.instruction || '')
     && row.threshold.dispatch.automatic === request.automatic && open.every(touch => row.threshold!.touches.includes(touch))) : undefined;
   if (grant) {
-    grant.threshold!.usedAt = Date.now();
     allowed.push(grant);
     open = [];
   }
@@ -121,12 +148,12 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
     recordWorkEvent(data, { type: 'threshold_passed', workId: item.id, actor: threshold, source: 'human_confirmed', cause: allowed[0] && { kind: 'decision', ref: allowed[0].id },
       title: `门槛放行：${names(touches)}`, detail: `依据：${by.join('、')}`,
       threshold: { touches, ...(covered.length ? { rules: covered.map(rule => rule.id) } : {}), ...(allowed.length ? { decisions: [...new Set(allowed.map(row => row.id))] } : {}) } });
-    return;
+    return { grant };
   }
 
   // Asked once. Dispatching the item again while nobody has answered returns the same decision.
   const pending = data.decisions!.find(row => row.threshold?.itemId === item.id && (row.status === 'open' || row.status === 'deferred'));
-  if (pending) return pending;
+  if (pending) return { ask: pending };
   const sceneId = request.sceneId || workScene(data, item.id);
   const decision = openDecision(data, thresholdDraft(item, top, open, request), top.id, threshold, sceneId, { itemId: item.id, touches: open,
     ...(Object.keys(words).length ? { words } : {}),
@@ -142,7 +169,7 @@ export function judgeThreshold(data: WorkData, item: WorkItem, request: Threshol
       title: `交代去向：${workEndOutcomes.ask}（${workWaitingKinds.authorization}，派发被门槛拦下）`, detail: decision.question, threshold: { touches: open, decisions: [decision.id] } });
   } else recordWorkEvent(data, { type: 'waiting_set', workId: item.id, actor: threshold, source: 'external_receipt', cause: { kind: 'decision', ref: decision.id },
     title: `进入等待：${workWaitingKinds.authorization}`, detail: decision.question, threshold: { touches: open, decisions: [decision.id] } });
-  return decision;
+  return { ask: decision };
 }
 
 /** What the caller of a dispatch reads when a person has to allow it first. */

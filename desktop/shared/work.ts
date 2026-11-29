@@ -287,10 +287,14 @@ export interface WorkDecision {
    * Present on a decision that asks whether a dispatch may go ahead (D10). The decision is on the top-level item;
    * `itemId` is the item that was dispatched, `touches` the entries no rule covered, and `dispatch` what was asked for,
    * so the same dispatch starts by itself once a person allows it. `words` are the keywords an entry was found by when
-   * nobody declared it. `usedAt` is when the one dispatch that 「这次可以」 allows went ahead.
+   * nobody declared it.
+   *
+   * 「这次可以」 has a life. `usedAt` is when the one dispatch it allows had really started, a run with an ID: until then
+   * the same dispatch may be sent again. `endedAt` is when the top-level item the decision is on was ended, put back or
+   * cancelled: from then on the answer allows nothing, neither a task below it nor its own next dispatch.
    */
   threshold?: {
-    itemId: string; touches: WorkTouch[]; words?: Partial<Record<WorkTouch, string[]>>; usedAt?: number;
+    itemId: string; touches: WorkTouch[]; words?: Partial<Record<WorkTouch, string[]>>; usedAt?: number; endedAt?: number;
     dispatch: { by: WorkEventActor['kind']; sceneId?: string; executor?: string; instruction?: string; automatic?: 'handoff' | 'wakeup'; declared?: WorkTouchDeclaration };
   };
 }
@@ -331,9 +335,13 @@ export const workEventTypes = {
   budget_stop: '自己跑到上限',
   /** One setting was changed, or one word of the keyword table. Carries `setting` or `keyword`; the reason is the detail. */
   settings_changed: '配置改动',
-  /** A dispatch whose words hit the keyword table went ahead because the Being declared that it does not touch the entry. Carries `threshold`: the hits, and the Being's reason. */
+  /** A dispatch whose words hit the keyword table went ahead because the Being said why the entries it did not declare do not count. Carries `threshold`: those hits, and the Being's reason as it wrote it. */
   threshold_declined: '申报不碰门槛',
-  /** A dispatch that touches an entry went ahead without asking. Carries `threshold`: the rules, or the decisions, that cover it. */
+  /**
+   * A dispatch went ahead without asking. Carries `threshold`: the rules, or the decisions, that cover the entries it
+   * touches. One a person started with 「开始」 carries `requestedBy` and the words that were found, and is recorded
+   * whether or not any was.
+   */
   threshold_passed: '门槛放行',
   /** A person answered 「这一类以后你自己定」. Carries `threshold`: the rule that was made. */
   rule_created: '授权规则生成',
@@ -377,7 +385,7 @@ export interface WorkEvent {
   wake?: WorkEventWake;
   /** `owner_changed`, and a `work_created` whose creator is its owner from the start: who the owner is from this event on. */
   owner?: Pick<WorkOwner, 'kind' | 'id'>;
-  /** `run_started`: who asked for the run, when a person or a Being did. */
+  /** `run_started`: who asked for the run, when a person or a Being did. `threshold_passed`: the person who pressed 「开始」. */
   requestedBy?: Pick<WorkEventActor, 'kind' | 'id'>;
   /** `turn_ended`: where the item was said to go. */
   outcome?: WorkEndOutcome;
@@ -584,6 +592,8 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
+  /** The decision whose 「这次可以」 this launch goes ahead on. It is used up when the launch has started a run. */
+  grant?: string;
   recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string };
 }
 

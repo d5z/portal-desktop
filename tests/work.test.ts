@@ -294,9 +294,9 @@ it('persists projects per Being and assigns work to the closest actual directory
     await mkdir(path.join(projectDirectory, 'client'), { recursive: true });
     await mkdir(path.join(root, 'product-other'));
     const projects = new WorkProjects(path.join(root, 'records'));
-    const project = await projects.add('one', { directory: projectDirectory });
-    expect(await projects.add('one', { directory: projectDirectory })).toEqual(project);
-    const nested = await projects.add('one', { directory: path.join(projectDirectory, 'client') });
+    const project = await projects.add('one', { directory: projectDirectory }, 'human');
+    expect(await projects.add('one', { directory: projectDirectory }, 'human')).toEqual(project);
+    const nested = await projects.add('one', { directory: path.join(projectDirectory, 'client') }, 'human');
     expect(await new WorkProjects(path.join(root, 'records')).list('one')).toEqual([project, nested]);
     expect(await projects.list('two')).toEqual([]);
     expect(directoryProject([project, nested], path.join(projectDirectory, 'client', 'src'))?.id).toBe(nested.id);
@@ -306,12 +306,12 @@ it('persists projects per Being and assigns work to the closest actual directory
     expect(await new WorkProjects(path.join(root, 'records')).list('one')).toContainEqual({ ...imported, goalId: 'goal_one' });
     expect(await projects.registered('one')).toEqual([project, nested]);
     await expect(projects.setGoal('one', imported, 'goal_two')).rejects.toMatchObject({ status: 409 });
-    const registered = await projects.add('one', { directory: imported.directory });
+    const registered = await projects.add('one', { directory: imported.directory }, 'human');
     expect(registered).toMatchObject({ id: linked.id, goalId: linked.goalId });
     expect(await projects.registered('one')).toEqual([project, nested, registered]);
     await writeFile(path.join(root, 'file.txt'), 'not a directory');
-    await expect(projects.add('one', { directory: path.join(root, 'file.txt') })).rejects.toThrow('文件夹');
-    await expect(projects.add('one', { directory: 'relative/path' })).rejects.toThrow('项目目录');
+    await expect(projects.add('one', { directory: path.join(root, 'file.txt') }, 'human')).rejects.toThrow('文件夹');
+    await expect(projects.add('one', { directory: 'relative/path' }, 'human')).rejects.toThrow('项目目录');
     const tasks = publicSceneTasks({ tasks: [{ task_id: 'sub_project', scene_id: 'main', status: 'done', created_ms: 1, workdir: projectDirectory }] }, new Set(['main']));
     expect(tasks[0].workdir).toBe(projectDirectory);
   } finally { await rm(root, { recursive: true, force: true }); }

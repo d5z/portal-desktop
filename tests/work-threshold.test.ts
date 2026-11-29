@@ -5,36 +5,45 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
-import { workThresholdKeywords } from '../desktop/main/portal/work-settings';
+import { keywordFound, keywordText, workThresholdKeywords } from '../desktop/main/portal/work-settings';
 import { WorkAuthRules } from '../desktop/renderer/app/components/work-auth-rules';
-import type { SceneTask } from '../desktop/shared/types';
+import type { SceneTask, SubagentStep, WorkProject } from '../desktop/shared/types';
 import { workThresholdChoices, workTouches, type WorkAuthRule, type WorkEvent } from '../desktop/shared/work';
 import { taskChildFields, taskManual, taskManualCap, taskVerbs } from '../desktop/shared/work-task';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
 
-// S5b: the threshold (D10). A dispatch that touches something a Being does not do on its own word is stopped before it
-// starts, wherever it starts from: `@task dispatch`, 「开始」 on the page, a rule that starts a task by itself.
+// S5b and S5c: the threshold (D10). A dispatch that touches something a Being does not do on its own word is stopped
+// before it starts, when the Being asks for it with `@task dispatch` or a rule starts the task by itself. A person who
+// presses 「开始」 on the page is the one who would be asked: that dispatch goes ahead and says so on the record.
 
 const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 type Reply = Record<string, any>;
 
-/** The task service of the schedule fixture with one native executor, Codex, that this test plays, and two registered projects. */
+/**
+ * The task service of the schedule fixture with one native executor, Codex, that this test plays, and two registered
+ * projects. A run Codex was given stays `running` until the test ends it with `report`. While `executor.down` is set,
+ * Codex does not start anything: a dispatch to it fails.
+ */
 async function service() {
   const fixture = await scheduleFixture();
   closers.push(fixture.close);
   const native: SceneTask[] = [];
+  const steps = new Map<string, SubagentStep[]>();
+  const executor = { down: false };
   fixture.network.bridge = new AgentBridge([{
     id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
     list: async () => ({ projects: [], tasks: native }),
     start: async (directory, message) => {
+      if (executor.down) throw new Error('codex did not start');
       const nativeId = `n${native.length + 1}`;
       native.push({ id: `agent_codex_${nativeId}`, nativeId, executor: 'codex', workdir: directory, status: 'running', createdAt: Date.now(), sceneId: '', brief: message });
+      steps.set(nativeId, [{ at: Date.now(), kind: 'started', input: message }]);
       return nativeId;
     },
     read: async nativeId => {
       const task = native.find(row => row.nativeId === nativeId)!;
-      return { taskId: task.id, steps: [], turns: [{ task: { ...task, id: `${task.id}:turn` }, steps: [{ at: Date.now(), kind: 'started' }] }] };
+      return { taskId: task.id, steps: [], turns: [{ task: { ...task, id: `${task.id}:turn` }, steps: steps.get(nativeId)! }] };
     },
     send: async () => {}, cancel: async () => {}, close() {},
   }]);
@@ -47,6 +56,16 @@ async function service() {
   const project = await register('project'), other = await register('other');
   /** One 4-second patrol, run now. */
   const patrol = async () => { fixture.network.bridge!.invalidate(); await fixture.network.collectResults(); };
+  /** Codex ends a run and says so. */
+  const report = async (taskId: string, status: SceneTask['status'], output: string) => {
+    const task = native.find(row => row.id === taskId)!;
+    steps.get(task.nativeId!)!.push({ at: Date.now(), kind: 'message', output });
+    Object.assign(task, { status, endedAt: Date.now() });
+    await patrol();
+  };
+  /** The project records of the Being, as they are in its file, and the file. */
+  const projectFile = path.join(fixture.root, 'work-projects', createHash('sha256').update(endpoint).digest('hex') + '.json');
+  const projects = async () => JSON.parse(await readFile(projectFile, 'utf8')) as WorkProject[];
   const item = async (id: string) => (await fixture.stored()).items.find(row => row.id === id)!;
   /** A task the Being took down, in the first project unless told otherwise, with one check so that it can start. */
   const note = async (title: string, input: object = {}) => (await fixture.atTask('note', { title, checks: ['做出来能用'], projectId: project.id, ...input })).item_id as string;
@@ -59,7 +78,15 @@ async function service() {
   /** Every event the threshold itself leaves. */
   const left = async () => (await fixture.events()).filter(event => /^(?:threshold_|rule_)/.test(event.type));
   const started = async (id: string) => (await fixture.events('run_started')).filter(event => event.workId === id);
-  return { ...fixture, native, project, other, patrol, item, note, self, drop, decide, rules, left, started };
+  /** A task that a rule starts by itself, with Codex, once its one child is done; and that child done. The next patrol starts it. */
+  const armed = async (title: string) => {
+    const parent: string = (await fixture.atTask('note', { title, checks: ['办完了'], projectId: project.id, touches: [], touches_reason: '入账时还没有要对外的事' })).item_id;
+    const child = await fixture.task('定方案', { projectId: project.id, parentId: parent });
+    expect((await fixture.person(`items/${child}/complete`, 'POST', { source: 'human_confirmed' })).status).toBe(200);
+    expect((await fixture.person(`items/${parent}/automation`, 'POST', { scene_id: scene.scene_id, wakeup: { kind: 'children_done', executor: 'codex', instruction: '接着办' } })).status).toBe(200);
+    return parent;
+  };
+  return { ...fixture, native, executor, project, other, patrol, report, projectFile, projects, item, note, self, drop, decide, rules, left, started, armed };
 }
 
 /** What a dispatch that hit a keyword is told, word for word. */
@@ -251,16 +278,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
   });
 
   it('(11) a rule that starts a task by itself goes through the same threshold: a hit opens the decision, and nothing starts in silence', async () => {
-    const { atTask, task, person, patrol, item, read, decisions, decide, native, project, events, left } = await service();
-    const wakeup = { kind: 'children_done', executor: 'codex', instruction: '接着办' };
-    /** A task that is to start by itself once its one child is done, and that child done. */
-    const armed = async (title: string) => {
-      const parent: string = (await atTask('note', { title, checks: ['办完了'], projectId: project.id, touches: [], touches_reason: '入账时还没有要对外的事' })).item_id;
-      const child = await task('定方案', { projectId: project.id, parentId: parent });
-      expect((await person(`items/${child}/complete`, 'POST', { source: 'human_confirmed' })).status).toBe(200);
-      expect((await person(`items/${parent}/automation`, 'POST', { scene_id: scene.scene_id, wakeup })).status).toBe(200);
-      return parent;
-    };
+    const { patrol, item, read, decisions, decide, native, events, left, armed } = await service();
     const id = await armed('新版官网上线');
     await patrol();
     // Nobody is there to say whether the word means what it says, so it counts.
@@ -297,27 +315,26 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
     expect(await decisions()).toHaveLength(2);
   });
 
-  it('「开始」 on the page goes through it too: a hit asks the person, and 「这一类以后你自己定」 makes a rule for that word only', async () => {
-    const { task, person, decisions, decide, rules, native, project, read, left } = await service();
-    const start = (id: string) => person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex' });
-    const id = await task('发布三月版本', { projectId: project.id });
-    const stopped = await start(id);
-    expect(stopped).toEqual({ status: 409, body: ask('对外', '发布三月版本') });
+  it('「这一类以后你自己定」 on a word that counted with nobody there makes a rule for that word only', async () => {
+    const { patrol, decisions, decide, rules, native, project, read, left, armed } = await service();
+    const id = await armed('发布三月版本');
+    await patrol();
     expect(native).toEqual([]);
     expect(await read(id)).toMatchObject({ label: '等你', waiting: { kind: 'authorization' } });
     const [card] = await decisions();
-    expect(card.threshold).toMatchObject({ itemId: id, touches: ['outward'], words: { outward: ['发布'] }, dispatch: { by: 'human', executor: 'codex' } });
+    expect(card.threshold).toMatchObject({ itemId: id, touches: ['outward'], words: { outward: ['发布'] }, dispatch: { by: 'system', automatic: 'wakeup' } });
 
     expect((await decide(card.id, 'always')).status).toBe(200);
     expect(native).toHaveLength(1);
     expect(await rules()).toMatchObject([{ project: project.id, touch: 'outward', keyword: '发布', fromDecision: card.id }]);
     // The word is covered. Another word of the same entry is not.
-    const again = await task('发布四月版本', { projectId: project.id });
-    expect((await start(again)).status).toBe(201);
+    const again = await armed('发布四月版本');
+    await patrol();
     expect(native).toHaveLength(2);
     expect((await left()).filter(event => event.workId === again)).toMatchObject([{ type: 'threshold_passed', threshold: { touches: ['outward'], rules: [(await rules())[0].id] } }]);
-    const different = await task('新版上线', { projectId: project.id });
-    expect((await start(different)).body).toEqual(ask('对外', '新版上线'));
+    const different = await armed('新版上线');
+    await patrol();
+    expect((await decisions()).find(row => row.threshold?.itemId === different)).toMatchObject({ status: 'open', threshold: { touches: ['outward'], words: { outward: ['上线'] } } });
     expect(native).toHaveLength(2);
   });
 });
@@ -443,7 +460,7 @@ describe('3. after the person answers (1.3)', () => {
     expect(await started(id)).toHaveLength(runs);
   });
 
-  it('(8) only the top-level task is confirmed: what was allowed there a task below it does not ask again, and what was not is asked on the top-level task', async () => {
+  it('(8) only the top-level task is confirmed: what was allowed there a task below it does not ask again while the top-level task is in hand, and what was not is asked on the top-level task', async () => {
     const { atTask, note, self, drop, decide, decisions, read, left, started, item } = await service();
     const top = await note('办新品发布会');
     const { children } = await atTask('plan', { item_id: top, children: [{ title: '订场地', checks: ['订好了'] }, { title: '请嘉宾', checks: ['都回复了'] }] });
@@ -451,11 +468,11 @@ describe('3. after the person answers (1.3)', () => {
     const below = await atTask('plan', { item_id: guests, children: [{ title: '写邀请函', checks: ['写好了'] }] });
     const letter: string = below.children[0].item_id;
 
-    // The top-level task is asked about and allowed once.
+    // The top-level task is asked about and allowed once. From then on it is in the Being's hands.
     const asked = await self(top, { touches: ['outward'] });
     expect(asked).toEqual(ask('对外', '办新品发布会'));
     await decide(asked.decision_id, 'once');
-    await drop(top);
+    expect(await read(top)).toMatchObject({ label: '在做', nextActor: 'being' });
 
     // A task below it touches the same entry: it goes ahead, and the event names that decision.
     expect(await self(venue, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做' });
@@ -466,10 +483,6 @@ describe('3. after the person answers (1.3)', () => {
     expect(await self(letter, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做' });
     await drop(letter);
     expect(await decisions()).toHaveLength(1);
-    // The top-level task itself was allowed that once: its own next dispatch asks again.
-    const repeat = await self(top, { touches: ['outward'] });
-    expect(repeat).toEqual(ask('对外', '办新品发布会'));
-    await decide(repeat.decision_id, 'no');
 
     // An entry nobody allowed is asked about, and the decision is on the top-level task, about the task below.
     const spend = await self(venue, { touches: ['outward', 'spend'] });
@@ -478,7 +491,7 @@ describe('3. after the person answers (1.3)', () => {
     expect(card).toMatchObject({ workId: top, status: 'open', question: '「订场地」（「办新品发布会」下面的一件）要开工，会碰到：花钱。要做的是：订场地。可以吗？',
       threshold: { itemId: venue, touches: ['spend'] } });
     expect(await read(venue)).toMatchObject({ label: '等你', nextActor: 'you', waiting: { kind: 'authorization', handle: { kind: 'decision', ref: card.id } } });
-    expect(await read(top)).toMatchObject({ label: '排队中' });
+    expect(await read(top)).toMatchObject({ label: '在做' });
     expect(await read(top)).not.toHaveProperty('waiting');
     expect(await started(venue)).toHaveLength(1);
     // Allowed, the task below starts, and from then on that entry is settled for the tree as well.
@@ -486,9 +499,24 @@ describe('3. after the person answers (1.3)', () => {
     expect(await started(venue)).toHaveLength(2);
     expect(await item(venue)).toMatchObject({ activeRun: { taskId: expect.stringMatching(/^self_/) } });
     expect(await self(guests, { touches: ['spend'] })).toMatchObject({ ok: true, label: '在做' });
-    // An answer of 「不做」 on the top-level task allows nothing below it.
     await drop(guests);
-    expect(await self(guests, { touches: ['irreversible'] })).toEqual(ask('不可逆', '办新品发布会'));
+
+    // An answer of 「不做」 on the top-level task allows nothing below it: the next task that touches the entry is asked about again.
+    const refused = await self(guests, { touches: ['irreversible'] });
+    expect(refused).toEqual(ask('不可逆', '办新品发布会'));
+    await decide(refused.decision_id, 'no');
+    const second = await self(letter, { touches: ['irreversible'] });
+    expect(second).toEqual(ask('不可逆', '办新品发布会'));
+    expect(second.decision_id).not.toBe(refused.decision_id);
+    await decide(second.decision_id, 'no');
+
+    // S5c 1.3: put back, the top-level task takes its 「这次可以」 with it. Its own next dispatch asks again, and so does a task below it, for both entries.
+    await drop(top);
+    expect((await decisions()).filter(row => row.choice === 'once').map(row => row.threshold)).toMatchObject([{ endedAt: expect.any(Number) }, { endedAt: expect.any(Number) }]);
+    const repeat = await self(top, { touches: ['outward'] });
+    expect(repeat).toEqual(ask('对外', '办新品发布会'));
+    expect(repeat.decision_id).not.toBe(asked.decision_id);
+    expect(await self(guests, { touches: ['outward', 'spend'] })).toEqual(ask('对外、花钱', '办新品发布会'));
   });
 
   it('putting a task back takes the question of its dispatch back with it, and a task below stops waiting when its top-level task is put back', async () => {
@@ -587,13 +615,15 @@ describe('4. the keyword table (1.4)', () => {
   });
 });
 
-describe('5. the manual (1.5)', () => {
-  it('(10) is at most 800 characters, and says each of the five values in a word, that touches:[] needs a reason, and that a stopped dispatch waits for a person', () => {
+describe('5. the manual (1.5, S5c 1.7)', () => {
+  it('(10) is at most 800 characters, and says each of the five values in a word, that touches:[] needs a reason, that an entry left out is refused, and that a stopped dispatch waits for a person', () => {
     expect(taskManualCap).toBe(800);
     expect([...taskManual].length).toBeLessThanOrEqual(800);
     for (const said of ['irreversible 不可逆', 'outward 对外', 'spend 花钱', 'others 别人的', 'ambiguous 歧义', '不碰写 touches:[] 带 touches_reason', '被拦等人拍板'])
       expect(taskManual).toContain(said);
     expect(taskManual).toContain('入账、拆、派可带 touches:[…] 申报碰什么');
+    // S5c 1.2: declaring one entry does not carry the others.
+    expect(taskManual).toContain('漏报被拒，补报或带 touches_reason');
     // Every value the manual names is one the service takes, and it names all of them.
     expect([...taskManual.matchAll(/(\w+) (?:不可逆|对外|花钱|别人的|歧义)/g)].map(match => match[1])).toEqual(Object.keys(workTouches));
   });
@@ -631,5 +661,327 @@ describe('6. the list of rules on the page (1.3)', () => {
     expect((await person('rules')).body).toEqual({ ok: true, data: [made] });
     expect((await person(`rules/${made.id}/revoke`, 'POST', { revokedBy: '你' })).body.data).toMatchObject({ id: made.id, revokedAt: expect.any(Number) });
     expect(list(await rules())).toContain('<strong>已撤销</strong>');
+  });
+});
+
+describe('7. a person presses 「开始」 (S5c 1.1)', () => {
+  it('starts at once whatever the words say and whatever was declared: no decision, no 409, and one event that says a person pressed it, which words were found and what was declared', async () => {
+    const { task, note, person, decisions, native, project, read, left, started } = await service();
+    const start = (id: string, input: object = {}) => person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex', ...input });
+    const passed = async (id: string) => (await left()).filter(event => event.workId === id).map(event => [event.type, event.actor.kind, event.source, event.requestedBy, event.title, event.detail, event.threshold]);
+    const pressed = (detail: string, threshold: object) => [['threshold_passed', 'human', 'human_confirmed', { kind: 'human' }, '门槛放行：人点了「开始」', detail, threshold]];
+
+    // Words of two entries, in the title and in the instruction.
+    const id = await task('发布三月版本', { projectId: project.id });
+    expect(await start(id, { instruction: '先购买域名再部署' })).toMatchObject({ status: 201, body: { task_id: 'agent_codex_n1', executor: 'codex', reused: false } });
+    expect(native).toHaveLength(1);
+    expect(await decisions()).toEqual([]);
+    expect(await read(id)).toMatchObject({ label: '在做', nextActor: 'executor' });
+    expect(await read(id)).not.toHaveProperty('waiting');
+    expect(await passed(id)).toEqual(pressed('这次是人点的开始，不用再问。关键词命中：部署（对外）、发布（对外）、购买（花钱）。申报过的条目：无。',
+      { touches: [], hits: [{ touch: 'outward', word: '部署' }, { touch: 'outward', word: '发布' }, { touch: 'spend', word: '购买' }] }));
+    expect(await started(id)).toMatchObject([{ requestedBy: { kind: 'human' } }]);
+
+    // What the Being declared on the task goes ahead the same way, and the event lists it.
+    const declared = await note('给客户发版本说明', { touches: ['spend', 'outward'] });
+    expect((await start(declared)).status).toBe(201);
+    expect(await passed(declared)).toEqual(pressed('这次是人点的开始，不用再问。关键词命中：无。申报过的条目：对外、花钱。', { touches: ['outward', 'spend'], hits: [] }));
+    // A press that hits nothing and touches nothing is on the record too.
+    const plain = await task('写周报', { projectId: project.id });
+    expect((await start(plain)).status).toBe(201);
+    expect(await passed(plain)).toEqual(pressed('这次是人点的开始，不用再问。关键词命中：无。申报过的条目：无。', { touches: [], hits: [] }));
+    expect(native).toHaveLength(3);
+    expect(await decisions()).toEqual([]);
+    expect((await left()).map(event => event.type)).toEqual(['threshold_passed', 'threshold_passed', 'threshold_passed']);
+  });
+
+  it('cannot be claimed by a Being: its dispatch is the Being\'s whatever it writes into it, by @task dispatch, by @work run and on the route', async () => {
+    const { atTask, command, being, person, note, native, decisions, started, left, network } = await service();
+    const id = await note('发布三月版本');
+    const stopped = unconfirmed(['outward', '发布']);
+    // @task dispatch takes no field that says who is asking.
+    for (const field of ['requestedBy', 'actor', 'by', 'human'])
+      expect(await atTask('dispatch', { item_id: id, executor: 'codex', [field]: { kind: 'human' } })).toEqual({ ok: false, error: { code: 'invalid_argument', message: `@task dispatch 不收这些字段：${field}。` },
+        next_action: `@task dispatch 能填的字段：${taskVerbs.dispatch.join('、')}`, retryable: false });
+    expect(taskVerbs.dispatch).toEqual(['item_id', 'executor', 'instruction', 'touches', 'touches_reason']);
+    expect(await atTask('dispatch', { item_id: id, executor: 'codex' })).toEqual(stopped);
+    // With no chat to name, it is still the Being's.
+    expect(JSON.parse(await network.task(`dispatch ${JSON.stringify({ item_id: id, executor: 'codex' })}`))).toMatchObject({ ok: false });
+    // The older command of the same channel drops what it does not know, and is stopped the same way.
+    await expect(command('run', { item_id: id, executor: 'codex', requestedBy: { kind: 'human' }, actor: { kind: 'human' } })).rejects.toThrow('threshold_unconfirmed');
+    // The route, asked by the Being, reads who is asking from the request and not from what the request says about itself.
+    expect(await being(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex', requestedBy: { kind: 'human' }, actor: { kind: 'human' } })).toEqual({ status: 409, body: stopped });
+    expect(native).toEqual([]);
+    expect(await started(id)).toEqual([]);
+    expect(await left()).toEqual([]);
+    expect(await decisions()).toEqual([]);
+
+    // The same task, when a person presses 「开始」 on the page.
+    expect((await person(`items/${id}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'codex' })).status).toBe(201);
+    expect(native).toHaveLength(1);
+    expect(await left()).toMatchObject([{ type: 'threshold_passed', actor: { kind: 'human' }, title: '门槛放行：人点了「开始」' }]);
+  });
+});
+
+describe('8. declaring one entry does not carry the others (S5c 1.2)', () => {
+  it('refuses a dispatch that declares one entry and hits another, naming only what was not declared; with the entry declared it is asked about; with a reason it goes by on the Being\'s word, as written', async () => {
+    const { note, self, drop, decide, decisions, left, started, events } = await service();
+    const id = await note('给客户发版本说明');
+    const instruction = '先购买邮件群发额度，再按模板发';
+    const partial = { ok: false, error: { code: 'threshold_unconfirmed', message: '这次派发没有开工：你申报了对外，要做的事里还有别的门槛词，那些条目你没有申报。命中：购买（spend 花钱）。' },
+      hits: [{ touch: 'spend', word: '购买' }], next_action: '碰了就把这些条目也写进 touches 重发；没碰就照原来的 touches 带上 touches_reason（为什么不算）重发', retryable: false };
+    expect(await self(id, { touches: ['outward'], instruction })).toEqual(partial);
+    // A reason of spaces is no reason.
+    expect(await self(id, { touches: ['outward'], touches_reason: '  ', instruction })).toEqual(partial);
+    expect(await started(id)).toEqual([]);
+    expect(await left()).toEqual([]);
+    expect(await decisions()).toEqual([]);
+
+    // Declared too, the entry is asked about with the other.
+    const both = await self(id, { touches: ['outward', 'spend'], instruction });
+    expect(both).toEqual(ask('对外、花钱', '给客户发版本说明'));
+    await decide(both.decision_id, 'no');
+    expect(await left()).toEqual([]);
+
+    // With a reason the entry goes by, and the reason is on the record as the Being wrote it. The entry it declared is asked about as before.
+    const reason = '额度上个月买过了，这次不花钱';
+    const reasoned = await self(id, { touches: ['outward'], touches_reason: `  ${reason} `, instruction });
+    expect(reasoned).toEqual(ask('对外', '给客户发版本说明'));
+    expect((await left()).map(event => [event.type, event.workId, event.actor.kind, event.source, event.title, event.detail, event.threshold])).toEqual([
+      ['threshold_declined', id, 'being', 'self_report', '申报不碰门槛：花钱', `命中的词：购买。Being 的理由：${reason}`, { touches: ['outward'], hits: [{ touch: 'spend', word: '购买' }], reason }]]);
+
+    // An entry that is declared and covered by a rule goes ahead as it did (S5b). The other one still needs its own answer.
+    await decide(reasoned.decision_id, 'always');
+    expect(await started(id)).toHaveLength(1);
+    await drop(id);
+    const next = await note('给渠道发报价单');
+    expect(await self(next, { touches: ['outward'], instruction: '顺手把订阅续上' })).toMatchObject({ ok: false, error: { code: 'threshold_unconfirmed' }, hits: [{ touch: 'spend', word: '订阅' }] });
+    expect(await self(next, { touches: ['outward'], touches_reason: '续订是下个月的事，这次只发报价', instruction: '顺手把订阅续上' })).toMatchObject({ ok: true, label: '在做' });
+    expect((await left()).filter(event => event.workId === next).map(event => [event.type, event.detail])).toEqual([
+      ['threshold_declined', '命中的词：订阅。Being 的理由：续订是下个月的事，这次只发报价'], ['threshold_passed', expect.stringMatching(/^依据：规则 rule_/)]]);
+
+    // What the task declared when it was taken down counts like what the dispatch declares: only the other entry is named.
+    const noted = await note('续费域名', { touches: ['spend'] });
+    expect(await self(noted, { instruction: '续完发布公告' })).toEqual(unconfirmed(['outward', '发布']));
+    // No event says a reason was not written: there is none without one.
+    expect(JSON.stringify(await events())).not.toContain('没有写');
+  });
+});
+
+describe('9. how long 「这次可以」 lasts (S5c 1.3, 1.4)', () => {
+  it('1.3 ends with the top-level task: allowed once, a task below goes ahead; after the top-level task is done and opened again, the task below asks again, and so does the top-level task', async () => {
+    const { atTask, note, self, drop, decide, decisions, person, read, left, rules } = await service();
+    const top = await note('办新品发布会');
+    const { children } = await atTask('plan', { item_id: top, children: [{ title: '订场地', checks: ['订好了'] }] });
+    const venue: string = children[0].item_id;
+    const asked = await self(top, { touches: ['outward'] });
+    await decide(asked.decision_id, 'once');
+    // While the top-level task is in hand, the task below goes ahead on that answer.
+    expect(await self(venue, { touches: ['outward'] })).toMatchObject({ ok: true, label: '在做' });
+    expect((await left()).filter(event => event.workId === venue)).toMatchObject([{ type: 'threshold_passed', threshold: { touches: ['outward'], decisions: [asked.decision_id] } }]);
+    await drop(venue);
+    expect((await decisions())[0].threshold).not.toHaveProperty('endedAt');
+
+    // The top-level task is done.
+    expect(await atTask('verify', { item_id: top, check: 1, result: 'pass', evidence: '彩排走完一遍，签到表 sha256 9f2c' })).toMatchObject({ ok: true });
+    expect(await atTask('end', { item_id: top, outcome: 'done', reason: '发布会办完了' })).toMatchObject({ ok: true, label: '已做完' });
+    expect((await decisions())[0]).toMatchObject({ status: 'decided', choice: 'once', threshold: { usedAt: expect.any(Number), endedAt: expect.any(Number) } });
+    // A person opens it again.
+    expect((await person(`items/${top}/reopen`, 'POST', { reason: '还要补一场' })).status).toBe(200);
+    expect(await read(top)).not.toHaveProperty('closed');
+
+    // The same entry on the task below is asked about again, on a new decision.
+    const again = await self(venue, { touches: ['outward'] });
+    expect(again).toEqual(ask('对外', '办新品发布会'));
+    expect(again.decision_id).not.toBe(asked.decision_id);
+    expect(await decisions()).toHaveLength(2);
+    expect((await left()).filter(event => event.workId === venue)).toHaveLength(1);
+    // So is the top-level task's own next dispatch.
+    await decide(again.decision_id, 'no');
+    const own = await self(top, { touches: ['outward'] });
+    expect(own).toEqual(ask('对外', '办新品发布会'));
+    expect(new Set([asked.decision_id, again.decision_id, own.decision_id]).size).toBe(3);
+    expect(await rules()).toEqual([]);
+  });
+
+  it('1.4 is used up when the executor has really started: Codex does not start, the answer stays, the same dispatch again starts with no new decision, and a third one asks again', async () => {
+    const { atTask, note, decide, decisions, native, executor, read, left, events, report, started } = await service();
+    const id = await note('给客户发版本说明');
+    const dispatch = { item_id: id, executor: 'codex', instruction: '按邮件模板发', touches: ['outward'] };
+    const asked = await atTask('dispatch', dispatch);
+    expect(asked).toEqual(ask('对外', '给客户发版本说明'));
+
+    // The person allows it, and Codex does not start.
+    executor.down = true;
+    expect((await decide(asked.decision_id, 'once')).body).toMatchObject({ ok: true, data: { status: 'decided', choice: 'once' } });
+    expect(native).toEqual([]);
+    expect(await started(id)).toEqual([]);
+    expect((await decisions())[0].threshold).not.toHaveProperty('usedAt');
+    const failed = async () => (await events('run_failed_to_start')).filter(event => event.workId === id);
+    expect((await failed()).at(-1)).toEqual(expect.objectContaining({ title: '人批准了这次派发，没能开工；可以原样再派一次', cause: { kind: 'decision', ref: asked.decision_id },
+      detail: expect.stringMatching(/^没能开工的原因：.+。原样是指同一个执行器、同一条指令、touches 不比上次多：这样再派不用再问人。换了执行器或指令、多报了条目，照常过门槛。$/) }));
+    expect(await read(id)).not.toHaveProperty('waiting');
+
+    // Codex is back. The same dispatch, as it was, starts, and nobody is asked a second time.
+    executor.down = false;
+    expect(await atTask('dispatch', dispatch)).toMatchObject({ ok: true, label: '在做', nextActor: 'executor', run_id: 'agent_codex_n1', executor: 'codex' });
+    expect(native).toHaveLength(1);
+    expect(await decisions()).toHaveLength(1);
+    expect((await decisions())[0].threshold).toMatchObject({ usedAt: expect.any(Number) });
+    expect((await left()).at(-1)).toMatchObject({ type: 'threshold_passed', workId: id, detail: `依据：决定 ${asked.decision_id}（这次可以）`, threshold: { touches: ['outward'], decisions: [asked.decision_id] } });
+
+    // It was good for one start. When that run has ended, the same dispatch a third time is asked about again.
+    await report('agent_codex_n1', 'failed', '邮件服务拒绝了');
+    const third = await atTask('dispatch', dispatch);
+    expect(third).toEqual(ask('对外', '给客户发版本说明'));
+    expect(third.decision_id).not.toBe(asked.decision_id);
+    expect((await decisions()).map(row => row.status).sort()).toEqual(['decided', 'open']);
+    expect(native).toHaveLength(1);
+  });
+
+  it('1.4 the answer that stayed covers the dispatch as it was and no other: another instruction or one entry more is asked about, and the dispatch as it was still starts', async () => {
+    const { atTask, note, decide, decisions, native, executor, started } = await service();
+    const id = await note('给客户发版本说明');
+    const dispatch = { item_id: id, executor: 'codex', instruction: '按邮件模板发', touches: ['outward'] };
+    const asked = await atTask('dispatch', dispatch);
+    executor.down = true;
+    await decide(asked.decision_id, 'once');
+    executor.down = false;
+    expect(native).toEqual([]);
+
+    // Another instruction is another dispatch.
+    const changed = await atTask('dispatch', { ...dispatch, instruction: '按邮件模板发，抄送全体渠道' });
+    expect(changed).toEqual(ask('对外', '给客户发版本说明'));
+    expect(changed.decision_id).not.toBe(asked.decision_id);
+    await decide(changed.decision_id, 'no');
+    // So is one that touches more.
+    const more = await atTask('dispatch', { ...dispatch, touches: ['outward', 'spend'] });
+    expect(more).toEqual(ask('对外、花钱', '给客户发版本说明'));
+    await decide(more.decision_id, 'no');
+    // And another executor.
+    const self = await atTask('dispatch', { ...dispatch, executor: 'self' });
+    expect(self).toEqual(ask('对外', '给客户发版本说明'));
+    await decide(self.decision_id, 'no');
+    expect(await started(id)).toEqual([]);
+
+    // The dispatch as it was has kept its answer through all of that.
+    expect(await atTask('dispatch', dispatch)).toMatchObject({ ok: true, label: '在做', run_id: 'agent_codex_n1' });
+    expect(await decisions()).toHaveLength(4);
+    expect((await decisions()).find(row => row.id === asked.decision_id)!.threshold).toMatchObject({ usedAt: expect.any(Number) });
+  });
+
+  it('1.4 a rule that starts a task by itself keeps the answer too when the executor does not start: the rule stops, the task says why and what to do, and opened again the rule starts the task with no new decision', async () => {
+    const { patrol, person, decisions, decide, native, executor, item, events, armed } = await service();
+    const id = await armed('新版官网上线');
+    await patrol();
+    const [card] = await decisions();
+    executor.down = true;
+    expect((await decide(card.id, 'once')).status).toBe(200);
+    expect(native).toEqual([]);
+    expect((await decisions())[0].threshold).not.toHaveProperty('usedAt');
+    expect(await item(id)).toMatchObject({ runIds: [], wakeup: { status: 'failed' } });
+    expect((await events('run_failed_to_start')).filter(event => event.workId === id).at(-1)).toMatchObject({ title: '人批准了这次派发，没能开工；可以原样再派一次', cause: { kind: 'decision', ref: card.id },
+      detail: expect.stringMatching(/^没能开工的原因：启动失败（502）.*。这是自动规则的派发：重新启用这条规则，它会按原样再派，不用再问人。$/) });
+
+    // The person opens the rule again, as it was.
+    executor.down = false;
+    expect((await person(`items/${id}/automation`, 'POST', { scene_id: scene.scene_id, wakeup: { kind: 'children_done', executor: 'codex', instruction: '接着办' } })).status).toBe(200);
+    await patrol();
+    expect(native).toHaveLength(1);
+    expect(await decisions()).toHaveLength(1);
+    expect((await decisions())[0].threshold).toMatchObject({ usedAt: expect.any(Number) });
+    expect(await item(id)).toMatchObject({ runIds: [native[0].id], wakeup: { status: 'started' } });
+  });
+});
+
+describe('10. whose ground a directory is (S5c 1.5)', () => {
+  it('takes a directory for the person\'s own only when a person or the Being registered it: one that is listed because a run worked in it still hits others', async () => {
+    const { network, root, atTask, command, note, task, person, native, projects, projectFile, left } = await service();
+    const add = async (directory: string) => await (await network.handle(new Request('beings://desktop/api/subagent/projects', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify({ directory }) }))).json() as WorkProject;
+    // Every way a directory is registered says who did it: the page, and the Being's own command.
+    expect((await projects()).map(row => row.source)).toEqual(['human', 'human']);
+    const mine = path.join(await realpath(root), 'being-made');
+    const added = (await command('add-project', { directory: mine, create: true })).project as WorkProject;
+    expect(added).toMatchObject({ directory: mine, source: 'being' });
+
+    // X is a project an executor brought with it: it is listed, and nobody registered it.
+    const directory = path.join(await realpath(root), 'elsewhere');
+    await mkdir(directory);
+    await writeFile(projectFile, JSON.stringify([...await projects(), { id: 'proj_imported', name: 'elsewhere', directory, createdAt: 1, executor: 'codex' }]));
+    const hit = `工作目录 ${directory} 不在登记过的项目目录之下`;
+
+    // The built-in executor runs in X once. A person starts it, so nobody is asked (1.1), and the record says where it works.
+    const portal = network as unknown as { fetcher: typeof fetch };
+    const tell = portal.fetcher;
+    const submitted: string[] = [];
+    portal.fetcher = async (url, init) => {
+      if (!String(url).endsWith('/api/subagent/tasks')) return tell(url, init);
+      submitted.push(JSON.parse(String(init!.body)).workdir);
+      return Response.json({ task_id: 'sub_ran_in_x' }, { status: 201 });
+    };
+    network.readTasks = async () => ({ endpoint, subagentReady: true,
+      tasks: submitted.map(workdir => ({ id: 'sub_ran_in_x', sceneId: scene.scene_id, status: 'running' as const, createdAt: Date.now(), workdir })) });
+    const first = await task('改别人仓库里的配置', { projectId: 'proj_imported' });
+    expect(await person(`items/${first}/runs`, 'POST', { scene_id: scene.scene_id, executor: 'internal' })).toMatchObject({ status: 201, body: { task_id: 'sub_ran_in_x' } });
+    expect(submitted).toEqual([directory]);
+    expect((await left()).at(-1)).toMatchObject({ type: 'threshold_passed', workId: first, title: '门槛放行：人点了「开始」',
+      detail: `这次是人点的开始，不用再问。关键词命中：${hit}（别人的东西）。申报过的条目：无。`, threshold: { touches: [], hits: [{ touch: 'others', word: hit }] } });
+    // The run put the directory among the Being's own projects, and the record says that this is how it got there.
+    expect((await projects()).find(row => row.id === 'proj_imported')).toEqual({ id: 'proj_imported', name: 'elsewhere', directory, createdAt: 1, source: 'run' });
+
+    // A new task dispatched to X still hits others.
+    const second = await note('再改一处配置', { projectId: 'proj_imported' });
+    expect(await atTask('dispatch', { item_id: second, executor: 'codex' })).toEqual(unconfirmed(['others', hit]));
+    expect(native).toEqual([]);
+
+    // Registered by a person, X is their ground, and a later run there does not take that back.
+    expect(await add(directory)).toMatchObject({ id: 'proj_imported', source: 'human' });
+    expect(await atTask('dispatch', { item_id: second, executor: 'codex' })).toMatchObject({ ok: true, label: '在做' });
+    expect(native).toHaveLength(1);
+    // The directory the Being registered is its ground as well.
+    const own = await note('整理素材', { projectId: added.id });
+    expect(await atTask('dispatch', { item_id: own, executor: 'codex' })).toMatchObject({ ok: true, label: '在做' });
+    expect((await left()).filter(event => event.workId === second || event.workId === own)).toEqual([]);
+  });
+});
+
+describe('11. where a keyword is found (S5c 1.6)', () => {
+  const found = (text: string, word: string) => keywordFound(keywordText(text), word);
+
+  it('finds an English word at the boundaries of a word, a string with signs in it as one string, and a Chinese word wherever its characters are', () => {
+    // Found: the word stands by itself. A space, a sign, a Chinese character and the end of the text all end a word.
+    for (const [text, word] of [['deploy to prod', 'deploy'], ['Please DEPLOY.', 'deploy'], ['跑一下deploy脚本', 'deploy'], ['pre-deploy 检查', 'deploy'], ['deploy_prod.sh', 'deploy'],
+      ['git push   --force origin main', 'push --force'], ['git push --force-with-lease', 'push --force'], ['rm -rf build/', 'rm -rf'], ['先truncate再导入', 'truncate'],
+      ['send\n  email 给客户', 'send email'], ['把 feature merge 到 main', 'merge 到 main'], ['purchase', 'purchase']])
+      expect(found(text, word), `${word} in ${text}`).toBe(true);
+    // Not found: the word is a part of a longer one.
+    for (const [text, word] of [['redeployment', 'deploy'], ['deployment plan', 'deploy'], ['deploys nightly', 'deploy'], ['deploy2 环境', 'deploy'], ['predeploy hook', 'deploy'],
+      ['farm -rf', 'rm -rf'], ['rm -rfv build', 'rm -rf'], ['git push --forced', 'push --force'], ['publisher 名单', 'publish'], ['truncated output', 'truncate'],
+      ['repurchase rate', 'purchase'], ['merge 到 maintenance', 'merge 到 main']])
+      expect(found(text, word), `${word} in ${text}`).toBe(false);
+    // A word that is not there at first and is there later in the text is found.
+    expect(found('redeployment 之后再 deploy 一次', 'deploy')).toBe(true);
+    // Chinese words are found as they were: wherever the characters are.
+    for (const [text, word] of [['新品发布会', '发布'], ['写上线手册', '上线'], ['把分支合进主干', '合进主干'], ['给供应商发邮件', '发邮件']]) expect(found(text, word), `${word} in ${text}`).toBe(true);
+  });
+
+  it('stops and lets go a dispatch by those boundaries, and reads 合进主干 and merge 到 main as outward', async () => {
+    const { note, self, left } = await service();
+    // 「合进主干」 and its kind are outward and nothing else.
+    for (const word of ['合进主干', 'merge 到 main', 'merge 到 master']) {
+      expect(workThresholdKeywords.outward).toContain(word);
+      for (const touch of ['irreversible', 'spend', 'others'] as const) expect(workThresholdKeywords[touch]).not.toContain(word);
+    }
+    expect(await self(await note('把登录分支合进主干'))).toEqual(unconfirmed(['outward', '合进主干']));
+    expect(await self(await note('登录分支 Merge 到 Main'))).toEqual(unconfirmed(['outward', 'merge 到 main']));
+    // Hit.
+    expect(await self(await note('deploy to prod 的回滚预案'))).toEqual(unconfirmed(['outward', 'deploy']));
+    expect(await self(await note('清理构建目录', { goal: '跑 rm -rf build/' }))).toEqual(unconfirmed(['irreversible', 'rm -rf']));
+    expect(await self(await note('强推修复', { goal: 'git push --force origin fix' }))).toEqual(unconfirmed(['irreversible', 'push --force']));
+    // Not hit: the same letters inside a longer word.
+    for (const title of ['Redeployment 复盘', '看 publisher 名单', '整理 truncated 日志', '算 repurchase rate'])
+      expect(await self(await note(title)), title).toMatchObject({ ok: true, label: '在做' });
+    expect(await left()).toEqual([]);
   });
 });
