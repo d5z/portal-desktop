@@ -2,11 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 import type { WorkEvent } from '../desktop/shared/work';
-import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
+import { scheduleMessage } from '../desktop/shared/work-schedule-message';
+import { stripScenePortalNotice } from '../desktop/shared/scene-portal-context';
+import { stripWorkHere } from '../desktop/shared/work-here-block';
+import { endpoint, hereItem, scene, scheduleFixture } from './work-schedule-fixture';
 
 // S4b: the built-in executor's side of D8. Portal says whether something a run it stopped may still be running, and the
 // task service files that with the run. A built-in run that shows nothing for the grace period is read as failed like a
 // native one, also while Portal cannot be read at all.
+// S4c: the Being is told of such a run in the chat, once, by whichever of the client and Portal gets to it first.
 
 const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
@@ -14,16 +18,21 @@ afterEach(async () => { for (const close of closers.splice(0).reverse()) await c
 const minute = 60_000;
 const lostReason = '执行器失联超过 15 分钟';
 const mayRemain = '没能确认它起的进程都停了，可能还有副作用在跑。';
+const lostMessage = scheduleMessage('lost', '写调研', `${lostReason}。${mayRemain}`);
 const lostState = { uiState: 'doing', label: '在做', nextActor: 'being', stateReason: `上一次执行失联（${lostReason}），等 Being 决定重跑还是要问` };
 
 /**
  * The task service of the schedule fixture with the built-in executor, played by this test: `runs` is Portal's ledger
  * as the desktop reads it and `steps` what Portal recorded of each run. While `portal.reachable` is false neither can be
  * read. `asked` is every request the task service made to Portal.
+ *
+ * The Being's chat is down until a test says `unreachable(false)`: a send into it is refused and is no turn. The tests of
+ * S4b are about what the patrol writes down, and that is the same whether or not the Being hears of it.
  */
 async function service() {
   const fixture = await scheduleFixture();
   closers.push(fixture.close);
+  fixture.unreachable(true);
   // The fake clock: the machine's, run ahead by what `advance` was given. Everything that reads the time reads this one.
   const machine = Date.now.bind(Date);
   let ahead = 0;
@@ -48,8 +57,8 @@ async function service() {
   fixture.network.readTasks = async () => ({ endpoint, tasks: portal.reachable ? runs : [], subagentReady: portal.reachable });
   fixture.network.readDetails = async (_endpoint, ids) => portal.reachable ? ids.map(taskId => ({ taskId, steps: steps.get(taskId) || [] })) : [];
   fixture.network.sceneIds = () => [scene.scene_id];
-  /** One 4-second patrol, run now. */
-  const patrol = () => fixture.network.collectResults();
+  /** One 4-second patrol, run now, and every turn it started in the chat run to its end. */
+  const patrol = async () => { await fixture.network.collectResults(); await fixture.settled(); };
   /** A task the Being owns with a built-in run out. */
   const running = async (title = '写调研') => {
     const id = await fixture.inHand(title, { executor: 'internal', workdirPolicy: 'isolated' });
@@ -62,7 +71,14 @@ async function service() {
   const end = (taskId: string, status: SceneTask['status'], more: Partial<SceneTask> = {}) => Object.assign(runs.find(row => row.id === taskId)!, { status, endedAt: Date.now(), ...more });
   const item = async (id: string) => (await fixture.stored()).items.find(row => row.id === id)!;
   const eventsOf = async (id: string, type?: WorkEvent['type']) => (await fixture.events(type)).filter(event => event.workId === id);
-  return { ...fixture, advance, runs, portal, asked, patrol, running, step, end, item, eventsOf };
+  /** What the client itself said in the chat, without 我在哪 in front. */
+  const heard = () => fixture.clientSent().map(message => stripWorkHere(stripScenePortalNotice(message)));
+  /** The Being as it answers being told of a lost run: it asks the person what to do, which accounts for the task. */
+  const asks = (id: string) => fixture.behave(() => fixture.command('end', { item_id: id, outcome: 'ask', question: '上一次执行失联了，重跑吗？',
+    options: [{ id: 'rerun', label: '重跑', consequence: '再起一次执行' }, { id: 'stop', label: '先不跑', consequence: '等你看过再说' }] }));
+  /** The wake of the event that says the run is lost. */
+  const lostWake = async (id: string) => (await eventsOf(id, 'run_finished')).find(event => event.cause?.ref?.endsWith(':lost'))!.wake!;
+  return { ...fixture, advance, runs, portal, asked, patrol, running, step, end, item, eventsOf, heard, asks, lostWake };
 }
 
 describe('1.4 what Portal says a stopped built-in run may have left running', () => {
@@ -224,5 +240,145 @@ describe('1.4 a built-in run that went silent is read as failed (D8)', () => {
     expect((await item(id)).executions).toMatchObject([{ taskId, status: 'done' }, { taskId: 'sub_run2', status: 'failed', lost: true, sideEffectsMayRemain: true }]);
     expect((await item(id)).executions![1]).not.toHaveProperty('late');
     expect(await item(id)).not.toHaveProperty('activeRun');
+  });
+});
+
+describe('1.3 the Being is told of a lost built-in run, once (S4c)', () => {
+  it('is told in the chat when the run is first called lost, not again by a later patrol, and not again when Portal comes back with the run interrupted', async () => {
+    const { running, advance, patrol, portal, end, unreachable, asks, heard, sent, lostWake, network, eventsOf, item, asked, logged } = await service();
+    unreachable(false);
+    const { id, taskId } = await running();
+    asks(id);
+    await patrol();
+    // Portal is gone. The chat is not: it goes to Heart without Portal.
+    portal.reachable = false;
+    advance(14 * minute);
+    await patrol();
+    expect(heard()).toEqual([]);
+    advance(minute + 1000);
+    await patrol();
+    expect(heard()).toEqual([lostMessage]);
+    expect(lostMessage).toBe('【排程】执行失联：『写调研』。执行器失联超过 15 分钟。没能确认它起的进程都停了，可能还有副作用在跑。');
+    // The message came with 我在哪 of the task whose run it is, and that was the only turn.
+    expect(sent.map(hereItem)).toEqual([id]);
+    expect(await lostWake(id)).toMatchObject({ class: 'failure', sceneId: scene.scene_id, at: expect.any(Number) });
+    expect((await lostWake(id)).error).toBeUndefined();
+    expect((await item(id)).executions).toMatchObject([{ taskId, status: 'failed', lost: true, sideEffectsMayRemain: true }]);
+
+    // Patrols go on, also past the time a failed telling would be tried again at. Nothing more is said.
+    for (let round = 0; round < 3; round++) {
+      advance(31_000);
+      await patrol();
+    }
+    await Promise.all([patrol(), patrol()]);
+    expect(heard()).toEqual([lostMessage]);
+
+    // Portal is back. Before it reports the run interrupted it asks, and is answered that the Being knows.
+    expect(await network.interrupted(taskId)).toBe('told');
+    expect(await network.interrupted(taskId)).toBe('told');
+    portal.reachable = true;
+    end(taskId, 'interrupted');
+    await patrol();
+    advance(31_000);
+    await patrol();
+    // What Portal wrote down of the run is kept as an event that wakes nobody.
+    const finished = await eventsOf(id, 'run_finished');
+    expect(finished.map(event => event.title)).toEqual(['执行结束：失败', '执行结束：中断']);
+    expect(finished[1].wake).toBeUndefined();
+    expect((await item(id)).executions).toMatchObject([{ lost: true }, { taskId, status: 'interrupted', late: true }]);
+    expect(heard()).toEqual([lostMessage]);
+    expect(sent).toHaveLength(1);
+    // Nothing went to the Being through Portal either: the launch is all Portal was asked for.
+    expect(asked).toEqual(['/api/subagent/tasks']);
+    expect(logged.filter(row => row.context === 'schedule').map(row => JSON.parse(row.detail))).toEqual([{ event: 'lost-message-sent', sceneId: scene.scene_id, itemId: id, taskId }]);
+  });
+
+  it('leaves the telling to Portal when Portal asks before the chat took the message', async () => {
+    const { running, advance, patrol, portal, end, unreachable, heard, sent, lostWake, network, eventsOf } = await service();
+    const { id, taskId } = await running();
+    await patrol();
+    portal.reachable = false;
+    advance(15 * minute + 1000);
+    // Heart cannot be reached either: the message is not taken, and will be tried again.
+    await patrol();
+    expect(sent).toEqual([]);
+    expect(await lostWake(id)).toMatchObject({ error: expect.stringContaining('没能在对话里告诉 Being'), retryAt: expect.any(Number) });
+    expect((await lostWake(id)).at).toBeUndefined();
+
+    // Portal is back first and asks. The Being was not told, so Portal tells it.
+    expect(await network.interrupted(taskId)).toBe('tell');
+    unreachable(false);
+    advance(31_000);
+    await patrol();
+    portal.reachable = true;
+    end(taskId, 'interrupted');
+    await patrol();
+    advance(31_000);
+    await patrol();
+    expect(heard()).toEqual([]);
+    expect(sent).toEqual([]);
+    expect((await eventsOf(id, 'run_finished')).map(event => event.title)).toEqual(['执行结束：失败', '执行结束：中断']);
+    // Portal asks again when its report did not get through. The answer is the same.
+    expect(await network.interrupted(taskId)).toBe('tell');
+  });
+
+  it('says nothing of a loss it calls after Portal took the telling', async () => {
+    const { running, advance, patrol, portal, unreachable, asks, sent, network, item } = await service();
+    unreachable(false);
+    const { id, taskId } = await running();
+    asks(id);
+    await patrol();
+    advance(14 * minute);
+    // Portal restarted under the run and reports it. Its ledger is not read here before the grace period is over.
+    expect(await network.interrupted(taskId)).toBe('tell');
+    portal.reachable = false;
+    advance(minute + 1000);
+    await patrol();
+    advance(31_000);
+    await patrol();
+    expect((await item(id)).executions).toMatchObject([{ taskId, status: 'failed', lost: true }]);
+    expect(sent).toEqual([]);
+  });
+
+  it('tries again until the chat takes the message, and then stops', async () => {
+    const { running, advance, patrol, portal, unreachable, asks, heard, lostWake } = await service();
+    const { id } = await running();
+    asks(id);
+    await patrol();
+    portal.reachable = false;
+    advance(15 * minute + 1000);
+    await patrol();
+    // Not before its time.
+    unreachable(false);
+    advance(20_000);
+    await patrol();
+    expect(heard()).toEqual([]);
+    advance(11_000);
+    await patrol();
+    expect(heard()).toEqual([lostMessage]);
+    expect(await lostWake(id)).toMatchObject({ at: expect.any(Number) });
+    expect((await lostWake(id)).error).toBeUndefined();
+    advance(31_000);
+    await patrol();
+    expect(heard()).toEqual([lostMessage]);
+  });
+
+  it('does not call a run lost to the Being once Portal has reported how it ended', async () => {
+    const { running, advance, patrol, end, step, unreachable, sent, item } = await service();
+    const { id, taskId } = await running();
+    await patrol();
+    // Portal is up and the run shows nothing: lost, and the chat is down.
+    advance(15 * minute + 1000);
+    await patrol();
+    expect((await item(id)).executions).toMatchObject([{ taskId, status: 'failed', lost: true }]);
+    // The run finishes after all. Portal reports that to the Being itself, as it does every end of a built-in run.
+    step(taskId, '调研写完了');
+    end(taskId, 'done');
+    await patrol();
+    unreachable(false);
+    advance(31_000);
+    await patrol();
+    expect((await item(id)).executions).toMatchObject([{ lost: true }, { status: 'done', late: true }]);
+    expect(sent).toEqual([]);
   });
 });

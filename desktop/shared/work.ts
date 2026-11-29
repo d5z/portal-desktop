@@ -455,7 +455,7 @@ export interface WorkEventWake {
   class: 'needs_you' | 'delivery_ready' | 'failure';
   /** The Being chat the report goes to. */
   sceneId?: string;
-  /** When Portal accepted the report, or when the client's scheduler took the telling on itself. An event is reported once. */
+  /** When Portal accepted the report, when the client's scheduler took the telling on itself, or when the Being took the chat message about a lost built-in run. An event is reported once. */
   at?: number;
   error?: string;
   retryAt?: number;

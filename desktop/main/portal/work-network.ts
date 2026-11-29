@@ -229,6 +229,9 @@ export class WorkNetwork {
   /** How long add-project waits for the folder chooser before it tells the Being the window is still open. */
   projectChoiceWait = TOOL_APPROVAL_TIMEOUT_MS;
   private wakes: Promise<void> = Promise.resolve();
+  private lostWakes: Promise<void> = Promise.resolve();
+  /** The built-in runs Portal asked about (`interrupted`) and was answered `tell`: Portal reports them to the Being, so nothing about their loss is said from here. */
+  private portalTells = new Set<string>();
   private collecting?: Promise<void>;
   private processingResults?: Promise<void>;
   private contexts = new Map<string, { endpoint: string; taskId: string; text: string; expires: number }>();
@@ -494,6 +497,7 @@ export class WorkNetwork {
   private async publishResults(runtime: ReturnType<WorkNetwork['runtime']>) {
     const { endpoint } = runtime;
     if (this.runtime().endpoint !== endpoint) return;
+    await this.publishLost(endpoint);
     await this.dispatchRules(endpoint);
     const { results, events = [] } = await this.items.read(endpoint);
     const scheduled = results.filter(row => row.executor !== 'internal' && row.status !== 'cancelled' && !row.delivered &&
@@ -521,7 +525,7 @@ export class WorkNetwork {
   }
   /**
    * Reports to the Being the events that wake it and that no executor result carries: a person's decision, a check a person returned.
-   * A finished internal run is reported by Portal itself, a native one by publishResults. Each event is reported once.
+   * A finished internal run is reported by Portal itself, a native one by publishResults, a lost internal one by publishLost. Each event is reported once.
    */
   private publishWakes(runtime: ReturnType<WorkNetwork['runtime']>) {
     // One round at a time: the next round reads what the previous one recorded, so no event is reported twice.
@@ -550,6 +554,52 @@ export class WorkNetwork {
         if (!wake.at) Object.assign(wake, { at, error, retryAt });
       }
     });
+  }
+  /**
+   * Tells the Being of the built-in runs that were called lost here. Portal reports the end of a built-in run itself,
+   * but not this: nothing ended that Portal knows of, and Portal may be gone. So it is said in the chat the task is
+   * worked on in, which needs no Portal, as a schedule message. A run is told of once, and not at all once Portal
+   * reported how it ended or took the telling on itself (`interrupted`).
+   */
+  private publishLost(endpoint: string) {
+    // One round at a time, and `interrupted` waits for the round on its way.
+    return this.lostWakes = this.lostWakes.then(() => this.sendLost(endpoint)).catch(() => undefined);
+  }
+  private async sendLost(endpoint: string) {
+    if (!this.chat) return;
+    const { items, results, events = [] } = await this.items.read(endpoint);
+    const due = results.filter(row => row.lost && row.executor === 'internal' && !this.portalTells.has(row.taskId) && !results.some(other => other.taskId === row.taskId && !other.lost))
+      .flatMap(row => {
+        const event = events.find(({ cause, wake }) => cause?.kind === 'run' && cause.ref === row.id && wake && !wake.at && (!wake.error || (wake.retryAt !== undefined && wake.retryAt <= Date.now())));
+        const item = items.find(other => other.id === event?.workId);
+        return event && item ? { event, item } : [];
+      });
+    if (!due.length) return;
+    const { autoRunLimit } = await this.settings.read(endpoint);
+    // One after the other: each is a turn of the Being.
+    for (const { event, item } of due) {
+      const { sceneId } = event.wake!;
+      const sent = !!sceneId && await this.chat(endpoint, sceneId).send(scheduleMessage('lost', item.title, event.detail), autoRunLimit);
+      await this.items.update(endpoint, current => {
+        Object.assign(current.events!.find(row => row.id === event.id)!.wake!, sent ? { at: Date.now(), error: undefined, retryAt: undefined }
+          : sceneId ? { error: '没能在对话里告诉 Being：对话没发出去，或者排程消息已经到了上限', retryAt: Date.now() + 30_000 }
+          : { error: '不知道该在哪个对话里告诉 Being：Being 还没有在任何对话里处理过这条任务。' });
+      });
+      this.log('schedule', JSON.stringify({ event: sent ? 'lost-message-sent' : 'lost-message-not-sent', sceneId, itemId: item.id, taskId: event.runId }));
+    }
+  }
+  /**
+   * Portal asks this before it reports to the Being a built-in run it found interrupted: was the Being told already
+   * that this run is lost? `told` when it was, and Portal then reports nothing. Otherwise `tell`, and the telling is
+   * Portal's from then on. A telling that is on its way is waited for first.
+   */
+  async interrupted(taskId: string) {
+    const { endpoint } = this.runtime();
+    if (!endpoint) throw new Error('请先连接 Being。');
+    this.portalTells.add(taskId);
+    await this.lostWakes;
+    const told = ((await this.items.read(endpoint)).events || []).some(({ cause, wake }) => cause?.kind === 'run' && cause.ref === `${taskId}:lost` && wake?.at);
+    return told ? 'told' : 'tell';
   }
   private resultStatus(status: SceneTask['status']): status is WorkResult['status'] {
     return status !== 'queued' && status !== 'running' && status !== 'unknown';

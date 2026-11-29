@@ -15,6 +15,8 @@ export async function createDesktopCommands(options: {
   workContext?(id: string, signal: AbortSignal, sceneId?: string): Promise<string>;
   /** `@task`: the verbs a Being works its tasks with. */
   taskCommand?(args: string, signal: AbortSignal, sceneId?: string): Promise<string>;
+  /** Portal's question before it reports an interrupted built-in run: `told` when the Being already heard that run is lost. */
+  interrupted?(taskId: string): Promise<string>;
   directory: string; store: SettingsStore; plugins: PluginRegistry; chatSessions?: ChatSessions;
   errorLog: ClientErrorLog; shellURL(): string; window(): BrowserWindow | null;
 }) {
@@ -39,6 +41,8 @@ export async function createDesktopCommands(options: {
         ? options.workContext(request.args.trim(), signal, request.sceneId)
       : request.verb === 'task' && options.taskCommand
         ? options.taskCommand(request.args.trim(), signal, request.sceneId)
+      : request.verb === 'interrupted' && options.interrupted
+        ? options.interrupted(request.args.trim())
       : request.verb === 'plugins'
         ? plugins.agentCommand(request.endpoint, request.args, request.sceneId)
         : clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) }));

@@ -214,7 +214,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town);
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);
     const commands = await createDesktopCommands({ workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
-      taskCommand: (args, signal, sceneId) => workNetwork.task(args, signal, sceneId), directory, store, plugins, chatSessions, errorLog, shellURL, window: () => lifecycle.window });
+      taskCommand: (args, signal, sceneId) => workNetwork.task(args, signal, sceneId), interrupted: taskId => workNetwork.interrupted(taskId), directory, store, plugins, chatSessions, errorLog, shellURL, window: () => lifecycle.window });
     const { approvalDialogs } = commands;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({

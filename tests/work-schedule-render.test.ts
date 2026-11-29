@@ -42,6 +42,12 @@ describe('a schedule message', () => {
     // What a person typed is theirs, also when it talks about the scheduler or starts like its message.
     for (const typed of ['下一件：『订会议室』。', '【排程】是什么？', '【排程】下一件：『订会议室』。然后呢', '请看 【排程】下一件：『订会议室』。'])
       expect(parseScheduleMessage(typed)).toBeUndefined();
+    // A lost run's message says after the title why it was called lost.
+    const lost = scheduleMessage('lost', '写调研', '执行器失联超过 15 分钟。没能确认它起的进程都停了，可能还有副作用在跑。');
+    expect(lost).toBe('【排程】执行失联：『写调研』。执行器失联超过 15 分钟。没能确认它起的进程都停了，可能还有副作用在跑。');
+    expect(parseScheduleMessage(withWorkHere(lost, here('写调研')))).toEqual({ label: '排程 · 执行失联', title: '写调研' });
+    expect(isClientMessage(lost)).toBe(true);
+    expect(parseScheduleMessage('【排程】执行失联：『写调研』')).toBeUndefined();
     expect(isClientMessage(next)).toBe(true);
     expect(parseGateMessage(next)).toBeUndefined();
     expect(isClientMessage('开始吧')).toBe(false);
