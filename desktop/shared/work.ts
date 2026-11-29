@@ -95,7 +95,7 @@ export const workRuleStoppedOn = (item: Pick<WorkItem, 'handoff' | 'wakeup'>) =>
  */
 export const workTouches = { irreversible: '不可逆', outward: '对外', spend: '花钱', others: '别人的东西', ambiguous: '有歧义' } as const;
 export type WorkTouch = keyof typeof workTouches;
-/** What was declared about touching them: which ones, or none (`[]`) with the reason there is none. */
+/** What was declared about touching them: which ones, and the reason the others do not count. None (`[]`) always comes with the reason. */
 export interface WorkTouchDeclaration { touches: WorkTouch[]; reason?: string }
 /** A word of the keyword table that was found in what is to be done, or a working directory outside every registered project, and the entry it stands for. */
 export interface WorkThresholdHit { touch: WorkTouch; word: string }
