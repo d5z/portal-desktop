@@ -16,6 +16,9 @@ clearInheritedPortalEnv();
 
 const connection = parseConnection('http://127.0.0.1:1/orphan-fixture/?token=local-test');
 const roots: string[] = [];
+// That environment includes the user's home, where the engine keeps its locks
+// and subagent ledgers. Each replacement engine is given a home of its own.
+const ownHome = () => { const home = isolatedPortalEnv().HOME!; roots.push(home); return { HOME: home }; };
 const parents: ChildProcess[] = [];
 const children: number[] = [];
 afterEach(async () => {
@@ -43,6 +46,7 @@ async function launchDetached(root: string) {
     HEART_PORTAL_STATUS_NONCE: 'native-orphan-test',
     HEART_PORTAL_READY_FILE: path.join(root, '.portal-ready.json'),
     HEART_PORTAL_READY_NONCE: 'native-orphan-test', PORTAL_CONNECT_LINK: connection.link });
+  roots.push(env.HOME!);
   // A real parent is killed abruptly, matching Electron crashing without its
   // before-quit hook. The child is intentionally detached, as in production.
   const parent = spawn(process.execPath, ['-e', `
@@ -87,7 +91,7 @@ it.skipIf(process.platform !== 'darwin')('recovers a real detached child after i
   const replacement = new PortalSupervisor(root);
   try {
     await replacement.start({ endpoint: '', being: '', hasToken: true, portalName: 'recovered', portalBinary: binary,
-      workspace: root, autoStart: false, allowExec: false, kitsEnabled: false }, connection);
+      workspace: root, autoStart: false, allowExec: false, kitsEnabled: false }, connection, ownHome());
     await replacement.waitReady();
     expect(replacement.state).toMatchObject({ managed: true, portalName: 'recovered', conflict: false });
     expect(replacement.state.pid).not.toBe(pid);
@@ -98,10 +102,32 @@ it('builds a fixture environment without the inherited Portal identity', () => {
   const shell = { PATH: '/usr/bin', HEART_PORTAL_READY_FILE: '/live/.portal-ready.json', HEART_PORTAL_READY_NONCE: 'live',
     HEART_PORTAL_STATUS_FILE: '/live/.portal-connection-status.json', HEART_PORTAL_EXTERNAL_TOOL: '1',
     heart_portal_runtime_dir: 'C:\\live\\runtime', PORTAL_CONNECT_LINK: 'https://live.example/being/?token=live' };
-  expect(isolatedPortalEnv({ HEART_PORTAL_SUPERVISED: '1' }, shell)).toEqual({ PATH: '/usr/bin', HEART_PORTAL_SUPERVISED: '1' });
+  const fixture = isolatedPortalEnv({ HEART_PORTAL_SUPERVISED: '1' }, shell);
+  roots.push(fixture.HOME!);
+  expect(fixture).toEqual({ PATH: '/usr/bin', HEART_PORTAL_SUPERVISED: '1', HOME: fixture.HOME,
+    ...(process.platform === 'win32' ? { USERPROFILE: fixture.HOME } : {}) });
   expect(shell.HEART_PORTAL_READY_FILE).toBe('/live/.portal-ready.json');
   clearInheritedPortalEnv(shell);
   expect(shell).toEqual({ PATH: '/usr/bin' });
+});
+
+it('gives a fixture Portal a new temporary home unless the fixture names one', async () => {
+  const names = process.platform === 'win32' ? ['HOME', 'USERPROFILE'] as const : ['HOME'] as const;
+  const first = isolatedPortalEnv(), second = isolatedPortalEnv({ HEART_PORTAL_SUPERVISED: '1' });
+  roots.push(first.HOME!, second.HOME!);
+  for (const name of names) {
+    expect(first[name]).not.toBe(os.homedir());
+    expect(path.dirname(first[name]!)).toBe(os.tmpdir());
+    expect(first[name]).toBe(first.HOME);
+    expect((await stat(first[name]!)).isDirectory()).toBe(true);
+  }
+  expect(second.HOME).not.toBe(first.HOME);
+  // The user's own home is never inherited, whatever the shell says.
+  const third = isolatedPortalEnv({}, { HOME: os.homedir(), USERPROFILE: os.homedir() });
+  roots.push(third.HOME!);
+  for (const name of names) expect(third[name]).not.toBe(os.homedir());
+  const named = Object.fromEntries(names.map(name => [name, '/fixture/home']));
+  expect(isolatedPortalEnv(named, { HOME: os.homedir() })).toEqual(named);
 });
 
 it.skipIf(process.platform !== 'darwin')('keeps a live Portal profile inherited from the shell untouched', async () => {
@@ -137,7 +163,7 @@ it.skipIf(process.platform !== 'darwin')('keeps a live Portal profile inherited 
   const replacement = new PortalSupervisor(root);
   try {
     await replacement.start({ endpoint: '', being: '', hasToken: true, portalName: 'isolated', portalBinary: binary,
-      workspace: root, autoStart: false, allowExec: false, kitsEnabled: false }, connection);
+      workspace: root, autoStart: false, allowExec: false, kitsEnabled: false }, connection, ownHome());
     await replacement.waitReady();
   } finally { await replacement.stop(); }
   expect(await profile()).toEqual(before);
@@ -146,16 +172,18 @@ it.skipIf(process.platform !== 'darwin')('keeps a live Portal profile inherited 
 it.skipIf(process.platform !== 'darwin')('forces a verified orphan to exit when it ignores graceful termination', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'portal-stuck-orphan-'))); roots.push(root);
   const binary = await realpath(process.execPath);
+  const env = isolatedPortalEnv({
+    HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_STATUS_NONCE: 'stuck-orphan-test',
+    HEART_PORTAL_CLIENT_FILE: path.join(root, '.portal-client.json'),
+    HEART_PORTAL_STATUS_FILE: path.join(root, '.portal-connection-status.json'), PORTAL_CONNECT_LINK: connection.link });
+  roots.push(env.HOME!);
   const parent = spawn(process.execPath, ['-e', `
     const { spawn } = require('node:child_process');
     const child = spawn(process.execPath, ['-e', "process.on('SIGTERM',()=>{});console.log('ready');setInterval(()=>{},1000)"],
       { detached: true, stdio: ['ignore','pipe','ignore'] });
     child.stdout.once('data',()=>console.log(child.pid));
     setInterval(()=>{},1000);
-  `], { stdio: ['ignore', 'pipe', 'pipe'], env: isolatedPortalEnv({
-    HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_STATUS_NONCE: 'stuck-orphan-test',
-    HEART_PORTAL_CLIENT_FILE: path.join(root, '.portal-client.json'),
-    HEART_PORTAL_STATUS_FILE: path.join(root, '.portal-connection-status.json'), PORTAL_CONNECT_LINK: connection.link }) });
+  `], { stdio: ['ignore', 'pipe', 'pipe'], env });
   parents.push(parent);
   const [output] = await once(parent.stdout!, 'data');
   const pid = Number(String(output).trim()); children.push(pid);

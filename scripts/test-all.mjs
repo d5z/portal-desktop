@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { backgroundCoverage } from '../tests/support/desktop.mjs';
 import { isolatedPortalEnv } from '../tests/support/portal-env.mjs';
@@ -101,7 +102,9 @@ try {
   await step('being-panel-retention', process.execPath, ['tests/being-panel-retention.mjs']);
   // Some engine tests share process-level environment variables; serialize Rust tests.
   const rustArgs = ['test', '--locked', '-p', 'heart-portal', '--', '--test-threads=1'];
-  await step('portal-rust', 'cargo', rustArgs, source, isolatedPortalEnv({ HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime') }));
+  // The fixture home is empty; cargo and rustup keep their toolchain and registry in the real one.
+  await step('portal-rust', 'cargo', rustArgs, source, isolatedPortalEnv({ HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime'),
+    CARGO_HOME: process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), RUSTUP_HOME: process.env.RUSTUP_HOME || path.join(os.homedir(), '.rustup') }));
   if (!flags.has('--reuse-package')) {
     await npm('package', ['run', 'package']);
   }
