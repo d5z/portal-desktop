@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workSources, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
-import { AgentError } from '../agent-bridge/types';
+import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workSelfExecutor, workSelfRun, workSources, workUnpassedResults, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
+import { AgentError, type ErrorNext } from '../agent-bridge/types';
 import { gateDecisionDraft, gatePrompt } from './work-gate';
 
 export interface PendingWorkResult {
@@ -20,6 +20,8 @@ export interface WorkData {
   items: WorkItem[];
   results: WorkResult[];
   pending: PendingWorkResult[];
+  /** Runs that were called lost, moved here from `pending`: no item waits for them, and a result that still comes in is collected as a late one. */
+  lost?: PendingWorkResult[];
   nativeSessionIds?: string[];
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];
@@ -30,10 +32,13 @@ export interface WorkData {
   eventSeq?: number;
 }
 
-/** Task endpoints answer `{ ok: false, error: { code, message } }`. The codes are the stable ones of the design's error contract. */
+/**
+ * Task endpoints answer `{ ok: false, error: { code, message } }`. The codes are the stable ones of the design's error contract.
+ * With `next`, the answer also says what to do about it: `next_action` and `retryable`, beside `error`.
+ */
 export class WorkError extends AgentError {
-  constructor(readonly code: 'invalid_argument' | 'not_found' | 'already_exists' | 'version_conflict' | 'missing_evidence_source' | 'forbidden_boundary' | 'unspecified', message: string, status = 400) {
-    super(message, status, JSON.stringify({ ok: false, error: { code, message } }));
+  constructor(readonly code: 'invalid_argument' | 'not_found' | 'already_exists' | 'version_conflict' | 'missing_evidence_source' | 'forbidden_boundary' | 'unspecified', message: string, status = 400, next?: ErrorNext) {
+    super(message, status, JSON.stringify({ ok: false, error: { code, message }, ...next }), undefined, next);
   }
 }
 
@@ -110,6 +115,20 @@ export function clearWaiting(data: WorkData, item: WorkItem, actor: WorkEventAct
   recordWorkEvent(data, { type: 'waiting_cleared', workId: item.id, actor, source: workActorSource(actor),
     title: `结束等待：${workWaitingKinds[item.waiting.kind]}${item.waiting.on ? `（${item.waiting.on}）` : ''}`, detail });
   delete item.waiting;
+}
+
+/**
+ * A run the Being did itself ends when the item is accounted for, closed, or given to someone else. `done` is a success;
+ * anything else puts the run down without calling it a failure. An item with no such run out is left as it is.
+ */
+function endSelfRun(data: WorkData, item: WorkItem, done: boolean, at: number) {
+  const run = item.activeRun;
+  if (!run || !workSelfRun(run.taskId)) return;
+  (item.executions ??= []).push({ resultId: run.taskId, taskId: run.taskId, executor: workSelfExecutor, at, status: done ? 'done' : 'ended' });
+  recordWorkEvent(data, { type: 'run_finished', workId: item.id, runId: run.taskId, actor: { kind: 'system', id: workSelfExecutor }, source: 'self_report',
+    title: done ? '执行结束：完成' : '执行结束：放下了，没做完' });
+  item.settledRun = run;
+  delete item.activeRun;
 }
 
 /**
@@ -308,7 +327,12 @@ export class WorkItems {
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
     if (!data) {
-      data = readFile(this.file(endpoint), 'utf8').then(text => JSON.parse(text) as WorkData, error => {
+      data = readFile(this.file(endpoint), 'utf8').then(text => {
+        const saved = JSON.parse(text) as WorkData;
+        // A file from before owners were only people and Beings: an item an executor owned reads as one nobody owns. The file is not rewritten for it.
+        for (const item of saved.items) if ((item.owner?.kind as string) === 'executor') item.owner = { kind: 'unclaimed', since: item.owner!.since, reason: item.owner!.reason };
+        return saved;
+      }, error => {
         if (error.code !== 'ENOENT') throw error;
         return { items: [], results: [], pending: [], since: Date.now() };
       });
@@ -480,6 +504,8 @@ export class WorkItems {
     });
   }
   async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor }) {
+    if ((input.kind as string) === 'executor') throw new WorkError('invalid_argument', '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。', 400,
+      { next_action: '要让执行器做，用 @work run（任务还是你负责）', retryable: false });
     const kind = oneOf(input.kind, 'kind', workOwnerKinds);
     const reason = requiredText(input.reason, 'reason', '换负责人必须写明理由。', 1000);
     const id = optionalText(input.id, 'id', 200);
@@ -487,6 +513,7 @@ export class WorkItems {
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
       const owner: WorkOwner = { kind, id, display, since: Date.now(), reason };
+      if (kind !== 'being') endSelfRun(data, item, false, owner.since);
       item.owner = owner;
       (item.ownerHistory ??= []).push({ ...owner });
       item.updatedAt = owner.since;
@@ -599,6 +626,7 @@ export class WorkItems {
       if (refusal) throw new WorkError(refusal.code, refusal.message, refusal.status);
       clearWaiting(data, item, input.by, '任务完成，等待随之结束。');
       item.updatedAt = Date.now();
+      endSelfRun(data, item, true, item.updatedAt);
       item.closed = { outcome: 'done', at: item.updatedAt, by: input.by, reason: note };
       item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
       recordWorkEvent(data, { type: 'work_completed', workId: item.id, deliveryVersion: item.acceptedDeliveryVersion, actor: input.by, source,
@@ -615,6 +643,7 @@ export class WorkItems {
       if (item.closed) throw new WorkError('already_exists', closedMessage(item.closed), 409);
       clearWaiting(data, item, input.by, '任务取消，等待随之结束。');
       item.updatedAt = Date.now();
+      endSelfRun(data, item, false, item.updatedAt);
       item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
       recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
       return item;
@@ -703,6 +732,7 @@ export class WorkItems {
         let waiting: WorkWaiting;
         if (key === 'run_id') {
           const ref = (input.run_id as string).trim();
+          if (workSelfRun(ref)) throw new WorkError('invalid_argument', `${ref} 是你自己在做的这一次，没有执行器会交回结果，不能拿来等。在等别的就带那个句柄（decision_id、at 或 human_check:true）；现在不做了就放回（outcome: putback）。`);
           const out = item.activeRun?.taskId === ref || item.launches?.some(row => (row.id === ref || row.taskId === ref) && (row.status === 'starting' || row.status === 'unconfirmed'));
           if (!out) {
             if (item.runIds.includes(ref) || item.launches?.some(row => row.id === ref || row.taskId === ref))
@@ -743,6 +773,7 @@ export class WorkItems {
         item.waiting = { kind: 'human_decision', detail: decision.question, since: at, handle };
         said = decision.question;
       } else clearWaiting(data, item, actor, `放回排队：${reason}`);
+      endSelfRun(data, item, outcome === 'done', at);
       item.updatedAt = at;
       item.lastEnd = { outcome, at, by: actor, reason: said, handle };
       recordWorkEvent(data, { type: 'turn_ended', workId: item.id, actor, source, outcome, handle, verdictIds,

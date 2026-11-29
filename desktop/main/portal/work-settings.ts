@@ -8,7 +8,7 @@ import { WorkError } from './work-items';
  * holds the default and the range of each; nothing else in the client repeats them.
  */
 export const workSettings = {
-  /** How long an executor may stay silent before it counts as lost (D8). Stored and read only; nothing acts on it yet. */
+  /** How long an executor may stay silent before its run counts as lost and is read as failed (D8). */
   graceMinutes: { initial: 15, min: 1, max: 1440, unit: '分钟' },
   /** How many items the Being may end as done in a row with no person looking. */
   autoRunLimit: { initial: 10, min: 1, max: 100, unit: '件' },

@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { workClock, workOwnerLabel, type WorkPerson, type WorkTaskView } from '../models/work-board';
+import { workClock, workOwnerLabel, type WorkOwnerChoice, type WorkPerson, type WorkTaskView } from '../models/work-board';
 import styles from './work-board.module.scss';
 
-/** Change who is responsible: pick someone and say why. The reason is required. */
+/** Change who is responsible: pick a person, a Being or nobody and say why. The reason is required. An executor is not offered: it runs a task and is never responsible for it. */
 export function WorkHandoffPanel({ task, people, busy, claim = false, initialReason = '', onSubmit, onClose }: {
   task: WorkTaskView; people: readonly WorkPerson[]; busy: boolean; claim?: boolean; initialReason?: string;
-  onSubmit: (person: WorkPerson, reason: string) => void; onClose: () => void;
+  onSubmit: (person: WorkOwnerChoice, reason: string) => void; onClose: () => void;
 }) {
   const current = task.item.owner;
-  const choices = people.filter(person => !current || person.kind !== current.kind || (person.id || '') !== (current.id || ''));
+  const choices = people.filter((person): person is WorkOwnerChoice => person.kind !== 'executor'
+    && (!current || person.kind !== current.kind || (person.id || '') !== (current.id || '')));
   const [index, setIndex] = useState(() => Math.max(0, claim ? choices.findIndex(person => person.kind === 'human') : 0));
   const [reason, setReason] = useState(initialReason);
   const person = choices[index];

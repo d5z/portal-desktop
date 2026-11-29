@@ -59,14 +59,25 @@ export interface WorkExecutionVersion {
   taskId: string;
   executor: string;
   at: number;
-  status: WorkResult['status'];
+  /** `ended` is a run a Being did itself and put down without finishing the item: over, and not a failure. */
+  status: WorkResult['status'] | 'ended';
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
   /** The result came in after the item had moved on to a newer run. It is history only and never the item's state. */
   late?: true;
+  /** The run was called failed because its executor showed nothing for the whole grace period. */
+  lost?: true;
+  /** The run's processes could not be confirmed stopped when it was called lost, so something it started may still be running. */
+  sideEffectsMayRemain?: true;
 }
+
+/** A run a Being does itself: no executor is started, and the run ends when the Being says where the item goes (`@work end`). */
+export const workSelfExecutor = 'self';
+export const workSelfRun = (taskId: string | undefined) => !!taskId?.startsWith('self_');
+/** Why a run that went silent failed. The number is the grace period of the Being's settings at that moment. */
+export const workLostReason = (graceMinutes: number) => `执行器失联超过 ${graceMinutes} 分钟`;
 
 export interface WorkItemFields extends WorkPlanFields {
   title: string;
@@ -149,11 +160,12 @@ export interface WorkWaitHandle { kind: 'run' | 'decision' | 'at' | 'check'; ref
 export interface WorkLastEnd { outcome: WorkEndOutcome; at: number; by: WorkEventActor; reason?: string; handle?: WorkWaitHandle }
 
 // The current owner is mutable state. Every change is appended to ownerHistory.
-export const workOwnerKinds = { human: '人', being: 'Being', executor: '执行器', unclaimed: '待认领' } as const;
+// An executor is never an owner: who is responsible is one of these, and who is doing the work is on the run record.
+export const workOwnerKinds = { human: '人', being: 'Being', unclaimed: '待认领' } as const;
 export type WorkOwnerKind = keyof typeof workOwnerKinds;
 export interface WorkOwner {
   kind: WorkOwnerKind;
-  /** The executor name for an executor, the Town ID for a Being. */
+  /** The Town ID for a Being. */
   id?: string;
   display?: string;
   since: number;
@@ -359,7 +371,7 @@ export interface WorkItemView extends WorkItem, WorkItemState {
 
 export interface WorkStateInput {
   /** The item's runs, oldest first. Queued and running ones are active; the last one tells whether the item failed. */
-  runs?: readonly { status: string; error?: string; at?: number }[];
+  runs?: readonly { status: string; error?: string; at?: number; lost?: boolean }[];
   verdicts?: readonly WorkVerdict[];
   /** Defaults to the item's own waiting. */
   waiting?: WorkWaiting | null;
@@ -429,6 +441,10 @@ export const workFailedRuns = { failed: '失败', timeout: '超时', budget_exha
  * The word follows whoever moves next. A wait for a person's check is over once no check of the latest delivery is left
  * to look at, and what the checks say decides from there. A failed run of an item a Being owns is 在做: the Being decides
  * whether to run it again or to ask, and no person is waited for.
+ *
+ * The owner is a person, a Being or nobody, never an executor. Who is doing the work is read from the runs: `executor`
+ * as the next actor means a run is out (or a redo is due), and a run the Being does itself (`workSelfRun`) is the Being's
+ * move. A run whose executor went silent past the grace period comes in as a failed run marked `lost`.
  */
 function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput = {}): { state: WorkUiState; nextActor: WorkNextActor; reason: string } {
   const owner = item.owner;
@@ -442,7 +458,10 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
   if (waiting?.kind === 'human_check') return { state: 'waiting_check', nextActor: 'you', reason: waitingFor! };
   if (item.closed?.outcome === 'done') return { state: 'done', nextActor: 'nobody', reason: '已做完' };
   const active = runs.find(run => run.status === 'running' || run.status === 'queued');
-  if (active) return { state: 'doing', nextActor: 'executor', reason: active.status === 'queued' ? '已经派出去，等执行器开始' : '执行器正在做' };
+  // A run the Being does itself is the Being's move, not an executor's.
+  if (active) return workSelfRun(item.activeRun?.taskId)
+    ? { state: 'doing', nextActor: 'being', reason: `${owner?.display || owner?.id || 'Being'} 自己在做` }
+    : { state: 'doing', nextActor: 'executor', reason: active.status === 'queued' ? '已经派出去，等执行器开始' : '执行器正在做' };
   const last = runs.at(-1);
   const putback = item.lastEnd?.outcome === 'putback' ? item.lastEnd : undefined;
   if (putback && putback.at >= Math.max(last?.at ?? 0, delivery?.at ?? 0))
@@ -450,7 +469,7 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
   // A failed run with no newer delivery needs someone to decide: the Being that owns the item, or else a person. A delivery registered after it takes over.
   if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
     return owner?.kind === 'being'
-      ? { state: 'doing', nextActor: 'being', reason: `上一轮执行失败，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
+      ? { state: 'doing', nextActor: 'being', reason: `${last.lost ? `上一次执行失联（${last.error}）` : '上一轮执行失败'}，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
       : { state: 'waiting_you', nextActor: 'you', reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
   if (delivery) {
     if (!results.length) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果已就绪，等你检查` };
@@ -468,12 +487,10 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting: given = 
       : { state: 'waiting_you', nextActor: 'you', reason: '全部检查已通过，等你确认完成' };
     return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : 'executor', reason: `${unpassed.join('，')}，等重做` };
   }
-  // Not started. Whoever owns the item has to move; an executor cannot write the checks it is missing.
-  const name = owner?.display || owner?.id;
+  // Not started. Whoever owns the item has to move.
   if (!item.criteria?.length) return { state: 'queued', nextActor: owner?.kind === 'being' ? 'being' : owner?.kind === 'human' ? 'you' : 'nobody', reason: '还没有检查项，不能开工' };
   if (owner?.kind === 'human') return { state: 'queued', nextActor: 'you', reason: '你负责，还没有开始' };
-  if (owner?.kind === 'being') return { state: 'queued', nextActor: 'being', reason: `${name || 'Being'} 负责，还没有开始` };
-  if (owner?.kind === 'executor') return { state: 'queued', nextActor: 'executor', reason: `已交给${name ? ' ' + name : '执行器'}，还没有开始` };
+  if (owner?.kind === 'being') return { state: 'queued', nextActor: 'being', reason: `${owner.display || owner.id || 'Being'} 负责，还没有开始` };
   return { state: 'queued', nextActor: 'nobody', reason: '还没有人认领' };
 }
 
@@ -526,6 +543,10 @@ export interface WorkResult {
   files?: WorkDeliveryFile[];
   /** Why the file list of an isolated run is incomplete: files left out, or the directory could not be read. */
   filesNote?: string;
+  /** Written by the patrol, not by an executor: the run showed nothing for the whole grace period (`workLostReason`). */
+  lost?: true;
+  /** With `lost`: the run's processes could not be confirmed stopped. */
+  sideEffectsMayRemain?: true;
 }
 
 export const workDeliveryInstruction = '在最终回复中，用 Markdown 文件链接列出本轮实际交付的文件。路径含空格或括号时用尖括号包裹；引用其他任务的文件时只写文件名。';

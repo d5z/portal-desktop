@@ -3,7 +3,7 @@ import {
   workActorLabel, workChecks, workClock, workOwnerLabel, workRunOutcome, workSourceLabels,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
-import { workWaitingKinds } from '../models/work-view';
+import { workSelfExecutor, workSelfRun, workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
@@ -45,7 +45,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState({ title: item.title, goal: item.goal || '', nonGoals: item.nonGoals?.join('\n') || '', specification: item.specification || '' });
   const version = viewing?.id === item.id ? viewing.version : task.version;
-  const nameOf = (executor: string) => data.people.find(person => person.kind === 'executor' && person.id === executor)?.display || executor || '没记是谁';
+  const nameOf = (executor: string) => executor === workSelfExecutor ? `${task.owner}自己`
+    : data.people.find(person => person.kind === 'executor' && person.id === executor)?.display || executor || '没记是谁';
   // Deliveries made outside a run sit next to the executor's, so every version can be read and judged.
   const versions = [
     ...(item.executions || []).filter(execution => execution.deliveryVersion).map(execution => ({ version: execution.deliveryVersion!, at: execution.at,
@@ -80,7 +81,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p>}
       <div className={styles.detailActions}>
         {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
-        {!task.active && !closed && (task.failed || (item.owner?.kind === 'executor' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
+        {!task.active && !closed && (task.failed || (!!item.executor && item.owner?.kind !== 'being' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
           title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
           disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{task.rounds ? '再执行一轮' : '开始执行'}</button>}
         {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
@@ -223,22 +224,28 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       {item.runIds.length ? <div className={styles.rounds}>
         {item.runIds.map((id, index) => {
           const run = data.runs.find(row => row.id === id);
-          const execution = item.executions?.find(row => row.taskId === id);
+          const records = (item.executions || []).filter(row => row.taskId === id);
+          const execution = records.find(row => !row.late) || records[0];
+          // A round the Being did itself has no executor record, and a lost one is over whatever its executor still shows.
+          const outcome = workSelfRun(id) ? (!execution ? '还在做' : execution.status === 'done' ? '做完了' : '放下了，没做完')
+            : execution?.lost ? '执行器失联，按没做成算' : workRunOutcome(run, execution?.deliveryVersion);
           return <details key={id}>
             <summary><strong>第 {index + 1} 轮</strong>
-              <span>{nameOf(run?.executor || execution?.executor || '')}</span>
+              <span>{nameOf(workSelfRun(id) ? workSelfExecutor : run?.executor || execution?.executor || '')}</span>
               <span>{run ? `${workClock(run.createdAt)} 开始` : execution ? workClock(execution.at) : ''}</span>
-              <span>{workRunOutcome(run, execution?.deliveryVersion)}</span>
+              <span>{outcome}</span>
             </summary>
+            {execution?.sideEffectsMayRemain && <p className={styles.eventDetail}>上一次执行可能还有副作用在跑：没能确认它起的进程都停了。</p>}
+            {execution?.lost && records.some(row => row.late) && <p className={styles.meta}>判失联以后它又交回了结果。任务状态没有因此改变，交回的内容在「动态」里。</p>}
             {run?.error && <p className={styles.eventDetail}><q className={styles.said}>{run.error}</q></p>}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
             {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>
-              : <p className={styles.meta}>{board.mode === 'sample' ? '样例任务没有对话记录可以打开。' : '这次执行的对话还没同步过来，过一会儿再点开。'}</p>}
+              : !workSelfRun(id) && <p className={styles.meta}>{board.mode === 'sample' ? '样例任务没有对话记录可以打开。' : '这次执行的对话还没同步过来，过一会儿再点开。'}</p>}
           </details>;
         })}
-      </div> : <p className={styles.empty}>还没有执行过。{item.owner?.kind === 'executor' ? '执行器开始做以后，每一轮会在这里留一行。'
-        : item.owner ? `现在在${workOwnerLabel(item.owner)}手上，没有交给执行器。` : '这个任务没有记负责人，也没有交给执行器。点上面的负责人交给一个。'}</p>}
+      </div> : <p className={styles.empty}>还没有执行过。{item.executor ? '执行器开始做以后，每一轮会在这里留一行。'
+        : item.owner ? `现在由${workOwnerLabel(item.owner)}负责，还没有派给执行器。` : '这个任务没有记负责人，也没有派给执行器。点上面的负责人交给一个。'}</p>}
       {(item.ownerHistory?.length || 0) > 1 && <p className={styles.meta}>换过 {item.ownerHistory!.length - 1} 次负责人：{item.ownerHistory!.map(owner => workOwnerLabel(owner)).join(' → ')}</p>}
     </Section>
 

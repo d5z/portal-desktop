@@ -113,7 +113,7 @@ describe('state derivation (SPEC-backend §2)', () => {
     // With nothing running and nothing handed in, a task is 排队中, whoever owns it and whether or not it has a check yet.
     expect(workUiState(item())).toBe('queued');
     expect(workUiState(item({ criteria }))).toBe('queued');
-    for (const kind of ['human', 'being', 'executor', 'unclaimed'] as const) expect(workUiState(item({ criteria, owner: { kind, since: 1 } }))).toBe('queued');
+    for (const kind of ['human', 'being', 'unclaimed'] as const) expect(workUiState(item({ criteria, owner: { kind, since: 1 } }))).toBe('queued');
     // 在做 takes a round that is going.
     expect(workUiState(item({ criteria, owner: { kind: 'being', since: 1 } }), { runs: [{ status: 'running' }] })).toBe('doing');
     // The word comes with the state, from the same derivation.
@@ -126,11 +126,11 @@ describe('state derivation (SPEC-backend §2)', () => {
   });
 
   it('names who has to move next', () => {
-    expect(workNextActor(item({ waiting: { kind: 'human_decision', since: 1 }, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('you');
+    expect(workNextActor(item({ waiting: { kind: 'human_decision', since: 1 }, owner: { kind: 'being', id: 't_1', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ waiting: { kind: 'human_check', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ waiting: { kind: 'external', since: 1 }, owner: { kind: 'human', since: 1 } }))).toBe('nobody');
     expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }), { runs: [{ status: 'running' }] })).toBe('executor');
-    expect(workNextActor(item({ ...delivered, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('you');
+    expect(workNextActor(item({ ...delivered, executor: 'codex', owner: { kind: 'unclaimed', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ owner: { kind: 'human', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ owner: { kind: 'being', id: 't_1', since: 1 } }))).toBe('being');
     expect(workNextActor(item({ owner: { kind: 'unclaimed', since: 1 } }))).toBe('nobody');
@@ -313,9 +313,10 @@ describe('Work board', () => {
     const html = render(board);
     expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p>/);
     expect(button(html, '再执行一轮').disabled).toBe(false);
-    // A native button, in the tab order between the owner and 接手: Tab reaches it, Enter or Space presses it.
+    // A native button, in the tab order right after the owner: Tab reaches it, Enter or Space presses it. The task was sent to Codex and is
+    // still yours, so there is no 接手 to offer.
     const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
-    expect(stops.slice(0, 4)).toEqual(['负责人：Codex。点开交接', '再执行一轮', '接手', '取消任务']);
+    expect(stops.slice(0, 3)).toEqual(['负责人：你。点开交接', '再执行一轮', '取消任务']);
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
     // Beside 接手 it says how the two differ: this one keeps the owner.
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).toContain('title="用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。"');
@@ -401,7 +402,7 @@ describe('Work board', () => {
     const board = await sampleBoard();
     const mine = card(show(board, 'mine'), '官网首页首屏改版');
     expect(mine).toContain('等你检查');
-    expect(mine).toContain('aria-label="负责人：Claude。点开交接"');
+    expect(mine).toContain('aria-label="负责人：你。点开交接"');
     expect(mine).toMatch(/最后动作 \d+ 分钟前/);
     expect([...mine.matchAll(/<button type="button">([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['接手', '留言', '打开']);
     expect(mine).toContain('第 2 版成果还有 2 条检查没看');
@@ -493,7 +494,7 @@ describe('Work board', () => {
     board.open('work_missing');
     pages.push(render(board));
     // Actions on the sample copy write their own lines; those are scanned too.
-    await board.setOwner('work_sample_csv', board.data.people[0], '我来收尾');
+    await board.setOwner('work_sample_csv', { kind: 'human', display: '你' }, '我来收尾');
     await board.decide(board.data.decisions[0], 'a');
     await board.cancel('work_sample_feedback', '不做了');
     await board.dispatch({ ...workDraftFromSentence('让 Claude 重写定价页，做到三档价格都能下单', board.data), workdir: 'none' });
@@ -529,7 +530,7 @@ describe('Work board', () => {
   });
 
   it('keeps the reason for each way a round can fail clear of both word lists', () => {
-    const owned = item({ owner: { kind: 'executor', id: 'codex', display: 'Codex', since: 1 }, runIds: ['sub_1'] });
+    const owned = item({ executor: 'codex', owner: { kind: 'human', display: '你', since: 1 }, runIds: ['sub_1'] });
     const reasons = (error?: string) => Object.keys(workFailedRuns).map(status => workStateReason(owned, { runs: [{ status, error }] }));
     // Our own words, alone: the prefix and what stands in when the executor gave no error.
     expect(reasons()).toEqual([
@@ -614,9 +615,9 @@ describe('handoff', () => {
     expect(button(panel('字段定了，我来收尾'), '交接').disabled).toBe(false);
     expect(button(panel('', true), '接手').disabled).toBe(true);
     expect(panel('')).toContain('一句理由（必填）');
-    // Who had it before stays visible, and the current owner is not offered as a choice.
-    expect(panel('')).toContain('之前：阿青');
-    expect(panel('')).not.toMatch(/<option[^>]*>\s*Codex/);
+    // Who had it before stays visible, and the current owner is not offered as a choice. Neither is any executor: it runs a task and never owns it.
+    expect(panel('')).toContain('之前：你');
+    expect([...panel('').matchAll(/<option[^>]*>([^<]*)/g)].map(match => match[1])).toEqual(['我自己', '先放回待认领']);
   });
 
   it('writes one line to 动态 saying who handed over to whom, and how far they got', async () => {
@@ -626,8 +627,8 @@ describe('handoff', () => {
     expect(task.owner).toBe('你');
     expect(task.item.ownerHistory).toHaveLength(3);
     const line = board.data.events.at(-1)!;
-    expect(line).toMatchObject({ type: 'owner_changed', workId: 'work_sample_csv', title: 'Codex交给你：我来收尾', source: 'human_confirmed' });
-    expect(line.detail).toContain('Codex做到：');
+    expect(line).toMatchObject({ type: 'owner_changed', workId: 'work_sample_csv', title: '阿青交给你：我来收尾', source: 'human_confirmed' });
+    expect(line.detail).toContain('阿青做到：');
   });
 });
 
@@ -879,7 +880,8 @@ describe('one-sentence dispatch', () => {
     expect(board.data.items).toHaveLength(before);
     expect(await board.dispatch(draft)).toBe(true);
     const created = board.data.items.at(-1)!;
-    expect(created).toMatchObject({ title: '重写官网改版的定价页', owner: { kind: 'executor', id: 'claude' }, workdirPolicy: 'project' });
+    // Claude does it and you stay responsible: an executor is never the owner.
+    expect(created).toMatchObject({ title: '重写官网改版的定价页', executor: 'claude', owner: { kind: 'human', display: '你' }, workdirPolicy: 'project' });
     expect(created.criteria?.map(row => row.text)).toEqual(['三档价格都能下单', '手机上不横向滚动']);
     expect(workDraftMissing(workDraftFromSentence('整理一下上周的会议记录', board.data))).toEqual(['owner', 'criteria', 'workdir']);
   });

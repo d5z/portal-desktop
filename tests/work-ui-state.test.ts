@@ -44,7 +44,7 @@ describe('workUiState', () => {
     expect(workUiState(item())).toBe('queued');
     expect(workUiState(item({ criteria }))).toBe('queued');
     expect(workUiState(item({ criteria, owner: { kind: 'being', id: 't_judy', since: 1 } }))).toBe('queued');
-    expect(workUiState(item({ criteria, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('queued');
+    expect(workUiState(item({ criteria, executor: 'codex', owner: { kind: 'human', since: 1 } }))).toBe('queued');
     expect(workUiState(item({ criteria, owner: { kind: 'being', id: 't_judy', since: 1 } }), { runs: running })).toBe('doing');
     // Only a recorded close ends an item. An accepted version on an open item is still a delivery to look at.
     expect(workUiState(item({ latestDelivery: delivery, acceptedDeliveryVersion: 2 }))).toBe('waiting_check');
@@ -62,7 +62,7 @@ describe('workUiState', () => {
     expect([workUiState(returned(), input), workNextActor(returned(), input), workStateReason(returned(), input)]).toEqual(['queued', 'executor', '第 2 条被退回，等重做']);
     // The redo is doing once it runs.
     expect(workUiState(returned(), { ...input, runs: running })).toBe('doing');
-    expect(workNextActor(returned({ kind: 'executor', id: 'codex', since: 1 }), input)).toBe('executor');
+    expect(workNextActor(returned({ kind: 'unclaimed', since: 1 }), input)).toBe('executor');
     expect(workNextActor(returned({ kind: 'human', since: 1 }), input)).toBe('executor');
     expect(workNextActor(returned({ kind: 'being', id: 't_judy', since: 1 }), input)).toBe('being');
     expect(workStateReason(returned(), { verdicts: [verdict('crit_a', 'return'), verdict('crit_b', 'return')] })).toBe('第 1、2 条被退回，等重做');
@@ -97,7 +97,7 @@ describe('workUiState', () => {
     expect(workUiState(failed(), input)).toBe('waiting_you');
     expect(workStateReason(failed(), input)).toContain(error);
     expect(workStateReason(failed(), input)).toMatch(/^上一轮(失败|超时|预算用尽|中断|被取消)：/);
-    expect([workNextActor(failed(), input), workNextActor(failed({ kind: 'human', since: 1 }), input), workNextActor(failed({ kind: 'executor', id: 'codex', since: 1 }), input)]).toEqual(['you', 'you', 'you']);
+    expect([workNextActor(failed(), input), workNextActor(failed({ kind: 'human', since: 1 }), input), workNextActor(failed({ kind: 'unclaimed', since: 1 }), input)]).toEqual(['you', 'you', 'you']);
     expect(workNextActor(failed({ kind: 'being', id: 't_judy', since: 1 }), input)).toBe('being');
     expect(workStateReason(failed(), { runs: [{ status }] })).toMatch(/：执行器没有给出错误信息$/);
   });
@@ -148,9 +148,8 @@ describe('workNextActor', () => {
     expect(workNextActor(item({ owner: { kind: 'being', id: 't_judy', since: 1 } }))).toBe('being');
     expect(workNextActor(item({ criteria, owner: { kind: 'human', since: 1 } }))).toBe('you');
     expect(workNextActor(item({ criteria, owner: { kind: 'being', id: 't_judy', since: 1 } }))).toBe('being');
-    expect(workNextActor(item({ criteria, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('executor');
-    // An executor cannot write the check it is missing, so an item with no check waits for nobody until its owner is a person or a Being.
-    expect(workNextActor(item({ owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe('nobody');
+    // An executor is never the owner. Naming one on an item nobody owns does not make it the executor's move: nothing runs until someone starts it.
+    expect(workNextActor(item({ criteria, executor: 'codex' }))).toBe('nobody');
     expect(workNextActor(item({ owner: { kind: 'unclaimed', since: 1 } }))).toBe('nobody');
     expect(workNextActor(item({ criteria, owner: { kind: 'unclaimed', since: 1 } }))).toBe('nobody');
     expect(workNextActor(item())).toBe('nobody');
@@ -172,7 +171,7 @@ describe('workStateReason', () => {
       workStateReason(item()), workStateReason(item({ owner: { kind: 'human', since: 1 } })),
       workStateReason(item({ criteria })), workStateReason(item({ criteria, owner: { kind: 'human', since: 1 } })),
       workStateReason(item({ criteria, owner: { kind: 'being', id: 't_judy', display: 'Judy', since: 1 } })),
-      workStateReason(item({ criteria, owner: { kind: 'executor', id: 'codex', since: 1 } })),
+      workStateReason(item({ criteria, owner: { kind: 'being', id: 't_judy', display: 'Judy', since: 1 }, activeRun: { taskId: 'self_1' } }), { runs: running }),
     ]).toEqual([
       '任务已取消',
       '等你决定：GitHub，等 CI 跑完', '等授权：GitHub，等 CI 跑完',
@@ -183,7 +182,7 @@ describe('workStateReason', () => {
       '第 2 版成果已就绪，等你检查',
       '第 2 版成果还有 1 条检查没看',
       '还没有检查项，不能开工', '还没有检查项，不能开工',
-      '还没有人认领', '你负责，还没有开始', 'Judy 负责，还没有开始', '已交给 codex，还没有开始',
+      '还没有人认领', '你负责，还没有开始', 'Judy 负责，还没有开始', 'Judy 自己在做',
     ]);
   });
 });

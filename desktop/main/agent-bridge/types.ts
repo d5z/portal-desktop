@@ -21,11 +21,24 @@ export interface AgentAdapter {
   send(id: string, message: string): Promise<AgentTurn | void>;
   steer?(id: string, message: string): Promise<void>;
   cancel(id: string): Promise<void>;
+  /**
+   * The process group that was started for this one run and serves nothing else. When the run is lost, the whole group
+   * is killed. An executor whose process serves more than one run leaves this out, and nothing of it is ever killed.
+   */
+  runGroup?(id: string): number | undefined;
   connect?(): Promise<void>;
   native?(request: Request, lifecycle: AgentNativeLifecycle): Promise<Response>;
   close(): void;
 }
+/** What a refused caller can do about it: one sentence it can act on, and whether the same request can succeed later. */
+export interface ErrorNext { next_action?: string; retryable?: boolean }
+/** `body` is the whole answer as text, or what the default answer `{ error }` says to do next. */
 export class AgentError extends Error {
-  constructor(message: string, readonly status = 502, readonly body = JSON.stringify({ error: message }), readonly contentType = 'application/json') { super(message); }
+  readonly body: string;
+  constructor(message: string, readonly status = 502, body?: string | ErrorNext, readonly contentType = 'application/json',
+    readonly next = typeof body === 'object' ? body : undefined) {
+    super(message);
+    this.body = typeof body === 'string' ? body : JSON.stringify({ error: message, ...body });
+  }
 }
 export const agentTaskId = (agent: string, id: string) => `agent_${agent}_${id}`;

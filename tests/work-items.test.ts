@@ -346,7 +346,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     const dispatchBody = { scene_id: 'scene', before: child.id };
     // A task with no check cannot be handed out. One check added afterwards is enough.
     const unchecked = await request(dispatchPath, 'POST', dispatchBody);
-    expect([unchecked.status, await unchecked.json()]).toEqual([409, { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' } }]);
+    expect([unchecked.status, await unchecked.json()]).toEqual([409, { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
+      next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false }]);
     expect((await request(`work/items/${plan.id}/criteria`, 'POST', { text: '验收文件读得到' })).status).toBe(201);
     const dispatchResponse = await request(dispatchPath, 'POST', dispatchBody);
     expect(dispatchResponse.status).toBe(201);
@@ -743,7 +744,8 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(await item()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', lastSource: 'human_confirmed', criteriaCount: 0 });
     expect((await request('work/items')).body[0].stateReason).toBe('还没有检查项，不能开工');
     expect((await request('subagent/tasks')).body.items[0].stateReason).toBe('还没有检查项，不能开工');
-    const unchecked = { status: 409, body: { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' } } };
+    const unchecked = { status: 409, body: { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
+      next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false } };
     expect(await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene' })).toEqual(unchecked);
     expect(await request(`work/items/${id}/dispatch`, 'POST', { scene_id: 'scene', before: '' })).toEqual(unchecked);
     expect(tasks).toEqual([]);
@@ -751,15 +753,19 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     // Changing the owner needs a reason and keeps every earlier owner.
     for (const body of [{ kind: 'being', id: 't_judy' }, { kind: 'being', reason: '  ' }, null, 'being'])
       expect(await request(`work/items/${id}/owner`, 'POST', body)).toMatchObject(refused(400, 'invalid_argument', body && typeof body === 'object' ? '缺少 reason：换负责人必须写明理由。' : 'kind 无效'));
-    expect(await request(`work/items/${id}/owner`, 'POST', { kind: 'agent', reason: '交给它' })).toMatchObject(refused(400, 'invalid_argument', 'kind 无效：只能是 human / being / executor / unclaimed'));
+    expect(await request(`work/items/${id}/owner`, 'POST', { kind: 'agent', reason: '交给它' })).toMatchObject(refused(400, 'invalid_argument', 'kind 无效：只能是 human / being / unclaimed'));
     expect((await item()).owner).toBeUndefined();
     const claimed = await request(`work/items/${id}/owner`, 'POST', { kind: 'being', id: 't_judy', display: 'Judy', reason: '没人认领，我先接' }, true);
     expect(claimed).toMatchObject({ status: 200, body: { ok: true, data: { item: { id, nextActor: 'being', lastSource: 'self_report',
       owner: { kind: 'being', id: 't_judy', display: 'Judy', reason: '没人认领，我先接', since: expect.any(Number) } } } } });
-    const handed = await request(`work/items/${id}/owner`, 'POST', { kind: 'executor', id: 'internal', reason: '交给执行器跑' });
-    // Handed to an executor that cannot start yet: nobody can move it until it has a check.
-    expect(handed.body.data.item).toMatchObject({ uiState: 'queued', nextActor: 'nobody', owner: { kind: 'executor', id: 'internal' },
-      ownerHistory: [{ kind: 'being', id: 't_judy', reason: '没人认领，我先接' }, { kind: 'executor', id: 'internal', reason: '交给执行器跑' }] });
+    // An executor runs a task and is never its owner: the refusal says what to use instead, and the owner stays.
+    expect(await request(`work/items/${id}/owner`, 'POST', { kind: 'executor', id: 'internal', reason: '交给执行器跑' })).toEqual({ status: 400, body: { ok: false,
+      error: { code: 'invalid_argument', message: '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。' }, next_action: '要让执行器做，用 @work run（任务还是你负责）', retryable: false } });
+    expect((await item()).owner).toMatchObject({ kind: 'being', id: 't_judy' });
+    const handed = await request(`work/items/${id}/owner`, 'POST', { kind: 'unclaimed', reason: '放回去，派给执行器跑' });
+    // Nobody owns it and it cannot start yet: nobody can move it until it has a check.
+    expect(handed.body.data.item).toMatchObject({ uiState: 'queued', nextActor: 'nobody', owner: { kind: 'unclaimed' },
+      ownerHistory: [{ kind: 'being', id: 't_judy', reason: '没人认领，我先接' }, { kind: 'unclaimed', reason: '放回去，派给执行器跑' }] });
 
     // With checks the task can start. Until a run is out it is queued for its owner, not doing.
     const criteria: string[] = [];
@@ -769,7 +775,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
       criteria.push(added.body.data.criterion.id);
     }
     expect(await request(`work/items/${id}/criteria`, 'POST', {})).toMatchObject(refused(400, 'invalid_argument', '缺少 text'));
-    expect(await item()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '已交给 internal，还没有开始', criteriaCount: 2 });
+    expect(await item()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领', criteriaCount: 2 });
 
     // A run in flight is "doing" and cannot be closed.
     expect((await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(200);
@@ -853,7 +859,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect(events.events).toMatchObject([
       { actor: { kind: 'human' }, source: 'human_confirmed', title: '任务创建：出一份周报' },
       { actor: { kind: 'being' }, source: 'self_report', title: '负责人改为 Judy', detail: '没人认领，我先接' },
-      { actor: { kind: 'human' }, title: '负责人改为 internal', detail: '交给执行器跑' },
+      { actor: { kind: 'human' }, title: '负责人改为 待认领', detail: '放回去，派给执行器跑' },
       { title: '新增检查项：数字和看板一致' }, { title: '新增检查项：移动端能看' },
       { runId: 'sub_run1', actor: { kind: 'system', id: 'internal' }, source: 'external_receipt', title: '开始执行：internal' },
       { runId: 'sub_run1', deliveryVersion: 1, source: 'self_report', cause: { kind: 'run', ref: 'sub_run1' }, title: '执行结束：完成' },

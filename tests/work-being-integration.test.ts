@@ -275,7 +275,8 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect((await being('board', { view: 'mine' })).items.map((row: { work_id: string }) => row.work_id)).toEqual([id]);
 
     // run is refused while the task has no check: nothing is started, and the answer says what to do.
-    expect(await being('run', { item_id: id, executor: 'codex' })).toEqual({ error: JSON.stringify({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' } }) });
+    expect(await being('run', { item_id: id, executor: 'codex' })).toEqual({ error: JSON.stringify({ ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
+      next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false }) });
     expect(native).toHaveLength(0);
     // criteria ×2: claimed and with checks, it is still queued until a run is out.
     const first = await being('criteria', { item_id: id, text: '手机上能填完表单' });
@@ -370,12 +371,17 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     const seen = (await person('work/events?since=0')).body.data.events as Row[];
     expect(seen.every(event => typeof event.beingReadAt === 'number' && event.readAt === undefined)).toBe(true);
 
-    // handoff: to a person or an executor, with a reason. Taking a task itself is claim.
-    expect(await being('handoff', { item_id: other, to: { kind: 'being' }, reason: '我来' })).toEqual({ error: 'to.kind 无效：只能交给 human（人）或 executor（执行器）。自己接手用 @work claim。' });
-    expect(await being('handoff', { item_id: other, to: { kind: 'executor', id: 'codex' } })).toEqual({ error: '缺少 reason：换负责人必须写明理由。' });
+    // handoff: to a person or a Being, with a reason. Taking a task itself is claim.
+    expect(await being('handoff', { item_id: other, to: { kind: 'unclaimed' }, reason: '我来' })).toEqual({ error: 'to.kind 无效：只能交给 human（人）或 being。自己接手用 @work claim。' });
+    expect(await being('handoff', { item_id: other, to: { kind: 'human' } })).toEqual({ error: '缺少 reason：换负责人必须写明理由。' });
     expect(await being('handoff', { item_id: 'work_00000000-0000-4000-8000-000000000000', to: { kind: 'human' }, reason: '交给泽平' })).toEqual({ error: expect.stringContaining('任务不存在') });
-    expect(await being('handoff', { item_id: other, to: { kind: 'executor', id: 'codex', display: 'Codex' }, reason: '照片批处理交给 Codex' }))
-      .toMatchObject({ work_id: other, owner: { kind: 'executor', id: 'codex', display: 'Codex' }, uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '已交给 Codex，还没有开始' });
+    // An executor is not an owner. The refusal says what to use instead, and the owner stays who it was.
+    const toExecutor = await being('handoff', { item_id: other, to: { kind: 'executor', id: 'codex', display: 'Codex' }, reason: '照片批处理交给 Codex' });
+    expect(JSON.parse(toExecutor.error)).toEqual({ ok: false, error: { code: 'invalid_argument', message: '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。' },
+      next_action: '要让执行器做，用 @work run（任务还是你负责）', retryable: false });
+    expect((await person(`work/items/${other}`)).body.owner).toMatchObject({ kind: 'human', display: '泽平' });
+    expect(await being('handoff', { item_id: other, to: { kind: 'human', display: '小林' }, reason: '照片交给小林挑' }))
+      .toMatchObject({ work_id: other, owner: { kind: 'human', display: '小林' }, uiState: 'queued', label: '排队中', nextActor: 'you', stateReason: '你负责，还没有开始' });
     expect(await being('claim', {})).toEqual({ error: '缺少 item_id：请指明是哪条任务。' });
 
     // complete: there is no such command, and the Being is told to say where the task goes with @work end. The person cannot complete either until the returned checks pass on a new delivery.

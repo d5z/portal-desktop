@@ -391,17 +391,15 @@ describe('who may end, and what', () => {
   it('lets a Being end only a task it owns, and says who the owner is', async () => {
     const { task, end, person, read, events } = await service();
     const human = await task(undefined, { kind: 'human', display: '泽平', reason: '我自己做' });
-    const executor = await task(undefined, { kind: 'executor', id: 'codex', display: 'Codex', reason: '交给 Codex' });
     const unclaimed = await task(undefined, null);
     for (const outcome of [{ outcome: 'putback', reason: '不做了' }, { outcome: 'done' }, { outcome: 'waiting', at: Date.now() + 60_000 }, { outcome: 'ask', question: '怎么办', options }]) {
       expect(await end(human.id, outcome)).toMatchObject(refused(403, 'forbidden_boundary', '这个任务的负责人是泽平，不是你'));
-      expect(await end(executor.id, outcome)).toMatchObject(refused(403, 'forbidden_boundary', '这个任务的负责人是Codex，不是你'));
       expect(await end(unclaimed.id, outcome)).toMatchObject(refused(403, 'forbidden_boundary', '这个任务的负责人是待认领，还不是你', '先用 @work claim 认领'));
     }
-    for (const row of [human, executor, unclaimed]) expect((await events(row.id)).some(event => event.type === 'turn_ended')).toBe(false);
+    for (const row of [human, unclaimed]) expect((await events(row.id)).some(event => event.type === 'turn_ended')).toBe(false);
     // A person is not held to this: whoever is at the desktop can say where a task goes.
-    expect(await end(executor.id, { outcome: 'putback', reason: '今天先不派' }, person)).toMatchObject({ status: 200, body: { data: { item: { uiState: 'queued', owner: { kind: 'executor' } } } } });
-    expect((await read(executor.id)).lastEnd).toMatchObject({ outcome: 'putback', by: { kind: 'human' } });
+    expect(await end(human.id, { outcome: 'putback', reason: '今天先不派' }, person)).toMatchObject({ status: 200, body: { data: { item: { uiState: 'queued', owner: { kind: 'human' } } } } });
+    expect((await read(human.id)).lastEnd).toMatchObject({ outcome: 'putback', by: { kind: 'human' } });
   });
 
   it('refuses every outcome on a task that has ended, and an outcome it does not know', async () => {

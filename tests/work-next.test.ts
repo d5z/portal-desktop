@@ -43,7 +43,6 @@ describe('1.2 isReady', () => {
 
   it('2. is false for an item someone else owns, and for one nobody owns unless the Being is its executor', () => {
     expect(ready(item('a', { owner: { kind: 'human', since: 1 } }))).toBe(false);
-    expect(ready(item('a', { owner: { kind: 'executor', id: 'codex', since: 1 } }))).toBe(false);
     expect(ready(item('a', { owner: { kind: 'being', id: 't_other', since: 1 } }), [], { townId: 't_judy' })).toBe(false);
     expect(ready(item('a', { owner: undefined }))).toBe(false);
     expect(ready(item('a', { owner: { kind: 'unclaimed', since: 1 }, executor: 'codex' }), [], { townId: 't_judy' })).toBe(false);

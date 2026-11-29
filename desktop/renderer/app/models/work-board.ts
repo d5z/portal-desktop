@@ -15,7 +15,10 @@ export interface WorkRun {
   id: string; title?: string; executor?: string; status: SceneTask['status'];
   createdAt: number; endedAt?: number; turns?: number; error?: string;
 }
-export interface WorkPerson { kind: WorkOwnerKind; id?: string; display: string }
+/** Someone who can do a task. An executor is on this list and is never an owner: a task given to one stays yours, and a run starts. */
+export interface WorkPerson { kind: WorkOwnerKind | 'executor'; id?: string; display: string }
+/** Who can be responsible for a task: a person, a Being, or nobody yet. */
+export type WorkOwnerChoice = WorkPerson & { kind: WorkOwnerKind };
 export interface WorkBoardData {
   items: WorkBoardItem[]; runs: WorkRun[]; events: WorkEvent[]; decisions: WorkDecision[]; verdicts: WorkVerdict[];
   goals: WorkGoal[]; projects: WorkProject[]; people: WorkPerson[];
@@ -104,17 +107,20 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const reason = nextActor === 'you' ? (open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你') : stateReason)
     : state === 'doing' && nextActor === 'being' ? stateReason : '';
   const last = runs.at(-1);
+  // A run whose executor went silent was written down as failed. It is over for the task, whatever its executor still shows.
+  const record = item.activeRun ? undefined : (item.executions || []).filter(row => !row.late).sort((a, b) => a.at - b.at).at(-1);
+  const lost = record?.lost ? record : undefined;
   // A delivery registered after the failed run takes over, so the failure no longer describes where the task stands.
-  const failed = !!last && Object.hasOwn(workFailedRuns, last.status)
-    && (!item.latestDelivery || item.latestDelivery.at <= (last.endedAt ?? last.createdAt));
+  const failedAt = lost ? lost.at : last && Object.hasOwn(workFailedRuns, last.status) ? last.endedAt ?? last.createdAt : undefined;
+  const failed = failedAt !== undefined && (!item.latestDelivery || item.latestDelivery.at <= failedAt);
   // The executor's error closes the sentence unchanged. It is cut off whole, never reworded or shortened.
-  const error = failed ? last.error?.trim() : undefined;
+  const error = failed && !lost ? last?.error?.trim() : undefined;
   const said = error && reason.endsWith(error) ? error : undefined;
   return {
     item, state, label, nextActor, version, project, failed, said, closedBy: workClosedBy(item.closed),
     why: said ? reason.slice(0, -said.length) : reason,
     owner: workOwnerLabel(item.owner),
-    active: !!item.activeRun || runs.some(active),
+    active: !!item.activeRun || (!lost && runs.some(active)),
     lastActionAt: Math.max(item.updatedAt, ...data.events.filter(event => event.workId === item.id).map(event => event.at)),
     rounds: Math.max(item.runIds.length, item.executions?.length || 0),
     goal: data.goals.find(goal => goal.id === project?.goalId),
@@ -397,7 +403,7 @@ export class WorkBoardModel extends Store {
     data.items = data.items.map(item => item.id === id ? { ...item, ...fields, updatedAt: this.now() } : item);
   }
 
-  setOwner(id: string, person: WorkPerson, reason: string) {
+  setOwner(id: string, person: WorkOwnerChoice, reason: string) {
     const kind = person.kind, name = person.display;
     return this.act(`没能把任务交给「${name}」`, '任务还在原来的人手上。点负责人再交一次。',
       () => this.request(`items/${id}/owner`, '交接', 'POST', { kind, id: person.id, display: name, reason }),
@@ -497,7 +503,7 @@ export class WorkBoardModel extends Store {
         this.record(data, id, 'work_reopened', '你重新打开了这个任务');
       });
   }
-  /** Ask the executor that owns the task for one more round. */
+  /** Ask the task's executor for one more round. */
   start(task: WorkTaskView) {
     const { item } = task;
     const launch = item.launches?.at(-1);
@@ -506,7 +512,7 @@ export class WorkBoardModel extends Store {
       () => this.request(`items/${item.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId, request_id: requestId }),
       data => {
         const id = `sub_sample_round_${data.runs.length + 1}`;
-        data.runs = [...data.runs, { id, executor: item.owner?.id, status: 'running', createdAt: this.now() }];
+        data.runs = [...data.runs, { id, executor: item.executor, status: 'running', createdAt: this.now() }];
         this.change(data, item.id, { runIds: [...item.runIds, id], activeRun: { taskId: id, submittedAt: this.now() } });
         this.record(data, item.id, 'run_started', `开始第 ${item.runIds.length + 1} 轮`);
       });
@@ -527,10 +533,15 @@ export class WorkBoardModel extends Store {
     this.changed();
   }
 
-  /** Send a confirmed draft out: create the task, write who does it and how it is judged, then start it. */
+  /**
+   * Send a confirmed draft out: create the task, write who is responsible and how it is judged, then start it.
+   * A task sent to an executor is yours: the executor runs it and you stay responsible.
+   */
   async dispatch(draft: WorkDispatchDraft) {
     if (this.busy) return false;
-    const owner = draft.owner!;
+    const doer = draft.owner!;
+    const executor = doer.kind === 'executor' ? doer.id || '' : '';
+    const owner: WorkOwnerChoice = doer.kind === 'executor' ? { kind: 'human', display: '你' } : { ...doer, kind: doer.kind };
     const criteria = draft.criteria.map(value => value.trim()).filter(Boolean);
     const nonGoals = draft.nonGoals.split('\n').map(value => value.trim()).filter(Boolean);
     this.busy = true; this.problem = undefined; this.changed();
@@ -542,24 +553,25 @@ export class WorkBoardModel extends Store {
         const who: WorkOwner = { kind: owner.kind, id: owner.id, display: owner.kind === 'unclaimed' ? undefined : owner.display, since: at, reason: '派任务时指定' };
         data.items = [...data.items, {
           id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
-          executor: owner.kind === 'executor' ? owner.id || '' : '', labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
+          executor, labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
           runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, owner: who, ownerHistory: [who], workdirPolicy: draft.workdir,
           criteria: criteria.map((text, index) => ({ id: `${id}_c${index + 1}`, text, addedAt: at, addedBy: '你' })),
         }];
-        this.record(data, id, 'work_created', '你派了这个任务', `交给${owner.display}。`);
+        this.record(data, id, 'work_created', '你派了这个任务', `交给${doer.display}。`);
         this.sample = { ...data };
         return true;
       }
       created = await this.request<WorkBoardItem>('items', '建任务', 'POST', {
         title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
-        executor: owner.kind === 'executor' ? owner.id : '', labels: [], dueDate: '', parentId: '', goal: draft.goal, nonGoals, workdirPolicy: draft.workdir,
+        executor, labels: [], dueDate: '', parentId: '', goal: draft.goal, nonGoals, workdirPolicy: draft.workdir,
       });
       step = '任务建好了，但「谁来做」没有写进去';
-      await this.request(`items/${created.id}/owner`, '交接', 'POST', { kind: owner.kind, id: owner.id, display: owner.display, reason: '派任务时指定' });
+      await this.request(`items/${created.id}/owner`, '交接', 'POST', { kind: owner.kind, id: owner.id, display: owner.display,
+        reason: executor ? `派给${doer.display}执行，我负责` : '派任务时指定' });
       step = '任务建好了，但「怎么算做完」没有写全';
       for (const text of criteria) await this.request(`items/${created.id}/criteria`, '加标准', 'POST', { text });
       step = '任务建好了，但没有开始执行';
-      if (owner.kind === 'executor' && this.sceneId) await this.request(`items/${created.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId });
+      if (executor && this.sceneId) await this.request(`items/${created.id}/runs`, '开始执行', 'POST', { scene_id: this.sceneId });
       await this.load();
       return true;
     } catch (failure) {

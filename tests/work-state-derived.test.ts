@@ -74,7 +74,6 @@ describe('排队中 and 在做', () => {
     expect(workItemState(item({ criteria }))).toMatchObject({ uiState: 'queued', nextActor: 'nobody', stateReason: '还没有人认领' });
     expect(workItemState(item({ criteria, owner: judy }))).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: 'Judy 负责，还没有开始' });
     expect(workItemState(item({ criteria, owner: { kind: 'human', since: 1 } }))).toMatchObject({ uiState: 'queued', nextActor: 'you', stateReason: '你负责，还没有开始' });
-    expect(workItemState(item({ criteria, owner: { kind: 'executor', id: 'codex', since: 1 } }))).toMatchObject({ uiState: 'queued', nextActor: 'executor', stateReason: '已交给 codex，还没有开始' });
     expect(workItemState(item({ criteria, owner: { kind: 'unclaimed', since: 1 } }))).toMatchObject({ uiState: 'queued', nextActor: 'nobody' });
   });
 
@@ -84,12 +83,12 @@ describe('排队中 and 在做', () => {
     expect(workItemState(item({ criteria: [] }))).toMatchObject({ uiState: 'queued', nextActor: 'nobody', stateReason: reason });
     expect(workItemState(item({ owner: judy }))).toMatchObject({ uiState: 'queued', nextActor: 'being', stateReason: reason });
     expect(workItemState(item({ owner: { kind: 'human', since: 1 } }))).toMatchObject({ uiState: 'queued', nextActor: 'you', stateReason: reason });
-    // An executor cannot write the check it is missing.
-    expect(workItemState(item({ owner: { kind: 'executor', id: 'codex', since: 1 } }))).toMatchObject({ uiState: 'queued', nextActor: 'nobody', stateReason: reason });
+    // An executor cannot write the check it is missing, and it is never the owner: naming one changes nothing here.
+    expect(workItemState(item({ executor: 'codex' }))).toMatchObject({ uiState: 'queued', nextActor: 'nobody', stateReason: reason });
   });
 
   it('is doing only while a run is queued or running, whoever owns the task', () => {
-    for (const owner of [undefined, judy, { kind: 'human', since: 1 } as const, { kind: 'executor', id: 'codex', since: 1 } as const]) {
+    for (const owner of [undefined, judy, { kind: 'human', since: 1 } as const, { kind: 'unclaimed', since: 1 } as const]) {
       expect(workItemState(item({ criteria, owner }), { runs: running })).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'executor', stateReason: '执行器正在做' });
       expect(workItemState(item({ criteria, owner }), { runs: [{ status: 'queued' }] })).toMatchObject({ uiState: 'doing', stateReason: '已经派出去，等执行器开始' });
       expect(workItemState(item({ criteria, owner }), { runs: [] }).uiState).toBe('queued');
@@ -190,7 +189,8 @@ async function service() {
   const stored = async () => readFile(path.join(root, 'work-projects', 'items', createHash('sha256').update(endpoint).digest('hex') + '.json'), 'utf8');
   return { network, tasks, person, being, command, fields, create, read, finish, stored };
 }
-const unchecked = { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' } };
+const unchecked = { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @work criteria 加至少一条再开工。' },
+  next_action: '先用 @work criteria 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」', retryable: false };
 
 describe('the task service', () => {
   it('shows a new task that nobody owns and nothing runs as 排队中', async () => {

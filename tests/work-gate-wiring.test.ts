@@ -504,7 +504,7 @@ describe('what S1 left open', () => {
       runIds: [], artifacts: [], notes: [], criteria: [{ id: 'crit_a', text: '报名页能打开', addedAt: 1, addedBy: 'human' }], latestDelivery: { version: 1, at: 2 } };
     const verdicts: WorkVerdict[] = [{ id: 'verdict_a', criterionId: 'crit_a', deliveryVersion: 1, result: 'pass', evidence: 'exit 0', judgedAt: 3, judgedBy: 'being', source: 'verified' }];
     const reason = (owner?: WorkItem['owner']) => workItemState({ ...item, owner }, { verdicts }).stateReason;
-    for (const owner of [undefined, { kind: 'unclaimed', since: 1 }, { kind: 'human', display: '泽平', since: 1 }, { kind: 'executor', id: 'codex', since: 1 }] as const)
+    for (const owner of [undefined, { kind: 'unclaimed', since: 1 }, { kind: 'human', display: '泽平', since: 1 }] as const)
       expect(reason(owner)).toBe('全部检查已通过，等你确认完成');
     expect(reason({ kind: 'being', id: 't_judy', display: 'Judy', since: 1 })).toBe('全部检查已通过，等 Judy 交代做完');
     expect(reason({ kind: 'being', id: 't_judy', since: 1 })).toBe('全部检查已通过，等 t_judy 交代做完');
