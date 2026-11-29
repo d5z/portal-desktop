@@ -1,5 +1,5 @@
 import type { SceneTask, SubagentTaskDetail, WorkProject } from '../../shared/types';
-import type { WorkModelSelection } from '../../shared/work';
+import { workUnreachable, type WorkFailure, type WorkModelSelection } from '../../shared/work';
 import type { WorkAgentDescriptor } from '../../shared/work-executor';
 
 export type AgentDescriptor = WorkAgentDescriptor;
@@ -38,11 +38,12 @@ export interface ErrorNext { next_action?: string; retryable?: boolean;
 export class AgentError extends Error {
   readonly body: string;
   /**
-   * The client itself could not reach the executor: it did not start, the handshake failed, or the connection to it was
-   * gone. Set only by `agentUnreachable`, at the place where the client's own connection failed. An answer the executor
-   * gave, whatever it says, is never one of these.
+   * What the client knows of this failure for itself (`WorkFailure`). `executor_unreachable`: it could not reach the
+   * executor, which did not start, did not get through the handshake, or whose connection was gone; set only by
+   * `agentUnreachable`. `executor_no_reply`: the executor was reached and did not answer a request in time; set only by
+   * `agentNoReply`. An answer the executor gave, whatever it says, is never one of these.
    */
-  unreachable?: true;
+  failure?: WorkFailure;
   constructor(message: string, readonly status = 502, body?: string | ErrorNext, readonly contentType = 'application/json',
     readonly next = typeof body === 'object' ? body : undefined) {
     super(message);
@@ -51,11 +52,17 @@ export class AgentError extends Error {
 }
 /**
  * The failure of the client's own connection to an executor, as the error a caller gets (S7c 1). Whatever failed, a
- * process that did not start, a socket that closed, a request nobody answered, is kept as it was said and marked.
+ * process that did not start, a handshake that did not finish, a socket that closed, is kept as it was said and marked.
  */
 export function agentUnreachable(error: unknown, status = 503): AgentError {
   const failure = error instanceof AgentError ? error : new AgentError((error as Error)?.message || String(error), status);
-  failure.unreachable = true;
+  failure.failure = workUnreachable;
+  return failure;
+}
+/** A request the client sent to an executor it had reached, and that was not answered in time (S7d 9). The executor is slow or stuck, not gone. */
+export function agentNoReply(message: string): AgentError {
+  const failure = new AgentError(message, 504);
+  failure.failure = { kind: 'executor_no_reply' };
   return failure;
 }
 export const agentTaskId = (agent: string, id: string) => `agent_${agent}_${id}`;

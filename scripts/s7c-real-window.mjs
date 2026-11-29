@@ -1,10 +1,11 @@
 // S7c：「连不上执行器」改由主进程标记、句库补完以后，在真的客户端窗口里看一遍，截图并把图上的字另存一份。起法照 scripts/s7b-real-window.mjs。
 //
 // 看的是 SPEC-S7c 第 2 节点名的四样，外加第 1 条的反例：
-//   sample ：样例任务「给订单库加每晚自动备份」那张卡（样例数据没换）。卡上写「上一轮失败：连不上数据库…」，原话折在「详细」里，哪里都没有「连不上执行器」。
+//   sample ：样例任务「给订单库加每晚自动备份」那张卡（样例数据没换）。卡上写「上一轮失败：连不上数据库…」，哪里都没有「连不上执行器」。
+//            （S7c 时原话全文还另折在「详细」里；S7d 第 3 条起，全文和首句一样的不再折。）
 //            客户端只在读不到任务服务时才显示样例。脚本在页面里把去任务服务的请求挡掉、重载一次，换出样例那一面；看完再放开。
 //   ask    ：Being 停下来问一句的任务。动态写「停下来问你：<问题首句>」，不写「放下了，没做完」；真放回的那件才写。
-//   codex  ：Codex 做完的动态。「完成」「成果就绪」的说话人是 Codex，来源还是「做的人自己说的」；「你交给 Codex 去做」。
+//   codex  ：Codex 做完的动态。「完成」「成果就绪」的说话人是 Codex，来源还是「做的人自己说的」；「交给 Codex 去做」（S7d 第 8 条改过的句子）。
 //   session：Codex 交回一句带 ETIMEDOUT 的失败（真任务，不是样例）。卡上照引原话；会话页上的按钮叫「再执行一轮」。
 //   down   ：反例。执行器真的起不来，Being 派给它的那件，卡上写「连不上执行器」；执行器回来以后这句话消失。
 //
@@ -213,8 +214,21 @@ try {
   /** 动态里的每一条：谁说的什么、下面那句、来源、读没读。 */
   const updates = async () => page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
     const lines = [...row.querySelectorAll(':scope > div > p')].map(p => p.innerText.replace(/\s+/g, ' ').trim());
-    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector('details q')?.textContent || '', unread: row.hasAttribute('data-unread') };
+    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector('details q, details span')?.textContent || '', unread: row.hasAttribute('data-unread') };
   }));
+  /**
+   * S7d 第 7 条：动态那一栏不再列两种只是把旁边那条再说一遍的更新（数据没删，Being 照样读得到）。这里照界面的 workTimeline 再写一遍，
+   * 用来把页面和 Being 读到的对上：Being 问一句时紧跟在同一个问题的决定卡后面的「先停下，有件事要问你」；放回给别人接时，下一条就是同一个理由的「放回待认领」的那条。
+   */
+  const listed = read => read.filter((event, index) => {
+    if (event.type !== 'turn_ended') return true;
+    if (event.outcome === 'ask' && event.handle?.kind === 'decision' && event.actor?.kind === 'being' && !event.threshold) {
+      const card = read.slice(0, index).reverse().find(row => row.type !== 'run_finished');
+      return !(card?.type === 'decision_opened' && card.cause?.ref === event.handle.ref);
+    }
+    const next = read[index + 1];
+    return !(event.outcome === 'putback' && event.handoff && next?.type === 'owner_changed' && next.owner?.kind === 'unclaimed' && next.detail === event.detail);
+  });
   const printUpdates = rows => { for (const row of rows) note(`  · ${row.said}${row.detail ? ` ｜ ${row.detail}` : ''} ｜ ${row.meta}${row.folded ? ` ｜ 详细（折着）：${row.folded.slice(0, 80)}` : ''}`); };
   /** Being 经 @work events 读回一件任务的动态。回来的是任务服务存着的原样。 */
   const readBack = async workId => {
@@ -226,7 +240,7 @@ try {
   /** 页面是隔一会儿去读一次任务服务的。等它上面这件任务的动态跟上，再把两边都拿回来：Being 读到的，和页面上的。 */
   const caughtUp = async workId => {
     const read = await readBack(workId);
-    await until(async () => (await updates()).length >= read.length, `页面上的动态跟上任务服务（${read.length} 条）`, 30_000, 300).catch(error => note(String(error.message)));
+    await until(async () => (await updates()).length >= listed(read).length, `页面上的动态跟上任务服务（${listed(read).length} 条）`, 30_000, 300).catch(error => note(String(error.message)));
     await page.waitForTimeout(300);
     return { read, shown: await updates() };
   };
@@ -234,8 +248,10 @@ try {
   const sameAsRead = (what, shown, read) => {
     note(`Being 经 @work events 读回「${what}」的 ${read.length} 条：`);
     for (const event of read) note(`  · [${event.source}] ${event.actor?.display || event.actor?.kind}：${event.title}${event.detail ? ` ｜ ${tight(event.detail).slice(0, 160)}` : ''}${event.failure ? ` ｜ failure=${JSON.stringify(event.failure)}` : ''}${event.outcome ? ` ｜ outcome=${event.outcome}` : ''}`);
-    const differ = shown.map((row, index) => [sentence(row), read[index]?.title]).filter(([page, record]) => page !== record);
-    check(`第 4 条 · 「${what}」：页面上的 ${shown.length} 条动态和 Being 读回来的 ${read.length} 条，句子逐条相同${differ.length ? `；不同的：${JSON.stringify(differ)}` : ''}`, shown.length === read.length && shown.length > 0 && !differ.length);
+    // S7d 第 7 条：页面不列的那一两条（见 listed）不在对照里；Being 读到的一条不少，下面那一行查的是它读到的全部。
+    const rest = listed(read);
+    const differ = shown.map((row, index) => [sentence(row), rest[index]?.title]).filter(([page, record]) => page !== record);
+    check(`第 4 条 · 「${what}」：页面上的 ${shown.length} 条动态和 Being 读回来的 ${read.length} 条里页面列出的 ${rest.length} 条，句子逐条相同${differ.length ? `；不同的：${JSON.stringify(differ)}` : ''}`, shown.length === rest.length && shown.length > 0 && !differ.length);
     const old = hasRetired(read.map(event => `${event.title}\n${event.detail || ''}\n${event.actor?.display || ''}`).join('\n'));
     check(`第 4 条 · 「${what}」：Being 读回来的字里没有这一片要去掉的写法${old.length ? `；有：${old.join('、')}` : ''}`, !old.length);
     return read;
@@ -277,17 +293,12 @@ try {
     await shot('10-sample-mine', '样例 · 该我动：有「给订单库加每晚自动备份」那张卡');
     const card = rowOf(title);
     const cardLines = await under(title);
-    await part(card, '11-sample-backup-card', '样例备份卡：「详细」折着');
+    await part(card, '11-sample-backup-card', '样例备份卡');
     check(`第 1 条 · 样例备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `上一轮失败：${backupError}`);
     check('第 1 条 · 那一行以「上一轮失败：连不上数据库」开头', (cardLines[0] || '').startsWith('上一轮失败：连不上数据库'));
-    const folded = card.locator('details');
-    check('第 1 条 · 卡上有「详细」，没点开时里面的原话看不见', await folded.count() === 1 && flat(await folded.locator('summary').innerText()) === '详细' && !(await folded.locator('q').isVisible()));
-    await folded.locator('summary').click();
-    await page.waitForTimeout(300);
-    await part(card, '12-sample-backup-card-open', '样例备份卡：点开「详细」');
-    const raw = await folded.locator('q').isVisible() ? flat(await folded.locator('q').innerText()) : '';
-    check(`第 1 条 · 点开「详细」是执行器的原话全文：${raw}`, raw === backupError);
-    await folded.locator('summary').click();
+    // S7d 第 3 条：原话全文就是那一句，和首句一样，卡上不再折一个「详细」。那一行里引着的就是执行器的原话全文。
+    const quoted = flat(await card.locator('p q').first().innerText().catch(() => ''));
+    check(`第 1 条 · 那一行里引着的是执行器的原话全文：${quoted}；卡上没有「详细」`, quoted === backupError && await card.locator('details').count() === 0);
     // 哪里都没有「连不上执行器」：四个视图、这件任务的详情，折着没点开的字也算。
     const seen = [];
     for (const name of ['该我动', '在做', '待认领', '全部']) {
@@ -456,10 +467,11 @@ try {
       own.length === 2 && own.every(event => event.actor?.kind === 'system' && event.actor?.id === 'codex' && event.actor?.display === 'Codex' && event.source === 'self_report'));
     const started = shown.find(row => /开始执行/.test(row.said));
     check(`第 3 条 · 系统自己记的那一条没变：${started?.said} ｜ 来源「${started?.meta.split(' ')[0]}」`, started?.said === '系统：开始执行：Codex' && started?.meta.split(' ')[0] === '系统记下的');
-    const owner = shown.find(row => /你交给/.test(row.said));
-    check(`第 4 条 · 自己派给执行器的那一条：${owner?.said} ｜ ${owner?.detail}`, owner?.said === '你：你交给 Codex 去做' && owner?.detail === '派给 Codex 执行，我负责');
+    // S7d 第 8 条：这一条的句子从「你交给 Codex 去做」改成「交给 Codex 去做」（前面的「你：」是说话人），下面那句「派给 Codex 执行，我负责」不再写。
+    const owner = shown.find(row => /交给 Codex 去做/.test(row.said));
+    check(`第 4 条 · 自己派给执行器的那一条：${owner?.said} ｜ 下面那句：${owner?.detail || '（没有）'}`, owner?.said === '你：交给 Codex 去做' && owner?.detail === '');
     check('第 4 条 · 这一页整页（折着的也算）没有「负责人改为」', !(await everyWord()).includes('负责人改为'));
-    check('第 3 条 · 页面上每一条的来源标签，和 Being 读到的来源是同一个', shown.every((row, index) => row.meta.split(' ')[0] === sourceNames[read[index]?.source]));
+    check('第 3 条 · 页面上每一条的来源标签，和 Being 读到的来源是同一个', shown.every((row, index) => row.meta.split(' ')[0] === sourceNames[listed(read)[index]?.source]));
     sameAsRead(title, shown, read);
   }
 
@@ -490,7 +502,7 @@ try {
     const round = section('history').locator('[class*="rounds"] > details').first();
     await round.locator('> summary').click();
     await page.waitForTimeout(300);
-    await part(section('history'), '43-failed-round-open', '点开第 1 轮：原话首句，「详细」折着');
+    await part(section('history'), '43-failed-round-open', '点开第 1 轮：原话就这一句（S7d 第 3 条：全文和首句一样，不再折「详细」）');
     const roundLines = (await round.locator('> p').allInnerTexts()).map(flat);
     check(`第 1 条 · 第 1 轮点开以后：${roundLines.join(' ｜ ')}`, roundLines.includes(backupError) && !roundLines.some(line => line.includes(unreachable)));
     await round.getByRole('button', { name: '打开这次执行的对话', exact: true }).click();
@@ -544,13 +556,14 @@ try {
     await part(card, '51-down-card', '执行器起不来的那张卡：「详细」折着');
     check(`第 1 条 · 反例的卡上那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === '没能开工：连不上执行器，过一会儿再试一次');
     check(`状态词还是六个里的一个：${flat(await card.innerText()).split(' ')[0]}`, ['等你', '等别人', '等你检查', '在做', '排队中', '已做完'].includes(flat(await card.innerText()).split(' ')[0]));
+    // S7d 第 2 条：「详细」里是客户端自己的话，不是谁的原话，所以不带引号（span，不是 q）；那句话用界面名，不说「换一个」。
     const folded = card.locator('details');
-    check('第 1 条 · 卡上有「详细」，折着', await folded.count() === 1 && !(await folded.locator('q').isVisible()));
+    check('第 1 条 · 卡上有「详细」，折着', await folded.count() === 1 && !(await folded.locator('span').isVisible()));
     await folded.locator('summary').click();
     await page.waitForTimeout(300);
-    const saw = flat(await folded.locator('q').innerText());
+    const saw = flat(await folded.locator('span').innerText());
     await part(card, '52-down-card-open', '执行器起不来的那张卡：点开「详细」');
-    check(`第 1 条 · 「详细」里是客户端自己看到的失败：${saw}`, saw.length > 0 && !saw.includes('ETIMEDOUT'));
+    check(`第 1 条 · 「详细」里是客户端自己看到的失败，不带引号：${saw}`, saw === 'Codex 现在连不上，这次没有开工。' && await card.locator('q').count() === 0);
     await openTask(title);
     const { shown } = await caughtUp(smoke.item_id);
     await shot('53-down-detail', '执行器起不来的那件：详情');

@@ -270,20 +270,22 @@ describe('Work board', () => {
     const reason = workStateReason(backup, { runs: [failed] });
     expect(reason).toBe(`上一轮失败：${failed.error}`);
     // S7c 1: what an executor said is never read for 「连不上执行器」. ETIMEDOUT here is the executor's own report of a database
-    // it could not get to, so the line says the first sentence of it, as a quotation, and the whole of it is folded under
-    // 「详细」, a letter unchanged. (S7b 1.4 read the code and said 「连不上执行器」 of this card, which was not so.)
+    // it could not get to, so the line says the first sentence of it, as a quotation, a letter unchanged. (S7b 1.4 read the
+    // code and said 「连不上执行器」 of this card, which was not so.) S7d 3: the report is that one sentence, so the line is
+    // the whole of it and nothing is folded under 「详细」.
     const said = (html: string) => {
-      const match = /<p[^>]*>([^<]*)<q[^>]*>([^<]*)<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>([^<]*)<\/q><\/details>/.exec(card(html, backup.title));
-      if (!match) throw new Error('No folded quotation on the card');
-      return { ours: match[1], first: match[2], theirs: match[3] };
+      const match = /<p[^>]*>([^<]*)<q[^>]*>([^<]*)<\/q><\/p>(<details)?/.exec(card(html, backup.title));
+      if (!match) throw new Error('No quotation on the card');
+      return { ours: match[1], first: match[2], folded: !!match[3] };
     };
     const plain = '上一轮失败：';
 
     // Among the samples, which is where the wording scan reads it.
     const samples = await sampleBoard();
-    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', first: failed.error, said: failed.error });
+    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', first: failed.error });
     expect(samples.tasks.find(row => row.item.id === backup.id)!.plain).toBeUndefined();
-    expect(said(show(samples, 'mine'))).toEqual({ ours: plain, first: failed.error, theirs: failed.error });
+    expect(samples.tasks.find(row => row.item.id === backup.id)!.said).toBeUndefined();
+    expect(said(show(samples, 'mine'))).toEqual({ ours: plain, first: failed.error, folded: false });
     expect(show(samples, 'mine')).not.toContain('连不上执行器');
 
     // And read from the task service: the same sentence, cut at the same place, nothing reworded or shortened.
@@ -300,10 +302,10 @@ describe('Work board', () => {
     await board.load();
     expect(board.mode).toBe('live');
     expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true });
-    // The task service's sentence is the lead and the executor's words, whole. The page keeps both: the lead, and the words under 「详细」.
-    expect(board.tasks[0]).toMatchObject({ why: '上一轮失败：', said: failed.error });
-    expect(board.tasks[0].why + board.tasks[0].said).toBe(reason);
-    expect(said(show(board, 'mine'))).toEqual({ ours: plain, first: failed.error, theirs: failed.error });
+    // The task service's sentence is the lead and the executor's words, whole. The page keeps both: the lead, and the words on the line.
+    expect(board.tasks[0]).toMatchObject({ why: '上一轮失败：', first: failed.error });
+    expect(board.tasks[0].why + board.tasks[0].first).toBe(reason);
+    expect(said(show(board, 'mine'))).toEqual({ ours: plain, first: failed.error, folded: false });
   });
 
   it('keeps our own sentence whole when the executor gave no error, and quotes nothing', () => {
@@ -320,14 +322,14 @@ describe('Work board', () => {
     board.open('work_sample_backup');
     expect(board.task).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, active: false, rounds: 1 });
     const html = render(board);
-    // S7c 1: the executor's own words on the line, and the whole of them folded under it. Nothing here says 「连不上执行器」.
-    expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/details>/);
+    // S7c 1: the executor's own words on the line. Nothing here says 「连不上执行器」. S7d 3: they are one sentence, so nothing is folded under the line.
+    expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p><div/);
     expect(html).not.toContain('连不上执行器');
     expect(button(html, '再执行一轮').disabled).toBe(false);
-    // A native button, in the tab order after the owner and the folded words of the executor: Tab reaches it, Enter or Space presses it.
+    // A native button, in the tab order right after the owner: Tab reaches it, Enter or Space presses it. (S7d 3 took the stop on 「详细」 out again.)
     // The task was sent to Codex and is still yours, so there is no 接手 to offer.
     const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
-    expect(stops.slice(0, 4)).toEqual(['负责人：你。点开交接', '详细', '再执行一轮', '取消任务']);
+    expect(stops.slice(0, 3)).toEqual(['负责人：你。点开交接', '再执行一轮', '取消任务']);
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
     // Beside 接手 it says how the two differ: this one keeps the owner.
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).toContain('title="用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。"');

@@ -2,9 +2,9 @@ import type { SceneTask, WorkProject } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
-  workBuiltInExecutor, workDispatchedTo, workEventTypes, workFailedLead, workFailedRuns, workFirstSentence, workItemState, workNoError, workNotStartedLead, workOwnerKinds, workStartedWith,
-  workUiStateOrder, workUnreachableWords, workUpdateWords, workVerdictResults, workWaitingKinds,
-  type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType,
+  workBuiltInExecutor, workDispatchedTo, workEventTypes, workFailedLead, workFailedRuns, workFailureSentence, workFirstSentence, workSaidMore, workItemState, workNoError, workNotStartedLead, workOwnerKinds, workStartedWith,
+  workUiStateOrder, workUpdateWords, workVerdictResults, workWaitingKinds,
+  type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType, type WorkFailure,
   type WorkGoal, type WorkKeywordTouch, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSettingsView, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem, type WorkWaitingKind,
 } from './work-view';
@@ -54,20 +54,25 @@ export interface WorkTaskView {
    */
   why: string;
   /**
-   * What stands behind the sentence, word for word and whole, kept folded under 「详细」: what the executor said when its
-   * round failed, or what the client itself saw fail when it could not reach the executor.
+   * What the executor said when its round failed, word for word and whole, kept folded under 「详细」 as a quotation. It
+   * is there only when it says more than the line does: the whole of it is longer than its first sentence, or the line
+   * is a sentence of ours (S7d 3).
    */
   said?: string;
+  /** What the client itself saw fail, kept folded under 「详细」. These are the client's own words, so they are no quotation (S7d 2). */
+  more?: string;
   /**
-   * A sentence of ours that follows `why`, in the reader's words. The client could not reach the executor
-   * (`workUnreachableWords`), which the task service says in a field of its own and is never read from `said`; or the
-   * executor is not signed in (`workPlainError`).
+   * A sentence of ours that follows `why`, in the reader's words, for a failure the task service says in a field
+   * (`WorkFailure`, `workFailureSentence`): the client could not reach the executor, the executor did not answer in
+   * time, or the executor is not signed in. It is never read from `said`.
    */
   plain?: string;
   /** The first sentence of what the executor said, when there is no sentence of ours for it. It follows `why` as a quotation. */
   first?: string;
   /** The newest execution ended without finishing its work (`workFailedRuns`). Read from the executions, never from `why`. */
   failed: boolean;
+  /** The newest start of the task never got to a run: the client could not reach the executor, or the executor did not answer in time. */
+  stalled: boolean;
   /** Who judged the task done, when it was a Being and not the reader: 「Judy 判定做完」. Empty otherwise. */
   closedBy: string;
   project?: WorkProject;
@@ -120,27 +125,22 @@ export function workAgo(at: number, now: number) {
 
 const active = (run: Pick<WorkRun, 'status'>) => run.status === 'running' || run.status === 'queued';
 /**
- * What an executor's error comes to in the reader's words, for the one failure that is the reader's to fix and that
- * only the executor's words tell of: it is not signed in. Any other error has no such sentence and is shown as the
- * executor said it, its first sentence on the line and the whole of it folded.
- *
- * That an executor cannot be reached is never read from what it said (S7c 1). An executor that reports `ETIMEDOUT`
- * speaks of its own work, a database it could not get to, and was itself reached. Only the task service knows when the
- * client could not reach the executor, and says so in a field (`WorkFailure`).
- */
-export function workPlainError(said: string) {
-  if (/\b401\b|unauthorized|missing bearer/i.test(said)) return '执行器没有登录，需要你先登录一次';
-}
-/**
  * A failure as the page says it under a line that begins `上一轮失败：`: a sentence of ours (`plain`) or the first
- * sentence of the executor's (`first`), and the whole of what was said to fold under 「详细」 (`said`).
- * `unreachable` is the task service's own mark that the client could not reach the executor.
+ * sentence of the executor's (`first`), and what is kept folded under 「详细」.
+ *
+ * `failure` is what the task service knows of the failure from a field (`WorkFailure`), and the only thing a sentence
+ * of ours is said for. What an executor said is never read for it (S7c 1, S7d 4): an executor that reports `ETIMEDOUT`
+ * or `401` in words speaks of its own work, and without the mark its words are shown as it said them.
+ *
+ * Where the client could not reach the executor, or had no answer from it, what was kept is the task service's own
+ * account (`more`, no quotation). What an executor said is folded whole (`said`) only when the line does not already
+ * say all of it (S7d 3).
  */
-export function workFailureWords(said: string | undefined, unreachable: boolean): Pick<WorkTaskView, 'plain' | 'first' | 'said'> {
-  if (unreachable) return { plain: workUnreachableWords, said };
+export function workFailureWords(said: string | undefined, failure?: WorkFailure): Pick<WorkTaskView, 'plain' | 'first' | 'said' | 'more'> {
+  if (failure?.kind === 'not_signed_in') return { plain: workFailureSentence(failure), said };
+  if (failure) return { plain: workFailureSentence(failure), more: said };
   if (!said) return {};
-  const plain = workPlainError(said);
-  return plain ? { plain, said } : { first: workFirstSentence(said), said };
+  return { first: workFirstSentence(said), ...(workSaidMore(said) ? { said } : {}) };
 }
 /** How one round ended. This describes a single execution, never the task's state. */
 export const workRoundEnd: Record<SceneTask['status'], string> = {
@@ -171,8 +171,6 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   // The task service derived the state of a real task, and it is shown as given. Only a sample task is derived here, by the same function.
   const { uiState: state, label, nextActor, stateReason, failure } = 'label' in item ? item
     : workItemState(item, { runs, verdicts: data.verdicts.filter(verdict => criteria.has(verdict.criterionId)) });
-  // Whether the client could not reach the executor is the task service's to say, in a field of the state. The reason's words are not read for it.
-  const unreachable = failure?.kind === 'executor_unreachable';
   const version = item.latestDelivery?.version ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
   const project = data.projects.find(row => row.id === item.projectId);
   const open = data.decisions.filter(decision => decision.workId === item.id && decision.status === 'open').length;
@@ -194,12 +192,13 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   // own record of the run, which may not have it.
   const lead = (Object.keys(workFailedRuns) as (keyof typeof workFailedRuns)[]).map(workFailedLead).find(lead => reason.startsWith(lead));
   const error = lead && reason.slice(lead.length) !== workNoError ? reason.slice(lead.length) : undefined;
-  // A start that never reached the executor: the task service's own sentence, and under it what the client saw fail.
-  const stalled = unreachable && reason.startsWith(workNotStartedLead);
-  const words = stalled ? { plain: reason.slice(workNotStartedLead.length), said: item.launches?.at(-1)?.error || undefined }
-    : lead && (error || unreachable) ? workFailureWords(error, unreachable) : {};
+  // A start that never got to a run: the task service's own sentence, and under it what the client saw fail. Why a round failed is the
+  // task service's to say too, in a field of the state (`failure`). The reason's words are not read for either.
+  const stalled = !!failure && reason.startsWith(workNotStartedLead);
+  const words = stalled ? { plain: reason.slice(workNotStartedLead.length), more: item.launches?.at(-1)?.error || undefined }
+    : lead && (error || failure) ? workFailureWords(error, failure) : {};
   return {
-    item, state, label, nextActor, version, project, failed, ...words, closedBy: workClosedBy(item.closed),
+    item, state, label, nextActor, version, project, failed, stalled, ...words, closedBy: workClosedBy(item.closed),
     why: stalled ? workNotStartedLead : lead && (words.plain || words.first) ? lead : reason,
     owner: workOwnerLabel(item.owner),
     active: !!item.activeRun || (!lost && runs.some(active)),
@@ -229,6 +228,8 @@ const before = {
   // What the task service wrote before S7c: these sentences were its own terms, or said something that was not so.
   /** A person gave the task to an executor, with or without the spaces round its name. */
   gaveTo: /^派给 ?(\S+(?: \S+)*?) ?执行，我负责$/,
+  /** What the task service wrote before S7d for the same: 「你交给 Codex 去做」 under 「你：」, and the reason again under it. */
+  handedTo: /^你交给 ?(\S+(?: \S+)*?) ?去做$/,
   ownerNow: /^负责人改为 (.+)$/,
   reminded: /^闸消息已发（第 (\d+) 次）：([\s\S]*)$/,
   /** 「进入等待：等外部（GitHub 回执）」: the kind of the wait by its name then, and whom it named. */
@@ -250,7 +251,7 @@ export const workOwnerReason = (reason: string) => {
  * shows them as stored: a person and a Being that reads the record back read the same sentence.
  *
  * Three things are the page's own. Who wrote it is said by a name a reader knows. What an executor said when its run
- * failed is said in the reader's words where there is such a sentence (`workPlainError`), with the original folded.
+ * failed is said in the reader's words where the task service marked why in a field (`WorkFailure`), with the original folded.
  * And the whole path of a directory a Being registered is folded, because the sentence names only its last part.
  *
  * A record made before the task service wrote this way (`before`) is worded here, from the fields the update carries
@@ -274,17 +275,18 @@ export function workEventWords(event: WorkEvent, data: Pick<WorkBoardData, 'even
     if (turn?.outcome === 'ask' || turn?.outcome === 'waiting')
       return { who, detail, title: workUpdateWords.selfRunEnded(turn.outcome, { question: turn.detail, waits: waits(turn) }) };
   }
-  if (event.type === 'run_finished' && detail && event.source !== 'self_report') {
-    // A run the client could not reach was written down by the task service, in its own words: nothing here is an executor's.
-    const plain = event.failure ? undefined : workPlainError(detail);
-    if (plain) return { who, title: event.title, detail: plain, said: detail };
-    return { who, title: event.title, detail: detail.replace(before.stillRunning, workMayStillRun) };
-  }
+  // The executor's own record of the run says it is not signed in, and the task service wrote that in a field. The update says
+  // what that comes to, and what the executor said is folded under it. Without the field its words are shown as it said them.
+  if (event.type === 'run_finished' && detail && event.failure?.kind === 'not_signed_in') return { who, title: event.title, detail: workFailureSentence(event.failure), said: detail };
+  if (event.type === 'run_finished' && detail && event.source !== 'self_report') return { who, title: event.title, detail: detail.replace(before.stillRunning, workMayStillRun) };
   if (event.type === 'owner_changed') {
     const name = before.ownerNow.exec(event.title)?.[1], gave = detail && before.gaveTo.exec(detail)?.[1];
-    // 「负责人改为 你」 under a task its owner had just given to an executor said nothing of that. The executor is named in the reason.
-    if (name) return { who, detail: detail && workOwnerReason(detail),
-      title: gave && event.owner?.kind === 'human' ? workUpdateWords.handedTo(gave) : workUpdateWords.ownerNow(event.owner?.kind || (name === workOwnerKinds.unclaimed ? 'unclaimed' : 'human'), name) };
+    // 「负责人改为 你」 under a task its owner had just given to an executor said nothing of that. The executor is named in the reason,
+    // and the reason is not said again under the sentence that names it (S7d 8).
+    if (name && gave && event.owner?.kind === 'human') return { who, title: workUpdateWords.handedTo(gave) };
+    if (name) return { who, detail: detail && workOwnerReason(detail), title: workUpdateWords.ownerNow(event.owner?.kind || (name === workOwnerKinds.unclaimed ? 'unclaimed' : 'human'), name) };
+    const handed = before.handedTo.exec(event.title)?.[1];
+    if (handed) return { who, title: workUpdateWords.handedTo(handed), detail: gave ? undefined : detail };
   }
   if (event.type === 'gate_message_sent') {
     const [, n, title] = before.reminded.exec(event.title) || [];
@@ -304,6 +306,7 @@ export function workEventWords(event: WorkEvent, data: Pick<WorkBoardData, 'even
   if (event.type === 'owner_changed' && detail) return { who, title: event.title, detail: workOwnerReason(detail) };
   if (event.type === 'decision_withdrawn' && detail === before.withdrawnByStart) return { who, title: event.title, detail: workUpdateWords.withdrawnByStart(button()) };
   if (!before.titled(event)) return { who, title: event.title, detail };
+  if (event.type === 'schedule_next') return { who, detail, title: workUpdateWords.nextUp(event.title.slice(workEventTypes.schedule_next.length + 1)) };
   if ((event.type === 'turn_ended' || event.type === 'waiting_set') && asked) return { who, ...workUpdateWords.held(asked) };
   if (event.type === 'turn_ended' && event.outcome) return { who, detail, title: workUpdateWords.turnEnded(event.outcome, waits(event)) };
   if (event.type === 'threshold_passed' && asked) return { who, ...(event.requestedBy?.kind === 'human' ? workUpdateWords.pressed(asked) : workUpdateWords.passed(asked)) };
@@ -320,6 +323,30 @@ export function workEventWords(event: WorkEvent, data: Pick<WorkBoardData, 'even
     if (kind) return { who, detail, title: event.type === 'waiting_set' ? workUpdateWords.waitingSet(kind, on) : kind === 'authorization' ? workUpdateWords.nodOver : workUpdateWords.waitingCleared(kind, on) };
   }
   return { who, title: event.title, detail };
+}
+
+/**
+ * The updates of one task as 动态 lists them, oldest first (S7d 7). An update that only says again what the one next to
+ * it says is left out of the list. The record keeps it, and a Being that reads the record back reads every one.
+ *
+ * A Being that asks writes the question as a card, and then that it stopped to ask: right after the card of the same
+ * question, the second says nothing new. A Being that puts a task back for someone to take writes that it put the task
+ * down, and then that the task is 待认领, both with the one reason: the two are one line, the second.
+ * What is told apart is read from the fields of the updates (the decision, the outcome, the owner), not from their words.
+ */
+export function workTimeline(events: readonly WorkEvent[]) {
+  return events.filter((event, index) => {
+    if (event.type !== 'turn_ended') return true;
+    // Only a question the Being put itself. A dispatch that was stopped until the reader allows it says what to do about its card, and
+    // what the task service asks when a Being left a task without an account is the task service's own update.
+    if (event.outcome === 'ask' && event.handle?.kind === 'decision' && event.actor.kind === 'being' && !event.threshold) {
+      // Between the card and this update there is at most the end of the round the Being was doing itself.
+      const card = events.slice(0, index).reverse().find(row => row.type !== 'run_finished');
+      return !(card?.type === 'decision_opened' && card.cause?.ref === event.handle.ref);
+    }
+    const next = events[index + 1];
+    return !(event.outcome === 'putback' && event.handoff && next?.type === 'owner_changed' && next.owner?.kind === 'unclaimed' && next.detail === event.detail);
+  });
 }
 
 const finished = (task: WorkTaskView) => task.state === 'done' || task.state === 'cancelled';

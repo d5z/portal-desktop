@@ -603,7 +603,7 @@ it('wakes the Being when a run fails, with the event of that failure, and the ov
     const failed = (await being('events', { workId: id })).events.find((event: Row) => event.type === 'run_finished');
     expect(failed.wake).toEqual({ class: 'failure', sceneId: 'calling-scene', at: expect.any(Number) });
     expect(told).toEqual([{ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'failed', summary: '找不到 node：/usr/local/bin/node',
-      event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex' }, source: 'external_receipt',
+      event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex', display: 'Codex' }, source: 'self_report',
         here: [`目标：「做活动报名页」（${id}）`, '检查项（还没有成果）：', '1. 报名页能打开：没判', '卡在谁：在做——上一轮执行失败，等 Being 决定重跑还是要问', '上一轮去向：还没交代过',
           '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } }]);
     // The failure is the Being's to pick up: 在做, with the Being to move. The executor's own words are in the event that woke it.

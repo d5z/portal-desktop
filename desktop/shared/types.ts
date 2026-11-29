@@ -75,7 +75,9 @@ export interface WorkImportCatalog extends WorkImportSelection { projects: WorkP
 export interface WorkSnapshot extends SceneTaskSnapshot { projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItemView[]; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; agents?: import('./work-executor').WorkAgentDescriptor[] }
 export interface SceneTask { executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string;
   /** Portal stopped the run and could not confirm that everything it started is gone. */
-  sideEffectsMayRemain?: true }
+  sideEffectsMayRemain?: true;
+  /** Why the run failed, where its executor's own record says so in a field: the adapter of the executor writes it, and never from the words of `error`. */
+  failure?: import('./work').WorkFailure }
 export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
 export interface SubagentStep {
   at: number;

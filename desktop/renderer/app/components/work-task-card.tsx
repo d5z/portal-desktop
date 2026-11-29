@@ -29,12 +29,15 @@ export function WorkOwnerButton({ owner, onClick }: { owner: string; onClick: ()
   </button>;
 }
 
-/** What an executor said, word for word, folded under 「详细」. It follows a sentence of ours that says what it comes to. */
+/** What an executor said, word for word, folded under 「详细」. It follows a sentence of ours that says what it comes to, or its own first sentence when it says more than that. */
 export function WorkSaid({ said }: { said: string }) {
   return <details className={styles.saidMore}><summary>详细</summary><q className={styles.said}>{said}</q></details>;
 }
 
-/** What a sentence left out to stay short, folded under 「详细」: the whole path of a directory. It is nobody's words, so it has no quotation marks. */
+/**
+ * What a sentence left out to stay short, folded under 「详细」: the whole path of a directory, or what the client itself
+ * saw fail when it could not reach an executor. It is no executor's words, so it has no quotation marks.
+ */
 export function WorkMore({ text }: { text: string }) {
   return <details className={styles.saidMore}><summary>详细</summary><span className={styles.said}>{text}</span></details>;
 }
@@ -47,12 +50,17 @@ export function WorkFailureLine({ words }: { words: Pick<WorkTaskView, 'plain' |
 /**
  * Why the task is where it is, in one sentence. It is drawn as the reader's own move only when it is theirs. What the
  * executor said is not our wording: the line shows its first sentence, set apart as a quotation, and the whole of it is
- * folded under 「详细」. Where there is a sentence of ours that says what it comes to and what to do, the line says that.
+ * folded under 「详细」 when it says more than that. Where there is a sentence of ours that says what it comes to and
+ * what to do, the line says that, and what is folded is the executor's words or the client's own account.
+ *
+ * A start that never got to a run and that is not the reader's to try again, a Being's dispatch, is drawn in a colour
+ * of its own (S7d 1): its state word stays what it is, and so does the view it is listed in.
  */
-export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'plain' | 'first' | 'nextActor'> }) {
+export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'first' | 'nextActor' | 'stalled'> }) {
   return <>
-    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined}>{task.why}<WorkFailureLine words={task} /></p>
+    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{task.why}<WorkFailureLine words={task} /></p>
     {task.said && <WorkSaid said={task.said} />}
+    {task.more && <WorkMore text={task.more} />}
   </>;
 }
 

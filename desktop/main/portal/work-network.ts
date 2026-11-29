@@ -6,7 +6,7 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workBuiltInExecutor, workDispatchReply, workFailedRuns, workFailureHeader, workUnreachable, workUnreachableWords, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workStartButton, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workUpdateWords, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkFailure, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
+import { workBuiltInExecutor, workDispatchAgain, workDispatchReply, workFailedRuns, workFailureHeader, workFailureSentence, workNamed, workUnreachable, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workStartButton, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workUpdateWords, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkFailure, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
@@ -25,7 +25,7 @@ import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from 
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
 import { AgentBridge, mergeProjects } from '../agent-bridge/registry';
-import { AgentError, agentTaskId, agentUnreachable, type AgentTurn, type ErrorNext } from '../agent-bridge/types';
+import { AgentError, agentNoReply, agentTaskId, agentUnreachable, type AgentTurn, type ErrorNext } from '../agent-bridge/types';
 
 const resultStatuses: Record<WorkResult['status'], string> = { done: '完成', failed: '失败', cancelled: '已取消', interrupted: '中断', timeout: '超时', budget_exhausted: '预算用尽' };
 
@@ -76,10 +76,12 @@ function recordWorkExecution(data: WorkData, item: WorkItem, result: WorkResult,
   /** The executor's own report is said by the executor, under the name it has on the page. */
   const reported = { ...event, actor: { ...event.actor, display: name }, source: 'self_report' } as const;
   const summary = (result.sideEffectsMayRemain ? `${result.summary && `${result.summary}。`}${workUpdateWords.mayStillRun}` : result.summary).slice(0, 300);
-  // "Done" is the executor's own claim until someone checks it. The other endings are read from the run record.
-  if (finished) recordWorkEvent(data, { ...(result.status === 'done' ? reported : { ...event, source: 'external_receipt' as const }), type: 'run_finished',
+  // "Done" is the executor's own claim until someone checks it, and a failure it answered is its own word too (S7d 5).
+  // A run the patrol called lost said nothing: that one, and a run that was stopped or ran out of time or budget, is read from the run record.
+  const own = result.status === 'done' || (result.status === 'failed' && !result.lost);
+  if (finished) recordWorkEvent(data, { ...(own ? reported : { ...event, source: 'external_receipt' as const }), type: 'run_finished',
     title: `执行结束：${resultStatuses[result.status]}`, detail: late ? `这是较早一次执行的迟到结果，任务状态没有变。${summary}` : summary || undefined,
-    // The patrol called the run lost: the client could not reach its executor. Nothing an executor said is read for this.
+    // What is known of the failure from a field: the patrol called the run lost, or the executor's record says it is not signed in. Nothing an executor said is read for this.
     ...(result.failure ? { failure: result.failure } : {}),
     wake: !late && result.status !== 'done' && result.status !== 'cancelled' ? { class: 'failure', sceneId } : undefined });
   if (delivered) recordWorkEvent(data, { ...reported, type: 'delivery_ready',
@@ -125,18 +127,25 @@ function recordLaunchFailure(data: WorkData, item: WorkItem, reason: string, exe
 }
 
 /**
- * Whether a route answered that the client itself could not reach the executor. The answer carries a header for it
- * that only the task service sets, where its own connection failed (`AgentError.unreachable`, Portal's capability
- * files, the request to Portal). What the answer says is not read.
+ * What a route answered that the client knows of the failure for itself: it could not reach the executor, or the
+ * executor did not answer in time. The answer carries a header for it that only the task service sets, where its own
+ * connection failed or its own wait ran out (`AgentError.failure`, Portal's capability files, the request to Portal).
+ * What the answer says is not read. `name` is the executor by the name it has on the page.
  */
-const unreachableAnswer = (response: Response) => response.headers.get(workFailureHeader) === workUnreachable.kind;
+function answerFailure(response: Response, name?: string): WorkFailure | undefined {
+  const kind = response.headers.get(workFailureHeader);
+  return kind === 'executor_unreachable' ? workUnreachable : kind === 'executor_no_reply' ? { kind, ...(name ? { executor: name } : {}) } : undefined;
+}
+/** The same of an error that was thrown. */
+const errorFailure = (error: unknown, name?: string): WorkFailure | undefined => error instanceof AgentError && error.failure
+  ? { ...error.failure, ...(error.failure.kind === 'executor_no_reply' && name ? { executor: name } : {}) } : undefined;
 /** What a refused start said: the sentence of an answer `{ error }`, or the answer as it came. */
 function answerSaid(text: string) {
   try { const { error } = JSON.parse(text); if (typeof error === 'string') return error; } catch { /* not ours */ }
   return text;
 }
-/** What the update of a start says that never reached its executor: the reader's sentence first, then what the client saw fail. */
-const unreachableReason = (said: string) => `${workUnreachableWords}。${said}`;
+/** What the update of a start says that never got to a run: the reader's sentence first, then what the client saw fail. */
+const failureReason = (failure: WorkFailure, said: string) => `${workFailureSentence(failure)}。${said}`;
 
 /** A file-system failure said as what happened and where. Stores write `<file>.tmp` first, which tells a refused write from a refused read. */
 function fileFailure({ code, path: file, syscall }: NodeJS.ErrnoException) {
@@ -147,10 +156,15 @@ function fileFailure({ code, path: file, syscall }: NodeJS.ErrnoException) {
   return syscall === 'open' && !file?.endsWith('.tmp') ? `没有权限打开${where}` : `没有写权限${where}`;
 }
 
+/** What a Being is told of a dispatch that did not start because the executor could not be reached or did not answer: a code of its own, and that sending it again later can work (S7d 2). */
+const notStarted = (failure: WorkFailure, message: string, status: number) =>
+  new WorkError(failure.kind as 'executor_unreachable' | 'executor_no_reply', message, status, { next_action: workDispatchAgain, retryable: true });
+
 /** Any failure as the answer a task endpoint gives: `{ ok: false, error: { code, message }, next_action?, retryable? }`. */
 function workFailure(error: unknown) {
   const { message } = error as Error;
   return error instanceof WorkError ? error
+    : error instanceof AgentError && error.failure ? notStarted(error.failure, message, error.status)
     : error instanceof AgentError ? new WorkError(error.status === 400 ? 'invalid_argument' : error.status === 404 ? 'not_found' : 'unspecified', message, error.status, error.next)
     : new WorkError('unspecified', fileFailure(error as NodeJS.ErrnoException) || message, 500);
 }
@@ -165,6 +179,8 @@ async function routeFailure(response: Response) {
   try { body = JSON.parse(text); } catch { /* an executor's own words */ }
   // What a refused dispatch names beside the sentence, the keywords that were found or the decision that was opened, is kept in the order it was said.
   const next = body?.next_action === undefined ? undefined : { ...(body.hits ? { hits: body.hits } : {}), ...(body.decision_id ? { decision_id: body.decision_id } : {}), next_action: body.next_action, retryable: body.retryable };
+  const failure = answerFailure(response);
+  if (failure) return notStarted(failure, typeof body?.error === 'string' ? body.error : text.slice(0, 300), response.status);
   return body && typeof body.error === 'object' ? new WorkError(body.error.code, body.error.message, response.status, next)
     : new AgentError(typeof body?.error === 'string' ? body.error : text.slice(0, 300), response.status, next);
 }
@@ -387,7 +403,9 @@ export class WorkNetwork {
       if (data.lost?.includes(pending)) afterLoss.add(turn.task.id);
       results.push({ id: turn.task.id, taskId: task.id, sceneId: pending.sceneId, executor: task.executor!, planVersion: pending.planVersion, goalRevision: pending.goalRevision,
         status: turn.task.status, title: task.brief || task.executor!, at: turn.task.endedAt || Date.now(),
-        summary: turn.task.error || turn.steps.filter(step => step.kind === 'message').at(-1)?.output || '' });
+        summary: turn.task.error || turn.steps.filter(step => step.kind === 'message').at(-1)?.output || '',
+        // Why it failed, where the executor's adapter read that in a field of the run's record. The words of the summary are not read for it.
+        ...(turn.task.failure ? { failure: turn.task.failure } : {}) });
     }
     const { graceMinutes } = await this.settings.read(endpoint);
     const out = data.pending.filter(row => !finished.has(row.taskId + ':' + row.submittedAt));
@@ -815,8 +833,9 @@ export class WorkNetwork {
         const rule = item[key];
         if (!rule || (rule.status !== 'starting' && (rule.status !== 'armed' || !this.eligibleRule(item, state.items, key)))) continue;
         let failure = '上次启动时客户端退出，请核对运行记录后重新启用。';
-        /** The client itself could not reach the executor the rule names. */
-        let unreachable = false;
+        /** The client itself could not reach the executor the rule names, or got no answer from it in time. */
+        let mark: WorkFailure | undefined;
+        const name = this.executorName(rule.executor);
         if (rule.status === 'armed') {
           if (!this.sceneIds().includes(rule.sceneId)) failure = '来源对话已不可用，请从当前对话重新启用。';
           // Nothing can start without a check. The rule stops here, once, and says so; it is not tried again at every patrol.
@@ -833,12 +852,12 @@ export class WorkNetwork {
               const response = await this.startItem(endpoint, item.id, rule.sceneId, AbortSignal.timeout(30_000), {}, { key, rule, context });
               if (response.ok) continue;
               const body = await response.text();
-              unreachable = unreachableAnswer(response);
-              failure = unreachable ? unreachableReason(answerSaid(body).slice(0, 240)) : `启动失败（${response.status}）${body ? '：' + body.slice(0, 240) : ''}`;
+              mark = answerFailure(response, name);
+              failure = mark ? failureReason(mark, answerSaid(body).slice(0, 240)) : `启动失败（${response.status}）${body ? '：' + body.slice(0, 240) : ''}`;
             } catch (error) {
               if (error instanceof AgentError && error.status === 409) continue;
-              unreachable = error instanceof AgentError && !!error.unreachable;
-              failure = unreachable ? unreachableReason((error as Error).message) : (error as Error).message;
+              mark = errorFailure(error, name);
+              failure = mark ? failureReason(mark, (error as Error).message) : (error as Error).message;
             }
           }
         }
@@ -849,7 +868,7 @@ export class WorkNetwork {
             saved.error = failure;
             if (failure === workNoCheckStop) recordWorkEvent(current, { type: 'run_failed_to_start', workId: item.id, actor: { kind: 'system', id: rule.executor }, source: 'external_receipt',
               cause: { kind: 'system', ref: key }, title: workNoCheckStop, detail: '加上检查项以后，这条规则要重新打开才会再试：Being 用 @work automate，人在任务页的自动规则里重新启用。' });
-            else recordLaunchFailure(current, current.items.find(row => row.id === item.id)!, failure, rule.executor, key, unreachable ? workUnreachable : undefined);
+            else recordLaunchFailure(current, current.items.find(row => row.id === item.id)!, failure, rule.executor, key, mark);
           }
         });
       }
@@ -872,8 +891,12 @@ export class WorkNetwork {
       method: 'POST', body: JSON.stringify(input), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${capability.token}`,
         ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}), ...(launch?.workId ? { 'X-Work-Item': launch.workId } : {}) },
       signal, redirect: 'error',
-    // The request did not get to Portal, or nothing came back before the client stopped waiting. A caller that gave up itself is not that.
-    }).catch(error => { throw signal.aborted && signal.reason?.name !== 'TimeoutError' ? error : agentUnreachable(new AgentError('Work 请求失败，请检查 Portal 状态后重试。', 502)); });
+    // The request did not get to Portal: the built-in executor was not reached. One that got there and had no answer when the client stopped
+    // waiting is another thing (S7d 9): slow, not gone. A caller that gave up itself is neither.
+    }).catch(error => {
+      if (!signal.aborted) throw agentUnreachable(new AgentError('Work 请求失败，请检查 Portal 状态后重试。', 502));
+      throw signal.reason?.name === 'TimeoutError' ? agentNoReply('等到时限，Portal 没有回这次请求。') : error;
+    });
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers: {
       ...headers, 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
     } });
@@ -1238,9 +1261,11 @@ export class WorkNetwork {
       if (policy === 'none') throw new AgentError(`这条任务设为不使用工作目录（workdirPolicy: none），而执行器 ${executor} 必须在一个目录里运行，所以没有启动。要让执行器来做，请把 workdirPolicy 改成 isolated（每次运行一个空目录）或 project（项目目录）。`, 409);
       // A named executor that cannot run is an error the caller can act on, not a reason to use another one.
       if (selection?.executor && !snapshot.agents?.some(agent => agent.id === selection.executor && agent.available && agent.canExecute !== false)) {
-        const refusal = new AgentError(`所选执行器 ${selection.executor} 当前不可用，本次没有启动；请换一个可用执行器再派发。`, 409);
-        // An executor that is not there at all is one the client could not reach. One that is there and may not run (its permission, its switch) was reached and said no.
-        throw snapshot.agents?.some(agent => agent.id === selection.executor && agent.available) ? refusal : agentUnreachable(refusal);
+        // An executor that is not there at all is one the client could not reach: it is named as the page names it, and nobody is told to pick another (S7d 2).
+        // One that is there and may not run (its permission, its switch) was reached and said no.
+        throw snapshot.agents?.some(agent => agent.id === selection.executor && agent.available)
+          ? new AgentError(`所选执行器 ${selection.executor} 当前不可用，本次没有启动；请换一个可用执行器再派发。`, 409)
+          : agentUnreachable(new AgentError(workNamed('', this.executorName(selection.executor), '现在连不上，这次没有开工。'), 409));
       }
       const planVersion = current.planHistory?.at(-1)?.version || 1;
       const goal = snapshot.goals?.find(row => row.id === project?.goalId);
@@ -1297,12 +1322,17 @@ export class WorkNetwork {
       } : { workId: id, planVersion, goalRevision, runDirectory });
       if (!response.ok) {
         if (launch) {
-          const status = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
+          const failure = answerFailure(response, this.executorName(executor));
+          // A request an executor of its own process did not answer in time ends this start: the client has stopped waiting, and whoever
+          // started it tries again later (S7d 9). Portal can be asked afterwards whether it took the dispatch, so a start of the
+          // built-in executor stays open until that is known, as any start does whose receipt was lost on the way.
+          const stopped = failure?.kind === 'executor_no_reply' && executor !== workBuiltInExecutor.id;
+          const status = submitted && !stopped && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
           refused = status === 'failed';
-          // The event tells what the executor answered, in the words it used. When the client never reached the executor
-          // there is no such answer: the launch is marked, and the event says what the client itself saw fail.
+          // The event tells what the executor answered, in the words it used. When the client never reached the executor, or
+          // never had an answer, there is no such thing: the launch is marked, and the event says what the client itself saw fail.
           const answer = (await response.clone().text()).slice(0, 300);
-          if (unreachableAnswer(response)) await this.saveLaunch(endpoint, id, { ...launch, status, error: answerSaid(answer), failure: workUnreachable, failedAt: Date.now() }, unreachableReason(answerSaid(answer)));
+          if (failure) await this.saveLaunch(endpoint, id, { ...launch, status, error: answerSaid(answer), failure, failedAt: Date.now() }, failureReason(failure, answerSaid(answer)));
           else await this.saveLaunch(endpoint, id, { ...launch, status, error: `执行器启动回执（HTTP ${response.status}）` }, `执行器没有接下这次任务（HTTP ${response.status}）${answer && `：${answer}`}`);
         }
         return response;
@@ -1316,9 +1346,9 @@ export class WorkNetwork {
         : new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
     } catch (error) {
       refused = !!launch && !submitted;
-      const unreachable = error instanceof AgentError && !!error.unreachable;
+      const failure = errorFailure(error, launch?.recovery && this.executorName(launch.recovery.executor));
       if (launch) await this.saveLaunch(endpoint, id, { ...launch, status: submitted ? 'unconfirmed' : 'failed', error: (error as Error).message,
-        ...(unreachable ? { failure: workUnreachable, failedAt: Date.now() } : {}) }, unreachable ? unreachableReason((error as Error).message) : undefined);
+        ...(failure ? { failure, failedAt: Date.now() } : {}) }, failure && failureReason(failure, (error as Error).message));
       throw error;
     } finally {
       this.startingItems.delete(key);
@@ -1420,7 +1450,7 @@ export class WorkNetwork {
           Object.assign(original, { status: 'failed', error: `已确认原派发未被执行器接收，${original.byPerson ? `可以再点一次「${workStartButton(!!saved.runIds.length)}」` : '可以再派一次'}。`,
             ...(original.failure ? { failedAt: Date.now() } : {}) });
           if (saved.dispatch?.id === original.id) saved.dispatch.error = original.error;
-          recordLaunchFailure(data, saved, original.failure ? unreachableReason(original.error!) : original.error!, recovery.executor, undefined, original.failure);
+          recordLaunchFailure(data, saved, original.failure ? failureReason(original.failure, original.error!) : original.error!, recovery.executor, undefined, original.failure);
         }
         return saved;
       });
@@ -2572,9 +2602,9 @@ export class WorkNetwork {
         return response;
       });
     } catch (error) {
-      // An error of the client's own connection to the executor says so in a header (`unreachableAnswer`), next to whatever it says in words.
+      // An error of the client's own connection to the executor, or of its own wait for an answer, says so in a header (`answerFailure`), next to whatever it says in words.
       if (error instanceof AgentError) return new Response(error.body, { status: error.status, headers: { ...headers, 'Content-Type': error.contentType,
-        ...(error.unreachable ? { [workFailureHeader]: workUnreachable.kind } : {}) } });
+        ...(error.failure ? { [workFailureHeader]: error.failure.kind } : {}) } });
       const failure = error as NodeJS.ErrnoException;
       // Only a Portal that has not written its Work capability files gets this answer. Such a Portal cannot be asked for anything.
       const capabilityFiles = ['.portal-ready.json', '.portal-work.json'].map(file => path.join(this.runtime().directory, file));

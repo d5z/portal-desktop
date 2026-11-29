@@ -122,8 +122,8 @@ describe('1.5 the scheduler, with a fake Being that finishes what 我在哪 is a
     expect(handed.map(event => ({ id: event.workId, rule: event.rule }))).toEqual(order.map(({ id, rule }) => ({ id, rule })));
     expect(clientSent().map(said)).toEqual(order.map(row => scheduleMessage('next', row.title)));
     expect(clientSent().map(hereItem)).toEqual(handed.map(event => event.workId));
-    expect(handed[0]).toMatchObject({ actor: { kind: 'system', id: 'scheduler' }, title: '排程递下一件：订会议室', detail: '排序第 2 条：优先级高' });
-    expect(handed.at(-1)).toMatchObject({ title: '排程递下一件：整理活动照片', detail: '只有这一件能开工' });
+    expect(handed[0]).toMatchObject({ actor: { kind: 'system', id: 'scheduler' }, title: '接着做下一件：订会议室', detail: '排序第 2 条：优先级高' });
+    expect(handed.at(-1)).toMatchObject({ title: '接着做下一件：整理活动照片', detail: '只有这一件能开工' });
     // Each one was saved before its message went out, and the task was done after it.
     const all = await events();
     for (const event of handed) expect(all.find(row => row.type === 'work_completed' && row.workId === event.workId)!.seq).toBeGreaterThan(event.seq);

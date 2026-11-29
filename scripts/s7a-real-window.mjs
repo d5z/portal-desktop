@@ -195,7 +195,7 @@ try {
   /** 动态里的每一条：谁说的什么、下面那句、来源、读没读。 */
   const updates = async () => page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
     const lines = [...row.querySelectorAll(':scope > div > p')].map(p => p.innerText.replace(/\s+/g, ' ').trim());
-    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector('details q')?.textContent || '', unread: row.hasAttribute('data-unread') };
+    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector('details q, details span')?.textContent || '', unread: row.hasAttribute('data-unread') };
   }));
   const printUpdates = rows => { for (const row of rows) note(`  · ${row.said}${row.detail ? ` ｜ ${row.detail}` : ''} ｜ ${row.meta}${row.folded ? ` ｜ 详细（折着）：${row.folded.slice(0, 80)}` : ''}`); };
   /** 界面上不该露出来的工程话。 */
@@ -314,7 +314,9 @@ try {
     await part(section('events'), '19-handoff-updates', '带 handoff 放回的那件：动态');
     printUpdates(handed);
     // S7c 第 4 条把「负责人改为 待认领」这一句改成了「放回待认领，等人来接」。
-    check('第 3 条 · 动态里先是 Being 放回，再是放回待认领，理由是 Being 写的那句', handed.some(row => row.said === 'Being：先不做了，放回去') && handed.some(row => row.said === 'Being：放回待认领，等人来接' && row.detail.includes('要有后台权限的人来接')));
+    // S7d 第 7 条：Being 这一轮的「先不做了，放回去」和紧跟着的「放回待认领，等人来接」是同一个理由，动态里只列后一条（数据没删）。
+    const reasoned = handed.filter(row => row.detail.includes('要有后台权限的人来接')).map(row => row.said);
+    check(`第 3 条 · 动态里带 Being 那句理由的只有一条，是放回待认领：${reasoned.join(' ｜ ')}`, reasoned.length === 1 && reasoned[0] === 'Being：放回待认领，等人来接' && !handed.some(row => row.said === 'Being：先不做了，放回去'));
 
     // 第 1、7、10 条：开工前要问的那张卡。
     await openTask('给报名的人发确认邮件', '该我动');

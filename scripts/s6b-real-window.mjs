@@ -382,6 +382,16 @@ try {
     // 四步通了不等于活做成了：执行器回报的是成果还是报错，单独一行，不让前面四个 ✓ 盖住它。
     check(`⑤ 执行器回报的是成果，不是报错（这次回报的 status=${back?.result?.status ?? '没收到'}）`, back?.result?.status === 'done');
     await writeFile(path.join(output, 'run-callback.json'), JSON.stringify(back ?? null, null, 2));
+    // S7d 第 4 条：这一轮没做成时（临时 HOME 里执行器没有登录），那张卡写的是「执行器没有登录，需要你先登录一次」，
+    // 而且这句话是从执行器适配层打的结构标记 failure.kind=not_signed_in 来的，不是从报错的字面上认出来的。
+    if (back?.result?.status !== 'done' && seen) {
+      const lines = (await page.locator('article[aria-labelledby="work-task-title"] > header').first().locator('p').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim());
+      check(`这一轮没做成，详情标题下面写的是：${lines[0]}`, lines[0] === '上一轮失败：执行器没有登录，需要你先登录一次');
+      const events = JSON.parse(await say(`@work events ${JSON.stringify({ workId: seen.item_id, limit: 200 })}`)).events;
+      const ended = events.find(event => event.type === 'run_finished');
+      check(`这句话是标记带出来的：任务服务存的执行结束那一条 failure=${JSON.stringify(ended?.failure)}，原话没动（${String(ended?.detail).slice(0, 60)}…）`,
+        ended?.failure?.kind === 'not_signed_in' && seen.stateReason === `上一轮失败：${ended?.detail}`);
+    }
   }
 
   if (scenes.includes('start')) {

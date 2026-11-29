@@ -20,7 +20,7 @@ export {
   workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns, workFailedLead, workNoError, workEndOutcomes, workUnpassedResults,
   workSelfExecutor, workSelfRun, workDecisionWithdrawn, workTouches, workTouchKinds, workRuleCovers, workSettings, workSettingRefusals, workThresholdChoices, workThresholdOptions,
   workStartButton, workStartedWith, workBuiltInExecutor, workDispatchedTo, workUpdateWords,
-  workUnreachableWords, workNotStartedLead, workFirstSentence,
+  workUnreachableWords, workFailureSentence, workSaidMore, workNotStartedLead, workFirstSentence,
 } from '../../../shared/work';
 
 /** The fields the task contract added to a task. Every one is optional, so records written before them still read. */

@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import type { SceneTask, SubagentTaskDetail } from '../../shared/types';
 import type { WorkModelSelection } from '../../shared/work';
 import { deepseekUploadPath, type DeepSeekImageRef, type WorkAttachment } from '../../shared/work-attachments';
-import { AgentError, agentTaskId, agentUnreachable, type AgentAdapter, type AgentNativeLifecycle } from './types';
+import { AgentError, agentNoReply, agentTaskId, agentUnreachable, type AgentAdapter, type AgentNativeLifecycle } from './types';
 import { installDeepSeekDiscovery } from './deepseek-discovery';
 
 type Workspace = { workspaceId: string; title: string; path: string; createdAt: string; sessionIds: string[] };
@@ -134,8 +134,8 @@ export class DeepSeekAdapter implements AgentAdapter {
     const auth = await this.connection();
     const response = await fetch(`${auth.origin}/api/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: auth.cookie },
       body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args: method === 'commands/execute' ? request : method === 'session/list' ? { _request: request } : { request } } }), signal: AbortSignal.timeout(30000) })
-      // No answer at all: the request did not get there, or nothing came back in time.
-      .catch(error => { throw agentUnreachable(error); });
+      // The request did not get there: DeepSeek Harness was not reached. One that got no answer in time is another thing: it was reached and is slow.
+      .catch(error => { throw (error as Error).name === 'TimeoutError' ? agentNoReply(`等了 30 秒，执行器没有回这一句：${method}`) : agentUnreachable(error); });
     const body = await response.text();
     if (!response.ok) throw new AgentError('DeepSeek 请求失败。', response.status, body, response.headers.get('content-type') || 'application/json');
     const data = JSON.parse(body);

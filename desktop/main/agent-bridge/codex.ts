@@ -4,14 +4,16 @@ import { access, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/types';
-import type { WorkModelSelection } from '../../shared/work';
+import { workNotSignedIn, type WorkModelSelection } from '../../shared/work';
 import type { WorkAttachment } from '../../shared/work-attachments';
 import { localFileReference } from '../../shared/local-file';
 import { JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId, agentUnreachable, type AgentAdapter, type AgentNativeLifecycle } from './types';
 
 type Item = { id: string; type: string; text?: string; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };
-type Turn = { id: string; status: string; startedAt: number | null; completedAt: number | null; items: Item[]; error?: { message: string } };
+/** What Codex says of a failed turn beside its words: a name (`unauthorized`), or a name with the HTTP status its request to the model got (`{ httpConnectionFailed: { httpStatusCode: 401 } }`). */
+type ErrorInfo = string | Record<string, { httpStatusCode?: number | null } | null> | null;
+type Turn = { id: string; status: string; startedAt: number | null; completedAt: number | null; items: Item[]; error?: { message: string; codexErrorInfo?: ErrorInfo } | null };
 type Thread = { id: string; name: string | null; preview: string; cwd: string; projectId: string | null; createdAt: number; updatedAt: number; status: { type: string }; turns: Turn[] };
 type Project = { id: string; name: string; roots: { path: string }[]; createdAt: number };
 
@@ -27,6 +29,15 @@ function codexTurnStatus(turn?: Turn, threadStatus?: string): SceneTask['status'
     return 'interrupted';
   }
   return 'done';
+}
+
+/**
+ * Whether Codex's own record of a failed turn says it is not signed in (S7d 4): its first request to the model was
+ * answered 401, or Codex itself calls the failure `unauthorized`. This is the field of its protocol, `codexErrorInfo`.
+ * The words of the error are not read: a turn that only says 「401」 in what it wrote is not this.
+ */
+function codexNotSignedIn(info: ErrorInfo | undefined) {
+  return info === 'unauthorized' || (!!info && typeof info === 'object' && Object.values(info).some(detail => detail?.httpStatusCode === 401));
 }
 
 export function codexDetail(thread: Thread): SubagentTaskDetail {
@@ -60,7 +71,8 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
     });
     const task: SceneTask = { id: `${taskId}:${turn.id}`, executor: 'codex', nativeId: thread.id, session: thread.id, sceneId: '', workdir: thread.cwd,
       createdAt: at, endedAt: turn.completedAt ? turn.completedAt * 1000 : undefined, userMessage: steps.find(s => s.kind === 'started')?.input,
-      status: codexTurnStatus(turn, turn === thread.turns.at(-1) ? thread.status.type : undefined), error: turn.error?.message };
+      status: codexTurnStatus(turn, turn === thread.turns.at(-1) ? thread.status.type : undefined), error: turn.error?.message,
+      ...(codexNotSignedIn(turn.error?.codexErrorInfo) ? { failure: workNotSignedIn } : {}) };
     return { task, steps };
   }) };
 }

@@ -11,12 +11,12 @@ import { WorkBoardView } from '../desktop/renderer/app/components/work-board';
 import { WorkSession } from '../desktop/renderer/app/components/work-session';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
-  WorkBoardModel, workActorLabel, workDraftFromSentence, workEventWords, workFailureWords, workPlainError, workSelfRoundEnd, workSourceLabels, workUnclaimedHint,
+  WorkBoardModel, workActorLabel, workDraftFromSentence, workEventWords, workFailureWords, workSelfRoundEnd, workSourceLabels, workUnclaimedHint,
   type WorkBoardViewId,
 } from '../desktop/renderer/app/models/work-board';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
-import { workBuiltInExecutor, workFailureHeader, workFirstSentence, workStartButton, workUiStates, workUpdateWords, type WorkEvent } from '../desktop/shared/work';
+import { workBuiltInExecutor, workFailureHeader, workFirstSentence, workSaidMore, workStartButton, workUiStates, workUpdateWords, type WorkEvent } from '../desktop/shared/work';
 import { endpoint, hereItem, scene, scheduleFixture } from './work-schedule-fixture';
 
 // SPEC-S7c: 「连不上执行器」 is said only where the main process itself could not reach the executor, and the rest of the
@@ -129,7 +129,8 @@ const updates = (html: string) => [...section(html, 'events').matchAll(/<li( dat
 });
 /** The line of a card that says why the task is where it is, and what is folded under it. */
 const why = (card: string) => {
-  const match = /<p class="[^"]*why[^"]*"[^>]*>(.*?)<\/p>(?:<details[^>]*><summary>详细<\/summary><q[^>]*>(.*?)<\/q><\/details>)?/s.exec(card);
+  // S7d 2: what is folded is a quotation when an executor said it, and plain text when it is the client's own account.
+  const match = /<p class="[^"]*why[^"]*"[^>]*>(.*?)<\/p>(?:<details[^>]*><summary>详细<\/summary><(?:q|span)[^>]*>(.*?)<\/(?:q|span)><\/details>)?/s.exec(card);
   if (!match) throw new Error('No reason on the card');
   return { line: said(match[1]), quoted: /<q[^>]*>(.*?)<\/q>/s.exec(match[1])?.[1], folded: match[2] };
 };
@@ -153,14 +154,16 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     await board.load();
     expect(board.mode).toBe('sample');
     const task = board.tasks.find(row => row.item.id === backup.id)!;
-    expect(task).toMatchObject({ state: 'waiting_you', failed: true, why: '上一轮失败：', first: backupError, said: backupError });
+    expect(task).toMatchObject({ state: 'waiting_you', failed: true, why: '上一轮失败：', first: backupError });
     expect(task.plain).toBeUndefined();
+    // S7d 3: the report is one sentence. The line says all of it, so nothing is kept folded under it.
+    expect(task).not.toHaveProperty('said');
 
-    // On the card: the first sentence of what the executor said, as a quotation, and the whole of it folded under 「详细」.
+    // On the card: the first sentence of what the executor said, as a quotation. It is the whole of it, and there is no 「详细」 (S7d 3).
     const pages = (['mine', 'doing', 'unclaimed', 'all'] as const).map(view => show(board, view));
     for (const html of [pages[0], pages[3]]) {
       const card = cards(html).get(backup.title)!;
-      expect(why(card)).toEqual({ line: `上一轮失败：${backupError}`, quoted: backupError, folded: backupError });
+      expect(why(card)).toEqual({ line: `上一轮失败：${backupError}`, quoted: backupError, folded: undefined });
       expect(said(card)).toContain('上一轮失败：连不上数据库');
     }
     // And on the page of the task itself. Nothing anywhere, in any view, says the executor could not be reached.
@@ -174,11 +177,11 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
   it('has no rule left that reads a code of the network, in what an executor said, as 「连不上执行器」', () => {
     for (const error of ['connect ETIMEDOUT 104.18.7.192:443', 'connect ECONNREFUSED 127.0.0.1:8443', 'read ECONNRESET', 'getaddrinfo ENOTFOUND api.openai.com',
       'getaddrinfo EAI_AGAIN api.openai.com', 'Connection timed out', 'network request timed out after 30s', backupError]) {
-      expect(workPlainError(error), error).toBeUndefined();
-      expect(workFailureWords(error, false), error).toEqual({ first: workFirstSentence(error), said: error });
+      // S7d 3, 4: no rule reads what an executor said any more, and each of these is one sentence: the line is all there is.
+      expect(workFailureWords(error), error).toEqual({ first: workFirstSentence(error) });
     }
-    // The mark is the only thing that says it, whatever the words under it are.
-    expect(workFailureWords('导出目录读不出来：EACCES exports/', true)).toEqual({ plain: '连不上执行器，过一会儿再试一次', said: '导出目录读不出来：EACCES exports/' });
+    // The mark is the only thing that says it, whatever the words under it are. What is kept with it is the client's own account (S7d 2).
+    expect(workFailureWords('导出目录读不出来：EACCES exports/', { kind: 'executor_unreachable' })).toEqual({ plain: '连不上执行器，过一会儿再试一次', more: '导出目录读不出来：EACCES exports/' });
     // The first sentence: up to the first full stop or line end, a question keeps its mark, and an address keeps its dots.
     expect(workFirstSentence(backupError)).toBe(backupError);
     expect(workFirstSentence('导出目录读不出来。原因是 EACCES exports/\n  at export (file.js:10)')).toBe('导出目录读不出来');
@@ -201,7 +204,8 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     const all = cards(show(board, 'all'));
     for (const [index, title] of titles.entries()) {
       const card = all.get(title)!, first = workFirstSentence(errors[index]);
-      expect(why(card), title).toEqual({ line: `上一轮失败：${first}`, quoted: first, folded: errors[index] });
+      // S7d 3: the whole of it is folded under 「详细」 only where it says more than its first sentence.
+      expect(why(card), title).toEqual({ line: `上一轮失败：${first}`, quoted: first, folded: workSaidMore(errors[index]) ? errors[index] : undefined });
       expect(said(card)).not.toContain(unreachable);
       // The record: no mark on the state, on the execution or on the update. The page and `@work events` read the same record.
       const view = await read(ids[index]);
@@ -236,14 +240,15 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     // The adapter itself: starting Codex and the handshake with it fail, and the error says in a field that Codex was not reached.
     const failed = await codex.start(os.tmpdir(), '跑一遍冒烟测试').then(() => undefined, error => error as AgentError);
     expect(failed).toBeInstanceOf(AgentError);
-    expect(failed).toMatchObject({ unreachable: true });
+    expect(failed).toMatchObject({ failure: { kind: 'executor_unreachable' } });
     expect(failed!.message).not.toContain(unreachable);
 
     const { board, note, press, read, eventsOf, command, stored, atTask, person, network, adapter: played } = await liveBoard([codex]);
     const id = await note('跑一遍冒烟测试');
     expect((await person(`items/${id}/owner`, 'POST', { kind: 'human', display: '景明', reason: '我来盯' })).status).toBe(200);
     const pressed = await press(id);
-    expect(pressed).toEqual({ status: 409, body: { error: '所选执行器 codex 当前不可用，本次没有启动；请换一个可用执行器再派发。' } });
+    // S7d 2: the executor by the name it has on the page, and nothing about picking another one.
+    expect(pressed).toEqual({ status: 409, body: { error: 'Codex 现在连不上，这次没有开工。' } });
 
     // The record: the start that did not happen carries the mark, in a field. Its words are what the client saw fail.
     const [launch] = (await stored()).items.find(row => row.id === id)!.launches!.slice(-1);
@@ -262,7 +267,7 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     await board.load();
     const card = cards(show(board, 'mine')).get('跑一遍冒烟测试')!;
     expect(why(card)).toEqual({ line: '没能开工：连不上执行器，过一会儿再试一次', quoted: undefined, folded: launch.error });
-    expect(launch.error).toBe('所选执行器 codex 当前不可用，本次没有启动；请换一个可用执行器再派发。');
+    expect(launch.error).toBe('Codex 现在连不上，这次没有开工。');
     expect(await opened(board, id)).toContain('连不上执行器，过一会儿再试一次');
     // A Being that sends a task to the same executor is told what failed, and its task carries the same mark.
     const mine = await note('整理上次活动的照片');
@@ -317,7 +322,7 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     network.bridge = new AgentBridge([await codexThatCannotStart()]);
     const direct = await post('subagent/tasks', start);
     expect([direct.status, await direct.json(), direct.headers.get(workFailureHeader)]).toEqual([502, { error: 'Agent connection closed.' }, 'executor_unreachable']);
-    expect(agentUnreachable(new Error('spawn codex ENOENT'))).toMatchObject({ unreachable: true, status: 503, message: 'spawn codex ENOENT' });
+    expect(agentUnreachable(new Error('spawn codex ENOENT'))).toMatchObject({ failure: { kind: 'executor_unreachable' }, status: 503, message: 'spawn codex ENOENT' });
   });
 });
 
@@ -385,7 +390,7 @@ describe('S7c 2 「放下了，没做完」 is said only of work that was put do
 });
 
 describe('S7c 3 who is speaking', () => {
-  it('says 「完成」 and 「成果就绪」 under the executor\'s name on the page, still marked 「做的人自己说的」; a failure the client read stays the system\'s', async () => {
+  it('says 「完成」 and 「成果就绪」 under the executor\'s name on the page, still marked 「做的人自己说的」; a failure the executor answered is its own word too (S7d 5)', async () => {
     const { board, send, report, eventsOf, command } = await liveBoard();
     const done = await send('让 Codex 写一版周报，做到能发出去');
     await report('agent_codex_n1', 'done', '周报写好了');
@@ -400,11 +405,11 @@ describe('S7c 3 who is speaking', () => {
       ['Codex：执行结束：完成', '做的人自己说的'], ['Codex：成果就绪：第 1 版', '做的人自己说的']]));
     expect(workSourceLabels.self_report).toBe('做的人自己说的');
 
-    // A round that failed is what the client read off the run: the system's, as before.
+    // S7d 5: a round the executor answered as failed is the executor's word, like one it answered as done. (S7c left it the system's.)
     const failed = await send('让 Codex 跑一遍冒烟测试，做到全部通过');
     await report('agent_codex_n2', 'failed', '三个用例没过');
-    expect((await eventsOf(failed)).find(row => row.type === 'run_finished')).toMatchObject({ actor: { kind: 'system', id: 'codex' }, source: 'external_receipt', title: '执行结束：失败' });
-    expect(updates(await opened(board, failed)).find(row => /执行结束/.test(row.title))).toMatchObject({ title: '系统：执行结束：失败', source: '系统记下的' });
+    expect((await eventsOf(failed)).find(row => row.type === 'run_finished')).toMatchObject({ actor: { kind: 'system', id: 'codex', display: 'Codex' }, source: 'self_report', title: '执行结束：失败' });
+    expect(updates(await opened(board, failed)).find(row => /执行结束/.test(row.title))).toMatchObject({ title: 'Codex：执行结束：失败', source: '做的人自己说的' });
   });
 
   it('gives a record made before the executor\'s name too, from its ID', () => {
@@ -531,7 +536,8 @@ describe('S7c 4 the sentences that were still the task service\'s own terms', ()
       '放回待认领，等人来接']));
     // A person gave the task to Codex and stays responsible for it.
     const owner = (await eventsOf(given)).filter(row => row.type === 'owner_changed');
-    expect(owner.map(row => [row.actor.kind, row.title, row.detail])).toEqual([['human', '你交给 Codex 去做', '派给 Codex 执行，我负责']]);
+    // S7d 8: 「交给 Codex 去做」, and the reason, which says the same, is not written under it.
+    expect(owner.map(row => [row.actor.kind, row.title, row.detail])).toEqual([['human', '交给 Codex 去做', undefined]]);
     // work-network.ts: the reminder of the turn-end gate.
     const reminded = (await events('gate_message_sent')).map(row => row.title);
     expect(reminded.length).toBeGreaterThan(0);
@@ -550,7 +556,7 @@ describe('S7c 4 the sentences that were still the task service\'s own terms', ()
       expect(rows.length).toBeGreaterThan(4);
       for (const row of rows) expect({ title: workEventWords(row, board.data).title, detail: workEventWords(row, board.data).detail ?? row.detail }, row.title).toEqual({ title: row.title, detail: row.detail });
     }
-    expect(updates(await opened(board, given)).map(row => row.title)).toContain('你：你交给 Codex 去做');
+    expect(updates(await opened(board, given)).map(row => row.title)).toContain('你：交给 Codex 去做');
     expect(updates(await opened(board, declined)).map(row => row.title)).toEqual(expect.arrayContaining(['Being：申报：这件事不算「会被外面看到的」', 'Being：开始等：GitHub 回执', 'Being：放回待认领，等人来接']));
   });
 
@@ -568,7 +574,7 @@ describe('S7c 4 the sentences that were still the task service\'s own terms', ()
     for (const id of [declined, given, lost]) clean(await network.context(`events ${JSON.stringify({ workId: id })}`, undefined, scene.scene_id), `@work events of ${id}`);
     for (const row of await events()) clean(`${row.title}\n${row.detail ?? ''}\n${row.actor.display ?? ''}`, `the update ${row.type}`);
     expect(((await command('events', {})).events as WorkEvent[]).map(row => row.title)).toEqual(expect.arrayContaining([
-      '申报：这件事不算「会被外面看到的」', '开始等：GitHub 回执', '不再等了：GitHub 回执', '你交给 Codex 去做', '放回待认领，等人来接']));
+      '申报：这件事不算「会被外面看到的」', '开始等：GitHub 回执', '不再等了：GitHub 回执', '交给 Codex 去做', '放回待认领，等人来接']));
     // A wake-up carries the title of the update it is about.
     expect(told.length).toBeGreaterThan(0);
     for (const call of told) clean(JSON.stringify(call), 'a wake-up');
@@ -592,7 +598,7 @@ describe('S7c 4 the sentences that were still the task service\'s own terms', ()
       [event(5, 'waiting_set', { title: '进入等待：等你决定' }), { title: '开始等你决定' }],
       [event(6, 'waiting_cleared', { title: '结束等待：等你决定', detail: '决定已下：市场部' }), { title: '不再等你决定了', detail: '决定已下：市场部' }],
       [event(7, 'waiting_set', { title: '进入等待：等时间' }), { title: '开始等：时间到' }],
-      [event(8, 'owner_changed', { actor: you, owner: { kind: 'human' }, title: '负责人改为 你', detail: '派给Codex执行，我负责' }), { title: '你交给 Codex 去做', detail: '派给 Codex 执行，我负责' }],
+      [event(8, 'owner_changed', { actor: you, owner: { kind: 'human' }, title: '负责人改为 你', detail: '派给Codex执行，我负责' }), { title: '交给 Codex 去做' }],
       [event(9, 'owner_changed', { actor: you, owner: { kind: 'human' }, title: '负责人改为 你', detail: '我来接' }), { title: '改由你负责', detail: '我来接' }],
       [event(10, 'owner_changed', { owner: { kind: 'unclaimed' }, title: '负责人改为 待认领', detail: '这件我接不了' }), { title: '放回待认领，等人来接', detail: '这件我接不了' }],
       [event(11, 'owner_changed', { owner: { kind: 'human' }, title: '负责人改为 Judy', detail: '交给她' }), { title: '改由 Judy 负责', detail: '交给她' }],
@@ -606,9 +612,11 @@ describe('S7c 4 the sentences that were still the task service\'s own terms', ()
       expect({ title: words.title, detail: words.detail }, row.title).toEqual(now);
       for (const word of retired) expect(`${words.who}：${words.title} ${words.detail ?? ''}`, row.title).not.toContain(word);
     }
-    // A record written now is shown as it is.
+    // S7d 8: what S7c wrote for it, 「你交给 Codex 去做」 with the reason under it, is a record made before now, and is shown as the sentence written now.
     const written = event(20, 'owner_changed', { actor: you, owner: { kind: 'human' }, title: '你交给 Codex 去做', detail: '派给 Codex 执行，我负责' });
-    expect(workEventWords(written, { ...none, people })).toMatchObject({ who: '你', title: '你交给 Codex 去做', detail: '派给 Codex 执行，我负责' });
+    expect(workEventWords(written, { ...none, people })).toEqual({ who: '你', title: '交给 Codex 去做', detail: undefined });
+    // A record written now is shown as it is.
+    expect(workEventWords(event(21, 'owner_changed', { actor: you, owner: { kind: 'human' }, title: '交给 Codex 去做', detail: undefined }), { ...none, people })).toEqual({ who: '你', title: '交给 Codex 去做', detail: undefined });
   });
 
   it('has none of the old terms left in a sentence the task service or the page writes', async () => {

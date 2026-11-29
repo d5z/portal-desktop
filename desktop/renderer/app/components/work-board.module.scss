@@ -5,6 +5,7 @@
 .board {
   --board-you: #a14d08;
   --board-you-surface: #a14d0812;
+  --board-stalled: #b3261e;
   --board-radius: 8px;
 
   display: flex;
@@ -84,6 +85,7 @@
 :global(:root[data-theme='dark']) .board {
   --board-you: #f2a55c;
   --board-you-surface: #f2a55c1f;
+  --board-stalled: #ff8a80;
 }
 .board .primary {
   border-color: transparent;
@@ -365,6 +367,12 @@
   &[data-state='waiting_check'] {
     border-inline-start: 3px solid var(--board-you);
   }
+
+  // A Being's dispatch that never got to a run. The card is not the reader's to move, so it has no state colour of its
+  // own: its edge and the line that says why take the colour of something that went wrong.
+  &:has(> .why[data-stalled]) {
+    border-inline-start: 3px dashed var(--board-stalled);
+  }
   &:hover,
   &:focus-within {
     .quick {
@@ -448,6 +456,9 @@
   &[data-yours] {
     color: var(--board-you);
     font-weight: 550;
+  }
+  &[data-stalled] {
+    color: var(--board-stalled);
   }
 }
 

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTold,
+  workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
 import { workOwnerKinds, workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
@@ -67,7 +67,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   // A decision on whether a task may be dispatched is on its top-level task, and is shown on the task it is about too.
   const decisions = data.decisions.filter(decision => decision.workId === item.id || decision.threshold?.itemId === item.id)
     .sort((a, b) => settled[a.status] - settled[b.status] || b.createdAt - a.createdAt);
-  const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
+  // 动态 lists the updates of the task, without the ones that only say again what the update next to them says (`workTimeline`).
+  const events = workTimeline(data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq));
   // What you wrote is read by the Being; what anyone else wrote is read by you.
   const readAt = (event: typeof events[number]) => event.actor.kind === 'human' ? event.beingReadAt : event.readAt;
   const unread = events.filter(event => !readAt(event)).length;
@@ -278,9 +279,10 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           const outcome = workSelfRun(id) ? workSelfRoundEnd(execution)
             : execution?.lost ? '执行器失联，按没做成算' : workRunOutcome(run, execution?.deliveryVersion);
           // What the executor said when the round failed. Its own record of the run may not have it; the task service kept it with the round.
-          // A round the client could not reach has the task service's mark, and nothing an executor said is read for that.
+          // Why it failed is the task service's mark on the round, where it has one: nothing an executor said is read for that.
           const error = run?.error || execution?.error;
-          const words = workFailureWords(error, !!execution?.lost || execution?.failure?.kind === 'executor_unreachable');
+          // A round that was called lost before the mark was written (S7c) has none, and is the same thing.
+          const words = workFailureWords(error, execution?.failure || (execution?.lost ? { kind: 'executor_unreachable' } : undefined));
           return <details key={id}>
             <summary><strong>第 {index + 1} 轮</strong>
               <span>{nameOf(workSelfRun(id) ? workSelfExecutor : run?.executor || execution?.executor || '')}</span>
@@ -291,6 +293,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
             {execution?.lost && records.some(row => row.late) && <p className={styles.meta}>判失联以后它又交回了结果。任务状态没有因此改变，交回的内容在「动态」里。</p>}
             {(words.plain || words.first) && <p className={styles.eventDetail}><WorkFailureLine words={words} /></p>}
             {words.said && <WorkSaid said={words.said} />}
+            {words.more && <WorkMore text={words.more} />}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
             {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>

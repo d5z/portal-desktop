@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
 import WebSocket from 'ws';
-import { AgentError, agentUnreachable } from './types';
+import { AgentError, agentNoReply, agentUnreachable } from './types';
 
 type Frame = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Connection = { write(frame: string): void; close(): void };
@@ -11,6 +11,8 @@ export class JsonRpcProcess {
   private connection?: Connection;
   private nextId = 0;
   private pending = new Map<number, { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
+  /** How long a request waits for its answer, in milliseconds. */
+  patience = 30000;
   closed: () => void = () => {};
   notification: (method: string, params: any) => void = () => {};
   serverRequest: (method: string, params: any) => Promise<unknown> = async method => { throw new AgentError(`Unsupported agent request: ${method}`); };
@@ -56,7 +58,8 @@ export class JsonRpcProcess {
     if (!this.connection) return Promise.reject(agentUnreachable(new AgentError('Agent is not connected.', 503)));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(agentUnreachable(new AgentError(`Agent request timed out: ${method}`, 504))); }, 30000);
+      // The executor is connected and did not answer in time: it was reached, so this is not a failed connection.
+      const timer = setTimeout(() => { this.pending.delete(id); reject(agentNoReply(`等了 ${this.patience / 1000} 秒，执行器没有回这一句：${method}`)); }, this.patience);
       this.pending.set(id, { resolve, reject, timer }); this.write({ id, method, params });
     });
   }

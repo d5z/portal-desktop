@@ -42,7 +42,9 @@ export interface WorkData {
 export class WorkError extends AgentError {
   constructor(readonly code: 'invalid_argument' | 'not_found' | 'already_exists' | 'version_conflict' | 'missing_evidence_source' | 'forbidden_boundary' | 'unspecified'
     /** A dispatch that did not start (D10): its words hit the keyword table and the Being declared nothing, or a person has to allow it first. */
-    | 'threshold_unconfirmed' | 'threshold_ask', message: string, status = 400, next?: ErrorNext) {
+    | 'threshold_unconfirmed' | 'threshold_ask'
+    /** A dispatch that did not start because the client could not reach the executor, or the executor did not answer in time (S7d 2, 9). Sending it again later can work. */
+    | 'executor_unreachable' | 'executor_no_reply', message: string, status = 400, next?: ErrorNext) {
     super(message, status, JSON.stringify({ ok: false, error: { code, message }, ...next }), undefined, next);
   }
 }
@@ -634,7 +636,8 @@ export class WorkItems {
       (item.ownerHistory ??= []).push({ ...owner });
       item.updatedAt = owner.since;
       recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor: input.actor, source: workActorSource(input.actor), owner: { kind, id },
-        title: input.dispatchedTo ? workUpdateWords.handedTo(input.dispatchedTo) : workUpdateWords.ownerNow(kind, display || id), detail: reason });
+        // 「交给 Codex 去做」 says who does it and that the person stays its owner: the reason, which says the same, is not said again under it (S7d 8).
+        ...(input.dispatchedTo ? { title: workUpdateWords.handedTo(input.dispatchedTo) } : { title: workUpdateWords.ownerNow(kind, display || id), detail: reason }) });
       return item;
     });
   }
@@ -987,7 +990,7 @@ export class WorkItems {
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
       return recordWorkEvent(data, { type: 'schedule_next', at, workId: item.id, rule, actor: scheduler, source: 'external_receipt',
-        title: `排程递下一件：${item.title}`, detail: rule ? `排序第 ${rule} 条：${scheduleRules[rule]}` : scheduleRules[rule] });
+        title: workUpdateWords.nextUp(item.title), detail: rule ? `排序第 ${rule} 条：${scheduleRules[rule]}` : scheduleRules[rule] });
     });
   }
   /**

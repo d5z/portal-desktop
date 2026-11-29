@@ -55,19 +55,37 @@ export interface WorkDelivery {
   registeredBy: string;
 }
 /**
- * Why something failed, when the client knows it for itself and did not read it out of anyone's words (S7c 1).
- * `executor_unreachable`: the client could not reach the executor. It could not start it, the handshake failed, Portal
- * or the bridge to it was gone, or a run that was out showed nothing for the whole grace period. Only the main process
- * writes this, at the place where its own connection failed. What an executor answered is never read for it: an executor
- * that reports `ETIMEDOUT` says something of its own work, and that stays its words.
+ * Why something failed, said in a field and never read out of anyone's words (S7c 1, S7d 4 and 9). Whoever shows the
+ * failure, the page or a Being that reads it back, tells it from `kind`.
+ *
+ * `executor_unreachable`: the client could not reach the executor. It could not start it, the handshake failed, the
+ * connection to it was gone, Portal or the bridge to it was not there, the executor that was named is not on the list,
+ * or a run that was out showed nothing for the whole grace period. Only the main process writes this, at the place
+ * where its own connection failed.
+ *
+ * `executor_no_reply`: the executor was reached, and a request the client sent it was not answered in time. That is
+ * slow, not gone, and it is said as that. `executor` is the executor by the name it has on the page, for the sentence.
+ *
+ * `not_signed_in`: the executor ran and its own record of the run says, in a field of its protocol, that it is not
+ * signed in. Only the adapter of that executor writes this, where it reads that record.
+ *
+ * What an executor said is never read for any of the three: an executor that reports `ETIMEDOUT` or `401` in words says
+ * something of its own work, and that stays its words.
  */
-export interface WorkFailure { kind: 'executor_unreachable' }
+export interface WorkFailure { kind: 'executor_unreachable' | 'executor_no_reply' | 'not_signed_in'; executor?: string }
 export const workUnreachable: WorkFailure = { kind: 'executor_unreachable' };
+export const workNotSignedIn: WorkFailure = { kind: 'not_signed_in' };
 /** What an unreachable executor comes to for the reader, and what to do. The page and the task service say this one sentence. */
 export const workUnreachableWords = '连不上执行器，过一会儿再试一次';
-/** How the reason of an item begins whose newest start never reached its executor. `workUnreachableWords` follows it. */
+/** What a failure that is known from a field comes to for the reader, and what to do. The page and the task service say this one sentence. */
+export const workFailureSentence = (failure: WorkFailure) => failure.kind === 'executor_unreachable' ? workUnreachableWords
+  : failure.kind === 'not_signed_in' ? '执行器没有登录，需要你先登录一次'
+  : workNamed('', failure.executor || '执行器', '一直没回话，这一轮停下了，过一会儿再试一次');
+/** What a Being is told to do about a dispatch that did not start because the executor could not be reached or did not answer. */
+export const workDispatchAgain = '过一会儿再派一次';
+/** How the reason of an item begins whose newest start never got to a run. `workFailureSentence` follows it. */
 export const workNotStartedLead = '没能开工：';
-/** The header a route answers with when the client itself could not reach the executor. Only the task service sets it; an executor's answer never carries it. */
+/** The header a route answers with when the client itself could not reach the executor, or got no answer from it in time: the `kind`. Only the task service sets it; an executor's answer never carries it. */
 export const workFailureHeader = 'X-Work-Failure';
 
 export interface WorkExecutionVersion {
@@ -85,7 +103,7 @@ export interface WorkExecutionVersion {
   late?: true;
   /** The run was called failed because its executor showed nothing for the whole grace period. */
   lost?: true;
-  /** The client itself could not reach the executor. A lost run has it; a run whose executor answered with a failure never does. */
+  /** What is known of the failure from a field: a lost run is one the client could not reach, and a run whose executor's record says it is not signed in says that. Any other failure has none. */
   failure?: WorkFailure;
   /** The run's processes could not be confirmed stopped when it was called lost, so something it started may still be running. */
   sideEffectsMayRemain?: true;
@@ -111,6 +129,9 @@ export function workFirstSentence(text: string, cap = 100) {
   const first = (end ? said.slice(0, end.index + (/[！？!?]/.test(end[0]) ? 1 : 0)) : said).trim();
   return first.length > cap ? `${first.slice(0, cap)}…` : first;
 }
+
+/** Whether the whole of what was said is more than its first sentence. Only then is it kept folded next to the line (S7d 3): a fold that opens on the same sentence again says nothing. A full stop the line left off is not more. */
+export const workSaidMore = (text: string) => text.trim().replace(/[。.]$/, '') !== workFirstSentence(text);
 
 /** A run a Being does itself: no executor is started, and the run ends when the Being says where the item goes (`@work end`). */
 export const workSelfExecutor = 'self';
@@ -570,7 +591,9 @@ export const workUpdateWords = {
   /** A wait is over. */
   waitingCleared: (kind: WorkWaitingKind, on?: string) => workWaitsForYou(kind) ? `不再${workWaitingKinds[kind]}了${on ? `（${on}）` : ''}` : `不再等了：${on || workWaitsFor[kind]}`,
   /** A person gave the task to an executor and stays responsible for it. The executor by the name it has on the page. */
-  handedTo: (name: string) => workNamed('你交给', name, '去做'),
+  handedTo: (name: string) => workNamed('交给', name, '去做'),
+  /** The scheduler handed the Being its next task. */
+  nextUp: (title: string) => `接着做下一件：${title}`,
   /** Who is responsible from now on. `name` is what the owner is called; nobody is 「待认领」. */
   ownerNow: (kind: WorkOwnerKind, name?: string) => kind === 'unclaimed' ? `放回${workOwnerKinds.unclaimed}，等人来接` : workNamed('改由', name || workOwnerKinds[kind], '负责'),
   /** A dispatch a person allowed did not start. What sending it again unchanged means, and what happens otherwise. */
@@ -618,7 +641,7 @@ export interface WorkEvent {
   requestedBy?: Pick<WorkEventActor, 'kind' | 'id'>;
   /** `turn_ended`: where the item was said to go. `run_finished` of a run the Being did itself and did not finish: where it said the item goes, which is how the run ended. */
   outcome?: WorkEndOutcome;
-  /** `run_finished`, `run_failed_to_start`: the client itself could not reach the executor. Whoever shows the update, the page or a Being that reads it back, tells that from this field and never from the words. */
+  /** `run_finished`, `run_failed_to_start`: what is known of the failure from a field (`WorkFailure`). Whoever shows the update, the page or a Being that reads it back, tells it from this field and never from the words. */
   failure?: WorkFailure;
   /** `turn_ended` with `putback`: the owner gave the item to someone else, and nobody is responsible from this update on. */
   handoff?: 'any';
@@ -663,7 +686,7 @@ export interface WorkItemState {
   stateReason: string;
   /** The state word to show, `workUiStates[uiState]`. Nothing else turns a state into a word. */
   label: string;
-  /** The item is where it is because the client could not reach the executor: its last run was lost, or its newest start never got to one. */
+  /** The item is where it is because of a failure that is known from a field: its last run was lost or its executor is not signed in, or its newest start never got to a run. */
   failure?: WorkFailure;
 }
 
@@ -768,15 +791,16 @@ function workState(item: WorkItem, input: WorkStateInput = {}): WorkStateRead {
   return item.criteria?.length && !item.closed && workRuleStoppedOn(item) ? { ...read, reason: `${read.reason}；${workRuleStopped}` } : read;
 }
 /**
- * The newest start of the item never reached its executor, and the client knows that for itself (`WorkLaunch.failure`).
- * While nothing happened after it, no run, no delivery and no account of where the item goes, that is why the item is
- * where it is. The state word and who moves next stay what they were: whoever started it has to try again.
+ * The newest start of the item never got to a run, and the client knows why for itself (`WorkLaunch.failure`): it could
+ * not reach the executor, or the executor did not answer in time. While nothing happened after it, no run, no delivery
+ * and no account of where the item goes, that is why the item is where it is. The state word and who moves next stay
+ * what they were: whoever started it has to try again.
  */
 function workStateStalled(item: WorkItem, { runs = [] }: WorkStateInput, read: WorkStateRead): WorkStateRead {
   const launch = item.launches?.at(-1);
-  if (!read.idle || launch?.status !== 'failed' || launch.failure?.kind !== 'executor_unreachable') return read;
+  if (!read.idle || launch?.status !== 'failed' || !launch.failure) return read;
   const since = Math.max(runs.at(-1)?.at ?? 0, workLatestDelivery(item)?.at ?? 0, item.lastEnd?.at ?? 0);
-  return (launch.failedAt ?? 0) >= since ? { ...read, reason: `${workNotStartedLead}${workUnreachableWords}`, failure: workUnreachable } : read;
+  return (launch.failedAt ?? 0) >= since ? { ...read, reason: `${workNotStartedLead}${workFailureSentence(launch.failure)}`, failure: launch.failure } : read;
 }
 function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: given = item.waiting }: WorkStateInput): WorkStateRead {
   const owner = item.owner;
@@ -801,8 +825,8 @@ function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: give
       reason: `${workPutBackLeads[putback.handoff && owner?.kind === 'unclaimed' ? 'handedOver' : 'kept']}：${putback.reason || '没写理由'}` };
   // A failed run with no newer delivery needs someone to decide: the Being that owns the item, or else a person. A delivery registered after it takes over.
   if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity))) {
-    // A run that was called lost is one the client could not reach. Any other failure is what its executor answered.
-    const failure = last.lost || last.failure?.kind === 'executor_unreachable' ? { failure: workUnreachable } : {};
+    // A run that was called lost is one the client could not reach. Any other failure is what its executor answered, and has a mark only where its record said why in a field.
+    const failure = last.lost ? { failure: workUnreachable } : last.failure ? { failure: last.failure } : {};
     return owner?.kind === 'being'
       ? { state: 'doing', nextActor: 'being', idle: true, ...failure, reason: `${last.lost ? `上一次执行失联（${last.error}）` : '上一轮执行失败'}，等 ${owner.display || owner.id || 'Being'} 决定重跑还是要问` }
       : { state: 'waiting_you', nextActor: 'you', idle: true, ...failure, reason: `${workFailedLead(last.status as keyof typeof workFailedRuns)}${last.error?.trim() || workNoError}` };
@@ -853,7 +877,7 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
-  /** With `failed`: the client itself could not reach the executor, and when it knew. A start the executor answered and turned down has none. */
+  /** With `failed`: the client itself could not reach the executor or got no answer from it in time, and when it knew. A start the executor answered and turned down has none. */
   failure?: WorkFailure;
   failedAt?: number;
   /** The decision whose 「这次可以」 this launch goes ahead on. It is used up when the launch has started a run. */
@@ -895,7 +919,7 @@ export interface WorkResult {
   filesNote?: string;
   /** Written by the patrol, not by an executor: the run showed nothing for the whole grace period (`workLostReason`). */
   lost?: true;
-  /** With `lost`: the client could not reach the executor. Written by the patrol, never taken from an executor's result. */
+  /** With `lost`: the client could not reach the executor, written by the patrol. Otherwise what the executor's adapter read in a field of the run's record (`not_signed_in`). Never taken from the words of a result. */
   failure?: WorkFailure;
   /** With `lost`: the run's processes could not be confirmed stopped. */
   sideEffectsMayRemain?: true;

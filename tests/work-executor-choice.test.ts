@@ -60,7 +60,7 @@ it('uses the executor a run names and refuses an unavailable one instead of fall
     // Another task is planned for Codex. Naming an executor the desktop cannot use must not start Codex instead.
     const other = await person<{ id: string }>('work/items', 'POST', { ...fields, title: '整理照片' });
     await expect(network.context(`run ${JSON.stringify({ item_id: other.id, executor: 'missing' })}`, undefined, 'main'))
-      .rejects.toThrow('所选执行器 missing 当前不可用');
+      .rejects.toThrow('missing 现在连不上，这次没有开工。');
     expect(native).toHaveLength(0);
     expect(internal).toHaveLength(1);
     expect(await person(`work/items/${other.id}`)).toMatchObject({ executor: 'codex', runIds: [] });

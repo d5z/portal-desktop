@@ -7,7 +7,7 @@ import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { WorkBoardView } from '../desktop/renderer/app/components/work-board';
 import { WorkCatchUpBanner } from '../desktop/renderer/app/components/work-notices';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { WorkBoardModel, workDraftFromSentence, workEventWords, workOwnerReason, workPlainError, workSourceLabels, type WorkBoardViewId, type WorkPerson } from '../desktop/renderer/app/models/work-board';
+import { WorkBoardModel, workDraftFromSentence, workEventWords, workFailureWords, workOwnerReason, workSourceLabels, type WorkBoardViewId, type WorkPerson } from '../desktop/renderer/app/models/work-board';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 import { workDispatchedTo, workNamed, workStartButton, workUiStates, workUpdateWords, type WorkDecision, type WorkEvent } from '../desktop/shared/work';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
@@ -239,7 +239,8 @@ describe('S7b 1.2 an update is in a reader\'s words when it is written', () => {
     }
     board.open(id);
     const shown = updates(render(board));
-    expect(shown.map(row => row.title.replace(/^[^：]+：/, ''))).toEqual((await eventsOf(id)).map(row => row.title));
+    // S7d 7: every update but one. 「先停下，有件事要问你」 right after the card of the same question is not listed; the record above has it.
+    expect(shown.map(row => row.title.replace(/^[^：]+：/, ''))).toEqual((await eventsOf(id)).map(row => row.title).filter(title => title !== '先停下，有件事要问你'));
   });
 
   it('gives a Being that reads the record back the same sentences: on @task, on @work events, in a wake-up and in a message from the scheduler', async () => {
@@ -339,7 +340,7 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
     for (const error of [
       'connect ETIMEDOUT 104.18.7.192:443', 'connect ECONNREFUSED 127.0.0.1:8443', 'read ECONNRESET', 'getaddrinfo ENOTFOUND api.openai.com', 'getaddrinfo EAI_AGAIN api.openai.com',
       'Connection timed out', 'Request timed out.', 'socket hang up: the socket timed out', 'network request timed out after 30s', 'stream error: request to https://api.openai.com/v1/responses timed out',
-    ]) expect(workPlainError(error), error).toBeUndefined();
+    ]) expect(workFailureWords(error), error).not.toHaveProperty('plain');
   });
 
   it('does not say it of an executor whose own work ran out of time, nor of the word timeout by itself', () => {
@@ -350,7 +351,7 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
       'Timeout', 'timeout: the test suite exceeded 300s', 'request timeout after 30000ms', 'jest: Exceeded timeout of 5000 ms for a test', 'TimeoutError: waiting for selector `.done` failed',
       // A code that only looks like one of the five.
       'error code ETIMEDOUTX', 'MY_ECONNRESET_COUNT=3',
-    ]) expect(workPlainError(error), error).toBeUndefined();
+    ]) expect(workFailureWords(error), error).not.toHaveProperty('plain');
   });
 
   it('shows such an error on the page as what the executor said, word for word, with no sentence of ours over it', async () => {
@@ -361,8 +362,9 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
     expect(await read(id)).toMatchObject({ label: '等你', stateReason: `上一轮失败：${error}` });
     await board.load();
     const card = cards(show(board, 'all')).get('跑一遍全量测试')!;
-    // S7c 1: the first sentence on the line, as a quotation, and the whole of it folded under 「详细」.
-    expect(card).toMatch(new RegExp(`<p[^>]*>上一轮失败：<q[^>]*>${error}</q></p><details[^>]*><summary>详细</summary><q[^>]*>${error}</q></details>`));
+    // S7c 1: the first sentence on the line, as a quotation. S7d 3: it is the whole of what was said, so nothing is folded under it.
+    expect(card).toMatch(new RegExp(`<p[^>]*>上一轮失败：<q[^>]*>${error}</q></p></li>`));
+    expect(card).not.toContain('详细');
     expect(said(card)).not.toContain('连不上');
     const html = await opened(board, id);
     expect(said(html)).not.toContain('连不上');
@@ -373,8 +375,7 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
     await report('agent_codex_n2', 'failed', 'stream disconnected: connect ECONNREFUSED 127.0.0.1:8443');
     await board.load();
     const refused = cards(show(board, 'all')).get('跑一遍冒烟测试')!;
-    expect(refused).toMatch(
-      /<p[^>]*>上一轮失败：<q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/p><details[^>]*><summary>详细<\/summary><q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
+    expect(refused).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/p><\/li>/);
     expect(said(refused)).not.toContain('连不上执行器');
   });
 });
@@ -384,6 +385,8 @@ describe('S7b 1.5 a round that failed keeps what the executor said', () => {
     const { board, send, press, report, stored, native } = await liveBoard();
     const login = 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses';
     const id = await send('让 Codex 写一个 hello.txt，做到里面有一行 hello');
+    // S7d 4: that Codex is not signed in is what its adapter reads in a field of the run's record and marks. The words alone say nothing of it.
+    Object.assign(native[0], { failure: { kind: 'not_signed_in' } });
     await report('agent_codex_n1', 'failed', login);
     // Codex's own record of the run has no error: before S7b this block had nothing to show.
     expect(native[0]).not.toHaveProperty('error');
@@ -426,7 +429,9 @@ describe('S7b 1.6 an executor is called what the page calls it, and a directory 
     expect((await read(id)).owner).toMatchObject({ kind: 'human', reason: '派给 Codex 执行，我负责' });
     const shown = updates(await opened(board, id));
     expect(shown.map(row => row.title)).toContain('系统：开始执行：Codex');
-    expect(shown.map(row => row.detail)).toContain('派给 Codex 执行，我负责');
+    // S7d 8: the update says 「交给 Codex 去做」, and the reason, which says the same, is kept on the owner and not said again under it.
+    expect(shown.map(row => [row.title, row.detail])).toContainEqual(['你：交给 Codex 去做', '']);
+    expect(shown.map(row => row.detail)).not.toContain('派给 Codex 执行，我负责');
     expect(said(render(board))).not.toMatch(/开始执行：codex|派给Codex|Codex执行/);
   });
 
