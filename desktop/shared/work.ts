@@ -107,6 +107,18 @@ export interface WorkThresholdHit { touch: WorkTouch; word: string }
 export interface WorkAuthRule { id: string; project: string; touch: WorkTouch; keyword?: string; by: string; at: number; fromDecision: string; revokedAt?: number; revokedBy?: string }
 /** The three answers a person has to a dispatch that touches an entry no rule covers. */
 export const workThresholdChoices = { once: '这次可以', no: '不行', always: '这一类以后你自己定' } as const;
+/**
+ * The three answers as a decision offers them, each with one sentence that says what pressing it does. `touches` are
+ * the entries the question is about. The sentence of the third names the place where its rule can be taken back.
+ */
+export const workThresholdOptions = (touches: readonly WorkTouch[]) => [
+  { id: 'once', label: workThresholdChoices.once, consequence: '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。' },
+  { id: 'no', label: workThresholdChoices.no, consequence: '这次不开工；会告诉 Being，由它决定这件任务接下来怎么办。' },
+  { id: 'always', label: workThresholdChoices.always,
+    consequence: `这次马上按原样开工，并记成一条规则：这个项目里碰「${touches.map(touch => workTouches[touch]).join('、')}」的派发以后不再问你，在「规则与设置」里随时能撤销。` },
+];
+/** What a card that asks again says after its question, when the 「这次可以」 before it went with its item being put back. */
+export const workThresholdLapsed = '上一次的「这次可以」在任务放回时失效了，所以再问一次。';
 
 /**
  * What a person and their Being may tune (D12: few at first). A smaller number is always the tighter one. One table
@@ -124,6 +136,18 @@ export type WorkSettingKey = keyof typeof workSettings;
 export type WorkSettingValues = Record<WorkSettingKey, number>;
 /** What the page needs to show one setting and to check a new value before it is sent: its words, default, range and unit. */
 export interface WorkSettingMeta { label: string; initial: number; min: number; max: number; unit: string }
+/**
+ * What a person is told when a change to the settings is refused. The task service refuses in these words, and the page
+ * says the same sentence before it sends, so a change is stopped in one wording wherever it is stopped.
+ */
+export const workSettingRefusals = {
+  /** The value is not a number in the range. */
+  range: ({ label, min, max, unit }: WorkSettingMeta) => `「${label}」只能填 ${min} 到 ${max} 之间的数（${unit}）。`,
+  /** A larger value came with no reason. */
+  loosened: ({ label, unit }: WorkSettingMeta, from: number, to: number) => `把「${label}」从 ${from} 调大到 ${to} ${unit}是放宽，要写一句为什么。调小不用。`,
+  /** A keyword was to be removed with no reason. */
+  removed: (word: string) => `删掉「${word}」以后，带这个词的派发不再被拦下来确认，要写一句为什么。加词不用。`,
+} as const;
 
 /** The entries a keyword can stand for. `ambiguous` is not among them: two readings are not found by a word, only declared. */
 export type WorkKeywordTouch = Exclude<WorkTouch, 'ambiguous'>;

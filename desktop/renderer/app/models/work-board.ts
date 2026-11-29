@@ -3,8 +3,8 @@ import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
   workFailedRuns, workItemState, workOwnerKinds, workUiStateOrder, workVerdictResults,
-  type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkEvent, type WorkEventActor, type WorkEventType,
-  type WorkGoal, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSource, type WorkUiState, type WorkVerdict,
+  type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType,
+  type WorkGoal, type WorkKeywordTouch, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSettingsView, type WorkSource, type WorkUiState, type WorkVerdict,
   type WorkVerdictResult, type WorkViewItem,
 } from './work-view';
 import { workSample, workSampleAwayCount } from './work-view-fixtures';
@@ -22,6 +22,8 @@ export type WorkOwnerChoice = WorkPerson & { kind: WorkOwnerKind };
 export interface WorkBoardData {
   items: WorkBoardItem[]; runs: WorkRun[]; events: WorkEvent[]; decisions: WorkDecision[]; verdicts: WorkVerdict[];
   goals: WorkGoal[]; projects: WorkProject[]; people: WorkPerson[];
+  /** 「规则与设置」 of the sample tasks. Real ones are read from the task service and kept by the board model. */
+  settings?: WorkSettingsView;
 }
 
 /** 发生了什么 / 为什么 / 下一步点哪里. Every failure the board shows carries all three. */
@@ -57,6 +59,13 @@ export interface WorkTaskView {
   goal?: WorkGoal;
 }
 export interface WorkCheck { criterion: WorkCriterion; index: number; verdict?: WorkVerdict; history: WorkVerdict[] }
+/** Whether the Being was told of an answer to a decision: when it was, or why not yet. Absent while there is no update of the answer to read it from. */
+export interface WorkTold { at?: number; error?: string; retrying: boolean }
+/** Read from the update of the answer (`decision_made`), which carries the telling. The newest answer counts: a decision can be answered again. */
+export function workTold(events: readonly WorkEvent[], decision: Pick<WorkDecision, 'id' | 'status'>): WorkTold | undefined {
+  const wake = decision.status !== 'decided' ? undefined : events.filter(event => event.type === 'decision_made' && event.cause?.ref === decision.id).at(-1)?.wake;
+  return wake && { at: wake.at, error: wake.at ? undefined : wake.error, retrying: !wake.at && wake.retryAt !== undefined };
+}
 export interface WorkCatchUp { events: WorkEvent[]; missing: number; problem?: WorkProblem; open: boolean }
 export interface WorkDispatchDraft {
   title: string; owner?: WorkPerson; criteria: string[]; projectId: string;
@@ -153,6 +162,33 @@ export function workChecks(data: Pick<WorkBoardData, 'verdicts'>, item: WorkBoar
     return { criterion, index, verdict, history: all.filter(row => row !== verdict) };
   });
 }
+/**
+ * What a top-level task that waits for the reader's check hands over: one conclusion, the evidence of each check, where
+ * the result is, and one count of the tasks below it. The tree under it is the Being's working memory and is not laid out.
+ */
+export interface WorkHanded {
+  version: number;
+  /** What was said about the newest result when it was registered. Absent when nothing was said. */
+  conclusion?: { text: string; by: string; at: number };
+  checks: WorkCheck[];
+  files: WorkDeliveryFile[];
+  links: string[];
+  /** The tasks directly below: how many there are, and how many of them are not over, are done, were cancelled. */
+  below: { total: number; open: number; done: number; cancelled: number };
+}
+export function workHanded(data: Pick<WorkBoardData, 'items' | 'verdicts'>, task: Pick<WorkTaskView, 'item' | 'state' | 'version'>): WorkHanded | undefined {
+  const { item, version } = task;
+  if (item.parentId || task.state !== 'waiting_check') return;
+  const said = item.deliveries?.find(delivery => delivery.version === version);
+  const below = data.items.filter(row => row.parentId === item.id);
+  const count = (outcome: WorkClosed['outcome']) => below.filter(row => row.closed?.outcome === outcome).length;
+  return {
+    version, checks: workChecks(data, item, version), links: item.artifacts,
+    conclusion: said?.summary.trim() ? { text: said.summary.trim(), by: said.registeredBy, at: said.at } : undefined,
+    files: said?.files || item.executions?.find(execution => execution.deliveryVersion === version)?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [],
+    below: { total: below.length, open: below.filter(row => !row.closed).length, done: count('done'), cancelled: count('cancelled') },
+  };
+}
 export const workAllPassed = (checks: readonly WorkCheck[]) => checks.length > 0 && checks.every(check => check.verdict?.result === 'pass');
 
 /** Turn one sentence into a task draft. Whatever it cannot find stays empty: the task goes out without it, and the line under the box says so. */
@@ -227,8 +263,16 @@ export class WorkBoardModel extends Store {
   private preferSample = false;
   private events: WorkEvent[] = [];
   private decisions: WorkDecision[] = [];
-  /** The authorization rules of this Being, revoked ones too. Read with 动态 and 决定; samples have none. */
-  rules: WorkAuthRule[] = [];
+  /** 「规则与设置」 was opened and not closed since. A task that is opened over it, from a link, takes its place. */
+  rulesShown = false;
+  /** 「规则与设置」 is on screen in place of the list. */
+  get rulesOpen() { return this.rulesShown && !this.openId; }
+  /** What the Being changed that the reader had not seen when 「规则与设置」 was opened. They stay marked for as long as it is open. */
+  fresh: ReadonlySet<string> = new Set();
+  /** Real tasks are on screen, but 「规则与设置」 could not be read. */
+  settingsProblem?: WorkProblem;
+  /** The three settings, the keywords and the rules of this Being, as the task service last answered them. */
+  private config?: WorkSettingsView;
   private seq = 0;
   private liveCache?: { snapshot: unknown; events: WorkEvent[]; decisions: WorkDecision[]; being?: WorkPerson; data: WorkBoardData };
   private taskCache?: { data: WorkBoardData; tasks: WorkTaskView[] };
@@ -236,8 +280,41 @@ export class WorkBoardModel extends Store {
   constructor(readonly work: WorkModel, private readonly now: () => number = Date.now) { super(); }
 
   get openId() { return this.work.itemId; }
-  open(id: string) { this.problem = undefined; this.work.select(id); this.changed(); }
-  show(view: WorkBoardViewId) { this.view = view; this.problem = undefined; if (this.openId) this.work.select(''); this.changed(); }
+  open(id: string) { this.problem = undefined; this.leaveRules(); this.work.select(id); this.changed(); }
+  show(view: WorkBoardViewId) { this.view = view; this.problem = undefined; this.leaveRules(); if (this.openId) this.work.select(''); this.changed(); }
+  /** The settings, the keywords and the rules: the task service's, or the sample ones. Absent until they are read. */
+  get settings() { return this.mode === 'sample' ? this.sample?.settings : this.config; }
+  /** The authorization rules of this Being, revoked ones too. */
+  get rules(): WorkAuthRule[] { return this.settings?.rules || []; }
+  /** How many changes the Being made that the reader has not seen. */
+  get unseen() { return this.settings?.unseen.length || 0; }
+  /** Open 「规则与设置」. Opening it is seeing what the Being changed: the count goes, and those changes stay marked while it is open. */
+  openRules() {
+    if (this.openId) this.work.select('');
+    this.rulesShown = true; this.problem = undefined; this.fresh = new Set();
+    this.changed();
+    return this.see();
+  }
+  closeRules() { this.leaveRules(); this.problem = undefined; this.changed(); }
+  private leaveRules() { this.rulesShown = false; this.fresh = new Set(); }
+  /** Marks what the Being changed as read by the reader. There is no call of its own for it: each change is an update, and is read as one. */
+  private async see() {
+    const ids = this.settings?.unseen || [];
+    if (!ids.length) return;
+    this.fresh = new Set([...this.fresh, ...ids]);
+    const seen = new Set(ids);
+    const rest = (view: WorkSettingsView) => ({ ...view, unseen: view.unseen.filter(id => !seen.has(id)) });
+    if (this.mode === 'sample') this.sample = { ...this.sample!, settings: rest(this.sample!.settings!) };
+    else {
+      const endpoint = this.work.endpoint;
+      for (let from = 0; from < ids.length; from += 500) {
+        const done = await this.request('events/read', '标记已读', 'POST', { ids: ids.slice(from, from + 500) }).then(() => true, () => false);
+        if (!done || endpoint !== this.work.endpoint) { this.changed(); return; }
+      }
+      if (this.config) this.config = rest(this.config);
+    }
+    this.changed();
+  }
   /** 全部, narrowed to one project. */
   showProject(id: string) { this.filter = { state: 'open', owner: '', project: id }; this.show('all'); }
 
@@ -311,9 +388,11 @@ export class WorkBoardModel extends Store {
   async sync(returning = false) {
     const endpoint = this.work.endpoint;
     const first = !this.loaded, since = this.seq;
-    const [pulled, decisions, rules] = await Promise.all([
+    const [pulled, decisions, settings] = await Promise.all([
       this.pull(since), this.request<WorkDecision[]>('decisions', '决定').catch((failure: WorkRequestFailure) => failure),
-      this.request<WorkAuthRule[]>('rules', '授权规则').catch((failure: WorkRequestFailure) => failure),
+      // An answer that is not the settings is a failure too: a service from before them answers something else here.
+      this.request<WorkSettingsView>('settings', '规则与设置').then(view => view?.settings && view.keywords && view.meta && Array.isArray(view.unseen) ? view
+        : new WorkRequestFailure('规则与设置', 200, '任务服务返回的内容里没有设置'), (failure: WorkRequestFailure) => failure),
     ]);
     if (endpoint !== this.work.endpoint) return;
     const failure = pulled.failure || (decisions instanceof WorkRequestFailure ? decisions : undefined);
@@ -324,7 +403,17 @@ export class WorkBoardModel extends Store {
       this.seq = Math.max(this.seq, ...pulled.events.map(event => event.seq));
     }
     if (!(decisions instanceof WorkRequestFailure)) this.decisions = decisions;
-    if (!(rules instanceof WorkRequestFailure)) this.rules = rules;
+    // An answer to a decision is told to the Being a few seconds after it is given. Until it has been, that update is read
+    // again, so the card can say when the Being was told. One that is an hour old is left as it is.
+    const telling = this.events.filter(event => event.type === 'decision_made' && event.wake && !event.wake.at && this.now() - event.at < 3_600_000);
+    if (telling.length) {
+      const page = await this.request<{ events: WorkEvent[] }>(`events?since=${Math.min(...telling.map(event => event.seq)) - 1}&limit=100`, '动态').catch(() => undefined);
+      if (endpoint !== this.work.endpoint) return;
+      const again = new Map(page?.events?.map(event => [event.id, event]));
+      if (telling.some(event => again.get(event.id)?.wake?.at || again.get(event.id)?.wake?.error !== event.wake!.error)) this.events = this.events.map(event => again.get(event.id) || event);
+    }
+    if (settings instanceof WorkRequestFailure) this.settingsProblem = { what: '「规则与设置」读不到', why: whyFailed(settings), next: '任务照常显示。点「再试一次」重读。' };
+    else { this.config = settings; this.settingsProblem = undefined; }
     if (!this.work.snapshot) {
       this.useSample({
         what: '现在显示的是样例任务，不是你的真实任务',
@@ -349,6 +438,8 @@ export class WorkBoardModel extends Store {
       if (this.seq) localStorage.setItem(seenKey(endpoint), String(this.seq));
     }
     this.changed();
+    // What the Being changes while 「规则与设置」 is open is seen there too.
+    if (this.rulesOpen) await this.see();
   }
   private useSample(why: WorkProblem) {
     this.mode = 'sample';
@@ -363,6 +454,7 @@ export class WorkBoardModel extends Store {
     this.useSample({ what: '现在显示的是样例任务，不是你的真实任务', why: '你点了「看样例」', next: '点「回到真实任务」换回来。' });
     if (this.openId) this.work.select('');
     this.changed();
+    if (this.rulesOpen) void this.see();
   }
   async retry() {
     this.preferSample = false;
@@ -432,15 +524,62 @@ export class WorkBoardModel extends Store {
       data => {
         data.decisions = data.decisions.map(row => row.id === decision.id
           ? { ...row, status: 'decided', choice, decidedBy: '你', decidedAt: this.now(), deferReason: undefined, reviewAt: undefined } : row);
+        // 「这一类以后你自己定」 on a question about a dispatch makes one rule for each thing the dispatch would touch, as the task service does.
+        const asked = decision.threshold;
+        if (asked && choice === 'always' && data.settings) {
+          const project = data.items.find(row => row.id === asked.itemId)?.projectId || '';
+          const rules = data.settings.rules;
+          data.settings = { ...data.settings, rules: [...rules, ...asked.touches.map((touch, index) => ({
+            id: `rule_sample_${rules.length + index + 1}`, project, touch, by: '你', at: this.now(), fromDecision: decision.id }))] };
+        }
         const item = data.items.find(row => row.id === decision.workId);
         if (!item) return;
-        if (item.waiting?.kind === 'human_decision') this.change(data, item.id, { waiting: undefined });
+        if (item.waiting?.kind === 'human_decision' || (asked && item.waiting?.kind === 'authorization')) this.change(data, item.id, { waiting: undefined });
         this.record(data, item.id, 'decision_made', `你定了：${option.label}`, decision.question);
+        // The answer is what the Being waits for, and the card says when it was told. A sample Being is told at once.
+        data.events = data.events.map((event, index) => index < data.events.length - 1 ? event
+          : { ...event, cause: { kind: 'decision' as const, ref: decision.id }, wake: { class: 'needs_you' as const, at: this.now() } });
       });
   }
   /** Take an authorization rule back. From then on the same kind of dispatch asks again. */
   revokeRule(rule: WorkAuthRule) {
-    return this.act('这条规则没有撤销成', '规则还在用。再点一次「撤销」。', () => this.request(`rules/${rule.id}/revoke`, '授权规则', 'POST', { revokedBy: '你' }), () => {});
+    return this.act('这条规则没有撤销成', '规则还在用。再点一次「撤销」。', () => this.request(`rules/${rule.id}/revoke`, '授权规则', 'POST', { revokedBy: '你' }),
+      data => this.setting(data, view => ({ ...view, rules: view.rules.map(row => row.id === rule.id ? { ...row, revokedAt: this.now(), revokedBy: '你' } : row) })));
+  }
+  private setting(data: WorkBoardData, change: (view: WorkSettingsView) => WorkSettingsView) { if (data.settings) data.settings = change(data.settings); }
+  /**
+   * Change one of the three settings. A larger value needs a reason: the page asks for it before this is called, and
+   * the task service refuses without it, in the same words.
+   */
+  changeSetting(key: string, value: number, reason: string) {
+    return this.act('这个数没有改成', '数还是原来的。照上面说的改好，再点一次「改成这个数」。',
+      () => this.request('settings', '规则与设置', 'PUT', { key, value, ...(reason ? { reason } : {}) }),
+      data => this.setting(data, view => {
+        const from = view.settings[key];
+        return from === value ? view : { ...view, settings: { ...view.settings, [key]: value }, revert: { key, from: value, to: from },
+          changes: [...view.changes, { id: `event_sample_setting_${this.now()}_${view.changes.length}`, at: this.now(), by: 'human' as const, key, from, to: value, reason: reason || null }].slice(-5) };
+      }));
+  }
+  /** Take back the reader's own last change of a setting: it is set to what it was before that change. */
+  revertSetting() {
+    return this.act('上一次改动没有撤回', '数还是现在这样。再点一次「撤回上一次改动」。',
+      () => this.request('settings/revert', '规则与设置', 'POST', {}),
+      data => this.setting(data, view => {
+        const last = view.revert;
+        return !last ? view : { ...view, settings: { ...view.settings, [last.key]: last.to }, revert: { key: last.key, from: last.to, to: last.from },
+          changes: [...view.changes, { id: `event_sample_setting_${this.now()}_${view.changes.length}`, at: this.now(), by: 'human' as const, key: last.key, from: last.from, to: last.to, reason: '撤回上一次改动' }].slice(-5) };
+      }));
+  }
+  /** Add a word to the keywords of one kind, or remove one. Removing needs a reason; adding needs none. */
+  changeKeyword(touch: WorkKeywordTouch, word: string, change: 'added' | 'removed', reason = '') {
+    return this.act(change === 'added' ? `「${word}」没有加上` : `「${word}」没有删掉`, change === 'added' ? '词还在输入框里，再点一次「加上」。' : '词还在表里。再点一次「删掉这个词」。',
+      () => this.request('settings/keywords', '规则与设置', 'PUT', change === 'added' ? { touch, add: word } : { touch, remove: word, reason }),
+      data => this.setting(data, view => {
+        const words = view.keywords[touch];
+        return words.includes(word) === (change === 'added') ? view : { ...view,
+          keywords: { ...view.keywords, [touch]: change === 'added' ? [...words, word] : words.filter(row => row !== word) },
+          keywordChanges: [...view.keywordChanges, { id: `event_sample_keyword_${this.now()}_${view.keywordChanges.length}`, at: this.now(), by: 'human' as const, touch, word, change, reason: reason || null }].slice(-5) };
+      }));
   }
   defer(decision: WorkDecision, reason: string, reviewAt: number) {
     return this.act('「先不决定」没有记下来', '理由和时间还在，再点一次「先放着」。',

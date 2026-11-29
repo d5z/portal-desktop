@@ -3,9 +3,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { workThresholdKeywords } from '../desktop/main/portal/work-settings';
-import { thresholdLapsed } from '../desktop/main/portal/work-threshold';
 import type { SceneTask } from '../desktop/shared/types';
-import { workThresholdChoices, type WorkSettingsView } from '../desktop/shared/work';
+import { workThresholdChoices, workThresholdLapsed, type WorkSettingsView } from '../desktop/shared/work';
 import { taskManual, taskManualCap } from '../desktop/shared/work-task';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
 
@@ -214,8 +213,8 @@ describe('5. a card that asks again after the top-level task was put back says w
     expect((await decisions()).find(row => row.id === asked.decision_id)!.threshold).toMatchObject({ endedAt: expect.any(Number), endedBy: 'putback' });
     const again = await self(venue, { touches: ['outward'] });
     expect(again).toMatchObject({ ok: false, error: { code: 'threshold_ask' } });
-    expect(thresholdLapsed).toBe('上一次的「这次可以」在任务放回时失效了，所以再问一次。');
-    expect(await question(again.decision_id)).toBe(`「订场地」（「办新品发布会」下面的一件）要开工，会碰到：对外。要做的是：订场地。可以吗？${thresholdLapsed}`);
+    expect(workThresholdLapsed).toBe('上一次的「这次可以」在任务放回时失效了，所以再问一次。');
+    expect(await question(again.decision_id)).toBe(`「订场地」（「办新品发布会」下面的一件）要开工，会碰到：对外。要做的是：订场地。可以吗？${workThresholdLapsed}`);
     // An entry nobody had allowed is a first question, not a repeated one.
     const spend = await self(guests, { touches: ['spend'] });
     expect(await question(spend.decision_id)).not.toContain('失效');

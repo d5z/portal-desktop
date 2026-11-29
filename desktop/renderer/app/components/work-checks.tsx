@@ -17,7 +17,7 @@ function VerdictLine({ verdict, version }: { verdict: WorkVerdict; version?: boo
 /**
  * One row per criterion. Every result needs evidence before it can be recorded, and returning one row leaves the
  * others as they are. 没跑成 and 判不了 are their own results, shown apart from 退回: none of the three is a pass.
- * The button here is the person's own confirmation; a Being closes a task through `@work end`, and the person can reopen it.
+ * The button here is the person's own confirmation; a Being closes a task through `@task end`, and the person can reopen it.
  * Before the first delivery there is nothing to judge: the rows are the criteria alone, under one line that says so.
  */
 export function WorkChecks({ task, checks, version, busy, initialDraft, onJudge, onComplete }: {

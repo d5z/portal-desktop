@@ -9,13 +9,14 @@ import { WorkDispatch } from '../desktop/renderer/app/components/work-dispatch';
 import { WorkGoalsPanel } from '../desktop/renderer/app/components/work-goals';
 import { WorkHandoffPanel } from '../desktop/renderer/app/components/work-handoff';
 import { WorkCatchUpBanner, WorkProblemNote } from '../desktop/renderer/app/components/work-notices';
+import { WorkRulesEntry, type WorkRulesInitial } from '../desktop/renderer/app/components/work-rules';
 import { WorkAutomation, WorkProjectAutomation } from '../desktop/renderer/app/components/work-automation';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
   WorkBoardModel, workBoardViews, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
   type WorkBoardViewId, type WorkTaskView,
 } from '../desktop/renderer/app/models/work-board';
-import { workFailedRuns, workItemState, workNextActor, workStateReason, workUiState, workUiStateOrder, workUiStates, type WorkClosed, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
+import { workFailedRuns, workItemState, workNextActor, workSettingRefusals, workSettings, workStateReason, workUiState, workUiStateOrder, workUiStates, type WorkClosed, type WorkEvent, type WorkUiState, type WorkViewItem } from '../desktop/renderer/app/models/work-view';
 import { workSample, workSampleAwayCount } from '../desktop/renderer/app/models/work-view-fixtures';
 
 const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
@@ -152,7 +153,7 @@ describe('state derivation (SPEC-backend §2)', () => {
         // filter's options and the goal counts, which name a state and no task.
         expect(source, name).not.toMatch(/workUiStates\[[^\]]*\.(?:state|uiState)\]/);
         for (const [statement] of source.matchAll(/import[^;]*from '[^']*shared\/work';/g)) expect(statement, name).not.toMatch(contract);
-        if (/^work-(?:auth-rules|board|checks|decision-card|dispatch|handoff|notices|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
+        if (/^work-(?:auth-rules|board|checks|decision-card|dispatch|handoff|notices|rules|session|status-share|task-card|task-detail|view-fixtures)\b/.test(name) || name === 'work.tsx')
           expect(source, name).not.toMatch(/from '[^']*shared\/work'/);
       }
     }
@@ -239,11 +240,11 @@ describe('Work board', () => {
     const html = render(board);
     const nav = /<nav[^>]*aria-label="任务视图"[^>]*>.*?<\/nav>/s.exec(html)![0];
     expect([...nav.matchAll(/<button[^>]*>\s*<span>([^<]+)<\/span>/g)].map(match => match[1])).toEqual(workBoardViews.map(([, label]) => label));
-    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，5 个任务"/);
+    expect(nav).toMatch(/aria-current="page"[^>]*aria-label="该我动，7 个任务"/);
     expect(nav).toMatch(/data-badge="true"[^>]*>1</);
     expect(nav).toContain('aria-label="待认领，1 个任务"');
     // Ordered by state: what waits on the reader first, then checks, then what is in the reader's hands and not started.
-    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'queued']);
+    expect([...html.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'waiting_check', 'queued']);
     expect(html).toContain('有一条决定等你');
     expect(html).toContain('第 2 版成果还有 2 条检查没看');
   });
@@ -493,6 +494,28 @@ describe('Work board', () => {
     }
     board.open('work_missing');
     pages.push(render(board));
+    // S6a: 「规则与设置」 — the way in with its count, the three blocks as they open, each form filled in each way it can be
+    // stopped, and every refusal the task service words. tests/work-rules-ui.test.ts reads the same panel block by block.
+    pages.push(renderToStaticMarkup(createElement(WorkRulesEntry, { board })));
+    await board.openRules();
+    pages.push(renderToStaticMarkup(createElement(WorkRulesEntry, { board })), render(board));
+    for (const rules of [
+      { setting: { key: 'autoRunLimit', value: '50' } }, { setting: { key: 'autoRunLimit', value: '500' } }, { setting: { key: 'autoRunLimit', value: '5' } },
+      { setting: { key: 'graceMinutes', value: '30', reason: '网慢' } }, { setting: { key: 'autoRunHours', value: '0.1' } },
+      { removing: { touch: 'outward', word: '群发' } }, { removing: { touch: 'spend', word: '付费', reason: '太宽' } },
+      { adding: { touch: 'others', word: '同事的分支' } }, { adding: { touch: 'spend', word: '付费' } },
+    ] as WorkRulesInitial[]) pages.push(render(board, { rules }));
+    for (const meta of Object.values(workSettings)) pages.push(workSettingRefusals.range(meta), workSettingRefusals.loosened(meta, meta.min, meta.max));
+    pages.push(workSettingRefusals.removed('付费'));
+    await board.changeSetting('autoRunLimit', 50, '这周都在出差');
+    await board.revertSetting();
+    await board.changeKeyword('others', '同事的分支', 'added');
+    await board.changeKeyword('outward', '群发', 'removed', '不用拦了');
+    await board.decide(board.data.decisions.find(row => row.threshold)!, 'always');
+    await board.openRules();
+    await board.revokeRule(board.rules[0]);
+    pages.push(render(board));
+    board.closeRules();
     // Actions on the sample copy write their own lines; those are scanned too.
     await board.setOwner('work_sample_csv', { kind: 'human', display: '你' }, '我来收尾');
     await board.decide(board.data.decisions[0], 'a');
@@ -524,6 +547,9 @@ describe('Work board', () => {
     // The failed sample is among what was read: its sentence on 该我动 and in its detail, and the quotation after it.
     expect(text).toContain('上一轮失败：');
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
+    // And so are the new panel, what a top-level task hands over, and the card that asks about a dispatch.
+    for (const line of ['什么时候先问你', 'Being 自己能跑多远', '你答过「以后你自己定」的事', '有 3 处 Being 改的设置你还没看', '要写一句为什么', '已经在这一类里了',
+      '交给你看', 'Being 没写结论。', '这一类以后你自己定', '已告诉 Being']) expect(text, line).toContain(line);
     expect(found(text, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
     for (const match of text.matchAll(/验收.{0,2}/g)) expect(match[0]).toBe('验收标准');
@@ -818,14 +844,17 @@ describe('decision card', () => {
   const cardOf = (props: Partial<Parameters<typeof WorkDecisionCard>[0]>) =>
     renderToStaticMarkup(createElement(WorkDecisionCard, { decision: open(), busy: false, onDecide() {}, onDefer() {}, ...props }));
 
-  it('shows the question, each option with what follows, a recommendation, and the three actions', () => {
+  it('shows the question, each option as the button that chooses it with what follows beside it, a recommendation, and a way to put it off', () => {
     const html = cardOf({});
     expect(html).toContain('旧订单要不要按新税率重算？');
-    expect(html).toMatch(/A\. 只算新订单<\/strong><span>旧订单金额不变/);
-    expect(html).toMatch(/B\. 全部重算<\/strong><span>规则只剩一套/);
+    // S6a 1.5: an option is pressed where it is read. There is no second row of 「选 A」「选 B」.
+    expect(html).toMatch(/A\. 只算新订单<\/button><span>旧订单金额不变/);
+    expect(html).toMatch(/B\. 全部重算<\/button><span>规则只剩一套/);
     expect(html).toContain('建议：A，因为月底前财务来不及把旧订单重新核一遍。');
     expect(html).toContain('以后同类的事：默认不动历史数据，除非财务明确要求。');
-    expect([...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['选 A', '选 B', '先不决定']);
+    expect([...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['A. 只算新订单', 'B. 全部重算', '先不决定']);
+    // While it is being put off, the options are read and not pressed.
+    expect([...cardOf({ initialMode: 'defer' }).matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['返回选项', '先放着']);
   });
 
   it('will not defer without a reason and a time to look again', () => {
@@ -1140,6 +1169,7 @@ describe('problems', () => {
     expect(new Set(order)).toEqual(new Set(['waiting_you', 'waiting_others', 'waiting_check', 'doing', 'queued']));
     expect(all.every(row => row.state !== 'done' && row.state !== 'cancelled')).toBe(true);
     expect(workViewTasks(tasks, 'doing', { state: 'open', owner: '', project: '' }).map(row => row.item.id)).toEqual(['work_sample_csv']);
-    expect(workViewTasks(tasks, 'all', { state: 'open', owner: '', project: 'proj_sample_site' }).map(row => row.item.id).sort()).toEqual(['work_sample_hero', 'work_sample_notes']);
+    expect(workViewTasks(tasks, 'all', { state: 'open', owner: '', project: 'proj_sample_site' }).map(row => row.item.id).sort())
+      .toEqual(['work_sample_hero', 'work_sample_notes', 'work_sample_pricing', 'work_sample_publish']);
   });
 });

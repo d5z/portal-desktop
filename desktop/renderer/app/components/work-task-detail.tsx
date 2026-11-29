@@ -1,9 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  workActorLabel, workChecks, workClock, workOwnerLabel, workRunOutcome, workSourceLabels,
+  workActorLabel, workChecks, workClock, workHanded, workOwnerLabel, workRunOutcome, workSourceLabels, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
-import { workSelfExecutor, workSelfRun, workWaitingKinds } from '../models/work-view';
+import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
@@ -33,8 +33,11 @@ function Section({ id, title, subtitle, action, children }: { id: string; title:
 }
 
 /**
- * The order is fixed: 标题/状态/负责人 → 要做什么 → 现在的成果 → 决定（有才显示）→ 检查 →
+ * The order is fixed: 标题/状态/负责人 → 交给你看（顶层任务等你检查时才显示）→ 要做什么 → 现在的成果 → 决定（有才显示）→ 检查 →
  * 在等什么（有才显示）→ 动态 → 这一路做过什么.
+ *
+ * 交给你看 is what a top-level task hands over when it waits for the reader's check: one conclusion, the evidence of
+ * each check, where the result is, and one line that counts the tasks below it. The tree under it is not laid out.
  */
 export function WorkTaskDetail({ board, task, host, initialPanel }: {
   board: WorkBoardModel; task: WorkTaskView; host: WorkBoardHost; initialPanel?: 'handoff' | 'claim' | 'cancel' | 'edit';
@@ -65,6 +68,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const decisions = data.decisions.filter(decision => decision.workId === item.id || decision.threshold?.itemId === item.id)
     .sort((a, b) => settled[a.status] - settled[b.status] || b.createdAt - a.createdAt);
   const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
+  const handed = workHanded(data, task);
   const closed = task.state === 'done' || task.state === 'cancelled';
   const actions = host.taskActions?.(task) || [];
   const settings = host.taskSettings?.(task);
@@ -115,6 +119,26 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         </div>
       </form>}
     </header>
+
+    {handed && <section className={styles.handed} aria-labelledby="work-section-handed" data-section="handed">
+      <header><h3 id="work-section-handed">交给你看</h3><p>第 {handed.version} 版成果等你检查。先看结论，再对一遍每条检查的证据。</p></header>
+      <p><strong>结论</strong>：{handed.conclusion ? handed.conclusion.text : 'Being 没写结论。'}
+        <span className={styles.meta}>{handed.conclusion ? ` · ${handed.conclusion.by} 写的 · ${workClock(handed.conclusion.at)}` : ' 直接看下面的证据和成果。'}</span></p>
+      {handed.checks.length ? <ol className={styles.handedProof} aria-label="每条检查的证据">
+        {handed.checks.map(check => <li key={check.criterion.id}>
+          <p><strong>第 {check.index + 1} 条</strong> {check.criterion.text}：<strong>{check.verdict ? workVerdictResults[check.verdict.result] : '还没人看'}</strong></p>
+          <p className={styles.evidence}>{check.verdict ? <>证据：{check.verdict.evidence}
+            <span className={styles.meta}> · {check.verdict.judgedBy} · {workSourceLabels[check.verdict.source]}</span></> : '这一版还没有人看过这一条，没有证据。'}</p>
+        </li>)}
+      </ol> : <p className={styles.empty}>这个任务没有写检查项，所以没有逐条的证据。在下面「要做什么」里加一条标准。</p>}
+      {handed.files.length || handed.links.length ? <ul className={styles.files} aria-label={`第 ${handed.version} 版成果在哪`}>
+        {handed.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}
+        {handed.links.map(value => <li key={value}><span>{value}</span></li>)}
+      </ul> : <p className={styles.evidence}>这一版没有列出文件，也没有附链接。</p>}
+      {!!handed.below.total && <p>{handed.below.open ? `拆成 ${handed.below.total} 件，还有 ${handed.below.open} 件没完。`
+        : handed.below.cancelled ? `拆成 ${handed.below.total} 件，做完 ${handed.below.done} 件，取消 ${handed.below.cancelled} 件。` : `拆成 ${handed.below.total} 件，全部做完。`}</p>}
+      <p className={styles.hint}>看完以后，在下面的「检查」里一条一条记结果；都通过了再点「标记完成」。</p>
+    </section>}
 
     <Section id="what" title="要做什么" action={!closed && panel !== 'edit' &&
       <button type="button" onClick={() => setPanel('edit')}>改一改</button>}>
@@ -187,7 +211,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     </Section>
 
     {!!decisions.length && <Section id="decision" title="决定" subtitle="要你来定的事。选了才会接着往下做。">
-      {decisions.map(decision => <WorkDecisionCard key={decision.id} decision={decision} busy={board.busy}
+      {decisions.map(decision => <WorkDecisionCard key={decision.id} decision={decision} busy={board.busy} told={workTold(data.events, decision)}
         onDecide={choice => void board.decide(decision, choice)} onDefer={(why, reviewAt) => void board.defer(decision, why, reviewAt)} />)}
     </Section>}
 

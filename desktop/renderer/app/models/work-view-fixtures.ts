@@ -7,12 +7,18 @@
  * finished, one task whose only round failed with nothing started since, one handoff (from you to a Being, who sent it
  * to an executor: owners are people and Beings, an executor only runs), one unclaimed task, a line of yours the Being has read, and seven updates that arrived while the
  * reader was away.
+ *
+ * And for 「规则与设置」: a top-level task its Being handed over for a last look (a conclusion, the evidence of each check,
+ * two tasks below it that are done), a task whose dispatch waits for the reader's word (the three answers), a setting
+ * the Being changed and one the reader changed, a keyword the Being added and one the reader removed, a rule in force
+ * and a revoked one, and a directory the Being registered by itself. What the Being did there the reader has not seen yet.
  */
 import type { WorkProject } from '../../../shared/types';
 import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-board';
-import type {
-  WorkCriterion, WorkDecision, WorkDeliveryFile, WorkEvent, WorkEventActor, WorkEventType, WorkExecutionVersion,
-  WorkGoal, WorkSource, WorkVerdict,
+import {
+  workSettings, workThresholdOptions,
+  type WorkCriterion, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType, type WorkExecutionVersion,
+  type WorkGoal, type WorkSettingsView, type WorkSource, type WorkVerdict,
 } from './work-view';
 
 const minute = 60_000;
@@ -64,6 +70,8 @@ export function workSample(now: number): WorkBoardData {
   const tax = 'work_sample_tax', hero = 'work_sample_hero', csv = 'work_sample_csv', sms = 'work_sample_sms';
   const safari = 'work_sample_safari', feedback = 'work_sample_feedback', notes = 'work_sample_notes', dark = 'work_sample_dark';
   const mail = 'work_sample_mail', backup = 'work_sample_backup';
+  const pricing = 'work_sample_pricing', pricingCopy = 'work_sample_pricing_copy', pricingPage = 'work_sample_pricing_page', publish = 'work_sample_publish';
+  const pricingFiles = ['src/pages/pricing/index.tsx', 'src/pages/pricing/tiers.json', 'src/pages/pricing/pricing.module.scss'];
   /** What the executor reported when the backup round failed. It is the executor's wording, not the interface's. */
   const backupError = '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432';
 
@@ -147,6 +155,48 @@ export function workSample(now: number): WorkBoardData {
       runIds: ['sub_sample_backup_1'],
       executions: [execution('sub_sample_backup_1', 'codex', ago(3 * hour + 30 * minute))],
     }),
+    // A top-level task its Being handed over: the Being passed two checks itself and left the third, which needs a real phone, for the reader.
+    task({
+      id: pricing, title: '定价页换成新版三档价格', createdAt: ago(2 * day), updatedAt: ago(4 * hour + 30 * minute),
+      projectId: 'proj_sample_site', executor: '',
+      goal: '定价页显示新的三档价格，每一档写清包含什么。', nonGoals: ['不改结算流程'],
+      owner: { kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(2 * day), reason: '文案和页面要分开做，由阿青拆开来跟' },
+      ownerHistory: [{ kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(2 * day), reason: '文案和页面要分开做，由阿青拆开来跟' }],
+      waiting: { kind: 'human_check', on: '你', detail: '第 3 条要在真机上看，阿青没有真机', since: ago(4 * hour + 30 * minute) },
+      criteria: criteria(pricing, ago(2 * day), '三档价格和财务给的价目表一致', '每一档都列出包含的功能', '手机上三档上下排开，不用横向滚动'),
+      deliveries: [{ id: 'delivery_sample_pricing_1', version: 1, at: ago(4 * hour + 40 * minute), source: 'self_report', registeredBy: '阿青', files: pricingFiles.map(file),
+        summary: '定价页已经换成新版三档价格：九个价格和价目表逐个对过，每一档下面都列了功能。手机上的排版我只在模拟窗口里看过，真机请你看一眼。' }],
+      latestDelivery: { version: 1, at: ago(4 * hour + 40 * minute), deliveryId: 'delivery_sample_pricing_1', source: 'self_report', registeredBy: '阿青', files: pricingFiles.map(file) },
+      artifacts: ['https://staging.example.com/pricing'],
+      lastSource: 'self_report',
+    }),
+    task({
+      id: pricingCopy, title: '写定价页三档的文案', createdAt: ago(2 * day), updatedAt: ago(30 * hour), parentId: pricing,
+      closed: { outcome: 'done', at: ago(30 * hour), by: aqing, reason: '三档文案都写好了，每档一句话说清适合谁' },
+      projectId: 'proj_sample_site', goal: '三档各有一句话，说清这一档适合谁。',
+      owner: { kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(2 * day), reason: '阿青拆出来的一件' },
+      ownerHistory: [{ kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(2 * day), reason: '阿青拆出来的一件' }],
+      criteria: criteria(pricingCopy, ago(2 * day), '每一档有一句话说清适合谁'),
+    }),
+    task({
+      id: pricingPage, title: '把定价页按新文案做出来', createdAt: ago(2 * day), updatedAt: ago(5 * hour), parentId: pricing,
+      closed: { outcome: 'done', at: ago(5 * hour), by: aqing, reason: '页面做好了，价格从价目表读' },
+      projectId: 'proj_sample_site', goal: '定价页用新文案和新价格显示三档。',
+      owner: { kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(2 * day), reason: '阿青拆出来的一件' },
+      ownerHistory: [{ kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(2 * day), reason: '阿青拆出来的一件' }],
+      criteria: criteria(pricingPage, ago(2 * day), '页面上的价格从价目表读，不写死'),
+    }),
+    // Its dispatch would be seen by people outside, and no rule covers that: it waits for the reader's word before it starts.
+    task({
+      id: publish, title: '把新版定价页发布到线上', createdAt: ago(4 * hour + 10 * minute), updatedAt: ago(4 * hour),
+      projectId: 'proj_sample_site', executor: 'claude',
+      goal: '所有访客打开定价页看到的都是新版。',
+      owner: { kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(4 * hour + 10 * minute), reason: '定价页你看过以后就能发，由阿青派给 Claude' },
+      ownerHistory: [{ kind: 'being', id: 't_sample_aqing', display: '阿青', since: ago(4 * hour + 10 * minute), reason: '定价页你看过以后就能发，由阿青派给 Claude' }],
+      waiting: { kind: 'authorization', on: '你', detail: '开工会碰到对外，要人拍板', since: ago(4 * hour) },
+      criteria: criteria(publish, ago(4 * hour + 10 * minute), '线上的定价页显示新版三档价格'),
+      touches: ['outward'],
+    }),
     task({
       id: notes, title: '写三月版本的发布说明', createdAt: ago(5 * hour), updatedAt: ago(5 * hour),
       projectId: 'proj_sample_site', executor: '',
@@ -215,6 +265,10 @@ export function workSample(now: number): WorkBoardData {
     verdict('v_safari_1', `${safari}_c1`, 1, 'pass', '在 iPhone 15 的 Safari 17.4 上打开登录页，正常显示。', ago(2 * day)),
     verdict('v_mail_1', `${mail}_c1`, 1, 'pass', '给自己发了一封，标题和正文都是中文。', ago(6 * hour + 30 * minute)),
     verdict('v_mail_2', `${mail}_c2`, 1, 'pass', '拿三张订单对过，金额和税额都一样。', ago(6 * hour + 20 * minute)),
+    verdict('v_pricing_1', `${pricing}_c1`, 1, 'pass', 'node scripts/check-prices.mjs，exit 0：九个价格都和价目表一样。', ago(4 * hour + 36 * minute), '阿青', 'verified'),
+    verdict('v_pricing_2', `${pricing}_c2`, 1, 'pass', 'npm test -- pricing，exit 0：三档下面的功能列表都显示出来了。', ago(4 * hour + 34 * minute), '阿青', 'verified'),
+    // The third is left for the reader, with what the Being did see: that is why the task reads 等你检查.
+    verdict('v_pricing_3', `${pricing}_c3`, 1, 'pending', '我这边没有真机，只在 390 宽的模拟窗口里看过，没有横向滚动条。真机请你看一眼。', ago(4 * hour + 32 * minute), '阿青', 'self_report'),
   ];
 
   const decisions: WorkDecision[] = [{
@@ -226,6 +280,11 @@ export function workSample(now: number): WorkBoardData {
     recommendation: 'A，因为月底前财务来不及把旧订单重新核一遍。',
     rule: '默认不动历史数据，除非财务明确要求。',
     status: 'open', createdAt: ago(40 * minute), createdBy: 'Codex',
+  }, {
+    // The question a dispatch is stopped with, in the words and with the three answers the task service asks it in.
+    id: 'decision_sample_publish', workId: publish, question: '「把新版定价页发布到线上」要开工，会碰到：对外。要做的是：把新版定价页发布到线上。可以吗？',
+    options: workThresholdOptions(['outward']), status: 'open', createdAt: ago(4 * hour), createdBy: '门槛',
+    threshold: { itemId: publish, touches: ['outward'], dispatch: { by: 'being', executor: 'claude', declared: { touches: ['outward'] } } },
   }];
 
   let seq = 0;
@@ -243,6 +302,7 @@ export function workSample(now: number): WorkBoardData {
   event(ago(3 * day), hero, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(2 * day), safari, 'work_completed', you, 'human_confirmed', '你确认做完了', '在真机上看过，登录页正常显示。');
   event(ago(2 * day), tax, 'work_created', you, 'human_confirmed', '你派了这个任务');
+  event(ago(2 * day), pricing, 'work_created', you, 'human_confirmed', '你派了这个任务', '交给阿青。');
   event(ago(32 * hour), mail, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(30 * hour), csv, 'work_created', you, 'human_confirmed', '你派了这个任务', '先由你把导出字段定下来。');
   event(ago(26 * hour), hero, 'delivery_ready', system('Claude'), 'self_report', 'Claude 交了第 1 版成果', '改了 3 个文件。', 1);
@@ -255,6 +315,10 @@ export function workSample(now: number): WorkBoardData {
   event(ago(6 * hour), csv, 'note_added', aqing, 'verified', '导出字段定了：订单号、金额、税额、下单时间');
   event(ago(5 * hour), csv, 'owner_changed', you, 'human_confirmed', '你交给阿青：字段定了，剩下的是写代码', '你做到：定好了导出的四列，没有动代码。阿青派给 Codex 写。');
   event(ago(5 * hour), notes, 'work_created', you, 'human_confirmed', '你派了这个任务');
+  event(ago(4 * hour + 40 * minute), pricing, 'delivery_ready', aqing, 'self_report', '阿青交了第 1 版成果', '改了 3 个文件。', 1);
+  event(ago(4 * hour + 30 * minute), pricing, 'waiting_set', aqing, 'self_report', '阿青请你检查', '第 3 条要在真机上看，阿青没有真机。');
+  event(ago(4 * hour + 10 * minute), publish, 'work_created', aqing, 'self_report', '阿青记了这个任务', '定价页你看过以后就能发。');
+  event(ago(4 * hour), publish, 'decision_opened', system('门槛'), 'external_receipt', '开工前有一件事要你定', '会碰到对外：把新版定价页发布到线上。');
   event(ago(4 * hour), csv, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', '工作目录不存在：/Users/you/Projects/billing-old（这个项目已被移动）。');
   event(ago(3 * hour + 50 * minute), backup, 'work_created', you, 'human_confirmed', '你派了这个任务');
   event(ago(3 * hour + 30 * minute), backup, 'run_finished', system('Codex'), 'external_receipt', '第 1 轮没有交成果', backupError);
@@ -270,5 +334,36 @@ export function workSample(now: number): WorkBoardData {
   // Updates from before the reader left carry a read mark: the reader's on what others wrote, the Being's on what the reader wrote.
   for (const entry of events.slice(0, events.length - workSampleAwayCount)) entry[entry.actor.kind === 'human' ? 'beingReadAt' : 'readAt'] = entry.at + 5 * minute;
 
-  return { items, runs, events, decisions, verdicts, goals, projects, people };
+  // 「规则与设置」. The words are the ones the task service starts with, less one that the board's own wording rules would not let through
+  // in a sample, plus the one the Being added. What the Being changed has no read mark: the entry says so until the panel is opened.
+  const change = (id: string, at: number, by: 'human' | 'being', reason: string | null) => ({ id: `event_sample_${id}`, at, by, reason, ...(by === 'human' ? { readAt: at } : {}) });
+  const settings: WorkSettingsView = {
+    settings: { graceMinutes: 15, autoRunLimit: 5, autoRunHours: 12 },
+    meta: workSettings,
+    changes: [
+      { ...change('setting_1', ago(2 * day), 'human', '这周白天都在开会，晚上才有空看'), key: 'autoRunHours', from: 8, to: 12 },
+      { ...change('setting_2', ago(3 * hour + 10 * minute), 'being', null), key: 'autoRunLimit', from: 10, to: 5 },
+    ],
+    revert: { key: 'autoRunHours', from: 12, to: 8 },
+    keywords: {
+      irreversible: ['push --force', 'force push', 'rm -rf', 'drop table'],
+      outward: ['deploy', '部署', '上线', 'merge 到 main', 'merge 到 master', '合进主干', '合进 main', '合进 master', '发邮件', 'send email', '发帖', '发布', 'publish', '群发'],
+      spend: ['付费', '购买', 'purchase'],
+      others: [],
+    },
+    keywordChanges: [
+      { ...change('keyword_1', ago(day), 'human', '订阅邮件列表不花钱'), touch: 'spend', word: '订阅', change: 'removed' },
+      { ...change('keyword_2', ago(5 * hour), 'being', '群发是发给外面的人看的'), touch: 'outward', word: '群发', change: 'added' },
+    ],
+    rules: [
+      { id: 'rule_sample_1', project: 'proj_sample_billing', touch: 'spend', keyword: '续费', by: '你', at: ago(6 * day), fromDecision: 'decision_sample_renewal' },
+      // Taken back a day ago, which is why the dispatch above is asked about again.
+      { id: 'rule_sample_2', project: 'proj_sample_site', touch: 'outward', by: '你', at: ago(12 * day), fromDecision: 'decision_sample_preview',
+        revokedAt: ago(day), revokedBy: '你' },
+    ],
+    projects: [{ ...change('project_1', ago(4 * hour + 50 * minute), 'being', '定价页的文案在这个仓库里，要改就得先登记'), directory: '/Users/you/Projects/site-copy' }],
+    unseen: ['event_sample_setting_2', 'event_sample_keyword_2', 'event_sample_project_1'],
+  };
+
+  return { items, runs, events, decisions, verdicts, goals, projects, people, settings };
 }

@@ -135,6 +135,30 @@
   align-items: center;
   gap: 4px;
 }
+// The way into 「规则与设置」. The dot says the Being changed something the reader has not seen; the label says how many.
+.header .rulesEntry {
+  position: relative;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+
+  &[aria-current='page'] {
+    background: var(--selected);
+    font-weight: 600;
+  }
+}
+.rulesDot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a14d08;
+}
+:global(:root[data-theme='dark']) .rulesDot {
+  background: #f2a55c;
+}
 .header .refreshSession[aria-busy='true'] {
   color: var(--secondary);
   cursor: progress;

@@ -237,7 +237,7 @@ describe('2. what is decided before a dispatch starts (1.2)', () => {
       threshold: { itemId: id, touches: ['outward'], dispatch: { by: 'being', sceneId: scene.scene_id, executor: 'self', declared: { touches: ['outward'] } } } });
     expect(cards[0].options).toEqual([
       { id: 'once', label: '这次可以', consequence: '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。' },
-      { id: 'no', label: '不行', consequence: '这次不开工；Being 会被叫醒，由它交代这件任务接下来怎么办。' },
+      { id: 'no', label: '不行', consequence: '这次不开工；会告诉 Being，由它决定这件任务接下来怎么办。' },
       { id: 'always', label: '这一类以后你自己定', consequence: '这次马上按原样开工，并记成一条规则：这个项目里碰「对外」的派发以后不再问你，在「规则与设置」里随时能撤销。' }]);
     expect(cards[0].options.map(option => option.label)).toEqual(Object.values(workThresholdChoices));
 
@@ -634,11 +634,13 @@ describe('6. the list of rules on the page (1.3)', () => {
   const list = (rules: WorkAuthRule[]) => renderToStaticMarkup(createElement(WorkAuthRules, { rules, projects: [{ id: 'proj_site', name: '官网改版' }], busy: false, onRevoke() {} }));
 
   it('lists every rule with its project and entry, offers 撤销 on the ones in force, and keeps a revoked one in sight without it', () => {
-    expect(list([])).toBe('');
+    // S6a 1.1: the list is the third block of 「规则与设置」. With no rule it is still there and says how one comes about.
+    expect(list([])).toContain('还没有规则。开工前问你的时候，点「这一类以后你自己定」，这里就会多一条。');
+    expect(list([])).not.toContain('<li');
     const html = list([rule({}), rule({ id: 'rule_2', touch: 'spend', keyword: '订阅', project: '' }), rule({ id: 'rule_3', touch: 'others', revokedAt: Date.UTC(2026, 10, 28, 9), revokedBy: '你' })]);
     const rows = [...html.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map(match => match[1]);
     expect(rows).toHaveLength(3);
-    expect(html).toContain('授权规则<span');
+    expect(html).toContain('>你答过「以后你自己定」的事</h3>');
     expect(html).toContain('2 条在用');
     expect(rows[0]).toContain('<strong>在用</strong>：官网改版里碰「对外」');
     expect(rows[0]).toContain('的派发不用问');

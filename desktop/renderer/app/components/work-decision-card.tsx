@@ -1,16 +1,22 @@
 import { useState } from 'react';
-import { workClock } from '../models/work-board';
-import type { WorkDecision } from '../models/work-view';
+import { workClock, type WorkTold } from '../models/work-board';
+import type { WorkDecision, WorkDecisionOption } from '../models/work-view';
 import styles from './work-board.module.scss';
 
 const letter = (index: number) => String.fromCharCode(65 + index);
 
 /**
  * A decision is a first-class object: the question, each option with what follows from it, and a
- * recommendation. Once decided it folds into one line that still says how to change it.
+ * recommendation. Every option is the button that chooses it, with one sentence beside it that says what pressing it
+ * does. Once decided it folds into one line that says whether the Being has been told, and when, and still says how to
+ * change it.
+ *
+ * The three answers to a question about a dispatch are named as they are; the options of any other decision are lettered.
  */
-export function WorkDecisionCard({ decision, busy, initialMode = 'view', initialDefer, onDecide, onDefer }: {
+export function WorkDecisionCard({ decision, busy, told, initialMode = 'view', initialDefer, onDecide, onDefer }: {
   decision: WorkDecision; busy: boolean; initialMode?: 'view' | 'defer' | 'change';
+  /** Whether the Being was told of the answer. Absent while the answer has no update to read it from. */
+  told?: WorkTold;
   initialDefer?: { reason: string; reviewAt: string };
   onDecide: (choice: string) => void; onDefer: (reason: string, reviewAt: number) => void;
 }) {
@@ -19,14 +25,17 @@ export function WorkDecisionCard({ decision, busy, initialMode = 'view', initial
   const [reviewAt, setReviewAt] = useState(initialDefer?.reviewAt || '');
   const chosen = decision.options.findIndex(option => option.id === decision.choice);
   const titleId = `work-decision-${decision.id}`;
+  const name = (option: WorkDecisionOption, index: number) => decision.threshold ? option.label : `${letter(index)}. ${option.label}`;
 
   // Its task was put back before anyone answered. There is nothing left to choose.
   if (decision.status === 'withdrawn') return <div className={styles.decisionLine}>
     <p><strong>已作废</strong>：{decision.question}<span className={styles.meta}> · 任务被放回，这个问题跟着撤回了</span></p>
   </div>;
   if (decision.status === 'decided' && mode !== 'change') return <div className={styles.decisionLine}>
-    <p><strong>已定</strong>：{decision.question} → {chosen < 0 ? '选项已不在' : `${letter(chosen)}. ${decision.options[chosen].label}`}
-      <span className={styles.meta}> · {decision.decidedBy}{decision.decidedAt ? ` · ${workClock(decision.decidedAt)}` : ''}</span></p>
+    <p><strong>已定</strong>：{decision.question} → {chosen < 0 ? '选项已不在' : name(decision.options[chosen], chosen)}
+      <span className={styles.meta}> · {decision.decidedBy}{decision.decidedAt ? ` · ${workClock(decision.decidedAt)}` : ''}</span>
+      {told && <span className={styles.told} role="status"> · {told.at ? `已告诉 Being · ${workClock(told.at)}`
+        : told.error ? `还没有告诉到 Being：${told.error.replace(/[。.！!\s]+$/, '')}。${told.retrying ? '过一会儿会自动再试。' : ''}` : '正在告诉 Being…'}</span>}</p>
     <button type="button" onClick={() => setMode('change')}>怎么改主意</button>
   </div>;
   if (decision.status === 'deferred' && mode === 'view') return <div className={styles.decisionLine}>
@@ -40,7 +49,9 @@ export function WorkDecisionCard({ decision, busy, initialMode = 'view', initial
     {decision.status === 'decided' && <p className={styles.hint}>重新选一个就行。之前选的「{chosen < 0 ? '已不在的选项' : decision.options[chosen].label}」会留在动态里。</p>}
     <ol className={styles.options}>
       {decision.options.map((option, index) => <li key={option.id} data-chosen={option.id === decision.choice || undefined}>
-        <strong>{letter(index)}. {option.label}</strong><span>{option.consequence}</span>
+        {mode === 'defer' ? <strong>{name(option, index)}</strong>
+          : <button type="button" className={styles.primary} disabled={busy} onClick={() => { setMode('view'); onDecide(option.id); }}>{name(option, index)}</button>}
+        <span>{option.consequence}</span>
       </li>)}
     </ol>
     {decision.recommendation && <p className={styles.recommendation}><span aria-hidden="true">↳ </span>建议：{decision.recommendation}</p>}
@@ -60,8 +71,6 @@ export function WorkDecisionCard({ decision, busy, initialMode = 'view', initial
         <button type="submit" className={styles.primary} disabled={busy || !reason.trim() || !reviewAt}>先放着</button>
       </div>
     </form> : <div className={styles.decisionActions}>
-      {decision.options.map((option, index) => <button key={option.id} type="button" className={styles.primary} disabled={busy}
-        aria-label={`选 ${letter(index)}：${option.label}`} onClick={() => { setMode('view'); onDecide(option.id); }}>选 {letter(index)}</button>)}
       {decision.status === 'decided'
         ? <button type="button" disabled={busy} onClick={() => setMode('view')}>不改了</button>
         : <button type="button" disabled={busy} onClick={() => setMode('defer')}>先不决定</button>}

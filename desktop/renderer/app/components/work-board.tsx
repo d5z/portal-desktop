@@ -5,10 +5,10 @@ import {
   type WorkBoardModel, type WorkBoardViewId, type WorkTaskView,
 } from '../models/work-board';
 import { workUiStates, type WorkUiState } from '../models/work-view';
-import { WorkAuthRules } from './work-auth-rules';
 import { WorkDispatch, type WorkDispatched } from './work-dispatch';
 import { WorkHandoffPanel } from './work-handoff';
 import { WorkCatchUpBanner, WorkProblemNote } from './work-notices';
+import { WorkRulesPanel, type WorkRulesInitial } from './work-rules';
 import { WorkTaskCard } from './work-task-card';
 import { WorkTaskDetail, type WorkBoardHost } from './work-task-detail';
 import styles from './work-board.module.scss';
@@ -27,6 +27,7 @@ export interface WorkBoardInitial {
   sentence?: string;
   sent?: WorkDispatched;
   detail?: 'handoff' | 'claim' | 'cancel' | 'edit';
+  rules?: WorkRulesInitial;
 }
 
 /** The Work board, subscribed to its model. */
@@ -89,7 +90,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
 
   return <div className={styles.board} data-mode={board.mode}><div className={styles.layout}>
     <nav className={styles.views} aria-label="任务视图">
-      {workBoardViews.map(([id, label]) => <button key={id} type="button" aria-current={board.view === id && !task ? 'page' : undefined}
+      {workBoardViews.map(([id, label]) => <button key={id} type="button" aria-current={board.view === id && !task && !board.rulesOpen ? 'page' : undefined}
         aria-label={`${label}，${counts[id]} 个任务`} onClick={() => board.show(id)}>
         <span>{label}</span>
         <span className={styles.count} data-badge={id === 'unclaimed' && counts[id] > 0 || undefined} aria-hidden="true">{counts[id]}</span>
@@ -108,6 +109,7 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
       </WorkProblemNote>}
       {board.problem && <WorkProblemNote problem={board.problem} />}
       {!board.loaded ? <p className={styles.empty} role="status">正在读任务…</p>
+        : board.rulesOpen ? <WorkRulesPanel board={board} now={now} initial={initial?.rules} />
         : task ? <WorkTaskDetail key={task.item.id} board={board} task={task} host={host} initialPanel={initial?.detail} />
         : board.openId ? <WorkProblemNote problem={{ what: '打不开这个任务', why: '它不在当前读到的任务里，可能已被删除，或属于另一个 Being', next: '从左边选一个视图，回到任务列表。' }} />
         : <>
@@ -136,7 +138,6 @@ export function WorkBoardView({ board, host, now, aside, initial }: {
               <p>{board.view === 'all' && (filtered || tasks.length) ? '没有符合筛选的任务。' : empty[board.view][0]}</p>
               <p>{board.view === 'all' && (filtered || tasks.length) ? '做完和取消的任务在「状态」筛选里；或点「清掉筛选」。' : empty[board.view][1]}</p>
             </div>}
-          {board.view === 'all' && board.mode === 'live' && <WorkAuthRules rules={board.rules} projects={data.projects} busy={board.busy} onRevoke={rule => void board.revokeRule(rule)} />}
           {!!loose.length && <details className={styles.loose}>
             <summary>还没归到任务下的记录（{loose.length}）</summary>
             <ul>{loose.map(run => <li key={run.id}>

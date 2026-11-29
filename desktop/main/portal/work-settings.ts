@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workSettings, workTouches, type WorkEventActor, type WorkKeywords, type WorkKeywordTouch, type WorkSettingKey, type WorkSettingValues } from '../../shared/work';
+import { workSettingRefusals, workSettings, workTouches, type WorkEventActor, type WorkKeywords, type WorkKeywordTouch, type WorkSettingKey, type WorkSettingValues } from '../../shared/work';
 import { WorkError } from './work-items';
 
 // The table of the three settings is in the task contract, where the page reads it too. It is passed on from here.
@@ -20,16 +20,16 @@ const keys = Object.keys(workSettings) as WorkSettingKey[];
 export function settingChange(current: WorkSettingValues, input: { key?: unknown; value?: unknown; reason?: unknown }) {
   const key = keys.find(row => row === input.key);
   if (!key) throw new WorkError('invalid_argument', `key 无效：只能是 ${keys.join(' / ')}。`);
-  const { label, min, max, unit } = workSettings[key];
+  const meta = workSettings[key], { min, max } = meta;
   const { value } = input;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
-    throw new WorkError('invalid_argument', `「${label}」只能填 ${min} 到 ${max} 之间的数（${unit}）。`, 400,
+    throw new WorkError('invalid_argument', workSettingRefusals.range(meta), 400,
       { next_action: `key 是 ${key}，value 填 ${min} 到 ${max} 之间的数字`, retryable: false });
   if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 1000))
     throw new WorkError('invalid_argument', 'reason 必须是不超过 1000 个字符的文本。');
   const reason = input.reason?.trim() || '';
   if (value > current[key] && !reason)
-    throw new WorkError('invalid_argument', `把「${label}」从 ${current[key]} 调大到 ${value} ${unit}是放宽，要写一句为什么。调小不用。`, 400,
+    throw new WorkError('invalid_argument', workSettingRefusals.loosened(meta, current[key], value), 400,
       { next_action: `带上 reason 再发一次：@work config {"key":"${key}","value":${value},"reason":"为什么要放宽"}`, retryable: false });
   return { key, from: current[key], to: value, reason };
 }
@@ -83,7 +83,7 @@ export function keywordChange(current: WorkKeywords, input: { touch?: unknown; a
   if (change === 'removed' && actor.kind !== 'human')
     throw new WorkError('forbidden_boundary', '关键词只有人能删。你可以加词：@work config {"touch":"…","add":"…"}。', 403);
   // Only a person gets this far with a removal, so both refusals are worded for a person: no field name, no key.
-  if (change === 'removed' && !reason) throw new WorkError('invalid_argument', `删掉「${word}」以后，带这个词的派发不再被拦下来确认，要写一句为什么。加词不用。`);
+  if (change === 'removed' && !reason) throw new WorkError('invalid_argument', workSettingRefusals.removed(word));
   const has = current[touch].includes(word);
   if (change === 'removed' && !has) throw new WorkError('not_found', `「${workTouches[touch]}」这一类的关键词里没有「${word}」。现在有：${current[touch].join('、') || '（空）'}`, 404);
   return { touch, word, change, reason, changed: change === 'removed' || !has };

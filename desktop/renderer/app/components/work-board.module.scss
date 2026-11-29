@@ -683,11 +683,19 @@
   li {
     display: grid;
     grid-template-columns: minmax(120px, 0.4fr) minmax(0, 1fr);
+    align-items: center;
     gap: 12px;
 
-    &[data-chosen] strong {
+    &[data-chosen] :where(strong, button) {
       text-decoration: underline;
     }
+  }
+  // An option is the button that chooses it. Its label can be a sentence, so it wraps and reads from the start.
+  button {
+    justify-self: start;
+    max-width: 100%;
+    text-align: start;
+    white-space: normal;
   }
 }
 .recommendation {
@@ -933,4 +941,130 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
+}
+
+// 「规则与设置」: three blocks in a fixed order. What the Being changed and the reader has not seen carries a word and an edge.
+.rules {
+  display: grid;
+  gap: 18px;
+  max-width: 860px;
+}
+.keywordGroup {
+  display: grid;
+  gap: 6px;
+
+  h4 {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-weight: 650;
+  }
+}
+.keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding-inline-start: 10px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+  }
+  button {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0 6px;
+    border-color: transparent;
+    border-radius: 14px;
+    background: none;
+    color: var(--secondary);
+  }
+}
+.settingsList {
+  display: grid;
+  gap: 12px;
+
+  > li {
+    display: grid;
+    gap: 6px;
+  }
+  input[type='number'] {
+    flex: 0 1 140px;
+  }
+}
+.settingLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.subTitle {
+  margin-top: 6px;
+  font-weight: 650;
+}
+.changes {
+  display: grid;
+  gap: 2px;
+
+  > li {
+    padding: 4px 0 4px 10px;
+    border-inline-start: 2px solid var(--line);
+    overflow-wrap: anywhere;
+
+    &[data-fresh] {
+      border-inline-start-color: var(--board-you);
+      background: var(--board-you-surface);
+    }
+  }
+}
+.freshMark {
+  margin-inline-end: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--board-you);
+  border-radius: 8px;
+  color: var(--board-you);
+  font-size: 12px;
+}
+
+// 「交给你看」: the first thing on a top-level task that waits for the reader's check.
+.handed {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--text);
+  border-radius: 12px;
+
+  > header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+
+    h3 {
+      font-size: 15px;
+      font-weight: 650;
+    }
+    p {
+      color: var(--secondary);
+      font-size: 12px;
+    }
+  }
+}
+.handedProof {
+  display: grid;
+  gap: 6px;
+
+  > li {
+    display: grid;
+    gap: 2px;
+  }
+}
+.told {
+  color: var(--secondary);
+  font-size: 12px;
 }
