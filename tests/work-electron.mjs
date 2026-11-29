@@ -393,20 +393,29 @@ try {
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole('button',{name:'关闭客户端设置',exact:true}).click();
   await connectionSettings.waitFor({state:'hidden'});
-  // Confirmation card: nothing is written to items until the reader sends it.
+  // 派出即生效（D5）：没有确认卡。写那句话的时候什么都不写进 items，按「派出去」那一下才写。
   const sentence='让 Codex 把导出说明改成中文，做到三条标题都是中文';
-  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).fill(sentence);
+  const dispatchBox=page.getByRole('form',{name:'一句话派任务',exact:true});
+  const dispatchInput=page.getByRole('textbox',{name:'一句话派任务',exact:true});
+  const dispatchButton=dispatchBox.getByRole('button',{name:'派出去',exact:true});
+  // 验：一个字都没写的时候「派出去」按不了。
+  assert.equal(await dispatchButton.isEnabled(),false);
+  await dispatchInput.fill(sentence);
+  // 验：写完那句话，还没按，任务服务没有收到任何写入。
   assert.deepEqual(itemWrites,[]);
-  await page.getByRole('button',{name:'先看确认卡',exact:true}).click();
-  const confirm=page.getByRole('form',{name:'派任务前确认',exact:true});
-  await confirm.waitFor();
-  await confirm.locator('label',{hasText:'谁来做'}).first().waitFor();
-  await confirm.locator('label',{hasText:'怎么算做完'}).first().waitFor();
-  await confirm.locator('legend',{hasText:'有没有工作目录'}).waitFor();
-  assert.equal(await confirm.getByRole('button',{name:'派出去',exact:true}).isEnabled(),false);
+  // 验：没有「先看确认卡」这个按钮，也没有「派任务前确认」这张卡：没有哪一步挡在派出去前面。
+  assert.equal(await page.getByRole('button',{name:'先看确认卡',exact:true}).count(),0);
+  assert.equal(await page.getByRole('form',{name:'派任务前确认',exact:true}).count(),0);
+  // 验：「谁来做」「怎么算做完」「有没有工作目录」不再先摆出来让人填。
+  for(const text of ['谁来做','怎么算做完','有没有工作目录']) assert.equal(await dispatchBox.getByText(text,{exact:false}).count(),0);
+  // 验：这句话没说工作目录，「派出去」照样能按：缺的东西不挡着派。
+  assert.equal(await dispatchButton.isEnabled(),true);
   assert.deepEqual(itemWrites,[]);
-  await confirm.getByRole('button',{name:'先不派，回去改那句话',exact:true}).click();
-  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+  // 验：反悔就是把那句话删掉：输入框还在原地，「派出去」又按不了，仍然没有任何写入。
+  await dispatchInput.fill('');
+  await dispatchInput.waitFor();
+  assert.equal(await dispatchButton.isEnabled(),false);
+  assert.equal(await dispatchBox.getByRole('status').count(),0);
   assert.deepEqual(itemWrites,[]);
   const projectAdded=()=>page.waitForResponse(response=>response.url()==='beings://desktop/api/subagent/projects'&&response.request().method()==='POST');
   let addingProject=projectAdded();
@@ -677,16 +686,37 @@ try {
   // Dispatch for real, then 留言 / 交接 / 现在的成果. Still no item write until 派出去.
   await home();
   assert.deepEqual(itemWrites,[]);
-  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).fill(sentence);
-  await page.getByRole('button',{name:'先看确认卡',exact:true}).click();
-  await confirm.waitFor();
+  await dispatchInput.fill(sentence);
   assert.deepEqual(itemWrites,[]);
-  await confirm.getByRole('radio',{name:'不需要目录（不是写代码的事）',exact:true}).check();
   const creation=page.waitForResponse(response=>response.url()==='beings://desktop/api/work/items'&&response.request().method()==='POST');
-  await confirm.getByRole('button',{name:'派出去',exact:true}).click();
+  await dispatchButton.click();
   const createdItem=await (await creation).json();
   assert.equal(createdItem.title,'把导出说明改成中文');
   assert(itemWrites.some(line=>line.startsWith('POST ')));
+  // 验：派出即生效：按下去任务就有了，输入框下面一行说派出了什么、这句话缺了什么，输入框清空等下一句。
+  const dispatched=dispatchBox.getByRole('status');
+  await dispatched.waitFor();
+  assert.equal(await dispatched.textContent(),'已派出：「把导出说明改成中文」。没说在哪个目录里做，还没有开工。打开这张卡，去改或撤');
+  assert.equal(await dispatchInput.inputValue(),'');
+  await page.screenshot({path:path.join(output,'dispatch-sent-light.png')});
+  // 验：这句话说了谁来做（Codex 执行、你负责）和怎么算做完，这两样已经写进任务；没说目录，所以没有开工：没有哪次写入是 runs。
+  assert.deepEqual(itemWrites.map(line=>line.replace(createdItem.id,':id').replace('beings://desktop/api/work/','')),['POST items','POST items/:id/owner','POST items/:id/criteria']);
+  // 验：要改要撤都在这张卡上：那一行里的按钮打开的就是刚派出去的这件。
+  await dispatched.getByRole('button',{name:'打开这张卡，去改或撤',exact:true}).click();
+  const sentDetail=page.getByRole('article',{name:'把导出说明改成中文',exact:true});
+  await sentDetail.waitFor();
+  const sentWhat=sentDetail.getByRole('region',{name:'要做什么',exact:true});
+  // 验：卡上写着这句话说了的和没说的：标准是那一条，工作目录「没有指定。」。
+  assert.equal(await sentWhat.getByRole('listitem').filter({hasText:'三条标题都是中文'}).count(),1);
+  assert.equal(await sentWhat.getByText('没有指定。',{exact:true}).count(),1);
+  // 验：原来在确认卡上选的「不需要目录」，现在在卡上「改一改」里选；存下来以后卡上写着「不需要目录。」。
+  await sentWhat.getByRole('button',{name:'改一改',exact:true}).click();
+  const editWhat=sentDetail.getByRole('form',{name:'改「要做什么」',exact:true});
+  await editWhat.locator('label',{hasText:'工作目录'}).locator('select').selectOption({label:'不需要目录'});
+  const patched=page.waitForResponse(response=>response.url()===`beings://desktop/api/work/items/${createdItem.id}`&&response.request().method()==='PATCH');
+  await editWhat.getByRole('button',{name:'存下来',exact:true}).click();
+  assert.equal((await patched).status(),200);
+  await sentWhat.getByText('不需要目录。',{exact:true}).waitFor();
   await showAll();
   await page.getByRole('button',{name:/把导出说明改成中文/}).click();
   await page.getByRole('region',{name:'Work',exact:true}).getByRole('heading',{name:'把导出说明改成中文',exact:true}).waitFor();
@@ -707,10 +737,27 @@ try {
   await page.getByRole('button',{name:/点开交接/}).click();
   const handoff=page.getByRole('dialog',{name:'交接「把导出说明改成中文」',exact:true});
   await handoff.waitFor();
+  // 验：派给执行器的任务从派出去那一刻起就是你负责（执行器只管跑，不当负责人）：面板写着现在的负责人是你，「交给谁」里没有「我自己」。
+  assert.equal(await handoff.getByText('现在的负责人：你（派给Codex执行，我负责）',{exact:true}).count(),1);
+  const handTo=handoff.locator('label',{hasText:'交给谁'}).locator('select');
+  assert.deepEqual(await handTo.locator('option').allTextContents(),['Willow','先放回待认领']);
   assert.equal(await handoff.getByRole('button',{name:'交接',exact:true}).isEnabled(),false);
-  await handoff.getByLabel('一句理由（必填）',{exact:true}).fill('我来收尾');
-  const handed=page.waitForResponse(response=>response.url().endsWith('/owner')&&response.request().method()==='POST');
+  await handTo.selectOption({label:'Willow'});
+  await handoff.getByLabel('一句理由（必填）',{exact:true}).fill('先请 Willow 跟一下');
+  let handed=page.waitForResponse(response=>response.url().endsWith('/owner')&&response.request().method()==='POST');
   await handoff.getByRole('button',{name:'交接',exact:true}).click();
+  assert.equal((await handed).status(),200);
+  await page.getByText('先请 Willow 跟一下',{exact:true}).waitFor();
+  // 再用「接手」把它拿回来：原来这一步是把执行器名下的任务交给自己，现在负责人是 Being 的任务才有「接手」。
+  await page.getByRole('article',{name:'把导出说明改成中文',exact:true}).getByRole('button',{name:'接手',exact:true}).click();
+  await handoff.waitFor();
+  assert.equal(await handoff.getByText('现在的负责人：Willow（先请 Willow 跟一下）',{exact:true}).count(),1);
+  // 验：接手默认就是交给「我自己」，按钮写的是「接手」，没写理由按不了。
+  assert.equal(await handTo.locator('option:checked').textContent(),'我自己');
+  assert.equal(await handoff.getByRole('button',{name:'接手',exact:true}).isEnabled(),false);
+  await handoff.getByLabel('一句理由（必填）',{exact:true}).fill('我来收尾');
+  handed=page.waitForResponse(response=>response.url().endsWith('/owner')&&response.request().method()==='POST');
+  await handoff.getByRole('button',{name:'接手',exact:true}).click();
   assert.equal((await handed).status(),200);
   await page.getByText('我来收尾',{exact:true}).waitFor();
   // 第六轮 · 决定：Being 经 beings:// 给开着的这条任务开一条待决定的事，读者在真实窗口里看到它，选一个。
@@ -719,7 +766,9 @@ try {
     {id:'keep',label:'产品名保留英文',consequence:'和界面上的写法一致，标题里会中英混排'},
     {id:'translate',label:'产品名也翻成中文',consequence:'标题全是中文，和界面上的写法对不上'},
   ];
-  const chooseButtons=[...choices.map(({label},index)=>`选 ${'AB'[index]}：${label}`),'先不决定'];
+  // 选项本身就是按钮（S6a 1.5）：按钮的名字是「A. 选项名」，不是另起的「选 A：…」。
+  const chooseButtons=[...choices.map(({label},index)=>`${'AB'[index]}. ${label}`),'先不决定'];
+  const retiredChooseButtons=choices.map(({label},index)=>`选 ${'AB'[index]}：${label}`);
   const openedDecision=await page.evaluate(async body=>{
     const response=await fetch('beings://desktop/api/work/decisions',{method:'POST',headers:{'Content-Type':'application/json','X-Being-Endpoint':'fixture-being','X-Work-Scene':'scene-main'},body:JSON.stringify(body)});
     return {status:response.status,body:await response.json()};
@@ -743,12 +792,20 @@ try {
     // 验：每个选项（A. / B.）下面写着选了它的后果。
     assert.equal(await decisionOptions.filter({has:page.getByText(`${'AB'[index]}. ${label}`,{exact:true})}).getByText(consequence,{exact:true}).count(),1);
   }
-  // 验：能按的是「选 A」「选 B」「先不决定」，读出来的名字带着选项本身。
+  // 验：能按的是两个选项本身（「A. …」「B. …」）和「先不决定」，读出来的名字就是选项。
   for (const name of chooseButtons) assert.equal(await decisionCard.getByRole('button',{name,exact:true}).count(),1);
+  // 验：卡上一共就这三个按钮：没有另起的「选 A：…」「选 B：…」。
+  assert.equal(await decisionCard.getByRole('button').count(),chooseButtons.length);
+  for (const name of retiredChooseButtons) assert.equal(await decisionCard.getByRole('button',{name,exact:true}).count(),0);
+  await decisionCard.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(output,'decision-card-light.png')});
+  // 验：每个选项按钮和它的后果在同一条里：按哪个会怎样，就写在那个按钮旁边。
+  for (const [index,{consequence}] of choices.entries())
+    assert.equal(await decisionOptions.filter({has:page.getByRole('button',{name:chooseButtons[index],exact:true})}).getByText(consequence,{exact:true}).count(),1);
   const deciding=page.waitForResponse(response=>response.url()===`beings://desktop/api/work/decisions/${openedDecision.body.data.id}/decide`&&response.request().method()==='POST');
   await decisionCard.getByRole('button',{name:chooseButtons[0],exact:true}).click();
   const decidedReply=await deciding;
-  // 验：点「选 A」之后，任务服务收下了这次选择。
+  // 验：点选项 A 这个按钮之后，任务服务收下了这次选择。
   assert.equal(decidedReply.status(),200);
   const decided=(await decidedReply.json()).data;
   // 验：记下来的是「已定」和选项 A，不是别的选项。
@@ -758,10 +815,12 @@ try {
   await decidedLine.waitFor();
   // 验：那一行写着问题、选的是 A 的哪一项、是你定的。
   assert((await decidedLine.textContent()).startsWith(`已定：${question} → A. ${choices[0].label} · 你`));
+  await decidedLine.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(output,'decision-decided-light.png')});
   // 验：定了以后不能再选：这张卡收起来了。
   assert.equal(await decisionCard.count(),0);
-  // 验：定了以后不能再选：「选 A」「选 B」「先不决定」都不在了。
-  for (const name of chooseButtons) assert.equal(await decisionSection.getByRole('button',{name,exact:true}).count(),0);
+  // 验：定了以后不能再选：两个选项按钮和「先不决定」都不在了。
+  for (const name of [...chooseButtons,...retiredChooseButtons]) assert.equal(await decisionSection.getByRole('button',{name,exact:true}).count(),0);
   // 验：状态跟着变了：标题下面不再写「有一条决定等你」。
   assert.equal(await taskDetail.getByText('有一条决定等你',{exact:true}).count(),0);
   // 验：动态里多了一行，写着是你定的、定的是哪一项。
@@ -821,17 +880,26 @@ try {
   const deleted=await deletion;
   assert.equal(deleted.status(),200);
   assert.deepEqual(await deleted.json(),{id:createdItem.id});
-  // 第七轮 · 再执行一轮：经确认卡把一条任务真的派给内置 Subagent，让第 1 轮跑起来再失败，然后在详情里用键盘派第 2 轮。
+  // 第七轮 · 再执行一轮：一句话把一条任务真的派给内置 Subagent（三样都说了，派出去就开工），让第 1 轮跑起来再失败，然后在详情里用键盘派第 2 轮。
   const runPosted=()=>page.waitForResponse(response=>/^beings:\/\/desktop\/api\/work\/items\/work_[0-9a-f-]+\/runs$/.test(response.url())&&response.request().method()==='POST');
   await home();
-  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).fill('让内置 Subagent 清点导出目录，做到列出每个文件的大小');
-  await page.getByRole('button',{name:'先看确认卡',exact:true}).click();
-  await confirm.waitFor();
-  await confirm.locator('label',{hasText:'谁来做'}).locator('select').selectOption({label:'内置 Subagent'});
-  await confirm.getByRole('radio',{name:'单独开一个空目录',exact:true}).check();
+  // 原来在确认卡上选的两样（谁来做＝内置 Subagent、单独开一个空目录），现在都写在那句话里。
+  const rerunTitle='清点导出目录（单独开一个空目录做）';
+  const writesBefore=itemWrites.length;
+  await dispatchInput.fill(`让内置 Subagent ${rerunTitle}，做到列出每个文件的大小`);
+  // 验：没有确认卡：按「派出去」之前没有新的写入。
+  assert.equal(await page.getByRole('form',{name:'派任务前确认',exact:true}).count(),0);
+  assert.equal(itemWrites.length,writesBefore);
   const firstRun=runPosted();
-  await confirm.getByRole('button',{name:'派出去',exact:true}).click();
+  await dispatchButton.click();
   const firstRunReply=await firstRun;
+  // 验：谁来做、怎么算做完、在哪做都说了，派出去就开工：那一行只说派出了什么，没有哪样缺着。
+  await dispatchBox.getByRole('status').waitFor();
+  assert.equal(await dispatchBox.getByRole('status').textContent(),`已派出：「${rerunTitle}」。打开这张卡，去改或撤`);
+  await page.screenshot({path:path.join(output,'dispatch-started-light.png')});
+  // 验：这一下写进去的依次是：建任务、谁负责、一条标准、开工。
+  assert.deepEqual(itemWrites.slice(writesBefore).map(line=>line.replace(/work_[0-9a-f-]+/,':id').replace('beings://desktop/api/work/','')),
+    ['POST items','POST items/:id/owner','POST items/:id/criteria','POST items/:id/runs']);
   // 验：第 1 轮是任务服务真的派出去的：runs 返回 200。
   assert.equal(firstRunReply.status(),200);
   // 验：执行器那头收下的是这条任务的第 1 轮（sub_rerun_1），而且在跑。
@@ -844,7 +912,7 @@ try {
   },rerunId);
   await showAll();
   await page.getByRole('button',{name:/清点导出目录/}).click();
-  const rerunDetail=page.getByRole('article',{name:'清点导出目录',exact:true});
+  const rerunDetail=page.getByRole('article',{name:rerunTitle,exact:true});
   const rerunHead=rerunDetail.locator('header').first();
   const rerunState=rerunHead.locator('span[data-state]');
   const rerunButton=rerunDetail.getByRole('button',{name:'再执行一轮',exact:true});
