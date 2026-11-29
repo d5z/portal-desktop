@@ -11,6 +11,10 @@ import { parseConnection } from '../desktop/main/chat/connection';
 import type { Settings } from '../desktop/shared/types';
 import { PortalSupervisor } from '../desktop/main/portal/supervisor';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
+import { clearInheritedPortalEnv, isolatedPortalEnv } from './support/portal-env.mjs';
+
+// PortalSupervisor and `command` build the engine's environment from process.env.
+clearInheritedPortalEnv();
 
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.platform !== 'darwin')('returns an upgraded saved service to foreground mode without leaving login startup enabled', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-foreground-upgrade-'));
@@ -57,7 +61,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
   try {
     for (const args of [['upgrade'], ['upgrade', '--file', path.join(root, 'absent')], ['upgrade', '--target', root]]) {
       const child = spawn(binary, ['--config', path.join(root, 'fixture.toml'), ...args], {
-        env: { ...process.env, HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1' }, stdio: ['ignore', 'ignore', 'pipe'],
+        env: isolatedPortalEnv({ HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1' }), stdio: ['ignore', 'ignore', 'pipe'],
       });
       let error = ''; child.stderr.on('data', data => { error += data.toString(); });
       const code = await new Promise<number | null>((resolve, reject) => { child.once('exit', resolve); child.once('error', reject); });
@@ -155,8 +159,9 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
   let child: ReturnType<typeof spawn> | undefined;
   try {
     child = spawn(oldBinary, ['--config', configPath, '--name', settings.portalName], { cwd: oldRoot, stdio: 'ignore',
-      env: { ...process.env, PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_SUPERVISED: undefined,
-        ...(process.platform === 'win32' ? { PSModulePath: path.join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/Modules') } : {}) } });
+      // An independent Portal: no client supervision, ready file or status file.
+      env: isolatedPortalEnv({ PORTAL_CONNECT_LINK: connection.link,
+        ...(process.platform === 'win32' ? { PSModulePath: path.join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/Modules') } : {}) }) });
     const deadline = Date.now() + 60_000;
     let external = [] as Awaited<ReturnType<typeof observer.forUpgrade>>;
     while (!external.length && Date.now() < deadline) {

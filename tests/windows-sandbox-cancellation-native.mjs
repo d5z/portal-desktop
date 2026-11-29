@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
+import { isolatedPortalEnv } from './support/portal-env.mjs';
 
 if (process.platform !== 'win32') { console.log('Sandbox cancellation: Windows required'); process.exit(0); }
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'portal-sandbox-cancel-'));
@@ -83,8 +84,8 @@ try {
   await writeFile(registration, JSON.stringify({ port, token: 'sandbox-cancel-fixture' }));
   await writeFile(config, `name="sandbox-cancel-fixture"\nworkspace=${JSON.stringify(workspace)}\nkits_enabled=false\n[subagent]\nenabled=false\n[security]\npermission_mode="supervised"\n`);
   child = spawn(binary, ['--config', config, '--connect', `http://127.0.0.1:${port}/fixture/?token=cancel-test`, '--permission-mode', 'supervised'], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, USERPROFILE: temporary, HOME: temporary,
-      HEART_PORTAL_CLIENT_FILE: registration, HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_RUNTIME_DIR: runtime },
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: isolatedPortalEnv({ USERPROFILE: temporary, HOME: temporary,
+      HEART_PORTAL_CLIENT_FILE: registration, HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_RUNTIME_DIR: runtime }),
   });
   for (const pipe of [child.stdout, child.stderr]) pipe.on('data', data => { diagnostics = (diagnostics + data).slice(-12000); });
   const until = Date.now() + 15000;

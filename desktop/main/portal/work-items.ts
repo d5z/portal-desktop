@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workCriterionResults, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workStages, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkStage, type WorkVerdict, type WorkWaiting } from '../../shared/work';
+import { workCriterionResults, workLatestDelivery, workOwnerKinds, workPriorities, workSources, workStages, workVerdictResults, workWaitingKinds, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkStage, type WorkVerdict, type WorkWaiting } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
@@ -74,10 +74,16 @@ export function workActorName(actor: WorkEventActor) {
   return actor.display || actor.id || actor.kind;
 }
 
+/** The next delivery version, counting runs and deliveries registered outside them. */
+export function nextWorkDeliveryVersion(item: Pick<WorkItem, 'executions' | 'deliveries' | 'latestDelivery'>) {
+  return Math.max(0, item.latestDelivery?.version || 0, ...(item.executions || []).map(run => run.deliveryVersion || 0),
+    ...(item.deliveries || []).map(delivery => delivery.version)) + 1;
+}
+
 export function setWorkStage(item: WorkItem, stage: WorkStage) {
   item.updatedAt = Date.now();
   if (item.stage === stage) return;
-  if (stage === 'done') item.acceptedDeliveryVersion = item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
+  if (stage === 'done') item.acceptedDeliveryVersion = workLatestDelivery(item)?.version;
   else if (stage === 'in_progress') delete item.acceptedDeliveryVersion;
   (item.stageHistory ??= []).push({ from: item.stage, to: stage, at: item.updatedAt });
   item.stage = stage;
@@ -449,6 +455,30 @@ export class WorkItems {
         // A check a person returned means work for the Being's side.
         wake: result === 'return' && input.actor.kind === 'human' ? { class: 'needs_you', sceneId: workScene(data, item.id) } : undefined });
       return verdict;
+    });
+  }
+  /**
+   * Records a delivery made outside a run, e.g. a fix finished in another editor while the last run failed.
+   * It gets the next version and does not pretend to be an executor's result: the event and the record name the registrant.
+   */
+  async registerDelivery(endpoint: string, itemId: string, input: { summary: string; files: WorkDeliveryFile[]; actor: WorkEventActor }) {
+    const summary = requiredText(input.summary, 'summary', '请写明这次交付做了什么、在哪里改的。', 4000);
+    return this.update(endpoint, data => {
+      const item = workItem(data, itemId);
+      const at = Date.now();
+      const source = input.actor.kind === 'human' ? 'human_confirmed' as const : 'self_report' as const;
+      const delivery: WorkDelivery = { id: 'delivery_' + randomUUID(), version: nextWorkDeliveryVersion(item), at, summary,
+        files: input.files, source, registeredBy: workActorName(input.actor) };
+      (item.deliveries ??= []).push(delivery);
+      item.latestDelivery = { version: delivery.version, deliveryId: delivery.id, at, files: delivery.files, source, registeredBy: delivery.registeredBy };
+      item.updatedAt = at;
+      // A new delivery takes the item out of the failure that made it necessary.
+      if (item.stage === 'blocked') setWorkStage(item, 'review');
+      recordWorkEvent(data, { type: 'delivery_ready', workId: item.id, actor: input.actor, source, deliveryVersion: delivery.version,
+        cause: { kind: 'delivery', ref: delivery.id },
+        title: `成果就绪：第 ${delivery.version} 版（${source === 'human_confirmed' ? '人确认' : 'Being 自报'}）${delivery.files.length ? `，${delivery.files.length} 个文件` : ''}`,
+        detail: summary, wake: input.actor.kind === 'human' ? { class: 'delivery_ready', sceneId: workScene(data, item.id) } : undefined });
+      return delivery;
     });
   }
   /** `guard` runs inside the write and throws to refuse closing, e.g. while a run is still in flight. */

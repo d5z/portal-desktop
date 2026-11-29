@@ -1,15 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, realpath, rmdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rmdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, WorkSnapshot } from '../../shared/types';
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workDispatchReply, workEventTypes, workGoalRevision, workLatestDelivery, workNextActor, workOwnerKinds, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workStateReason, workTitleFromMessage, workUiState, workVerdictSummary, workWaitingKinds, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workDispatchReply, workEventTypes, workGoalRevision, workLatestDelivery, workNextActor, workOwnerKinds, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workStateReason, workTitleFromMessage, workUiState, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
-import { managedNativeSessions, nativeSourceScenes, recordWorkEvent, setWorkStage, workActorName, workActorSource, workCompletionGate, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
+import { managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, setWorkStage, workActorName, workActorSource, workCompletionGate, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
+import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
 import { AgentBridge, mergeProjects } from '../agent-bridge/registry';
 import { AgentError, agentTaskId, type AgentTurn } from '../agent-bridge/types';
@@ -41,7 +43,7 @@ function recordWorkExecution(data: WorkData, item: WorkItem, result: WorkResult,
   const delivers = result.status === 'done' && !run.late;
   const delivered = delivers && !run.deliveryVersion;
   if (delivers) {
-    run.deliveryVersion ??= Math.max(0, ...executions.map(row => row.deliveryVersion || 0)) + 1;
+    run.deliveryVersion ??= nextWorkDeliveryVersion(item);
     if (result.files?.length) run.files = result.files;
     result.deliveryVersion = run.deliveryVersion;
     item.latestDelivery = workLatestDelivery({ executions });
@@ -103,7 +105,7 @@ const workSessionPath = /^\/api\/work\/sessions\/((?:sub_|agent_)[a-zA-Z0-9_-]{1
 const workGoalPath = /^\/api\/work\/goals(?:\/(goal_[0-9a-f-]{36}))?$/;
 const workProjectPath = /^\/api\/subagent\/projects(?:\/[a-zA-Z0-9_-]{1,160})?$/;
 const workAgentPath = /^\/api\/work\/agents(?:\/([a-z][a-z0-9-]*)(\/connect)?)?$/;
-const workTaskPath = /^\/api\/work\/(?:events(?:\/read)?|decisions(?:\/(decision_[0-9a-f-]+)\/(decide|defer))?|items\/(work_[0-9a-f-]+)\/(owner|waiting|criteria|verdicts|complete|cancel))$/;
+const workTaskPath = /^\/api\/work\/(?:events(?:\/read)?|decisions(?:\/(decision_[0-9a-f-]+)\/(decide|defer))?|items\/(work_[0-9a-f-]+)\/(owner|waiting|criteria|verdicts|deliveries|complete|cancel))$/;
 
 function workCommandPayload(raw: string) {
   const json = raw.trim();
@@ -128,12 +130,15 @@ export class WorkNetwork {
   readTasks!: () => Promise<SceneTaskSnapshot>;
   readDetails!: (endpoint: string, ids: string[]) => Promise<SubagentTaskDetail[]>;
   chooseProject!: (suggestedDirectory?: string) => Promise<string | null>;
+  log: (context: string, detail: string) => void = () => {};
   sceneIds: () => string[] = () => [];
   private projects: WorkProjects;
   private imports: WorkImports;
   private items: WorkItems;
   private runsDirectory: string;
   private startingItems = new Map<string, string | undefined>();
+  /** How long add-project waits for the folder chooser before it tells the Being the window is still open. */
+  projectChoiceWait = TOOL_APPROVAL_TIMEOUT_MS;
   private wakes: Promise<void> = Promise.resolve();
   private collecting?: Promise<void>;
   private processingResults?: Promise<void>;
@@ -160,7 +165,8 @@ export class WorkNetwork {
     const taskId = launch?.taskId || existing;
     const status = launch?.status === 'starting' && active !== launch.id ? 'unconfirmed'
       : existing ? 'started' : launch?.status || 'not_started';
-    return { work_id: item.id, request_id: launch?.id, status, stage: item.stage, task_id: taskId, error: launch?.error };
+    return { work_id: item.id, request_id: launch?.id, status, stage: item.stage, task_id: taskId, error: launch?.error,
+      executor: launch?.recovery?.executor || item.executor || undefined };
   }
   constructor(private shellURL: () => string, private runtime: () => { directory: string; pid?: number; endpoint: string }, private fetcher: typeof fetch = fetch, private projectDirectory = path.join(runtime().directory, 'work-projects')) {
     this.projects = new WorkProjects(projectDirectory);
@@ -403,15 +409,15 @@ export class WorkNetwork {
   }
 
   private actor(request: Request): WorkEventActor {
-    // Being commands carry their scene; requests from the Work page do not.
+    // Being commands identify themselves even when they have no active scene.
     const sceneId = request.headers.get('X-Work-Scene');
-    return sceneId ? { kind: 'being', sceneId } : { kind: 'human' };
+    return request.headers.get('X-Work-Actor') === 'being' || sceneId ? { kind: 'being', sceneId: sceneId || undefined } : { kind: 'human' };
   }
 
   /** The saved item plus what the page shows for it. A run is active from its launch until its result is collected. */
   private itemView(endpoint: string, item: WorkItem, data: WorkData): WorkItemView {
     // Finished runs are the item's execution record; a failed one keeps the executor's own error text.
-    const finished = (item.executions || []).filter(run => !run.late).sort((a, b) => a.at - b.at).map(run => ({ status: run.status as string, error: data.results.find(row => row.id === run.resultId)?.summary }));
+    const finished = (item.executions || []).filter(run => !run.late).sort((a, b) => a.at - b.at).map(run => ({ status: run.status as string, at: run.at, error: data.results.find(row => row.id === run.resultId)?.summary }));
     const active = this.startingItems.has(endpoint + ':' + item.id) ? [{ status: 'queued' }] : this.awaitingResult(item, data) ? [{ status: 'running' }] : [];
     const input = { runs: [...finished, ...active], verdicts: data.verdicts };
     return { ...item, latestDelivery: workLatestDelivery(item), uiState: workUiState(item, input), nextActor: workNextActor(item, input), stateReason: workStateReason(item, input),
@@ -687,7 +693,7 @@ export class WorkNetwork {
       const fields = workItemFields(request.method === 'POST' ? {
         description: '', projectId: '', executor: '', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '', ...input,
       } : input);
-      const source = request.headers.has('X-Work-Scene') ? 'being' : 'user';
+      const source = actor.kind === 'being' ? 'being' : 'user';
       const snapshot = await this.snapshot();
       if (fields.projectId && !snapshot.projects.some(project => project.id === fields.projectId))
         throw new AgentError('请选择可用的 Work 项目。', 400);
@@ -861,18 +867,28 @@ export class WorkNetwork {
   private async startItem(endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: { dispatchId?: string; requestId?: string; executor?: string; instruction?: string }) {
     const dispatchId = selection?.dispatchId;
     const key = endpoint + ':' + id;
-    const launchId = automatic ? undefined : dispatchId || selection?.requestId || 'initial';
     const data = await this.items.read(endpoint);
     let current = data.items.find(row => row.id === id);
     if (!current) throw new AgentError('工作不存在。', 404);
+    let launchId = automatic ? undefined : dispatchId || selection?.requestId;
+    if (!automatic && !launchId) {
+      const latest = current.launches?.at(-1);
+      // A repeated submission is the launch still running, or the completed one the task still shows. A task waiting to be
+      // redone (a failed run or a returned check) gets a new launch instead of the old run's task_id.
+      const running = latest && (latest.status === 'starting' || latest.status === 'unconfirmed' ||
+        (latest.status === 'started' && !!latest.taskId && latest.taskId === current.activeRun?.taskId &&
+          !data.results.some(row => row.taskId === latest.taskId)));
+      const redo = current.stage === 'blocked' || workCriterionResults(current, data.verdicts).some(row => row.result === 'return');
+      launchId = running || (latest && !redo) ? latest!.id : !latest && !current.runIds.length ? 'initial' : randomUUID();
+    }
     if (launchId) {
       const saved = current.launches?.find(row => row.id === launchId);
       if (saved && saved.sceneId !== sceneId) throw new AgentError('请在任务来源对话重试派发。', 409);
       const status = await this.recoverLaunch(endpoint, current, launchId);
       if (status.status === 'started' || status.status === 'starting' || status.status === 'unconfirmed')
-        return Response.json(status, { status: status.status === 'started' ? 200 : 202, headers });
+        return Response.json({ ...status, reused: true }, { status: status.status === 'started' ? 200 : 202, headers });
       if (this.startingItems.get(key) === launchId)
-        return Response.json({ ...status, status: 'starting', request_id: launchId }, { status: 202, headers });
+        return Response.json({ ...status, status: 'starting', request_id: launchId, reused: true }, { status: 202, headers });
       if (status.status === 'failed') current = (await this.items.read(endpoint)).items.find(row => row.id === id);
     }
     if (!current) throw new AgentError('工作不存在。', 404);
@@ -904,12 +920,14 @@ export class WorkNetwork {
       const policy = current.workdirPolicy || 'project';
       const project = snapshot.projects.find(row => row.id === current.projectId);
       if (policy === 'project' && !project) throw new AgentError('请先为工作选择项目目录。', 400);
-      const executor = automatic?.rule.executor || current.executor || selection?.executor || project?.rules?.executor;
+      // A run that names an executor uses it, even when the task was planned for another one.
+      const executor = selection?.executor || automatic?.rule.executor || current.executor || project?.rules?.executor;
       if (!executor) throw new AgentError('请先为任务选择执行器。', 400);
       // Every executor runs inside a directory. Starting this one anywhere would break what the task asked for.
       if (policy === 'none') throw new AgentError(`这条任务设为不使用工作目录（workdirPolicy: none），而执行器 ${executor} 必须在一个目录里运行，所以没有启动。要让执行器来做，请把 workdirPolicy 改成 isolated（每次运行一个空目录）或 project（项目目录）。`, 409);
-      if (selection?.executor && !snapshot.agents?.some(agent => agent.id === executor && agent.available && agent.canExecute !== false))
-        throw new AgentError('所选执行器当前不可用。', 409);
+      // A named executor that cannot run is an error the caller can act on, not a reason to use another one.
+      if (selection?.executor && !snapshot.agents?.some(agent => agent.id === selection.executor && agent.available && agent.canExecute !== false))
+        throw new AgentError(`所选执行器 ${selection.executor} 当前不可用，本次没有启动；请换一个可用执行器再派发。`, 409);
       const planVersion = current.planHistory?.at(-1)?.version || 1;
       const goal = snapshot.goals?.find(row => row.id === project?.goalId);
       const goalRevision = workGoalRevision(goal);
@@ -975,7 +993,10 @@ export class WorkNetwork {
       }
       const receipt = await response.clone().json();
       await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision, handoff: project?.rules?.handoff, automatic: automatic?.key });
-      return new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+      // The receipt names the executor this launch actually used, so a Being can tell when its choice was not followed.
+      return launch
+        ? Response.json({ ...receipt, executor, reused: false }, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } })
+        : new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
     } catch (error) {
       refused = !!launch && !submitted;
       if (launch) await this.saveLaunch(endpoint, id, { ...launch, status: submitted ? 'unconfirmed' : 'failed', error: (error as Error).message });
@@ -1084,6 +1105,23 @@ export class WorkNetwork {
       if (launch.status === 'failed') recordLaunchFailure(state, item, reason || launch.error || '', launch.recovery?.executor);
     });
   }
+  /** Finishes a folder choice the Being was told is still open, and reports it as an event in the chat that asked. */
+  private async completeProjectChoice(endpoint: string, sceneId: string | undefined, goalId: string | undefined, chosen: string | null) {
+    if (this.runtime().endpoint !== endpoint) return;
+    try {
+      if (!chosen) return await this.reportProjectChoice(endpoint, sceneId, '项目添加已取消', '用户关闭了选目录窗口，没有添加项目。');
+      const project = await this.projects.add(endpoint, { directory: chosen }, goalId);
+      await this.reportProjectChoice(endpoint, sceneId, `项目已添加：${project.name}`, `目录：${project.directory}。项目 ID：${project.id}。`);
+    } catch (error) {
+      await this.reportProjectChoice(endpoint, sceneId, '项目添加失败', (error as Error).message).catch(() => undefined);
+    }
+  }
+  private async reportProjectChoice(endpoint: string, sceneId: string | undefined, title: string, detail: string) {
+    // A note is the one event with no item; the wake carries it to the Being like a person's decision does.
+    await this.items.appendEvent(endpoint, { type: 'note_added', actor: { kind: 'human', sceneId }, source: 'human_confirmed', title, detail,
+      ...(sceneId ? { wake: { class: 'needs_you' as const, sceneId } } : {}) });
+    await this.publishWakes(this.runtime());
+  }
   private async projectGoal(endpoint: string, goalId: unknown) {
     if (goalId === '' || goalId === undefined) return undefined;
     const goal = (await this.items.read(endpoint)).goals?.find(row => row.id === goalId);
@@ -1140,6 +1178,15 @@ export class WorkNetwork {
         return ok(decision);
       }
       if (decisionAction === 'defer') return ok(await this.items.deferDecision(endpoint, decisionId, { reason: input.reason, reviewAt: input.reviewAt, actor }));
+      if (itemAction === 'deliveries') {
+        const item = (await this.items.read(endpoint)).items.find(row => row.id === itemId);
+        if (!item) throw new WorkError('not_found', `任务不存在：${itemId}`, 404);
+        const files = await this.archivedDeliveryFiles(item, input.files);
+        const delivery = await this.items.registerDelivery(endpoint, itemId, { summary: input.summary, files, actor });
+        void this.publishWakes(this.runtime());
+        const data = await this.items.read(endpoint);
+        return ok({ delivery, item: this.itemView(endpoint, data.items.find(row => row.id === itemId)!, data) }, 201);
+      }
       let created: object | undefined;
       if (itemAction === 'owner') await this.items.setOwner(endpoint, itemId, { kind: input.kind, id: input.id, display: input.display, reason: input.reason, actor });
       else if (itemAction === 'waiting') {
@@ -1162,6 +1209,30 @@ export class WorkNetwork {
         : new WorkError('unspecified', fileFailure(error as NodeJS.ErrnoException) || message, 500);
       return new Response(failure.body, { status: failure.status, headers: { ...headers, 'Content-Type': failure.contentType } });
     }
+  }
+
+  /**
+   * Archives the files of a delivery registered outside a run. They must already exist in the project directory.
+   * Missing or unreadable files are refused instead of silently dropped, because the delivery is what later checks look at.
+   */
+  private async archivedDeliveryFiles(item: WorkItem, input: unknown) {
+    const values = input === undefined ? [] : input;
+    if (!Array.isArray(values) || values.length > 20 || !values.every(value => typeof value === 'string' && value.trim() && value.length <= 1024))
+      throw new WorkError('invalid_argument', 'files 必须是项目内文件路径的数组（最多 20 个）。');
+    if (!values.length) return [];
+    const project = (await this.snapshot()).projects.find(row => row.id === item.projectId);
+    if (!project) throw new WorkError('invalid_argument', '这个任务没有项目目录，不能归档文件；只说明做了什么时请省略 files。');
+    const files: WorkDeliveryFile[] = [];
+    for (const value of values as string[]) {
+      const reference = /^file:/i.test(value) ? localFileReference(value) || value : value;
+      const file = await realpath(path.resolve(project.directory, reference)).catch(() => '');
+      if (!file || !directoryProject([project], file) || !(await stat(file)).isFile())
+        throw new WorkError('invalid_argument', `请选择项目目录中的现有文件：${value}`);
+      const saved = await archiveWorkDelivery(path.join(this.projectDirectory, 'deliveries'), project.directory, file);
+      if (!saved) throw new WorkError('invalid_argument', `没能归档文件（单个文件不超过 32 MB）：${value}`);
+      files.push(saved);
+    }
+    return files;
   }
 
   /** The Being's side of a task: it reads who has to move, takes and hands over items, waits, judges and asks. It cannot complete one. */
@@ -1212,7 +1283,8 @@ export class WorkNetwork {
         const delivery = item.latestDelivery;
         // id is what @work create returned and what item_id takes; work_id stays for the callers that read it.
         return { id: item.id, work_id: item.id, work_url: `beings://work/${item.id}`, title: item.title, uiState: item.uiState, nextActor: item.nextActor, owner: item.owner ?? null, waiting: item.waiting ?? null,
-          latestDelivery: delivery ? { version: delivery.version, runId: delivery.runId, at: delivery.at, fileCount: delivery.files?.length || 0, files: delivery.files?.slice(0, 20).map(file => file.path) } : null,
+          latestDelivery: delivery ? { version: delivery.version, runId: delivery.runId, at: delivery.at, fileCount: delivery.files?.length || 0, files: delivery.files?.slice(0, 20).map(file => file.path),
+            ...(delivery.source ? { source: delivery.source, registeredBy: delivery.registeredBy ?? null } : {}) } : null,
           verdictSummary: item.verdictSummary,
           // What a Being needs to pick an item up again. A missing field is null, never a guess.
           resume: { why: item.goal || goal?.outcome || goal?.title || null, doneWhen,
@@ -1263,13 +1335,13 @@ export class WorkNetwork {
       'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
       create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'],
       run: ['POST', '/api/work/items'], note: ['POST', '/api/work/items'],
-      artifact: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], steer: ['POST', '/api/subagent/tasks'],
+      artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], steer: ['POST', '/api/subagent/tasks'],
       retry: ['POST', '/api/subagent/tasks'], decline: ['PATCH', '/api/work/items'],
     };
     if (id === 'goals' || id.startsWith('goal ') || /^goal_[0-9a-f-]{36}$/.test(id)) {
       const goalId = command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id;
       const response = await this.handle(new Request(`beings://desktop/api/work/goals${goalId ? '/' + encodeURIComponent(goalId) : ''}`, {
-        headers: { 'X-Being-Endpoint': endpoint }, signal,
+        headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being' }, signal,
       }));
       if (!response.ok) throw new Error(await response.text());
       return response.text();
@@ -1278,12 +1350,12 @@ export class WorkNetwork {
       const [method, resource] = commands[command];
       const input = workCommandPayload(id.slice(separator + 1));
       const sourceScene = sceneId || input.scene_id;
-      const suffix = command === 'run' ? '/runs' : command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch'
+      const suffix = command === 'run' ? '/runs' : command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch'
         : command === 'steer' || command === 'retry' ? '/' + command : '';
       const target = command === 'create' || command === 'create-goal' ? '' : '/' + encodeURIComponent(
         command === 'update-goal' ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
       const operation = this.handle(new Request('beings://desktop' + resource + target + suffix, {
-        method, headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
+        method, headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
         body: JSON.stringify(command === 'automate' || command === 'decline' ? { ...input, scene_id: sourceScene } : command === 'run'
           ? { scene_id: sourceScene, dispatch_id: input.dispatch_id, request_id: input.request_id, executor: input.executor, instruction: input.instruction } : command === 'steer' ? { message: input.message }
             : command === 'link-project' ? { goalId: input.goal_id, expectedGoalId: input.expectedGoalId } : input),
@@ -1301,10 +1373,12 @@ export class WorkNetwork {
       }
       const item = (await this.items.read(endpoint)).items.find(row => row.id === input.item_id);
       if (!item) throw new Error('Work 任务不存在或不属于当前 Being。');
-      const launchId = input.dispatch_id || input.request_id || 'initial';
-      const status = this.launchStatus(endpoint, item, launchId);
-      const stillStarting = status.status === 'not_started' && this.startingItems.get(endpoint + ':' + item.id) === launchId;
-      return JSON.stringify({ ...status, ...workLink, ...(stillStarting ? { status: 'starting', request_id: launchId } : {}) });
+      const lookup = input.dispatch_id || input.request_id;
+      const status = lookup ? this.launchStatus(endpoint, item, lookup) : this.launchStatus(endpoint, item);
+      // A launch that is still being prepared has not been saved yet; report it instead of the last finished one.
+      const pending = this.startingItems.get(endpoint + ':' + item.id);
+      const launching = pending && (!lookup || pending === lookup);
+      return JSON.stringify({ ...status, ...workLink, ...(launching ? { status: 'starting', request_id: pending, reused: false } : { reused: !!status.request_id }) });
     }
     if (command === 'results' || command === 'result') {
       // Read the saved outcome even if another executor's history is slow.
@@ -1341,11 +1415,45 @@ export class WorkNetwork {
     if (id === 'add-project' || id.startsWith('add-project ')) {
       const input = id === 'add-project' ? {} : workCommandPayload(id.slice('add-project '.length));
       if (input.directory !== undefined && (typeof input.directory !== 'string' || !path.isAbsolute(input.directory))) throw new Error('请提供绝对项目目录。');
+      if (input.create !== undefined && typeof input.create !== 'boolean') throw new Error('create 只能是 true 或 false。');
       const goalId = await this.projectGoal(endpoint, input.goal_id);
-      const directory = await this.chooseProject(input.directory);
-      if (signal?.aborted || this.runtime().endpoint !== endpoint) throw new Error('项目添加已取消或 Being 已切换。');
-      if (!directory) return JSON.stringify({ cancelled: true });
-      return JSON.stringify({ project: await this.projects.add(endpoint, { directory }, goalId), usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
+      let directory: string;
+      let created: boolean | undefined;
+      if (input.directory === undefined) {
+        const choice = this.chooseProject();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let expired = false;
+        const first = await Promise.race([
+          choice.then(chosen => ({ chosen })),
+          new Promise<undefined>(resolve => { timer = setTimeout(() => { expired = true; resolve(undefined); }, this.projectChoiceWait); }),
+        ]).finally(() => clearTimeout(timer));
+        if (expired) {
+          // The native folder chooser cannot be closed from code, so its answer arrives later as an event.
+          void choice.then(chosen => this.completeProjectChoice(endpoint, sceneId, goalId, chosen)).catch(() => undefined);
+          return JSON.stringify({ waiting_for_user: true,
+            message: '选目录窗口还开着，等用户选择。用户选完或取消后，结果会作为事件发到当前对话；不要重复发起 add-project，可以用 @work projects 查看结果。' });
+        }
+        if (signal?.aborted || this.runtime().endpoint !== endpoint) throw new Error('项目添加已取消或 Being 已切换。');
+        if (!first?.chosen) return JSON.stringify({ cancelled: true });
+        directory = first.chosen;
+      } else {
+        const requested = path.resolve(input.directory);
+        const info = await stat(requested).catch(error => {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+          throw error;
+        });
+        if (info && !info.isDirectory()) throw new Error('该路径不是文件夹，不能作为项目目录。');
+        if (!info && input.create !== true) throw new Error(`项目目录不存在：${requested}。如需新建，请带 create:true。`);
+        if (!info) await mkdir(requested, { recursive: true });
+        directory = await realpath(requested);
+        const home = await realpath(homedir()).catch(() => homedir());
+        if (path.parse(directory).root === directory) throw new Error('不能把文件系统根目录添加为项目目录。');
+        if (path.relative(directory, home) === '') throw new Error('不能把用户主目录本身添加为项目目录，请选择它下面的子目录。');
+        created = !info;
+      }
+      const project = await this.projects.add(endpoint, { directory }, goalId);
+      if (created !== undefined) this.log('work-project-added', JSON.stringify({ directory, created, source: 'being' }));
+      return JSON.stringify({ project, usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
     }
     if (id.startsWith('directory ')) {
       const directory: unknown = JSON.parse(id.slice('directory '.length));
@@ -1359,7 +1467,7 @@ export class WorkNetwork {
       const sourceScene = sceneId || input.scene_id;
       const url = operation === 'start' ? '/api/subagent/tasks' : `/api/subagent/tasks/${input.task_id}/${operation === 'send' ? 'messages' : 'cancel'}`;
       const response = await this.handle(new Request(`beings://desktop${url}`, {
-        method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json', ...(typeof sourceScene === 'string' ? { 'X-Work-Scene': sourceScene } : {}) },
+        method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json', 'X-Work-Actor': 'being', ...(typeof sourceScene === 'string' ? { 'X-Work-Scene': sourceScene } : {}) },
         body: JSON.stringify(operation === 'start' ? { ...input, scene_id: sourceScene } : operation === 'send' ? { message: input.message } : {}), signal,
       }));
       if (!response.ok) throw new Error(await response.text());
@@ -1367,8 +1475,9 @@ export class WorkNetwork {
     }
     const snapshot = await this.snapshot();
     if (id === 'agents') return JSON.stringify(snapshot.agents);
-    const usage = `${workDispatchReply} ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","goal_id":"optional"} opens a folder chooser; projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. In a later user message in the same Being chat, use @work results <work_id> [<work_id> ...] for the latest result of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Reuse its request when repeating a command. Desktop-submitted native runs publish results through Portal callbacks. The state of a task is uiState, with nextActor (who has to move) and stateReason (why); stage is only the planning column and is not the state. One task has one ID: the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,stage,priority,labels,dueDate,parentId}; @work update accepts the same fields plus item_id and optional expectedVersion. @work run {item_id,executor?,instruction?} starts a task and returns a launch receipt immediately. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory. @work board {view?:"mine|doing|unclaimed|all"} lists tasks ordered by who has to move, each with uiState, nextActor, owner, waiting, latestDelivery, verdictSummary and resume {why,doneWhen,owner,waitingOn,pickUp}; a null field means it was never filled in. @work events {since,limit?,workId?} reads what happened after seq since and returns {events,latest,hasMore}; start with it after a restart or a wake-up. @work ack {ids:[...]} or {upTo:seq} marks events as read by you, which the person can see. @work claim {item_id,reason} makes you the owner of a task. @work handoff {item_id,to:{kind:"human|executor",id?,display?},reason} gives a task to a person or an executor. @work wait {item_id,kind:"human_decision|human_check|authorization|external|resource",on?,detail?} says what the task is waiting for; {item_id,clear:true,detail} ends the wait. @work criteria {item_id,text} adds one check that the result has to pass. @work verdict {item_id,criterionId,result:"pass|return|pending",evidence} judges one check against the latest delivery, or puts it back to not judged with pending; evidence is required. @work decide-open {item_id?,question,options:[{id,label,consequence}],recommendation?} asks the person to choose; you are woken when they have. @work decisions {item_id?} lists questions and their answers. There is no @work complete: a person confirms completion; use @work wait with kind human_check to ask them to look. You are woken only when a person decided, a delivery is ready, a run failed, or a person returned a check; everything else waits in @work events.';
-    if (!id || id === 'projects') return JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: id ? undefined : snapshot.items, tasks: id ? undefined : snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage });
+    if (id === 'projects') return JSON.stringify({ projects: snapshot.projects, usage: 'Use @work project <project_id> to read a project and its tasks.' });
+    const usage = `${workDispatchReply} ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","create":true,"goal_id":"optional"} registers an absolute directory directly, creating it first when create:true; without a directory it opens a folder chooser. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. In a later user message in the same Being chat, use @work results <work_id> [<work_id> ...] for the latest result of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Repeating @work run with the same request_id returns that launch (reused: true); to redo a returned, failed or blocked task, run again without request_id (it starts a new launch, reused: false) or pass a new request_id. Desktop-submitted native runs publish results through Portal callbacks. The state of a task is uiState, with nextActor (who has to move) and stateReason (why); stage is only the planning column and is not the state. One task has one ID: the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,stage,priority,labels,dueDate,parentId}; @work update accepts the same fields plus item_id and optional expectedVersion. @work run {item_id,executor?,instruction?} starts a task and returns a launch receipt immediately. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work deliver {item_id,files,summary} registers a delivery made outside a run, such as a fix finished after the last run failed: files are project paths archived as the next version, and the source is recorded as your own report, not an executor receipt. Judge the new version with @work verdict. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory. @work board {view?:"mine|doing|unclaimed|all"} lists tasks ordered by who has to move, each with uiState, nextActor, owner, waiting, latestDelivery, verdictSummary and resume {why,doneWhen,owner,waitingOn,pickUp}; a null field means it was never filled in. @work events {since,limit?,workId?} reads what happened after seq since and returns {events,latest,hasMore}; start with it after a restart or a wake-up. @work ack {ids:[...]} or {upTo:seq} marks events as read by you, which the person can see. @work claim {item_id,reason} makes you the owner of a task. @work handoff {item_id,to:{kind:"human|executor",id?,display?},reason} gives a task to a person or an executor. @work wait {item_id,kind:"human_decision|human_check|authorization|external|resource",on?,detail?} says what the task is waiting for; {item_id,clear:true,detail} ends the wait. @work criteria {item_id,text} adds one check that the result has to pass. @work verdict {item_id,criterionId,result:"pass|return|pending",evidence} judges one check against the latest delivery, or puts it back to not judged with pending; evidence is required. @work decide-open {item_id?,question,options:[{id,label,consequence}],recommendation?} asks the person to choose; you are woken when they have. @work decisions {item_id?} lists questions and their answers. There is no @work complete: a person confirms completion; use @work wait with kind human_check to ask them to look. You are woken only when a person decided, a delivery is ready, a run failed, or a person returned a check; everything else waits in @work events.';
+    if (!id) return JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: snapshot.items, tasks: snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage });
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));
       if (!project) throw new Error('项目不存在或不属于当前 Being。');

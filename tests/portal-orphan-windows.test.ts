@@ -10,6 +10,11 @@ import { parseConnection } from '../desktop/main/chat/connection';
 import { command, windowsPowerShellScript, type Command } from '../desktop/main/portal/background';
 import { foregroundRecordFile, saveForegroundRecord, type ForegroundRecord } from '../desktop/main/portal/foreground-record';
 import { PortalSupervisor } from '../desktop/main/portal/supervisor';
+import { clearInheritedPortalEnv } from './support/portal-env.mjs';
+
+// PortalSupervisor, here and in the owner process this file spawns, builds the
+// engine's environment from process.env.
+clearInheritedPortalEnv();
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });

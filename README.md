@@ -137,6 +137,35 @@ npm run package
 npm run make
 ```
 
+On macOS, `portal_exec` puts Portal's bundled Node 24.21.0 first in `PATH`. Its
+hardened runtime enforces library validation, so it rejects Rollup's native
+binding when their Team IDs differ. This is not a dependency failure: do not
+reinstall `node_modules`. `postinstall` points the local `vitest` and `vite`
+bins (`npx vitest`, `npx vite`, and `node_modules/.bin/vitest`) at a wrapper in
+`scripts/`. That wrapper reports this cause and `npm test`, and it leaves
+Rollup's package files unchanged so the optional-dependency reinstall hint is
+not shown.
+
+`npm test` uses the current Node when that Node can load Rollup. When it
+cannot, the runner switches to the system Node (`/opt/homebrew/bin/node` or
+`/usr/local/bin/node`). Override that choice with
+`PORTAL_DESKTOP_SYSTEM_NODE=/path/to/node` when needed. To diagnose the runtime
+boundary from a Portal task, run:
+
+```bash
+# In portal_exec: records the Portal Node, system Node, and their Team IDs.
+npm run check:rollup-runtime
+
+# The same check under the system Node should load Rollup successfully.
+/opt/homebrew/bin/node scripts/check-rollup-runtime.mjs
+
+# No hand-built Vitest command is needed for the affected tests.
+npm test -- tests/work*.test.ts
+```
+
+When the first command reports `ERR_DLOPEN_FAILED`, retry through `npm test` so
+the system Node is used.
+
 `package` and `make` do not run tests. Build on the target operating system and architecture; outputs are written to `out/`. The current workflow does not provide cross-compilation or universal binaries.
 
 Run integration checks that require a graphical desktop and system services separately:

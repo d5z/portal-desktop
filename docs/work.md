@@ -42,7 +42,7 @@ Work 草稿、选择及筛选在本次客户端会话中保留；切换 Being �
 - 待规划可让 Being 梳理需求，进行中可查看实际进度，已阻塞可排查并建议恢复方式，已完成可总结结案交付，已取消可回顾取消前的进展。
 - 在 Being 对话输入 `@` 可按标题选择 Work 任务。标签会随草稿保存，发送后可点击打开对应任务。
 - 看板拖拽开工时，缺少项目或执行器会打开编辑框，补齐后点击「保存并执行」。项目默认执行器可以使用。收到启动确认后看板才进入「进行中」。
-- Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执。通过 `@work <work_id>` 获取任务属性及关联运行，通过 `[任务标题](beings://work/<work_id>)` 打开任务。
+- Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。执行器失败后，Being 或人在 Work 之外完成的改动可用 `@work deliver {"item_id","files","summary"}` 登记成下一版成果：`files` 是项目内文件路径，归档进新版本；来源如实记为该 Being 自报，不写成执行器回执。人可以在任务详情里对登记后的新版本逐条判定，原有执行记录保持不变。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执，回执带 `reused: true`。任务被退回、失败或阻塞后要重做，重新 `@work run` 时不带 `request_id` 会启动新一轮（`reused: false`），也可以传一个新的 `request_id`；想取回已有启动才复用原值。通过 `@work <work_id>` 获取任务属性及关联运行，通过 `[任务标题](beings://work/<work_id>)` 打开任务。
 - 任务详情的「自动化」或 Being 的 `@work automate` 可配置一次性审核交接和自动唤醒。交接在任务进入待审核时启动审核执行器，附上上一轮结果。唤醒在待办或阻塞任务的指定时间到达、同项目指定任务完成，或所有子任务完成后发起。触发记录保留执行器、状态和运行 ID。
 - `@work automate` 接收 `item_id`、`scene_id` 以及 `handoff` 或 `wakeup`。两个规则都需要 `executor` 和 `instruction`。唤醒另需 `kind`（`at` 需 Unix 毫秒 `at`，`task_done` 需 `itemId`，`children_done` 无额外参数）。将某个规则设为 `null` 可移除。当前场景由 `/work` 上下文提供，Portal 已提供场景时优先使用。
 - 选择已注册的项目后，可在「项目规则」设置默认执行器和审核交接。默认执行器供 Being 选择时参考，任务指定的执行器优先。默认审核在任务首次成功后触发一次，任务可覆盖或跳过该规则。
@@ -68,7 +68,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 派发回合只确认启动。若执行器仍在启动，Being 报告当前状态。若启动确认超时，Being 可通过 `@work status <work_id>` 核对原派发。查询回合通过 `@work results <work_id> [<work_id> ...]` 一次读取这些任务在当前场景的最新回执和看板状态。直接调用 `@work results` 则获取当前场景的近期回执。
 - 内置通道未接收派发时，Portal 将原派发键锁定后开放重试。在原执行存在时返回它的回执，证据不足时保留「未确认」。
 - `@work goals` 列出当前 Being 的 Work 目标，`@work goal <goal_id>` 读取目标、关联项目和任务进度。`@work create-goal` 和 `@work update-goal` 管理目标，`@work link-project` 关联已经添加的项目。Being 可以用 `[目标标题](beings://work/<goal_id>)` 链接到目标。
-- `@work add-project` 支持传入建议目录 `directory` 和所选目标 `goal_id`，以实际选择结果为准。选择期间取消请求或切换 Being 不会写入项目。
+- `@work add-project` 给绝对目录 `directory` 时直接登记并返回项目，可带 `create:true` 先新建目录；目录不存在且未带 `create`、路径不是文件夹、文件系统根目录和用户主目录本身会被拒绝，相对路径同样报错。不给目录时才弹出系统选目录窗口；等待超时前选完会直接返回项目，超时后先返回 `waiting_for_user`，选完或取消的结果再作为事件交回原对话，Being 不需要重复发起。选择期间取消请求或切换 Being 不会写入项目。可同时传入所选目标 `goal_id`。
 - `@work projects` 列出项目及目录；`@work project <project_id>` 读取项目和对应任务。当前 Work 项目也包含在客户端场景上下文中。
 - `@work <task_id>` 读取完整会话：从首轮或任意续聊 ID 均可读取首轮及所有后续轮次，保留用户补充、公开回复、工具参数、结果和错误。原生会话附其接口公开的对话记录（不包含运行时注入的配置提示）。超过 12000 字符时返回固定快照的 JSON 文本分页，按 offset 拼接 content，并跟随 next 读取至 null；无最近六轮或单条截断。每个快照保留 10 分钟、最多保留 8 个，过期明确报错并要求重读。重启后可重新读取原生持久历史。
 - `portal_subagent_control` 新增 `action: "continue"`，参数为 `task_id` 和 `message`。Being 和 Work 页面使用同一续聊实现。

@@ -163,6 +163,52 @@ describe('sample tasks', () => {
   });
 });
 
+describe('goal rail', () => {
+  it('shows every goal with its waiting counts and one click switches the tasks beside it', () => {
+    const data = workSample(NOW);
+    const site = data.goals[0];
+    const billing = { ...site, id: 'goal_sample_billing', title: '把结算服务做稳' };
+    const goals = [site, billing];
+    const projects = data.projects.map(project => project.id === 'proj_sample_billing' ? { ...project, goalId: billing.id } : project);
+    const scoped = { ...data, goals, projects };
+    const tasks = scoped.items.map(row => workTaskView(scoped, row));
+    const counts = (goalId: string) => {
+      const rows = tasks.filter(task => task.goal?.id === goalId);
+      return {
+        doing: rows.filter(task => task.state === 'doing').length,
+        waiting_you: rows.filter(task => task.state === 'waiting_you').length,
+        waiting_check: rows.filter(task => task.state === 'waiting_check').length,
+      };
+    };
+    const work = new WorkModel();
+    work.configure(ENDPOINT);
+    work.snapshot = { endpoint: ENDPOINT, tasks: [], items: scoped.items, goals, projects } as unknown as WorkModel['snapshot'];
+    const renderGoals = () => renderToStaticMarkup(createElement(WorkGoalsPanel, {
+      work, tasks,
+      projects: projects.filter(project => project.goalId === work.goalId).map(project => ({
+        ...project, total: tasks.filter(task => task.item.projectId === project.id).length,
+        completed: tasks.filter(task => task.item.projectId === project.id && task.state === 'done').length,
+      })),
+      openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
+    }));
+
+    work.goalId = site.id;
+    const siteHtml = readable(renderGoals());
+    const siteCounts = counts(site.id), billingCounts = counts(billing.id);
+    expect(siteHtml).toContain(`${site.title}，在做 ${siteCounts.doing} 个，等你 ${siteCounts.waiting_you} 个，等你检查 ${siteCounts.waiting_check} 个`);
+    expect(siteHtml).toContain(`${billing.title}，在做 ${billingCounts.doing} 个，等你 ${billingCounts.waiting_you} 个，等你检查 ${billingCounts.waiting_check} 个`);
+    expect(siteHtml).toContain('官网首页首屏改版');
+    expect(siteHtml).toContain(workUiStates[workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_hero')!).state]);
+    expect(siteHtml).not.toContain('把结算页的税费算法换成新规则');
+
+    work.openGoals(billing.id);
+    const billingHtml = readable(renderGoals());
+    expect(billingHtml).toContain('把结算页的税费算法换成新规则');
+    expect(billingHtml).toContain(workUiStates[workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_tax')!).state]);
+    expect(billingHtml).not.toContain('官网首页首屏改版');
+  });
+});
+
 describe('Work board', () => {
   it('still reads when every request fails: labelled samples, with what happened, why, and what to do next', async () => {
     const board = await sampleBoard();
@@ -451,8 +497,9 @@ describe('Work board', () => {
     const goals = (id: string) => {
       work.goalId = id;
       return renderToStaticMarkup(createElement(WorkGoalsPanel, {
-        work, projects: sample.projects.filter(project => project.goalId === id).map(project => ({ ...project, total: 2, completed: 1 })),
-        openProject() {}, addDirectory() {}, discuss() {}, toastError() {},
+        work, tasks: sample.items.map(row => workTaskView({ ...sample, goals: sample.goals, projects: sample.projects }, row)),
+        projects: sample.projects.filter(project => project.goalId === id).map(project => ({ ...project, total: 2, completed: 1 })),
+        openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
       }));
     };
     pages.push(goals(''), goals(sample.goals[0].id), goals('goal_missing'));

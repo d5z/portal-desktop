@@ -199,9 +199,14 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.bridge = agentBridge;
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
+    workNetwork.log = (context, detail) => errorLog.info(context, detail);
     workNetwork.chooseProject = async suggestedDirectory => {
+      const openedAt = Date.now();
+      errorLog.info('work-project-dialog', JSON.stringify({ event: 'opened', suggestedDirectory: suggestedDirectory || null, result: null, durationMs: 0 }));
       const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加 Work 项目', message: '选择任务将要使用的项目目录。', defaultPath: suggestedDirectory, properties: ['openDirectory', 'createDirectory'] });
-      return result.canceled ? null : result.filePaths[0];
+      const directory = result.canceled ? null : result.filePaths[0];
+      errorLog.info('work-project-dialog', JSON.stringify({ event: 'closed', suggestedDirectory: suggestedDirectory || null, result: directory || 'cancelled', durationMs: Date.now() - openedAt }));
+      return directory;
     };
     registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town);
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);

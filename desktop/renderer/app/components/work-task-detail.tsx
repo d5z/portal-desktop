@@ -45,10 +45,16 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState({ title: item.title, goal: item.goal || '', nonGoals: item.nonGoals?.join('\n') || '', specification: item.specification || '' });
   const version = viewing?.id === item.id ? viewing.version : task.version;
-  const versions = (item.executions || []).filter(execution => execution.deliveryVersion).sort((a, b) => a.deliveryVersion! - b.deliveryVersion!);
-  const shown = versions.find(execution => execution.deliveryVersion === version);
-  const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
   const nameOf = (executor: string) => data.people.find(person => person.kind === 'executor' && person.id === executor)?.display || executor || '没记是谁';
+  // Deliveries made outside a run sit next to the executor's, so every version can be read and judged.
+  const versions = [
+    ...(item.executions || []).filter(execution => execution.deliveryVersion).map(execution => ({ version: execution.deliveryVersion!, at: execution.at,
+      by: nameOf(execution.executor), files: execution.files })),
+    ...(item.deliveries || []).map(delivery => ({ version: delivery.version, at: delivery.at,
+      by: `${delivery.registeredBy}（${delivery.source === 'human_confirmed' ? '人确认' : 'Being 自报'}）`, files: delivery.files })),
+  ].sort((a, b) => a.version - b.version);
+  const shown = versions.find(delivery => delivery.version === version);
+  const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
   const decisions = data.decisions.filter(decision => decision.workId === item.id)
     .sort((a, b) => Number(a.status === 'decided') - Number(b.status === 'decided') || b.createdAt - a.createdAt);
   const events = data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq);
@@ -148,11 +154,11 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     <Section id="result" title="现在的成果" subtitle={task.version ? `一共交过 ${versions.length || 1} 版，最新是第 ${task.version} 版。` : undefined}>
       {!task.version ? <p className={styles.empty}>还没有交过成果。等这次执行交了第 1 版，会出现在这里。</p> : <>
         {versions.length > 1 && <div className={styles.versions} role="group" aria-label="切换成果版本">
-          {versions.map(execution => <button key={execution.deliveryVersion} type="button" aria-pressed={execution.deliveryVersion === version}
-            onClick={() => setViewing({ id: item.id, version: execution.deliveryVersion! })}>第 {execution.deliveryVersion} 版</button>)}
+          {versions.map(delivery => <button key={delivery.version} type="button" aria-pressed={delivery.version === version}
+            onClick={() => setViewing({ id: item.id, version: delivery.version })}>第 {delivery.version} 版</button>)}
         </div>}
         <p className={styles.resultLead}><strong>第 {version} 版</strong>{version === item.acceptedDeliveryVersion ? '（你确认过的那一版）' : ''}
-          <span className={styles.meta}> · {shown ? `${nameOf(shown.executor)} 交的 · ${workClock(shown.at)}` : item.latestDelivery ? workClock(item.latestDelivery.at) : ''}</span></p>
+          <span className={styles.meta}> · {shown ? `${shown.by} 交的 · ${workClock(shown.at)}` : item.latestDelivery ? workClock(item.latestDelivery.at) : ''}</span></p>
         {files.length ? <ul className={styles.files} aria-label={`第 ${version} 版改了哪些文件`}>
           {files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}
         </ul> : <p className={styles.empty}>这一版没有列出改了哪些文件。打开下面「这一路做过什么」里对应的那次执行，看它实际做了什么。</p>}

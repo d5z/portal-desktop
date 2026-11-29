@@ -487,7 +487,8 @@ it('finds a late launch after the Being command stops waiting and replays the sa
     vi.useRealTimers();
     expect(pending).toMatchObject({ work_id: plan.id, status: 'starting' });
     expect(pending).toMatchObject(JSON.parse(await network.context('status ' + plan.id)));
-    expect(JSON.parse(await network.context(run, undefined, 'scene'))).toEqual(pending);
+    // Asking for the same run again is answered with the launch the first call started.
+    expect(JSON.parse(await network.context(run, undefined, 'scene'))).toEqual({ ...pending, reused: true });
     release();
     await vi.waitFor(async () => {
       expect(JSON.parse(await network.context('status ' + plan.id))).toMatchObject({ status: 'started', task_id: 'agent_codex_late' });
@@ -995,6 +996,41 @@ it('shows a failed run as waiting for you with the executor\'s own error until a
     Object.assign(tasks[1], { status: 'done', endedAt: Date.now() });
     await network.collectResults();
     expect(await item()).toMatchObject({ stage: 'review', uiState: 'waiting_check', nextActor: 'you', stateReason: '第 1 版成果已就绪，等你检查' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('starts a new launch when a returned task is run again without request_id, and reuses the launch while it is still running', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-redo-run-')));
+  const { tasks, launched, network, request, fields, ready } = workdirFixture(root);
+  try {
+    await ready();
+    const id: string = (await request('work/items', 'POST', { ...fields, workdirPolicy: 'isolated' })).body.id;
+    const run = (body: object = { scene_id: 'scene' }) => request(`work/items/${id}/runs`, 'POST', body);
+    const criterion = (await request(`work/items/${id}/criteria`, 'POST', { text: '按钮不会被挡住' })).body.data.criterion;
+
+    expect(await run()).toMatchObject({ status: 200, body: { task_id: 'sub_run', reused: false } });
+    // The same submission arriving again is still the one launch, and says so.
+    expect(await run()).toMatchObject({ status: 200, body: { request_id: 'initial', task_id: 'sub_run', reused: true } });
+    expect(launched).toHaveLength(1);
+
+    Object.assign(tasks[0], { status: 'done', endedAt: Date.now() });
+    await network.collectResults();
+    // A finished run that is not waiting to be redone is still the answer to the same submission.
+    expect(await run()).toMatchObject({ status: 200, body: { request_id: 'initial', task_id: 'sub_run', reused: true } });
+    expect(launched).toHaveLength(1);
+    expect((await request(`work/items/${id}/verdicts`, 'POST', { criterionId: criterion.id, result: 'return', evidence: '按钮被挡住了', source: 'verified' })).status).toBe(201);
+    expect((await request(`work/items/${id}`)).body).toMatchObject({ uiState: 'doing', stateReason: '第 1 条被退回，等重做' });
+
+    // The task is to be redone: without a request_id this is a new launch, not the returned launch's old task.
+    const redo = await run();
+    const redoId = (await request(`work/items/${id}`)).body.launches.at(-1).id;
+    expect(redo).toMatchObject({ status: 200, body: { task_id: 'sub_run2', reused: false } });
+    expect(redoId).not.toBe('initial');
+    expect(launched).toHaveLength(2);
+    expect(tasks.map(task => task.id)).toEqual(['sub_run', 'sub_run2']);
+    // Repeating that new run while it is running still returns it instead of dispatching a third.
+    expect(await run()).toMatchObject({ status: 200, body: { request_id: redoId, task_id: 'sub_run2', reused: true } });
+    expect(launched).toHaveLength(2);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

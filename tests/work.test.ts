@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, realpath, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, stat, writeFile, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
@@ -331,13 +331,22 @@ it('exposes project creation and context through real resources and authorizes o
     const snapshot = await (await network.handle(new Request('beings://desktop/api/subagent/tasks', { headers: { 'X-Being-Endpoint': 'one' } }))).json();
     expect(snapshot.projects).toEqual([project]);
     network.chooseProject = vi.fn().mockResolvedValue(null);
-    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`))).toEqual({ cancelled: true });
+    expect(JSON.parse(await network.context('add-project'))).toEqual({ cancelled: true });
     network.chooseProject = vi.fn().mockResolvedValue(projectDirectory);
-    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`)).project).toEqual(project);
+    expect(JSON.parse(await network.context('add-project')).project).toEqual(project);
+    const chooseProject = network.chooseProject = vi.fn().mockResolvedValue(null);
+    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`)).project).toEqual(project);
+    expect(chooseProject).not.toHaveBeenCalled();
     const aborted = new AbortController(); aborted.abort();
     await expect(network.context('add-project', aborted.signal)).rejects.toThrow('取消');
     expect(snapshot.tasks.map((task: SceneTask) => task.projectId)).toEqual([project.id, undefined]);
-    expect(JSON.parse(await network.context('projects')).projects).toEqual([project]);
+    const projects = JSON.parse(await network.context('projects'));
+    expect(projects).toEqual({ projects: [project], usage: 'Use @work project <project_id> to read a project and its tasks.' });
+    expect(projects.usage.length).toBeLessThanOrEqual(200);
+    const overview = JSON.parse(await network.context(''));
+    expect(Object.keys(overview).sort()).toEqual(['agents', 'items', 'projects', 'tasks', 'usage']);
+    expect(overview).toMatchObject({ projects: [project], items: [], tasks: [{ id: rootTask.id }, { id: 'sub_other' }] });
+    expect(overview.usage).toContain('@work agents lists executors and readiness.');
     expect(JSON.parse(await network.context(`project ${project.id}`)).tasks.map((task: SceneTask) => task.id)).toEqual([rootTask.id]);
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(projectDirectory)}`))).toEqual({ allowed: true });
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: false });
@@ -349,6 +358,100 @@ it('exposes project creation and context through real resources and authorizes o
     expect(invalid.status).toBe(400);
     expect((await invalid.json()).error).toContain('项目目录');
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('registers an absolute directory directly and only creates missing directories when asked', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-add-project-')));
+  const existing = path.join(root, 'existing');
+  const nested = path.join(root, 'new', 'nested');
+  const file = path.join(root, 'file.txt');
+  await mkdir(existing);
+  await writeFile(file, 'not a directory');
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, endpoint: 'one' }));
+  network.readTasks = async () => ({ endpoint: 'one', tasks: [] });
+  const logs: { context: string; detail: string }[] = [];
+  network.log = (context, detail) => logs.push({ context, detail });
+  const chooseProject = network.chooseProject = vi.fn().mockResolvedValue(null);
+  const add = async (input: object) => JSON.parse(await network.context(`add-project ${JSON.stringify(input)}`));
+  try {
+    const first = await add({ directory: existing });
+    expect(first.project).toMatchObject({ name: 'existing', directory: existing });
+    expect(first.usage).toBe('Use @work create with the returned projectId, then @work run for each independent task.');
+    expect(chooseProject).not.toHaveBeenCalled();
+    expect(logs).toEqual([{ context: 'work-project-added', detail: JSON.stringify({ directory: existing, created: false, source: 'being' }) }]);
+
+    expect((await add({ directory: existing })).project).toEqual(first.project);
+    expect(JSON.parse(await network.context('projects')).projects).toEqual([first.project]);
+    expect(logs).toHaveLength(2);
+
+    await expect(network.context(`add-project ${JSON.stringify({ directory: nested })}`)).rejects.toThrow('create:true');
+    await expect(stat(nested)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const created = await add({ directory: nested, create: true });
+    const resolvedNested = await realpath(nested);
+    expect(created.project).toMatchObject({ name: 'nested', directory: resolvedNested });
+    expect((await stat(nested)).isDirectory()).toBe(true);
+    expect(JSON.parse(await network.context('projects')).projects).toEqual([first.project, created.project]);
+    expect(logs.at(-1)).toEqual({ context: 'work-project-added', detail: JSON.stringify({ directory: resolvedNested, created: true, source: 'being' }) });
+
+    await expect(add({ directory: file })).rejects.toThrow('不是文件夹');
+    await expect(add({ directory: path.parse(root).root })).rejects.toThrow('根目录');
+    await expect(add({ directory: os.homedir() })).rejects.toThrow('主目录');
+    await expect(network.context(`add-project ${JSON.stringify({ directory: 'relative/path' })}`)).rejects.toThrow('绝对');
+    expect(logs).toHaveLength(3);
+
+    expect(JSON.parse(await network.context('add-project'))).toEqual({ cancelled: true });
+    expect(chooseProject).toHaveBeenCalledTimes(1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('keeps the folder chooser answer for a Being whose add-project wait expired', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-project-wait-')));
+  const endpoint = 'one';
+  const quick = path.join(root, 'quick');
+  const late = path.join(root, 'late');
+  await mkdir(quick); await mkdir(late);
+  const told: { scene_id?: string; title: string; summary?: string; event: { type: string; title: string } }[] = [];
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, endpoint, pid: 7 }), async (_url, init) => {
+    told.push(JSON.parse(String(init?.body)));
+    return Response.json({ delivered: true });
+  });
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  const choices: ((directory: string | null) => void)[] = [];
+  network.chooseProject = vi.fn(() => new Promise<string | null>(resolve => { choices.push(resolve); }));
+  await writeFile(path.join(root, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+  await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture', events: true }));
+  try {
+    // A choice made while add-project is still waiting keeps the reply it has now.
+    network.projectChoiceWait = 500;
+    const selected = network.context('add-project');
+    await vi.waitFor(() => expect(choices).toHaveLength(1));
+    choices[0](quick);
+    const added = JSON.parse(await selected);
+    expect(added).toEqual({ project: expect.objectContaining({ directory: quick }),
+      usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
+    expect(added.waiting_for_user).toBeUndefined();
+    expect(told).toEqual([]);
+
+    // Past the wait the Being is told the window is still open; the late choice is added and reported as an event.
+    network.projectChoiceWait = 20;
+    const waiting = JSON.parse(await network.context('add-project', undefined, 'scene-late'));
+    expect(waiting.waiting_for_user).toBe(true);
+    expect(waiting.message).toContain('事件');
+    expect(JSON.parse(await network.context('projects')).projects.map((row: { directory: string }) => row.directory)).toEqual([quick]);
+    choices[1](late);
+    await vi.waitFor(async () => expect(JSON.parse(await network.context('projects')).projects).toHaveLength(2));
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    expect(told[0]).toMatchObject({ scene_id: 'scene-late', title: '项目已添加：late', event: { type: 'note_added', title: '项目已添加：late' } });
+    expect(told[0].summary).toContain(late);
+
+    // A choice cancelled after the wait is reported too, so the Being never has to guess.
+    expect(JSON.parse(await network.context('add-project', undefined, 'scene-late')).waiting_for_user).toBe(true);
+    choices[2](null);
+    await vi.waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toMatchObject({ scene_id: 'scene-late', title: '项目添加已取消' });
+    expect(JSON.parse(await network.context('projects')).projects).toHaveLength(2);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 it('scopes threads by project and resets project selection when switching Being', () => {

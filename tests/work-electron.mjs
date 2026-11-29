@@ -290,6 +290,68 @@ try {
   const errorToast=page.locator('#toast[data-tone="error"]:popover-open[role="alert"]');
   await page.waitForFunction(()=>window.workApp.work.snapshot&&window.workApp.work.snapshot.endpoint==='fixture-being');
   await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+  if (process.env.PORTAL_WORK_GOALS_SCREENSHOT === '1') {
+    // Two goals at once: each goal's states stay readable in the left rail, and one click switches the tasks beside it.
+    const siteGoalId = await page.evaluate(async ({siteDirectory, billingDirectory}) => {
+      const headers = {'Content-Type':'application/json','X-Being-Endpoint':'fixture-being'};
+      const request = async (path, method, body) => (await fetch(`beings://desktop/api/${path}`, {method, headers, body:JSON.stringify(body)})).json();
+      const siteGoal = await request('work/goals', 'POST', {title:'把新版官网上线', outcome:'新访客在首页看懂产品并完成注册。', acceptanceCriteria:['首页和注册页都换成新版'], status:'active'});
+      const billingGoal = await request('work/goals', 'POST', {title:'把结算服务做稳', outcome:'月底换税率后，结算不出错，旧订单也能查清。', acceptanceCriteria:['新税率和旧订单都能对上账'], status:'active'});
+      const site = await request('subagent/projects', 'POST', {directory:siteDirectory, goalId:siteGoal.id});
+      const billing = await request('subagent/projects', 'POST', {directory:billingDirectory, goalId:billingGoal.id});
+      const create = async (title, projectId, waiting) => {
+        const item = await request('work/items', 'POST', {title, projectId, stage:'in_progress'});
+        if (waiting) await request(`work/items/${item.id}/waiting`, 'POST', waiting);
+      };
+      await create('核对上线前的三张检查截图', site.id, {kind:'human_check', on:'景明', detail:'确认三个宽度都没有横向滚动'});
+      await create('确认短信签名报备材料', site.id, {kind:'human_decision', on:'景明', detail:'用测试签名还是等正式签名'});
+      await create('重写开放日现场流程', site.id);
+      await create('整理本月结算差异', billing.id);
+      await create('确认旧订单是否重算', billing.id, {kind:'human_decision', on:'财务', detail:'旧订单要不要按新税率重算'});
+      await window.workApp.work.refresh();
+      window.workApp.work.openGoals(siteGoal.id);
+      return siteGoal.id;
+    }, {siteDirectory:projectDirectory, billingDirectory:otherProjectDirectory});
+    const goalRail = page.getByRole('navigation',{name:'目标列表',exact:true});
+    await goalRail.getByRole('button',{name:/把新版官网上线/}).waitFor();
+    await goalRail.getByRole('button',{name:/把结算服务做稳/}).waitFor();
+    const goalDetail = page.getByRole('region',{name:'目标下的项目和任务',exact:true});
+    await goalDetail.getByText('核对上线前的三张检查截图',{exact:true}).waitFor();
+    await goalRail.getByRole('button',{name:/把结算服务做稳/}).click();
+    await goalDetail.getByText('整理本月结算差异',{exact:true}).waitFor();
+    await goalRail.getByRole('button',{name:/把新版官网上线/}).click();
+    await goalDetail.getByRole('button',{name:'核对上线前的三张检查截图',exact:true}).click();
+    await page.getByRole('region',{name:'Work',exact:true}).getByRole('heading',{name:'核对上线前的三张检查截图',exact:true}).waitFor();
+    await page.evaluate(id => window.workApp.work.openGoals(id), siteGoalId);
+    await goalDetail.getByText('核对上线前的三张检查截图',{exact:true}).waitFor();
+    const measure = () => page.evaluate(() => {
+      const rail = document.querySelector('nav[aria-label="目标列表"]');
+      const detail = [...document.querySelectorAll('section[aria-label="目标下的项目和任务"]')].at(-1);
+      const buttons = [...(rail?.querySelectorAll('button') || [])].map(button => button.getAttribute('aria-label'));
+      const box = element => element && {x:element.getBoundingClientRect().x, width:element.getBoundingClientRect().width};
+      return {viewport:innerWidth, overflow:document.documentElement.scrollWidth>innerWidth,
+        rail:box(rail), railDisplay:rail && getComputedStyle(rail).display, detail:box(detail), buttons};
+    });
+    const wide = await (async () => { await page.setViewportSize({width:1440,height:900}); return measure(); })();
+    await page.screenshot({path:path.join(output,'goals-1440.png'),animations:'disabled'});
+    const narrow = await (async () => { await page.setViewportSize({width:900,height:900}); return measure(); })();
+    await page.screenshot({path:path.join(output,'goals-900.png'),animations:'disabled'});
+    await writeFile(path.join(output,'goals-layout.json'),JSON.stringify({wide,narrow},null,2));
+    for (const layout of [wide, narrow]) {
+      assert.equal(layout.overflow,false);
+      assert.equal(layout.railDisplay,'grid');
+      assert(layout.buttons.length>=2);
+      assert(layout.rail.x+layout.rail.width<=layout.detail.x);
+    }
+    assert(wide.buttons.some(label=>/把新版官网上线，在做 \d+ 个，等你 \d+ 个，等你检查 \d+ 个/.test(label)));
+    assert(wide.buttons.some(label=>/把结算服务做稳，在做 \d+ 个，等你 \d+ 个，等你检查 \d+ 个/.test(label)));
+    await page.setViewportSize({width:1440,height:900});
+    console.log('Work goal rail screenshots written.');
+    await app.close();
+    await new Promise(resolve=>server.close(resolve));
+    await rm(root,{recursive:true,force:true});
+    process.exit(0);
+  }
   assert.equal(await header.evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'drag');
   assert.equal(await page.locator('#view-title').evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'drag');
   assert.equal(await more.evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'no-drag');
@@ -773,7 +835,7 @@ try {
   // 验：第 1 轮是任务服务真的派出去的：runs 返回 200。
   assert.equal(firstRunReply.status(),200);
   // 验：执行器那头收下的是这条任务的第 1 轮（sub_rerun_1），而且在跑。
-  assert.deepEqual(await firstRunReply.json(),{task_id:'sub_rerun_1',status:'running'});
+  assert.deepEqual(await firstRunReply.json(),{task_id:'sub_rerun_1',status:'running',executor:'internal',reused:false});
   const rerunId=firstRunReply.url().split('/').at(-2);
   const readRerun=()=>page.evaluate(async id=>{
     const response=await fetch(`beings://desktop/api/work/items/${id}`,{headers:{'X-Being-Endpoint':'fixture-being'}});
@@ -827,7 +889,7 @@ try {
   // 验：这次 runs 派的是同一条任务，不是新建了一条。
   assert.equal(secondRunReply.url(),`beings://desktop/api/work/items/${rerunId}/runs`);
   // 验：执行器那头收下的是第 2 轮（sub_rerun_2），而且在跑。
-  assert.deepEqual(await secondRunReply.json(),{task_id:'sub_rerun_2',status:'running'});
+  assert.deepEqual(await secondRunReply.json(),{task_id:'sub_rerun_2',status:'running',executor:'internal',reused:false});
   // 验：轮次加了 1：详情写「已经跑了 2 轮」。
   await rerunHead.getByText('已经跑了 2 轮').waitFor();
   // 验：状态回到「在做」。

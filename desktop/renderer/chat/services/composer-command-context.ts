@@ -97,7 +97,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     `3. 派发。用 @work run {"item_id":"work_…","executor":"执行器 ID"} 启动原任务，独立任务可并行。${workLaunchInstructions}`,
     `4. 查结果和结案。${workResultInstructions}${workCloseInstructions}需要详情时用 @work <work_id> 或 @work <task_id>，按 next 翻页并按 offset 拼接。`,
     '用普通语言回复。目标入口写成 [目标标题](beings://work/<goal_id>)，任务入口写成 [任务标题](beings://work/<work_id>)。用 @work goal <goal_id> 汇总所属项目和任务，再查交付。修改目标用 @work update-goal，提交目标字段、goal_id 和 expectedVersion，确认满足目标验收条件后再将其 status 改为 done。',
-    '按需用 @work add-project {"directory":"绝对路径"} 让用户确认目录；用 @work send、@work steer、@work cancel、@work retry 续聊、追加、停止和重试。交接或唤醒用 @work automate（item_id 加 handoff 或 wakeup；填 executor、instruction，唤醒 kind 为 at、task_done 或 children_done）。',
+    '按需用 @work add-project {"directory":"绝对路径"} 直接登记目录（目录不存在时带 create:true 新建），不给目录才让用户选择；用 @work send、@work steer、@work cancel、@work retry 续聊、追加、停止和重试。交接或唤醒用 @work automate（item_id 加 handoff 或 wakeup；填 executor、instruction，唤醒 kind 为 at、task_done 或 children_done）。',
   );
   if (!commands.includes('work') && !dispatch && !scopedWork.length && workFollowup) context.push(
     '通过 portal_exec 处理本对话已链接的 Work 任务。',

@@ -77,18 +77,18 @@ export function Work({ app }: { app: AppModel }) {
   const sessionItem = session && (work.item || work.snapshot?.items?.find(item => item.runIds.includes(session.id)));
   const sessionTitle = session?.tasks[0].brief?.split('\n')[0] || '没有标题的执行';
   const codexThread = session?.tasks[0].executor === 'codex' ? session.tasks[0].nativeId : undefined;
+  const activeGoal = goalView ? work.goal || (!work.goalId ? work.goals[0] : undefined) : undefined;
   const title = work.importing ? '导入 / 同步' : work.creating ? '直接开一次执行' : work.selectedId ? sessionItem?.title || sessionTitle
-    : goalView ? work.goal?.title || '长期目标' : board.task?.item.title || '任务';
+    : goalView ? activeGoal?.title || '长期目标' : board.task?.item.title || '任务';
   const inDetail = work.importing || inSession || goalView || !!work.itemId;
   const back = () => {
     if (work.importing) work.back();
     else if (work.selectedId && work.itemId) work.select(work.itemId);
-    else if (goalView && work.goalId) work.openGoals();
-    else { work.projectId = ''; work.openPanel('items'); }
+    else { if (goalView) work.goalId = ''; work.projectId = ''; work.openPanel('items'); }
     headingRef.current?.focus({ preventScroll: true });
   };
 
-  const goalContext = goalView ? work.goal : undefined;
+  const goalContext = activeGoal;
   useEffect(() => {
     if (app.view === 'work') app.workspace.scenes.update({ status: work.error ? 'error' : work.loading ? 'loading' : 'ready',
       scope: `Work；通过 portal_exec 的 @work 命令读取目标、项目和执行会话${goalContext ? `；当前目标 ${goalContext.title}，用 @work goal ${goalContext.id} 读取` : ''}${work.itemId ? `；当前任务 ID ${work.itemId}` : ''}`,
@@ -139,7 +139,7 @@ export function Work({ app }: { app: AppModel }) {
     } catch (error) { setDeleteError((error as Error).message); }
     finally { setDeleteBusy(false); }
   }
-  const goalProjects = goalView ? work.projects.filter(project => project.goalId === work.goalId).map(project => {
+  const goalProjects = activeGoal ? work.projects.filter(project => project.goalId === activeGoal.id).map(project => {
     const tasks = board.tasks.filter(task => task.item.projectId === project.id);
     return { ...project, total: tasks.length, completed: tasks.filter(task => task.state === 'done').length };
   }) : [];
@@ -221,7 +221,8 @@ export function Work({ app }: { app: AppModel }) {
             : <div className={styles.notice}>{work.loading ? <p role="status">正在读这次执行…</p> : <WorkProblemNote problem={{
               what: '打不开这次执行的对话', why: work.snapshot ? '它不在当前读到的记录里，可能还没同步过来' : work.syncError || '任务服务还没有接通',
               next: '点左上角的返回回到任务；或在「更多」里点「导入 / 同步」。' }} />}</div>
-          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} projects={goalProjects} openProject={id => { board.showProject(id); work.openPanel('items'); }}
+          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} projects={goalProjects} tasks={board.tasks}
+            openProject={id => { board.showProject(id); work.openPanel('items'); }} openTask={id => work.select(id)}
             addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={discussGoal} toastError={app.toastError} />
           : <WorkBoard board={board} host={host} />}
       </section>}

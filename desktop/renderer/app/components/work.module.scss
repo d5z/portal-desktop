@@ -1055,11 +1055,94 @@
     color: var(--secondary);
   }
 }
+.goalSplit {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  gap: 24px;
+  max-width: 1180px;
+  margin-inline: auto;
+  align-items: start;
+}
+.goalRail {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-inline-end: 16px;
+  border-inline-end: 1px solid var(--line);
+}
+.goalRail h2 {
+  margin: 0 0 2px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.goalRail ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goalRailRow {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+
+  &:hover:enabled { background: var(--hover); }
+  &[aria-current='page'] {
+    border-color: var(--line);
+    background: var(--bg);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  strong {
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  small {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--secondary);
+    font-size: 11px;
+    line-height: 1.45;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+.goalRailCounts,
+.goalHeadlineCounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  color: var(--secondary);
+  font-size: 11px;
+
+  span { white-space: nowrap; }
+  span[data-state='waiting_you'],
+  span[data-state='waiting_check'] { color: var(--accent); }
+}
+.goalRailCounts {
+  margin-top: 2px;
+
+  b {
+    color: var(--text);
+    font-weight: 650;
+  }
+  span { display: inline-flex; gap: 3px; }
+}
+.goalPicker { display: none; }
 .goalContent {
   display: grid;
-  gap: 16px;
+  min-width: 0;
   max-width: 880px;
-  margin-inline: auto;
+  gap: 16px;
 }
 .goalActions,
 .goalToolbar,
@@ -1155,17 +1238,92 @@
     height: 8px;
   }
 }
+.goalProjectGroup { padding: 4px 0 8px; }
 .goalProjectRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
 
   > span {
+    margin-inline-start: auto;
     color: var(--secondary);
     font-size: 12px;
   }
+}
+.goalTaskRows {
+  display: grid;
+  margin: 2px 0 0;
+  padding: 0 0 0 22px;
+  border-inline-start: 1px solid var(--line);
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
+    padding: 4px 0;
+    border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  }
+  li:first-child { border-top: 0; }
+}
+.goalTaskTitle {
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  overflow-wrap: anywhere;
+
+  &:hover:enabled {
+    background: transparent;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.goalTaskState {
+  flex: none;
+  min-width: 64px;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+
+  &[data-state='waiting_you'],
+  &[data-state='waiting_check'] { color: var(--accent); }
+  &[data-state='done'] { color: var(--green); }
+  &[data-state='cancelled'] { text-decoration: line-through; }
+}
+@container work (max-width: 700px) {
+  .goalSplit {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .goalRail { display: none; }
+  .goalPicker {
+    display: grid;
+    gap: 4px;
+    max-width: 420px;
+    margin-inline: auto;
+    color: var(--secondary);
+    font-size: 12px;
+
+    select {
+      min-height: 36px;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+    }
+  }
+  .goalContent { max-width: none; }
 }
 .goalPanel .goalRowTitle {
   display: inline-flex;

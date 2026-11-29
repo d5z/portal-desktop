@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -197,6 +197,31 @@ async function taskFixture(capability: object = { events: true }) {
   const fields = { title: '做活动报名页', description: '', projectId, executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
   return { network, native, internal, details, told, launched, being, person, finishNative, close, fields };
 }
+
+it('keeps a Being command without a conversation as a Being, including completion checks', async () => {
+  const { network, native, person, finishNative, close, fields } = await taskFixture();
+  try {
+    const created = JSON.parse(await network.context(`create ${JSON.stringify(fields)}`));
+    expect((await person(`work/items/${created.id}`)).body).toMatchObject({ lastSource: 'self_report' });
+
+    await network.context(`run ${JSON.stringify({ item_id: created.id, executor: 'codex' })}`, undefined, 'calling-scene');
+    await finishNative(native[0]);
+    expect((await person(`work/items/${created.id}/criteria`, 'POST', { text: '检查还没判完' })).status).toBe(201);
+
+    const statuses: number[] = [];
+    const handle = network.handle.bind(network);
+    const forwarded = vi.spyOn(network, 'handle').mockImplementation(async (...args) => {
+      const response = await handle(...args);
+      statuses.push(response.status);
+      return response;
+    });
+    await expect(network.context(`update ${JSON.stringify({ ...fields, item_id: created.id, stage: 'done' })}`))
+      .rejects.toThrow('完成需要人确认');
+    forwarded.mockRestore();
+    expect(statuses).toEqual([403]);
+    expect((await person(`work/items/${created.id}`)).body.stage).toBe('review');
+  } finally { await close(); }
+});
 
 it('takes a task from the board to a person\'s completion as a Being, and is woken once for each thing that needs it', async () => {
   const { network, native, told, being, person, finishNative, close, fields } = await taskFixture();
@@ -485,6 +510,22 @@ it('keeps a wake-up it cannot send on the event, with the reason, when the Porta
   } finally { await close(); }
 });
 
+it('starts a new run when a Being runs a failed task again without a request_id', async () => {
+  const { native, being, person, finishNative, close, fields } = await taskFixture();
+  try {
+    const id: string = (await person('work/items', 'POST', fields)).body.id;
+    const first = await being('run', { item_id: id, executor: 'codex' });
+    expect(first).toMatchObject({ task_id: native[0].id, reused: false });
+    await finishNative(native[0], 'failed', '找不到 node：/usr/local/bin/node');
+
+    // The same command without a request_id is a redo, not the failed launch's old task.
+    const redo = await being('run', { item_id: id, executor: 'codex' });
+    expect(redo).toMatchObject({ task_id: native[1].id, reused: false });
+    expect(redo.task_id).not.toBe(first.task_id);
+    expect(native).toHaveLength(2);
+  } finally { await close(); }
+});
+
 it('wakes the Being when a run fails, with the event of that failure, and describes every task command in the usage text', async () => {
   const { native, told, being, person, finishNative, close, fields } = await taskFixture();
   try {
@@ -499,9 +540,10 @@ it('wakes the Being when a run fails, with the event of that failure, and descri
     // The failure is the Being's to pick up, with the executor's own words.
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_you', nextActor: 'being', resume: { pickUp: '上一轮失败：找不到 node：/usr/local/bin/node' } });
 
-    const { usage } = await being('projects') as { usage: string };
+    const { usage } = await being('') as { usage: string };
     for (const command of ['board', 'events', 'ack', 'claim', 'handoff', 'wait', 'criteria', 'verdict', 'decide-open', 'decisions']) expect(usage).toContain(`@work ${command} {`);
     expect(usage).toContain('There is no @work complete: a person confirms completion');
+    expect(usage).toContain('to redo a returned, failed or blocked task, run again without request_id');
     expect(usage).toContain('stage is only the planning column and is not the state');
     expect(usage).toContain('the id that @work create returns, the id and work_id on a board row, and the item_id a command takes are the same value');
     expect(usage).not.toContain('result and stage');

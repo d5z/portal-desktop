@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
 import path from 'node:path';
 import { backgroundCoverage } from '../tests/support/desktop.mjs';
+import { isolatedPortalEnv } from '../tests/support/portal-env.mjs';
 import { portalSource, requirePortalSource } from './portal-source.mjs';
 
 const flags = new Set(process.argv.slice(2));
@@ -100,7 +101,7 @@ try {
   await step('being-panel-retention', process.execPath, ['tests/being-panel-retention.mjs']);
   // Some engine tests share process-level environment variables; serialize Rust tests.
   const rustArgs = ['test', '--locked', '-p', 'heart-portal', '--', '--test-threads=1'];
-  await step('portal-rust', 'cargo', rustArgs, source, { ...process.env, HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime') });
+  await step('portal-rust', 'cargo', rustArgs, source, isolatedPortalEnv({ HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime') }));
   if (!flags.has('--reuse-package')) {
     await npm('package', ['run', 'package']);
   }

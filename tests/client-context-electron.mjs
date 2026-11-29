@@ -8,6 +8,7 @@ import { _electron as electron } from 'playwright';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
+import { isolatedPortalEnv } from './support/portal-env.mjs';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-client-context-'));
 let application, portal;
@@ -101,11 +102,11 @@ try {
   assert.match(await invoke('context', 'scene-b'), /跨场景 Electron 历史/);
   await writeFile(path.join(directory, 'portal.toml'), `name = "client-context-fixture"\nworkspace = ${JSON.stringify(directory)}\nkits_enabled = false\n[tools]\nexec = true\ncustom_tools_enabled = false\n`);
   portal = spawn(path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'), ['--config', path.join(directory, 'portal.toml')], {
-    cwd: directory, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
+    cwd: directory, stdio: ['ignore', 'pipe', 'pipe'], env: isolatedPortalEnv({
       PORTAL_CONNECT_LINK: endpoint + '/?token=client-context-fixture',
       HEART_PORTAL_CLIENT_FILE: path.join(directory, 'client.json'),
       HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1',
-    },
+    }),
   });
   let diagnostics = '';
   portal.stderr.on('data', data => { diagnostics += data; });

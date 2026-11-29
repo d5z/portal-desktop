@@ -7,6 +7,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { PortalSupervisor } from '../desktop/main/portal/supervisor';
 import { parseConnection } from '../desktop/main/chat/connection';
+import { clearInheritedPortalEnv } from './support/portal-env.mjs';
+
+// PortalSupervisor builds the engine's environment from process.env.
+clearInheritedPortalEnv();
 
 const { WebSocketServer } = createRequire(import.meta.url)('ws');
 const data = (result: any) => JSON.parse(result.content.find((item: any) => item.type === 'text').text);

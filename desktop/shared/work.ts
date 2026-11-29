@@ -53,6 +53,17 @@ export interface WorkPlanVersion extends WorkPlanFields {
 }
 
 export interface WorkDeliveryFile { source: string; path: string; name: string; sha256: string; bytes: number }
+/** A delivery registered outside a run: the Being or a person says what was done and where the files are. */
+export interface WorkDelivery {
+  id: string;
+  version: number;
+  at: number;
+  summary: string;
+  files: WorkDeliveryFile[];
+  /** Self-reported by a Being, or confirmed by a person. Never an executor's receipt. */
+  source: Extract<WorkSource, 'self_report' | 'human_confirmed'>;
+  registeredBy: string;
+}
 export interface WorkExecutionVersion {
   resultId: string;
   taskId: string;
@@ -115,6 +126,8 @@ export interface WorkItem extends WorkItemFields {
   criteria?: WorkCriterion[];
   lastSource?: WorkSource;
   latestDelivery?: WorkDeliveryRef;
+  /** Deliveries registered outside a run, oldest first. Kept apart from executions so they never read as a run. */
+  deliveries?: WorkDelivery[];
 }
 
 // The current owner is mutable state. Every change is appended to ownerHistory.
@@ -155,7 +168,9 @@ export interface WorkWaiting {
 }
 
 /** The newest delivery of an item, read from its executions. */
-export interface WorkDeliveryRef { version: number; resultId: string; runId: string; at: number; files?: WorkDeliveryFile[] }
+export interface WorkDeliveryRef { version: number; resultId?: string; runId?: string; at: number; files?: WorkDeliveryFile[];
+  /** Present when the delivery was registered outside a run. */
+  deliveryId?: string; source?: Extract<WorkSource, 'self_report' | 'human_confirmed'>; registeredBy?: string }
 
 // Criteria are append-only and verdicts are immutable; a new judgement is a new verdict.
 export interface WorkCriterion { id: string; text: string; addedAt: number; addedBy: string }
@@ -278,7 +293,7 @@ export interface WorkItemView extends WorkItem {
 
 export interface WorkStateInput {
   /** The item's runs, oldest first. Queued and running ones are active; the last one tells whether the item failed. */
-  runs?: readonly { status: string; error?: string }[];
+  runs?: readonly { status: string; error?: string; at?: number }[];
   verdicts?: readonly WorkVerdict[];
   /** Defaults to the item's own waiting. */
   waiting?: WorkWaiting | null;
@@ -320,11 +335,12 @@ function workState(item: WorkItem, { runs = [], verdicts = [], waiting = item.wa
   if (item.stage === 'done') return { state: 'done', nextActor: 'nobody', reason: '已做完' };
   const active = runs.find(run => run.status === 'running' || run.status === 'queued');
   if (active) return { state: 'doing', nextActor: 'executor', reason: active.status === 'queued' ? '已经派出去，等执行器开始' : '执行器正在做' };
-  // A failed run with no newer run needs a person: nothing else will pick the item up.
-  const last = runs.at(-1);
-  if (last && Object.hasOwn(workFailedRuns, last.status)) return { state: 'waiting_you', nextActor: owner?.kind === 'being' ? 'being' : 'you',
-    reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
   const delivery = workLatestDelivery(item);
+  // A failed run with no newer delivery needs a person: nothing else will pick the item up. A delivery registered after it takes over.
+  const last = runs.at(-1);
+  if (last && Object.hasOwn(workFailedRuns, last.status) && (!delivery || delivery.at <= (last.at ?? Infinity)))
+    return { state: 'waiting_you', nextActor: owner?.kind === 'being' ? 'being' : 'you',
+      reason: `上一轮${workFailedRuns[last.status as keyof typeof workFailedRuns]}：${last.error?.trim() || '执行器没有给出错误信息'}` };
   if (delivery && item.acceptedDeliveryVersion !== delivery.version) {
     const results = workCriterionResults(item, verdicts);
     if (!results.length) return { state: 'waiting_check', nextActor: 'you', reason: `第 ${delivery.version} 版成果已就绪，等你检查` };

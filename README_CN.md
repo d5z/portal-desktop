@@ -134,6 +134,32 @@ npm run package
 npm run make
 ```
 
+在 macOS 的 `portal_exec` 中，Portal 内置的 Node 24.21.0 会排在 `PATH`
+最前。它的 hardened runtime 会执行 library validation；当它与 Rollup 原生
+模块的 Team ID 不一致时，就会报 `ERR_DLOPEN_FAILED`。这不是依赖损坏，
+不要重装 `node_modules`。`postinstall` 会把本地 `vitest` 和 `vite` 命令
+（`npx vitest`、`npx vite`、`node_modules/.bin/vitest`）指到 `scripts/` 里的包装。
+包装会说明上述原因和 `npm test`，并且不修改 Rollup 自己的文件，因此不会再带出
+optional dependencies/重装依赖的误导提示。
+
+`npm test` 在当前 Node 能加载 Rollup 时直接使用它；不能加载时改用系统 Node
+（`/opt/homebrew/bin/node` 或 `/usr/local/bin/node`）。如有需要，可用
+`PORTAL_DESKTOP_SYSTEM_NODE=/path/to/node` 指定路径。
+在 Portal 任务中可用下面的最小检查确认边界：
+
+```bash
+# 在 portal_exec 内运行：记录 Portal Node、系统 Node 和两者的 Team ID。
+npm run check:rollup-runtime
+
+# 用系统 Node 运行同一检查，应能成功加载 Rollup。
+/opt/homebrew/bin/node scripts/check-rollup-runtime.mjs
+
+# 不再手工拼 Vitest 命令；只跑受影响的测试也一样。
+npm test -- tests/work*.test.ts
+```
+
+第一条命令若报告 `ERR_DLOPEN_FAILED`，请通过 `npm test` 用系统 Node 重试。
+
 `package` 和 `make` 不替代测试。请在目标操作系统与架构上构建，产物位于 `out/`；当前流程不提供交叉编译或 universal 包。
 
 需要图形桌面和系统服务的集成检查单独运行：

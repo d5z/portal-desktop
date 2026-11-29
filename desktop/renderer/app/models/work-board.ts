@@ -97,7 +97,9 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
     : open ? (open > 1 ? `有 ${open} 条决定等你` : '有一条决定等你')
     : workStateReason(item, input);
   const last = runs.at(-1);
-  const failed = !!last && Object.hasOwn(workFailedRuns, last.status);
+  // A delivery registered after the failed run takes over, so the failure no longer describes where the task stands.
+  const failed = !!last && Object.hasOwn(workFailedRuns, last.status)
+    && (!item.latestDelivery || item.latestDelivery.at <= (last.endedAt ?? last.createdAt));
   // The executor's error closes the sentence unchanged. It is cut off whole, never reworded or shortened.
   const error = failed ? last.error?.trim() : undefined;
   const said = error && reason.endsWith(error) ? error : undefined;
