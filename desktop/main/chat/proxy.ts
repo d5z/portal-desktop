@@ -95,11 +95,19 @@ export class ChatProxy {
     };
     return { spent, send: async (message, autoRunLimit) => {
       if (spent(autoRunLimit)) return false;
-      this.gateChats.get(key)![autoRunLimit === undefined ? 'sent' : 'scheduled']++;
-      const response = await this.handle(new Request('beings://chat/api/chat/stream', { method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Portal-Being-Endpoint': endpoint, 'X-Portal-Scene-Id': sceneId }, body: JSON.stringify({ message }) }), true);
-      void response.body?.pipeTo(new WritableStream()).catch(() => {});
-      return response.ok;
+      // The place is taken before the message goes out, so two sends at once cannot both have the last one. It is
+      // given back when the Being did not take the message: a Heart that cannot be reached uses up nothing. Given
+      // back to the counts it was taken from: if the person spoke meanwhile, the chat has new ones.
+      const chat = this.gateChats.get(key)!, count = autoRunLimit === undefined ? 'sent' : 'scheduled';
+      chat[count]++;
+      let taken = false;
+      try {
+        const response = await this.handle(new Request('beings://chat/api/chat/stream', { method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Portal-Being-Endpoint': endpoint, 'X-Portal-Scene-Id': sceneId }, body: JSON.stringify({ message }) }), true);
+        void response.body?.pipeTo(new WritableStream()).catch(() => {});
+        taken = response.ok;
+      } finally { if (!taken) chat[count]--; }
+      return taken;
     } };
   }
   /** The turn-end gate, once the stream of a turn was read to its end. */
