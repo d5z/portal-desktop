@@ -110,13 +110,14 @@ async function liveBoard(adapters?: AgentAdapter[]) {
 const render = (board: WorkBoardModel, initial?: WorkBoardInitial) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: Date.now(), initial }));
 /**
  * The part of the page that lists the tasks of one pick. There is no menu of views (SPEC-UX2): what waits for the reader
- * (`mine`) is the block 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the block 在进行 with
- * every goal opened, and `all` is the page 全部 (`workPlace`).
+ * (`mine`) is the group 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the group 正在做 with
+ * every row opened, and `all` is the page 全部 (`workPlace`). A row of the home is two lines (SPEC-UX3): the reason is
+ * the first part of the second, and what is folded under 「详细」 is on the card in 全部 and on the page of the task.
  */
 const show = (board: WorkBoardModel, view: WorkBoardViewId) => workListed(render(board, workPlace(board, view)), view);
 const opened = async (board: WorkBoardModel, id: string) => { await board.load(); board.open(id); return render(board); };
-const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*card[^"]*" data-state="([^"]*)">.*?<\/li>/gs)]
-  .map(([whole]) => [/<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
+const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*(?:card|row)[^"]*"[^>]* data-state="([^"]*)"[^>]*>.*?<\/li>/gs)]
+  .map(([whole]) => [/<span class="[^"]*(?:cardTitle|rowTitle)[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
 const section = (html: string, id: string) => {
   const from = html.search(new RegExp(`<section[^>]*data-section="${id}"`));
   if (from < 0) throw new Error(`No block ${id}`);
@@ -132,9 +133,21 @@ const updates = (html: string) => [...section(html, 'events').matchAll(/<li( dat
 /** The line of a card that says why the task is where it is, and what is folded under it. */
 const why = (card: string) => {
   // S7d 2: what is folded is a quotation when an executor said it, and plain text when it is the client's own account.
-  const match = /<p class="[^"]*why[^"]*"[^>]*>(.*?)<\/p>(?:<details[^>]*><summary>详细<\/summary><(?:q|span)[^>]*>(.*?)<\/(?:q|span)><\/details>)?/s.exec(card);
+  const match = /<(?:p|span) class="[^"]*(?:why|rowWhy)[^"]*"[^>]*>(.*?)<\/(?:p|span)>(?:<details[^>]*><summary>详细<\/summary><(?:q|span)[^>]*>(.*?)<\/(?:q|span)><\/details>)?/s.exec(card);
   if (!match) throw new Error('No reason on the card');
   return { line: said(match[1]), quoted: /<q[^>]*>(.*?)<\/q>/s.exec(match[1])?.[1], folded: match[2] };
+};
+/**
+ * The card of a task in 全部, after its row on the home was read in the group of `view`. A row of the home is two lines
+ * and folds nothing (SPEC-UX3 3): what is folded under 「详細」 is on the card in 全部 and on the page of the task. The
+ * row says the same line as the card, in the same colour, so the card is read for the rest.
+ */
+const carded = (board: WorkBoardModel, view: WorkBoardViewId, title: string) => {
+  const row = cards(show(board, view)).get(title)!, card = cards(show(board, 'all')).get(title)!;
+  const { line, quoted } = why(card);
+  expect(why(row), title).toMatchObject({ line, quoted, folded: undefined });
+  expect(row, title).not.toContain('<details');
+  return card;
 };
 const event = (seq: number, type: WorkEvent['type'], fields: Partial<WorkEvent> = {}): WorkEvent =>
   ({ seq, id: `event_${seq}`, type, at: seq, workId: 'work_a', actor: { kind: 'being', display: '阿青' }, source: 'self_report', title: '（任务服务写的标题）', ...fields });
@@ -267,7 +280,7 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
 
     // The card says so, with what the client saw fail folded under 「详细」.
     await board.load();
-    const card = cards(show(board, 'mine')).get('跑一遍冒烟测试')!;
+    const card = carded(board, 'mine', '跑一遍冒烟测试');
     expect(why(card)).toEqual({ line: '没能开工：连不上执行器，过一会儿再试一次', quoted: undefined, folded: launch.error });
     expect(launch.error).toBe('Codex 现在连不上，这次没有开工。');
     expect(await opened(board, id)).toContain('连不上执行器，过一会儿再试一次');
@@ -300,7 +313,7 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     expect((await stored()).items.find(row => row.id === id)!.executions!.at(-1)).toMatchObject({ status: 'failed', lost: true, failure: { kind: 'executor_unreachable' } });
 
     await board.load();
-    const card = cards(show(board, 'mine')).get('给订单库加每晚自动备份')!;
+    const card = carded(board, 'mine', '给订单库加每晚自动备份');
     expect(why(card)).toEqual({ line: '上一轮失败：连不上执行器，过一会儿再试一次', quoted: undefined, folded: '执行器失联超过 15 分钟' });
   });
 

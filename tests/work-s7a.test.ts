@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
-import { workBlock, workListed, workPlace } from './support/work-home';
+import { workGroup, workListed, workPlace, workRows } from './support/work-home';
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkTaskCard } from '../desktop/renderer/app/components/work-task-card';
 import { WorkModel } from '../desktop/renderer/app/models/work';
@@ -57,15 +57,16 @@ async function liveBoard() {
 const render = (board: WorkBoardModel, initial?: WorkBoardInitial) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: board.mode === 'sample' ? NOW : Date.now(), initial }));
 /**
  * The part of the page that lists the tasks of one pick. There is no menu of views (SPEC-UX2): what waits for the reader
- * (`mine`) is the block 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the block 在进行 with
- * every goal opened, and `all` is the page 全部 (`workPlace`).
+ * (`mine`) is the group 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the group 正在做 with
+ * every row opened, and `all` is the page 全部 (`workPlace`). A row of the home is two lines (SPEC-UX3): the reason is
+ * the first part of the second, and what is folded under 「详细」 is on the card in 全部 and on the page of the task.
  */
 const show = (board: WorkBoardModel, view: WorkBoardViewId, state: 'open' | WorkUiState = 'open') => workListed(render(board, workPlace(board, view, state)), view);
 /** Every task card of the list on the page, by title. */
-const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*card[^"]*" data-state="([^"]*)">.*?<\/li>/gs)]
-  .map(([whole]) => [/<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
+const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*(?:card|row)[^"]*"[^>]* data-state="([^"]*)"[^>]*>.*?<\/li>/gs)]
+  .map(([whole]) => [/<span class="[^"]*(?:cardTitle|rowTitle)[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
 /** The lines under a card's first row: the reason, and who closed it. */
-const reasons = (card: string) => [...card.matchAll(/<p class="[^"]*why[^"]*"( data-yours="true")?>(.*?)<\/p>/gs)].map(([, yours, text]) => ({ yours: !!yours, text: said(text) }));
+const reasons = (card: string) => [...card.matchAll(/<(?:p|span) class="[^"]*(?:why|rowWhy)[^"]*"( data-yours="true")?>(.*?)<\/(?:p|span)>/gs)].map(([, yours, text]) => ({ yours: !!yours, text: said(text) }));
 const section = (html: string, id: string) => {
   const from = html.search(new RegExp(`<section[^>]*data-section="${id}"`));
   if (from < 0) throw new Error(`No block ${id}`);
@@ -328,10 +329,11 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
       ['turn_ended', 'being', '先不做了，放回去', reason, 'any'],
       ['owner_changed', 'being', '放回待认领，等人来接', reason, undefined],
     ]);
-    // On the page: the card says nobody is responsible and how to take it; 动态 says who put it back and why.
-    const card = cards(show(board, 'unclaimed')).get('核对报名表的导出')!;
+    // On the page: the row of the home says how to take it, and the card in 全部 says the same and that nobody is responsible,
+    // where a card says who is; 动态 says who put it back and why.
+    const row = cards(show(board, 'unclaimed')).get('核对报名表的导出')!, card = cards(show(board, 'all')).get('核对报名表的导出')!;
     expect(card).toContain('aria-label="负责人：待认领。点开交接"');
-    expect(reasons(card)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责。点「待认领」，交给自己或别人。` }]);
+    for (const html of [row, card]) expect(reasons(html)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责。点「待认领」，交给自己或别人。` }]);
     board.open(id);
     // S7d 7: the two updates carry one reason, and 动态 lists them as one line, the second. The record above still has both.
     expect(updates(render(board)).slice(-2).map(row => [row.title, row.detail])).toEqual([['系统：执行结束：放下了，没做完', ''], ['Being：放回待认领，等人来接', reason]]);
@@ -380,7 +382,7 @@ describe('S7a 1.5 every task that is not over says why it is where it is', () =>
         // It takes the colour of the reader's own move only when the move is theirs.
         expect(reasons(card)[0].yours, `${view} · ${title}`).toBe(board.tasks.find(row => row.item.title === title)!.nextActor === 'you');
       }
-      expect(html, view).not.toMatch(/<p class="[^"]*why[^"]*"[^>]*><\/p>/);
+      expect(html, view).not.toMatch(/<(p|span) class="[^"]*(?:why|rowWhy)[^"]*"[^>]*><\/\1>/);
     }
     for (const state of ['done', 'cancelled'] as const) {
       const list = cards(show(board, 'all', state));
@@ -540,14 +542,14 @@ describe('S7a 1.11 the number of all tasks and the number over the list', () => 
     expect(open.title).toBe(`全部筛选后 ${open.rows} 个，共 ${open.left} 个`);
     const done = counts(show(board, 'all', 'done'), board);
     expect(done.title).toBe(`全部筛选后 ${done.rows} 个，共 ${done.left} 个`);
-    // The blocks of the home count what they list, so one number is all there is to say: a row for each task of 等你,
-    // and in 在进行 a row for each goal and each task that stands alone.
+    // The groups of the home count what they list, so one number is all there is to say: a row for each task of 等你,
+    // and in 正在做 a row for each task that is not below another one of the group.
     board.show('home');
     const home = render(board);
-    for (const block of ['waiting', 'flight'] as const) {
-      const html = workBlock(home, block), rows = html.match(/<li class="[^"]*(?:card|group)[^"]*"/g)!.length;
-      expect(rows, block).toBeGreaterThan(0);
-      expect(said(/<h2[^>]*>(.*?)<\/h2>/s.exec(html)![1]), block).toMatch(new RegExp(`^[^0-9]+ ${rows}$`));
+    for (const group of ['waiting', 'doing'] as const) {
+      const html = workGroup(home, group), rows = workRows(html).length;
+      expect(rows, group).toBeGreaterThan(0);
+      expect(said(/<h2[^>]*>(.*?)<\/h2>/s.exec(html)![1]), group).toMatch(new RegExp(`^[^0-9]+${rows} 件$`));
     }
   });
 

@@ -32,10 +32,19 @@ export interface WorkBoardData {
 /** 发生了什么 / 为什么 / 下一步点哪里. Every failure the board shows carries all three. */
 export interface WorkProblem { what: string; why: string; next: string }
 
-/** The ways `workViewTasks` picks tasks out. None of them is a place to go to: the home reads them for its blocks, and 全部 is the last. */
+/** The ways `workViewTasks` picks tasks out. None of them is a place to go to: the home reads 等你 from the first, and 全部 is the last. */
 export type WorkBoardViewId = 'mine' | 'doing' | 'unclaimed' | 'all';
 /** The two pages of the board: the home, and every task behind its filters. */
 export type WorkBoardPage = 'home' | 'all';
+/**
+ * The two ways to look at the home: by who has to move (`progress`), or by what the work is for (`goals`). The list,
+ * the rows and the tasks are the same in both; what differs is what the rows are grouped by.
+ */
+export type WorkLens = 'progress' | 'goals';
+/** Where the reader's choice of the two is kept. It is the reader's, not a Being's: one key for the whole client. */
+export const workLensKey = 'work.home.lens';
+/** What was kept, read as a choice. Nothing kept, or anything that is not one of the two, is `progress`. */
+export const workLensOf = (kept: string | null): WorkLens => kept === 'goals' ? 'goals' : 'progress';
 /** `project` and `goal` are an ID, `unassigned` for the tasks that have none, or empty for all of them. */
 export interface WorkBoardFilter { state: 'open' | WorkUiState; owner: string; project: string; goal: string }
 
@@ -379,70 +388,6 @@ export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardVie
     .sort((a, b) => byState(a, b) || b.lastActionAt - a.lastActionAt);
 }
 
-/**
- * The row of a goal, in 在进行 or in 最近做完. `done` of `total` counts every task under the goal but the cancelled
- * ones, and `under` counts those too.
- *
- * In 在进行, `tasks` are the tasks under the goal that are not over and do not wait for the reader, which is what the
- * row lists when it is opened: the ones that do are in 等你 and are counted here (`waiting`), so that a task is on the
- * home once. `lastActionAt` is the last action on any task under it, or, with no task under it, when the goal was
- * written last.
- *
- * In 最近做完, `tasks` are the tasks that were done under the goal, newest first, and `lastActionAt` is when the goal
- * was marked done.
- */
-export interface WorkGoalRow { kind: 'goal'; goal: WorkGoal; tasks: WorkTaskView[]; done: number; total: number; under: number; waiting: number; lastActionAt: number }
-/**
- * One row of 在进行: a goal, or a task under no goal and below no other task. The tasks below such a task (`children`)
- * are on its row, never rows of their own.
- */
-export type WorkHomeRow = WorkGoalRow | { kind: 'task'; task: WorkTaskView; children: WorkTaskView[] };
-/** The home in three lists, by who has to move: the reader, somebody else, nobody any more. */
-export interface WorkHome { waiting: WorkTaskView[]; inFlight: WorkHomeRow[]; doneGoals: WorkGoalRow[]; recentDone: WorkTaskView[] }
-const everyOpen: WorkBoardFilter = { state: 'open', owner: '', project: '', goal: '' };
-/**
- * What the home shows. 等你 is every task that waits for the reader, wherever it is kept: under a goal, below another
- * task. 在进行 is what is not over and not in 等你, one row for a goal and one for a task that stands alone, newest
- * action first. A goal stays a row while any task under it is not over, also when all of those wait for the reader:
- * its row says how many do, and lists none of them a second time. A goal that is not marked done is a row whatever is
- * under it: with no task yet it is where the first one is added, and with every task over it waits to be marked done.
- * 最近做完 is the goals that were marked done and have no task left, newest first, and then the ten tasks that were
- * done last and are not under one of those goals: the row of the goal lists them.
- */
-export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals'>): WorkHome {
-  const open = workViewTasks(tasks, 'all', everyOpen);
-  const moving = (task: WorkTaskView) => !finished(task) && task.nextActor !== 'you';
-  const counted = data.goals.map(goal => {
-    const under = tasks.filter(task => task.goal?.id === goal.id);
-    return { goal, under, left: open.filter(task => task.goal?.id === goal.id),
-      done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length };
-  });
-  const goals = counted.filter(({ goal, left }) => left.length || goal.status === 'active').map(({ goal, under, left, done, total }): WorkGoalRow => ({
-    kind: 'goal', goal, tasks: left.filter(moving), done, total, under: under.length,
-    waiting: left.filter(task => task.nextActor === 'you').length,
-    lastActionAt: under.length ? Math.max(...under.map(task => task.lastActionAt)) : goal.updatedAt,
-  }));
-  const doneGoals = counted.filter(({ goal, left }) => goal.status === 'done' && !left.length).sort((a, b) => b.goal.updatedAt - a.goal.updatedAt).slice(0, 10)
-    .map(({ goal, under, done, total }): WorkGoalRow => ({
-      kind: 'goal', goal, done, total, under: under.length, waiting: 0, lastActionAt: goal.updatedAt,
-      tasks: under.filter(task => task.state === 'done').sort((a, b) => b.item.closed!.at - a.item.closed!.at),
-    }));
-  const listed = new Set(doneGoals.map(row => row.goal.id));
-  // A task that is not over is under the goal of the task above it. So the tasks above one that is under no goal are all here.
-  const loose = tasks.filter(task => !task.goal);
-  const above = (task: WorkTaskView) => loose.find(row => row.item.id === task.item.parentId);
-  const root = (task: WorkTaskView): WorkTaskView => { const up = above(task); return up ? root(up) : task; };
-  const alone = loose.filter(task => !above(task))
-    .map((task): WorkHomeRow & { kind: 'task' } => ({ kind: 'task', task, children: loose.filter(row => row !== task && root(row) === task) }))
-    .filter(row => [row.task, ...row.children].some(moving));
-  const at = (row: WorkHomeRow) => row.kind === 'goal' ? row.lastActionAt : Math.max(row.task.lastActionAt, ...row.children.map(task => task.lastActionAt));
-  return {
-    waiting: workViewTasks(tasks, 'mine', everyOpen),
-    inFlight: [...goals, ...alone].sort((a, b) => at(b) - at(a)),
-    doneGoals,
-    recentDone: tasks.filter(task => task.state === 'done' && !listed.has(task.goal?.id || '')).sort((a, b) => b.item.closed!.at - a.item.closed!.at).slice(0, 10),
-  };
-}
 /** Nothing to show yet: no task and no goal. A project alone is a directory with nothing to do in it, and the reader still starts from nothing. */
 export const workHomeEmpty = (data: Pick<WorkBoardData, 'items' | 'goals'>) => !data.items.length && !data.goals.length;
 
@@ -557,6 +502,10 @@ const seenKey = (endpoint: string) => `beings:work-seen:${endpoint}`;
 
 export class WorkBoardModel extends Store {
   page: WorkBoardPage = 'home';
+  /** How the home is grouped. Only the reader changes it, and it stays as they left it. */
+  lens: WorkLens = workLensOf(localStorage.getItem(workLensKey));
+  /** The row of the home whose preview is open, by where the row is on the page. One at a time. */
+  peekId = '';
   filter: WorkBoardFilter = { state: 'open', owner: '', project: '', goal: '' };
   mode: 'live' | 'sample' = 'live';
   /** Why sample tasks are on screen instead of real ones. */
@@ -592,9 +541,12 @@ export class WorkBoardModel extends Store {
   constructor(readonly work: WorkModel, private readonly now: () => number = Date.now, private readonly sampleOf: (now: number) => WorkBoardData = workSample) { super(); }
 
   get openId() { return this.work.itemId; }
-  open(id: string) { this.problem = undefined; this.leaveRules(); this.work.select(id); this.changed(); }
+  open(id: string) { this.problem = undefined; this.peekId = ''; this.leaveRules(); this.work.select(id); this.changed(); }
   /** Go to the home or to 全部. Whatever was open over it, a task or 「规则与设置」, is put away. */
-  show(page: WorkBoardPage) { this.page = page; this.problem = undefined; this.leaveRules(); if (this.openId) this.work.select(''); this.changed(); }
+  show(page: WorkBoardPage) { this.page = page; this.problem = undefined; this.peekId = ''; this.leaveRules(); if (this.openId) this.work.select(''); this.changed(); }
+  setLens(lens: WorkLens) { this.lens = lens; this.peekId = ''; localStorage.setItem(workLensKey, lens); this.changed(); }
+  /** Open the preview of a row, or close it when it is the one that is open. Opening one closes the other. */
+  peek(row: string) { this.peekId = this.peekId === row ? '' : row; this.changed(); }
   /** The settings, the keywords and the rules: the task service's, or the sample ones. Absent until they are read. */
   get settings() { return this.mode === 'sample' ? this.sample?.settings : this.config; }
   /** The authorization rules of this Being, revoked ones too. */

@@ -170,13 +170,14 @@ async function liveBoard(adapters?: AgentAdapter[]) {
 const render = (board: WorkBoardModel, initial?: WorkBoardInitial) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: Date.now(), initial }));
 /**
  * The part of the page that lists the tasks of one pick. There is no menu of views (SPEC-UX2): what waits for the reader
- * (`mine`) is the block 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the block 在进行 with
- * every goal opened, and `all` is the page 全部 (`workPlace`).
+ * (`mine`) is the group 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the group 正在做 with
+ * every row opened, and `all` is the page 全部 (`workPlace`). A row of the home is two lines (SPEC-UX3): the reason is
+ * the first part of the second, and what is folded under 「详细」 is on the card in 全部 and on the page of the task.
  */
 const show = (board: WorkBoardModel, view: WorkBoardViewId) => workListed(render(board, workPlace(board, view)), view);
 const opened = async (board: WorkBoardModel, id: string) => { await board.load(); board.open(id); return render(board); };
-const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*card[^"]*" data-state="([^"]*)">.*?<\/li>/gs)]
-  .map(([whole]) => [/<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
+const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*(?:card|row)[^"]*"[^>]* data-state="([^"]*)"[^>]*>.*?<\/li>/gs)]
+  .map(([whole]) => [/<span class="[^"]*(?:cardTitle|rowTitle)[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
 const section = (html: string, id: string) => {
   const from = html.search(new RegExp(`<section[^>]*data-section="${id}"`));
   if (from < 0) throw new Error(`No block ${id}`);
@@ -196,10 +197,22 @@ const updates = (html: string) => [...section(html, 'events').matchAll(/<li( dat
  * `stalled` is the mark the colour of a start that never happened hangs on; `yours` the one of the reader's own move.
  */
 const why = (card: string) => {
-  const match = /<p class="[^"]*why[^"]*"([^>]*)>(.*?)<\/p>(?:<details[^>]*><summary>详细<\/summary><(q|span)[^>]*>(.*?)<\/(?:q|span)><\/details>)?/s.exec(card);
+  const match = /<(?:p|span) class="[^"]*(?:why|rowWhy)[^"]*"([^>]*)>(.*?)<\/(?:p|span)>(?:<details[^>]*><summary>详细<\/summary><(q|span)[^>]*>(.*?)<\/(?:q|span)><\/details>)?/s.exec(card);
   if (!match) throw new Error('No reason on the card');
   return { line: said(match[2]), quoted: /<q[^>]*>(.*?)<\/q>/s.exec(match[2])?.[1], folded: match[4], foldedAs: match[3],
     stalled: match[1].includes('data-stalled="true"'), yours: match[1].includes('data-yours="true"') };
+};
+/**
+ * The card of a task in 全部, after its row on the home was read in the group of `view`. A row of the home is two lines
+ * and folds nothing (SPEC-UX3 3): what is folded under 「详細」 is on the card in 全部 and on the page of the task. The
+ * row says the same line as the card, in the same colour, so the card is read for the rest.
+ */
+const carded = (board: WorkBoardModel, view: WorkBoardViewId, title: string) => {
+  const row = cards(show(board, view)).get(title)!, card = cards(show(board, 'all')).get(title)!;
+  const { line, quoted, stalled, yours } = why(card);
+  expect(why(row), title).toMatchObject({ line, quoted, stalled, yours, folded: undefined });
+  expect(row, title).not.toContain('<details');
+  return card;
 };
 const event = (seq: number, type: WorkEvent['type'], fields: Partial<WorkEvent> = {}): WorkEvent =>
   ({ seq, id: `event_${seq}`, type, at: seq, workId: 'work_a', actor: { kind: 'being', display: '阿青' }, source: 'self_report', title: '（任务服务写的标题）', ...fields });
@@ -309,7 +322,7 @@ describe('S7d 2 what is said when an executor cannot be started', () => {
     await patrol();
     expect(await read(id)).toMatchObject({ label: '等你', failure: { kind: 'executor_unreachable' } });
     await board.load();
-    const card = cards(show(board, 'mine')).get('给订单库加每晚自动备份')!;
+    const card = carded(board, 'mine', '给订单库加每晚自动备份');
     expect(why(card)).toMatchObject({ line: `上一轮失败：${unreachableLine}`, quoted: undefined, folded: '执行器失联超过 15 分钟', foldedAs: 'span', stalled: false });
     expect(card).not.toContain('<q');
     // The round on the page of the task says the sentence. A lost round has no words of anyone's kept with it, so nothing is folded there.
@@ -341,7 +354,7 @@ describe('S7d 3 「详细」 is there only when the whole says more than the lin
     const whole = '导出目录读不出来：EACCES exports/。我没有改任何文件。';
     await report(native[1].id, 'failed', whole);
     await board.load();
-    const all = cards(show(board, 'mine'));
+    const all = new Map(['跑一遍冒烟测试', '把导出改成四列'].map(title => [title, carded(board, 'mine', title)]));
     // One sentence: the line is all of it. There is no 「详细」, so nothing opens on the same sentence again.
     expect(why(all.get('跑一遍冒烟测试')!)).toMatchObject({ line: '上一轮失败：三个用例没过', quoted: '三个用例没过', folded: undefined });
     expect(all.get('跑一遍冒烟测试')).not.toContain('<details');
@@ -410,7 +423,7 @@ describe('S7d 4 「执行器没有登录」 comes from a mark the adapter writes
     for (const row of await eventsOf(unmarked)) expect(row).not.toHaveProperty('failure');
 
     await board.load();
-    const all = cards(show(board, 'mine'));
+    const all = new Map(['整理这一版的发布说明', '核对登录接口的鉴权'].map(title => [title, carded(board, 'mine', title)]));
     expect(why(all.get('整理这一版的发布说明')!)).toMatchObject({ line: `上一轮失败：${notSignedInLine}`, quoted: undefined, folded: words, foldedAs: 'q' });
     expect(why(all.get('核对登录接口的鉴权')!)).toMatchObject({ line: '上一轮失败：登录接口返回 401 Unauthorized：测试账号的令牌过期了', quoted: '登录接口返回 401 Unauthorized：测试账号的令牌过期了', folded: raw, foldedAs: 'q' });
     expect(said(all.get('核对登录接口的鉴权')!)).not.toContain('没有登录');
@@ -687,7 +700,7 @@ describe('S7d 9 a request that was not answered in time is its own kind, and is 
 
     // The card: the sentence, and under 「详细」 what the client saw, in its own words and no quotation.
     await board.load();
-    const card = cards(show(board, 'mine')).get(title)!;
+    const card = carded(board, 'mine', title);
     expect(why(card)).toMatchObject({ line: `没能开工：${noReplyLine}`, quoted: undefined, folded: saw, foldedAs: 'span', yours: true });
     const page = await opened(board, id);
     for (const html of [card, page, show(board, 'all')]) expect(said(html)).not.toContain('连不上执行器');
@@ -728,7 +741,7 @@ describe('S7d 9 a request that was not answered in time is its own kind, and is 
     expect(failed).toMatchObject({ failure: { kind: 'executor_unreachable' }, detail: expect.stringContaining(`${unreachableLine}。`) });
     expect(await read(id)).toMatchObject({ label: '排队中', nextActor: 'you', stateReason: `没能开工：${unreachableLine}`, failure: { kind: 'executor_unreachable' } });
     await board.load();
-    const card = cards(show(board, 'mine')).get(title)!;
+    const card = carded(board, 'mine', title);
     expect(why(card)).toMatchObject({ line: `没能开工：${unreachableLine}`, foldedAs: 'span' });
     for (const html of [card, await opened(board, id)]) expect(said(html)).not.toContain('一直没回话');
   }, 30_000);

@@ -55,37 +55,31 @@ export function WorkFailureLine({ words }: { words: Pick<WorkTaskView, 'plain' |
  *
  * A start that never got to a run and that is not the reader's to try again, a Being's dispatch, is drawn in a colour
  * of its own (S7d 1): its state word stays what it is, and so does the view it is listed in.
- *
- * `origin` is the goal the task counts for, where the task is listed away from it: it closes the line, after a dot, in
- * the colour of what is beside the point. The line stays one line, and where the task is done stays the word on the row.
  */
-export function WorkWhy({ task, origin }: { task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'first' | 'nextActor' | 'stalled'>; origin?: string }) {
+export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'first' | 'nextActor' | 'stalled'> }) {
   return <>
-    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{task.why}<WorkFailureLine words={task} />
-      {origin && <span className={styles.whyGoal}> · {origin}</span>}</p>
+    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{task.why}<WorkFailureLine words={task} /></p>
     {task.said && <WorkSaid said={task.said} />}
     {task.more && <WorkMore text={task.more} />}
   </>;
 }
 
 /**
- * One line that can be read in full; a second line says why the task is in its state, whatever the state, for every task that is not over.
+ * The row of a task in 全部. One line that can be read in full; a second line says why the task is in its state,
+ * whatever the state, for every task that is not over.
  *
  * The project is where the task is done, and on the row it is one small word: pressing it lists the tasks of that
- * project (`onProject`). Where a task is listed away from what it is kept under, the second line ends with the goal it
- * counts for (`origin`): a task that is not over always has that line, and only such a task is listed away from its goal.
+ * project (`onProject`).
  */
-export function WorkTaskCard({ task, now, origin, below, fresh, onOpen, onOwner, onClaim, onNote, onReopen, onProject, children }: {
-  task: WorkTaskView; now: number; origin?: string;
-  /** The row is listed under the row of a goal or of the task above it. */
-  below?: boolean;
+export function WorkTaskCard({ task, now, fresh, onOpen, onOwner, onClaim, onNote, onReopen, onProject, children }: {
+  task: WorkTaskView; now: number;
   /** The task was sent a moment ago: its row is marked for the reader to find. */
   fresh?: boolean;
   onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void;
   /** Given for a closed task: the reader takes the close back. */
   onReopen?: () => void; onProject?: () => void; children?: ReactNode;
 }) {
-  return <li className={[styles.card, below && styles.below, fresh && styles.fresh].filter(Boolean).join(' ')} data-state={task.state}>
+  return <li className={fresh ? `${styles.card} ${styles.fresh}` : styles.card} data-state={task.state}>
     <div className={styles.cardRow}>
       <button type="button" className={styles.cardMain} onClick={onOpen}>
         <WorkStateMark state={task.state} label={task.label} />
@@ -95,7 +89,7 @@ export function WorkTaskCard({ task, now, origin, below, fresh, onOpen, onOwner,
         aria-label={`在「${task.project.name}」里做。点开看这个项目的任务`} onClick={onProject}>{task.project.name}</button>}
       <WorkOwnerButton owner={task.owner} onClick={onOwner} />
       <span className={styles.cardEnd}>
-        <span className={styles.cardTime}>最后动作 {workAgo(task.lastActionAt, now)}</span>
+        <span className={styles.cardTime}>{workAgo(task.lastActionAt, now)}</span>
         <span className={styles.quick} role="group" aria-label={`「${task.item.title}」的快捷动作`}>
           <button type="button" onClick={onClaim}>接手</button>
           <button type="button" onClick={onNote}>留言</button>
@@ -104,7 +98,7 @@ export function WorkTaskCard({ task, now, origin, below, fresh, onOpen, onOwner,
         </span>
       </span>
     </div>
-    {task.why && <WorkWhy task={task} origin={origin} />}
+    {task.why && <WorkWhy task={task} />}
     {task.closedBy && <p className={styles.why}>{task.closedBy}</p>}
     {children}
   </li>;

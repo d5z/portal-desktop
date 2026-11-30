@@ -6,7 +6,20 @@
   --board-you: #a14d08;
   --board-you-surface: #a14d0812;
   --board-stalled: #b3261e;
+
+  // The rails of the home: somebody else has to move, and nobody any more. The reader's own is `--board-you`.
+  --board-doing: #2b6cb0;
+  --board-over: color-mix(in srgb, var(--secondary) 45%, transparent);
   --board-radius: 8px;
+
+  // What the board is drawn on. A title that stays put while rows pass under it, and a preview over the rows, are filled with it.
+  --board-ground: var(--bg);
+
+  // The room over the column. A title that stays put goes up into it, to the very top of the pane.
+  --board-top: 20px;
+
+  // Where the titles of the rows of the home start: after the rail and the triangle that opens what is under a row.
+  --board-gutter: 32px;
 
   // One reading column. Past this width the eye starts again at the far edge and the reason line stops being read.
   --board-measure: 940px;
@@ -83,6 +96,7 @@
   --board-you: #f2a55c;
   --board-you-surface: #f2a55c1f;
   --board-stalled: #ff8a80;
+  --board-doing: #7db4ee;
 }
 .board .primary {
   border-color: transparent;
@@ -141,7 +155,7 @@
 
   // One column in the middle of the pane. Every child starts at its left edge and stops at one reading measure, so
   // the home, 全部 and a task begin in the same place.
-  padding: 20px max(24px, calc((100% - var(--board-measure)) / 2)) 40px;
+  padding: var(--board-top) max(24px, calc((100% - var(--board-measure)) / 2)) 40px;
   overflow-y: auto;
 
   // A list is as tall as its rows and the column scrolls: left to shrink, a long list is cut off at the bottom of the pane.
@@ -152,7 +166,7 @@
   }
 }
 
-// The home. Above the box: the title before there is anything, and the one way to 全部.
+// The home before there is anything: its title over the box, and the one way to 全部.
 .homeTop,
 .listHead {
   display: flex;
@@ -184,33 +198,378 @@
   font-size: 13px;
 }
 
-// The blocks of the home. A title is a word and a number, and nothing else.
-.block {
+// The one line over the home, 48px tall: where things stand on the left, and on the right the few words that open what
+// else there is to know, and the two ways to look at the list.
+.homeBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+}
+.homeStatus {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board .barNote {
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 1px 8px;
+  border-color: transparent;
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--secondary);
+  font-size: 12px;
+  white-space: nowrap;
+
+  &[data-tone='sample'] {
+    background: var(--board-you-surface);
+    color: var(--board-you);
+  }
+  &[data-failed] {
+    color: var(--error);
+  }
+}
+
+// The two ways to look at the list, as one control of two halves. The half that is on is filled.
+.lens {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--board-radius);
+
+  button {
+    min-height: 26px;
+    padding: 2px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--secondary);
+    font-size: 13px;
+  }
+  button[aria-pressed='true'] {
+    background: var(--selected);
+    color: var(--text);
+    font-weight: 600;
+  }
+}
+
+// A group of the list: a title that stays at the top of the pane while its rows pass under it, and the rows. The pane
+// scrolls inside its own padding, so the top of the pane is that much above where its content starts.
+.group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
 }
-.blockTitle {
+.groupTitle,
+.goalTitle {
+  position: sticky;
+  z-index: 2;
+  top: calc(-1 * var(--board-top));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--board-ground);
+}
+
+// The title of a group that is a word: small and quiet, the count at the far end. It starts where the titles of the rows start.
+.groupTitle {
+  min-height: 28px;
+  padding-inline-start: var(--board-gutter);
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.groupCount {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.board .groupToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-inline-start: calc(8px - var(--board-gutter));
+  padding: 0 8px 0 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+// The title of a group that is a goal: its name, with a rail 4px wide before it.
+.goalTitle {
+  min-height: 40px;
+  font-size: 16px;
+  font-weight: 600;
+
+  &::before {
+    position: absolute;
+    inset-block: 8px;
+    inset-inline-start: 0;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--board-doing);
+    content: '';
+  }
+  &[data-rail='waiting']::before {
+    background: var(--board-you);
+  }
+}
+.board .goalName {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board button.goalName:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+// Under the rows of a goal: what to do when it has none, and the way to add one.
+.groupFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 8px 0 8px var(--board-gutter);
+  color: var(--secondary);
+  font-size: 12px;
+}
+.homeEnd {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+// The rows of the home. One kind of row, 52px tall and two lines, never a third: the title, and under it one run of
+// words. What tells the rows apart is the rail: the reader has to move, somebody else does, nobody any more.
+// The line between two rows starts where the titles start.
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding-inline-start: var(--board-gutter);
+  transition: background 120ms ease;
+
+  &::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 3px;
+    background: var(--board-over);
+    content: '';
+  }
+  &[data-rail='waiting']::before {
+    background: var(--board-you);
+  }
+  &[data-rail='doing']::before {
+    background: var(--board-doing);
+  }
+  & + &::after,
+  & + .rowMore::after {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--board-gutter) 0;
+    height: 1px;
+    background: var(--line);
+    content: '';
+  }
+  &:hover,
+  &:focus-within {
+    background: var(--hover);
+  }
+
+  // A row under the row it belongs to starts a step in, and so does the line over it.
+  &[data-depth='1'] {
+    padding-inline-start: calc(var(--board-gutter) + 16px);
+  }
+  &[data-depth='2'] {
+    padding-inline-start: calc(var(--board-gutter) + 32px);
+  }
+  &[data-depth='1']::after {
+    inset-inline-start: calc(var(--board-gutter) + 16px);
+  }
+  &[data-depth='2']::after {
+    inset-inline-start: calc(var(--board-gutter) + 32px);
+  }
+}
+
+// The triangle that opens what is under a row, or shuts a group. It sits in the gutter before the title.
+.board .rowFold {
+  position: absolute;
+  inset-inline-start: 6px;
+  display: grid;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--secondary);
+}
+.board .row[data-depth='1'] > .rowFold {
+  inset-inline-start: 22px;
+}
+.board .goalTitle > .rowFold {
+  position: static;
+  flex-shrink: 0;
+  margin-inline: 6px -6px;
+}
+.foldMark {
+  flex-shrink: 0;
+  transition: transform 120ms ease;
+
+  &[data-open] {
+    transform: rotate(90deg);
+  }
+}
+
+// The whole row is the way into the task.
+.board .rowMain {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: start;
+}
+.rowTitle {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The second line is one run of words with a dot between its parts: no columns, nothing lined up. When it is too long
+// the reason gives way first, so that what the task is for and when it last moved stay readable.
+.rowMeta {
+  display: flex;
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.rowWhy,
+.rowPlace {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rowWhy {
+  flex: 0 100 auto;
+
+  // A Being's dispatch that never got to a run: the line that says so takes the colour of something that went wrong.
+  &[data-stalled] {
+    color: var(--board-stalled);
+  }
+  .said {
+    color: inherit;
+  }
+}
+.rowPlace {
+  flex: 0 1 auto;
+}
+.rowFact,
+.rowDot {
+  flex: none;
+}
+.rowDot {
+  white-space: pre;
+}
+
+// The one thing at the far end of a row: the reader's word, or the mark that opens the preview.
+.board .rowConfirm {
+  flex-shrink: 0;
+  margin-inline: 12px 4px;
+}
+.board .rowPeek {
+  flex-shrink: 0;
+  width: 36px;
+  min-height: 36px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--secondary);
+  font-size: 18px;
+  line-height: 1;
+
+  &[aria-expanded='true'] {
+    color: var(--text);
+    transform: rotate(90deg);
+  }
+}
+.rowMore {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline-start: var(--board-gutter);
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+// The preview of a row hangs under it, over the rows that follow: nothing in the list moves when it opens.
+.peek {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(100% - 4px);
+  inset-inline: var(--board-gutter) 8px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--board-radius);
+  background: var(--board-ground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+  font-size: 13px;
+  line-height: 1.55;
+  cursor: default;
+}
+
+// Three lines of what was reported, and no more: the rest is in the task.
+.peekSaid {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.peekFoot {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.recent {
-  > summary {
-    width: fit-content;
-    color: var(--secondary);
-    cursor: pointer;
-    list-style: none;
-
-    &::-webkit-details-marker {
-      display: none;
-    }
-  }
-  &[open] > summary {
-    margin-bottom: 8px;
-  }
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--secondary);
+  font-size: 12px;
 }
 .listTitle {
   display: flex;
@@ -326,7 +685,8 @@
   }
 }
 
-// One-sentence dispatch. The line under the box says what was sent and what the sentence left out.
+// One-sentence dispatch: one row 40px tall, the box and its button. The line under it, when there is one, says what
+// was sent and what the sentence left out.
 .dispatch {
   display: flex;
   flex-wrap: wrap;
@@ -335,7 +695,10 @@
   input {
     flex: 1;
     min-width: 0;
-    min-height: 36px;
+    height: 40px;
+  }
+  > button {
+    height: 40px;
   }
 }
 .dispatched,
@@ -404,10 +767,8 @@
   background: none;
   transition: background 120ms ease;
 
-  // A rail, not a second frame: the row that waits on the reader is the one the eye finds first. On the home that is
-  // every row of 等你, and no row of 在进行: a task that waits and is a row there too, for the tasks below it, has its rail in 等你, above.
-  :where([data-block='waiting']) &,
-  &:where([data-state='waiting_you'], [data-state='waiting_check']):not(:where([data-block='flight']) *) {
+  // A rail, not a second frame: the row that waits on the reader is the one the eye finds first.
+  &:where([data-state='waiting_you'], [data-state='waiting_check']) {
     &::before {
       position: absolute;
       inset-block: 0;
@@ -444,11 +805,6 @@
   }
 }
 
-// A row listed under the row of its goal, or of the task above it, starts a step in.
-.below {
-  padding-inline-start: 26px;
-}
-
 // The task that was sent a moment ago, for as long as it takes to find it.
 .fresh {
   animation: fresh 2s ease-out;
@@ -461,107 +817,6 @@
   to {
     background: transparent;
   }
-}
-
-// A goal is a row like a task: as tall, in the same frame, with no fill and no edge of its own. What tells it apart is
-// the word 目标 where a task has its state, behind the triangle that opens it, and how far along it is at the end of the line.
-.group {
-  padding: 0 4px;
-  transition: background 120ms ease;
-
-  &:hover {
-    background: var(--hover);
-  }
-}
-.board .groupMain {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  text-align: start;
-}
-.groupLine {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-
-  .cardTitle {
-    flex: 1;
-  }
-}
-.fold {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-
-  // The column a task has its state in, and its word set like the word of a state: the titles of both kinds of row
-  // start at one edge. The word is never coloured: it says what the row is, not where it stands.
-  min-width: 86px;
-  color: var(--secondary);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.foldMark {
-  flex-shrink: 0;
-  transition: transform 120ms ease;
-
-  &[data-open] {
-    transform: rotate(90deg);
-  }
-}
-.progress {
-  flex-shrink: 0;
-  color: var(--secondary);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.groupNote {
-  display: flex;
-  gap: 6px;
-  margin-top: -8px;
-  padding: 0 12px 12px calc(12px + 96px);
-  color: var(--secondary);
-  font-size: 13px;
-  line-height: 1.55;
-  white-space: nowrap;
-}
-.outcome {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-// Where the tasks under an open goal are done, when that is more than one place.
-.segment {
-  padding: 2px 12px 2px 26px;
-  color: var(--secondary);
-  font-size: 13px;
-}
-.groupEnd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  padding: 8px 12px 10px calc(16px + 96px);
-  font-size: 13px;
-}
-
-// 「含 2 件子任务」 on the row of a task that has tasks below it.
-.board .foldLine {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  margin: -8px 0 8px calc(8px + 96px - 18px);
-  padding: 2px 8px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 13px;
 }
 
 // The project is where a task is done: a small word on the row, and never more than that.
@@ -577,19 +832,6 @@
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-// How many tasks are below a task, where none of them is left to list.
-.origin {
-  color: var(--secondary);
-  font-size: 13px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-
-  .card & {
-    margin-top: -8px;
-    padding: 0 12px 12px calc(12px + 96px);
-  }
 }
 
 // The row is as tall as a comfortable target and the whole of it is the way into the task: a person who sees a task
@@ -685,13 +927,6 @@
   &[data-stalled] {
     color: var(--board-stalled);
   }
-}
-
-// The goal a task counts for, at the end of that line where the task is listed away from its goal. It is beside the
-// point of the line, so it never takes the colour or the weight of the reader's own move.
-.whyGoal {
-  color: var(--secondary);
-  font-weight: 400;
 }
 
 // What the executor said, word for word. The marks come from here, so the text itself is never touched.
@@ -1234,25 +1469,15 @@
   .card:is(:hover, :focus-within) .cardTime {
     visibility: visible;
   }
-  .groupLine {
-    flex-wrap: wrap;
-    gap: 0 10px;
-    padding-bottom: 8px;
-
-    .cardTitle {
-      flex: 1 0 calc(100% - 96px - 80px);
-    }
-    .cardTime {
-      flex: 1 0 100%;
-      padding-inline-start: 96px;
-    }
-  }
 }
 
 // Narrow panes: the same one column, with less room around it.
 @container board (max-width: 640px) {
+  .board {
+    --board-top: 12px;
+  }
   .main {
-    padding: 12px 12px 24px;
+    padding: var(--board-top) 12px 24px;
   }
   .what > div,
   .options li,

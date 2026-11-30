@@ -207,11 +207,12 @@ try {
   const toTop = () => page.locator('#work-task-title').evaluate(node => node.scrollIntoView({ block: 'center' }));
   /**
    * SPEC-UX2 以后没有四个视图的导航了。原来「到某个视图里找一张卡」的地方，现在按那张卡在页面上的位置找：
-   * 「该我动」是首页的「等你」那一块；「在做」「待认领」是首页的「在进行」那一块（目标行、带子任务的行都点开）；
+   * 「该我动」是首页「按进度」的「等你」那一组；「在做」「待认领」是「正在做」那一组（带子任务的行都点开）。SPEC-UX3 以后
+   * 首页的行是两行：标题一行，原因、为了什么、时间一行，行上没有状态词和负责人；刚启动的客户端没选过看法，就是「按进度」。
    * 「全部」是首页右上角「全部任务」进去的那一页。`place` 是当前找卡的范围，rowOf 只在它里面找。
    */
   const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
-  const blocks = { 该我动: 'waiting', 在做: 'flight', 待认领: 'flight' };
+  const blocks = { 该我动: 'waiting', 在做: 'doing', 待认领: 'doing' };
   let place = page;
   const view = async name => {
     const filters = page.getByRole('group', { name: '筛选', exact: true });
@@ -226,9 +227,10 @@ try {
     // 标题栏上的「Work」从哪儿都回首页：开着的任务、一次执行的对话、「规则与设置」都收起来。
     await shell.click();
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
-    place = page.locator(`section[data-block="${blocks[name]}"]`);
-    const folded = place.locator('button[aria-expanded="false"]');
-    if (blocks[name] === 'flight') while (await folded.count()) await folded.first().click();
+    place = page.locator(`section[data-group="${blocks[name]}"]`);
+    // 行右端的「›」也带 aria-expanded，它开的是预览，同时只开一个；这里只点开子任务的小三角。
+    const folded = place.locator('button[aria-expanded="false"]:not([aria-controls])');
+    if (blocks[name] === 'doing') while (await folded.count()) await folded.first().click();
   };
   const openWork = async () => {
     const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
@@ -240,8 +242,8 @@ try {
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
   const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
-  /** 一张任务卡上、标题那一行下面的每一行字。 */
-  const under = async title => (await rowOf(title).locator('p').allInnerTexts()).map(flat);
+  /** 一张任务卡上、标题那一行下面的每一行字。首页的行上是第二行开头说原因的那一段。 */
+  const under = async title => (await rowOf(title).locator('p, [class*="rowWhy"]').allInnerTexts()).map(flat);
   /** 一张任务卡上「详细」里折着的东西：有没有、是引文（q）还是客户端自己的话（span）、全文。 */
   const foldOf = async title => rowOf(title).evaluate(card => {
     const fold = card.querySelector('details');
@@ -257,7 +259,9 @@ try {
   const openTask = async (title, from = '全部') => {
     await openWork();
     await view(from);
-    await rowOf(title).getByRole('button').first().click();
+    // 首页的行整行可点，带子任务的行最前面还有一个小三角；「全部」的卡第一个按钮就是标题。
+    const main = rowOf(title).locator('[class*="rowMain"]');
+    await (await main.count() ? main : rowOf(title).getByRole('button').first()).click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
   };
@@ -340,7 +344,7 @@ try {
     await part(rowOf(title), '11-sample-backup-card', '样例备份卡：一行字，下面没有「详细」');
     check(`样例数据没换 · 备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `上一轮失败：${backupError}`);
     check(`第 3 条 · 这张卡上没有「详细」（原话全文就是那一句，和首句一样）：details ${fold.there ? '有' : '无'}，引文 ${fold.quotes} 处`, !fold.there && fold.quotes === 1);
-    // 首页（「在进行」里能点开的都点开）和「全部」两页，再加详情。
+    // 首页（「正在做」里能点开的都点开）和「全部」两页，再加详情。
     const seen = [];
     for (const [name, at] of [['首页', '在做'], ['全部', '全部']]) {
       await view(at);

@@ -97,14 +97,15 @@ async function liveBoard() {
 const render = (board: WorkBoardModel, initial?: WorkBoardInitial) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: Date.now(), initial }));
 /**
  * The part of the page that lists the tasks of one pick. There is no menu of views (SPEC-UX2): what waits for the reader
- * (`mine`) is the block 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the block 在进行 with
- * every goal opened, and `all` is the page 全部 (`workPlace`).
+ * (`mine`) is the group 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the group 正在做 with
+ * every row opened, and `all` is the page 全部 (`workPlace`). A row of the home is two lines (SPEC-UX3): the reason is
+ * the first part of the second, and what is folded under 「详细」 is on the card in 全部 and on the page of the task.
  */
 const show = (board: WorkBoardModel, view: WorkBoardViewId) => workListed(render(board, workPlace(board, view)), view);
 const opened = async (board: WorkBoardModel, id: string) => { await board.load(); board.open(id); return render(board); };
-const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*card[^"]*" data-state="([^"]*)">.*?<\/li>/gs)]
-  .map(([whole]) => [/<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
-const reasons = (card: string) => [...card.matchAll(/<p class="[^"]*why[^"]*"( data-yours="true")?>(.*?)<\/p>/gs)].map(([, , text]) => said(text));
+const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*(?:card|row)[^"]*"[^>]* data-state="([^"]*)"[^>]*>.*?<\/li>/gs)]
+  .map(([whole]) => [/<span class="[^"]*(?:cardTitle|rowTitle)[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
+const reasons = (card: string) => [...card.matchAll(/<(?:p|span) class="[^"]*(?:why|rowWhy)[^"]*"( data-yours="true")?>(.*?)<\/(?:p|span)>/gs)].map(([, , text]) => said(text));
 const section = (html: string, id: string) => {
   const from = html.search(new RegExp(`<section[^>]*data-section="${id}"`));
   if (from < 0) throw new Error(`No block ${id}`);

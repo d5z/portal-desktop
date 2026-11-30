@@ -689,6 +689,8 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
 
   it('9. shows the sentence on the card the board draws', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    // The board reads how the reader left the home when it is made (SPEC-UX3 5). Nothing was kept: it is read by progress.
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
     const now = Date.UTC(2026, 10, 27, 9, 0, 0);
     const work = new WorkModel();
     work.configure('https://being.test/willow');
@@ -700,13 +702,14 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
     vi.spyOn(board, 'data', 'get').mockReturnValue({ ...sample, items: sample.items.map(row => row === mail ? { ...mail, owner: { kind: 'being', id: 't_judy', display: 'Judy', since: 1 } } : row) });
     expect(board.tasks.find(row => row.item.id === mail.id)).toMatchObject({ state: 'doing', nextActor: 'being', active: false, why: '全部检查已通过，等 Judy 交代做完' });
     const card = (view: 'mine' | 'doing' | 'all') => {
-      // Where the tasks of that pick are listed since SPEC-UX2: 等你 and 在进行 on the home, and the page 全部 (`workPlace`).
+      // Where the tasks of that pick are listed since SPEC-UX3: 等你 and 正在做 on the home, and the page 全部 (`workPlace`).
       const html = workListed(renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now, initial: workPlace(board, view) })), view);
       return new RegExp(`<li[^>]*data-state="[^"]*"[^>]*>(?:(?!</li>).)*${mail.title}(?:(?!</li>).)*</li>`, 's').exec(html)?.[0];
     };
+    // The row of the home says it as the first part of its second line, and the card in 全部 on a line of its own.
     for (const view of ['doing', 'all'] as const) {
       expect(card(view)).toContain('data-state="doing"');
-      expect(card(view)).toMatch(/<p[^>]*>全部检查已通过，等 Judy 交代做完<\/p>/);
+      expect(card(view)).toMatch(/<(p|span) class="[^"]*[wW]hy[^"]*">全部检查已通过，等 Judy 交代做完<\/\1>/);
     }
     expect(card('mine')).toBeUndefined();
     // A task that waits for the reader says why in 全部 as well as in 该我动 (S7a 1.5).

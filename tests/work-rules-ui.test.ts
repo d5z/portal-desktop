@@ -148,10 +148,10 @@ describe('1.1 the way in', () => {
       expect(html, name).not.toContain('aria-current');
       expect(entry(board), name).toContain('aria-current="page"');
       // The panel is there in place of the page, not over it; going to the page again puts the panel away.
-      expect(html, name).not.toMatch(/data-block=|aria-label="筛选"/);
+      expect(html, name).not.toMatch(/data-group=|aria-label="筛选"/);
       board.show(name);
       expect(board.rulesOpen, name).toBe(false);
-      expect(render(board), name).toMatch(name === 'home' ? /data-block="waiting"/ : /aria-label="筛选"/);
+      expect(render(board), name).toMatch(name === 'home' ? /data-group="waiting"/ : /aria-label="筛选"/);
     }
     board.show('all');
     expect(board.rulesOpen).toBe(false);

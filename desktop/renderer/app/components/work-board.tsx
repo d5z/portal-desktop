@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useModel } from '../../shared/hooks/use-model';
 import {
-  workClock, workEventWords, workHome, workHomeEmpty, workRunOutcome, workViewTasks,
-  type WorkBoardModel,
+  workClock, workEventWords, workHomeEmpty, workRunOutcome, workViewTasks,
+  type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
+import { workHome, workHomeWords } from '../models/work-home';
 import { workUiStates, type WorkUiState } from '../models/work-view';
 import { WorkDispatch, type WorkDispatched } from './work-dispatch';
 import { WorkHandoffPanel } from './work-handoff';
-import { WorkHomeBlocks, type WorkCardOf } from './work-home';
+import { WorkHomeBar, WorkHomeList } from './work-home';
 import { WorkCatchUpBanner, WorkProblemNote } from './work-notices';
 import { WorkRulesPanel, type WorkRulesInitial } from './work-rules';
 import { WorkTaskCard } from './work-task-card';
@@ -15,18 +16,21 @@ import { WorkTaskDetail, type WorkBoardHost } from './work-task-detail';
 import styles from './work-board.module.scss';
 
 const states = Object.keys(workUiStates) as WorkUiState[];
-type Place = Parameters<WorkCardOf>[1];
 
 export interface WorkBoardInitial {
-  panel?: { kind: 'handoff' | 'claim' | 'note'; id: string; place?: Place };
+  panel?: { kind: 'handoff' | 'claim' | 'note'; id: string };
   sentence?: string;
   sent?: WorkDispatched;
   detail?: 'handoff' | 'claim' | 'cancel' | 'edit' | 'goal';
   rules?: WorkRulesInitial;
-  /** The rows of 在进行 and of 最近做完 that are open: the ID of a goal, or of a task with tasks below it. */
+  /** The rows of the home that are open onto what is under them: the ID of a task with tasks below it, or of a goal that is done. */
   expanded?: string[];
-  /** 最近做完 is open. */
-  done?: boolean;
+  /** Every 「还有 N 件」 of the home was pressed: all that was done lately is listed. */
+  more?: boolean;
+  /** 做完的目标 is open. */
+  doneGoals?: boolean;
+  /** The note that says why sample tasks are on screen is open under the line over the home. */
+  note?: boolean;
   /** The task whose row is marked as sent a moment ago. */
   fresh?: string;
   /** The goal the box sends the next task under. */
@@ -50,9 +54,10 @@ export function WorkBoard({ board, host }: { board: WorkBoardModel; host: WorkBo
 /**
  * Renders the board from the model's current values; states and next actors arrive already derived.
  *
- * There are two pages and no menu between them. The home is one column: the box that sends a task, what waits for the
- * reader, what is under way, what was done lately. 全部 is every task behind its filters, reached from one text entry
- * on the home. With no task and no goal yet, the home is the box alone and one line on what a sentence is taken apart into.
+ * There are two pages and no menu between them. The home is one column: one line that says where things stand, the
+ * box that sends a task, and the list, grouped by progress or by goal as the reader left it (SPEC-UX3). 全部 is every
+ * task behind its filters, reached from one text entry under the list. With no task and no goal yet, the home is the
+ * box alone and one line on what a sentence is taken apart into.
  */
 export function WorkBoardView({ board, host, now, initial }: {
   board: WorkBoardModel; host: WorkBoardHost; now: number; initial?: WorkBoardInitial;
@@ -62,6 +67,7 @@ export function WorkBoardView({ board, host, now, initial }: {
   const [fresh, setFresh] = useState(initial?.fresh || '');
   // The goal whose row 「在这件事下加一项」 was pressed on: the next task the box sends is under it.
   const [under, setUnder] = useState(initial?.under || '');
+  const [noteOpen, setNoteOpen] = useState(!!initial?.note);
   useEffect(() => {
     if (!fresh) return;
     const timer = setTimeout(() => setFresh(''), 2000);
@@ -77,16 +83,19 @@ export function WorkBoardView({ board, host, now, initial }: {
   const task = board.task;
   const underGoal = data.goals.find(goal => goal.id === under && goal.status === 'active');
   const setFilter = (fields: Partial<WorkBoardModel['filter']>) => { board.filter = { ...board.filter, ...fields }; board.changed(); };
-  const card: WorkCardOf = (row, place, show) => {
-    const open = panel?.id === row.item.id && (panel.place ?? place) === place ? panel.kind : undefined;
-    const toggle = (kind: 'handoff' | 'claim' | 'note') => { setNote(''); setPanel(open === kind ? undefined : { kind, id: row.item.id, place }); };
+  // The line over the home is there once there is a home to read: a task or a goal, and nothing open over the list.
+  const bar = board.loaded && home && !zero && !board.openId && !board.rulesOpen;
+  const view = bar ? workHome(tasks, data) : undefined;
+  const sample = board.sampleWhy && board.mode === 'sample' ? board.sampleWhy : undefined;
+  // The row of a task in 全部.
+  const card = (row: WorkTaskView) => {
+    const open = panel?.id === row.item.id ? panel.kind : undefined;
+    const toggle = (kind: 'handoff' | 'claim' | 'note') => { setNote(''); setPanel(open === kind ? undefined : { kind, id: row.item.id }); };
     const project = row.project;
-    return <WorkTaskCard key={`${place}:${row.item.id}`} task={row} now={now} origin={show?.origin ? row.goal?.title : undefined}
-      below={show?.below} fresh={fresh === row.item.id} onOpen={() => board.open(row.item.id)}
+    return <WorkTaskCard key={row.item.id} task={row} now={now} fresh={fresh === row.item.id} onOpen={() => board.open(row.item.id)}
       onOwner={() => toggle('handoff')} onClaim={() => toggle('claim')} onNote={() => toggle('note')}
       onReopen={row.item.closed ? () => void board.reopen(row.item.id) : undefined}
-      onProject={project && !show?.plain && (home || board.filter.project !== project.id) ? () => board.showProject(project.id) : undefined}>
-      {show?.more}
+      onProject={project && board.filter.project !== project.id ? () => board.showProject(project.id) : undefined}>
       {(open === 'handoff' || open === 'claim') && <WorkHandoffPanel key={open} task={row} people={data.people} busy={board.busy} claim={open === 'claim'}
         onClose={() => setPanel(undefined)}
         onSubmit={(person, reason) => void board.setOwner(row.item.id, person, reason).then(done => { if (done) setPanel(undefined); })} />}
@@ -109,9 +118,11 @@ export function WorkBoardView({ board, host, now, initial }: {
 
   return <div className={styles.board} data-mode={board.mode} data-page={board.page}>
     <div className={styles.main}>
-      {board.catchUp && <WorkCatchUpBanner catchUp={board.catchUp} titleOf={id => tasks.find(row => row.item.id === id)?.item.title} wordsOf={event => workEventWords(event, data)}
+      {/* On the home the updates the reader has not read and the note on sample tasks are a few words on its one line, and open under it. */}
+      {view && <WorkHomeBar board={board} home={view} sample={sample && { open: noteOpen, toggle: () => setNoteOpen(!noteOpen) }} />}
+      {board.catchUp && (!view || board.catchUp.open) && <WorkCatchUpBanner catchUp={board.catchUp} titleOf={id => tasks.find(row => row.item.id === id)?.item.title} wordsOf={event => workEventWords(event, data)}
         onToggle={() => board.toggleCatchUp()} onDismiss={() => board.dismissCatchUp()} onRetry={() => void board.sync(true)} onOpen={id => board.open(id)} />}
-      {board.sampleWhy && board.mode === 'sample' && <WorkProblemNote problem={board.sampleWhy} tone="sample">
+      {sample && (!view || noteOpen) && <WorkProblemNote problem={sample} tone="sample">
         <button type="button" disabled={board.busy} onClick={() => void board.retry()}>{board.work.snapshot ? '回到真实任务' : '再试一次'}</button>
       </WorkProblemNote>}
       {board.partial && <WorkProblemNote problem={board.partial}>
@@ -126,10 +137,10 @@ export function WorkBoardView({ board, host, now, initial }: {
           <button type="button" onClick={() => board.show(board.page)}>回到任务列表</button>
         </WorkProblemNote>
         : <>
-          {/* The one way to 全部. Before there is a task or a goal it is offered only when 全部 has something to show: a project's settings, or records under no task. */}
-          {home && <div className={styles.homeTop}>
-            {zero && <h2 className={styles.welcome}>交给 Being 做一件事</h2>}
-            {(!zero || !!data.projects.length || !!loose.length) && <button type="button" className={styles.link} onClick={() => board.show('all')}>全部任务<span aria-hidden="true"> ›</span></button>}
+          {/* Before there is a task or a goal, the way to 全部 is offered only when 全部 has something to show: a project's settings, or records under no task. */}
+          {home && zero && <div className={styles.homeTop}>
+            <h2 className={styles.welcome}>交给 Being 做一件事</h2>
+            {(!!data.projects.length || !!loose.length) && <button type="button" className={styles.link} onClick={() => board.show('all')}>{workHomeWords.all}<span aria-hidden="true"> ›</span></button>}
           </div>}
           <WorkDispatch data={data} projectId={home || board.filter.project === 'unassigned' ? '' : board.filter.project} busy={board.busy}
             goal={underGoal} onDropGoal={() => setUnder('')}
@@ -140,8 +151,11 @@ export function WorkBoardView({ board, host, now, initial }: {
             <p>这句话会被拆成三样：谁来做、怎么算做完、在哪个目录里做。缺的可以之后补。</p>
             <button type="button" className={styles.link} onClick={() => board.showSample()}>先看看样例</button>
           </div>}
-          {home && !zero && <WorkHomeBlocks home={workHome(tasks, data)} now={now} card={card} fresh={fresh}
-            initial={initial} onProject={id => board.showProject(id)} onGoal={host.openGoal} onAdd={setUnder} />}
+          {view && <>
+            <WorkHomeList board={board} home={view} now={now} fresh={fresh} initial={initial} onGoal={host.openGoal} onAdd={setUnder} />
+            {/* The one way to 全部, after the list: nothing is between the box and the first row. */}
+            <p className={styles.homeEnd}><button type="button" className={styles.link} onClick={() => board.show('all')}>{workHomeWords.all}<span aria-hidden="true"> ›</span></button></p>
+          </>}
           {!home && <>
             {/* This list leaves out what the filters leave out, and says both numbers when they differ. */}
             <div className={styles.listHead}>
@@ -171,7 +185,7 @@ export function WorkBoardView({ board, host, now, initial }: {
               {filtered && <button type="button" onClick={() => setFilter({ state: 'open', owner: '', project: '', goal: '' })}>清掉筛选</button>}
             </div>
             {board.filter.project && host.projectSettings?.(board.filter.project)}
-            {rows.length ? <ul className={styles.cards} aria-label="全部的任务">{rows.map(row => card(row, 'all'))}</ul>
+            {rows.length ? <ul className={styles.cards} aria-label="全部的任务">{rows.map(card)}</ul>
               : <div className={styles.empty} role="status">
                 <p>{filtered || tasks.length ? '没有符合筛选的任务。' : '还没有任务。'}</p>
                 <p>{filtered || tasks.length ? '做完和取消的任务在「状态」筛选里；或点「清掉筛选」。' : '在上面用一句话派第一个。'}</p>

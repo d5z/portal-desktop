@@ -1,5 +1,7 @@
-// SPEC-UX2: the Work home in one column. There is one kind of row, a thing to be done; a goal is such a row with more
-// under it, a project is a word on the row that says where, and whatever waits for the reader is on top of the home.
+// SPEC-UX3: the Work home is one list read two ways, by progress or by goal. There is one kind of row, a task, two
+// lines tall; what changes between the two ways is what the rows are grouped by and what the second line names. Under
+// it is what SPEC-UX2 and SPEC-D1 settled and this keeps: 全部 behind its filters, the box that sends a task, the goal
+// of a task, the page of a goal, the home before anything was sent.
 import { readdirSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -9,31 +11,29 @@ import { WorkGoalsPanel } from '../desktop/renderer/app/components/work-goals';
 import type { WorkBoardHost } from '../desktop/renderer/app/components/work-task-detail';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
-  WorkBoardModel, workDraftFromSentence, workDraftMissing, workGoalOf, workHome, workHomeEmpty, workTaskView, workViewTasks,
-  type WorkBoardData, type WorkHomeRow,
+  WorkBoardModel, workDraftFromSentence, workDraftMissing, workGoalOf, workHomeEmpty, workLensKey, workLensOf, workTaskView, workViewTasks,
+  type WorkBoardData,
 } from '../desktop/renderer/app/models/work-board';
+import { workHome, workHomeWords, workPeek, type WorkHomeRow, type WorkHomeRows } from '../desktop/renderer/app/models/work-home';
 import { workSample, workSampleCases } from '../desktop/renderer/app/models/work-view-fixtures';
-import { workBlock } from './support/work-home';
+import { workGroup, workPlace, workRows } from './support/work-home';
 
 const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
 const ENDPOINT = 'https://being.test/willow';
-const site = 'goal_sample_site', billing = 'goal_sample_billing', reports = 'goal_sample_reports', search = 'goal_sample_search';
+const site = 'goal_sample_site', billing = 'goal_sample_billing', reports = 'goal_sample_reports', search = 'goal_sample_search', support = 'goal_sample_support';
 /** The goal of the `multi` case that was just written: it is open, and no task is under it yet (SPEC-UX2c §1). */
 const replies = 'goal_sample_replies';
 
 const tasksOf = (data: WorkBoardData) => data.items.map(row => workTaskView(data, row));
 const homeOf = (data: WorkBoardData) => workHome(tasksOf(data), data);
-/** A row of 在进行 by what it is: the ID of its goal, or of its task. */
-const rowId = (row: WorkHomeRow) => row.kind === 'goal' ? row.goal.id : row.task.item.id;
-const ids = (rows: readonly { item: { id: string } }[]) => rows.map(row => row.item.id);
 const short = (id: string) => id.replace('work_sample_', '');
-/**
- * The tasks of the `multi` case that were done and are rows of 最近做完, newest first. The four that were done under a
- * goal that is itself a row there are not among them: the row of their goal lists them (SPEC-UX2c §2).
- */
-const RECENT_DONE = ['pricing_page', 'shifts_rule', 'pricing_copy', 'safari', 'reports_tools'];
-/** Those four, under the row of their goal, newest first. */
-const DONE_UNDER = { [search]: ['search_cost', 'search_slow'], goal_sample_support: ['signature', 'forward'] };
+const ids = (rows: readonly WorkHomeRow[]) => rows.map(row => short(row.task.item.id));
+/** The rows of one group, in the order they are listed. */
+const listed = (rows: WorkHomeRows) => [...rows.waiting, ...rows.doing, ...rows.done];
+/** The seven tasks of the samples that wait for the reader, in the order 等你 lists them. */
+const WAITING = ['mail', 'publish', 'backup', 'tax', 'pricing', 'hero', 'notes'];
+/** The tasks of the `multi` case that were done, newest first: 刚做完, all of it. */
+const DONE = ['pricing_page', 'shifts_rule', 'pricing_copy', 'safari', 'reports_tools', 'search_cost', 'search_slow', 'signature', 'forward'];
 
 /** A board that shows the given shape of the sample: every request fails, as in the preview. */
 async function boardOf(sampleOf: (now: number) => WorkBoardData = workSample) {
@@ -63,26 +63,36 @@ async function liveBoard(snapshot: Partial<Pick<WorkBoardData, 'items' | 'projec
 const render = (board: WorkBoardModel, initial?: WorkBoardInitial, host: WorkBoardHost = {}) =>
   renderToStaticMarkup(createElement(WorkBoardView, { board, host, now: NOW, initial }));
 const said = (html: string) => html.replace(/<[^>]*>/g, '');
-/** The rows of a list in the order they are read: a task by its title, the row of a goal by its title too, anything else by its words. */
-const rows = (html: string) => [...html.matchAll(/<li class="([^"]*)"[^>]*>(.*?)<\/li>/gs)].map(([, name, inner]) => ({
-  kind: /card/.test(name) ? 'task' : /groupEnd/.test(name) ? 'end' : /group/.test(name) ? 'goal' : 'segment',
-  below: /below/.test(name), fresh: /fresh/.test(name),
-  title: /<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(inner)?.[1] ?? said(inner), html: inner,
+/** The cards of 全部 in the order they are read, by title. */
+const cards = (html: string) => [...html.matchAll(/<li class="[^"]*card[^"]*"[^>]*>(.*?)<\/li>/gs)].map(([, inner]) => ({
+  fresh: false, title: /<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(inner)![1], html: inner,
 }));
-const card = (html: string, title: string) => {
-  const row = rows(html).find(entry => entry.kind === 'task' && entry.title === title);
+/** The titles of the rows of the home in a piece of the page, in the order they are read. */
+const titles = (html: string) => workRows(html).map(row => row.title);
+/** The row of a task on the home, by its title. */
+const rowOf = (html: string, title: string) => {
+  const row = workRows(html).find(entry => entry.title === title);
   if (!row) throw new Error(`No row for「${title}」`);
-  return row.html;
+  return row.row;
 };
+/** The second line of a row, as it reads. */
+const second = (row: string) => said(/<span class="[^"]*rowMeta[^"]*">(.*?<\/span>)<\/span><\/button>/s.exec(row)![1]);
+/** The first part of that line: why the task is where it is. */
+const reason = (row: string) => said(/<span class="[^"]*rowWhy[^"]*"[^>]*>(.*?)<\/span>/s.exec(row)?.[1] ?? '');
+/** The groups of the home read by goal that are a goal each, in the order they are listed: the goal, what its title says, and the group as it was rendered. */
+const goalGroups = (html: string) => [...html.matchAll(/<section[^>]*data-group="goal" data-goal="([^"]*)".*?<\/section>/gs)].map(([group, id]) => ({
+  id, group, title: said(/<h2[^>]*>(.*?)<\/h2>/s.exec(group)![1]),
+}));
 const button = (html: string, label: string) => {
   const match = new RegExp(`<button[^>]*>(?:<[^>]*>)*${label}`).exec(html);
   if (!match) throw new Error(`No button「${label}」`);
   return match[0];
 };
 
+let kept: Map<string, string>;
 beforeEach(() => {
-  const values = new Map<string, string>();
-  vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value) });
+  kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -142,36 +152,41 @@ describe('§4 workGoalOf: the goal a task counts for', () => {
   });
 });
 
-describe('§4 workHome: the three lists of the home', () => {
-  it('the sample as it ships: seven wait for the reader, one goal and three tasks are under way, three were done', () => {
+describe('SPEC-UX3 §1 workHome: one set of tasks, read by progress and by goal', () => {
+  it('the sample as it ships: seven wait for the reader, three are under way, three were done', () => {
     const data = workSample(NOW), home = homeOf(data);
-    expect(ids(home.waiting).map(short)).toEqual(['mail', 'publish', 'backup', 'tax', 'pricing', 'hero', 'notes']);
-    // Newest action first, a goal among the tasks.
-    expect(home.inFlight.map(rowId).map(short)).toEqual(['csv', site, 'feedback', 'sms']);
-    expect(home.inFlight.map(row => row.kind)).toEqual(['task', 'goal', 'task', 'task']);
-    expect(ids(home.recentDone).map(short)).toEqual(['pricing_page', 'pricing_copy', 'safari']);
+    expect(ids(home.waiting)).toEqual(WAITING);
+    // Newest action first.
+    expect(ids(home.doing)).toEqual(['csv', 'feedback', 'sms']);
+    expect(ids(home.done)).toEqual(['pricing_page', 'pricing_copy', 'safari']);
+    // The rail of a row is who has to move: the reader, somebody else, nobody any more.
+    expect([home.waiting, home.doing, home.done].map(rows => [...new Set(rows.map(row => row.rail))])).toEqual([['waiting'], ['doing'], ['done']]);
+    // By goal: the one goal with what is under it, and the rest under no goal.
+    expect(home.goals.map(group => [group.goal.id, ids(group.waiting), ids(group.doing), ids(group.done)]))
+      .toEqual([[site, ['publish', 'pricing', 'hero', 'notes'], [], ['pricing_page', 'pricing_copy', 'safari']]]);
+    expect([ids(home.loose.waiting), ids(home.loose.doing), ids(home.loose.done)]).toEqual([['mail', 'backup', 'tax'], ['csv', 'feedback', 'sms'], []]);
+    expect(home.doneGoals).toEqual([]);
     expect(workHomeEmpty(data)).toBe(false);
   });
 
-  it('with no goal over anything: the same seven wait, and every row under way is a task', () => {
+  it('with no goal over anything: the same rows by progress, and by goal all of them are under no goal', () => {
     const data = workSampleCases.nogoal(NOW), home = homeOf(data);
     expect(data.goals).toEqual([]);
     // The same tasks, each naming no goal.
     expect(data.items).toEqual(workSample(NOW).items.map(item => ({ ...item, goalId: '' })));
     expect(tasksOf(data).filter(task => task.goal)).toEqual([]);
-    expect(ids(home.waiting)).toEqual(ids(homeOf(workSample(NOW)).waiting));
-    expect(home.inFlight.map(row => row.kind)).toEqual(['task', 'task', 'task']);
-    expect(home.inFlight.map(rowId).map(short)).toEqual(['csv', 'feedback', 'sms']);
-    expect(ids(home.recentDone)).toHaveLength(3);
+    expect([ids(home.waiting), ids(home.doing), ids(home.done)]).toEqual([WAITING, ['csv', 'feedback', 'sms'], ['pricing_page', 'pricing_copy', 'safari']]);
+    expect(home.goals).toEqual([]);
+    expect(home.loose).toEqual({ waiting: home.waiting, doing: home.doing, done: home.done });
     expect(workHomeEmpty(data)).toBe(false);
   });
 
-  it('with several goals: four goals and three tasks are under way, and the two goals that are done are not among them', () => {
+  it('with several goals: seven wait, eight are under way, nine were done, and by goal they are four groups, the rest, and two goals that are done', () => {
     const data = workSampleCases.multi(NOW), home = homeOf(data);
     // What the preview case promises (SPEC-UX2 §7, and SPEC-D1 §4: a goal that finds something out with three tasks in
     // no project, and one such goal that is done and says what came of it; SPEC-UX2c: an open goal with no task yet).
     expect(data.goals.map(goal => [goal.id, goal.status]))
-      .toEqual([[site, 'active'], [billing, 'active'], ['goal_sample_support', 'done'], [reports, 'active'], [search, 'done'], [replies, 'active']]);
+      .toEqual([[site, 'active'], [billing, 'active'], [support, 'done'], [reports, 'active'], [search, 'done'], [replies, 'active']]);
     expect(data.items.filter(row => row.goalId === replies)).toEqual([]);
     expect(data.projects).toHaveLength(4);
     expect(data.projects.filter(project => !project.goalId).map(project => project.id)).toEqual(['proj_sample_tools']);
@@ -182,47 +197,92 @@ describe('§4 workHome: the three lists of the home', () => {
     // Every goal that is done says what came of it, and no open one does (SPEC-D1 §1.6).
     for (const goal of data.goals) expect(!!goal.conclusion, goal.title).toBe(goal.status === 'done');
 
-    expect(ids(home.waiting).map(short)).toEqual(['mail', 'publish', 'backup', 'tax', 'pricing', 'hero', 'notes']);
-    expect(home.inFlight.map(rowId).map(short)).toEqual([billing, site, 'shifts', reports, 'feedback', replies, 'onboarding']);
-    const [second, first, , third] = home.inFlight as (WorkHomeRow & { kind: 'goal' })[];
-    // The goal with no task yet is a row among the others, where its last action is when it was written (SPEC-UX2c §1).
-    expect(home.inFlight[5]).toEqual({ kind: 'goal', goal: data.goals[5], tasks: [], done: 0, total: 0, under: 0, waiting: 0, lastActionAt: data.goals[5].updatedAt });
-    // The goal that finds something out: counted by the tasks that name it, none of which is in a project (SPEC-D1 §1.7).
-    expect({ done: third.done, total: third.total, waiting: third.waiting, left: ids(third.tasks).map(short).sort() })
-      .toEqual({ done: 1, total: 3, waiting: 0, left: ['reports_ask', 'reports_build'] });
-    // What a goal lists are its tasks that do not wait for the reader. The ones that do are in 等你 and only counted here (SPEC-D1 §6.1).
-    expect({ done: first.done, total: first.total, waiting: first.waiting, left: ids(first.tasks).map(short).sort() })
-      .toEqual({ done: 3, total: 8, waiting: 4, left: ['signup'] });
-    expect({ done: second.done, total: second.total, waiting: second.waiting, left: ids(second.tasks).map(short).sort() })
-      .toEqual({ done: 0, total: 5, waiting: 3, left: ['csv', 'sms'] });
-    for (const row of [first, second]) expect(ids(row.tasks).filter(id => ids(home.waiting).includes(id))).toEqual([]);
-    expect(ids(home.recentDone).map(short)).toEqual(RECENT_DONE);
-    // The goals that are done and have nothing left under them, newest first.
-    expect(home.doneGoals.map(row => [row.goal.id, row.done, row.total])).toEqual([[search, 2, 2], ['goal_sample_support', 2, 2]]);
-    // Each lists the tasks that were done under it, newest first, and none of those is a row of its own (SPEC-UX2c §2).
-    expect(Object.fromEntries(home.doneGoals.map(row => [row.goal.id, ids(row.tasks).map(short)]))).toEqual(DONE_UNDER);
-    expect(ids(home.recentDone).filter(id => home.doneGoals.some(row => ids(row.tasks).includes(id)))).toEqual([]);
-    // Its time is when it was marked done, and nothing under it waits.
-    expect(home.doneGoals.map(row => [row.lastActionAt, row.waiting, row.under])).toEqual(home.doneGoals.map(row => [row.goal.updatedAt, 0, 2]));
-    // A task that was done under a goal that is no row of 最近做完 is a row of its own there, as before: `reports_tools`,
-    // whose goal is open, and the tasks of a goal that is done while one task under it is not over.
-    const left = { ...data, items: data.items.map(row => row.id === 'work_sample_search_cost' ? { ...row, closed: undefined } : row) };
-    expect(homeOf(left).doneGoals.map(row => row.goal.id)).toEqual(['goal_sample_support']);
-    expect(ids(homeOf(left).recentDone).map(short)).toEqual(['pricing_page', 'shifts_rule', 'pricing_copy', 'safari', 'reports_tools', 'search_slow']);
+    // By progress. 「给值班表加自动排班」 is where the last action on it or under it puts it: the task below it moved 35 minutes ago.
+    expect(ids(home.waiting)).toEqual(WAITING);
+    expect(ids(home.doing)).toEqual(['csv', 'signup', 'shifts', 'feedback', 'reports_build', 'sms', 'onboarding', 'reports_ask']);
+    expect(ids(home.done)).toEqual(DONE);
+
+    // By goal (④). The goals that are being worked on: the ones with something waiting for the reader first, the most of
+    // it at the top, then the rest by their last action. The one with no task yet is a group too (SPEC-UX2c §1).
+    expect(home.goals.map(group => group.goal.id)).toEqual([site, billing, reports, replies]);
+    expect(home.goals.map(group => [group.waiting.length, group.finished, group.total, group.under])).toEqual([[4, 3, 8, 9], [3, 0, 5, 5], [0, 1, 3, 3], [0, 0, 0, 0]]);
+    expect(home.goals.map(group => [ids(group.waiting), ids(group.doing), ids(group.done)])).toEqual([
+      [['publish', 'pricing', 'hero', 'notes'], ['signup'], ['pricing_page', 'pricing_copy', 'safari']],
+      [['mail', 'backup', 'tax'], ['csv', 'sms'], []],
+      [[], ['reports_build', 'reports_ask'], ['reports_tools']],
+      [[], [], []],
+    ]);
+    // With no task under it, the last action on a goal is when it was written.
+    expect(home.goals[3]).toEqual({ goal: data.goals[5], waiting: [], doing: [], done: [], finished: 0, total: 0, under: 0, lastActionAt: data.goals[5].updatedAt });
+    // ③ The tasks that name no goal, and only those.
+    expect([ids(home.loose.waiting), ids(home.loose.doing), ids(home.loose.done)]).toEqual([[], ['shifts', 'feedback', 'onboarding'], ['shifts_rule']]);
+    for (const row of listed(home.loose)) expect(row.task.item.goalId, row.task.item.title).toBe('');
+    expect(tasksOf(data).filter(task => !task.goal && task.state !== 'cancelled').map(task => short(task.item.id)).sort())
+      .toEqual([...ids(listed(home.loose)), ...home.loose.doing.flatMap(row => ids(row.below))].filter((id, at, all) => all.indexOf(id) === at).sort());
+    // The goals that are done and have nothing left under them, newest first, each with the rows of the home that are under it.
+    expect(home.doneGoals.map(group => [group.goal.id, ids(group.done)])).toEqual([[search, ['search_cost', 'search_slow']], [support, ['signature', 'forward']]]);
+  });
+
+  it('② lists the same tasks either way: every task that is not over, and the ones that were done lately', () => {
+    for (const sampleOf of [workSample, workSampleCases.nogoal, workSampleCases.multi]) {
+      const data = sampleOf(NOW), tasks = tasksOf(data), home = homeOf(data);
+      // A task below a row of 正在做 that is under way itself is no row of its own: it is under that row.
+      const under = (rows: readonly WorkHomeRow[]) => rows.flatMap(row => [row, ...row.below.filter(child => child.rail === 'doing')]);
+      const all = (rows: WorkHomeRows) => [...rows.waiting, ...under(rows.doing), ...rows.done].map(row => row.task.item.id);
+      const byProgress = all(home);
+      const byGoals = [...home.goals.flatMap(all), ...all(home.loose), ...home.doneGoals.flatMap(group => group.done.map(row => row.task.item.id))];
+      // Each task once, and the same ones.
+      expect(new Set(byProgress).size).toBe(byProgress.length);
+      expect(new Set(byGoals).size).toBe(byGoals.length);
+      expect([...byGoals].sort()).toEqual([...byProgress].sort());
+      // Which are: every task that is not over, and every one that was done, while no more than ten were.
+      const open = tasks.filter(task => task.state !== 'done' && task.state !== 'cancelled'), done = tasks.filter(task => task.state === 'done');
+      expect(done.length).toBeLessThanOrEqual(10);
+      expect([...byProgress].sort()).toEqual([...open, ...done].map(task => task.item.id).sort());
+    }
+  });
+
+  it('② loses no task by goal whatever its goal is: done with tasks left, gone, or done long ago', () => {
+    const data = workSampleCases.multi(NOW);
+    const same = (changed: WorkBoardData) => {
+      const home = homeOf(changed);
+      const all = (rows: WorkHomeRows) => listed(rows).flatMap(row => [row, ...row.below]).map(row => row.task.item.id);
+      const byGoals = new Set([...home.goals.flatMap(all), ...all(home.loose), ...home.doneGoals.flatMap(group => group.done.flatMap(row => [row, ...row.below]).map(row => row.task.item.id))]);
+      expect([...byGoals].sort()).toEqual([...new Set(all(home))].sort());
+      return home;
+    };
+    // A goal that is done while a task under it is not over is a group among the goals that are being worked on.
+    const left = same({ ...data, items: data.items.map(row => row.id === 'work_sample_search_cost' ? { ...row, closed: undefined } : row) });
+    expect(left.goals.map(group => group.goal.id)).toContain(search);
+    expect(left.doneGoals.map(group => group.goal.id)).toEqual([support]);
+    expect(ids(left.goals.find(group => group.goal.id === search)!.done)).toEqual(['search_slow']);
+    // A task that names a goal that is not there is under no goal.
+    const gone = same({ ...data, items: data.items.map(row => row.id === 'work_sample_hero' ? { ...row, goalId: 'goal_gone' } : row) });
+    expect(ids(gone.loose.waiting)).toEqual(['hero']);
+    // More than ten were done: the ten that were done last are the rows, by progress and by goal.
+    const safari = data.items.find(row => row.id === 'work_sample_safari')!;
+    const more = Array.from({ length: 12 }, (_, index) => ({ ...safari, id: `work_done_${index}`, closed: { ...safari.closed!, at: NOW - (index + 1) * 60_000 } }));
+    const many = same({ ...data, items: [...data.items, ...more] });
+    expect(many.done.map(row => row.task.item.id)).toEqual(more.slice(0, 10).map(row => row.id));
+    expect(many.goals.find(group => group.goal.id === site)!.done.map(row => row.task.item.id)).toEqual(more.slice(0, 10).map(row => row.id));
+    // A goal that is done long ago, none of whose tasks is among those ten, is still a row of 做完的目标: with nothing to open under it.
+    expect(many.doneGoals.map(group => [group.goal.id, group.done])).toEqual([[search, []], [support, []]]);
+    // A cancelled task was not done, and is no row anywhere.
+    expect(ids(listed(homeOf(workSample(NOW))))).not.toContain('dark');
   });
 
   it('counts a cancelled task in neither number of a goal: it is not done, and it is not to be done', () => {
     const data = workSampleCases.multi(NOW);
     const under = tasksOf(data).filter(task => task.goal?.id === site);
     expect(under.map(task => task.state).filter(state => state === 'cancelled')).toHaveLength(1);
-    const row = homeOf(data).inFlight.find(entry => rowId(entry) === site) as WorkHomeRow & { kind: 'goal' };
-    expect(row.total).toBe(under.length - 1);
-    expect(row.lastActionAt).toBe(Math.max(...under.map(task => task.lastActionAt)));
+    const group = homeOf(data).goals.find(entry => entry.goal.id === site)!;
+    expect([group.total, group.under]).toEqual([under.length - 1, under.length]);
+    expect(group.lastActionAt).toBe(Math.max(...under.map(task => task.lastActionAt)));
   });
 
-  it('with nothing at all: three empty lists, and that is the zero state', () => {
+  it('with nothing at all: nothing either way, and that is the zero state', () => {
     const data = workSampleCases.empty(NOW);
-    expect(homeOf(data)).toEqual({ waiting: [], inFlight: [], doneGoals: [], recentDone: [] });
+    expect(homeOf(data)).toEqual({ waiting: [], doing: [], done: [], goals: [], loose: { waiting: [], doing: [], done: [] }, doneGoals: [] });
     expect(workHomeEmpty(data)).toBe(true);
   });
 
@@ -234,110 +294,171 @@ describe('§4 workHome: the three lists of the home', () => {
     expect(workHomeEmpty({ ...empty, items: [sample.items[0]] })).toBe(false);
   });
 
-  it('lists a task of a goal that waits for the reader in 等你, and the row of its goal says 1 waits', () => {
-    const sample = workSample(NOW);
-    const hero = sample.items.find(row => row.id === 'work_sample_hero')!, csv = sample.items.find(row => row.id === 'work_sample_csv')!;
-    // One goal with two tasks: one waits for the reader's check, the other is being done.
-    const data = { ...sample, items: [hero, { ...csv, goalId: site }] };
-    const home = homeOf(data);
-    expect(ids(home.waiting)).toEqual([hero.id]);
-    expect(home.waiting[0].goal?.id).toBe(site);
-    expect(home.inFlight).toHaveLength(1);
-    expect(home.inFlight[0]).toMatchObject({ kind: 'goal', goal: { id: site }, waiting: 1, done: 0, total: 2 });
-    // The row of the goal lists the other one only: the one that waits is on top, and is on the home once (SPEC-D1 §6.1).
-    expect(ids((home.inFlight[0] as WorkHomeRow & { kind: 'goal' }).tasks)).toEqual([csv.id]);
-  });
-
-  it('keeps a goal a row when every task left under it waits for the reader: it counts them and lists none', () => {
-    const sample = workSample(NOW);
-    const hero = sample.items.find(row => row.id === 'work_sample_hero')!, notes = sample.items.find(row => row.id === 'work_sample_notes')!;
-    const home = homeOf({ ...sample, items: [hero, notes] });
-    expect(ids(home.waiting).sort()).toEqual([hero.id, notes.id].sort());
-    expect(home.inFlight).toMatchObject([{ kind: 'goal', goal: { id: site }, tasks: [], waiting: 2, done: 0, total: 2 }]);
-  });
-
-  it('keeps a goal that is marked done, with every task under it done, out of 在进行: it is a row of 最近做完', () => {
+  it('④ puts the goals with something waiting for the reader first, the most of it at the top, and the rest by their last action', () => {
     const data = workSampleCases.multi(NOW);
-    const under = tasksOf(data).filter(task => task.goal?.id === 'goal_sample_support');
-    expect(under.map(task => task.state)).toEqual(['done', 'done']);
-    expect(homeOf(data).inFlight.map(rowId)).not.toContain('goal_sample_support');
-    // The goal is in 最近做完, and its tasks are on its row there and no rows of their own (SPEC-D1 §3, SPEC-UX2c §2).
-    const done = homeOf(data).doneGoals.find(row => row.goal.id === 'goal_sample_support')!;
-    expect(ids(done.tasks).sort()).toEqual(ids(under).sort());
-    expect(ids(homeOf(data).recentDone).filter(id => ids(under).includes(id))).toEqual([]);
-    // A goal with one task left is a row of 在进行 again, and the task that was done under it a row of 最近做完.
-    const reopened = { ...data, items: data.items.map(row => row.id === 'work_sample_forward' ? { ...row, closed: undefined } : row) };
-    expect(homeOf(reopened).inFlight.map(rowId)).toContain('goal_sample_support');
-    expect(homeOf(reopened).doneGoals.map(row => row.goal.id)).not.toContain('goal_sample_support');
-    expect(ids(homeOf(reopened).recentDone)).toContain('work_sample_signature');
-  });
-
-  // SPEC-UX2c §1. UX2 asserted the opposite of both: a goal that is marked 在做 was no row unless a task under it was not over.
-  it('makes a goal that is not marked done a row of 在进行 whatever is under it: no task yet, or tasks that are all over', () => {
-    const data = workSampleCases.multi(NOW);
-    const row = (home: ReturnType<typeof homeOf>, id: string) => home.inFlight.find(entry => rowId(entry) === id);
-    // ① No task under it: a row with nothing to list, and nothing counted.
-    expect(tasksOf(data).filter(task => task.goal?.id === replies)).toEqual([]);
-    expect(row(homeOf(data), replies)).toMatchObject({ kind: 'goal', tasks: [], done: 0, total: 0, under: 0, waiting: 0 });
-    // A goal alone on a board, with no task anywhere, is that row too.
-    expect(homeOf({ ...workSampleCases.empty(NOW), goals: [data.goals[5]] }).inFlight.map(rowId)).toEqual([replies]);
-    // ② Tasks under it that are all over, and the goal not marked done: a row with nothing to list, that counts them.
+    const order = (changed: WorkBoardData) => homeOf(changed).goals.map(group => [group.goal.id, group.waiting.length]);
+    expect(order(data)).toEqual([[site, 4], [billing, 3], [reports, 0], [replies, 0]]);
+    // One task fewer waits under the first goal than under the second: the second is first. Its last action is not what decides.
+    const fewer = data.items.filter(row => !['work_sample_hero', 'work_sample_notes'].includes(row.id));
+    expect(order({ ...data, items: fewer })).toEqual([[billing, 3], [site, 2], [reports, 0], [replies, 0]]);
+    // The same number waiting: the one that moved last is first.
+    const even = data.items.filter(row => row.id !== 'work_sample_hero');
+    expect(homeOf({ ...data, items: even }).goals.slice(0, 2).map(group => [group.goal.id, group.waiting.length, NOW - group.lastActionAt]))
+      .toEqual([[billing, 3, 6 * 60_000], [site, 3, 12 * 60_000]]);
+    // Nothing waits under either of the last two: the goal that was written two hours ago is after the one a task of which moved 50 minutes ago,
+    // and before it once that task is gone.
+    expect(order({ ...data, items: data.items.filter(row => row.id !== 'work_sample_reports_build') }).map(([id]) => id)).toEqual([site, billing, replies, reports]);
+    // A goal that is not marked done is a group whatever is under it: tasks that are all over, or one that was cancelled.
     const active = { ...data, goals: data.goals.map(goal => ({ ...goal, status: 'active' as const })) };
-    expect(row(homeOf(active), 'goal_sample_support')).toMatchObject({ kind: 'goal', tasks: [], done: 2, total: 2, under: 2, waiting: 0 });
-    // It is not marked done, so it is no row of 最近做完, and the tasks that were done under it are rows of their own there.
     expect(homeOf(active).doneGoals).toEqual([]);
-    expect(ids(homeOf(active).recentDone).map(short)).toEqual(['pricing_page', 'shifts_rule', 'pricing_copy', 'safari', 'reports_tools', 'search_cost', 'search_slow', 'signature', 'forward']);
-    // Over is done or cancelled: a goal whose only task was cancelled has a task under it, and none that counts.
+    expect(homeOf(active).goals.find(group => group.goal.id === support)).toMatchObject({ waiting: [], doing: [], finished: 2, total: 2, under: 2 });
     const dropped = { ...data, items: [...data.items, { ...data.items.find(item => item.id === 'work_sample_dark')!, id: 'work_dropped', goalId: replies }] };
-    expect(row(homeOf(dropped), replies)).toMatchObject({ tasks: [], done: 0, total: 0, under: 1, waiting: 0 });
-    // Marked done with no task under it, a goal is a row of 最近做完 and not of 在进行.
+    expect(homeOf(dropped).goals.find(group => group.goal.id === replies)).toMatchObject({ waiting: [], doing: [], done: [], finished: 0, total: 0, under: 1 });
+    // Marked done with no task under it, a goal is a row of 做完的目标 and no group.
     const closed = { ...data, goals: data.goals.map(goal => goal.id === replies ? { ...goal, status: 'done' as const, conclusion: '不上' } : goal) };
-    expect(row(homeOf(closed), replies)).toBeUndefined();
-    expect(homeOf(closed).doneGoals.map(entry => entry.goal.id)).toContain(replies);
+    expect(homeOf(closed).goals.map(group => group.goal.id)).toEqual([site, billing, reports]);
+    expect(homeOf(closed).doneGoals.map(group => group.goal.id)).toEqual([replies, search, support]);
   });
 
-  it('puts the tasks below a task on its row, and never lists them as rows of their own', () => {
+  it('puts the tasks below a task under its row: all that were not cancelled, and a row of their own only for the ones that wait or were done', () => {
     const data = workSampleCases.multi(NOW), home = homeOf(data);
-    const row = home.inFlight.find(entry => rowId(entry) === 'work_sample_shifts') as WorkHomeRow & { kind: 'task' };
-    expect(ids(row.children).map(short).sort()).toEqual(['shifts_job', 'shifts_rule']);
-    expect(home.inFlight.map(rowId)).not.toEqual(expect.arrayContaining(ids(row.children)));
-    // The task above is still a row when it is over or waits and one below it is being done: the one below has no other row.
-    const waits = { ...data, items: data.items.map(item => item.id === 'work_sample_shifts' ? { ...item, waiting: { kind: 'human_decision' as const, since: NOW } } : item) };
-    expect(ids(homeOf(waits).waiting)).toContain('work_sample_shifts');
-    expect(homeOf(waits).inFlight.map(rowId)).toContain('work_sample_shifts');
-    // With nothing below it under way, a task that waits for the reader is in 等你 only.
-    const sample = homeOf(workSampleCases.nogoal(NOW));
-    expect(ids(sample.waiting)).toContain('work_sample_pricing');
-    expect(sample.inFlight.map(rowId)).not.toContain('work_sample_pricing');
-    // A task below one that is under a goal is under that goal, and no row either.
-    expect(homeOf(workSample(NOW)).inFlight.map(rowId)).not.toEqual(expect.arrayContaining(['work_sample_pricing_copy', 'work_sample_pricing_page']));
+    const shifts = home.doing.find(row => row.task.item.id === 'work_sample_shifts')!;
+    expect(shifts.below.map(row => [short(row.task.item.id), row.rail])).toEqual([['shifts_rule', 'done'], ['shifts_job', 'doing']]);
+    // The one below it that is under way is no row of 正在做: the one that was done is a row of 刚做完.
+    expect(ids(home.doing)).not.toContain('shifts_job');
+    expect(ids(home.done)).toContain('shifts_rule');
+    // The same by goal, in the group both are in.
+    expect(ids(home.loose.doing)).toEqual(['shifts', 'feedback', 'onboarding']);
+    // The task above waits for the reader: it is a row of 等你, and the one below it has no row of 正在做 to be under, so it is one.
+    const waits = homeOf({ ...data, items: data.items.map(item => item.id === 'work_sample_shifts' ? { ...item, waiting: { kind: 'human_decision' as const, since: NOW } } : item) });
+    expect(ids(waits.waiting)).toContain('shifts');
+    expect(ids(waits.doing)).toContain('shifts_job');
+    expect(waits.waiting.find(row => row.task.item.id === 'work_sample_shifts')!.below.map(row => short(row.task.item.id))).toEqual(['shifts_rule', 'shifts_job']);
+    // A task that waits for the reader below one that is under way is a row of 等你, and is under the row above it too.
+    const backup = data.items.find(row => row.id === 'work_sample_backup')!;
+    const asks = homeOf({ ...data, items: [...data.items, { ...backup, id: 'work_sample_shifts_check', projectId: 'proj_sample_tools', goalId: '', parentId: 'work_sample_shifts' }] });
+    expect(ids(asks.waiting)).toContain('shifts_check');
+    expect(asks.doing.find(row => row.task.item.id === 'work_sample_shifts')!.below.map(row => [short(row.task.item.id), row.rail]))
+      .toEqual([['shifts_rule', 'done'], ['shifts_job', 'doing'], ['shifts_check', 'waiting']]);
+    // Deeper ones are under the same row, after the task they are below. A cancelled one, and what is below it, is not.
+    const job = data.items.find(row => row.id === 'work_sample_shifts_job')!, dark = data.items.find(row => row.id === 'work_sample_dark')!;
+    const deep = homeOf({ ...data, items: [...data.items, { ...job, id: 'work_deeper', parentId: job.id }, { ...dark, id: 'work_dropped', goalId: '', parentId: 'work_sample_shifts' },
+      { ...job, id: 'work_under_dropped', parentId: 'work_dropped' }] });
+    expect(deep.doing.find(row => row.task.item.id === 'work_sample_shifts')!.below.map(row => short(row.task.item.id))).toEqual(['shifts_rule', 'shifts_job', 'work_deeper']);
+    // The task below the cancelled one is not lost with it: it has no row to be under, so it is a row of its own.
+    expect(ids(deep.doing)).toContain('work_under_dropped');
+    expect(ids(deep.loose.doing)).toContain('work_under_dropped');
   });
 
-  it('keeps no more than the ten tasks that were done last, newest first', () => {
-    const sample = workSample(NOW), safari = sample.items.find(row => row.id === 'work_sample_safari')!;
-    const more = Array.from({ length: 12 }, (_, index) => ({ ...safari, id: `work_done_${index}`, closed: { ...safari.closed!, at: NOW - (index + 1) * 60_000 } }));
-    const home = homeOf({ ...sample, items: [...sample.items, ...more] });
-    expect(ids(home.recentDone)).toEqual(more.slice(0, 10).map(row => row.id));
-    // A cancelled task was not done.
-    expect(ids(homeOf(sample).recentDone)).not.toContain('work_sample_dark');
+  it('says a row is ready for the reader\'s word only when it waits for the reader and every check of its newest result passed', () => {
+    const data = workSample(NOW), home = homeOf(data);
+    expect(listed(home).filter(row => row.ready).map(row => short(row.task.item.id))).toEqual(['mail']);
+    // Two of three passed: it waits for the reader's check, and is not ready.
+    expect(home.waiting.find(row => row.task.item.id === 'work_sample_pricing')).toMatchObject({ ready: false, rail: 'waiting' });
+    // The same task in a Being's hands: every check passed, and the word is not the reader's to give.
+    const mail = data.items.find(row => row.id === 'work_sample_mail')!;
+    const theirs = homeOf({ ...data, items: data.items.map(row => row === mail ? { ...mail, owner: { kind: 'being' as const, id: 't_judy', display: 'Judy', since: 1 } } : row) });
+    expect(theirs.doing.find(row => row.task.item.id === mail.id)).toMatchObject({ ready: false, rail: 'doing' });
   });
 
   it('narrows 全部 by goal, and by the tasks that are under none', () => {
     const data = workSampleCases.multi(NOW), tasks = tasksOf(data);
     const all = { state: 'open' as const, owner: '', project: '', goal: '' };
     const open = workViewTasks(tasks, 'all', all);
-    expect(ids(workViewTasks(tasks, 'all', { ...all, goal: site })).map(short).sort()).toEqual(['hero', 'notes', 'pricing', 'publish', 'signup']);
-    expect(ids(workViewTasks(tasks, 'all', { ...all, goal: 'unassigned' })).map(short).sort()).toEqual(['feedback', 'onboarding', 'shifts', 'shifts_job']);
+    const picked = (filter: typeof all | { state: 'done'; owner: string; project: string; goal: string }) => workViewTasks(tasks, 'all', filter).map(task => short(task.item.id)).sort();
+    expect(picked({ ...all, goal: site })).toEqual(['hero', 'notes', 'pricing', 'publish', 'signup']);
+    expect(picked({ ...all, goal: 'unassigned' })).toEqual(['feedback', 'onboarding', 'shifts', 'shifts_job']);
     // In no project, and found by their goal.
-    expect(ids(workViewTasks(tasks, 'all', { ...all, goal: reports })).map(short).sort()).toEqual(['reports_ask', 'reports_build']);
+    expect(picked({ ...all, goal: reports })).toEqual(['reports_ask', 'reports_build']);
     expect(workViewTasks(tasks, 'all', { ...all, goal: site }).length + workViewTasks(tasks, 'all', { ...all, goal: billing }).length
       + workViewTasks(tasks, 'all', { ...all, goal: reports }).length + workViewTasks(tasks, 'all', { ...all, goal: 'unassigned' }).length).toBe(open.length);
     // With the other filters: the tasks of the first goal that are done.
-    expect(ids(workViewTasks(tasks, 'all', { ...all, state: 'done', goal: site })).map(short).sort()).toEqual(['pricing_copy', 'pricing_page', 'safari']);
+    expect(picked({ ...all, state: 'done', goal: site })).toEqual(['pricing_copy', 'pricing_page', 'safari']);
   });
 });
 
-describe('§2 the home on the page', () => {
+describe('SPEC-UX3 §5 the way the home is read is the reader\'s, and is kept', () => {
+  it('① reads by progress until the reader says otherwise, keeps what they chose, and takes anything else that was kept for by progress', async () => {
+    expect([workLensKey, workLensOf(null), workLensOf('goals'), workLensOf('progress')]).toEqual(['work.home.lens', 'progress', 'goals', 'progress']);
+    // What an older client kept, or anything that is neither word.
+    for (const kept of ['', 'board', 'goal', 'GOALS', 'mine', 'true', '1']) expect(workLensOf(kept), kept).toBe('progress');
+
+    const pressed = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)">([^<]*)<\/button>/g)].map(match => [match[2], match[1] === 'true']);
+    const board = await boardOf(workSampleCases.multi);
+    // Nothing was kept: by progress, and nothing is written for it.
+    expect(board.lens).toBe('progress');
+    expect(pressed(render(board))).toEqual([['按进度', true], ['按目标', false]]);
+    expect([...render(board).matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['waiting', 'doing', 'done']);
+    expect(kept.has(workLensKey)).toBe(false);
+    // The reader chooses by goal: it is so at once, and it is kept.
+    board.setLens('goals');
+    expect(kept.get(workLensKey)).toBe('goals');
+    expect(pressed(render(board))).toEqual([['按进度', false], ['按目标', true]]);
+    expect([...render(board).matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal', 'goal', 'goal', 'goal', 'loose', 'doneGoals']);
+    // The board made again, as when the window is opened again: still by goal.
+    const again = await boardOf(workSampleCases.multi);
+    expect(again.lens).toBe('goals');
+    expect(pressed(render(again))).toEqual([['按进度', false], ['按目标', true]]);
+    expect(render(again)).toContain('data-group="loose"');
+    // And back.
+    again.setLens('progress');
+    expect(kept.get(workLensKey)).toBe('progress');
+    expect((await boardOf(workSampleCases.multi)).lens).toBe('progress');
+    // Something else was kept under the name: by progress.
+    kept.set(workLensKey, 'kanban');
+    const other = await boardOf(workSampleCases.multi);
+    expect(other.lens).toBe('progress');
+    expect(pressed(render(other))).toEqual([['按进度', true], ['按目标', false]]);
+  });
+
+  it('never changes it by itself: not when nothing waits, not when there is no goal, not when a task is sent or opened', async () => {
+    // No goal at all, read by goal: everything is under 没归到目标, and it stays by goal.
+    kept.set(workLensKey, 'goals');
+    const bare = await boardOf(workSampleCases.nogoal);
+    expect(bare.lens).toBe('goals');
+    expect([...render(bare).matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['loose']);
+    await bare.dispatch(workDraftFromSentence('整理一下上周的会议记录', bare.data));
+    bare.open('work_sample_tax');
+    bare.show('all');
+    bare.show('home');
+    await bare.retry();
+    expect(bare.lens).toBe('goals');
+    // Nothing waits, read by progress: it stays by progress.
+    kept.set(workLensKey, 'progress');
+    const sample = workSample(NOW);
+    const quiet = await boardOf(() => ({ ...sample, items: sample.items.filter(row => row.id === 'work_sample_csv'), events: [], decisions: [] }));
+    expect(quiet.lens).toBe('progress');
+    // The model writes it in one place, where the reader chooses.
+    const model = readFileSync('desktop/renderer/app/models/work-board.ts', 'utf8');
+    expect(model.match(/this\.lens = /g)).toHaveLength(1);
+    expect(model).toContain('setLens(lens: WorkLens) { this.lens = lens;');
+    // The control is two words: no icon, nothing that explains it, nothing that shows on hover.
+    const control = /<div class="[^"]*lens[^"]*" role="group" aria-label="看法">(.*?)<\/div>/s.exec(render(quiet))![1];
+    expect(control).toBe('<button type="button" aria-pressed="true">按进度</button><button type="button" aria-pressed="false">按目标</button>');
+  });
+
+  it('keeps every word the home says of its own in one place', () => {
+    expect(workHomeWords).toMatchObject({
+      lens: { progress: '按进度', goals: '按目标' }, waiting: '等你', doing: '正在做', done: '刚做完', loose: '没归到目标', doneGoals: '做完的目标',
+      nothingWaiting: '现在没有等你的事', noTask: '还没有任务', add: '在这件事下加一项', confirm: '确认完成', all: '全部任务', openDetail: '打开详情',
+    });
+    expect([workHomeWords.status(3, 2), workHomeWords.status(3, 0), workHomeWords.status(0, 2), workHomeWords.status(0, 0)])
+      .toEqual(['3 件在等你 · 2 件在做', '3 件在等你', '2 件在做', '现在没有在等你或在做的事']);
+    expect([workHomeWords.goal(2, 3, 8), workHomeWords.goal(0, 3, 8), workHomeWords.goal(2, 0, 0), workHomeWords.goal(0, 0, 0)]).toEqual(['2 件等你 · 做完 3/8', '做完 3/8', '2 件等你', '']);
+    expect([workHomeWords.count(3), workHomeWords.more(6), workHomeWords.below(2), workHomeWords.checks(2, 3), workHomeWords.checks(0, 0)]).toEqual(['3 件', '还有 6 件', '含 2 件子任务', '检查 2/3 通过', '没有检查项']);
+    // The component that draws the home writes no word of its own: what it prints is from there, or is the task's.
+    const source = readFileSync('desktop/renderer/app/components/work-home.tsx', 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
+    expect(source.match(/[\u4e00-\u9fff]+/g) ?? []).toEqual([]);
+    // And the words the home said before are in no source a reader's words come from (SPEC-UX3 6).
+    for (const file of ['components/work-home.tsx', 'components/work-board.tsx', 'components/work-task-card.tsx', 'components/work-dispatch.tsx', 'models/work-home.ts', 'models/work-board.ts']) {
+      const printed = readFileSync(`desktop/renderer/app/${file}`, 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
+      expect(printed, file).not.toMatch(/在进行|最近做完|最后动作/);
+    }
+    expect(readFileSync('docs/work.md', 'utf8')).not.toMatch(/在进行|最近做完/);
+  });
+});
+
+describe('SPEC-UX3 §2 the home on the page', () => {
   it('has no menu of views, and one way to 全部, where the tasks can be narrowed by goal', async () => {
     const board = await boardOf();
     expect(board.page).toBe('home');
@@ -347,8 +468,9 @@ describe('§2 the home on the page', () => {
     // Nothing to press is named after one of the four views.
     expect(home).not.toContain('该我动');
     expect(home).not.toMatch(/<button[^>]*>(?:<span>)?(?:该我动|在做|待认领|全部)</);
-    // One text entry, and no filter on the home.
+    // One text entry, under the list, and no filter on the home.
     expect(home.match(/<button[^>]*>全部任务/g)).toHaveLength(1);
+    expect(home.indexOf('data-group="done"')).toBeLessThan(home.indexOf('>全部任务'));
     expect(home).not.toContain('aria-label="筛选"');
     // Pressing it is going to 全部.
     board.show('all');
@@ -358,11 +480,11 @@ describe('§2 the home on the page', () => {
     const goal = /<label>目标<select[^>]*>(.*?)<\/select>/s.exec(filters)![1];
     expect([...goal.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)/g)].map(match => [match[1], match[2]]))
       .toEqual([['', '所有目标'], [site, '三月前把新版官网上线'], ['unassigned', '不在目标下的']]);
-    // 全部 has no blocks: one list behind its filters, and nothing takes the reader to the home but going back.
-    expect(all).not.toMatch(/data-block=|全部任务/);
+    // 全部 has no groups and no line over it: one list behind its filters, and nothing takes the reader to the home but going back.
+    expect(all).not.toMatch(/data-group=|全部任务|按进度|按目标/);
     expect(all).not.toMatch(/<nav/);
     board.show('home');
-    expect(render(board)).toContain('data-block="waiting"');
+    expect(render(board)).toContain('data-group="waiting"');
   });
 
   it('narrows the list of 全部 when a goal is chosen, says both numbers, and takes the filter off again with the others', async () => {
@@ -370,7 +492,7 @@ describe('§2 the home on the page', () => {
     board.show('all');
     board.filter = { ...board.filter, goal: billing };
     const html = render(board);
-    expect(rows(html).filter(row => row.kind === 'task').map(row => row.title).sort())
+    expect(cards(html).map(row => row.title).sort())
       .toEqual(['把发票邮件换成中文模板', '把结算页的税费算法换成新规则', '接入新的短信服务商', '给导出功能补上 CSV 格式', '给订单库加每晚自动备份'].sort());
     expect(said(/<h2 class="[^"]*listTitle[^"]*">(.*?)<\/h2>/s.exec(html)![1])).toBe('全部筛选后 5 个，共 26 个');
     expect(/<option value="goal_sample_billing" selected="">/.test(html)).toBe(true);
@@ -381,349 +503,582 @@ describe('§2 the home on the page', () => {
     expect(render(bare)).not.toContain('<label>目标<select');
   });
 
-  it('puts the blocks in one column in the order 派发框, 等你, 在进行, 最近做完, each title a word and a number', async () => {
+  it('is three things from the top: one line that says where things stand, the box in one row, and the list', async () => {
     const board = await boardOf(workSampleCases.multi);
     const html = render(board);
-    const order = ['aria-label="一句话派任务"', 'data-block="waiting"', 'data-block="flight"', 'data-block="done"'].map(mark => html.indexOf(mark));
+    const order = ['role="status">7 件在等你 · 8 件在做<', 'aria-label="看法"', '<form', 'data-group="waiting"', 'data-group="doing"', 'data-group="done"', '>全部任务'].map(mark => html.indexOf(mark));
     expect(order.every(at => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect([...html.matchAll(/<h2[^>]*class="[^"]*blockTitle[^"]*"[^>]*>(.*?)<\/h2>/gs)].map(match => said(match[1]))).toEqual(['等你 7', '在进行 7']);
-    // No icon in a title.
-    for (const title of html.matchAll(/<h2[^>]*class="[^"]*blockTitle[^"]*"[^>]*>(.*?)<\/h2>/gs)) expect(title[1]).not.toMatch(/<svg|<img/);
-    // 最近做完 is one folded line that counts.
-    const done = workBlock(html, 'done');
-    // It counts the rows it shows (SPEC-UX2c §2): two goals that are done, and the five tasks that were done under no such goal.
-    expect(done).toMatch(/<details[^>]*class="[^"]*"[^>]*><summary>最近做完 7 件<span aria-hidden="true"> ›<\/span><\/summary>/);
-    expect(done).not.toMatch(/<details[^>]*\sopen/);
-    expect(rows(done).map(row => [row.kind, row.title])).toEqual([
-      ['goal', '弄清站内搜索要不要换'], ['goal', '把客服邮箱迁到新域名'],
-      ...workHome(board.tasks, board.data).recentDone.map(task => ['task', task.item.title]),
-    ]);
-    expect(rows(done)).toHaveLength(7);
-    expect(workHome(board.tasks, board.data).recentDone.map(task => short(task.item.id))).toEqual(RECENT_DONE);
-  });
-
-  it('shows a thing once in 最近做完: the tasks done under a goal that is a row there open under that row, like under a goal of 在进行 (SPEC-UX2c §2)', async () => {
-    const board = await boardOf(workSampleCases.multi);
-    const host: WorkBoardHost = { openGoal() {} };
-    const titleOf = (id: string) => board.data.items.find(row => row.id === `work_sample_${id}`)!.title;
-    const under = Object.values(DONE_UNDER).flat().map(titleOf);
-    // Folded: the goal is a row, and what was done under it is not.
-    const folded = rows(workBlock(render(board, { done: true }, host), 'done'));
-    expect(folded.map(row => row.title)).not.toEqual(expect.arrayContaining(under));
-    expect(folded.map(row => row.title)).toEqual(['弄清站内搜索要不要换', '把客服邮箱迁到新域名', ...RECENT_DONE.map(titleOf)]);
-    // The row is the row a goal has in 在进行: one button that opens it in place, the triangle and 目标 where a task has its state.
-    const goal = folded[0].html;
-    expect(goal).toMatch(/^<button type="button" class="[^"]*groupMain[^"]*" aria-expanded="false">.*<\/button>$/s);
-    expect(goal.match(/<button/g)).toHaveLength(1);
-    expect(goal).toMatch(/<span class="[^"]*groupLine[^"]*"><span class="[^"]*fold[^"]*"><svg[^>]*width="12" height="12"[^>]*aria-hidden="true"[^>]*>.*?<\/svg>目标<\/span><span class="[^"]*cardTitle[^"]*">/s);
-    expect(goal).toMatch(/<span class="[^"]*progress[^"]*">做完 2\/2<\/span>/);
-    // Tag for tag it is the row of a goal of 在进行 that says nothing about waiting: only the words differ.
-    const flight = rows(workBlock(render(board, undefined, host), 'flight')).find(row => row.title === '弄清要不要自建报表')!.html;
-    const shape = (html: string) => html.replace(/>[^<]+</g, '><');
-    expect(shape(goal)).toBe(shape(flight));
-    // Open: its two tasks under it, newest first, as rows of the kind a done task has, and then the way to its page.
-    const open = rows(workBlock(render(board, { done: true, expanded: [search] }, host), 'done'));
-    expect(open[0].html).toContain('aria-expanded="true"');
-    expect(open.slice(1, 4).map(row => [row.kind, row.below, row.title])).toEqual([['task', true, '估换一套搜索要多久'], ['task', true, '查搜索慢在哪一步'], ['end', false, '打开目标页']]);
-    for (const row of open.slice(1, 3)) expect(row.html, row.title).toMatch(/<span class="[^"]*state[^"]*" data-state="done"/);
-    // A goal that is done takes no new task.
-    expect(open[3].html).toMatch(/^<button type="button" class="[^"]*link[^"]*">打开目标页<\/button>$/);
-    // The other goal stays folded, and the rows after it are where they were.
-    expect(open.slice(4).map(row => row.title)).toEqual(['把客服邮箱迁到新域名', ...RECENT_DONE.map(titleOf)]);
-    // With every row open, no title is in 最近做完 twice, and every task that was done is there once.
-    const all = rows(workBlock(render(board, { done: true, expanded: board.data.goals.map(row => row.id) }, host), 'done')).filter(row => row.kind !== 'end');
-    expect(new Set(all.map(row => row.title)).size).toBe(all.length);
-    expect(all.filter(row => row.kind === 'task').map(row => row.title).sort()).toEqual(board.tasks.filter(task => task.state === 'done').map(task => task.item.title).sort());
-    // What the title counts is the rows it shows folded, whatever is open under them.
-    for (const expanded of [[], [search], board.data.goals.map(row => row.id)])
-      expect(workBlock(render(board, { done: true, expanded }, host), 'done')).toContain('<summary>最近做完 7 件<');
-    // With no page of a goal to open, what opens is the tasks alone.
-    expect(rows(workBlock(render(board, { done: true, expanded: [search] }), 'done')).slice(1, 4).map(row => [row.kind, row.title]))
-      .toEqual([['task', '估换一套搜索要多久'], ['task', '查搜索慢在哪一步'], ['goal', '把客服邮箱迁到新域名']]);
-  });
-
-  it('says on the row of a goal in 最近做完 the first sentence of what came of it (SPEC-D1 §3)', async () => {
-    const board = await boardOf(workSampleCases.multi);
-    const done = rows(workBlock(render(board, { done: true }), 'done'));
-    const goal = done.find(row => row.title === '弄清站内搜索要不要换')!;
-    const whole = board.data.goals.find(row => row.id === search)!.conclusion!;
-    expect(whole).toBe('不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。');
-    // The word 目标 where a task has its state, the title, how many were done, when, and the sentence under them.
-    expect(said(goal.html)).toBe('目标弄清站内搜索要不要换做完 2/22 天前不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了');
-    expect(goal.html).toMatch(/<span class="[^"]*groupNote[^"]*"><span class="[^"]*outcome[^"]*">不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了<\/span><\/span>/);
-    expect(goal.html).not.toContain('换一套要三周');
-    // The row opens in place, with a page of the goal to go to or without (SPEC-UX2c §2): the way to that page is at the
-    // end of what opens, as under a goal of 在进行, and pressing the row goes nowhere.
-    expect(goal.html).toMatch(/^<button type="button" class="[^"]*groupMain[^"]*" aria-expanded="false">.*<\/button>$/s);
-    const linked = rows(workBlock(render(board, { done: true }, { openGoal() {} }), 'done')).find(row => row.title === '弄清站内搜索要不要换')!;
-    expect(linked.html).toBe(goal.html);
-    expect(rows(workBlock(render(board, { done: true }, { openGoal() {} }), 'done')).filter(row => row.kind === 'end')).toEqual([]);
-    expect(rows(workBlock(render(board, { done: true, expanded: [search] }, { openGoal() {} }), 'done')).filter(row => row.kind === 'end').map(row => row.title)).toEqual(['打开目标页']);
-    expect(rows(workBlock(render(board, { done: true, expanded: [search] }), 'done')).filter(row => row.kind === 'end')).toEqual([]);
-    // A goal that is done while a task under it is not over is still a row of 在进行, and is not here.
-    const left = await boardOf(now => {
-      const data = workSampleCases.multi(now);
-      return { ...data, items: data.items.map(row => row.id === 'work_sample_search_cost' ? { ...row, closed: undefined } : row) };
-    });
-    expect(rows(workBlock(render(left, { done: true }), 'done')).map(row => row.title)).not.toContain('弄清站内搜索要不要换');
-    expect(rows(workBlock(render(left), 'flight')).map(row => row.title)).toContain('弄清站内搜索要不要换');
-  });
-
-  it('lists in 等你 every task that waits for the reader, flat, and ends the line that says why with the goal it counts for', async () => {
-    const board = await boardOf(workSampleCases.multi);
-    const waiting = workBlock(render(board), 'waiting');
-    const list = rows(waiting);
-    expect(list.map(row => row.kind)).toEqual(Array(7).fill('task'));
-    expect(list.some(row => row.below)).toBe(false);
-    expect(list.map(row => row.title)).toEqual(workHome(board.tasks, board.data).waiting.map(task => task.item.title));
-    // SPEC-D1 §6.2. The goal is no line of its own: it closes the line that says why, after a dot, as plain words in a span
-    // that carries its own colour. 「有一条决定等你 · 把结算服务做稳」.
-    for (const [title, why, goal] of [['官网首页首屏改版', '第 2 版成果还有 2 条检查没看', '三月前把新版官网上线'], ['把结算页的税费算法换成新规则', '有一条决定等你', '把结算服务做稳']]) {
-      const row = card(waiting, title);
-      expect(row, title).toMatch(new RegExp(`<p class="[^"]*why[^"]*" data-yours="true">${why}<span class="[^"]*whyGoal[^"]*"> · ${goal}</span></p>`));
-      expect(said(/<p class="[^"]*why[^"]*"[^>]*>.*?<\/p>/s.exec(row)![0]), title).toBe(`${why} · ${goal}`);
-      // The row is two lines again: the line of the task, and that one.
-      expect(row.match(/<p[\s>]/g), title).toHaveLength(1);
-    }
-    expect(waiting.match(/<span class="[^"]*whyGoal[^"]*">/g)).toHaveLength(7);
-    expect(waiting).not.toContain('属于：');
-    expect(waiting).not.toMatch(/<p class="[^"]*origin[^"]*">/);
-    // The words of the goal are not the reader's move: they are in the colour of the rest, and not in bold.
+    // ① The line. What is on the reader and what is under way, in a sentence: it counts the rows of 等你 and of 正在做.
+    const bar = /<div class="[^"]*homeBar[^"]*">.*?<\/div><\/div>/s.exec(html)![0];
+    expect(said(/<p class="[^"]*homeStatus[^"]*" role="status">(.*?)<\/p>/s.exec(bar)![1])).toBe('7 件在等你 · 8 件在做');
+    // What else there is to say is in the same line, as small buttons that open what they stand for: the updates that
+    // were not read, and that the tasks are sample ones. Then the two ways to read the list, and nothing after them.
+    expect([...bar.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(match => said(match[1]))).toEqual(['有 7 条新动态', '现在是样例任务', '按进度', '按目标']);
+    expect(bar.match(/class="[^"]*barNote[^"]*"[^>]*aria-expanded="false"/g)).toHaveLength(2);
+    expect(bar).toMatch(/<\/button><\/div><\/div>$/);
+    // Neither is drawn a second time as a banner over the page, until it is opened.
+    expect(html).not.toMatch(/class="[^"]*catchUp[^"]*"|class="[^"]*problem[^"]*"|role="alert"/);
+    expect(html.match(/有 7 条新动态/g)).toHaveLength(1);
+    // Opened, each is what it was before this line: the list of updates, and the note with its way back to the real tasks.
+    const open = render(board, { note: true });
+    expect(open).toMatch(/class="[^"]*barNote[^"]*" data-tone="sample" aria-expanded="true">现在是样例任务</);
+    expect(said(/<div class="[^"]*problem[^"]*" data-tone="sample" role="status">.*?<\/div>/s.exec(open)![0])).toMatch(/^现在显示的是样例任务.*再试一次$/s);
+    board.toggleCatchUp();
+    expect(render(board)).toMatch(/<button type="button" class="[^"]*barNote[^"]*" aria-expanded="true">有 7 条新动态<\/button>/);
+    expect(render(board)).toMatch(/class="[^"]*catchUp[^"]*"/);
+    board.toggleCatchUp();
+    // ② The box: the field and the button that sends, and no line that explains it.
+    const form = /<form[^>]*aria-label="一句话派任务".*?<\/form>/s.exec(html)![0];
+    expect(form).toMatch(/^<form[^>]*><input[^>]*><button[^>]*>派出去<\/button><\/form>$/);
+    // ③ The list: each group under a title that is a word and how many rows are under it.
+    expect([...html.matchAll(/<h2[^>]*class="[^"]*groupTitle[^"]*"[^>]*>(.*?)<span[^>]*>(.*?)<\/span><\/h2>/gs)].map(match => [match[1], match[2]]))
+      .toEqual([['等你', '7 件'], ['正在做', '8 件'], ['刚做完', '9 件']]);
+    for (const title of html.matchAll(/<h2[^>]*>(.*?)<\/h2>/gs)) expect(title[1]).not.toMatch(/<svg|<img/);
+    // Nothing on the home is folded behind a summary, and the old three blocks are gone.
+    expect(html).not.toMatch(/<details|data-block=/);
+    // The sizes the page is laid out by: the line is 48px, the field and its button 40px, a title stays at the top while its rows scroll under it.
     const scss = readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8');
-    expect(scss).toMatch(/\.whyGoal \{\s*color: var\(--secondary\);\s*font-weight: 400;\s*\}/);
-    // Where the task is done is still the word on the row, where it was.
-    expect(card(waiting, '把结算页的税费算法换成新规则')).toMatch(/<button type="button" class="[^"]*address[^"]*"[^>]*>结算服务<\/button><button[^>]*aria-label="负责人：/);
-    // A task under no goal says no goal.
-    const plain = workBlock(render(await boardOf(workSampleCases.nogoal)), 'waiting');
-    expect(rows(plain)).toHaveLength(7);
-    expect(plain).not.toMatch(/属于：|whyGoal/);
+    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{\\n(.*?)\\n\\}`, 's').exec(scss)![1];
+    expect(rule('homeBar')).toContain('height: 48px;');
+    expect(rule('dispatch')).toMatch(/\n {2}input \{[^}]*height: 40px;\n {2}\}\n {2}> button \{\n {4}height: 40px;/s);
+    expect(scss).toMatch(/\.groupTitle,\n\.goalTitle \{\n {2}position: sticky;\n {2}z-index: 2;\n {2}top: calc\(-1 \* var\(--board-top\)\);[^}]*border-bottom: 1px solid var\(--line\);\n {2}background: var\(--board-ground\);\n\}/s);
+    expect(rule('groupTitle')).toMatch(/color: var\(--secondary\);\n {2}font-size: 12px;/);
   });
 
-  it('shows a task once on the home with every row open, but for a task that waits while a task below it is under way (SPEC-D1 §6.1)', async () => {
-    // Every goal, and every task with tasks below it, is opened. A row is told by its title, and a title is one task.
-    const seen = (board: WorkBoardModel) => {
-      const html = render(board, { expanded: [...board.data.goals, ...board.data.items].map(row => row.id) });
-      const titles = board.tasks.map(task => task.item.title);
-      expect(new Set(titles).size).toBe(titles.length);
-      const listed = [...rows(workBlock(html, 'waiting')), ...rows(workBlock(html, 'flight'))].filter(row => row.kind === 'task')
-        .map(row => board.tasks.find(task => task.item.title === row.title)!.item.id);
-      return Object.fromEntries(board.tasks.map(task => [task.item.id, listed.filter(id => id === task.item.id).length]));
-    };
-    for (const sampleOf of [workSample, workSampleCases.nogoal, workSampleCases.multi]) {
-      const board = await boardOf(sampleOf), counts = seen(board);
-      expect(Math.max(...Object.values(counts))).toBe(1);
-      // Every task that is not over is there, and the ones that are over are not.
-      for (const task of board.tasks) expect(counts[task.item.id], task.item.title).toBe(task.state === 'done' || task.state === 'cancelled' ? 0 : 1);
-    }
-    // The one exception. A task that waits for the reader is in 等你; a task below it that is under way has no row but under
-    // the row of the task above it, in 在进行. So the task above is on the home twice, and nothing else is.
-    const board = await boardOf(now => {
-      const data = workSampleCases.multi(now);
-      return { ...data, items: data.items.map(item => item.id === 'work_sample_shifts' ? { ...item, waiting: { kind: 'human_decision' as const, since: now } } : item) };
-    });
-    const counts = seen(board);
-    expect(Object.entries(counts).filter(([, count]) => count > 1)).toEqual([['work_sample_shifts', 2]]);
-    expect(counts.work_sample_shifts_job).toBe(1);
-  });
-
-  it('opens a goal whose every task left waits for the reader onto no list: its row says how many wait, above', async () => {
+  it('says where things stand with the part that counts nothing left out', async () => {
     const sample = workSample(NOW);
-    const board = await boardOf(() => ({ ...sample, items: sample.items.filter(row => ['work_sample_hero', 'work_sample_notes'].includes(row.id)), events: [], decisions: [] }));
-    for (const expanded of [[], [site]]) {
-      const flight = workBlock(render(board, { expanded }, { openGoal() {} }), 'flight');
-      const list = rows(flight);
-      expect(list.filter(row => row.kind === 'task' || row.kind === 'segment')).toEqual([]);
-      expect(said(list[0].html)).toBe('目标三月前把新版官网上线做完 0/2最后动作 25 分钟前新访客能在首页看懂产品并完成注册。· 2 件等你（在上面）');
-      // One list with the row of the goal in it, and no second, empty one under it.
-      expect(flight.match(/<ul/g)).toHaveLength(1);
-      expect(flight).not.toMatch(/<ul[^>]*><\/ul>/);
-    }
-    // A task below a task that waits is counted on the row of the task above it, and is not listed under it either.
-    const multi = workSampleCases.multi(NOW);
-    const below = await boardOf(() => ({ ...multi, items: [...multi.items, { ...multi.items.find(row => row.id === 'work_sample_backup')!, id: 'work_sample_shifts_check', title: '核对排班结果', projectId: 'proj_sample_tools', goalId: '', parentId: 'work_sample_shifts' }] }));
-    const list = rows(workBlock(render(below, { expanded: ['work_sample_shifts'] }), 'flight'));
-    const at = list.findIndex(row => row.title === '给值班表加自动排班');
-    expect(list[at].html).toContain('含 3 件子任务，还有 2 件没完，1 件等你（在上面）');
-    expect(list.slice(at + 1, at + 3).map(row => [row.title, row.below])).toEqual([['每周一早上自动跑一次排班', true], ['弄清要不要自建报表', false]]);
-    expect(rows(workBlock(render(below), 'waiting')).map(row => row.title)).toContain('核对排班结果');
+    const only = (...keep: string[]) => () => ({ ...sample, items: sample.items.filter(row => keep.includes(row.id)), goals: [], events: [], decisions: [] });
+    const status = async (...keep: string[]) => said(/<p class="[^"]*homeStatus[^"]*" role="status">(.*?)<\/p>/s.exec(render(await boardOf(only(...keep))))![1]);
+    expect(await status('work_sample_tax', 'work_sample_csv')).toBe('1 件在等你 · 1 件在做');
+    expect(await status('work_sample_tax')).toBe('1 件在等你');
+    expect(await status('work_sample_csv', 'work_sample_sms')).toBe('2 件在做');
+    // Only something that was done: neither part counts anything.
+    expect(await status('work_sample_safari')).toBe('现在没有在等你或在做的事');
   });
 
-  it('says 「现在没有等你的事。」 in one light line when nothing waits, and draws no empty block', async () => {
+  it('by progress: 等你 and 正在做 whole, 刚做完 three rows and a line that shows the rest, and only tasks', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    const home = workHome(board.tasks, board.data), html = render(board);
+    const name = (rows: readonly WorkHomeRow[]) => rows.map(row => row.task.item.title);
+    expect(titles(workGroup(html, 'waiting'))).toEqual(name(home.waiting));
+    expect(titles(workGroup(html, 'doing'))).toEqual(name(home.doing));
+    expect(titles(workGroup(html, 'waiting'))).toHaveLength(7);
+    expect(titles(workGroup(html, 'doing'))).toHaveLength(8);
+    // 刚做完: the three that were done last, and how many more there are.
+    const done = workGroup(html, 'done');
+    expect(titles(done)).toEqual(name(home.done).slice(0, 3));
+    expect(done).toMatch(/<li class="[^"]*rowMore[^"]*"><button type="button" class="[^"]*link[^"]*">还有 6 件<\/button><\/li><\/ul><\/section>$/);
+    // The line pressed, all nine are there and the line is not.
+    const whole = workGroup(render(board, { more: true }), 'done');
+    expect(titles(whole)).toEqual(name(home.done));
+    expect(whole).not.toContain('还有');
+    // Three or fewer: no such line.
+    expect(workGroup(render(await boardOf()), 'done')).not.toContain('还有');
+    expect(titles(workGroup(render(await boardOf()), 'done'))).toHaveLength(3);
+    // No row is a goal, and no title is one: a goal is only what a row says it is for.
+    expect(html).not.toMatch(/data-goal=|goalTitle|goalName/);
+    for (const goal of board.data.goals) expect(titles(html), goal.title).not.toContain(goal.title);
+    // The rail of a row is the group it is in.
+    for (const group of ['waiting', 'doing', 'done'] as const)
+      expect([...new Set(workRows(workGroup(html, group)).map(row => row.rail))]).toEqual([group]);
+  });
+
+  it('by progress, says 「现在没有等你的事」 in one light line when nothing waits, and draws no empty group', async () => {
     const sample = workSample(NOW);
-    // The one task is under no goal, and there is no goal: an open goal would be a row of 在进行 by itself (SPEC-UX2c §1).
     const one = (id: string) => () => ({ ...sample, items: sample.items.filter(row => row.id === id), goals: [], events: [], decisions: [] });
     // One task that is being done: nothing waits for the reader.
     const quiet = render(await boardOf(one('work_sample_csv')));
-    expect(quiet).toMatch(/<p class="[^"]*quiet[^"]*" role="status">现在没有等你的事。<\/p>/);
-    expect(quiet).not.toContain('data-block="waiting"');
-    expect(quiet.indexOf('aria-label="一句话派任务"')).toBeLessThan(quiet.indexOf('现在没有等你的事。'));
-    expect(quiet.indexOf('现在没有等你的事。')).toBeLessThan(quiet.indexOf('data-block="flight"'));
-    expect(rows(workBlock(quiet, 'flight')).map(row => [row.kind, row.title])).toEqual([['task', '给导出功能补上 CSV 格式']]);
-    expect(quiet).not.toContain('data-block="done"');
-    // One task that waits, in a project under no goal: nothing is under way, and 在进行 is not drawn with nothing in it.
+    expect(quiet).toMatch(/<p class="[^"]*quiet[^"]*" role="status">现在没有等你的事<\/p>/);
+    expect(quiet).not.toContain('data-group="waiting"');
+    expect(quiet.indexOf('aria-label="一句话派任务"')).toBeLessThan(quiet.indexOf('现在没有等你的事'));
+    expect(quiet.indexOf('现在没有等你的事')).toBeLessThan(quiet.indexOf('data-group="doing"'));
+    expect(titles(workGroup(quiet, 'doing'))).toEqual(['给导出功能补上 CSV 格式']);
+    expect(quiet).not.toContain('data-group="done"');
+    // One task that waits: nothing is under way, and 正在做 is not drawn with nothing in it.
     const waiting = render(await boardOf(one('work_sample_tax')));
-    expect(waiting).toContain('data-block="waiting"');
-    expect(waiting).not.toContain('现在没有等你的事。');
-    expect(waiting).not.toContain('data-block="flight"');
-    // With the goal of the sample there, which no task of these is under, 在进行 is drawn for the goal alone.
-    const withGoal = render(await boardOf(() => ({ ...one('work_sample_tax')(), goals: sample.goals })));
-    expect(rows(workBlock(withGoal, 'flight')).map(row => [row.kind, row.title])).toEqual([['goal', '三月前把新版官网上线']]);
+    expect(waiting).toContain('data-group="waiting"');
+    expect(waiting).not.toContain('现在没有等你的事');
+    expect(waiting).not.toMatch(/data-group="(doing|done)"/);
+    // The line is a paragraph of the weak colour, and no group with a title over nothing.
+    expect(readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8')).toMatch(/\n\.quiet \{[^}]*color: var\(--secondary\);/s);
   });
 
-  it('makes a goal with no task yet a row that says so, and opens it onto the way to add the first one and the way to its page (SPEC-UX2c §1)', async () => {
+  it('④ by goal: a group for every goal that is being worked on, its title the name of the goal and 「N 件等你 · 做完 X/Y」', async () => {
     const board = await boardOf(workSampleCases.multi);
+    board.setLens('goals');
     const host: WorkBoardHost = { openGoal() {} };
-    const flight = (initial?: WorkBoardInitial, with_ = host) => rows(workBlock(render(board, initial, with_), 'flight'));
-    const at = flight().findIndex(row => row.title === '弄清客服要不要上自动回复');
-    expect(flight()[at].kind).toBe('goal');
-    // What the goal is for, then why the row is there. It counts nothing: there is no 做完 0/0. Its time is when the goal was written.
-    expect(said(flight()[at].html)).toBe('目标弄清客服要不要上自动回复最后动作 2 小时前知道哪几类问题能自动回，上不上有个说法。· 还没有任务，点开加第一件');
-    expect(flight()[at].html).toMatch(/<span class="[^"]*groupNote[^"]*"><span class="[^"]*outcome[^"]*">知道哪几类问题能自动回，上不上有个说法。<\/span><span>· 还没有任务，点开加第一件<\/span><\/span>/);
-    expect(flight()[at].html).not.toMatch(/progress|做完/);
-    expect(flight()[at].html).toMatch(/^<button type="button"[^>]*aria-expanded="false"[^>]*>.*<\/button>$/s);
-    // Open, there is no task under it and no list for one: the two things to do, and then the next row.
-    const open = flight({ expanded: [replies] });
-    expect(open[at].html).toContain('aria-expanded="true"');
-    expect(open[at + 1].kind).toBe('end');
-    expect(open[at + 1].html).toMatch(/^<button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button><button type="button" class="[^"]*link[^"]*">打开目标页<\/button>$/);
-    expect(open[at + 2]).toMatchObject({ kind: 'task', below: false, title: '整理新人入职要办的事' });
-    expect(open).toHaveLength(flight().length + 1);
-    // With no page of a goal to open, the one thing left is to add the first task.
-    expect(flight({ expanded: [replies] }, {})[at + 1].html).toMatch(/^<button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button>$/);
-    // A goal with no outcome written says the one thing.
-    const bare = await boardOf(now => {
-      const data = workSampleCases.multi(now);
-      return { ...data, goals: data.goals.map(goal => goal.id === replies ? { ...goal, outcome: '' } : goal) };
-    });
-    expect(said(rows(workBlock(render(bare), 'flight'))[at].html)).toBe('目标弄清客服要不要上自动回复最后动作 2 小时前还没有任务，点开加第一件');
-    // The first task sent from the row is under the goal, and the row then counts and lists it like any other.
-    const id = await board.dispatch({ ...workDraftFromSentence('翻最近一百封客服邮件，按问题分类', board.data), goalId: replies });
-    const sent = flight({ expanded: [replies] });
-    const now = sent.findIndex(row => row.title === '弄清客服要不要上自动回复');
-    expect(said(sent[now].html)).toBe('目标弄清客服要不要上自动回复做完 0/1最后动作 刚刚知道哪几类问题能自动回，上不上有个说法。');
-    expect(sent[now + 1]).toMatchObject({ kind: 'task', below: true, title: '翻最近一百封客服邮件，按问题分类' });
-    expect(board.data.items.find(row => row.id === id)!.goalId).toBe(replies);
+    const html = render(board, undefined, host), groups = goalGroups(html);
+    // The order: the most waiting first, then by last action. The numbers: what waits under the goal, what was done of what counts.
+    expect(groups.map(group => [group.id, group.title])).toEqual([
+      [site, '三月前把新版官网上线4 件等你 · 做完 3/8'], [billing, '把结算服务做稳3 件等你 · 做完 0/5'], [reports, '弄清要不要自建报表做完 1/3'], [replies, '弄清客服要不要上自动回复'],
+    ]);
+    // They are what is under the goal: the rows of 等你 it has, and the tasks that name it, the cancelled one not counted.
+    for (const group of groups) {
+      const under = board.tasks.filter(task => task.goal?.id === group.id && task.state !== 'cancelled');
+      const waits = workRows(group.group).filter(row => row.rail === 'waiting').length;
+      const words = workHomeWords.goal(waits, under.filter(task => task.state === 'done').length, under.length);
+      expect(group.title, group.id).toBe(`${board.data.goals.find(goal => goal.id === group.id)!.title}${words}`);
+    }
+    // No part that counts nothing: no 「0 件等你」, and no 「做完 0/0」 on the goal with no task.
+    expect(html).not.toMatch(/>0 件等你|做完 0\/0/);
+    // Then what is under no goal, and last the goals that are done.
+    expect([...html.matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal', 'goal', 'goal', 'goal', 'loose', 'doneGoals']);
+    // The title of a goal: a triangle that folds the group, the name as the way to the page of the goal, the numbers small at the far end.
+    expect(/<h2[^>]*>.*?<\/h2>/s.exec(groups[0].group)![0]).toMatch(new RegExp('^<h2 class="[^"]*goalTitle[^"]*" data-rail="waiting">'
+      + '<button type="button" class="[^"]*rowFold[^"]*" aria-expanded="true" aria-label="「三月前把新版官网上线」这一组"><svg[^>]*width="12" height="12"[^>]*aria-hidden="true"[^>]*>.*?</svg></button>'
+      + '<button type="button" id="work-group-goal_sample_site" class="[^"]*goalName[^"]*">三月前把新版官网上线</button>'
+      + '<span class="[^"]*groupCount[^"]*">4 件等你 · 做完 3/8</span></h2>$', 's'));
+    // The rail of a title says whether something under it waits for the reader.
+    expect(groups.map(group => /<h2[^>]*data-rail="([^"]*)"/.exec(group.group)![1])).toEqual(['waiting', 'waiting', 'doing', 'doing']);
+    // With no page of a goal to open, the name is words and nothing to press.
+    expect(goalGroups(render(board))[0].group).toMatch(/<span id="work-group-goal_sample_site" class="[^"]*goalName[^"]*">三月前把新版官网上线<\/span>/);
+    // 4px of rail, the name at 16px and 600.
+    const scss = readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8');
+    expect(scss).toMatch(/\n\.goalTitle \{\n {2}min-height: 40px;\n {2}font-size: 16px;\n {2}font-weight: 600;\n\n {2}&::before \{[^}]*width: 4px;/s);
   });
 
-  it('says on a goal whose tasks are all over, and that is not marked done, that a conclusion is what it waits for (SPEC-UX2c §1)', async () => {
+  it('by goal: under each goal its tasks, not indented, what waits first, then what is under way, then three that were done', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    board.setLens('goals');
+    const home = workHome(board.tasks, board.data), groups = goalGroups(render(board));
+    for (const [at, group] of groups.entries()) {
+      const rows = home.goals[at], seen = workRows(group.group);
+      expect(seen.map(row => row.id), group.id).toEqual([...rows.waiting, ...rows.doing, ...rows.done.slice(0, 3)].map(row => row.task.item.id));
+      // Waiting, then under way, then done.
+      const rails = seen.map(row => ['waiting', 'doing', 'done'].indexOf(row.rail));
+      expect([...rails].sort((a, b) => a - b), group.id).toEqual(rails);
+      // The rows start where the rows of the other way start: none is set in under the name of its goal.
+      for (const row of seen) expect(row.row, row.title).not.toContain('data-depth');
+    }
+    expect(groups.map(group => workRows(group.group).map(row => short(row.id)))).toEqual([
+      ['publish', 'pricing', 'hero', 'notes', 'signup', 'pricing_page', 'pricing_copy', 'safari'], ['mail', 'backup', 'tax', 'csv', 'sms'], ['reports_build', 'reports_ask', 'reports_tools'], [],
+    ]);
+    // More than three were done under a goal: three rows, and the line that shows the rest of them.
+    const safari = board.data.items.find(row => row.id === 'work_sample_safari')!;
+    const busy = await boardOf(now => {
+      const data = workSampleCases.multi(now);
+      return { ...data, items: [...data.items, ...['a', 'b', 'c'].map((id, at) => ({ ...safari, id: `work_done_${id}`, title: `做完的第 ${id} 件`, closed: { ...safari.closed!, at: now - (at + 1) * 60_000 } }))] };
+    });
+    const first = goalGroups(render(busy))[0].group;
+    expect(workRows(first).filter(row => row.rail === 'done').map(row => row.title)).toEqual(['做完的第 a 件', '做完的第 b 件', '做完的第 c 件']);
+    expect(first).toMatch(/<li class="[^"]*rowMore[^"]*"><button type="button" class="[^"]*link[^"]*">还有 3 件<\/button><\/li><\/ul>/);
+    expect(workRows(goalGroups(render(busy, { more: true }))[0].group).filter(row => row.rail === 'done')).toHaveLength(6);
+    // The model says what a goal counts: the three more are done, and counted.
+    expect(goalGroups(render(busy))[0].title).toBe('三月前把新版官网上线4 件等你 · 做完 6/11');
+  });
+
+  it('by goal: a goal with no task yet is a group that says so and offers the way to add the first one', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    board.setLens('goals');
+    const empty = goalGroups(render(board))[3];
+    expect(empty.id).toBe(replies);
+    // No list under it: one light line, and the entry that puts the box under the goal.
+    expect(empty.group).not.toMatch(/<ul|<li/);
+    expect(empty.group).toMatch(/<\/h2><p class="[^"]*groupFoot[^"]*"><span>还没有任务<\/span><button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button><\/p><\/section>$/);
+    // A goal alone on a board, with no task anywhere: by goal it is that group, and by progress there is no row for it.
+    const alone = await boardOf(() => ({ ...workSampleCases.empty(NOW), goals: [workSampleCases.multi(NOW).goals[5]] }));
+    alone.setLens('goals');
+    expect(goalGroups(render(alone)).map(group => [group.id, group.title])).toEqual([[replies, '弄清客服要不要上自动回复']]);
+    expect(said(goalGroups(render(alone))[0].group)).toBe('弄清客服要不要上自动回复还没有任务在这件事下加一项');
+    alone.setLens('progress');
+    expect(render(alone)).toContain('现在没有等你的事');
+    expect(render(alone)).not.toMatch(/data-group=|弄清客服要不要上自动回复/);
+    // The first task sent from there is under the goal, and the group then counts and lists it like any other.
+    alone.setLens('goals');
+    const id = await alone.dispatch({ ...workDraftFromSentence('翻最近一百封客服邮件，按问题分类', alone.data), goalId: replies });
+    expect(alone.data.items.find(row => row.id === id)!.goalId).toBe(replies);
+    const sent = goalGroups(render(alone))[0];
+    expect(sent.title).toBe('弄清客服要不要上自动回复做完 0/1');
+    expect(titles(sent.group)).toEqual(['翻最近一百封客服邮件，按问题分类']);
+    expect(sent.group).not.toContain('还没有任务');
+    // The entry stays under a goal that has tasks: it is the one way to add a task under it from the home.
+    expect(sent.group).toMatch(/<\/ul><p class="[^"]*groupFoot[^"]*"><button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button><\/p><\/section>$/);
+  });
+
+  it('by goal: says on a goal whose tasks are all over, and that is not marked done, that a conclusion is what it waits for (SPEC-UX2c §1)', async () => {
     // The goal of the sample that is done, marked 在做 again: its two tasks are done.
     const board = await boardOf(now => {
       const data = workSampleCases.multi(now);
-      return { ...data, goals: data.goals.map(goal => goal.id === 'goal_sample_support' ? { ...goal, status: 'active' as const, conclusion: undefined } : goal) };
+      return { ...data, goals: data.goals.map(goal => goal.id === support ? { ...goal, status: 'active' as const, conclusion: undefined } : goal) };
     });
-    const host: WorkBoardHost = { openGoal() {} };
-    const list = rows(workBlock(render(board, { expanded: ['goal_sample_support'] }, host), 'flight'));
-    const at = list.findIndex(row => row.title === '把客服邮箱迁到新域名');
-    // It counts what was done, and says what to do about the goal itself. Its last action is the last one on a task under it.
-    expect(said(list[at].html)).toBe('目标把客服邮箱迁到新域名做完 2/2最后动作 6 天前客户发到旧地址的信一封不丢。· 下面的事都结束了，写个结论就能标记完成');
-    // Open, it lists none of the tasks that are over: the way to add one, and the way to its page, where it is marked done.
-    expect(list[at + 1].kind).toBe('end');
-    expect(list[at + 1].html).toMatch(/^<button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button><button type="button" class="[^"]*link[^"]*">打开目标页<\/button>$/);
-    expect(list.slice(at + 1).filter(row => row.below)).toEqual([]);
-    // It is not in 最近做完, and its tasks are rows of their own there.
-    const done = rows(workBlock(render(board, { done: true }, host), 'done'));
-    expect(done.map(row => row.title)).not.toContain('把客服邮箱迁到新域名');
-    expect(done.map(row => row.title)).toEqual(expect.arrayContaining(['把回信的签名换成新域名', '旧地址的来信自动转到新地址']));
-    // A goal whose only task was cancelled has nothing under it that counts, and says the same.
+    board.setLens('goals');
+    const group = goalGroups(render(board)).find(entry => entry.id === support)!;
+    // It counts what was done and lists it, as what was done lately under it.
+    expect(group.title).toBe('把客服邮箱迁到新域名做完 2/2');
+    expect(titles(group.group)).toEqual(['把回信的签名换成新域名', '旧地址的来信自动转到新地址']);
+    // It is not among the goals that are done.
+    expect(workGroup(render(board, { doneGoals: true }), 'doneGoals')).not.toContain('把客服邮箱迁到新域名');
+    // With those two done too long ago to be rows, and with a goal whose only task was cancelled, there is nothing to
+    // list, and the group says what to do about the goal itself.
     const dropped = await boardOf(now => {
       const data = workSampleCases.multi(now);
       return { ...data, items: [...data.items, { ...data.items.find(item => item.id === 'work_sample_dark')!, id: 'work_dropped', title: '先问一圈客服', goalId: replies }] };
     });
-    expect(said(rows(workBlock(render(dropped), 'flight')).find(row => row.title === '弄清客服要不要上自动回复')!.html))
-      .toBe('目标弄清客服要不要上自动回复最后动作 4 天前知道哪几类问题能自动回，上不上有个说法。· 下面的事都结束了，写个结论就能标记完成');
+    dropped.setLens('goals');
+    const over = goalGroups(render(dropped)).find(entry => entry.id === replies)!;
+    expect(said(over.group)).toBe('弄清客服要不要上自动回复下面的事都结束了，写个结论就能标记完成在这件事下加一项');
+    expect(over.group).not.toMatch(/<ul|还没有任务/);
   });
 
-  it('makes a goal one row of 在进行: title, outcome, how far along, how many wait, last action, and no link', async () => {
-    const board = await boardOf(workSampleCases.multi);
-    const flight = workBlock(render(board), 'flight');
-    // Folded, the list is seven rows: four goals and three tasks, newest action first, in one list.
-    expect(rows(flight).map(row => [row.kind, row.title])).toEqual([
-      ['goal', '把结算服务做稳'], ['goal', '三月前把新版官网上线'], ['task', '给值班表加自动排班'], ['goal', '弄清要不要自建报表'],
-      ['task', '整理上季度的客户反馈'], ['goal', '弄清客服要不要上自动回复'], ['task', '整理新人入职要办的事'],
-    ]);
-    expect(flight.match(/<ul/g)).toHaveLength(1);
-    const goal = rows(flight)[1].html;
-    expect(said(goal)).toBe('目标三月前把新版官网上线做完 3/8最后动作 12 分钟前新访客能在首页看懂产品并完成注册。· 4 件等你（在上面）');
-    // SPEC-D1 §6.3. Where a task has the word of its state, the row of a goal says 目标: behind the triangle, which stays
-    // first, in the same column and size as a state word, in the colour of what is beside the point. No icon, no fill.
-    expect(goal).toMatch(/<span class="[^"]*groupLine[^"]*"><span class="[^"]*fold[^"]*"><svg[^>]*>.*?<\/svg>目标<\/span><span class="[^"]*cardTitle[^"]*">/s);
-    const scss = readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8');
-    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{\\n(.*?)\\n\\}`, 's').exec(scss)![1];
-    for (const line of ['min-width: 86px;', 'font-size: 13px;', 'font-weight: 600;', 'gap: 6px;']) {
-      expect(rule('fold'), line).toContain(line);
-      expect(rule('state'), line).toContain(line);
-    }
-    expect(rule('fold')).toContain('color: var(--secondary);');
-    expect(rule('fold')).not.toMatch(/background|border|board-you/);
-    // The whole row is one button that opens it in place. It goes nowhere.
-    expect(goal).toMatch(/^<button type="button"[^>]*aria-expanded="false"[^>]*>.*<\/button>$/s);
-    expect(goal.match(/<button/g)).toHaveLength(1);
-    expect(goal).not.toMatch(/<a\s|href=/);
-    // The triangle is the one mark on it, 12px, and not read out.
-    expect(goal.match(/<svg/g)).toHaveLength(1);
-    expect(goal).toMatch(/<svg[^>]*width="12" height="12"[^>]*aria-hidden="true"/);
-    // A goal nothing of which waits says nothing about waiting.
-    const calm = { ...workSampleCases.multi(NOW) };
-    calm.items = calm.items.filter(row => !['work_sample_tax', 'work_sample_mail', 'work_sample_backup'].includes(row.id));
-    expect(said(rows(workBlock(render(await boardOf(() => calm)), 'flight'))[0].html)).toBe('目标把结算服务做稳做完 0/2最后动作 6 分钟前月底结账那几天不出错，出了错能当天恢复。');
-  });
-
-  it('opens a goal in place: its tasks that are under way, as rows of the same kind, and at the end the way to add one and the way to its page', async () => {
-    const board = await boardOf(workSampleCases.multi);
-    const opened = (host: WorkBoardHost = {}, goal = site) => rows(workBlock(render(board, { expanded: [goal] }, host), 'flight'));
-    // The second goal: two of its five tasks do not wait for the reader. The three that do are in 等你, and are not listed again (SPEC-D1 §6.1).
-    const settled = opened({}, billing);
-    expect(settled[0]).toMatchObject({ kind: 'goal', title: '把结算服务做稳' });
-    expect(settled.slice(1, 3).map(row => [row.kind, row.below, row.title])).toEqual([['task', true, '接入新的短信服务商'], ['task', true, '给导出功能补上 CSV 格式']]);
-    // What opened ends with the one thing to do under it (SPEC-D1 §3), and the next row is the next goal.
-    expect(settled[3]).toMatchObject({ kind: 'end', title: '在这件事下加一项' });
-    expect(settled[4]).toMatchObject({ kind: 'goal', title: '三月前把新版官网上线' });
-    const list = opened();
-    const at = list.findIndex(row => row.kind === 'goal' && row.title === '三月前把新版官网上线');
-    expect(list[at].html).toContain('aria-expanded="true"');
-    // Four of the five tasks left under the first goal wait for the reader: one is listed.
-    const under = list.slice(at + 1, at + 2);
-    expect(under.map(row => [row.kind, row.below])).toEqual([['task', true]]);
-    expect(under.map(row => row.title)).toEqual(['注册页换成新版表单']);
-    expect(list.map(row => row.title)).not.toEqual(expect.arrayContaining(['官网首页首屏改版', '定价页换成新版三档价格', '把新版定价页发布到线上', '写三月版本的发布说明']));
-    // They are the rows a task has everywhere: state, title, owner, why.
-    for (const row of under) {
-      expect(row.html, row.title).toMatch(/<span class="[^"]*state[^"]*" data-state="/);
-      expect(row.html, row.title).toMatch(/aria-label="负责人：[^"]+。点开交接"/);
-      expect(row.html, row.title).toMatch(/<p class="[^"]*why[^"]*"/);
-      // Under its goal a task does not say again which goal it counts for.
-      expect(row.html, row.title).not.toContain('属于：');
-    }
-    // What is done or cancelled under the goal is counted on its row and not listed.
-    expect(list.map(row => row.title)).not.toEqual(expect.arrayContaining(['修复登录页在 Safari 下的白屏', '给旧版后台加深色模式', '写定价页三档的文案']));
-    // One project under this goal: no line that names it between the rows.
-    expect(list.filter(row => row.kind === 'segment')).toEqual([]);
-    // The other goals stay folded, and the rows after it are where they were.
-    expect(list.slice(at + 3).map(row => row.title)).toEqual(['给值班表加自动排班', '弄清要不要自建报表', '整理上季度的客户反馈', '弄清客服要不要上自动回复', '整理新人入职要办的事']);
-    // What opened ends with text actions. 「在这件事下加一项」 is always there under a goal that is open (SPEC-D1 §3); the
-    // way to the page of the goal is next to it where there is such a page to open.
-    expect(list.filter(row => row.kind === 'end')).toHaveLength(1);
-    expect(list[at + 2].html).toMatch(/^<button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button>$/);
-    const withPage = opened({ openGoal() {} });
-    expect(withPage[at + 2].kind).toBe('end');
-    expect(withPage[at + 2].html).toMatch(/^<button type="button" class="[^"]*link[^"]*">在这件事下加一项<\/button><button type="button" class="[^"]*link[^"]*">打开目标页<\/button>$/);
-    expect(withPage.filter(row => row.kind === 'end')).toHaveLength(1);
-    // A goal that is done takes no new task: while a task under it is not over it is still a row, and opens without that action.
+  it('by goal: a goal that is done while a task under it is not over is a group still, and takes no new task', async () => {
     const late = await boardOf(now => {
       const data = workSampleCases.multi(now);
       return { ...data, items: data.items.map(row => row.id === 'work_sample_search_cost' ? { ...row, closed: undefined } : row) };
     });
-    expect(rows(workBlock(render(late, { expanded: [search] }), 'flight')).filter(row => row.kind === 'end')).toEqual([]);
-    expect(rows(workBlock(render(late, { expanded: [search] }, { openGoal() {} }), 'flight')).filter(row => row.kind === 'end').map(row => row.title)).toEqual(['打开目标页']);
+    late.setLens('goals');
+    const html = render(late, { doneGoals: true });
+    const group = goalGroups(html).find(entry => entry.id === search)!;
+    expect(titles(group.group)).toEqual(['估换一套搜索要多久', '查搜索慢在哪一步']);
+    expect(group.group).not.toMatch(/在这件事下加一项|groupFoot/);
+    expect(workGroup(html, 'doneGoals')).not.toContain('弄清站内搜索要不要换');
   });
 
-  it('adds a task under a goal from its row: the box says which goal, sends the task under it with no project, and forgets the goal (SPEC-D1 §3)', async () => {
+  it('③ by goal: the tasks that name no goal are one group, 没归到目标, after the goals, and it is not drawn with nothing in it', async () => {
     const board = await boardOf(workSampleCases.multi);
+    board.setLens('goals');
+    const html = render(board), loose = workGroup(html, 'loose');
+    expect(said(/<h2[^>]*>(.*?)<\/h2>/s.exec(loose)![1])).toBe('没归到目标4 件');
+    // It is a title like the ones of the other way: a word and a number, nothing to fold.
+    expect(/<h2[^>]*>.*?<\/h2>/s.exec(loose)![0]).toMatch(/^<h2 id="work-group-loose" class="[^"]*groupTitle[^"]*">没归到目标<span class="[^"]*groupCount[^"]*">4 件<\/span><\/h2>$/);
+    expect(workRows(loose).map(row => [short(row.id), row.rail])).toEqual([['shifts', 'doing'], ['feedback', 'doing'], ['onboarding', 'doing'], ['shifts_rule', 'done']]);
+    // Every row of it names no goal, and no row of a goal's group does.
+    for (const row of workRows(loose)) expect(board.data.items.find(item => item.id === row.id)!.goalId, row.title).toBe('');
+    for (const group of goalGroups(html)) for (const row of workRows(group.group)) expect(board.data.items.find(item => item.id === row.id)!.goalId, row.title).toBe(group.id);
+    // It is after every goal that is being worked on, and before the goals that are done.
+    expect(html.lastIndexOf('data-group="goal"')).toBeLessThan(html.indexOf('data-group="loose"'));
+    expect(html.indexOf('data-group="loose"')).toBeLessThan(html.indexOf('data-group="doneGoals"'));
+    // A task that is taken out of its goal is there the next time the home is drawn.
+    board.open('work_sample_hero');
+    expect(await board.setGoal(board.task!, '')).toBe(true);
+    board.show('home');
+    expect(workRows(workGroup(render(board), 'loose')).map(row => short(row.id))).toEqual(['hero', 'shifts', 'feedback', 'onboarding', 'shifts_rule']);
+    expect(goalGroups(render(board))[1].title).toBe('三月前把新版官网上线3 件等你 · 做完 3/7');
+    // With no goal at all everything is in it, and with every task under a goal it is not drawn.
+    const bare = await boardOf(workSampleCases.nogoal);
+    bare.setLens('goals');
+    expect([...render(bare).matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['loose']);
+    expect(said(/<h2[^>]*>(.*?)<\/h2>/s.exec(workGroup(render(bare), 'loose'))![1])).toBe('没归到目标13 件');
+    const sample = workSample(NOW);
+    const under = await boardOf(() => ({ ...sample, items: sample.items.filter(row => row.goalId) }));
+    under.setLens('goals');
+    expect(render(under)).not.toMatch(/data-group="loose"|没归到目标/);
+  });
+
+  it('by goal: the goals that are done are the last group, folded until it is opened, each a row with its name and the first sentence of what came of it', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    board.setLens('goals');
+    const host: WorkBoardHost = { openGoal() {} };
+    const folded = workGroup(render(board, undefined, host), 'doneGoals');
+    // Folded: the title, which is what opens it, how many there are, and no row.
+    expect(folded).toMatch(/<h2 id="work-group-doneGoals" class="[^"]*groupTitle[^"]*"><button type="button" class="[^"]*groupToggle[^"]*" aria-expanded="false"><svg[^>]*>.*?<\/svg>做完的目标<\/button><span class="[^"]*groupCount[^"]*">2 件<\/span><\/h2><\/section>$/s);
+    expect(folded).not.toMatch(/<ul|<li/);
+    expect(render(board, undefined, host)).toMatch(/data-group="doneGoals".*?<\/section><p class="[^"]*homeEnd/s);
+    // Open: a row for each, newest first.
+    const open = workGroup(render(board, { doneGoals: true }, host), 'doneGoals');
+    expect(open).toContain('aria-expanded="true"');
+    const goals = [...open.matchAll(/<li class="[^"]*row[^"]*" data-goal="([^"]*)" data-rail="done">(.*?)<\/li>/gs)].map(([, id, inner]) => ({ id, inner }));
+    expect(goals.map(goal => goal.id)).toEqual([search, support]);
+    const whole = board.data.goals.find(row => row.id === search)!.conclusion!;
+    expect(whole).toBe('不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。');
+    // Two lines: the name, and the first sentence of the conclusion. The whole of it is on the page of the goal.
+    expect(said(goals[0].inner)).toBe('弄清站内搜索要不要换不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了');
+    expect(goals[0].inner).toMatch(/<span class="[^"]*rowTitle[^"]*">弄清站内搜索要不要换<\/span><span class="[^"]*rowMeta[^"]*"><span class="[^"]*rowWhy[^"]*">不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了<\/span><\/span><\/button>$/);
+    expect(open).not.toContain('换一套要三周');
+    // The row is the way to the page of the goal; where there is no such page it is nothing to press.
+    expect(goals[0].inner).toMatch(/<button type="button" class="[^"]*rowMain[^"]*" title="[^"]*">/);
+    expect(workGroup(render(board, { doneGoals: true }), 'doneGoals')).toMatch(/<div class="[^"]*rowMain[^"]*" title="[^"]*"><span class="[^"]*rowTitle[^"]*">弄清站内搜索要不要换</);
+    // The tasks that were done under it lately are not lost by this way of reading: they open under its row, set in like the tasks below a task.
+    expect(workRows(open)).toEqual([]);
+    expect(goals[0].inner).toMatch(/^<button type="button" class="[^"]*rowFold[^"]*" aria-expanded="false" aria-label="「弄清站内搜索要不要换」这一组">/);
+    const under = workRows(workGroup(render(board, { doneGoals: true, expanded: [search] }, host), 'doneGoals'));
+    expect(under.map(row => [row.title, /data-depth="(\d)"/.exec(row.row)?.[1]])).toEqual([['估换一套搜索要多久', '1'], ['查搜索慢在哪一步', '1']]);
+    // A goal none of whose tasks is a row of the home has nothing to open.
+    const safari = board.data.items.find(row => row.id === 'work_sample_safari')!;
+    const old = await boardOf(now => {
+      const data = workSampleCases.multi(now);
+      return { ...data, items: [...data.items, ...Array.from({ length: 10 }, (_, at) => ({ ...safari, id: `work_done_${at}`, closed: { ...safari.closed!, at: now - at * 1000 } }))] };
+    });
+    old.setLens('goals');
+    const none = workGroup(render(old, { doneGoals: true, expanded: [search, support] }), 'doneGoals');
+    expect(none).not.toMatch(/rowFold|data-task=/);
+    expect(none.match(/data-goal=/g)).toHaveLength(2);
+    // With no goal that is done there is no such group.
+    const plain = await boardOf();
+    plain.setLens('goals');
+    expect(render(plain)).not.toMatch(/data-group="doneGoals"|做完的目标/);
+  });
+
+  it('② shows the same tasks either way, with everything on the home opened', async () => {
+    for (const sampleOf of [workSample, workSampleCases.nogoal, workSampleCases.multi]) {
+      const board = await boardOf(sampleOf);
+      const seen = (lens: 'progress' | 'goals') => {
+        board.setLens(lens);
+        const open = workPlace(board, 'mine');
+        return [...new Set(workRows(render(board, open)).map(row => row.id))].sort();
+      };
+      const byProgress = seen('progress'), byGoals = seen('goals');
+      expect(byGoals).toEqual(byProgress);
+      // Every task that is not over, and every one that was done: the cancelled one is the only task of the samples that is no row.
+      expect(byProgress).toEqual(board.tasks.filter(task => task.state !== 'cancelled').map(task => task.item.id).sort());
+      expect(board.tasks.filter(task => task.state === 'cancelled').map(task => task.item.id)).toEqual(['work_sample_dark']);
+    }
+    // As it is first drawn, nothing opened: every task that is not over is a row either way, but for the one below a task of 正在做, which is under that row.
+    const board = await boardOf(workSampleCases.multi);
+    for (const lens of ['progress', 'goals'] as const) {
+      board.setLens(lens);
+      const rows = new Set(workRows(render(board)).map(row => row.id));
+      expect(board.tasks.filter(task => task.state !== 'done' && task.state !== 'cancelled' && !rows.has(task.item.id)).map(task => short(task.item.id)), lens).toEqual(['shifts_job']);
+    }
+  });
+
+  it('⑤ says on the second line of a row why, what for, and when: by progress what for is the goal, by goal it is the project', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    const goals = board.data.goals.map(goal => goal.title);
+    const html = render(board);
+    // 等你, by progress: the reason, the name of the goal, the time. Every row of it names its goal.
+    expect(workRows(workGroup(html, 'waiting')).map(row => second(row.row))).toEqual([
+      '全部检查已通过，等你确认完成 · 把结算服务做稳 · 6 小时前',
+      '有一条决定等你 · 三月前把新版官网上线 · 4 小时前',
+      '上一轮失败：连不上数据库：connect ETIMEDOUT 10.0.3.12:5432 · 把结算服务做稳 · 3 小时前',
+      '有一条决定等你 · 把结算服务做稳 · 40 分钟前',
+      '等你检查：你，第 3 条要在真机上看，阿青没有真机 · 三月前把新版官网上线 · 4 小时前 · 含 2 件子任务',
+      '第 2 版成果还有 2 条检查没看 · 三月前把新版官网上线 · 20 分钟前',
+      '你负责，还没有开始 · 三月前把新版官网上线 · 5 小时前',
+    ]);
+    for (const row of workRows(workGroup(html, 'waiting'))) {
+      const task = board.tasks.find(entry => entry.item.id === row.id)!;
+      expect(/<span class="[^"]*rowPlace[^"]*">([^<]*)<\/span>/.exec(row.row)![1], row.title).toBe(task.goal!.title);
+    }
+    // A task under no goal says the project it is done in, and one that has neither says nothing there: no gap, no second dot.
+    expect(second(rowOf(html, '给值班表加自动排班'))).toBe('阿青 负责，还没有开始 · 内部工具 · 2 小时前 · 含 2 件子任务');
+    expect(second(rowOf(html, '整理新人入职要办的事'))).toBe('阿青 负责，还没有开始 · 9 小时前');
+    expect(rowOf(html, '整理新人入职要办的事')).not.toMatch(/rowPlace/);
+    // By goal: the name of the goal is over the group, and the row says the project. No row says the name of any goal.
+    board.setLens('goals');
+    const byGoal = render(board, workPlace(board, 'mine'));
+    for (const group of goalGroups(byGoal)) for (const row of workRows(group.group)) {
+      const task = board.tasks.find(entry => entry.item.id === row.id)!;
+      expect(/<span class="[^"]*rowPlace[^"]*">([^<]*)<\/span>/.exec(row.row)?.[1], row.title).toBe(task.project?.name);
+      for (const goal of goals) expect(second(row.row), row.title).not.toContain(goal);
+      expect(/title="([^"]*)"/.exec(row.row)![1], row.title).not.toContain(task.goal!.title);
+    }
+    expect(goalGroups(byGoal)[1].id).toBe(billing);
+    expect(workRows(goalGroups(byGoal)[1].group).map(row => second(row.row))).toEqual([
+      '全部检查已通过，等你确认完成 · 结算服务 · 6 小时前',
+      '上一轮失败：连不上数据库：connect ETIMEDOUT 10.0.3.12:5432 · 结算服务 · 3 小时前',
+      '有一条决定等你 · 结算服务 · 40 分钟前',
+      '执行器正在做 · 结算服务 · 6 分钟前',
+      '等外部：短信服务商，正式签名还没批下来，测试签名发不到真实手机 · 结算服务 · 3 小时前',
+    ]);
+    // In no project, under a goal: the reason and the time.
+    expect(workRows(goalGroups(byGoal)[2].group).map(row => second(row.row))).toEqual(['执行器正在做 · 50 分钟前', '阿青 负责，还没有开始 · 20 小时前', '阿青 判定做完 · 3 天前']);
+    // The time is how long ago, and nothing before it says what it is the time of.
+    for (const row of workRows(`${html}${byGoal}`)) expect(second(row.row), row.title).toMatch(/(?:^| · )(?:刚刚|\d+ (?:分钟|小时|天)前)(?: · 含 \d+ 件子任务)?$/);
+    // It is one run of words with a dot between its parts: spans in a line, no columns, no picture of who.
+    const parts = /<span class="[^"]*rowMeta[^"]*">(.*?<\/span>)<\/span><\/button>/s.exec(rowOf(html, '官网首页首屏改版'))![1];
+    expect(parts.replace(/class="[^"]*?_?(row[A-Za-z]+)_[^"]*"/g, 'class="$1"')).toBe('<span class="rowWhy" data-yours="true">第 2 版成果还有 2 条检查没看</span><span class="rowDot"> · </span>'
+      + '<span class="rowPlace">三月前把新版官网上线</span><span class="rowDot"> · </span><span class="rowFact">20 分钟前</span>');
+    expect(`${html}${byGoal}`).not.toMatch(/<img|avatar|负责人：/);
+  });
+
+  it('⑥ makes every row two lines and never a third, with no word of its state on it', async () => {
+    const scss = readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8');
+    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{\\n(.*?)\\n\\}`, 's').exec(scss)![1];
+    for (const sampleOf of [workSample, workSampleCases.nogoal, workSampleCases.multi]) {
+      const board = await boardOf(sampleOf);
+      for (const lens of ['progress', 'goals'] as const) {
+        board.setLens(lens);
+        const rows = workRows(render(board, workPlace(board, 'mine')));
+        expect(rows.length).toBeGreaterThan(12);
+        for (const row of rows) {
+          const task = board.tasks.find(entry => entry.item.id === row.id)!;
+          // What a row is made of: the triangle where tasks are below it, the two lines, and the one thing at the far end.
+          const shape = row.row.replace(/<svg.*?<\/svg>/gs, '').replace(/ (?:title|aria-label|aria-controls)="[^"]*"/g, '');
+          expect(shape, row.title).toMatch(new RegExp('^<li class="[^"]*" data-task="[^"]*" data-state="[^"]*" data-rail="[^"]*"(?: data-depth="\\d")?>'
+            + '(?:<button type="button" class="[^"]*rowFold[^"]*" aria-expanded="(?:true|false)"></button>)?'
+            + '<button type="button" class="[^"]*rowMain[^"]*"><span class="[^"]*rowTitle[^"]*">[^<]*</span><span class="[^"]*rowMeta[^"]*">.*?</span></button>'
+            + '(?:<button type="button" class="[^"]*rowConfirm[^"]*">确认完成</button>|<button type="button" class="[^"]*rowPeek[^"]*" aria-expanded="false"><span aria-hidden="true">›</span></button>)</li>$', 's'));
+          // The lines are the two spans of the main part, and there is nothing else in it that makes a line.
+          const main = /<button type="button" class="[^"]*rowMain[^"]*"[^>]*>(.*?)<\/button>/s.exec(row.row)![1];
+          expect(main.match(/<span class="[^"]*(?:rowTitle|rowMeta)[^"]*">/g), row.title).toHaveLength(2);
+          expect(main, row.title).not.toMatch(/<(?:p|div|br|ul|li|details|summary)[\s>]/);
+          // Inside the second line there are only spans and the quotation of what an executor said, all of them in the line.
+          expect([...new Set([...main.matchAll(/<([a-z]+)[\s>]/g)].map(match => match[1]))].filter(tag => tag !== 'span' && tag !== 'q'), row.title).toEqual([]);
+          // No word of its state: nothing drawn as one, and none of the words in what the row says, but for the sentence
+          // of the task contract that says why, which is shown as it was given (「有一条决定等你」).
+          expect(row.row, row.title).not.toMatch(/class="[^"]*(?:state|badge|owner|address)[^"]*"/);
+          const text = said(row.row), why = `${task.why}${task.plain || (task.first ? task.first : '')}${task.closedBy}`;
+          expect(reason(row.row), row.title).toBe(why);
+          const rest = `${said(/<span class="[^"]*rowTitle[^"]*">.*?<\/span>/s.exec(row.row)![0])}|${second(row.row).slice(why.length)}|${text.slice(text.indexOf(second(row.row)) + second(row.row).length)}`;
+          for (const word of ['等你', '在进行', '正在做', '最后动作', '刚做完', '待认领', '已做完']) {
+            if (!task.item.title.includes(word)) expect(rest, `${row.title}: ${word}`).not.toContain(word);
+          }
+          expect(text, row.title).not.toMatch(/在进行|最后动作/);
+          // The whole of both lines is what shows on hover, for the row that was cut short.
+          // What an executor said is set apart as a quotation: on the row by the marks of a <q>, in plain words by 「」.
+          const whole = said(/<span class="[^"]*rowMeta[^"]*">(.*?<\/span>)<\/span><\/button>/s.exec(row.row)![1].replace(/<q[^>]*>/g, '「').replace(/<\/q>/g, '」'));
+          expect(/<button type="button" class="[^"]*rowMain[^"]*" title="([^"]*)"/.exec(row.row)![1].replace(/&quot;/g, '"').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&'), row.title)
+            .toBe(`${task.item.title}\n${whole}`);
+        }
+      }
+    }
+    // The height is fixed, each line is one line that is cut with an ellipsis, and the two are 15px and 12px.
+    expect(rule('row')).toMatch(/display: flex;\n {2}align-items: center;\n {2}height: 52px;/);
+    expect(rule('rowTitle')).toMatch(/overflow: hidden;\n {2}font-size: 15px;\n {2}font-weight: 500;\n {2}line-height: 20px;\n {2}text-overflow: ellipsis;\n {2}white-space: nowrap;/);
+    expect(rule('rowMeta')).toMatch(/overflow: hidden;\n {2}color: var\(--secondary\);\n {2}font-size: 12px;\n {2}font-weight: 400;\n {2}line-height: 16px;\n {2}white-space: nowrap;/);
+    // The rail is 3px: the reader's colour, the colour of what is under way, and grey for what is over.
+    expect(rule('row')).toMatch(/&::before \{[^}]*width: 3px;\n {4}background: var\(--board-over\);[^}]*\}\n {2}&\[data-rail='waiting'\]::before \{\n {4}background: var\(--board-you\);\n {2}\}\n {2}&\[data-rail='doing'\]::before \{\n {4}background: var\(--board-doing\);/s);
+    // The line between two rows starts where the titles start.
+    expect(rule('row')).toMatch(/& \+ &::after,[^}]*inset-inline: var\(--board-gutter\) 0;/s);
+  });
+
+  it('puts one thing at the far end of a row: the reader\'s word where every check passed, and otherwise the mark that opens the preview', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    const html = render(board);
+    const end = (row: string) => row.slice(row.indexOf('</button>', row.indexOf('rowMain')) + '</button>'.length, -'</li>'.length);
+    // The one task of 等你 with every check of its newest result passed.
+    const ready = workRows(html).filter(row => /rowConfirm/.test(row.row));
+    expect(ready.map(row => [short(row.id), row.rail])).toEqual([['mail', 'waiting']]);
+    expect(end(ready[0].row)).toMatch(/^<button type="button" class="[^"]*primary[^"]*rowConfirm[^"]*">确认完成<\/button>$/);
+    // Every other row: the mark, named for whoever does not see it, and nothing else.
+    for (const row of workRows(html).filter(entry => entry.id !== 'work_sample_mail'))
+      expect(end(row.row), row.title).toMatch(new RegExp(`^<button type="button" class="[^"]*rowPeek[^"]*" aria-expanded="false" aria-controls="work-peek-[^"]*" aria-label="「${row.title}」的预览"><span aria-hidden="true">›</span></button>$`));
+    // Pressing the word is what 「确认完成」 always was: the task is done, and is a row of 刚做完.
+    const mail = board.tasks.find(task => task.item.id === 'work_sample_mail')!;
+    expect(await board.complete(mail)).toBe(true);
+    const after = render(board);
+    expect(titles(workGroup(after, 'waiting'))).not.toContain(mail.item.title);
+    expect(workRows(workGroup(after, 'done'))[0]).toMatchObject({ id: 'work_sample_mail', rail: 'done' });
+    expect(after).not.toMatch(/rowConfirm/);
+    expect(said(/<p class="[^"]*homeStatus[^"]*" role="status">(.*?)<\/p>/s.exec(after)![1])).toBe('6 件在等你 · 8 件在做');
+    // The whole row is the way into the task, and the source says what each of the three does.
+    const source = readFileSync('desktop/renderer/app/components/work-home.tsx', 'utf8');
+    expect(source).toContain('onClick={() => board.open(id)}');
+    expect(source).toContain('onClick={() => void board.complete(task)}>{words.confirm}</button>');
+    expect(source).toContain('onClick={() => board.peek(key)}>');
+  });
+
+  it('⑦ opens the preview of a row under it and shuts it again, one at a time', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    const peeks = (html: string) => [...html.matchAll(/<div id="work-peek-([^"]*)" class="[^"]*peek[^"]*" role="group" aria-label="([^"]*)">(.*?)<\/div>/gs)].map(([, key, label, inner]) => ({ key, label, inner }));
+    expect(board.peekId).toBe('');
+    expect(peeks(render(board))).toEqual([]);
+    // Space on a row, or its mark, is `peek` with where the row is.
+    board.peek('waiting:work_sample_pricing');
+    const open = render(board), [first] = peeks(open);
+    expect(peeks(open)).toHaveLength(1);
+    expect(first).toMatchObject({ key: 'waiting:work_sample_pricing', label: '「定价页换成新版三档价格」的预览' });
+    // It is inside its row, after the mark, which says that it is open: the rows around it are where they were.
+    expect(rowOf(open, '定价页换成新版三档价格')).toMatch(/aria-expanded="true" aria-controls="work-peek-waiting:work_sample_pricing"[^>]*><span aria-hidden="true">›<\/span><\/button><div id="work-peek-waiting:work_sample_pricing"/);
+    expect(titles(open)).toEqual(titles(render(await boardOf(workSampleCases.multi))));
+    // What it says: the newest report of an execution, how many checks passed, and the way into the task.
+    expect(first.inner).toMatch(/^<p class="[^"]*peekSaid[^"]*">定价页已经换成新版三档价格：九个价格和价目表逐个对过，每一档下面都列了功能。手机上的排版我只在模拟窗口里看过，真机请你看一眼。<\/p><p class="[^"]*peekFoot[^"]*"><span>检查 2\/3 通过<\/span><button type="button" class="[^"]*link[^"]*">打开详情<\/button><\/p>$/);
+    // Another row: the first shuts, and one is open.
+    board.peek('waiting:work_sample_hero');
+    expect(peeks(render(board)).map(peek => peek.key)).toEqual(['waiting:work_sample_hero']);
+    expect(said(peeks(render(board))[0].inner)).toBe('Claude：Claude 交了第 2 版成果\n改了 3 个文件。检查 1/3 通过打开详情');
+    expect(rowOf(render(board), '定价页换成新版三档价格')).toContain('aria-expanded="false"');
+    // The same row again, as Space a second time or Esc: none is open.
+    board.peek('waiting:work_sample_hero');
+    expect(board.peekId).toBe('');
+    expect(peeks(render(board))).toEqual([]);
+    // A row that offers the reader's word has no mark, and Space opens its preview all the same.
+    board.peek('waiting:work_sample_mail');
+    expect(peeks(render(board)).map(peek => [peek.key, said(peek.inner)])).toEqual([['waiting:work_sample_mail', 'Codex：Codex 交了第 1 版成果\n改了 2 个文件。检查 2/2 通过打开详情']]);
+    expect(rowOf(render(board), '把发票邮件换成中文模板')).toMatch(/确认完成<\/button><div id="work-peek-waiting:work_sample_mail"/);
+    // A task that is listed twice has a preview where it was asked for: under the task it is below, and not on its own row.
+    board.peek('doing:work_sample_shifts:work_sample_shifts_rule');
+    const twice = render(board, { expanded: ['work_sample_shifts'], more: true });
+    expect(workRows(twice).filter(row => row.id === 'work_sample_shifts_rule').map(row => [row.rail, /data-depth/.test(row.row), /role="group"/.test(row.row)])).toEqual([['done', true, true], ['done', false, false]]);
+    // Nothing reported yet, and nothing to check.
+    expect(said(peeks(twice)[0].inner)).toBe('还没有执行回报检查 0/1 通过打开详情');
+    // It shuts when the reader goes somewhere else: the other way of reading, a task, another page.
+    board.setLens('goals');
+    expect(board.peekId).toBe('');
+    board.peek(`${site}:work_sample_hero`);
+    expect(peeks(render(board)).map(peek => peek.key)).toEqual([`${site}:work_sample_hero`]);
+    board.open('work_sample_hero');
+    expect(board.peekId).toBe('');
+    board.show('home');
+    board.peek(`${site}:work_sample_hero`);
+    board.show('all');
+    expect(board.peekId).toBe('');
+    // The keys, in the source: Space on the row opens and shuts it and does not press the row, Esc shuts it.
+    const source = readFileSync('desktop/renderer/app/components/work-home.tsx', 'utf8');
+    expect(source).toContain("onKeyDown={event => { if (event.key === ' ') { event.preventDefault(); board.peek(key); } }}");
+    expect(source).toContain("onKeyUp={event => { if (event.key === ' ') event.preventDefault(); }}");
+    expect(source).toContain("onKeyDown={event => { if (event.key === 'Escape' && peeked) { event.stopPropagation(); board.peek(key); } }}");
+    // It hangs under the row, over the rows that follow, and takes no room in the list.
+    const scss = readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8');
+    expect(/\n\.peek \{\n(.*?)\n\}/s.exec(scss)![1]).toMatch(/position: absolute;\n {2}z-index: 3;\n {2}inset-block-start: calc\(100% - 4px\);/);
+    expect(/\n\.peekSaid \{\n(.*?)\n\}/s.exec(scss)![1]).toContain('-webkit-line-clamp: 3;');
+  });
+
+  it('⑦ says in a preview no more than the first three lines of the newest report, and counts the checks of the newest result', () => {
+    const data = workSampleCases.multi(NOW), tasks = tasksOf(data);
+    const of = (id: string, from: WorkBoardData = data) => workPeek(from, workTaskView(from, from.items.find(row => row.id === id)!));
+    // A result that was registered with a summary is said by it.
+    expect(of('work_sample_pricing')).toEqual({ lines: ['定价页已经换成新版三档价格：九个价格和价目表逐个对过，每一档下面都列了功能。手机上的排版我只在模拟窗口里看过，真机请你看一眼。'], passed: 2, total: 3 });
+    // Any other report by what the update says: who, what, and the detail.
+    expect(of('work_sample_hero')).toEqual({ lines: ['Claude：Claude 交了第 2 版成果', '改了 3 个文件。'], passed: 1, total: 3 });
+    expect(of('work_sample_backup')).toEqual({ lines: ['Codex：第 1 轮没有交成果', '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432'], passed: 0, total: 2 });
+    // No execution reported anything: no line. A task with no check counts none.
+    expect(of('work_sample_tax')).toEqual({ lines: [], passed: 0, total: 2 });
+    expect(of('work_sample_dark')).toEqual({ lines: [], passed: 0, total: 0 });
+    // A summary of five lines, some of them blank: the first three that say something.
+    const pricing = data.items.find(row => row.id === 'work_sample_pricing')!;
+    const long = { ...data, items: data.items.map(row => row === pricing ? { ...pricing, deliveries: pricing.deliveries!.map(delivery => ({ ...delivery, summary: '一\n\n  二  \n三\n四\n五' })) } : row) };
+    expect(of('work_sample_pricing', long).lines).toEqual(['一', '二', '三']);
+    // The newest report is the one that counts: an update that is no report, after it, does not change what is said.
+    const last = data.events.filter(event => event.workId === 'work_sample_hero').at(-1)!;
+    const later = { ...data, events: [...data.events, { ...last, id: 'event_later', seq: last.seq + 1000, type: 'note_added' as const }] };
+    expect(of('work_sample_hero', later).lines).toEqual(of('work_sample_hero').lines);
+    expect(tasks.every(task => workPeek(data, task).lines.length <= 3)).toBe(true);
+  });
+
+  it('says 「含 N 件子任务」 at the end of the second line of a task with tasks below it, and opens them in place, set in, as the same rows', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    const folded = render(board);
+    const top = rowOf(folded, '给值班表加自动排班');
+    expect(second(top)).toMatch(/ · 含 2 件子任务$/);
+    // The triangle is before the lines, in the room the rows keep left of their titles, and is what opens them: the row itself opens the task.
+    expect(top).toMatch(/^<li[^>]*><button type="button" class="[^"]*rowFold[^"]*" aria-expanded="false" aria-label="「给值班表加自动排班」的子任务"><svg[^>]*width="12" height="12"[^>]*aria-hidden="true"[^>]*>.*?<\/svg><\/button><button type="button" class="[^"]*rowMain/s);
+    expect(titles(workGroup(folded, 'doing'))).not.toContain('每周一早上自动跑一次排班');
+    // A task with nothing below it has neither.
+    expect(rowOf(folded, '整理上季度的客户反馈')).not.toMatch(/子任务|rowFold/);
+    // Open: the tasks below it follow it, whatever they wait for, each set in by one step, and the next row is where it was.
+    const list = workRows(workGroup(render(board, { expanded: ['work_sample_shifts'] }), 'doing'));
+    const at = list.findIndex(row => row.title === '给值班表加自动排班');
+    expect(list[at].row).toContain('aria-expanded="true"');
+    expect(list.slice(at + 1, at + 4).map(row => [row.title, row.rail, /data-depth="(\d)"/.exec(row.row)?.[1]]))
+      .toEqual([['把排班规则写成配置', 'done', '1'], ['每周一早上自动跑一次排班', 'doing', '1'], ['整理上季度的客户反馈', 'doing', undefined]]);
+    // They are rows like any other: the same parts, in the same order, and a rail of their own.
+    const shape = (row: string) => row.replace(/>[^<]+</g, '><').replace(/ (?:title|aria-label|aria-controls|data-[a-z]+)="[^"]*"/g, '');
+    expect(shape(list[at + 2].row)).toBe(shape(rowOf(folded, '注册页换成新版表单')));
+    // 16px a step.
+    const scss = readFileSync('desktop/renderer/app/components/work-board.module.scss', 'utf8');
+    expect(scss).toMatch(/&\[data-depth='1'\] \{\n {4}padding-inline-start: calc\(var\(--board-gutter\) \+ 16px\);/);
+    // In 等你 too: the task that waits lists what is below it, and they were done.
+    const waiting = workRows(workGroup(render(board, { expanded: ['work_sample_pricing'] }), 'waiting'));
+    expect(waiting.filter(row => /data-depth/.test(row.row)).map(row => [short(row.id), row.rail])).toEqual([['pricing_copy', 'done'], ['pricing_page', 'done']]);
+    expect(waiting.filter(row => !/data-depth/.test(row.row))).toHaveLength(7);
+    // Counted are the tasks below it however deep, the cancelled ones left out; a task below one of those opens under the same row, a step further in.
+    const job = board.data.items.find(row => row.id === 'work_sample_shifts_job')!;
+    const deep = await boardOf(now => {
+      const data = workSampleCases.multi(now);
+      return { ...data, items: [...data.items, { ...job, id: 'work_deeper', title: '排班跑完发一条通知', parentId: job.id }] };
+    });
+    expect(second(rowOf(render(deep), '给值班表加自动排班'))).toMatch(/ · 含 3 件子任务$/);
+  });
+
+  it('adds a task under a goal from its group: the box says which goal, sends the task under it with no project, and forgets the goal (SPEC-D1 §3)', async () => {
+    const board = await boardOf(workSampleCases.multi);
+    board.setLens('goals');
     const form = (html: string) => /<form[^>]*aria-label="一句话派任务".*?<\/form>/s.exec(html)![0];
-    // The box itself offers no goal to pick: nothing in it names one until the action on a row was pressed.
+    // The box itself offers no goal to pick: nothing in it names one until the entry under a goal was pressed.
     expect(form(render(board))).not.toMatch(/<select|目标/);
-    const under = form(render(board, { under: reports, expanded: [reports] }));
+    const under = form(render(board, { under: reports }));
     expect(under).toMatch(/^<form[^>]*><p class="[^"]*dispatchUnder[^"]*">加在目标「弄清要不要自建报表」下面。<button type="button" class="[^"]*link[^"]*">不加在它下面<\/button><\/p><input/);
     expect(under).not.toMatch(/<select/);
     // A goal that is done, or that is gone, is not sent under.
@@ -734,12 +1089,16 @@ describe('§2 the home on the page', () => {
     const sent = board.data.items.find(row => row.id === id)!;
     expect(sent).toMatchObject({ goalId: reports, projectId: '', title: '问财务每月对账要哪几张表' });
     expect(board.tasks.find(task => task.item.id === id)!.goal?.id).toBe(reports);
-    expect(workHome(board.tasks, board.data).inFlight.find(row => rowId(row) === reports)).toMatchObject({ total: 4, done: 1 });
+    expect(workHome(board.tasks, board.data).goals.find(group => group.goal.id === reports)).toMatchObject({ total: 4, finished: 1 });
+    expect(goalGroups(render(board)).find(group => group.id === reports)!.title).toBe('弄清要不要自建报表做完 1/4');
     // Sent from the box alone it is under no goal.
     const plain = await board.dispatch(workDraftFromSentence('整理一下上周的会议记录', board.data));
     expect(board.data.items.find(row => row.id === plain)!.goalId).toBe('');
-    // The source: the row asks, the board keeps which goal, the box takes it and gives it up once the task is sent.
-    expect(readFileSync('desktop/renderer/app/components/work-home.tsx', 'utf8')).toContain("{onAdd && row.goal.status === 'active' && <button type=\"button\" className={styles.link} onClick={() => onAdd(row.goal.id)}>在这件事下加一项</button>}");
+    expect(titles(workGroup(render(board), 'loose'))).toContain('整理一下上周的会议记录');
+    // The source: the group asks, the board keeps which goal, the box takes it and gives it up once the task is sent.
+    const home = readFileSync('desktop/renderer/app/components/work-home.tsx', 'utf8');
+    expect(home).toContain("const add = onAdd && goal.status === 'active';");
+    expect(home).toContain('{add && <button type="button" className={styles.link} onClick={() => onAdd(id)}>{words.add}</button>}');
     const page = readFileSync('desktop/renderer/app/components/work-board.tsx', 'utf8');
     expect(page).toContain("const underGoal = data.goals.find(goal => goal.id === under && goal.status === 'active');");
     expect(page).toContain("goal={underGoal} onDropGoal={() => setUnder('')}");
@@ -763,63 +1122,23 @@ describe('§2 the home on the page', () => {
     expect(calls.find(call => call.method === 'POST' && call.path === 'work/items')!.body).not.toHaveProperty('goalId');
   });
 
-  it('sorts the tasks of an open goal under the project each is done in, when they are done in more than one', async () => {
-    // The tasks of the tools project go under the first goal too: that goal now has tasks in two projects.
-    const board = await boardOf(now => {
-      const data = workSampleCases.multi(now);
-      return { ...data, items: data.items.map(item => item.projectId === 'proj_sample_tools' ? { ...item, goalId: site } : item) };
-    });
-    const list = rows(workBlock(render(board, { expanded: [site] }), 'flight'));
-    const at = list.findIndex(row => row.kind === 'goal' && row.title === '三月前把新版官网上线');
-    const end = list.findIndex((row, index) => index > at && !row.below && row.kind !== 'segment');
-    const under = list.slice(at + 1, end < 0 ? undefined : end);
-    const segments = under.filter(row => row.kind === 'segment');
-    expect(segments.map(row => row.title).sort()).toEqual(['内部工具', '官网改版']);
-    // Every task follows the name of its own project.
-    let project = '';
-    for (const row of under) {
-      if (row.kind === 'segment') { project = row.title; continue; }
-      expect(board.tasks.find(task => task.item.title === row.title)!.project!.name, row.title).toBe(project);
-      // The name is said once over the rows, and not again on each of them.
-      expect(row.html, row.title).not.toMatch(/点开看这个项目的任务/);
-    }
-    // The three that do not wait for the reader: one in the first project, and a task with the one below it in the second.
-    expect(under.filter(row => row.kind === 'task').map(row => row.title).sort()).toEqual(['注册页换成新版表单', '给值班表加自动排班', '每周一早上自动跑一次排班'].sort());
-    // The name is the way to the tasks of that project.
-    for (const segment of segments) expect(segment.html).toMatch(/^<button type="button"[^>]*title="\/Users\/you\/Projects\/[^"]+"[^>]*>[^<]+<\/button>$/);
-  });
-
-  it('says 「含 2 件子任务」 on a task with tasks below it, and opens them in place like a goal', async () => {
-    const board = await boardOf(workSampleCases.multi);
-    const folded = rows(workBlock(render(board), 'flight'));
-    const top = folded.find(row => row.title === '给值班表加自动排班')!;
-    expect(top.html).toMatch(/<button type="button"[^>]*aria-expanded="false"[^>]*><svg[^>]*width="12" height="12"[^>]*>.*?<\/svg>含 2 件子任务，还有 1 件没完<\/button>/s);
-    expect(folded.map(row => row.title)).not.toEqual(expect.arrayContaining(['每周一早上自动跑一次排班', '把排班规则写成配置']));
-    const list = rows(workBlock(render(board, { expanded: ['work_sample_shifts'] }), 'flight'));
-    const at = list.findIndex(row => row.title === '给值班表加自动排班');
-    expect(list[at].html).toContain('aria-expanded="true"');
-    // The one that is not over is listed under it; the one that is done is counted and not listed.
-    expect(list[at + 1]).toMatchObject({ kind: 'task', below: true, title: '每周一早上自动跑一次排班' });
-    expect(list[at + 2]).toMatchObject({ below: false, title: '弄清要不要自建报表' });
-    // A task with nothing below it has no such line.
-    expect(folded.find(row => row.title === '整理上季度的客户反馈')!.html).not.toContain('子任务');
-  });
-
-  it('puts the project on a row as one small word that leads to 全部 narrowed to it, and never asks for one', async () => {
-    const board = await boardOf(workSampleCases.multi);
+  it('names the project on a row of the home as words, and on a card of 全部 as the way to 全部 narrowed to it; nothing asks for one', async () => {
+    const board = await boardOf(workSampleCases.nogoal);
     const html = render(board);
-    const tax = card(workBlock(html, 'waiting'), '把结算页的税费算法换成新规则');
-    expect(tax).toMatch(/<button type="button" class="[^"]*address[^"]*" title="\/Users\/you\/Projects\/billing" aria-label="在「结算服务」里做。点开看这个项目的任务">结算服务<\/button>/);
-    // A task in no project has no such word, and nothing on the home asks for a project or a goal before sending.
-    expect(card(workBlock(html, 'flight'), '整理上季度的客户反馈')).not.toMatch(/class="[^"]*address/);
+    // With no goal, what a task is for is the project it is done in: plain words in the second line.
+    expect(rowOf(html, '把结算页的税费算法换成新规则')).toMatch(/<span class="[^"]*rowPlace[^"]*">结算服务<\/span>/);
+    expect(rowOf(html, '整理上季度的客户反馈')).not.toMatch(/rowPlace/);
     const form = /<form[^>]*aria-label="一句话派任务".*?<\/form>/s.exec(html)![0];
     expect(form).not.toMatch(/<select|项目|目标/);
-    // Pressing the word is `showProject`: 全部, with that project chosen and nothing else narrowed.
+    // On 全部 the word is a button, and pressing it is `showProject`: 全部, with that project chosen and nothing else narrowed.
+    board.show('all');
+    expect(cards(render(board)).find(row => row.title === '把结算页的税费算法换成新规则')!.html)
+      .toMatch(/<button type="button" class="[^"]*address[^"]*" title="\/Users\/you\/Projects\/billing" aria-label="在「结算服务」里做。点开看这个项目的任务">结算服务<\/button>/);
     board.showProject('proj_sample_billing');
     expect(board.page).toBe('all');
     expect(board.filter).toEqual({ state: 'open', owner: '', project: 'proj_sample_billing', goal: '' });
     const all = render(board);
-    expect(rows(all).filter(row => row.kind === 'task')).toHaveLength(5);
+    expect(cards(all)).toHaveLength(5);
     // There the word would only say again what the filter says.
     expect(all).not.toMatch(/class="[^"]*address/);
     board.filter = { ...board.filter, project: '' };
@@ -837,13 +1156,13 @@ describe('§3 before anything was sent', () => {
     expect(html).toContain('placeholder="把发票邮件换成中文模板，Codex 来做，标题正文都是中文就算完"');
     expect(html).toContain('<p>这句话会被拆成三样：谁来做、怎么算做完、在哪个目录里做。缺的可以之后补。</p>');
     expect(button(html, '先看看样例')).not.toContain('disabled');
-    // Nothing else: no block, no list, no way to 全部, and nothing that says to make a goal or add a project first.
-    expect(html).not.toMatch(/data-block=|<ul|<details|全部任务|目标|项目|现在没有等你的事/);
+    // Nothing else: no line over it, no group, no list, no way to 全部, and nothing that says to make a goal or add a project first.
+    expect(html).not.toMatch(/data-group=|<ul|<details|全部任务|目标|项目|按进度|现在没有/);
     expect(html.match(/<button/g)).toHaveLength(2);
     // The link shows the samples.
     board.showSample();
     expect(board.mode).toBe('sample');
-    expect(render(board)).toContain('data-block="waiting"');
+    expect(render(board)).toContain('data-group="waiting"');
   });
 
   it('reads the sentence in the box the way it says it will: who, what, and what counts as done', async () => {
@@ -867,20 +1186,22 @@ describe('§3 before anything was sent', () => {
     const withProject = render((await liveBoard({ projects: sample.projects })).board);
     expect(withProject).toContain('交给 Being 做一件事');
     expect(withProject.match(/<button[^>]*>全部任务/g)).toHaveLength(1);
-    // A goal and no task: the home with its blocks. Nothing waits and nothing was done; the goal is the one row of
-    // 在进行, and says that it has no task yet (SPEC-UX2c §1: a goal a Being just made is found here, and added to).
-    const withGoal = render((await liveBoard({ goals: sample.goals })).board);
+    // A goal and no task: the home with its line and its list. Nothing waits, nothing is under way and nothing was done,
+    // so by progress, where only tasks are rows, the list is the one line that says so.
+    const { board } = await liveBoard({ goals: sample.goals });
+    const withGoal = render(board);
     expect(withGoal).not.toContain('交给 Being 做一件事');
-    expect(withGoal).toContain('现在没有等你的事。');
-    expect([...withGoal.matchAll(/data-block="([^"]*)"/g)].map(match => match[1])).toEqual(['flight']);
-    expect(said(/<h2[^>]*class="[^"]*blockTitle[^"]*"[^>]*>(.*?)<\/h2>/s.exec(withGoal)![1])).toBe('在进行 1');
-    const row = rows(workBlock(withGoal, 'flight'));
-    expect(row.map(entry => [entry.kind, entry.title])).toEqual([['goal', '三月前把新版官网上线']]);
-    expect(said(row[0].html)).toBe('目标三月前把新版官网上线最后动作 20 天前新访客能在首页看懂产品并完成注册。· 还没有任务，点开加第一件');
-    // Open, it ends with the way to add the first task; the way to its page is there where the page can be opened.
-    expect(rows(workBlock(render((await liveBoard({ goals: sample.goals })).board, { expanded: [site] }, { openGoal() {} }), 'flight')).map(entry => [entry.kind, said(entry.html)]))
-      .toEqual([['goal', said(row[0].html)], ['end', '在这件事下加一项打开目标页']]);
+    expect(said(/<p class="[^"]*homeStatus[^"]*" role="status">(.*?)<\/p>/s.exec(withGoal)![1])).toBe('现在没有在等你或在做的事');
+    expect(withGoal).toMatch(/<p class="[^"]*quiet[^"]*" role="status">现在没有等你的事<\/p>/);
+    expect(withGoal).not.toMatch(/data-group=/);
     expect(withGoal.match(/<button[^>]*>全部任务/g)).toHaveLength(1);
+    // By goal the goal is a group that says it has no task yet, and is where the first one is added (SPEC-UX2c §1: a
+    // goal a Being just made is found on the home, and added to). Its name is the way to its page where there is one.
+    board.setLens('goals');
+    const byGoal = render(board, undefined, { openGoal() {} });
+    expect([...byGoal.matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal']);
+    expect(said(goalGroups(byGoal)[0].group)).toBe('三月前把新版官网上线还没有任务在这件事下加一项');
+    expect(goalGroups(byGoal)[0].group).toMatch(/<button type="button" id="work-group-goal_sample_site" class="[^"]*goalName[^"]*">三月前把新版官网上线<\/button><\/h2>/);
   });
 
   it('goes from the zero state to the home on the first task, and marks the row of the task that was sent', async () => {
@@ -891,21 +1212,22 @@ describe('§3 before anything was sent', () => {
     // The component marks the task it just sent for two seconds; `fresh` is that mark, given from outside.
     const html = render(board, { fresh: id });
     expect(html).not.toContain('交给 Being 做一件事');
-    const list = [...rows(workBlock(html, 'waiting')), ...rows(workBlock(html, 'flight'))];
-    expect(list.filter(row => row.fresh).map(row => row.title)).toEqual(['把发票邮件换成中文模板']);
-    expect(rows(render(board)).some(row => row.fresh)).toBe(false);
-    // A task nobody was named for is a row of 在进行, under the word 待认领, and that is the row marked.
+    const fresh = (page: string) => workRows(page).filter(row => /^<li class="[^"]*fresh[^"]*"/.test(row.row)).map(row => row.title);
+    expect(fresh(html)).toEqual(['把发票邮件换成中文模板']);
+    expect(fresh(render(board))).toEqual([]);
+    // A task nobody was named for is a row of 正在做, and that is the row marked. It says that nobody took it yet.
     const bare = await boardOf(workSampleCases.empty);
     const bareId = await bare.dispatch(workDraftFromSentence('整理一下上周的会议记录', bare.data));
-    const flight = rows(workBlock(render(bare, { fresh: bareId }), 'flight'));
-    expect(flight).toMatchObject([{ kind: 'task', fresh: true, title: '整理一下上周的会议记录' }]);
-    expect(flight[0].html).toContain('aria-label="负责人：待认领。点开交接"');
-    // Sent into a goal that is folded, the mark is on the row of the goal.
+    const doing = workRows(workGroup(render(bare, { fresh: bareId }), 'doing'));
+    expect(doing.map(row => [row.title, row.rail])).toEqual([['整理一下上周的会议记录', 'doing']]);
+    expect(fresh(doing[0].row)).toEqual(['整理一下上周的会议记录']);
+    expect(reason(doing[0].row)).toContain('还没有人负责');
+    // Either way of reading has a row for the task that was sent, so the mark is always on that row: by goal it is in the group of its goal.
     const multi = await boardOf(workSampleCases.multi);
-    const marked = rows(workBlock(render(multi, { fresh: 'work_sample_signup' }), 'flight')).filter(row => row.fresh);
-    expect(marked.map(row => [row.kind, row.title])).toEqual([['goal', '三月前把新版官网上线']]);
-    const open = rows(workBlock(render(multi, { fresh: 'work_sample_signup', expanded: [site] }), 'flight')).filter(row => row.fresh);
-    expect(open.map(row => [row.kind, row.title])).toEqual([['task', '注册页换成新版表单']]);
+    expect(fresh(render(multi, { fresh: 'work_sample_signup' }))).toEqual(['注册页换成新版表单']);
+    multi.setLens('goals');
+    expect(fresh(render(multi, { fresh: 'work_sample_signup' }))).toEqual(['注册页换成新版表单']);
+    expect(fresh(goalGroups(render(multi, { fresh: 'work_sample_signup' }))[0].group)).toEqual(['注册页换成新版表单']);
     // The mark lasts two seconds and is an animation of the row, nothing that moves the page.
     const source = readFileSync('desktop/renderer/app/components/work-board.tsx', 'utf8');
     expect(source).toMatch(/setTimeout\(\(\) => setFresh\(''\), 2000\)/);
@@ -969,18 +1291,19 @@ describe('§3 putting a task under a goal, from the task (SPEC-D1 §3)', () => {
     const again = panelOf(render(board, { detail: 'goal' }), '给值班表加自动排班');
     expect(again).toMatch(new RegExp(`<option value="${billing}" selected="">`));
     expect(button(again, '归进去')).toContain('disabled');
-    // On the home they are under the row of the goal now, and no rows of their own.
+    // On the home, by goal, they are in the group of the goal now, and not among the tasks under none.
     board.show('home');
     const home = workHome(board.tasks, board.data);
-    expect(home.inFlight.map(rowId)).not.toContain('work_sample_shifts');
-    expect(home.inFlight.find(row => rowId(row) === billing)).toMatchObject({ total: 7, done: 0 });
+    expect(ids(home.loose.doing)).not.toContain('shifts');
+    expect(home.goals.find(group => group.goal.id === billing)).toMatchObject({ total: 7, finished: 0 });
+    expect(ids(home.goals.find(group => group.goal.id === billing)!.doing)).toContain('shifts');
 
     // 「不属于任何目标」 takes it out again, with the task below it.
     board.open('work_sample_shifts');
     expect(await board.setGoal(board.task!, '')).toBe(true);
     expect(board.task!.goal).toBeUndefined();
     expect(board.data.items.filter(row => row.projectId === 'proj_sample_tools').map(row => row.goalId)).toEqual(['', '', '']);
-    expect(workHome(board.tasks, board.data).inFlight.map(rowId)).toContain('work_sample_shifts');
+    expect(ids(workHome(board.tasks, board.data).loose.doing)).toContain('shifts');
   });
 
   it('puts a task that is in no project under a goal, and leaves it in no project', async () => {
@@ -990,7 +1313,7 @@ describe('§3 putting a task under a goal, from the task (SPEC-D1 §3)', () => {
     expect(await board.setGoal(board.task!, reports)).toBe(true);
     expect(board.task).toMatchObject({ goal: { id: reports }, item: { projectId: '', goalId: reports } });
     expect(board.task!.project).toBeUndefined();
-    expect(workHome(board.tasks, board.data).inFlight.find(row => rowId(row) === reports)).toMatchObject({ total: 4, done: 1 });
+    expect(workHome(board.tasks, board.data).goals.find(group => group.goal.id === reports)).toMatchObject({ total: 4, finished: 1 });
   });
 
   it('says of a task below another that its goal is the one of the task above it, and leads there', async () => {
@@ -1194,7 +1517,7 @@ describe('the Work page around the board', () => {
     board.open('work_sample_tax');
     board.show('home');
     expect(board.openId).toBe('');
-    expect(render(board)).toContain('data-block="waiting"');
+    expect(render(board)).toContain('data-group="waiting"');
   });
 
   it('offers a way back to the list when a task cannot be opened, and no longer points at a menu on the left', async () => {

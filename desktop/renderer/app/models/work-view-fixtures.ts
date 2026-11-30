@@ -466,7 +466,7 @@ export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number)
           ...aqingOwns(ago(26 * hour), '表单字段定了，由阿青派给 Claude'),
           runIds: ['sub_sample_signup_1'], activeRun: { taskId: 'sub_sample_signup_1', submittedAt: ago(12 * minute) },
         }),
-        // The third goal: everything under it is done, so it is no row of 在进行.
+        // The third goal: everything under it is done, so by goal it is a row of 做完的目标.
         task({
           id: 'work_sample_forward', title: '旧地址的来信自动转到新地址', createdAt: ago(12 * day), projectId: 'proj_sample_support',
           ...aqingOwns(ago(12 * day), '转发规则由阿青来配'), ...done(ago(8 * day), '发了十封测试信，都转到了'),

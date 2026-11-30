@@ -254,7 +254,8 @@ try {
     });
     app.on('window-all-closed',()=>app.quit());
   `},bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:path.join(root,'main.cjs')});
-  app=await launchDesktop({executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}});
+  const launch={executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}};
+  app=await launchDesktop(launch);
   const page=await app.firstWindow();page.setDefaultTimeout(12000);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const network=[];const cdp=await page.context().newCDPSession(page);await cdp.send('Network.enable');
@@ -1052,17 +1053,43 @@ try {
   assert.equal(goalReply.status(),201);
   const goal=await goalReply.json();
   await goalView.getByRole('region',{name:'目标总览',exact:true}).getByText('志愿者能在手机上筛选议程',{exact:true}).waitFor();
-  // SPEC-UX2c §1：刚建好、下面还没有任务的目标，在首页「在进行」里有一行，写着还没有任务；点开只有「在这件事下加一项」和「打开目标页」。
+  // SPEC-UX3 §4：首页有两种看法。没选过就是「按进度」，只列任务：刚建好、下面还没有任务的目标在那里没有行。
   await home();
-  const flightBlock=page.locator('section[data-block="flight"]');
-  const emptyGoalRow=flightBlock.getByRole('button',{name:/社区开放日准备/});
-  assert.equal(await emptyGoalRow.textContent(),'目标社区开放日准备最后动作 刚刚完成志愿者现场使用的网页。· 还没有任务，点开加第一件');
-  assert.equal(await emptyGoalRow.getAttribute('aria-expanded'),'false');
-  await emptyGoalRow.click();
-  assert.equal(await emptyGoalRow.getAttribute('aria-expanded'),'true');
-  // 验：点开以后紧跟着的那一行就是这两个动作，中间没有任务。
-  assert.deepEqual(await emptyGoalRow.locator('xpath=../following-sibling::li[1]').getByRole('button').allTextContents(),['在这件事下加一项','打开目标页']);
-  await flightBlock.getByRole('button',{name:'打开目标页',exact:true}).click();
+  const lens=page.getByRole('group',{name:'看法',exact:true});
+  const byProgress=lens.getByRole('button',{name:'按进度',exact:true}),byGoals=lens.getByRole('button',{name:'按目标',exact:true});
+  const pressed=async()=>[await byProgress.getAttribute('aria-pressed'),await byGoals.getAttribute('aria-pressed')];
+  assert.equal(await page.evaluate(()=>localStorage.getItem('work.home.lens')),null);
+  assert.deepEqual(await pressed(),['true','false']);
+  assert.equal(await page.locator('section[data-group="goal"]').count(),0);
+  assert.equal(await page.getByRole('region',{name:'Work',exact:true}).getByText('社区开放日准备',{exact:true}).count(),0);
+  // 验：切到「按目标」，这个目标是一组（SPEC-UX2c §1 的意思不变：刚建的目标在首页找得到、加得进任务），写着「还没有任务」，下面是「在这件事下加一项」。
+  await byGoals.click();
+  assert.deepEqual(await pressed(),['false','true']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('work.home.lens')),'goals');
+  const emptyGoal=page.locator('section[data-group="goal"][data-goal="'+goal.id+'"]');
+  assert.equal(await emptyGoal.textContent(),'社区开放日准备还没有任务在这件事下加一项');
+  assert.equal(await emptyGoal.locator('li').count(),0);
+  // 验：两种看法是同一份任务：把收着的都点开，两边的任务行是同一批。
+  const homeRows=async()=>{
+    const main=page.getByRole('region',{name:'Work',exact:true});
+    const shut=main.locator('section[data-group] button[aria-expanded="false"]:not([aria-controls])').or(main.getByRole('button',{name:/^还有 \d+ 件$/}));
+    while(await shut.count()) await shut.first().click();
+    return [...new Set(await main.locator('li[data-task]').evaluateAll(rows=>rows.map(row=>row.dataset.task)))].sort();
+  };
+  const rowsByGoals=await homeRows();
+  await byProgress.click();
+  assert.deepEqual(await pressed(),['true','false']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('work.home.lens')),'progress');
+  const rowsByProgress=await homeRows();
+  assert(rowsByProgress.length>0);
+  assert.deepEqual(rowsByGoals,rowsByProgress);
+  // 验：行是两行：标题一行、原因和时间一行，高 52px；行里没有「在进行」「最后动作」这些字。
+  const homeRow=page.getByRole('region',{name:'Work',exact:true}).locator('li[data-task]').first();
+  assert.deepEqual(await homeRow.evaluate(row=>[row.getBoundingClientRect().height,row.querySelectorAll('[class*="rowMain"] > span').length]),[52,2]);
+  assert.equal(/在进行|最后动作|最近做完/.test(await page.getByRole('region',{name:'Work',exact:true}).innerText()),false);
+  // 验：按目标里，目标名点进目标页。
+  await byGoals.click();
+  await emptyGoal.getByRole('button',{name:'社区开放日准备',exact:true}).click();
   await goalView.getByRole('region',{name:'目标总览',exact:true}).getByText('志愿者能在手机上筛选议程',{exact:true}).waitFor();
   await page.evaluate(directory=>window.chooseWorkProject(directory),goalDirectory);
   const addingGoalProject=page.waitForResponse(response=>response.url()==='beings://desktop/api/subagent/projects'&&response.request().method()==='POST');
@@ -1136,6 +1163,12 @@ try {
   assert.equal(await page.getByRole('button',{name:'发送',exact:true}).isEnabled(),false);
   assert.equal(await page.getByRole('textbox',{name:'发消息开始执行',exact:true}).innerText(),'执行器断线后保留这条草稿');
   await writeFile(path.join(output,'performance.json'),JSON.stringify({cachedSwitchMs,historyRequests:detailRequests.length,initialRenderedTurns:20,totalTurns:65},null,2));
+  // SPEC-UX3 §5：看法是人自己选的，选了就记住。上面切到了「按目标」，中间去过目标页、开过别的面板，回到首页还是它。
+  await home();
+  assert.deepEqual(await pressed(),['false','true']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('work.home.lens')),'goals');
+  const goalGroupsBefore=await page.locator('section[data-group="goal"]').evaluateAll(groups=>groups.map(group=>group.dataset.goal));
+  assert(goalGroupsBefore.includes(goal.id));
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
   assert.equal(overflow,false);
   assert.deepEqual(errors,[]);
@@ -1144,5 +1177,20 @@ try {
   assert(network.some(r=>r.url==='beings://desktop/api/subagent/projects'&&r.status===201));
   assert(network.some(r=>r.url==='beings://desktop/api/subagent/projects'&&r.status===400));
   await writeFile(path.join(output,'network.json'),JSON.stringify(network,null,2));
+  // SPEC-UX3 §8：切到按目标 → 关窗重开 → 仍按目标。这个客户端关掉最后一个窗口就退出，重开就是用同一份用户数据再启动一次。
+  await app.close();
+  app=await launchDesktop(launch);
+  const reopened=await app.firstWindow();reopened.setDefaultTimeout(12000);
+  const reopenedErrors=[];reopened.on('pageerror',error=>reopenedErrors.push(error.message));
+  await reopened.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+  const lensAgain=reopened.getByRole('group',{name:'看法',exact:true});
+  // 验：没有人点过任何东西，首页就是「按目标」：按钮按下的是它，列表是目标的组，没有按进度的三组。
+  assert.deepEqual([await lensAgain.getByRole('button',{name:'按进度',exact:true}).getAttribute('aria-pressed'),await lensAgain.getByRole('button',{name:'按目标',exact:true}).getAttribute('aria-pressed')],['false','true']);
+  assert.equal(await reopened.evaluate(()=>localStorage.getItem('work.home.lens')),'goals');
+  assert.deepEqual(await reopened.locator('section[data-group="goal"]').evaluateAll(groups=>groups.map(group=>group.dataset.goal)),goalGroupsBefore);
+  assert.equal(await reopened.locator('section[data-group="waiting"],section[data-group="doing"],section[data-group="done"]').count(),0);
+  await reopened.screenshot({path:path.join(output,'home-goals-reopened.png')});
+  assert.deepEqual(reopenedErrors,[]);
+  console.log('Work home lens: 按目标 kept across closing the window and opening it again.');
   console.log('Work projects, persistence, delegation context, continuation, dispatch recovery and Network checks passed.');
 } finally {await app?.close();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}
