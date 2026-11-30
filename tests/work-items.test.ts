@@ -10,6 +10,52 @@ import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/type
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
 import type { WorkItem, WorkItemFields, WorkItemView } from '../desktop/shared/work';
 
+it('answers board pipes with a copyable client command and still runs board without a pipe', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-board-pipe-'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'fixture' }));
+  try {
+    for (const payload of ['', ' {"view":"all"}']) {
+      const command = `@task board${payload}`;
+      expect(JSON.parse(await network.task(`board${payload}`))).toMatchObject({ ok: true });
+      for (const pipe of ['| head', '| head -c 1500', '| head -n 20']) {
+        expect(JSON.parse(await network.task(`board${payload} ${pipe}`))).toEqual({
+          ok: false, error: { code: 'invalid_argument', message: '@task 是客户端命令，不经过 shell，不能用管道。' },
+          next_action: `去掉管道后直接执行：${command}`, retryable: false,
+        });
+      }
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('identifies unquoted pipes for task verbs while preserving pipes in JSON strings', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-task-pipe-'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'fixture' }));
+  network.readTasks = async () => ({ endpoint: 'fixture', tasks: [], subagentReady: true });
+  try {
+    for (const payload of ['', ' {"view":"all"}']) {
+      for (const pipe of ['head', 'tail -5', 'jq .', 'grep x']) {
+        const command = `board${payload}`;
+        expect(JSON.parse(await network.task(`${command} | ${pipe}`))).toEqual({
+          ok: false, error: { code: 'invalid_argument', message: '@task 是客户端命令，不经过 shell，不能用管道。' },
+          next_action: `去掉管道后直接执行：@task ${command}`, retryable: false,
+        });
+      }
+    }
+    for (const command of ['here {}', 'note {"title":"example"}']) {
+      expect(JSON.parse(await network.task(`${command} | head`))).toEqual({
+        ok: false, error: { code: 'invalid_argument', message: '@task 是客户端命令，不经过 shell，不能用管道。' },
+        next_action: `去掉管道后直接执行：@task ${command}`, retryable: false,
+      });
+    }
+    const note = JSON.parse(await network.task('note {"title":"left | right"}'));
+    expect(note, JSON.stringify(note)).toMatchObject({ ok: true, title: 'left | right' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and preserves the goal revisions of both HTML deliveries', async executor => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-reconcile-')));
   const endpoint = 'fixture';

@@ -2021,6 +2021,21 @@ export class WorkNetwork {
    * and says `label` and `nextActor`: one name for one value, on a board row and everywhere else.
    */
   async task(args: string, signal?: AbortSignal, sceneId?: string) {
+    let quote = '';
+    let escaped = false;
+    for (let i = 0; i < args.length; i++) {
+      const char = args[i];
+      if (escaped) { escaped = false; continue; }
+      if (char === '\\' && quote !== "'") { escaped = true; continue; }
+      if (quote) {
+        if (char === quote) quote = '';
+      } else if (char === '"' || char === "'") {
+        quote = char;
+      } else if (char === '|') {
+        return new WorkError('invalid_argument', '@task 是客户端命令，不经过 shell，不能用管道。', 400,
+          { next_action: `去掉管道后直接执行：@task ${args.slice(0, i).trimEnd()}`, retryable: false }).body;
+      }
+    }
     const separator = args.indexOf(' ');
     const verb = separator < 0 ? args : args.slice(0, separator);
     if (!verb || verb === 'help') return taskManual;
