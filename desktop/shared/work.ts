@@ -53,6 +53,14 @@ export interface WorkPlanVersion extends WorkPlanFields {
 }
 
 export interface WorkDeliveryFile { source: string; path: string; name: string; sha256: string; bytes: number }
+export interface WorkRecentArtifact {
+  file: Pick<WorkDeliveryFile, 'path' | 'name'>;
+  resultId: string;
+  taskId: string;
+  title: string;
+  at: number;
+  deliveryVersion?: number;
+}
 export interface WorkExecutionVersion {
   resultId: string;
   taskId: string;
@@ -102,6 +110,8 @@ export interface WorkItem extends WorkItemFields {
   activeRun?: { taskId: string; submittedAt?: number };
   handoff?: WorkRule & { kind: 'review' };
   projectHandoffDisabled?: boolean;
+  workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
+    callback?: { delivered: boolean; error?: string; retryAt?: number } };
   wakeup?: WorkRule & WorkWakeupTrigger;
 }
 
@@ -111,12 +121,12 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
-  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string };
+  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; workflowReview?: WorkRuleInput; workflowHandoff?: boolean };
 }
 
 export type WorkWakeupTrigger = { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
 export type WorkRuleInput = { executor: string; instruction: string };
-export interface WorkProjectRules { executor: string; handoff?: WorkRuleInput }
+export interface WorkProjectRules { executor: string; handoff?: WorkRuleInput; portalCallback?: boolean }
 export interface WorkRule extends WorkRuleInput {
   id: string;
   sceneId: string;
@@ -136,6 +146,7 @@ export interface WorkResult {
   at: number;
   read?: boolean;
   delivered?: boolean;
+  deferCallback?: boolean;
   delivery?: { error: string; retryAt?: number };
   workItemId?: string;
   planVersion?: number;

@@ -13,7 +13,7 @@ import { Icon } from '../icons/icon';
 import codeStyles from './markdown-code-copy.module.scss';
 import { remoteImageURL } from '../../../shared/remote-image';
 import { MarkdownReferences, MarkdownReferenceScope } from './markdown-references';
-import { localFileReference } from '../../../shared/local-file';
+import { localFileReference, rasterPreviewExtension } from '../../../shared/local-file';
 import { IntelligentUI } from "../intelligent-ui/view";
 import hljs from "highlight.js/lib/common";
 import type { Emitter } from "highlight.js";
@@ -359,7 +359,25 @@ const MarkdownText = memo(function MarkdownText({
     );
   }
   function render(list: Token[], decorate = true, topLevel = false): ReactNode {
+    let groupedThrough = -1;
     return list.flatMap((token, index) => {
+      if (index <= groupedThrough) return [];
+      const imageLink = previewLocalFile && renderLocalImage ? localImageLink(token) : undefined;
+      if (imageLink && renderLocalImage) {
+        const images = [imageLink];
+        for (let next = index + 1; next < list.length; next++) {
+          const separator = list[next];
+          if (separator.type === 'br' || (separator.type === 'text' && /^\s*·?\s*$/.test((separator as Tokens.Text).text))) next++;
+          const image = localImageLink(list[next]);
+          if (!image) break;
+          images.push(image);
+          groupedThrough = next;
+        }
+        return images.length === 1 ? <Fragment key={index}>{renderLocalImage(imageLink.path, imageLink.name)}</Fragment>
+          : <span key={index} data-local-image-group role="group" aria-label={`${images.length} 张图片`}>
+            {images.map(({ path, name }, imageIndex) => <Fragment key={imageIndex}>{renderLocalImage(path, name)}</Fragment>)}
+          </span>;
+      }
       if (topLevel && messageLayout) {
         const group = imageParagraph(token);
         const previous = imageParagraph(list[index - (list[index - 1]?.type === 'space' ? 2 : 1)]);
@@ -594,6 +612,13 @@ export function isImageOnlyMarkdown(content: string) {
   const paragraphs = marked.lexer(content, { gfm: true, breaks: true })
     .filter(token => token.type !== 'space' && token.type !== 'def');
   return paragraphs.length > 0 && paragraphs.every(token => imageParagraph(token));
+}
+
+function localImageLink(token: Token | undefined) {
+  if (token?.type !== 'link') return;
+  const link = token as Tokens.Link;
+  const path = localFileReference(unescapeText(link.href), true);
+  if (path && rasterPreviewExtension.test(path)) return { path, name: unescapeText(link.text) };
 }
 
 function imageParagraph(token: Token | undefined) {

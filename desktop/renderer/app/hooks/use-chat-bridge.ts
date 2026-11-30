@@ -308,6 +308,10 @@ export function useChatBridge(
         app.changed();
         return;
       }
+      if (message.type === 'beings:work-home-send-result' && typeof message.id === 'string') {
+        app.finishWorkHomeSend(message.id, message.ok === true);
+        return;
+      }
       app.workspace.receive(message);
     };
     window.addEventListener("message", receive);

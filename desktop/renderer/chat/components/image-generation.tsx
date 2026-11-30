@@ -191,13 +191,15 @@ const ImageGenerationMessage = memo(function ImageGenerationMessage({receipt,end
   </div>;
 }, (previous,next)=>previous.endpoint===next.endpoint && previous.statusInActions===next.statusInActions && JSON.stringify(previous.receipt)===JSON.stringify(next.receipt));
 /** Match only Being receipt messages, before Markdown or Intelligent UI rendering. */
-export function ImageGenerationAnswer({text,streaming,endpoint,scope,enabled,children}: {text:string;streaming:boolean;endpoint:string;scope:string;enabled:boolean;children:ReactNode | ((text:string, blockId:string)=>ReactNode)}) {
+export function ImageGenerationAnswer({text,streaming,endpoint,enabled,children}: {text:string;streaming:boolean;endpoint:string;enabled:boolean;children:ReactNode | ((text:string, blockId:string)=>ReactNode)}) {
   const blocks = useMemo(()=>imageGenerationBlocks(text),[text]);
-  if (!blocks.some(block=>block.kind==='receipt')) return <>{typeof children==='function' ? children(text,'') : children}</>;
+  const hasReceipt = blocks.some(block=>block.kind==='receipt');
+  if (!text || (!hasReceipt && typeof children !== 'function')) return <>{typeof children==='function' ? children(text,'') : children}</>;
   const standalone = blocks.filter(block => block.kind === 'receipt' || block.text.trim()).length === 1;
   const seen = new Set<string>();
-  return <MarkdownReferenceScope text={text}><div className="image-generation-answer">{blocks.map(block=>{
-    if(block.kind==='text') return block.text.trim() ? <div key={block.id} className="image-generation-prose">{typeof children==='function' ? children(block.text,block.id) : <ChatMessageMarkdown content={block.text} className="content"/>}</div> : null;
+  // Keep existing prose mounted when an image receipt arrives in a later packet.
+  return <MarkdownReferenceScope text={hasReceipt ? text : ''}><div className={hasReceipt ? 'image-generation-answer' : 'plain-chat-answer'}>{blocks.map(block=>{
+    if(block.kind==='text') return block.text.trim() ? <div key={block.id} className={hasReceipt ? 'image-generation-prose' : 'plain-chat-answer'}>{typeof children==='function' ? children(block.text,block.id === 'text-0' ? '' : block.id) : <ChatMessageMarkdown content={block.text} className="content"/>}</div> : null;
     const receipt=block.receipt;
     if(streaming) return <div key={block.id} className="image-generation-message" role="status">正在确认图片任务…</div>;
     if(!receipt) return <div key={block.id} className="image-generation-message"><ChatStatusRow title="图片任务回执格式不正确" detail="请让 Being 仅修正回执，不要重新生成。" tone="error"><details><summary>查看原始回执</summary><pre>{block.text}</pre></details></ChatStatusRow></div>;
@@ -209,6 +211,6 @@ export function ImageGenerationAnswer({text,streaming,endpoint,scope,enabled,chi
     if(!endpoint) return <div key={block.id} className="image-generation-message"><ChatStatusRow title="无法确认此对话的 Being 连接，请重新打开对话。" tone="error" /></div>;
     const statusInActions = standalone && receipt.jobs.length === 1
       && typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop';
-    return <ImageGenerationMessage key={JSON.stringify([scope,endpoint,block.id,receipt])} receipt={receipt} endpoint={endpoint} statusInActions={statusInActions}/>;
+    return <ImageGenerationMessage key={JSON.stringify([endpoint,identity])} receipt={receipt} endpoint={endpoint} statusInActions={statusInActions}/>;
   })}</div></MarkdownReferenceScope>;
 }

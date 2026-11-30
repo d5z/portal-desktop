@@ -3,6 +3,7 @@ import { Icon } from '../../shared/icons/icon';
 import type { WorkGoal, WorkGoalFields } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
+import { WorkStageMark } from './work-stage-mark';
 import styles from './work.module.scss';
 
 export function WorkGoalsPanel({ work, projects, addDirectory, discuss, toastError }: {
@@ -58,7 +59,7 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, toastErr
       {goal ? <>
         <section className={styles.goalOverview} aria-label="目标总览">
           <header className={styles.goalToolbar}>
-            <div className={styles.goalMeta}><span>{goal.status === 'done' ? '已完成' : '进行中'}</span><span>目标 v{goal.version}</span></div>
+            <div className={styles.goalMeta}><span className={styles.inlineMark}><WorkStageMark stage={goal.status === 'done' ? 'done' : 'in_progress'} />{goal.status === 'done' ? '已完成' : '进行中'}</span><span>目标 v{goal.version}</span></div>
             {actions}
           </header>
           {goal.outcome && <p className={styles.itemDescription}>{goal.outcome}</p>}
@@ -73,7 +74,7 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, toastErr
           </details>}
         </section>
         <section className={styles.goalProjects} aria-label="目标下的项目">
-          <header><h2>项目</h2><button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
+          <header><h2 className={styles.detailSectionTitle}><Icon name="lucide-folder" width="17" height="17" strokeWidth="1.5" />项目</h2><button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
             <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
           </button></header>
           {projects.length ? <ul className={styles.goalRows}>{projects.map(project => <li key={project.id} className={styles.goalProjectRow}>
@@ -81,10 +82,10 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, toastErr
                 <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
               </button>
               <span>{project.total ? `${project.completed} / ${project.total} 项已完成` : '暂无任务或会话'}</span>
-              <button type="button" aria-label={`在 ${project.name} 中新建会话`} onClick={() => {
+              <button type="button" aria-label={`在 ${project.name} 中新建任务`} onClick={() => {
                 work.selectProject(project.id);
-                work.startNew(project.id);
-              }}>新建会话</button>
+                work.startNew(project.id, 'task');
+              }}>新建任务</button>
             </li>)}</ul> : <p className={styles.hint}>这个目标下还没有项目。</p>}
           {!!available.length && <form className={styles.goalAttach} onSubmit={event => {
             event.preventDefault();
@@ -102,8 +103,7 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, toastErr
           <button type="button" className={styles.goalListRow} onClick={() => { setProjectId(''); work.openGoals(row.id); }}>
             <span><strong>{row.title}</strong>{row.outcome && <small>{row.outcome}</small>}</span>
             <span className={styles.goalStatus}>
-              {row.status === 'done' ? <Icon name="chat-check" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
-                : <span className={styles.itemStageMark} aria-hidden="true" />}
+              <WorkStageMark stage={row.status === 'done' ? 'done' : 'in_progress'} />
               {row.status === 'done' ? '已完成' : '进行中'}
               <Icon className={styles.goalChevron} name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </span>

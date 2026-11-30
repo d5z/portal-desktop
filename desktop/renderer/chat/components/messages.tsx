@@ -73,8 +73,8 @@ function SubagentActivity({ tasks, onOpen }: { tasks?: SceneTask[]; onOpen?: (ta
     <Icon name="chat-chevron-right" />
   </button>;
 }
-export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
-  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
+export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
+  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
 }) {
   const status = run.status || run.outcome || "thinking";
   const repeatError = status === 'error' && errorAlreadyShown;
@@ -94,7 +94,7 @@ export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress
   }
   const replyWait = run.replyWait && !supersededNotice && (status === 'timeout' || (run.waitingForReply && showProgress)) ? run.replyWait : undefined;
   if (showDetails || replyWait || (onOpenSubagents && run.scheduling?.tasks.length) || (!supersededNotice && run.end && run.entries.some(entry => entry.type === 'tool' && entry.error))) {
-    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} replyWait={replyWait} />;
+    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait} />;
   }
   const attention = !superseded && !repeatError && ["error", "timeout", "stopped"].includes(status);
   const artifacts = [...new Set(run.entries.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
@@ -139,6 +139,7 @@ function DetailedChatActivity({
   superseded,
   onOpenSubagents,
   showTrace = true,
+  showDuration,
   replyWait,
 }: {
   run: Run;
@@ -146,6 +147,7 @@ function DetailedChatActivity({
   repeatError: boolean;
   superseded: boolean;
   showTrace?: boolean;
+  showDuration: boolean;
   replyWait?: ReplyWaitDiagnostics;
   onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
 }) {
@@ -175,7 +177,7 @@ function DetailedChatActivity({
   const lastEvent = replyWait?.lastEvent;
   const active = replyWait?.active;
   const history = replyWait?.history;
-  const summary = settledSummary ? `用时 ${duration(Math.max(0, Math.floor((run.end! - run.start) / 1000)))}`
+  const summary = settledSummary ? (showDuration ? `用时 ${duration(Math.max(0, Math.floor((run.end! - run.start) / 1000)))}` : '执行过程')
     : repeatError ? '执行过程'
     : status === 'working' && activeLabel ? activeLabel
     : run.label;
@@ -204,7 +206,7 @@ function DetailedChatActivity({
           />
         </span>}
         <span className="run-caption">
-          <span className={settledSummary ? "run-label run-elapsed" : "run-label"} title={settledSummary ? summary : run.hint || run.arg || summary}>
+          <span className={settledSummary && showDuration ? "run-label run-elapsed" : "run-label"} title={settledSummary ? summary : run.hint || run.arg || summary}>
             {settledSummary || showTrace || replyWait ? summary : run.end ? '思考过程' : run.label}
           </span>
           {!settledSummary && showElapsed && <span className="run-elapsed">{`· ${duration(Math.max(0, Math.floor(((run.end || now) - run.start) / 1000)))}`}</span>}

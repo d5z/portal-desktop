@@ -5,7 +5,7 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { managedNativeSessions, nativeSourceScenes, WorkItems, workItemFields, workModelSelection, workPlanVersion, type PendingWorkResult } from './work-items';
@@ -32,7 +32,8 @@ function recordWorkExecution(item: WorkItem, result: WorkResult) {
     run.planVersion ??= result.planVersion;
     run.goalRevision ??= result.goalRevision;
   }
-  if (result.status === 'done') {
+  const workflowReview = item.workflow?.reviewTaskId === result.taskId && !item.workflow.callback;
+  if (result.status === 'done' && !workflowReview) {
     run.deliveryVersion ??= Math.max(0, ...executions.map(row => row.deliveryVersion || 0)) + 1;
     if (result.files?.length) run.files = result.files;
     result.deliveryVersion = run.deliveryVersion;
@@ -64,7 +65,7 @@ function workCommandPayload(raw: string) {
 }
 
 type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
-type LaunchTransport = RunVersions & { key?: string; onCreated?: (nativeId: string) => Promise<void>; onPortalSend?: (admission?: string) => Promise<void> };
+type LaunchTransport = RunVersions & { key?: string; deferCallback?: boolean; onCreated?: (nativeId: string) => Promise<void>; onPortalSend?: (admission?: string) => Promise<void> };
 
 /** Work reads the existing ledger; writes go to the selected Portal's bounded HTTP API. */
 export class WorkNetwork {
@@ -128,10 +129,23 @@ export class WorkNetwork {
     });
     const internalReady = !!snapshot.subagentReady;
     const runtime = this.runtime();
-    const workCapability = internalReady && snapshot.endpoint === runtime.endpoint ? await this.portalCapability(runtime).catch(() => undefined) : undefined;
-    return { ...snapshot, items, goals: data.goals || [], removedItemRunIds: data.removedItemRunIds, hiddenProjectSessionIds: data.hiddenProjectSessionIds, results: this.resultPage(data.results),
+    const workCapability = snapshot.endpoint === runtime.endpoint ? await this.portalCapability(runtime).catch(() => undefined) : undefined;
+    const recentArtifacts = new Map<string, WorkRecentArtifact>();
+    const deliveries = data.results.filter(result => result.files?.length).sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+    for (const result of deliveries) {
+      for (const file of result.files || []) {
+        // Keep the recent list for finished deliverables. The run still holds every archived file.
+        if (!/\.(?:html?|md|markdown|txt|rtf|pdf|docx?|odt|pptx?|odp|xlsx?|ods|csv|tsv|png|jpe?g|gif|webp|avif|svg|mp4|mov|webm|mp3|wav|m4a)$/i.test(file.name) || recentArtifacts.has(file.path)) continue;
+        recentArtifacts.set(file.path, { file: { path: file.path, name: file.name }, resultId: result.id, taskId: result.taskId,
+          title: result.title.split('\n', 1)[0], at: result.at, deliveryVersion: result.deliveryVersion });
+        if (recentArtifacts.size === 50) break;
+      }
+      if (recentArtifacts.size === 50) break;
+    }
+    return { ...snapshot, items, recentArtifacts: [...recentArtifacts.values()], goals: data.goals || [], removedItemRunIds: data.removedItemRunIds, hiddenProjectSessionIds: data.hiddenProjectSessionIds, results: this.resultPage(data.results),
+      portalWorkflowCallbacks: workCapability?.workflowCallbacks === true,
       agents: [{ id: 'internal', name: '内置 Subagent', available: internalReady, canExecute: internalReady,
-        ...(workCapability?.images === true ? { capabilities: { attachments: 'image' as const } } : {}) }, ...(external?.agents || [])], projects,
+        ...(internalReady && workCapability?.images === true ? { capabilities: { attachments: 'image' as const } } : {}) }, ...(external?.agents || [])], projects,
       tasks: [...snapshot.tasks, ...tasks].map(task => ({ ...task, sceneId: task.sceneId || associated.get(task.id) || '',
         projectId: projects.find(project => project.directory === external?.projects.find(native => native.id === task.projectId)?.directory)?.id || (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined) })) };
   }
@@ -183,7 +197,7 @@ export class WorkNetwork {
       if (known.has(turn.task.id)) continue;
       known.add(turn.task.id);
       nativeSubmissions.set(turn.task.id, pending.submittedAt);
-      results.push({ id: turn.task.id, taskId: task.id, sceneId: pending.sceneId, executor: task.executor!, planVersion: pending.planVersion, goalRevision: pending.goalRevision,
+      results.push({ id: turn.task.id, taskId: task.id, sceneId: pending.sceneId, executor: task.executor!, planVersion: pending.planVersion, goalRevision: pending.goalRevision, deferCallback: pending.deferCallback,
         status: turn.task.status, title: task.brief || task.executor!, at: turn.task.endedAt || Date.now(),
         summary: turn.task.error || turn.steps.filter(step => step.kind === 'message').at(-1)?.output || '' });
     }
@@ -199,7 +213,7 @@ export class WorkNetwork {
             : recovery.nativeId && root === agentTaskId(recovery.executor, recovery.nativeId));
         }));
         const directory = projects.find(row => row.id === item?.projectId)?.directory || runs.get(result.taskId)?.workdir;
-        if (!item || !directory) return;
+        if (!item || !directory || (item.workflow?.reviewTaskId === result.taskId && !item.workflow.callback)) return;
         const files = await archiveWorkDeliveries(path.join(this.projectDirectory, 'deliveries'), directory, result.summary);
         if (files.length) result.files = files;
       }));
@@ -233,20 +247,42 @@ export class WorkNetwork {
     const { endpoint } = runtime;
     if (this.runtime().endpoint !== endpoint) return;
     await this.dispatchRules(endpoint);
-    const { results } = await this.items.read(endpoint);
-    const scheduled = results.filter(row => row.executor !== 'internal' && row.status !== 'cancelled' && !row.delivered &&
+    const { items, results } = await this.items.read(endpoint);
+    const scheduled = results.filter(row => row.executor !== 'internal' && row.status !== 'cancelled' && !row.deferCallback && !row.delivered &&
       (!row.delivery || (row.delivery.retryAt !== undefined && row.delivery.retryAt <= Date.now()))).slice(0, 10);
-    const deliveries = await Promise.all(scheduled.map(async result => {
+    const callbacks = items.flatMap(item => {
+      const flow = item.workflow;
+      if (!flow || flow.callback?.delivered || (flow.callback && (flow.callback.retryAt === undefined || flow.callback.retryAt > Date.now()))) return [];
+      const worker = results.find(result => result.taskId === flow.workerTaskId);
+      if (!worker) return [];
+      const review = results.find(result => result.taskId === flow.reviewTaskId);
+      const reviewError = flow.reviewError;
+      if (worker.status === 'done' && !review && !reviewError) return [];
+      const title = item.title.slice(0, 200);
+      const summary = [`[查看 Work 任务](beings://work/${item.id})`,
+        `执行（${worker.executor}）：${worker.summary.slice(-600) || worker.status}`,
+        review ? `审核（${review.executor}）：${review.summary.slice(-600) || review.status}` : reviewError && `审核派发失败：${reviewError.slice(0, 240)}`,
+      ].filter(Boolean).join('\n\n');
+      return [{ itemId: item.id, result: { ...worker, id: `${worker.taskId}:workflow`, sceneId: flow.sceneId,
+        title, summary, status: review?.status || (reviewError ? 'failed' as const : worker.status) }, reviewTaskId: review?.taskId }];
+    }).slice(0, 10);
+    const deliveries = await Promise.all([...scheduled.map(result => ({ result, itemId: undefined, reviewTaskId: undefined })), ...callbacks].map(async ({ result, itemId, reviewTaskId }) => {
       const payload = { task_id: result.taskId, event_id: result.id, scene_id: result.sceneId, executor: result.executor,
-        title: result.title.slice(0, 200), status: result.status, summary: result.summary.slice(-2000) };
+        title: result.title.slice(0, 200), status: result.status, summary: itemId ? result.summary : result.summary.slice(-2000),
+        ...(itemId ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } } : {}) };
       const response = await this.portalRequest(runtime, '/api/subagent/results', payload, AbortSignal.timeout(30_000), {}).catch(() => undefined);
       const status = response?.status;
       const retry = status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
       const error = status ? `回执送达失败（HTTP ${status}）` : '无法连接 Portal 回执接口';
-      return { id: result.id, delivered: !!response?.ok, delivery: response?.ok ? undefined : { error, retryAt: retry ? Date.now() + 30_000 : undefined } };
+      return { itemId, id: result.id, delivered: !!response?.ok, delivery: response?.ok ? undefined : { error, retryAt: retry ? Date.now() + 30_000 : undefined } };
     }));
     if (deliveries.length) await this.items.update(endpoint, current => {
-      for (const { id, ...delivery } of deliveries) Object.assign(current.results.find(row => row.id === id)!, delivery);
+      for (const { itemId, id, ...delivery } of deliveries) {
+        if (itemId) {
+          const flow = current.items.find(item => item.id === itemId)?.workflow;
+          if (flow) flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
+        } else Object.assign(current.results.find(row => row.id === id)!, delivery);
+      }
     });
   }
   private resultStatus(status: SceneTask['status']): status is WorkResult['status'] {
@@ -280,6 +316,8 @@ export class WorkNetwork {
 
   private checkClose(endpoint: string, item: WorkItem, stage: WorkStage, data: Awaited<ReturnType<WorkItems['read']>>) {
     if (stage !== 'done' || item.stage === stage) return;
+    if (item.workflow && (item.handoff?.status === 'armed' || item.handoff?.status === 'starting') && !item.workflow.callback)
+      throw new AgentError('请等待编排审核结束后再结案。', 409);
     if (this.startingItems.has(endpoint + ':' + item.id) || ['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') ||
         (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) || this.awaitingResult(item, data))
       throw new AgentError('请先确认派发并等待执行结束、收集交付后再结案。', 409);
@@ -298,6 +336,7 @@ export class WorkNetwork {
   private async withContinuation<T>(endpoint: string, root: string, submit: (owner?: WorkItem, goal?: WorkGoal) => Promise<T>) {
     const owner = await this.requireCollectedRun(endpoint, root);
     if (!owner) return submit();
+    if (owner.workflow && !owner.workflow.callback) throw new AgentError('任务正在编排中，请等执行和审核结束后续聊。', 409);
     const key = endpoint + ':' + owner.id;
     if (this.startingItems.has(key)) throw new AgentError('工作正在启动，请稍后续聊。', 409);
     this.startingItems.set(key, undefined);
@@ -364,6 +403,8 @@ export class WorkNetwork {
       if ((handoff || wakeup) && !snapshot.projects.some(project => project.id === current.projectId))
         throw new AgentError('请先选择任务项目。', 400);
       if (Object.hasOwn(body, 'handoff')) {
+        if (current.workflow && !current.workflow.callback)
+          throw new AgentError('编排中的审核规则将在本次回执后解锁。', 409);
         current.handoff = handoff || undefined;
         current.projectHandoffDisabled = !handoff;
       }
@@ -374,8 +415,9 @@ export class WorkNetwork {
     return Response.json(saved, { headers });
   }
 
-  private eligibleRule(item: WorkItem, rows: WorkItem[], key: 'handoff' | 'wakeup') {
-    if (key === 'handoff') return item.stage === 'review';
+  private eligibleRule(item: WorkItem, rows: WorkItem[], results: WorkResult[], key: 'handoff' | 'wakeup') {
+    if (key === 'handoff') return item.stage === 'review' && (!item.workflow || item.workflow.callback ||
+      results.some(result => result.taskId === item.workflow?.workerTaskId && result.status === 'done'));
     if (!item.wakeup || (item.stage !== 'todo' && item.stage !== 'blocked')) return false;
     const rule = item.wakeup;
     if (rule.kind === 'at') return rule.at <= Date.now();
@@ -385,12 +427,19 @@ export class WorkNetwork {
   }
 
   private async dispatchRules(endpoint: string) {
-    const state = await this.items.read(endpoint);
+    let state = await this.items.read(endpoint);
+    const recovering = state.items.filter(item => {
+      const launch = item.launches?.at(-1);
+      return (launch?.recovery?.workflowReview || launch?.recovery?.workflowHandoff) &&
+        (launch.status === 'starting' || launch.status === 'unconfirmed') && !this.startingItems.has(endpoint + ':' + item.id);
+    });
+    for (const item of recovering) await this.recoverLaunch(endpoint, item);
+    if (recovering.length) state = await this.items.read(endpoint);
     for (const item of state.items) {
       if (this.startingItems.has(endpoint + ':' + item.id)) continue;
       for (const key of ['handoff', 'wakeup'] as const) {
         const rule = item[key];
-        if (!rule || (rule.status !== 'starting' && (rule.status !== 'armed' || !this.eligibleRule(item, state.items, key)))) continue;
+        if (!rule || (rule.status !== 'starting' && (rule.status !== 'armed' || !this.eligibleRule(item, state.items, state.results, key)))) continue;
         let failure = '上次启动时客户端退出，请核对运行记录后重新启用。';
         if (rule.status === 'armed') {
           if (!this.sceneIds().includes(rule.sceneId)) failure = '来源对话已不可用，请从当前对话重新启用。';
@@ -399,8 +448,10 @@ export class WorkNetwork {
             const related = key === 'handoff' ? [item] : state.items.filter(row => dependency ? row.id === dependency : row.parentId === item.id);
             const context = JSON.stringify(related.slice(0, 4).map(row => {
               const taskId = row.runIds.at(-1);
-              const outcome = state.results.filter(result => result.taskId === taskId).at(-1);
-              return { work_id: row.id, title: row.title.slice(0, 100), stage: row.stage, task_id: taskId, result: outcome?.summary.slice(-300) };
+              const worker = key === 'handoff' && row.workflow?.workerTaskId;
+              const outcome = worker ? state.results.find(result => result.taskId === worker) : state.results.filter(result => result.taskId === taskId).at(-1);
+              return { work_id: row.id, title: row.title.slice(0, 100), stage: row.stage, task_id: outcome?.taskId || taskId,
+                result: outcome?.summary.slice(worker ? -1400 : -300), ...(worker ? { files: outcome?.files?.slice(0, 6).map(file => file.source) } : {}) };
             }));
             try {
               const response = await this.startItem(endpoint, item.id, rule.sceneId, AbortSignal.timeout(30_000), {}, { key, rule, context });
@@ -413,11 +464,21 @@ export class WorkNetwork {
             }
           }
         }
+        if (key === 'handoff' && item.workflow) {
+          const { items } = await this.items.read(endpoint);
+          const launch = items.find(row => row.id === item.id)?.launches?.find(row => row.id === rule.id);
+          if (launch && (launch.status === 'starting' || launch.status === 'unconfirmed')) continue;
+        }
         await this.items.update(endpoint, current => {
-          const saved = current.items.find(row => row.id === item.id)?.[key];
+          const owner = current.items.find(row => row.id === item.id);
+          const saved = owner?.[key];
           if (saved?.id === rule.id && (saved.status === 'armed' || saved.status === 'starting')) {
             saved.status = 'failed';
             saved.error = failure;
+            if (owner?.workflow && !owner.workflow.callback && key === 'handoff') {
+              owner.workflow.reviewError = failure;
+              setWorkStage(owner, 'blocked');
+            }
           }
         });
       }
@@ -690,10 +751,11 @@ export class WorkNetwork {
   private async startItem(endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: { dispatchId?: string; requestId?: string; executor?: string; instruction?: string }) {
     const dispatchId = selection?.dispatchId;
     const key = endpoint + ':' + id;
-    const launchId = automatic ? undefined : dispatchId || selection?.requestId || 'initial';
     const data = await this.items.read(endpoint);
     let current = data.items.find(row => row.id === id);
     if (!current) throw new AgentError('工作不存在。', 404);
+    const workflowHandoff = automatic?.key === 'handoff' && !!current.workflow && !current.workflow.callback;
+    const launchId = automatic ? (workflowHandoff ? automatic.rule.id : undefined) : dispatchId || selection?.requestId || 'initial';
     if (launchId) {
       const saved = current.launches?.find(row => row.id === launchId);
       if (saved && saved.sceneId !== sceneId) throw new AgentError('请在任务来源对话重试派发。', 409);
@@ -734,6 +796,13 @@ export class WorkNetwork {
       if (!executor) throw new AgentError('请先为任务选择执行器。', 400);
       if (selection?.executor && !snapshot.agents?.some(agent => agent.id === executor && agent.available && agent.canExecute !== false))
         throw new AgentError('所选执行器当前不可用。', 409);
+      const workflowReview = !current.runIds.length && project.rules?.portalCallback && !current.projectHandoffDisabled
+        ? current.handoff || project.rules.handoff : undefined;
+      const deferCallback = !!workflowReview || workflowHandoff;
+      if (deferCallback && !snapshot.portalWorkflowCallbacks) throw new AgentError('当前 Portal 版本不支持编排回执。', 503);
+      if (workflowReview && !snapshot.agents?.some(agent => agent.id === workflowReview.executor && agent.available && agent.canExecute !== false))
+        throw new AgentError('任务编排的审核执行器当前不可用。', 409);
+      const reviewDefault = workflowReview && { executor: workflowReview.executor, instruction: workflowReview.instruction };
       const planVersion = current.planHistory?.at(-1)?.version || 1;
       const goal = snapshot.goals?.find(row => row.id === project.goalId);
       const goalRevision = workGoalRevision(goal);
@@ -745,7 +814,7 @@ export class WorkNetwork {
           const item = state.items.find(row => row.id === id);
           if (!item) throw new AgentError('工作不存在。', 404);
           const rule = item[automatic.key];
-          if (rule?.id !== automatic.rule.id || rule.status !== 'armed' || !this.eligibleRule(item, state.items, automatic.key))
+          if (rule?.id !== automatic.rule.id || rule.status !== 'armed' || !this.eligibleRule(item, state.items, state.results, automatic.key))
             throw new AgentError('自动规则已变化。', 409);
           rule.status = 'starting';
         });
@@ -759,7 +828,7 @@ export class WorkNetwork {
       }
       if (Buffer.byteLength(brief) > 16000) throw new AgentError('执行指令超过 16000 字节，请缩短后重新派发。', 400);
       const recovery = launch && { key: randomUUID(), executor, submittedAt: Date.now(), planVersion, goalRevision,
-        promptHash: createHash('sha256').update(brief).digest('hex') };
+        promptHash: createHash('sha256').update(brief).digest('hex'), workflowReview: reviewDefault, workflowHandoff: workflowHandoff || undefined };
       if (launch) {
         launch = { ...launch, recovery };
         await this.saveLaunch(endpoint, id, launch);
@@ -770,7 +839,7 @@ export class WorkNetwork {
           modelSelection: !automatic && current.executor === executor ? current.modelSelection : undefined }),
         // A confirmed launch continues if the caller stops waiting for its receipt.
         signal: launch ? AbortSignal.timeout(60_000) : signal,
-      }), recovery ? { key: recovery.key, planVersion, goalRevision,
+      }), recovery ? { key: recovery.key, planVersion, goalRevision, deferCallback,
         onCreated: async nativeId => {
           launch = { ...launch!, recovery: { ...recovery, nativeId } };
           await this.saveLaunch(endpoint, id, launch);
@@ -783,7 +852,7 @@ export class WorkNetwork {
           }
           submitted = true;
         },
-      } : { planVersion, goalRevision });
+      } : { planVersion, goalRevision, deferCallback });
       if (!response.ok) {
         if (launch) {
           const status = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
@@ -792,7 +861,8 @@ export class WorkNetwork {
         return response;
       }
       const receipt = await response.clone().json();
-      await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision, handoff: project.rules?.handoff, automatic: automatic?.key });
+      await this.finishLaunch(endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision,
+        handoff: reviewDefault || project.rules?.handoff, workflow: !!reviewDefault, automatic: automatic?.key });
       return new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
     } catch (error) {
       if (launch) await this.saveLaunch(endpoint, id, { ...launch, status: submitted ? 'unconfirmed' : 'failed', error: (error as Error).message });
@@ -802,7 +872,7 @@ export class WorkNetwork {
 
   private async finishLaunch(endpoint: string, id: string, taskId: string, options: {
     executor: string; sceneId: string; planVersion: number; goalRevision?: WorkGoalRevision; launch?: WorkLaunch; handoff?: WorkProjectRules['handoff'];
-    automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult;
+    workflow?: boolean; automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult;
   }) {
     return this.items.update(endpoint, state => {
       const saved = state.items.find(row => row.id === id)!;
@@ -811,6 +881,9 @@ export class WorkNetwork {
       if (!saved.runIds.includes(taskId)) saved.runIds.push(taskId);
       (saved.runPlans ??= {})[taskId] = options.planVersion;
       if (options.goalRevision) (saved.runGoals ??= {})[taskId] = options.goalRevision;
+      if (options.workflow) saved.workflow = { workerTaskId: taskId, sceneId: options.sceneId };
+      if (options.automatic === 'handoff' && saved.workflow && !saved.workflow.callback) saved.workflow.reviewTaskId = taskId;
+      if (options.automatic) Object.assign(saved[options.automatic]!, { status: 'started', runId: taskId });
       saved.activeRun = { taskId };
       const outcome = state.results.filter(row => row.taskId === taskId).at(-1);
       if (options.pending && !outcome && !state.pending.some(row => row.taskId === taskId)) state.pending.push(options.pending);
@@ -830,7 +903,7 @@ export class WorkNetwork {
       delete saved.dispatch;
       if (!saved.handoff && !saved.projectHandoffDisabled && options.handoff)
         saved.handoff = { ...options.handoff, id: randomUUID(), sceneId: options.sceneId, kind: 'review', status: 'armed' };
-      if (options.automatic) Object.assign(saved[options.automatic]!, { status: 'started', runId: taskId });
+      if (options.workflow && saved.handoff) saved.handoff.sceneId = options.sceneId;
       return saved;
     });
   }
@@ -860,7 +933,8 @@ export class WorkNetwork {
         createHash('sha256').update(step.input).digest('hex') === recovery.promptHash));
       if (turn) {
         taskId = agentTaskId(recovery.executor, recovery.nativeId);
-        pending = { taskId, sceneId: launch.sceneId, expectedTurn: turn.task.id, message: '', submittedAt: recovery.submittedAt, planVersion: recovery.planVersion, goalRevision: recovery.goalRevision };
+        pending = { taskId, sceneId: launch.sceneId, expectedTurn: turn.task.id, message: '', submittedAt: recovery.submittedAt,
+          planVersion: recovery.planVersion, goalRevision: recovery.goalRevision, deferCallback: !!recovery.workflowReview || recovery.workflowHandoff };
       }
     } else notAccepted = true;
     if (notAccepted && this.runtime().endpoint === endpoint) {
@@ -878,7 +952,8 @@ export class WorkNetwork {
     if (!taskId || this.runtime().endpoint !== endpoint) return status;
     const project = (await this.projects.list(endpoint)).find(row => row.id === item.projectId);
     const saved = await this.finishLaunch(endpoint, item.id, taskId, { launch, pending, executor: recovery.executor,
-      sceneId: launch.sceneId, planVersion: recovery.planVersion, goalRevision: recovery.goalRevision, handoff: project?.rules?.handoff });
+      sceneId: launch.sceneId, planVersion: recovery.planVersion, goalRevision: recovery.goalRevision,
+      handoff: recovery.workflowReview || project?.rules?.handoff, workflow: !!recovery.workflowReview, automatic: recovery.workflowHandoff ? 'handoff' : undefined });
     return this.launchStatus(endpoint, saved, launch.id);
   }
   private async saveLaunch(endpoint: string, id: string, launch: WorkLaunch) {
@@ -1185,13 +1260,18 @@ export class WorkNetwork {
           if (!project) throw new AgentError('此项目尚未同步到 Work。', 404);
           return Response.json(await this.projects.setGoal(runtime.endpoint, project, goalId || '', rules.expectedGoalId), { headers });
         }
-        const { agents } = await this.snapshot();
+        const { agents, projects, portalWorkflowCallbacks } = await this.snapshot();
         if (!rules || typeof rules.executor !== 'string' || (rules.executor && !agents?.some(agent => agent.id === rules.executor)) ||
+          (rules.portalCallback !== undefined && typeof rules.portalCallback !== 'boolean') || (rules.portalCallback && !rules.handoff) ||
           (rules.handoff !== undefined && (!rules.handoff || !agents?.some(agent => agent.id === rules.handoff?.executor) ||
             typeof rules.handoff.instruction !== 'string' || !rules.handoff.instruction.trim() || rules.handoff.instruction.length > 1000)))
           throw new AgentError('请选择可用的项目执行器，并填写审核指令。', 400);
-        const saved = await this.projects.setRules(runtime.endpoint, id, {
+        if (rules.portalCallback && !portalWorkflowCallbacks) throw new AgentError('当前 Portal 版本不支持编排回执。', 503);
+        const project = projects.find(row => row.id === id);
+        if (!project) throw new AgentError('此项目尚未同步到 Work。', 404);
+        const saved = await this.projects.setRules(runtime.endpoint, project, {
           executor: rules.executor, handoff: rules.handoff && { executor: rules.handoff.executor, instruction: rules.handoff.instruction.trim() },
+          portalCallback: rules.portalCallback || undefined,
         });
         return Response.json(saved, { headers });
       }
@@ -1259,7 +1339,7 @@ export class WorkNetwork {
           const submittedAt = Date.now();
           const receipt = await this.bridge!.start(input.executor, workdir, input.brief, modelSelection ?? undefined, launch?.onCreated);
           await this.items.rememberNative(runtime.endpoint, receipt.task_id, { sceneId: input.scene_id, submittedAt, message: input.brief,
-            planVersion: launch?.planVersion, goalRevision: launch?.goalRevision });
+            planVersion: launch?.planVersion, goalRevision: launch?.goalRevision, deferCallback: launch?.deferCallback });
           return Response.json(receipt, { status: 201, headers });
         }
         // Explicit submission authorizes the imported directory for the internal runtime.
@@ -1296,6 +1376,7 @@ export class WorkNetwork {
       const input = await request.json();
       delete input.executor;
       delete input.modelSelection;
+      if (launch?.deferCallback) input.defer_callback = true;
       const continuing = task && (action === 'messages' || action === 'retry')
         ? rootTaskId(task.id, new Map(snapshot.tasks.map(row => [row.id, row]))) : undefined;
       if (!continuing) return await this.portalRequest(runtime, url.pathname, input, request.signal, headers, launch);

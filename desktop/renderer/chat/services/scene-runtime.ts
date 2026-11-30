@@ -598,6 +598,20 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       const target = selected;
       args[2] = { intelligentUI: state.intelligentUIEnabled && state.intelligentUIForMessage,
         uiSnapshot: state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'] ?? '', ...args[2] };
+      let onAdmission = args[2].onAdmission;
+      const reportAdmission = (accepted: boolean) => {
+        const notify = onAdmission;
+        onAdmission = undefined;
+        notify?.(accepted);
+      };
+      if (onAdmission) args[2].onAdmission = reportAdmission;
+      const dispatch = () => {
+        const sending = target.runtime.send(...args);
+        if (args[2].onAdmission) {
+          const finishUnaccepted = () => reportAdmission(false);
+          void Promise.resolve(sending).then(finishUnaccepted, finishUnaccepted);
+        }
+      };
       // Detach structured UI values now, before any queued asynchronous work.
       if (args[2].uiAction) args[2].uiAction = structuredClone(args[2].uiAction);
       const sendSnapshot = !Array.isArray(args[1])
@@ -610,21 +624,21 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
         const prepared = typeof target.runtime.prepareSend === 'function'
           ? await target.runtime.prepareSend(args[1], sendSnapshot)
           : (await target.runtime.waitForPendingFiles(), true);
-        if (!prepared || disposed) return;
+        if (!prepared || disposed) { reportAdmission(false); return; }
         const othersBusy = [...sessions.values()].some(other => other !== target && busy(other));
         const files = Array.isArray(args[1]) ? args[1] : sendSnapshot?.files || [];
         const hasAttachments = desktopAttachments && files.length > 0;
-        if (hasAttachments && !target.local.currentScene.sceneId) { void target.runtime.send(...args); return; }
+        if (hasAttachments && !target.local.currentScene.sceneId) { dispatch(); return; }
         if (args[2].workDispatch || hasAttachments || othersBusy || (args[2].mode !== 'interrupt' && (sendQueue.some(next => next.saved.phase !== 'failed') || busy(target)))) {
           // Older/embedded runtimes may not expose the durable queue hook yet.
           // Keep sending functional while the host is being upgraded; the full
           // Desktop runtime supplies stageQueuedSend and persists the entry.
           if (typeof target.runtime.stageQueuedSend !== 'function') {
-            void target.runtime.send(...args);
+            dispatch();
             return;
           }
           const entry = target.runtime.stageQueuedSend(...args);
-          if (!entry) return;
+          if (!entry) { reportAdmission(false); return; }
           const saved: SavedSceneSend = { id: crypto.randomUUID(), endpoint: queueStore.endpoint,
             scene: { ...target.local.currentScene }, text: entry.text, files: entry.files,
             createdAt: entry.message.createdAt || Date.now(), order: sendQueue.length, phase: 'queued', sendOptions: entry.sendOptions, ...(hasAttachments ? {attachment:{delivery:'pending'}} : {}) };
@@ -650,9 +664,14 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             }
           };
           await persist();
+          if (onAdmission && !queued.persisted) {
+            detachQueued(queued);
+            state.items = state.items.filter((item: any) => item !== entry.message);
+          }
+          reportAdmission(queued.persisted);
           publish();
         } else {
-          void target.runtime.send(...args);
+          dispatch();
         }
       });
       return submission;

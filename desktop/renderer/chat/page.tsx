@@ -31,7 +31,7 @@ import { SurfaceTimeline } from '../shared/intelligent-ui/surfaces';
 import { useMessageScroll } from "./hooks/use-message-scroll";
 import { IntelligentUIExamples, type UIExampleId } from "./components/intelligent-ui-examples";
 import { ConversationSearch, searchEntries } from "./services/conversation-search";
-import { replyBubbles, historyTargetBubble, quietProgressRuns } from "./models/reply-bubbles";
+import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRuns } from "./models/reply-bubbles";
 import { ScheduledMessage } from './components/scheduling';
 import { splitSchedulingHint, withScheduling } from './models/scheduling';
 import {
@@ -218,7 +218,7 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
-  const historyWindow=useHistoryWindow(state.historyLoading ? [] : timelineItems,JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
+  const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
   const visibleItems=historyWindow.items;
   const progressRuns = quietProgressRuns(timelineItems);
   const latestRunByScene = new Map<string | undefined, string>();
@@ -746,7 +746,6 @@ export function ChatView({
                       text={item.role === 'being' ? item.text : ''}
                       streaming={item.streaming}
                       endpoint={historyEndpoint}
-                      scope={JSON.stringify([item.sceneId || 'global', item.historySeq ?? item.id])}
                       enabled={!mobileWeb}
                     >{(text, blockId) => <ScheduledMessage
                       text={item.role === 'being' ? text : item.text}

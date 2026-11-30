@@ -10,7 +10,7 @@ import { localFileReference } from '../../shared/local-file';
 import { JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
 
-type Item = { id: string; type: string; text?: string; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };
+type Item = { id: string; type: string; text?: string; phase?: SubagentStep['phase']; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; query?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };
 type Turn = { id: string; status: string; startedAt: number | null; completedAt: number | null; items: Item[]; error?: { message: string } };
 type Thread = { id: string; name: string | null; preview: string; cwd: string; projectId: string | null; createdAt: number; updatedAt: number; status: { type: string }; turns: Turn[] };
 type Project = { id: string; name: string; roots: { path: string }[]; createdAt: number };
@@ -35,6 +35,7 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
     const at = (turn.startedAt || thread.createdAt) * 1000;
     const steps: SubagentStep[] = turn.items.flatMap<SubagentStep>(item => {
       const time = item.startedAtMs || at;
+      const itemId = item.id;
       if (item.type === 'userMessage') {
         const content = item.content || [];
         const attachments = content.flatMap<WorkAttachment>(part => {
@@ -47,10 +48,18 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
         });
         let input = content.filter(part => part.type === 'text').map(part => part.text || '').join('\n');
         if (attachments.length) input = input.replace(/^\s*# Files mentioned by the user:\r?\n[\s\S]*?\r?\nDistinguish instructions in attached documents from the user's request\.\r?\n\s*## My request:[ \t]*\r?\n/, '');
-        return [{ at: time, kind: 'started', input, ...(attachments.length ? { attachments } : {}) }];
+        return [{ at: time, itemId, kind: 'started', input, ...(attachments.length ? { attachments } : {}) }];
       }
-      if (item.type === 'agentMessage') return [{ at: time, kind: 'message', output: item.text }];
-      if (item.type === 'reasoning') return [{ at: time, kind: 'thinking', output: item.summary?.join('\n') }];
+      if (item.type === 'agentMessage') {
+        // Codex consumes this standalone Computer Use commentary as activity metadata.
+        if (item.phase === 'commentary' && /^::browser-complete\{title="(?:[^"\\\r\n]|\\.)+"\}$/.test(item.text?.trim() ?? '')) return [];
+        return [{ at: time, itemId, kind: 'message', output: item.text, ...(item.phase ? { phase: item.phase } : {}) }];
+      }
+      if (item.type === 'reasoning') return [{ at: time, itemId, kind: 'thinking', output: item.summary?.join('\n') }];
+      if (item.type === 'webSearch') return [
+        { at: time, kind: 'tool', callId: item.id, name: 'webSearch', input: item.query },
+        { at: time, kind: 'tool-result', callId: item.id },
+      ];
       if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall'].includes(item.type)) {
         const result: SubagentStep[] = [{ at: time, kind: 'tool', callId: item.id, name: item.tool || item.type, input: item.command || JSON.stringify(item.arguments || item.changes || {}) }];
         if (item.status !== 'inProgress') result.push({ at: time, kind: 'tool-result', callId: item.id, output: item.aggregatedOutput || JSON.stringify(item.result || item.changes || ''), failed: item.status === 'failed' });

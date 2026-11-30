@@ -13,7 +13,7 @@ import { createSceneRuntime } from "./scene-runtime";
 import { HistoryCache, normalizeHistoryRows } from "./history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 import { inCurrentScene, messageScene, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
-import type { ActivityEntry, ChatRuntime, ChatState, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
+import type { ActivityEntry, ChatItem, ChatRuntime, ChatState, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
 /**
  * Loom's streaming, replay and history protocol, independent of rendering.
@@ -278,6 +278,14 @@ function createStreamRuntime(state: any, options: any): any {
   let progressBubbles: SpeechFragment[] = [];
   const handledPersisted = new Set<number>();
   const pendingPersistedGroups = new Map<number, { fragments: SpeechFragment[]; persisted: any }>();
+  function anchorRunAfter(message: Message) {
+    if (!currentRun || currentRun.end || currentRun.sceneId !== message.sceneId) return;
+    const previous = currentRun.progressAfterMessageId
+      ? state.items.findIndex((item: ChatItem) => item.id === currentRun.progressAfterMessageId)
+      : state.items.indexOf(currentRun);
+    const messageIndex = state.items.indexOf(message);
+    if (messageIndex > previous) currentRun.progressAfterMessageId = message.id;
+  }
   function splitStreamProgress(type: string, data: any) {
     const reasoning = (type === "thinking" || type === "reasoning") &&
       typeof (data.text || data.delta?.text || data.delta) === "string" &&
@@ -293,6 +301,7 @@ function createStreamRuntime(state: any, options: any): any {
         updateMessage(streamMessage, visible);
         streamMessage.interim = true;
         progressBubbles.push({ message: streamMessage, text: streamText });
+        anchorRunAfter(streamMessage);
         setMessageStreaming(streamMessage, false);
         noteLocalEcho("being", streamText, state.activeScene, streamMessage);
         streamReplyPrefix += streamText;
@@ -685,7 +694,7 @@ function createStreamRuntime(state: any, options: any): any {
     const entry = completeToolActivity(actionLog, data);
     const pending = actionLog.find(item => item.type === "tool" && !item.done);
     // A completed parallel tool must not shorten the watchdog budget for its peers.
-    livePhase = pending ? "tool" : "reasoning";
+    livePhase = pending ? "tool" : streamMessage?.streaming ? "text" : "reasoning";
     livePendingTool = pending?.name || null;
     if (pending) tuiSet(pending.name, null, { arg: pending.arg });
     else if (entry?.error) {
@@ -1937,7 +1946,7 @@ function createStreamRuntime(state: any, options: any): any {
     const requestMessage = stripLocalFileContext(withComposerCommandContext((sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, state.currentScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(state.currentScene.sceneId)));
     const localMessage = ensureUserMessage(sendOptions.queuedMessage, spliceMsg || `[${files.length} file(s)]`);
     noteLocalEcho("user", requestMessage, state.currentScene, localMessage, [spliceMsg]);
-    if (!sendOptions.uiAction && !sendOptions.queuedMessage) clearComposer();
+    if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer) clearComposer();
     let res;
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
@@ -1964,6 +1973,7 @@ function createStreamRuntime(state: any, options: any): any {
       if (!sendOptions.attachmentDelivery) addMessageNotice("⚠ 发送结果待确认，请核对历史", localMessage);
       return;
     }
+    sendOptions.onAdmission?.(res.ok);
     if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery(res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed');
     if (res.status === 202 || (res.ok && res.body)) {
       // A reply can finish while its transport remains open. Accepted follow-ups
@@ -1972,6 +1982,7 @@ function createStreamRuntime(state: any, options: any): any {
       replyRunSettled = false;
       pendingReply = { baseline: replyBaseline, submittedAt, phase: res.status === 202 ? "queued" : "processing",
         diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin, interrupted: true };
+      anchorRunAfter(localMessage);
     }
     if (res.status === 202) {
       // Heart accepted this input for splice/yield. The Being decides whether
@@ -2062,7 +2073,7 @@ function createStreamRuntime(state: any, options: any): any {
     if (!isManualRetry) {
       // Servers may persist the user body without the transport-only scene cue.
       noteLocalEcho("user", requestMessage || `[${filesToSend.length} file(s)]`, sendingScene, localMessage, [stripSceneTransition(stripClientMessageContext(requestMessage))]);
-      if (!fromQueue) clearComposer();
+      if (!fromQueue && !sendOptions.preserveComposer) clearComposer();
     }
     setStatus("thinking");
     actionLogClear();
@@ -2115,6 +2126,7 @@ function createStreamRuntime(state: any, options: any): any {
       return;
     }
 
+    sendOptions.onAdmission?.(res.ok);
     if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery(res.ok ? 'accepted' : res.status >= 500 ? 'unknown' : 'failed');
     clearFetchRetryStatus();
     setStatus("thinking");

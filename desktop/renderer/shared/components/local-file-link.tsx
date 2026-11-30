@@ -7,7 +7,7 @@ import { postFilePreview } from '../services/file-preview-bridge';
 export const LocalFileAction = createContext<((path: string) => void) | undefined>(undefined);
 export const LocalFileDirectory = createContext<string | undefined>(undefined);
 
-export function LocalFileLink({ path: reference, children, card = false, inlineCode = false }: { path: string; children: ReactNode; card?: boolean; inlineCode?: boolean }) {
+export function LocalFileLink({ path: reference, children, card = false, inlineCode = false, showIndicator = true }: { path: string; children: ReactNode; card?: boolean; inlineCode?: boolean; showIndicator?: boolean }) {
   const preview = useContext(LocalFileAction);
   const directory = useContext(LocalFileDirectory);
   const path = directory && !/^(?:[\\/]|[a-z]:[\\/]|~\/)/i.test(reference) ? `${directory.replace(/[\\/]$/, '')}/${reference}` : reference;
@@ -53,7 +53,7 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
   if (card) return <FileCard path={path} name={name} localPath={path} className="chat-local-file-card"
     title={`在客户端预览：${path}`} onOpen={() => void open()} />;
   return <button type="button" className="chat-local-file-link" data-local-file={path}
-    title={`在客户端预览：${path}`} onClick={() => void open()}>{children}<span aria-hidden="true"> ↗</span></button>;
+    title={`在客户端预览：${path}`} onClick={() => void open()}>{children}{showIndicator && <span aria-hidden="true"> ↗</span>}</button>;
 }
 
 export function requestLocalFilePreview(path: string) {

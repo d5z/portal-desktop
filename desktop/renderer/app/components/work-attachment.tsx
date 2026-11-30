@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { workImageMime, type WorkAttachment } from '../../../shared/work-attachments';
+import { rasterPreviewExtension } from '../../../shared/local-file';
 import { ImageViewer } from '../../shared/components/image-viewer';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { workExecutors } from '../models/work-executors';
 import styles from './work.module.scss';
 
-export function WorkAttachmentTile({ source, endpoint, executor, sessionId, remove, disabled, inline }: {
+export const WorkAttachmentTile = memo(function WorkAttachmentTile({ source, endpoint, executor, sessionId, remove, disabled, inline }: {
   source: File | WorkAttachment; endpoint: string; executor?: string; sessionId?: string; remove?(): void; disabled?: boolean; inline?: boolean;
 }) {
   const [src, setSrc] = useState<string | null>();
@@ -25,7 +26,7 @@ export function WorkAttachmentTile({ source, endpoint, executor, sessionId, remo
     const load = async (): Promise<string | null> => {
       if (source instanceof File) return blobUrl(source);
       if (source.type === 'image') return /^data:image\/(png|jpeg|webp|gif);base64,/i.test(source.src) ? source.src : null;
-      if (source.type === 'localImage' && /\.(png|jpe?g|webp|gif)$/i.test(source.path)) {
+      if (source.type === 'localImage' && rasterPreviewExtension.test(source.path)) {
         const preview = await window.beings.previewLocalFile?.(source.path);
         if (preview) void window.beings.releaseLocalFilePreview?.(preview.id);
         if (preview?.bytes && preview.mime && workImageMime.test(preview.mime)) {
@@ -55,4 +56,7 @@ export function WorkAttachmentTile({ source, endpoint, executor, sessionId, remo
     </IconButton>}
     {open && src && <ImageViewer src={src} name={name} actions={null} onClose={() => setOpen(false)} />}
   </span>;
-}
+}, (previous, next) => previous.endpoint === next.endpoint && previous.executor === next.executor && previous.sessionId === next.sessionId &&
+  previous.remove === next.remove && previous.disabled === next.disabled && previous.inline === next.inline &&
+  (previous.source === next.source || (!(previous.source instanceof File) && !(next.source instanceof File) &&
+    JSON.stringify(previous.source) === JSON.stringify(next.source))));

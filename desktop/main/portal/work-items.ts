@@ -13,6 +13,7 @@ export interface PendingWorkResult {
   submittedAt: number;
   planVersion?: number;
   goalRevision?: WorkGoalRevision;
+  deferCallback?: boolean;
 }
 interface WorkData {
   goals?: WorkGoal[];

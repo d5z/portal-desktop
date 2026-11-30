@@ -41,7 +41,7 @@ export class AppModel extends Store {
       if (isWorkProjectId(taskId)) this.work.selectProject(taskId);
       else this.work.select(taskId);
       if (this.view === 'work') void this.work.refresh();
-    }
+    } else this.work.openHome();
     this.closeSubagentTasks();
     this.navigate("work");
   };
@@ -228,6 +228,46 @@ export class AppModel extends Store {
   private defaultsTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};
+  private pendingWorkHomeSend?: { id: string; finish: (ok: boolean) => void };
+  finishWorkHomeSend(id: string, ok: boolean) {
+    if (this.pendingWorkHomeSend?.id === id) this.pendingWorkHomeSend.finish(ok);
+  }
+  async sendWorkHomeMessage() {
+    const draft = this.work.homeDraft;
+    const message = draft.trim();
+    if (!message || this.work.homeSending) return;
+    const endpoint = this.work.endpoint;
+    const source = this.chatSource;
+    const current = this.snapshot?.chatScene?.scene_id;
+    const sceneId = this.snapshot?.chatSessions?.[0]?.scene_id || current;
+    if (!sceneId || !source || this.chatLoading) throw new Error('Being 主对话正在连接，请稍后再试。');
+
+    this.work.homeSending = true;
+    this.work.changed();
+    try {
+      if (sceneId !== current) await this.changeChatSession('select', sceneId);
+      if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
+        throw new Error('Being 对话已切换，任务草稿已保留。');
+      const id = crypto.randomUUID();
+      const revision = new URL(source).searchParams.get('revision');
+      await new Promise<void>((resolve, reject) => {
+        const finish = (ok: boolean) => {
+          clearTimeout(timer);
+          if (this.pendingWorkHomeSend?.id === id) this.pendingWorkHomeSend = undefined;
+          if (ok) resolve();
+          else reject(new Error('未确认 Being 主对话已接收，请检查对话后再重试。'));
+        };
+        const timer = setTimeout(() => finish(false), 8500);
+        this.pendingWorkHomeSend = { id, finish };
+        this.post({ type: 'beings:work-home-send', id, revision, sceneId, text: message, expiresAt: Date.now() + 8000 });
+      });
+      if (endpoint !== this.work.endpoint) return;
+      if (this.work.homeDraft === draft) this.work.homeDraft = '';
+      this.navigate('chat');
+    } finally {
+      if (endpoint === this.work.endpoint) { this.work.homeSending = false; this.work.changed(); }
+    }
+  }
   async draftWorkMessage(text: string, originSceneId?: string) {
     const source = this.chatSource;
     const currentSceneId = this.snapshot?.chatScene?.scene_id;

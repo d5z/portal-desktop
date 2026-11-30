@@ -85,6 +85,26 @@ it('converts Codex history into independent turns with tool details and errors',
   expect(result.turns?.[0].steps.map(s => s.kind)).toEqual(['started', 'tool', 'tool-result', 'message']);
   expect(result.turns?.[1].task.error).toBe('Quota');
 });
+it('keeps Computer Use completion metadata out of the Codex transcript', () => {
+  const marker = '::browser-complete{title="Verified desktop playback refinements"}';
+  const example = `\`\`\`text\n${marker}\n\`\`\``;
+  const result = codexDetail({ id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2, status: { type: 'idle' }, turns: [
+    { id: 'one', status: 'completed', startedAt: 1, completedAt: 2, items: [
+      { id: 'request', type: 'userMessage', content: [{ type: 'text', text: marker }] },
+      { id: 'progress', type: 'agentMessage', phase: 'commentary', text: 'Checking playback.' },
+      { id: 'example', type: 'agentMessage', phase: 'commentary', text: example },
+      { id: 'playback', type: 'mcpToolCall', tool: 'js', status: 'completed' },
+      { id: 'completion', type: 'agentMessage', phase: 'commentary', text: marker },
+      { id: 'reply', type: 'agentMessage', phase: 'final_answer', text: 'Playback verified.' },
+    ] },
+  ] });
+  expect(result.turns?.[0].steps.map(step => [step.kind, step.itemId ?? step.callId])).toEqual([
+    ['started', 'request'], ['message', 'progress'], ['message', 'example'],
+    ['tool', 'playback'], ['tool-result', 'playback'], ['message', 'reply'],
+  ]);
+  expect(result.turns?.[0].steps[0].input).toBe(marker);
+  expect(result.turns?.[0].steps[2].output).toBe(example);
+});
 it('does not report a detached Codex turn as interrupted without a recorded end', () => {
   const thread = { id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2,
     status: { type: 'notLoaded' }, turns: [

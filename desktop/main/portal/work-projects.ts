@@ -61,12 +61,16 @@ export class WorkProjects {
       return linked;
     });
   }
-  setRules(endpoint: string, id: string, rules: WorkProjectRules) {
+  setRules(endpoint: string, project: WorkProject, rules: WorkProjectRules) {
     return this.update(endpoint, projects => {
-      const project = projects.find(row => row.id === id);
-      if (!project || project.executor) throw new AgentError('请先将目录添加为 Work 项目。', 404);
-      project.rules = rules;
-      return project;
+      const existing = projects.find(row => row.directory === project.directory);
+      if (existing) {
+        existing.rules = rules;
+        return existing;
+      }
+      const saved = { ...project, rules };
+      projects.push(saved);
+      return saved;
     });
   }
   private update(endpoint: string, change: (projects: WorkProject[]) => WorkProject) {

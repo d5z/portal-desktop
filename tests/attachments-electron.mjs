@@ -19,6 +19,8 @@ try {
       const connection={endpoint:'https://echo.beings.town/alice',being:'alice',token:'fixture',relaySecret:'fixture',link:''};
       const scene={scene_id:'room',scene_meta:{client:'test',scene_label:'附件测试'}};
       const id='msg_'+'a'.repeat(64), files=[], sends=[], history=[], downloads=[];
+      let textStream, generationComplete=false;
+      const liveEvents=[];
       const objectServer=createServer(async(req,res)=>{
         const f=files.find(file=>req.url==='/'+file.id);
         if(!f){res.writeHead(404);res.end();return;}
@@ -29,12 +31,18 @@ try {
       await new Promise(resolve=>objectServer.listen(0,'127.0.0.1',resolve));objectServer.unref();
       const objectOrigin='http://127.0.0.1:'+objectServer.address().port;
       let delivery='pending', created=false, done=false, failed=false;
-      globalThis.fixture={sends,history,files,downloads,prepared:()=>created,fail:()=>failed=true,finish:()=>{failed=false;done=true;}};
+      globalThis.fixture={sends,history,files,downloads,prepared:()=>created,fail:()=>failed=true,finish:()=>{failed=false;done=true;},
+        streaming:()=>!!textStream, completeImage:()=>{generationComplete=true;},
+        event:(event,data)=>{liveEvents.push({seq:liveEvents.length+1,event,data});textStream.enqueue(new TextEncoder().encode('event: '+event+'\\ndata: '+JSON.stringify(data)+'\\n\\n'));},
+        end:()=>{textStream.close();textStream=undefined;}};
       session.defaultSession.on('will-download', (_event, item) => { item.setSavePath(${JSON.stringify(directory)} + '/download-' + item.getFilename()); item.once('done', (_event, state) => downloads.push(state)); });
       const view=()=>({version:1,message_id:id,channel:'portal',scene_id:'room',created_at:Math.floor(Date.now()/1000),delivery_status:delivery,
         parts:[{type:'text',text:'请分析附件'},...files.map(f=>({type:'attachment',attachment_id:f.id,name:f.filename,mime:f.mime,size:f.size,parse_status:done?'ready':'parsing',job_id:'job_'+f.id,parse_result_id:done?'result_'+f.id:null,progress:{stage:done?'complete':'assembling',completed:1,total:1}}))]});
       const proxy=new ChatProxy(()=>connection,async(url,init={})=>{
         const u=new URL(url), p=u.pathname;
+        if(p==='/api/being-service/v1/generations/gen_probe')return Response.json({id:'gen_probe',client_request_id:'probe',status:generationComplete?'succeeded':'running',stage:'provider_running',deadline:Date.now()+60000,poll_after_ms:1000,
+          required_action:null,error_code:null,availability:generationComplete?'available':'pending',manifest:{version:1,kind:'image',outputs:[{
+            id:'probe-output',attachment:{source:'being-service',attachment_id:'att_probe'},mime:'image/png',view_url:'https://beings.town/api/being-service/v1/assets/att_probe/view?token=fixture'}]}});
         if(u.hostname==='fixture.oss-cn-shanghai.aliyuncs.com'){
           // Exercise Electron's real network transport with the disk-backed Blob.
           return (init.body instanceof ReadableStream ? fetch(objectOrigin+p,init) : net.fetch(objectOrigin+p,init)).catch(error=>{require('node:fs').writeFileSync('/tmp/town-upload-error.log',error.message);throw error;});
@@ -51,8 +59,12 @@ try {
         if(p==='/api/attachment-messages'&&init.method!=='POST')return Response.json({messages:created&&delivery!=='accepted'?[view()]:[],next_cursor:null});
         if(p.startsWith('/api/attachment-messages')){created=true;if(init.method==='POST'){const b=JSON.parse(init.body);if(b.delivery_status)delivery=b.delivery_status;}return Response.json(view());}
         if(p.endsWith('/api/history'))return Response.json({messages:history});
-        if(p.endsWith('/api/stream/active'))return new Response(null,{status:204});
-        if(p.endsWith('/api/chat/stream')){const b=JSON.parse(init.body);sends.push(b);history.push({seq:1,role:'user',content:b.message,scene_id:'room',at:new Date().toISOString()});return Response.json({}, {status:202});}
+        if(p.endsWith('/api/stream/active'))return textStream ? Response.json({stream_id:'probe',scene_id:'room',origin:'human',finished:false,next_seq:liveEvents.length+1,events:liveEvents}) : new Response(null,{status:204});
+        if(p.endsWith('/api/chat/stream')){
+          const b=JSON.parse(init.body);sends.push(b);history.push({seq:history.length+1,role:'user',content:b.message,scene_id:'room',at:new Date().toISOString()});
+          if(b.message!=='监听流式回复')return Response.json({}, {status:202});
+          return new Response(new ReadableStream({start(controller){textStream=controller;globalThis.fixture.event('meta',{stream_id:'probe',scene_id:'room'});}}),{headers:{'Content-Type':'text/event-stream'}});
+        }
         if(p.endsWith('/health'))return new Response('OK');
         return Response.json({name:'Alice',being_id:'alice',sbs_enabled:false});
       },scene);
@@ -181,8 +193,84 @@ try {
   await fileMenuTrigger.click();
   await fileMenu.getByRole('menuitem',{name:'用系统应用打开',exact:true}).click();
   await page.getByRole('button',{name:'下载 sample.txt',exact:true}).waitFor();
+  await application.evaluate(()=>globalThis.fixture.history.push({seq:2,role:'being',content:'附件已收到。',scene_id:'room',at:new Date().toISOString()}));
+  await page.reload();
+  await page.getByText('附件已收到。',{exact:true}).waitFor();
+  const imageURL='https://images.example.test/chat-scroll.svg';
+  const generatedURL='https://beings.town/api/being-service/v1/assets/att_probe/view?token=fixture';
+  for(const [url,width,height] of [[imageURL,480,320],[generatedURL,420,720]]){
+    await page.route(url,route=>route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#789"/></svg>`}));
+  }
+  await page.locator('#input').fill('监听流式回复');
+  await page.locator('#send-btn').click();
+  await application.evaluate(async()=>{
+    const deadline=Date.now()+5000;
+    while(!globalThis.fixture.streaming()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20));
+    if(!globalThis.fixture.streaming())throw new Error('desktop did not open the test stream');
+  });
+  await page.locator('#send-btn.stop').waitFor();
+  const event=(type,data)=>application.evaluate((_electron,{type,data})=>globalThis.fixture.event(type,data),{type,data});
+  const delta=text=>event('content_block_delta',{delta:{text}});
+  const progress=`开始同步。\n\n![已加载图片](${imageURL})` + Array.from({length:42},(_,i)=>`\n\n阅读段落 ${i}。`).join('');
+  await delta(progress);
+  await page.getByText('阅读段落 41。',{exact:true}).waitFor();
+  const chatScroll=page.locator('#messages');
+  const photo=page.getByRole('img',{name:'已加载图片',exact:true});
+  const currentParagraph=page.getByText('阅读段落 2。',{exact:true});
+  await currentParagraph.evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+  const latest=page.locator('#chat-jump-latest');
+  await latest.waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.querySelector('#messages img[alt="已加载图片"]')?.naturalWidth>0);
+  const baseline=await currentParagraph.evaluate(async node=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const scroll=document.querySelector('#messages');
+    const img=scroll.querySelector('img[alt="已加载图片"]');
+    const records={removed:0,srcChanges:0};
+    const observer=new MutationObserver(mutations=>{for(const mutation of mutations){
+      if(mutation.target===img&&mutation.type==='attributes')records.srcChanges++;
+      for(const node of mutation.removedNodes)if(node===img||node.contains(img))records.removed++;
+    }});
+    observer.observe(scroll,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+    window.chatSyncProbe={records,stop:()=>observer.disconnect()};
+    return {offset:node.getBoundingClientRect().top-scroll.getBoundingClientRect().top,top:scroll.scrollTop};
+  });
+  const photoBefore=await photo.elementHandle();
+  const readOffset=()=>currentParagraph.evaluate(node=>node.getBoundingClientRect().top-document.querySelector('#messages').getBoundingClientRect().top);
+  await delta('\n\n流式文本增量。');
+  await page.getByText('流式文本增量。',{exact:true}).waitFor();
+  assert.ok(Math.abs(await readOffset()-baseline.offset)<2,'streaming text preserves the reading paragraph');
+  await event('tool_use',{id:'probe-read',name:'read_file',input:{path:'fixture.txt'}});
+  await chatScroll.locator('.quiet-activity[data-status="working"]').waitFor({state:'attached'});
+  await event('tool_result',{toolCallId:'probe-read',content:'读取完成'});
+  await chatScroll.locator('.quiet-activity[data-status="thinking"]').waitFor({state:'attached'});
+  assert.ok(Math.abs(await readOffset()-baseline.offset)<2,'tool results preserve the reading paragraph');
+  const receipt=JSON.stringify({type:'being.image-generation',version:1,being_id:'alice',jobs:[{index:1,title:'生成状态测试',submission:'accepted',generation_id:'gen_probe',client_request_id:'probe',error_code:null}]});
+  await delta(receipt);
+  await page.getByText('正在确认图片任务…',{exact:true}).waitFor({state:'attached'});
+  await application.evaluate((_electron,{progress,receipt})=>{
+    globalThis.fixture.history.push({seq:4,role:'being',content:progress+'\n\n流式文本增量。\n\n'+receipt,scene_id:'room',at:new Date().toISOString()});
+    globalThis.fixture.event('meta',{persisted:{kind:'self',seq:4,from:'final',stream_id:'probe'}});
+    globalThis.fixture.event('message_stop',{});globalThis.fixture.end();
+  },{progress,receipt});
+  await page.getByText('正在确认图片任务…',{exact:true}).waitFor({state:'detached'});
+  const after=await currentParagraph.evaluate(async node=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const scroll=document.querySelector('#messages');
+    const probe=window.chatSyncProbe;
+    return {offset:node.getBoundingClientRect().top-scroll.getBoundingClientRect().top,top:scroll.scrollTop,...probe.records};
+  });
+  assert.equal(await photo.evaluate((node,before)=>node===before,photoBefore),true,JSON.stringify({baseline,after}));
+  assert.equal(after.removed,0);
+  assert.equal(after.srcChanges,0);
+  assert.ok(Math.abs(after.offset-baseline.offset)<2,JSON.stringify({baseline,after}));
+  await latest.click();
+  await page.locator('.image-generation-placeholder[data-status="running"]').waitFor({state:'visible'});
+  await application.evaluate(()=>globalThis.fixture.completeImage());
+  await page.waitForFunction(()=>document.querySelector('.image-generation-photo[data-loaded="true"] img')?.naturalWidth>0);
+  await page.waitForFunction(()=>{const scroll=document.querySelector('#messages');return scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<2;});
+  assert.deepEqual(await page.evaluate(()=>{window.chatSyncProbe.stop();return window.chatSyncProbe.records;}),{removed:0,srcChanges:0});
   await page.locator('#messages').evaluate(el => {el.scrollTop = 0;});
   await mkdir('test-results/attachments',{recursive:true});
   await page.screenshot({path:'test-results/attachments/desktop-attachments.png',fullPage:true});
-  assert.deepEqual(errors,[]); console.log('PASS Electron attachment upload, slow parse/reload recovery, ordered echo, image preview, parsed detail and accepted history');
+  assert.deepEqual(errors,[]); console.log('PASS Electron attachment upload, recovery, image preview and live chat scroll/paint stability');
 } finally {await application?.close();await rm(directory,{recursive:true,force:true});}

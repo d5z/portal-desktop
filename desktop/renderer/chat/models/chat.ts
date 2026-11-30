@@ -113,6 +113,8 @@ export interface Run extends MessageScene {
   hint: string;
   context?: string;
   arg: string;
+  /** Keep live activity next to the latest visible message in this run. */
+  progressAfterMessageId?: string;
   waitingForReply?: boolean;
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */
@@ -251,6 +253,8 @@ export class ChatState extends Store {
 }
 export interface ChatSendOptions {
   mode?: 'interrupt';
+  preserveComposer?: boolean;
+  onAdmission?: (accepted: boolean) => void;
   intelligentUI?: boolean;
   uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction;
   uiSnapshot?: string;

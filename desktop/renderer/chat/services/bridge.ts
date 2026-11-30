@@ -6,6 +6,7 @@ import { HistoryCache } from './history-cache';
 import { localActivityHistory } from './activity-history';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
+import { parseComposerCommands } from '../models/composer-commands';
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
@@ -329,6 +330,20 @@ export function createChatBridge(state: ChatState) {
         case 'beings:work-titles-result':
           if (data.revision === revision && data.titles && typeof data.titles === 'object') finishWorkTitles?.(data.titles);
           return;
+        case 'beings:work-home-send': {
+          const { id, text, sceneId, expiresAt } = data;
+          if (data.revision !== revision || typeof id !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 16000 ||
+            typeof sceneId !== 'string' || typeof expiresAt !== 'number') return;
+          const finish = (ok: boolean) => send({ type: 'beings:work-home-send-result', id, ok });
+          const submit = () => {
+            if (disposed || Date.now() > expiresAt || sceneId !== state.currentScene.sceneId) { finish(false); return; }
+            const message = parseComposerCommands(text).commands.includes('work') ? text : `/work ${text}`;
+            void runtime.send(message, [], { preserveComposer: true, onAdmission: finish }).catch(() => finish(false));
+          };
+          if (sceneId !== state.currentScene.sceneId && selectingScene) void selectingScene.then(submit, () => finish(false));
+          else submit();
+          return;
+        }
         case "beings:town-reply": {
           if (
             typeof data.id !== "string" ||

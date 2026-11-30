@@ -507,8 +507,21 @@ it('hands off review and wakes on a dependency, all children, or time only once'
   const runtime = () => ({ directory: root, pid: 7, endpoint });
   const submitted: SceneTask[] = [];
   const callbacks: string[] = [];
-  const fetcher: typeof fetch = async (_url, init) => {
-    callbacks.push(JSON.parse(String(init?.body)).scene_id);
+  const workflowCallbacks: Array<Record<string, unknown>> = [];
+  let retryWorkflowCallback = true;
+  const fetcher: typeof fetch = async (url, init) => {
+    const body = JSON.parse(String(init?.body));
+    if (String(url).endsWith('/tasks')) {
+      expect(body.defer_callback).toBe(true);
+      const id = 'sub_' + (submitted.length + 1);
+      submitted.push({ id, sceneId: body.scene_id, workdir: body.workdir, brief: body.brief, status: 'running', createdAt: Date.now() });
+      return Response.json({ task_id: id });
+    }
+    callbacks.push(body.scene_id);
+    if (body.workflow) {
+      workflowCallbacks.push(body);
+      if (retryWorkflowCallback) return Response.json({ error: 'Busy' }, { status: 503 });
+    }
     return Response.json({ delivered: true });
   };
   const bridge = new AgentBridge(['codex', 'deepseek'].map(executor => ({
@@ -534,14 +547,15 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     const network = new WorkNetwork(() => 'beings://desktop/', runtime, fetcher);
     network.bridge = bridge;
     network.sceneIds = () => ['scene'];
-    network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+    network.readTasks = async () => ({ endpoint, tasks: submitted.filter(task => !task.executor), subagentReady: true });
+    network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ kind: 'message', at: Date.now(), output: 'Worker delivery' }] }));
     return network;
   };
   const network = connect();
   const command = async (name: string, input: object) => JSON.parse(await network.context(name + ' ' + JSON.stringify(input)));
   try {
     await writeFile(path.join(root, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
-    await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture', workflowCallbacks: true }));
     const savedProject = await network.handle(new Request('beings://desktop/api/subagent/projects', {
       method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
       body: JSON.stringify({ directory: root }),
@@ -603,5 +617,60 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted[6].executor).toBe('deepseek');
     expect(submitted[6].brief).toContain(rule.instruction);
     expect((await restarted.snapshot()).items?.find(item => item.id === inherited.id)?.handoff).toMatchObject({ status: 'started', runId: submitted[6].id });
+
+    const projectRules = await restarted.handle(new Request(`beings://desktop/api/subagent/projects/${project.id}`, {
+      method: 'PATCH', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ executor: 'internal', handoff: rule, portalCallback: true }),
+    }));
+    expect(await projectRules.json()).toMatchObject({ rules: { executor: 'internal', handoff: rule, portalCallback: true } });
+    const flow = JSON.parse(await restarted.context('create ' + JSON.stringify({ ...fields, title: 'Release review', executor: '' })));
+    const run = await restarted.context('run ' + JSON.stringify({ item_id: flow.id }), undefined, 'scene');
+    const worker = submitted.at(-1)!;
+    expect(JSON.parse(run).task_id).toBe(worker.id);
+    await restarted.collectResults();
+    expect(workflowCallbacks).toHaveLength(0);
+    Object.assign(worker, { status: 'done', endedAt: Date.now() });
+    bridge.invalidate();
+    await restarted.collectResults();
+    const reviewer = submitted.at(-1)!;
+    expect(reviewer.executor).toBe('deepseek');
+    expect(reviewer.brief).toContain('Worker delivery');
+    expect(workflowCallbacks).toHaveLength(0);
+    const beforeReview = callbacks.length;
+    reviewer.status = 'done';
+    bridge.invalidate();
+    await restarted.collectResults();
+    expect(callbacks).toHaveLength(beforeReview + 1);
+    expect(workflowCallbacks[0]).toMatchObject({ task_id: worker.id, event_id: `${worker.id}:workflow`, executor: 'internal', scene_id: 'scene', status: 'done',
+      workflow: { work_id: flow.id, review_task_id: reviewer.id } });
+    expect(workflowCallbacks[0].summary).toContain('Worker delivery');
+    expect(workflowCallbacks[0].summary).toContain('first result');
+    const retry = connect();
+    const getFlow = async () => (await retry.snapshot()).items!.find(item => item.id === flow.id)!;
+    const completedFlow = await getFlow();
+    expect(completedFlow).toMatchObject({ stage: 'review', workflow: { reviewTaskId: reviewer.id, callback: { delivered: false } } });
+    expect(completedFlow.executions?.map(execution => execution.deliveryVersion)).toEqual([1, undefined]);
+    await retry.collectResults();
+    expect(workflowCallbacks).toHaveLength(1);
+    retryWorkflowCallback = false;
+    const afterRetry = vi.spyOn(Date, 'now').mockReturnValue(completedFlow.workflow!.callback!.retryAt!);
+    try { await retry.collectResults(); await retry.collectResults(); }
+    finally { afterRetry.mockRestore(); }
+    expect(workflowCallbacks).toHaveLength(2);
+    expect(workflowCallbacks[1]).toEqual(workflowCallbacks[0]);
+    expect((await getFlow()).workflow?.callback).toEqual({ delivered: true });
+
+    const failed = JSON.parse(await retry.context('create ' + JSON.stringify({ ...fields, title: 'Failed worker', executor: 'codex' })));
+    await retry.context('run ' + JSON.stringify({ item_id: failed.id }), undefined, 'scene');
+    const failedWorker = submitted.at(-1)!;
+    expect(failedWorker.executor).toBe('codex');
+    const workerCount = submitted.length;
+    const callbackCount = callbacks.length;
+    failedWorker.status = 'failed';
+    bridge.invalidate();
+    await retry.collectResults();
+    expect(submitted).toHaveLength(workerCount);
+    expect(callbacks).toHaveLength(callbackCount + 1);
+    expect(workflowCallbacks.at(-1)).toMatchObject({ task_id: failedWorker.id, status: 'failed', workflow: { work_id: failed.id } });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
