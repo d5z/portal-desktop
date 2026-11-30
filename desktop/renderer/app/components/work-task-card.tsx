@@ -28,7 +28,7 @@ export const workWith = (task: Pick<WorkTaskView, 'owner' | 'item'>) => task.own
   : !task.item.owner || task.item.owner.kind === 'unclaimed' ? task.owner : workHomeWords.with(task.owner);
 
 /**
- * Who the task is with, as words that open the handoff: 「交给 阿青」, 「待认领」. A task of the reader's own has none
+ * Who the task is with, as words that open the handoff: 「交给阿青」, 「待认领」. A task of the reader's own has none
  * on a row; on the page of the task (`always`) it says 「你负责」, because there the words are the way to hand it on.
  */
 export function WorkOwnerButton({ task, always = false, onClick }: { task: Pick<WorkTaskView, 'owner' | 'item'>; always?: boolean; onClick: () => void }) {
@@ -67,17 +67,20 @@ export function WorkFailureLine({ words, page = false }: { words: Pick<WorkTaskV
  * A start that never got to a run and that is not the reader's to try again, a Being's dispatch, is drawn in a colour
  * of its own (S7d 1): its state word stays what it is, and so does the view it is listed in.
  */
-export function WorkWhy({ task, page = false, onOpenDecision }: {
+export function WorkWhy({ task, page = false, onOpenDecision, aside }: {
   task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'next' | 'nextActor' | 'stalled'>;
   page?: boolean;
   /** The line is 「有一条决定等你」 and pressing it shows that decision (SPEC-UX5 1). Only on the page of the task. */
   onOpenDecision?: () => void;
+  /** Sits on the reason's line, at its end. The reason's own tag is not wrapped when this is absent (SPEC-UX6 3). */
+  aside?: ReactNode;
 }) {
   const words = page ? workWhyOnPage(task.why) : task.why;
   const opens = !!onOpenDecision && /^(?:有一条决定等你|有 \d+ 条决定等你)$/.test(words);
+  const line = <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{opens
+    ? <button type="button" className={styles.link} onClick={onOpenDecision}>{words}</button> : words}<WorkFailureLine words={task} page={page} /></p>;
   return <>
-    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{opens
-      ? <button type="button" className={styles.link} onClick={onOpenDecision}>{words}</button> : words}<WorkFailureLine words={task} page={page} /></p>
+    {aside ? <div className={styles.whyRow}>{line}{aside}</div> : line}
     {task.said && <WorkSaid said={task.said} />}
     {task.more && <WorkMore text={task.more} />}
   </>;

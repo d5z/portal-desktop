@@ -847,10 +847,10 @@ describe('SPEC-UX3 §2 the home on the page', () => {
     // 等你, by progress: the reason, the name of the goal, the time. Every row of it names its goal.
     expect(workRows(workGroup(html, 'waiting')).map(row => second(row.row))).toEqual([
       '全部检查已通过，等你确认完成 · 把结算服务做稳 · 6 小时前',
-      '有一条决定等你 · 交给 阿青 · 三月前把新版官网上线 · 4 小时前',
+      '有一条决定等你 · 交给阿青 · 三月前把新版官网上线 · 4 小时前',
       '上一轮失败：执行器太久没有回话 · 把结算服务做稳 · 3 小时前',
       '有一条决定等你 · 把结算服务做稳 · 40 分钟前',
-      '等你检查：你，第 3 条要在真机上看，阿青没有真机 · 交给 阿青 · 三月前把新版官网上线 · 4 小时前 · 含 2 件子任务',
+      '等你检查：你，第 3 条要在真机上看，阿青没有真机 · 三月前把新版官网上线 · 4 小时前 · 含 2 件子任务',
       '第 2 版成果还有 2 条检查没看 · 三月前把新版官网上线 · 20 分钟前',
       '你负责，还没有开始 · 三月前把新版官网上线 · 5 小时前',
     ]);
@@ -859,8 +859,8 @@ describe('SPEC-UX3 §2 the home on the page', () => {
       expect(/<span class="[^"]*rowPlace[^"]*">([^<]*)<\/span>/.exec(row.row)![1], row.title).toBe(task.goal!.title);
     }
     // A task under no goal says the project it is done in, and one that has neither says nothing there: no gap, no second dot.
-    expect(second(rowOf(html, '给值班表加自动排班'))).toBe('阿青 负责，还没有开始 · 交给 阿青 · 内部工具 · 2 小时前 · 含 2 件子任务');
-    expect(second(rowOf(html, '整理新人入职要办的事'))).toBe('阿青 负责，还没有开始 · 交给 阿青 · 9 小时前');
+    expect(second(rowOf(html, '给值班表加自动排班'))).toBe('阿青负责，还没有开始 · 内部工具 · 2 小时前 · 含 2 件子任务');
+    expect(second(rowOf(html, '整理新人入职要办的事'))).toBe('阿青负责，还没有开始 · 9 小时前');
     expect(rowOf(html, '整理新人入职要办的事')).not.toMatch(/rowPlace/);
     // By goal: the name of the goal is over the group, and the row says the project. No row says the name of any goal.
     board.setLens('goals');
@@ -876,11 +876,11 @@ describe('SPEC-UX3 §2 the home on the page', () => {
       '全部检查已通过，等你确认完成 · 结算服务 · 6 小时前',
       '上一轮失败：执行器太久没有回话 · 结算服务 · 3 小时前',
       '有一条决定等你 · 结算服务 · 40 分钟前',
-      '执行器正在做 · 交给 阿青 · 结算服务 · 6 分钟前',
-      '等外部：短信服务商，正式签名还没批下来，测试签名发不到真实手机 · 交给 阿青 · 结算服务 · 3 小时前',
+      '执行器正在做 · 交给阿青 · 结算服务 · 6 分钟前',
+      '等外部：短信服务商，正式签名还没批下来，测试签名发不到真实手机 · 交给阿青 · 结算服务 · 3 小时前',
     ]);
     // In no project, under a goal: the reason and the time.
-    expect(workRows(goalGroups(byGoal)[2].group).map(row => second(row.row))).toEqual(['执行器正在做 · 交给 阿青 · 50 分钟前', '阿青 负责，还没有开始 · 交给 阿青 · 20 小时前', '阿青 判定做完 · 3 天前']);
+    expect(workRows(goalGroups(byGoal)[2].group).map(row => second(row.row))).toEqual(['执行器正在做 · 交给阿青 · 50 分钟前', '阿青负责，还没有开始 · 20 小时前', '阿青判定做完 · 3 天前']);
     // The time is how long ago, and nothing before it says what it is the time of.
     for (const row of workRows(`${html}${byGoal}`)) expect(second(row.row), row.title).toMatch(/(?:^| · )(?:刚刚|\d+ (?:分钟|小时|天)前)(?: · 含 \d+ 件子任务)?$/);
     // It is one run of words with a dot between its parts: spans in a line, no columns, no picture of who.

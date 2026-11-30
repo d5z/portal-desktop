@@ -2,7 +2,7 @@ import {
   workAllPassed, workChecks, workEventWords, workViewTasks,
   type WorkBoardData, type WorkLens, type WorkTaskView,
 } from './work-board';
-import type { WorkGoal } from './work-view';
+import { workNamed, type WorkGoal } from './work-view';
 
 /**
  * Every word the home says of its own, in one place (SPEC-UX3 5). What a row says about its task is not here: that is
@@ -55,8 +55,8 @@ export const workHomeWords = {
   /** By progress, the goals that are being worked on and have no task yet: they are in no group of tasks, so the list names them (SPEC-UX4 12b 3). */
   bare: '还没有任务的目标：',
   sep: '、',
-  /** Who the task is with, on the second line of a row, when it is not the reader (SPEC-UX4 6). */
-  with: (owner: string) => `交给 ${owner}`,
+  /** Who the task is with, on the second line of a row, when it is not the reader (SPEC-UX4 6). A Chinese name sits against 交给; a Latin name keeps the space (SPEC-UX6 2). */
+  with: (owner: string) => workNamed('交给', owner),
   list: '任务列表',
   /** What is on the reader, and what is under way, in one sentence. A part that counts nothing is left out. */
   status: (waiting: number, doing: number) => [waiting && `${waiting} 件在等你`, doing && `${doing} 件在做`].filter(Boolean).join(' · ') || '现在没有在等你或在做的事',
@@ -72,6 +72,11 @@ export const workHomeWords = {
   fold: (title: string) => `「${title}」这一组`,
   peek: (title: string) => `「${title}」的预览`,
 };
+/**
+ * Whether the reason already says who has the task (SPEC-UX6 1). It looks for the display name, not for one sentence:
+ * 「阿青负责，还没有开始」 names 阿青, and so does a reason that only happens to mention them.
+ */
+export const workReasonNamesOwner = (reason: string, name: string) => name.length > 0 && reason.includes(name);
 
 /** The colour of the rail of a row: the reader has to move, somebody else does, nobody any more. */
 export type WorkRail = 'waiting' | 'doing' | 'done';

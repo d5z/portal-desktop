@@ -1164,6 +1164,26 @@
   gap: 8px 12px;
 }
 
+// No solid button in the header: the reason and 「更多」 are one line, the button at the end of it (SPEC-UX6 3).
+// The sentence wraps inside the line, so 「更多」 never drops onto a line that has nothing else on it.
+.whyRow {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 4px 12px;
+
+  > .why {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  > .detailActions {
+    flex: none;
+    margin-inline-start: auto;
+  }
+}
+
 // The step the person is expected to take now is marked by the component (.primary), never guessed from its place in
 // the row: a guess once made 「取消任务」 the loudest button on the page.
 .detailActions {

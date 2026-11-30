@@ -115,8 +115,28 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const canStart = !task.active && !closed && (task.failed || (!!item.executor && item.owner?.kind !== 'being' && (task.state === 'queued' || task.state === 'waiting_check')));
   const asking = panel === 'handoff' || panel === 'claim' || panel === 'goal' || panel === 'cancel';
   const lead = asking ? undefined : readyToConfirm ? 'confirm' : canStart ? 'start' : undefined;
-  const settings = host.taskSettings?.(task);
   const menuId = `work-task-menu-${item.id}`;
+  // No solid step up here: 「更多」 shares the reason's line. A filled button keeps the row it has now (SPEC-UX6 3).
+  const park = !lead && !!(task.why || task.closedBy);
+  const actionBar = <div className={styles.detailActions}>
+    {/* The step the line above names, where it is named. The same button stays under the checks, where it is earned. */}
+    {readyToConfirm && <button type="button" className={lead === 'confirm' ? styles.primary : undefined} disabled={board.busy} onClick={() => void board.complete(task)}>确认完成</button>}
+    {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
+    {canStart && <button type="button" className={lead === 'start' ? styles.primary : undefined}
+      title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
+      disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{workStartButton(!!task.rounds)}</button>}
+    {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
+    {!!actions.length && <>
+      <button type="button" className={`${styles.link} ${styles.menuTrigger}`} popoverTarget={menuId} aria-haspopup="menu">更多</button>
+      <div id={menuId} className={styles.menu} popover="auto" role="menu" aria-label="更多任务操作"
+        onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
+        {actions.map(action => <button key={action.label} type="button" role="menuitem" data-danger={action.danger || undefined} onClick={action.run}>{action.label}</button>)}
+      </div>
+    </>}
+  </div>;
+  const closedLine = task.closedBy ? <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
+    <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p> : null;
+  const settings = host.taskSettings?.(task);
   const submit = (event: FormEvent, value: string, send: (text: string) => Promise<boolean>, clear: () => void) => {
     event.preventDefault();
     if (value.trim() && !board.busy) void send(value.trim()).then(sent => { if (sent) clear(); });
@@ -139,25 +159,9 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         {(!!goals.length || host.newGoal) && <button type="button" className={styles.link}
           aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>{task.goal ? '换目标…' : '归到一个目标…'}</button>}
       </div>
-      {task.why && <WorkWhy task={task} page onOpenDecision={firstOpen ? focusOpenDecision : undefined} />}
-      {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
-        <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p>}
-      <div className={styles.detailActions}>
-        {/* The step the line above names, where it is named. The same button stays under the checks, where it is earned. */}
-        {readyToConfirm && <button type="button" className={lead === 'confirm' ? styles.primary : undefined} disabled={board.busy} onClick={() => void board.complete(task)}>确认完成</button>}
-        {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
-        {canStart && <button type="button" className={lead === 'start' ? styles.primary : undefined}
-          title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
-          disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{workStartButton(!!task.rounds)}</button>}
-        {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
-        {!!actions.length && <>
-          <button type="button" className={`${styles.link} ${styles.menuTrigger}`} popoverTarget={menuId} aria-haspopup="menu">更多</button>
-          <div id={menuId} className={styles.menu} popover="auto" role="menu" aria-label="更多任务操作"
-            onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
-            {actions.map(action => <button key={action.label} type="button" role="menuitem" data-danger={action.danger || undefined} onClick={action.run}>{action.label}</button>)}
-          </div>
-        </>}
-      </div>
+      {task.why && <WorkWhy task={task} page aside={park ? actionBar : undefined} onOpenDecision={firstOpen ? focusOpenDecision : undefined} />}
+      {closedLine && (park && !task.why ? <div className={styles.whyRow}>{closedLine}{actionBar}</div> : closedLine)}
+      {!park && actionBar}
       {(panel === 'handoff' || panel === 'claim') && <WorkHandoffPanel key={panel} task={task} people={data.people} busy={board.busy} claim={panel === 'claim'}
         onClose={() => setPanel(undefined)}
         onSubmit={(person, why) => void board.setOwner(item.id, person, why).then(done => { if (done) setPanel(undefined); })} />}

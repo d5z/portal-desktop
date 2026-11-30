@@ -2,7 +2,7 @@ import type { SceneTask, WorkProject } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import type { WorkModel } from './work';
 import {
-  workBuiltInExecutor, workDispatchedTo, workEventTypes, workFailedLead, workFailedRuns, workFailureSentence, workItemState, workNoError, workNotStartedLead, workOwnerKinds, workStartedWith,
+  workBuiltInExecutor, workDispatchedTo, workEventTypes, workFailedLead, workFailedRuns, workFailureSentence, workItemState, workNamed, workNoError, workNotStartedLead, workOwnerKinds, workStartedWith,
   workHumanCause, workUiStateOrder, workUpdateWords, workVerdictResults, workWaitingKinds,
   type WorkAuthRule, type WorkClosed, type WorkCriterion, type WorkDataAdditions, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType, type WorkFailure,
   type WorkGoal, type WorkGoalDraft, type WorkHumanChange, type WorkKeywordTouch, type WorkNextActor, type WorkOwner, type WorkOwnerKind, type WorkSettingsView, type WorkSource, type WorkUiState, type WorkVerdict,
@@ -88,7 +88,7 @@ export interface WorkTaskView {
   failed: boolean;
   /** The newest start of the task never got to a run: the client could not reach the executor, or the executor did not answer in time. */
   stalled: boolean;
-  /** Who judged the task done, when it was a Being and not the reader: 「Judy 判定做完」. Empty otherwise. */
+  /** Who judged the task done, when it was a Being and not the reader: 「Judy 判定做完」, 「阿青判定做完」. Empty otherwise. */
   closedBy: string;
   project?: WorkProject;
   /** The goal the task counts for (`workGoalOf`). */
@@ -180,7 +180,18 @@ const workSystemParts = ['threshold', 'turn-gate', 'scheduler'];
 export const workActorLabel = (actor: WorkEventActor) => actor.kind === 'system' && workSystemParts.includes(actor.id || '') ? '系统'
   : actor.display || (actor.kind === 'human' ? '你' : actor.kind === 'being' ? 'Being' : '系统');
 /** A task a Being closed says so, by name, so the reader knows it was not their own confirmation and can reopen it. */
-export const workClosedBy = (closed: WorkClosed | undefined) => closed?.outcome === 'done' && closed.by.kind === 'being' ? `${closed.by.display || 'Being'} 判定做完` : '';
+export const workClosedBy = (closed: WorkClosed | undefined) => closed?.outcome === 'done' && closed.by.kind === 'being' ? workNamed('', closed.by.display || 'Being', '判定做完') : '';
+/**
+ * The page draws a Chinese name against the characters around it. A name that starts or ends with a Latin letter or a
+ * digit keeps the space there, the same rule as `workNamed` (SPEC-UX6 2). The task contract still stores the sentence
+ * with the space; only what the page shows closes it. A space between a number and a Chinese word is left as it is.
+ */
+export function workSitName(text: string, name: string): string {
+  if (!name || !text.includes(name)) return text;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const before = /^[A-Za-z0-9]/.test(name) ? text : text.replace(new RegExp(`([\\u4e00-\\u9fff]) (${escaped})`, 'g'), '$1$2');
+  return /[A-Za-z0-9]$/.test(name) ? before : before.replace(new RegExp(`(${escaped}) ([\\u4e00-\\u9fff])`, 'g'), '$1$2');
+}
 export const workClock = (at: number) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function workAgo(at: number, now: number) {
   const minutes = Math.floor(Math.max(0, now - at) / 60_000);
@@ -276,10 +287,11 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const stalled = !!failure && reason.startsWith(workNotStartedLead);
   const words = stalled ? { plain: reason.slice(workNotStartedLead.length), more: item.launches?.at(-1)?.error || undefined }
     : lead && (error || failure) ? workFailureWords(error, failure) : {};
+  const owner = workOwnerLabel(item.owner);
   return {
     item, state, label, nextActor, version, project, failed, stalled, ...words, closedBy: workClosedBy(item.closed),
-    why: stalled ? workNotStartedLead : lead && words.plain ? lead : reason,
-    owner: workOwnerLabel(item.owner),
+    why: workSitName(stalled ? workNotStartedLead : lead && words.plain ? lead : reason, owner),
+    owner,
     active: !!item.activeRun || (!lost && runs.some(active)),
     lastActionAt: Math.max(item.updatedAt, ...data.events.filter(event => event.workId === item.id).map(event => event.at)),
     rounds: Math.max(item.runIds.length, item.executions?.length || 0),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { workAgo, workCatchUpLink, type WorkBoardData, type WorkBoardModel, type WorkDispatchDraft, type WorkLens, type WorkPerson } from '../models/work-board';
-import { workHomeCount, workHomeWords as words, workPeek, workRove, workRoveStop, type WorkHome, type WorkHomeRow, type WorkHomeRows } from '../models/work-home';
+import { workHomeCount, workHomeWords as words, workPeek, workReasonNamesOwner, workRove, workRoveStop, type WorkHome, type WorkHomeRow, type WorkHomeRows } from '../models/work-home';
 import { workFirstSentence } from '../models/work-view';
 import { WorkDispatch, type WorkDispatched } from './work-dispatch';
 import { WorkFailureLine, workWith } from './work-task-card';
@@ -129,8 +129,8 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
       const place = lens === 'progress' ? task.goal?.title || task.project?.name : task.project?.name;
       const ago = workAgo(task.lastActionAt, now), below = row.below.length ? words.below(row.below.length) : '';
       const why = `${task.why}${task.plain || ''}${task.closedBy}`;
-      // Who it is with, when that is not the reader. A task nobody has says so in its reason already.
-      const owner = task.state === 'done' || !task.item.owner || task.item.owner.kind === 'unclaimed' ? '' : workWith(task);
+      // Who it is with, when that is not the reader and the reason has not already said their name (SPEC-UX6 1).
+      const owner = task.state === 'done' || !task.item.owner || task.item.owner.kind === 'unclaimed' || workReasonNamesOwner(why, task.owner) ? '' : workWith(task);
       const parts = [
         why && <span key="why" className={styles.rowWhy} data-yours={task.nextActor === 'you' || undefined}
           data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{task.why}<WorkFailureLine words={task} />{task.closedBy}</span>,
