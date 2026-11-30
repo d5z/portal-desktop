@@ -254,6 +254,7 @@ export class WorkNetwork {
   chooseProject!: (suggestedDirectory?: string) => Promise<string | null>;
   log: (context: string, detail: string) => void = () => {};
   sceneIds: () => string[] = () => [];
+  sceneLabel: (id: string) => string = id => id;
   /** The clock the scheduler reads: the hours a Being ran on its own, and whether a wait for a time has come. */
   now: () => number = Date.now;
   /** The chat proxy's own voice in a chat of this Being, for what the scheduler says outside a turn. Without it nothing is said there. */
@@ -770,7 +771,7 @@ export class WorkNetwork {
   private async saveAutomation(endpoint: string, item: WorkItem, input: unknown, headers: Record<string, string>, actor: WorkEventActor) {
     const body = input as { scene_id?: unknown; handoff?: unknown; wakeup?: unknown } | null;
     const sceneId = body?.scene_id;
-    if (typeof sceneId !== 'string' || !this.sceneIds().includes(sceneId)) throw new AgentError('请选择当前客户端对话。', 400);
+    if (typeof sceneId !== 'string' || !this.sceneIds().includes(sceneId)) throw new AgentError('请选择当前客户端对话。', 400, { next_action: `先用 @task end {"item_id":"${item.id}","outcome":"waiting","human_check":true} 交代等待；请人在客户端对话里说话后，再回到该对话配置或派发。`, retryable: false });
     if (!body || (!Object.hasOwn(body, 'handoff') && !Object.hasOwn(body, 'wakeup')))
       throw new AgentError('请指定要配置的交接或唤醒。', 400);
     const snapshot = await this.snapshot();
@@ -1095,7 +1096,7 @@ export class WorkNetwork {
       return Response.json(updated, { status: 201, headers });
     }
     if (action === 'automation') return await this.saveAutomation(endpoint, item, input, headers, actor);
-    if (typeof input?.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id)) throw new AgentError('请选择当前客户端对话。', 400);
+    if (typeof input?.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id)) throw new AgentError('请选择当前客户端对话。', 400, { next_action: `先用 @task end {"item_id":"${item.id}","outcome":"waiting","human_check":true} 交代等待；请人在客户端对话里说话后，再回到该对话配置或派发。`, retryable: false });
     if (action === 'dispatch') {
       if (typeof input.before !== 'string' || input.before === id) throw new AgentError('请选择有效的任务位置。', 400);
       const snapshot = await this.snapshot();
@@ -1253,7 +1254,9 @@ export class WorkNetwork {
       if (previousRun) await this.requireCollectedRun(endpoint, previousRun);
       const policy = current.workdirPolicy || 'project';
       const project = snapshot.projects.find(row => row.id === current.projectId);
-      if (policy === 'project' && !project) throw new AgentError('请先为工作选择项目目录。', 400);
+      if (policy === 'project' && !project) throw new AgentError('请先为工作选择项目目录。', 400, {
+        next_action: `已有项目先 @work projects 查 id；没有就 @work add-project {"directory":"<绝对路径>","reason":"登记这个工作目录"}，给 directory 不会弹窗。用返回的 project.id 在 @task note 中带 projectId 新建任务，再派发。`, retryable: false,
+      });
       // A run that names an executor uses it, even when the task was planned for another one.
       const executor = selection?.executor || automatic?.rule.executor || current.executor || project?.rules?.executor;
       if (!executor) throw new AgentError('请先为任务选择执行器。', 400);
@@ -2113,11 +2116,20 @@ export class WorkNetwork {
       return `${ok(await view(parent.id)).slice(0, -1)},"children":[\n${rows.join(',\n')}\n]}`;
     }
     if (verb === 'dispatch') {
-      const { id } = await item(input.item_id);
-      const response = await this.beingRun(endpoint, { item_id: id, executor: input.executor, instruction: input.instruction, touches: input.touches, touches_reason: input.touches_reason }, signal, sceneId);
+      const target = await item(input.item_id), { id } = target;
+      let dispatchScene = sceneId;
+      if (!dispatchScene) {
+        const data = await this.items.read(endpoint);
+        const parent = data.items.find(row => row.id === target.parentId);
+        dispatchScene = [workScene(data, id), target.origin?.sceneId, workScene(data, parent?.id), parent?.origin?.sceneId]
+          .find(candidate => candidate && this.sceneIds().includes(candidate));
+        if (!dispatchScene) throw new WorkError('invalid_argument', '这一轮不在客户端对话里，这件任务也没有可接回的对话，派不出去。', 400,
+          { next_action: `先 @task end {"item_id":"${id}","outcome":"waiting","human_check":true} 交代在等，等人在对话里说话时再派；如果是人让你做的，回到那个对话里再派。`, retryable: false });
+      }
+      const response = await this.beingRun(endpoint, { item_id: id, executor: input.executor, instruction: input.instruction, touches: input.touches, touches_reason: input.touches_reason }, signal, dispatchScene);
       if (!response.ok) throw await routeFailure(response);
       const { task_id, status, executor, reused } = await response.json();
-      return ok({ ...await view(id), run_id: task_id, status, executor, reused, next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });
+      return ok({ ...await view(id), run_id: task_id, status, executor, reused, ...(!sceneId ? { scene_notice: `这一轮不在对话里，按任务原来的对话「${this.sceneLabel(dispatchScene!)}」派出` } : {}), next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });
     }
     if (verb === 'end') {
       const ending = await item(input.item_id), { id } = ending;

@@ -200,6 +200,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.bridge = agentBridge;
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
+    workNetwork.sceneLabel = id => chatSessions?.list(store.connection?.endpoint).find(scene => scene.scene_id === id)?.scene_meta.scene_label || id;
     workNetwork.log = (context, detail) => errorLog.info(context, detail);
     // What the scheduler says outside a turn goes out the way a gate message does: as a chat send of the proxy.
     workNetwork.chat = (endpoint, sceneId, person) => chat.proxy.clientChat(endpoint, sceneId, person);

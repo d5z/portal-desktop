@@ -114,6 +114,25 @@ describe('the empty directory of a run is not a project (S6b 3)', () => {
   });
 });
 
+describe('dispatch without a project directory', () => {
+  it('gives commands to register a project and attach it before retrying', async () => {
+    const { atTask, command, inHand, native, root, item } = await service();
+    const description = '长描述'.repeat(1000);
+    const id = await inHand('做报名页', { executor: 'codex', description });
+    const reply = await atTask('dispatch', { item_id: id, executor: 'codex' });
+    expect(reply).toMatchObject({ ok: false, error: { code: 'invalid_argument', message: '请先为工作选择项目目录。' }, retryable: false });
+    expect(reply.next_action).toContain('@work add-project {"directory":');
+    expect(reply.next_action).not.toMatch(/@work add-project(?!\s*\{)/);
+    expect(reply.next_action).not.toContain(description);
+    const directory = path.join(root, '报名项目');
+    const { project } = await command('add-project', { directory, create: true });
+    const fields = await item(id);
+    await command('update', { ...fields, item_id: id, projectId: project.id });
+    expect(await atTask('dispatch', { item_id: id, executor: 'codex' })).toMatchObject({ ok: true });
+    expect(native).toHaveLength(1);
+  });
+});
+
 describe('1.1 开工拦: nothing starts without a check', () => {
   it('refuses every way a run starts, says what to do next, sends nothing to an executor and leaves the task as it was', async () => {
     const { native, forCodex, task, inHand, person, being, command, read, item, eventsOf, told } = await service();
@@ -624,5 +643,36 @@ describe('1.5 / 1.6 a report that is not of the current run', () => {
     await network.collectResults();
     expect((await send(`items/${id}`)).body).toMatchObject({ uiState: 'waiting_check', latestDelivery: { version: 2, runId: second } });
     expect((await send(`items/${id}`)).body).not.toHaveProperty('activeRun');
+  });
+});
+
+
+describe('S7e callback dispatch', () => {
+  it('both scene validation routes explain waiting', async () => {
+    const { inHand, forCodex, person } = await service();
+    const id = await inHand('等对话', forCodex);
+    for (const action of ['automation', 'runs']) {
+      const result = await person(`items/${id}/${action}`, 'POST', {});
+      expect(result.body.next_action).toContain('@task end');
+      expect(result.body.next_action).toContain('waiting');
+    }
+  });
+  it('reconnects the task scene, rejects unavailable scenes, and keeps the current scene', async () => {
+    const { network, inHand, forCodex, item, eventsOf } = await service();
+    const id = await inHand('回报后继续', forCodex);
+    const dispatch = (taskId: string, current?: string) => network.task(`dispatch ${JSON.stringify({ item_id: taskId, executor: 'codex' })}`, undefined, current).then(JSON.parse);
+    const reply = await dispatch(id);
+    expect(reply).toMatchObject({ ok: true, scene_notice: expect.stringContaining('按任务原来的对话') });
+    expect((await item(id)).launches?.at(-1)?.sceneId).toBe(scene.scene_id);
+    expect((await eventsOf(id)).some(event => event.actor.sceneId === scene.scene_id)).toBe(true);
+    const missing = await inHand('对话已消失', forCodex);
+    network.sceneIds = () => [];
+    const refused = await dispatch(missing);
+    expect(refused).toMatchObject({ ok: false, next_action: expect.stringContaining('@task end') });
+    expect(refused.next_action).toContain('waiting');
+    network.sceneIds = () => [scene.scene_id, 'current'];
+    const current = await inHand('当前对话优先', forCodex);
+    expect(await dispatch(current, 'current')).toMatchObject({ ok: true });
+    expect((await item(current)).launches?.at(-1)?.sceneId).toBe('current');
   });
 });

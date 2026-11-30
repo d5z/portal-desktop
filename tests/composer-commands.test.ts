@@ -99,9 +99,9 @@ it('teaches /work the seven verbs of @task and nothing of @work, without leaking
   expect(request).toContain(taskManual);
   expect(request).toContain(`七个动词 ${Object.keys(taskVerbs).join('、')}`);
   expect(Object.keys(taskVerbs)).toEqual(['note', 'plan', 'dispatch', 'end', 'verify', 'here', 'board']);
-  // No command of @work is taught on this path any more: not the ones with a verb of @task, and not the ones without.
-  expect(request).not.toContain('@work');
-  for (const gone of ['内置 Subagent（internal）', 'acceptanceCriteria', 'create-goal', 'add-project', 'automate', 'scene_id']) expect(request).not.toContain(gone);
+  // Project registration is the one @work command in the task manual.
+  expect(request).toContain('@work add-project');
+  for (const gone of ['内置 Subagent（internal）', 'acceptanceCriteria', 'create-goal', 'automate', 'scene_id']) expect(request).not.toContain(gone);
   expect(request).toContain('等你、等别人、等你检查、在做、排队中、已做完、已取消');
   expect(request).toContain('回复时照抄返回的 label，不能直接设置');
   for (const column of ['backlog', 'in_progress', 'blocked', '待规划', '已阻塞', 'stage']) expect(request).not.toContain(column);

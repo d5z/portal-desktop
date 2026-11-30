@@ -1037,7 +1037,7 @@ it('names the real reason a run directory cannot be used', async () => {
 
     // Without a policy the project directory is still required, as before.
     const unplaced = (await request('work/items', 'POST', fields)).body;
-    expect(await request(`work/items/${unplaced.id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 400, body: { error: '请先为工作选择项目目录。' } });
+    expect(await request(`work/items/${unplaced.id}/runs`, 'POST', { scene_id: 'scene' })).toMatchObject({ status: 400, body: { error: '请先为工作选择项目目录。' } });
     expect(launched).toEqual([]);
     for (const reply of [missing, refused]) expect(JSON.stringify(reply.body)).not.toMatch(/重启|更新/);
   } finally { await rm(root, { recursive: true, force: true }); }

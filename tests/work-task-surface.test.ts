@@ -326,7 +326,8 @@ describe('6. the manual', () => {
     expect(taskManual).not.toContain('先 ask 问');
     for (const outcome of ['done', 'waiting', 'ask', 'drop']) expect(taskManual).toContain(outcome);
     // It teaches @task alone.
-    expect(taskManual).not.toContain('@work');
+    expect(taskManual).toContain('@work add-project');
+    expect(taskManual).toContain('接回任务原来的对话');
     expect(taskManual).not.toMatch(/putback|criterionId|acceptanceCriteria/);
   });
 
@@ -619,7 +620,7 @@ describe('9. what S5a left open (SPEC-S5b 1.6)', () => {
 
     const slash = withComposerCommandContext('/work 帮我建一个任务', false, undefined, undefined, scene.scene_id);
     expect(slash).toContain(taskManual);
-    expect(slash).not.toContain('@work');
+    expect(slash).toContain('@work add-project');
     const scope = readFileSync('desktop/renderer/app/components/work.tsx', 'utf8').split('\n').filter(line => line.includes('scope: `Work'));
     expect(scope).toHaveLength(1);
     expect(scope[0]).toContain('通过 portal_exec 的 @task 命令记任务、派发、判定和交代去向，用法看 @task help');
