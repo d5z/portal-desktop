@@ -1,3 +1,4 @@
+import { WorkModel } from './work';
 import type {
   DesktopAPI,
   Snapshot,
@@ -18,8 +19,9 @@ import { TownModel } from "../../town/models/town";
 import type { HistoryScope } from "../../chat/models/scenes";
 import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, validChatHistoryLimit } from '../../../shared/chat-history';
 import { LocalHistoryReader } from './local-history';
+import { isWorkProjectId } from '../../shared/lib/navigation';
 
-type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps";
+type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
 
 export class AppModel extends Store {
   permissionSettingsOpen = false;
@@ -30,6 +32,19 @@ export class AppModel extends Store {
   theme: "light" | "dark" = "light";
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
+  readonly work = new WorkModel();
+  openWork = (taskId?: string) => {
+    if (this.view !== "work") this.chatSplitOpen = false;
+    this.work.configure(this.snapshot?.settings.endpoint || "");
+    if (taskId) {
+      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
+      if (isWorkProjectId(taskId)) this.work.selectProject(taskId);
+      else this.work.select(taskId);
+      if (this.view === 'work') void this.work.refresh();
+    } else this.work.openHome();
+    this.closeSubagentTasks();
+    this.navigate("work");
+  };
   openUIExamples = () => {
     this.chatSplitOpen = true;
     this.navigate('ui-examples');
@@ -80,6 +95,7 @@ export class AppModel extends Store {
   sbsKnown = false;
   toastMessage = "";
   toastCopied = false;
+  toastTone?: 'error';
   settingsOpen = false;
   subagentSettingsOpen = false;
   subagentTaskIds: string[] = [];
@@ -212,6 +228,57 @@ export class AppModel extends Store {
   private defaultsTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};
+  private pendingWorkHomeSend?: { id: string; finish: (ok: boolean) => void };
+  finishWorkHomeSend(id: string, ok: boolean) {
+    if (this.pendingWorkHomeSend?.id === id) this.pendingWorkHomeSend.finish(ok);
+  }
+  async sendWorkHomeMessage() {
+    const draft = this.work.homeDraft;
+    const message = draft.trim();
+    if (!message || this.work.homeSending) return;
+    const endpoint = this.work.endpoint;
+    const source = this.chatSource;
+    const current = this.snapshot?.chatScene?.scene_id;
+    const sceneId = this.snapshot?.chatSessions?.[0]?.scene_id || current;
+    if (!sceneId || !source || this.chatLoading) throw new Error('Being 主对话正在连接，请稍后再试。');
+
+    this.work.homeSending = true;
+    this.work.changed();
+    try {
+      if (sceneId !== current) await this.changeChatSession('select', sceneId);
+      if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
+        throw new Error('Being 对话已切换，任务草稿已保留。');
+      const id = crypto.randomUUID();
+      const revision = new URL(source).searchParams.get('revision');
+      await new Promise<void>((resolve, reject) => {
+        const finish = (ok: boolean) => {
+          clearTimeout(timer);
+          if (this.pendingWorkHomeSend?.id === id) this.pendingWorkHomeSend = undefined;
+          if (ok) resolve();
+          else reject(new Error('未确认 Being 主对话已接收，请检查对话后再重试。'));
+        };
+        const timer = setTimeout(() => finish(false), 8500);
+        this.pendingWorkHomeSend = { id, finish };
+        this.post({ type: 'beings:work-home-send', id, revision, sceneId, text: message, expiresAt: Date.now() + 8000 });
+      });
+      if (endpoint !== this.work.endpoint) return;
+      if (this.work.homeDraft === draft) this.work.homeDraft = '';
+      this.navigate('chat');
+    } finally {
+      if (endpoint === this.work.endpoint) { this.work.homeSending = false; this.work.changed(); }
+    }
+  }
+  async draftWorkMessage(text: string, originSceneId?: string) {
+    const source = this.chatSource;
+    const currentSceneId = this.snapshot?.chatScene?.scene_id;
+    const sceneId = originSceneId || currentSceneId || this.snapshot?.chatSessions?.[0]?.scene_id;
+    if (!sceneId || !source || this.chatLoading) throw new Error('Being 对话正在连接，请稍后再试。');
+    if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId);
+    if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
+      throw new Error('Being 对话已切换，请重新加入草稿。');
+    this.navigate('chat');
+    this.workspace.compose({ text, sceneId, append: true });
+  }
   readonly workspace = new WorkspaceModel(
     (view) => this.navigate(view),
     (error) => this.toast(error),
@@ -336,8 +403,9 @@ export class AppModel extends Store {
     }
     this.changed();
   }
-  toast = (error: unknown, copied = false) => {
+  toast = (error: unknown, copied = false, tone?: 'error') => {
     this.toastCopied = copied;
+    this.toastTone = tone;
     this.toastMessage = error === '' ? '' : errorText(error);
     this.changed();
     clearTimeout(this.toastTimer);
@@ -347,6 +415,7 @@ export class AppModel extends Store {
       this.changed();
     }, 6000);
   };
+  toastError = (error: unknown) => this.toast(error, false, 'error');
   run = async (operation: () => Promise<unknown>) => {
     try {
       await operation();
@@ -371,6 +440,7 @@ export class AppModel extends Store {
     this.changed();
   };
   applySnapshot(next: Snapshot, reload = false) {
+    this.work.configure(next.settings.endpoint);
     const sameBeing = Boolean(this.chatSource &&
       this.snapshot?.settings.endpoint === next.settings.endpoint &&
       this.snapshot?.settings.being === next.settings.being);
@@ -579,6 +649,7 @@ export class AppModel extends Store {
   }
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
   openAppSettings() { this.beginSettingsRoute("apps"); }
+  openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
   openPortalSettings() {
     this.beginSettingsRoute("portal");
   }
@@ -618,6 +689,7 @@ export class AppModel extends Store {
     else if (route === "diagnostics") this.openDiagnostics();
     else if (route === "plugins") this.openPluginSettings();
     else if (route === "apps") this.openAppSettings();
+    else if (route === "work-agents") this.openWorkAgentSettings();
   };
   closeClientSettings = () => {
     this.closeSettings();

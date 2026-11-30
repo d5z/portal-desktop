@@ -95,6 +95,13 @@ export interface ActivityEntry {
   duration?: number;
   ts?: number;
 }
+export interface ReplyWaitDiagnostics {
+  httpStatus?: number;
+  boundary?: 'message-stop' | 'sse-eof' | 'stream-finished' | 'history-recovery';
+  lastEvent?: { type: string; at: number; source: 'sse' | 'replay' };
+  history?: { at: number; failed: boolean };
+  active?: { at: number; status?: number; state: 'idle' | 'running' | 'finished' | 'unavailable'; streamId?: string; sceneId?: string };
+}
 export interface Run extends MessageScene {
   kind: "run";
   /** Explicit autonomous origin; a missing scene alone is not evidence of SBS. */
@@ -108,7 +115,10 @@ export interface Run extends MessageScene {
   hint: string;
   context?: string;
   arg: string;
+  /** Keep live activity next to the latest visible message in this run. */
+  progressAfterMessageId?: string;
   waitingForReply?: boolean;
+  replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */
   replyConfirmed?: boolean;
   status?: import("../../../shared/types").ChatSceneActivity;
@@ -243,12 +253,22 @@ export class ChatState extends Store {
   configStatusClass = "";
   configLoading = false;
 }
+export interface ChatSendOptions {
+  mode?: 'interrupt';
+  preserveComposer?: boolean;
+  onAdmission?: (accepted: boolean) => void;
+  intelligentUI?: boolean;
+  uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction;
+  uiSnapshot?: string;
+  workDispatch?: { itemId: string; id: string };
+}
+
 export interface ChatRuntime {
   updateSceneTasks(tasks: import("../../../shared/types").SceneTask[], subagentReady?: boolean): void;
   start(): Promise<void>;
   selectScene(scene: MessageScene): Promise<void>;
   dispose(): void;
-  send(text: string, files?: Attachment[] | null, options?: { mode?: "interrupt"; intelligentUI?: boolean; uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction }): Promise<void>;
+  send(text: string, files?: Attachment[] | null, options?: ChatSendOptions): Promise<void>;
   stopCurrentTurn(): Promise<void>;
   handleFiles(files: Iterable<File>): void;
   removePending(index: number): void;

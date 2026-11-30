@@ -5,7 +5,7 @@ import { imageGenerationBlocks } from '../desktop/shared/image-generation-blocks
 import { ImageGenerationAnswer } from '../desktop/renderer/chat/components/image-generation';
 const receipt={type:'being.image-generation',version:1,being_id:'alice',jobs:[{index:1,title:'猫咪 {窗边} 和 "阳光" \\ 测试',submission:'accepted',generation_id:'gen_one',client_request_id:'cat-one',error_code:null}]};
 const json=JSON.stringify(receipt);
-const render=(text:string,streaming=false)=>renderToStaticMarkup(createElement(ImageGenerationAnswer,{text,streaming,enabled:true,scope:'room',endpoint:'https://echo.beings.town/alice',children:'fallback'}));
+const render=(text:string,streaming=false)=>renderToStaticMarkup(createElement(ImageGenerationAnswer,{text,streaming,enabled:true,endpoint:'https://echo.beings.town/alice',children:'fallback'}));
 describe('mixed image generation replies',()=>{
   it.each([json,'```json\n'+json+'\n```','```being-image-generation\n'+json+'\n```','~~~json\n'+json+'\n~~~','```\n'+json+'\n```'])('extracts receipt between intact prose: %s',source=>{
     const blocks=imageGenerationBlocks('已提交三张图片。\n\n'+source+'\n\n稍后可下载原图。');

@@ -18,6 +18,32 @@ export function quietProgressRuns(items: ChatItem[]): Set<string> {
   }));
 }
 
+/** Keep activity after the same message when it settles, so the visible reply stays in place. */
+export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
+  if (!items.some(item => item.kind === 'run' && item.progressAfterMessageId)) return items;
+  const timeline: (ChatItem | undefined)[] = [];
+  const waiting = new Map<string, {item: ChatItem; position: number}[]>();
+  for (const item of items) {
+    const position = timeline.push(item) - 1;
+    if (item.kind === 'run' && item.progressAfterMessageId) {
+      const pending = waiting.get(item.progressAfterMessageId) || [];
+      pending.push({ item, position });
+      waiting.set(item.progressAfterMessageId, pending);
+    } else if (item.kind === 'message') {
+      for (const id of item.sourceMessageIds || [item.id]) {
+        const pending = waiting.get(id);
+        if (!pending) continue;
+        for (const entry of pending) {
+          timeline[entry.position] = undefined;
+          timeline.push(entry.item);
+        }
+        waiting.delete(id);
+      }
+    }
+  }
+  return timeline.filter(item => item !== undefined);
+}
+
 /** A durable fragment may be displayed inside a combined reply bubble. */
 export function historyTargetBubble(items: ChatItem[], timeline: ChatItem[], seq: number): Message | undefined {
   const source = items.find((item): item is Message => item.kind === 'message' && item.historySeq === seq);
