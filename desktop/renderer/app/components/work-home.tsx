@@ -2,9 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { workAgo, type WorkHome, type WorkHomeRow, type WorkTaskView } from '../models/work-board';
 import styles from './work-board.module.scss';
 
-/** Draws the row of one task. `place` is the block the row is in: a task listed in two blocks has a row in each. */
+/**
+ * Draws the row of one task. `place` is the block the row is in. A task is in one block of the home, but for a task
+ * that waits for the reader while a task below it is under way: it is in 等你, and in 在进行 as the row those are under.
+ */
 export type WorkCardOf = (task: WorkTaskView, place: 'waiting' | 'flight' | 'done' | 'all', show?: {
-  /** Say the goal the task counts for under it. */
+  /** Say the goal the task counts for, at the end of the line that says why it is where it is. */
   origin?: boolean;
   /** Leave the project off the row: the rows around it are under its name already. */
   plain?: boolean;
@@ -34,13 +37,14 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
 
   const goal = (row: WorkHomeRow & { kind: 'goal' }) => {
     const open = expanded.includes(row.goal.id);
+    // What opens are the tasks that do not wait for the reader: the ones that do are in 等你, and the row says how many.
     // Where the tasks are done, when that is more than one place: a short list for each.
     const places = [...new Set(row.tasks.map(task => task.project?.id || ''))];
     return [
       <li key={row.goal.id} className={!open && row.tasks.some(task => task.item.id === fresh) ? `${styles.group} ${styles.fresh}` : styles.group}>
         <button type="button" className={styles.groupMain} aria-expanded={open} onClick={() => toggle(row.goal.id)}>
           <span className={styles.groupLine}>
-            <span className={styles.fold}><Fold open={open} /></span>
+            <span className={styles.fold}><Fold open={open} />目标</span>
             <span className={styles.cardTitle}>{row.goal.title}</span>
             <span className={styles.progress}>做完 {row.done}/{row.total}</span>
             <span className={styles.cardTime}>最后动作 {workAgo(row.lastActionAt, now)}</span>
@@ -71,14 +75,16 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
     if (!row.children.length) return [card(row.task, 'flight')];
     const id = row.task.item.id, open = expanded.includes(id);
     const left = row.children.filter(child => child.state !== 'done' && child.state !== 'cancelled');
-    const count = `含 ${row.children.length} 件子任务`;
+    // The ones that wait for the reader are in 等你 and are counted here, like under a goal: a task is on the home once.
+    const listed = left.filter(child => child.nextActor !== 'you'), waiting = left.length - listed.length;
+    const count = `含 ${row.children.length} 件子任务${!left.length ? '，都结束了' : left.length < row.children.length ? `，还有 ${left.length} 件没完` : ''}${waiting ? `，${waiting} 件等你（在上面）` : ''}`;
     return [
       card(row.task, 'flight', {
-        more: left.length ? <button type="button" className={styles.foldLine} aria-expanded={open} onClick={() => toggle(id)}>
-          <Fold open={open} />{left.length < row.children.length ? `${count}，还有 ${left.length} 件没完` : count}
-        </button> : <p className={styles.origin}>{count}，都结束了</p>,
+        more: listed.length ? <button type="button" className={styles.foldLine} aria-expanded={open} onClick={() => toggle(id)}>
+          <Fold open={open} />{count}
+        </button> : <p className={styles.origin}>{count}</p>,
       }),
-      ...(open ? left.map(child => card(child, 'flight', { below: true })) : []),
+      ...(open ? listed.map(child => card(child, 'flight', { below: true })) : []),
     ];
   };
 

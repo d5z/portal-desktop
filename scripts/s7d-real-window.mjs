@@ -8,7 +8,7 @@
 //   failed  ：第 3、4、5 条。Codex 交回三种失败：一句话的（不折「详细」）、协议字段里写明没登录的（卡上「执行器没有登录，需要你先登录一次」）、
 //             话里有 401 但字段里没写的（反例：卡上照引原话首句）。三条「执行结束：失败」的说话人都是 Codex。
 //   silent  ：第 9、1 条。Codex 收到 turn/start 不回：等 30 秒，卡上写「Codex 一直没回话，这一轮停下了，过一会儿再试一次」，不写「连不上执行器」。
-//             人派的那张在「该我动」里；Being 派的那张不在，在「全部」里带着另一种颜色。
+//             人派的那张在首页的「等你」里；Being 派的那张不在，在「全部」里带着另一种颜色。
 //   down    ：第 2、1 条。Codex 起不来：Being 派给它，回包是 executor_unreachable、retryable、「过一会儿再派一次」；
 //             卡上「连不上执行器」，「详细」里是「Codex 现在连不上，这次没有开工。」，不带引号。人点的那张和 Being 派的那张颜色不同。
 //
@@ -205,23 +205,41 @@ try {
   const show = async (...titles) => { for (const title of titles) await rowOf(title).evaluate(card => card.scrollIntoView({ block: 'nearest' })); };
   /** 详情页滚回最上面：标题和它下面那一行在图里。 */
   const toTop = () => page.locator('#work-task-title').evaluate(node => node.scrollIntoView({ block: 'center' }));
-  const view = name => page.getByRole('navigation', { name: '任务视图' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  /**
+   * SPEC-UX2 以后没有四个视图的导航了。原来「到某个视图里找一张卡」的地方，现在按那张卡在页面上的位置找：
+   * 「该我动」是首页的「等你」那一块；「在做」「待认领」是首页的「在进行」那一块（目标行、带子任务的行都点开）；
+   * 「全部」是首页右上角「全部任务」进去的那一页。`place` 是当前找卡的范围，rowOf 只在它里面找。
+   */
+  const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
+  const blocks = { 该我动: 'waiting', 在做: 'flight', 待认领: 'flight' };
+  let place = page;
+  const view = async name => {
+    const filters = page.getByRole('group', { name: '筛选', exact: true });
+    if (name === '全部') {
+      place = page;
+      if (await filters.isVisible()) return;
+      await shell.click();
+      await page.getByRole('button', { name: /^全部任务/ }).click();
+      await filters.waitFor();
+      return;
+    }
+    // 标题栏上的「Work」从哪儿都回首页：开着的任务、一次执行的对话、「规则与设置」都收起来。
+    await shell.click();
+    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
+    place = page.locator(`section[data-block="${blocks[name]}"]`);
+    const folded = place.locator('button[aria-expanded="false"]');
+    if (blocks[name] === 'flight') while (await folded.count()) await folded.first().click();
+  };
   const openWork = async () => {
     const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
-    if (!await page.getByRole('navigation', { name: '任务视图' }).isVisible()) {
-      // 会话页左上角有「返回」；别的页从侧栏进。
-      const leave = page.getByRole('button', { name: '返回', exact: true });
-      if (await leave.isVisible()) await leave.click();
-      else await page.locator('#rail-work-trigger').click();
-      await page.getByRole('navigation', { name: '任务视图' }).waitFor();
-    }
-    const back = page.getByRole('button', { name: '回到任务', exact: true });
-    if (await back.isVisible()) await back.click();
+    // 不在 Work 里就从侧栏进。
+    if (!await shell.isVisible()) await page.locator('#rail-work-trigger').click();
+    await shell.waitFor();
     if (!await box.isVisible()) await view('该我动');
     await box.waitFor();
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
-  const rowOf = title => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
+  const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
   /** 一张任务卡上、标题那一行下面的每一行字。 */
   const under = async title => (await rowOf(title).locator('p').allInnerTexts()).map(flat);
   /** 一张任务卡上「详细」里折着的东西：有没有、是引文（q）还是客户端自己的话（span）、全文。 */
@@ -312,19 +330,20 @@ try {
     const title = '给订单库加每晚自动备份';
     await reload(true);
     await page.locator('#rail-work-trigger').click();
-    await page.getByRole('navigation', { name: '任务视图' }).waitFor();
+    await shell.waitFor();
     await sampleNote.waitFor({ timeout: 30_000 });
     check('任务页显示的是样例任务（页面去任务服务的请求被这个脚本挡掉了）', await sampleNote.isVisible());
     await view('该我动');
     await rowOf(title).waitFor();
-    await shot('10-sample-mine', '样例 · 该我动：有「给订单库加每晚自动备份」那张卡');
+    await shot('10-sample-mine', '样例 · 首页「等你」：有「给订单库加每晚自动备份」那张卡');
     const cardLines = await under(title), fold = await foldOf(title);
     await part(rowOf(title), '11-sample-backup-card', '样例备份卡：一行字，下面没有「详细」');
     check(`样例数据没换 · 备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `上一轮失败：${backupError}`);
     check(`第 3 条 · 这张卡上没有「详细」（原话全文就是那一句，和首句一样）：details ${fold.there ? '有' : '无'}，引文 ${fold.quotes} 处`, !fold.there && fold.quotes === 1);
+    // 首页（「在进行」里能点开的都点开）和「全部」两页，再加详情。
     const seen = [];
-    for (const name of ['该我动', '在做', '待认领', '全部']) {
-      await view(name);
+    for (const [name, at] of [['首页', '在做'], ['全部', '全部']]) {
+      await view(at);
       await page.waitForTimeout(400);
       seen.push([name, (await everyWord()).includes(unreachable)]);
     }
@@ -333,7 +352,7 @@ try {
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
     seen.push(['详情', (await everyWord()).includes(unreachable)]);
-    check(`样例数据没换 · 四个视图和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
+    check(`样例数据没换 · 首页、「全部」和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
     const detailLines = await headLines();
     check(`第 3 条 · 详情标题下面也是这一句，也没有「详细」：${detailLines[0]}`, detailLines[0] === `上一轮失败：${backupError}` && await head().locator('details').count() === 0);
     // 键盘：焦点放在「负责人」上，按一下 Tab，就该落在「再执行一轮」上（S7c 时中间隔着一个「详细」）。
@@ -366,7 +385,7 @@ try {
   check(`第 2 条 · 经这个客户端自己起的门户发 @task help，回来的任务说明书 ${[...manual].length} 个字（不超过 800）`, manual.startsWith('只用 @task 加 JSON。') && [...manual].length <= 800);
   sceneId = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8')).scene_id;
   // 任务页从样例换成真实任务。
-  if (!await page.getByRole('navigation', { name: '任务视图' }).isVisible()) await page.locator('#rail-work-trigger').click();
+  if (!await shell.isVisible()) await page.locator('#rail-work-trigger').click();
   await until(async () => {
     if (!await sampleNote.isVisible()) return true;
     await page.getByRole('button', { name: /^(再试一次|回到真实任务)$/ }).first().click().catch(() => {});
@@ -584,7 +603,7 @@ try {
     await openWork();
     await view('该我动');
     await page.waitForTimeout(800);
-    await shot('53-failed-board', '看板 · 该我动：三种失败的三张卡在一起');
+    await shot('53-failed-board', '首页 ·「等你」：三种失败的三张卡在一起');
   }
 
   /** 一件 Being 入账的任务。project 是 Being 登记的一个空目录。 */
@@ -634,13 +653,13 @@ try {
     check(`第 9、5 条 · 没能开工那一条是系统记的，结构字段 failure=${JSON.stringify(start?.failure)}：${flat(start?.detail).slice(0, 90)}`,
       start?.failure?.kind === 'executor_no_reply' && start?.actor?.kind === 'system' && start?.source === 'external_receipt' && flat(start?.detail).startsWith(`${noReplyLine}。`));
 
-    // 两张卡：人派的在「该我动」里，Being 派的不在；「全部」里两张都在，颜色不同。
+    // 两张卡：人派的在首页的「等你」里，Being 派的不在；「全部」里两张都在，颜色不同。
     await openWork();
     await view('该我动');
     await page.waitForTimeout(1200);
     await show(yoursTitle);
-    await shot('61-silent-mine', '看板 · 该我动：人派的那张在，Being 派的那张不在');
-    check('第 1 条 · 「该我动」里有人派的那张，没有 Being 派的那张', await rowOf(yoursTitle).count() === 1 && await rowOf(beingTitle).count() === 0);
+    await shot('61-silent-mine', '首页 ·「等你」：人派的那张在，Being 派的那张不在');
+    check('第 1 条 · 首页的「等你」里有人派的那张，没有 Being 派的那张', await rowOf(yoursTitle).count() === 1 && await rowOf(beingTitle).count() === 0);
     await view('全部');
     await page.waitForTimeout(1200);
     await show(yoursTitle, beingTitle);
@@ -716,8 +735,8 @@ try {
     await view('该我动');
     await page.waitForTimeout(1200);
     if (pressed) await show(yoursTitle);
-    await shot('71-down-mine', '看板 · 该我动：人点的那张在，Being 派的两张不在');
-    check(`第 1 条 · 「该我动」里没有 Being 派的那张「${title}」${pressed ? '，有人点的那张' : ''}`, await rowOf(title).count() === 0 && (!pressed || await rowOf(yoursTitle).count() === 1));
+    await shot('71-down-mine', '首页 ·「等你」：人点的那张在，Being 派的两张不在');
+    check(`第 1 条 · 首页的「等你」里没有 Being 派的那张「${title}」${pressed ? '，有人点的那张' : ''}`, await rowOf(title).count() === 0 && (!pressed || await rowOf(yoursTitle).count() === 1));
     await view('全部');
     await rowOf(title).waitFor();
     await page.waitForTimeout(1200);

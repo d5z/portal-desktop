@@ -182,23 +182,41 @@ try {
   };
   const flat = text => text.replace(/\s+/g, ' ').trim();
   const tight = text => (text || '').replace(/\s+/g, ' ').trim();
-  const view = name => page.getByRole('navigation', { name: '任务视图' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  /**
+   * SPEC-UX2 以后没有四个视图的导航了。原来「到某个视图里找一张卡」的地方，现在按那张卡在页面上的位置找：
+   * 「该我动」是首页的「等你」那一块；「在做」「待认领」是首页的「在进行」那一块（目标行、带子任务的行都点开）；
+   * 「全部」是首页右上角「全部任务」进去的那一页。`place` 是当前找卡的范围，rowOf 只在它里面找。
+   */
+  const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
+  const blocks = { 该我动: 'waiting', 在做: 'flight', 待认领: 'flight' };
+  let place = page;
+  const view = async name => {
+    const filters = page.getByRole('group', { name: '筛选', exact: true });
+    if (name === '全部') {
+      place = page;
+      if (await filters.isVisible()) return;
+      await shell.click();
+      await page.getByRole('button', { name: /^全部任务/ }).click();
+      await filters.waitFor();
+      return;
+    }
+    // 标题栏上的「Work」从哪儿都回首页：开着的任务、一次执行的对话、「规则与设置」都收起来。
+    await shell.click();
+    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
+    place = page.locator(`section[data-block="${blocks[name]}"]`);
+    const folded = place.locator('button[aria-expanded="false"]');
+    if (blocks[name] === 'flight') while (await folded.count()) await folded.first().click();
+  };
   const openWork = async () => {
     const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
-    if (!await page.getByRole('navigation', { name: '任务视图' }).isVisible()) {
-      // 会话页左上角有「返回」；别的页从侧栏进。
-      const leave = page.getByRole('button', { name: '返回', exact: true });
-      if (await leave.isVisible()) await leave.click();
-      else await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
-      await page.getByRole('navigation', { name: '任务视图' }).waitFor();
-    }
-    const back = page.getByRole('button', { name: '回到任务', exact: true });
-    if (await back.isVisible()) await back.click();
+    // 不在 Work 里就从侧栏进。
+    if (!await shell.isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
+    await shell.waitFor();
     if (!await box.isVisible()) await view('该我动');
     await box.waitFor();
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
-  const rowOf = title => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
+  const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
   /** 一张任务卡上、标题那一行下面的每一行字。 */
   const under = async title => (await rowOf(title).locator('p').allInnerTexts()).map(flat);
   const openTask = async (title, from = '全部') => {
@@ -285,12 +303,12 @@ try {
     const title = '给订单库加每晚自动备份';
     await reload(true);
     await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
-    await page.getByRole('navigation', { name: '任务视图' }).waitFor();
+    await shell.waitFor();
     await sampleNote.waitFor({ timeout: 30_000 });
     check('任务页显示的是样例任务（页面去任务服务的请求被这个脚本挡掉了）', await sampleNote.isVisible());
     await view('该我动');
     await rowOf(title).waitFor();
-    await shot('10-sample-mine', '样例 · 该我动：有「给订单库加每晚自动备份」那张卡');
+    await shot('10-sample-mine', '样例 · 首页「等你」：有「给订单库加每晚自动备份」那张卡');
     const card = rowOf(title);
     const cardLines = await under(title);
     await part(card, '11-sample-backup-card', '样例备份卡');
@@ -299,10 +317,10 @@ try {
     // S7d 第 3 条：原话全文就是那一句，和首句一样，卡上不再折一个「详细」。那一行里引着的就是执行器的原话全文。
     const quoted = flat(await card.locator('p q').first().innerText().catch(() => ''));
     check(`第 1 条 · 那一行里引着的是执行器的原话全文：${quoted}；卡上没有「详细」`, quoted === backupError && await card.locator('details').count() === 0);
-    // 哪里都没有「连不上执行器」：四个视图、这件任务的详情，折着没点开的字也算。
+    // 哪里都没有「连不上执行器」：首页（「在进行」里能点开的都点开）、「全部」、这件任务的详情，折着没点开的字也算。
     const seen = [];
-    for (const name of ['该我动', '在做', '待认领', '全部']) {
-      await view(name);
+    for (const [name, at] of [['首页', '在做'], ['全部', '全部']]) {
+      await view(at);
       await page.waitForTimeout(400);
       const words = await everyWord();
       seen.push([name, words.includes(unreachable), words.includes('连不上数据库')]);
@@ -320,8 +338,8 @@ try {
     await part(section('events'), '15-sample-backup-updates', '样例备份任务的动态');
     printUpdates(sampleUpdates);
     await part(section('history'), '16-sample-backup-rounds', '样例备份任务：这一路做过什么');
-    check(`第 1 条 · 四个视图和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
-    check(`第 1 条 · 「连不上数据库」在：${seen.filter(([, , has]) => has).map(([name]) => name).join('、')}`, seen.filter(([, , has]) => has).map(([name]) => name).join('、') === '该我动、全部、详情');
+    check(`第 1 条 · 首页、「全部」和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
+    check(`第 1 条 · 「连不上数据库」在：${seen.filter(([, , has]) => has).map(([name]) => name).join('、')}`, seen.filter(([, , has]) => has).map(([name]) => name).join('、') === '首页、全部、详情');
     await reload(false);
   }
 
@@ -340,7 +358,7 @@ try {
   check(`经这个客户端自己起的门户发 @task help，回来的是任务说明书（${[...manual].length} 个字，开头：${manual.slice(0, 24)}）`, manual.startsWith('只用 @task 加 JSON。') && manual.includes('@task board'));
   sceneId = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8')).scene_id;
   // 任务页从样例换成真实任务。
-  if (!await page.getByRole('navigation', { name: '任务视图' }).isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
+  if (!await shell.isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
   await until(async () => {
     if (!await sampleNote.isVisible()) return true;
     await page.getByRole('button', { name: /^(再试一次|回到真实任务)$/ }).first().click().catch(() => {});
@@ -398,7 +416,7 @@ try {
     await view('待认领');
     await page.waitForTimeout(600);
     const unclaimed = await under('整理上次活动的照片');
-    await shot('25-unclaimed-board', '看板 · 待认领：放回的那件');
+    await shot('25-unclaimed-board', '首页 ·「在进行」：放回的那件，负责人那个词是「待认领」');
     await part(rowOf('整理上次活动的照片'), '26-unclaimed-card', '待认领的那张卡');
     check(`第 6 条 · 卡上那一行：${unclaimed.join(' ｜ ')}`, unclaimed.length === 1 && unclaimed[0] === '交出来等人接：这件要有相册权限的人来接。还没有人负责。点「待认领」，交给自己或别人。');
     check('第 6 条 · 这一页上没有「点右边的」「点上面的」', !/点(右边|上面)的/.test(await pageText()));

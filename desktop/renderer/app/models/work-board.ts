@@ -382,9 +382,11 @@ export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardVie
 }
 
 /**
- * One row of 在进行. A goal with tasks that are not over is one row: `tasks` are those, `done` of `total` counts every
- * task under the goal but the cancelled ones, and `waiting` is how many of them wait for the reader. A task under no
- * goal and below no other task is a row too, and the tasks below it (`children`) are on it, never rows of their own.
+ * One row of 在进行. A goal with tasks that are not over is one row. `tasks` are the ones of them that do not wait for
+ * the reader, which is what the row lists when it is opened: the ones that do are in 等你 and are counted here
+ * (`waiting`), so that a task is on the home once. `done` of `total` counts every task under the goal but the cancelled
+ * ones. A task under no goal and below no other task is a row too, and the tasks below it (`children`) are on it, never
+ * rows of their own.
  */
 export type WorkHomeRow =
   | { kind: 'goal'; goal: WorkGoal; tasks: WorkTaskView[]; done: number; total: number; waiting: number; lastActionAt: number }
@@ -396,7 +398,7 @@ const everyOpen: WorkBoardFilter = { state: 'open', owner: '', project: '', goal
  * What the home shows. 等你 is every task that waits for the reader, wherever it is kept: under a goal, below another
  * task. 在进行 is what is not over and not in 等你, one row for a goal and one for a task that stands alone, newest
  * action first. A goal stays a row while any task under it is not over, also when all of those wait for the reader:
- * its row says how many do. 最近做完 is the ten tasks that were done last.
+ * its row says how many do, and lists none of them a second time. 最近做完 is the ten tasks that were done last.
  */
 export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals'>): WorkHome {
   const open = workViewTasks(tasks, 'all', everyOpen);
@@ -404,7 +406,7 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
   const goals = data.goals.flatMap((goal): WorkHomeRow[] => {
     const under = tasks.filter(task => task.goal?.id === goal.id), left = open.filter(task => task.goal?.id === goal.id);
     return left.length ? [{
-      kind: 'goal', goal, tasks: left, done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length,
+      kind: 'goal', goal, tasks: left.filter(moving), done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length,
       waiting: left.filter(task => task.nextActor === 'you').length, lastActionAt: Math.max(...under.map(task => task.lastActionAt)),
     }] : [];
   });

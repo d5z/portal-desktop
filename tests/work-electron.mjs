@@ -277,12 +277,14 @@ try {
     await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
   };
   // SPEC-UX2：没有左边的四个视图了。「全部」是首页右上角的一个文字入口；已经在「全部」上就不用再点，开着任务详情时先回首页。
+  // 加完项目目录，页面自己会落到「全部」并按那个项目筛好：这时候入口正在消失，点不到不算错，等到筛选出来就是到了。
   const showAll=async()=>{
     const filters=page.getByRole('group',{name:'筛选',exact:true});
-    if(await filters.isVisible()) return;
     const entry=page.getByRole('button',{name:/^全部任务/});
+    if(await filters.isVisible()) return;
     if(!await entry.isVisible()) await home();
-    await entry.click();
+    await filters.or(entry).first().waitFor();
+    if(!await filters.isVisible()) await entry.click({timeout:3000}).catch(()=>{});
     await filters.waitFor();
   };
   const openLoose=async pattern=>{

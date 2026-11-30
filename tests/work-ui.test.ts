@@ -579,7 +579,7 @@ describe('Work board', () => {
     // The failed sample is among what was read: its sentence in 等你 and in its detail, and the quotation after it.
     expect(text).toContain('上一轮失败：');
     // And so are the home before anything was sent, a goal as a row with how far along it is, and the goal a task counts for.
-    for (const line of ['交给 Being 做一件事', '先看看样例', '做完 3/8', '4 件等你（在上面）', '属于：三月前把新版官网上线', '含 2 件子任务，还有 1 件没完', '最近做完 6 件', '归到一个长期目标…', '不在目标下的'])
+    for (const line of ['交给 Being 做一件事', '先看看样例', '做完 3/8', '4 件等你（在上面）', '· 三月前把新版官网上线', '含 2 件子任务，还有 1 件没完', '最近做完 6 件', '归到一个长期目标…', '不在目标下的'])
       expect(text, line).toContain(line);
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
     // And so are the new panel, what a top-level task hands over, and the card that asks about a dispatch.

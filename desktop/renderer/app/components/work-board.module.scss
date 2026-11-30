@@ -404,7 +404,7 @@
   transition: background 120ms ease;
 
   // A rail, not a second frame: the row that waits on the reader is the one the eye finds first. On the home that is
-  // every row of 等你, and no row of 在进行: a task listed there under its goal has its rail in 等你, above.
+  // every row of 等你, and no row of 在进行: a task that waits and is a row there too, for the tasks below it, has its rail in 等你, above.
   :where([data-block='waiting']) &,
   &:where([data-state='waiting_you'], [data-state='waiting_check']):not(:where([data-block='flight']) *) {
     &::before {
@@ -463,7 +463,7 @@
 }
 
 // A goal is a row like a task: as tall, in the same frame, with no fill and no edge of its own. What tells it apart is
-// the triangle where a task has its state, and how far along it is at the end of the line.
+// the word 目标 where a task has its state, behind the triangle that opens it, and how far along it is at the end of the line.
 .group {
   padding: 0 4px;
   transition: background 120ms ease;
@@ -494,10 +494,15 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
+  gap: 6px;
 
-  // The column a task has its state in: the titles of both kinds of row start at one edge.
+  // The column a task has its state in, and its word set like the word of a state: the titles of both kinds of row
+  // start at one edge. The word is never coloured: it says what the row is, not where it stands.
   min-width: 86px;
   color: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .foldMark {
   flex-shrink: 0;
@@ -570,7 +575,7 @@
   white-space: nowrap;
 }
 
-// The goal a task counts for, where the task is listed away from it.
+// How many tasks are below a task, where none of them is left to list.
 .origin {
   color: var(--secondary);
   font-size: 13px;
@@ -676,6 +681,13 @@
   &[data-stalled] {
     color: var(--board-stalled);
   }
+}
+
+// The goal a task counts for, at the end of that line where the task is listed away from its goal. It is beside the
+// point of the line, so it never takes the colour or the weight of the reader's own move.
+.whyGoal {
+  color: var(--secondary);
+  font-weight: 400;
 }
 
 // What the executor said, word for word. The marks come from here, so the text itself is never touched.

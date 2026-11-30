@@ -55,10 +55,14 @@ export function WorkFailureLine({ words }: { words: Pick<WorkTaskView, 'plain' |
  *
  * A start that never got to a run and that is not the reader's to try again, a Being's dispatch, is drawn in a colour
  * of its own (S7d 1): its state word stays what it is, and so does the view it is listed in.
+ *
+ * `origin` is the goal the task counts for, where the task is listed away from it: it closes the line, after a dot, in
+ * the colour of what is beside the point. The line stays one line, and where the task is done stays the word on the row.
  */
-export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'first' | 'nextActor' | 'stalled'> }) {
+export function WorkWhy({ task, origin }: { task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'first' | 'nextActor' | 'stalled'>; origin?: string }) {
   return <>
-    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{task.why}<WorkFailureLine words={task} /></p>
+    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{task.why}<WorkFailureLine words={task} />
+      {origin && <span className={styles.whyGoal}> · {origin}</span>}</p>
     {task.said && <WorkSaid said={task.said} />}
     {task.more && <WorkMore text={task.more} />}
   </>;
@@ -68,8 +72,8 @@ export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'm
  * One line that can be read in full; a second line says why the task is in its state, whatever the state, for every task that is not over.
  *
  * The project is where the task is done, and on the row it is one small word: pressing it lists the tasks of that
- * project (`onProject`). Where a task is listed away from what it is kept under, a last line says the goal it counts
- * for (`origin`).
+ * project (`onProject`). Where a task is listed away from what it is kept under, the second line ends with the goal it
+ * counts for (`origin`): a task that is not over always has that line, and only such a task is listed away from its goal.
  */
 export function WorkTaskCard({ task, now, origin, below, fresh, onOpen, onOwner, onClaim, onNote, onReopen, onProject, children }: {
   task: WorkTaskView; now: number; origin?: string;
@@ -100,9 +104,8 @@ export function WorkTaskCard({ task, now, origin, below, fresh, onOpen, onOwner,
         </span>
       </span>
     </div>
-    {task.why && <WorkWhy task={task} />}
+    {task.why && <WorkWhy task={task} origin={origin} />}
     {task.closedBy && <p className={styles.why}>{task.closedBy}</p>}
-    {origin && <p className={styles.origin}>属于：{origin}</p>}
     {children}
   </li>;
 }
