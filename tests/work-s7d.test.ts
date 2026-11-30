@@ -8,7 +8,8 @@ import { CodexAdapter, codexDetail } from '../desktop/main/agent-bridge/codex';
 import { JsonRpcProcess } from '../desktop/main/agent-bridge/json-rpc';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, agentNoReply, agentUnreachable, type AgentAdapter } from '../desktop/main/agent-bridge/types';
-import { WorkBoardView } from '../desktop/renderer/app/components/work-board';
+import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
+import { workListed, workPlace } from './support/work-home';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import { WorkBoardModel, workDraftFromSentence, workEventWords, workFailureWords, workTimeline, type WorkBoardViewId } from '../desktop/renderer/app/models/work-board';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
@@ -166,12 +167,13 @@ async function liveBoard(adapters?: AgentAdapter[]) {
   };
   return { ...fixture, ...played, work, board, project, patrol, report, note, yours, self, toCodex, press, send, back, eventsOf, launchOf };
 }
-const render = (board: WorkBoardModel) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: Date.now() }));
-const show = (board: WorkBoardModel, view: WorkBoardViewId) => {
-  board.filter = { state: 'open', owner: '', project: '' };
-  board.show(view);
-  return render(board);
-};
+const render = (board: WorkBoardModel, initial?: WorkBoardInitial) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: Date.now(), initial }));
+/**
+ * The part of the page that lists the tasks of one pick. There is no menu of views (SPEC-UX2): what waits for the reader
+ * (`mine`) is the block 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the block 在进行 with
+ * every goal opened, and `all` is the page 全部 (`workPlace`).
+ */
+const show = (board: WorkBoardModel, view: WorkBoardViewId) => workListed(render(board, workPlace(board, view)), view);
 const opened = async (board: WorkBoardModel, id: string) => { await board.load(); board.open(id); return render(board); };
 const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*card[^"]*" data-state="([^"]*)">.*?<\/li>/gs)]
   .map(([whole]) => [/<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(whole)![1], whole] as const));

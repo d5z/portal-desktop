@@ -276,8 +276,14 @@ try {
     await header.getByRole('button',{name:'Work 首页',exact:true}).click();
     await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
   };
+  // SPEC-UX2：没有左边的四个视图了。「全部」是首页右上角的一个文字入口；已经在「全部」上就不用再点，开着任务详情时先回首页。
   const showAll=async()=>{
-    await page.getByRole('navigation',{name:'任务视图'}).getByRole('button',{name:/^全部/}).click();
+    const filters=page.getByRole('group',{name:'筛选',exact:true});
+    if(await filters.isVisible()) return;
+    const entry=page.getByRole('button',{name:/^全部任务/});
+    if(!await entry.isVisible()) await home();
+    await entry.click();
+    await filters.waitFor();
   };
   const openLoose=async pattern=>{
     await home();
@@ -906,7 +912,7 @@ try {
   await page.screenshot({path:path.join(output,'dispatch-started-light.png')});
   // 验（S7a 第 12 条）：左边对话、右边任务的窄分栏里，任务行不横向溢出：列表区没有横向滚动，每一行、每一行上的时间和快捷动作都在列表区右边界以内。
   const narrowFit=await page.evaluate(()=>{
-    const main=document.querySelector('nav[aria-label="任务视图"]').nextElementSibling;
+    const main=document.querySelector('form[aria-label="一句话派任务"]').parentElement;
     const right=main.getBoundingClientRect().right-parseFloat(getComputedStyle(main).paddingRight);
     const rows=[...main.querySelectorAll('li[data-state]')];
     const ends=rows.flatMap(row=>[...row.firstElementChild.lastElementChild.children]);

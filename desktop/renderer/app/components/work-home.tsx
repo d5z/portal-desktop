@@ -1,0 +1,101 @@
+import { useState, type ReactNode } from 'react';
+import { workAgo, type WorkHome, type WorkHomeRow, type WorkTaskView } from '../models/work-board';
+import styles from './work-board.module.scss';
+
+/** Draws the row of one task. `place` is the block the row is in: a task listed in two blocks has a row in each. */
+export type WorkCardOf = (task: WorkTaskView, place: 'waiting' | 'flight' | 'done' | 'all', show?: {
+  /** Say the goal the task counts for under it. */
+  origin?: boolean;
+  /** Leave the project off the row: the rows around it are under its name already. */
+  plain?: boolean;
+  below?: boolean; more?: ReactNode;
+}) => ReactNode;
+
+const Fold = ({ open }: { open: boolean }) => <svg className={styles.foldMark} data-open={open || undefined} width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+  <path d="M4 2.2 8.6 6 4 9.8Z" />
+</svg>;
+
+/**
+ * The home under the box: 等你, 在进行, 最近做完. There is one kind of row, a thing to be done. A goal is such a thing
+ * with more things under it: its row is in the same list as the row of a single task, as tall and in the same frame,
+ * and opens in place. Nothing here is a place to go to.
+ */
+export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onGoal }: {
+  home: WorkHome; now: number; card: WorkCardOf;
+  /** The task that was sent a moment ago. Under a goal that is folded, the row of the goal is marked for it. */
+  fresh?: string;
+  initial?: { expanded?: string[]; done?: boolean };
+  onProject: (id: string) => void;
+  /** Open the page of a goal. Absent where there is none to open. */
+  onGoal?: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState<readonly string[]>(initial?.expanded || []);
+  const toggle = (id: string) => setExpanded(expanded.includes(id) ? expanded.filter(row => row !== id) : [...expanded, id]);
+
+  const goal = (row: WorkHomeRow & { kind: 'goal' }) => {
+    const open = expanded.includes(row.goal.id);
+    // Where the tasks are done, when that is more than one place: a short list for each.
+    const places = [...new Set(row.tasks.map(task => task.project?.id || ''))];
+    return [
+      <li key={row.goal.id} className={!open && row.tasks.some(task => task.item.id === fresh) ? `${styles.group} ${styles.fresh}` : styles.group}>
+        <button type="button" className={styles.groupMain} aria-expanded={open} onClick={() => toggle(row.goal.id)}>
+          <span className={styles.groupLine}>
+            <span className={styles.fold}><Fold open={open} /></span>
+            <span className={styles.cardTitle}>{row.goal.title}</span>
+            <span className={styles.progress}>做完 {row.done}/{row.total}</span>
+            <span className={styles.cardTime}>最后动作 {workAgo(row.lastActionAt, now)}</span>
+          </span>
+          {(row.goal.outcome || !!row.waiting) && <span className={styles.groupNote}>
+            {row.goal.outcome && <span className={styles.outcome}>{row.goal.outcome}</span>}
+            {!!row.waiting && <span>{row.goal.outcome && '· '}{row.waiting} 件等你（在上面）</span>}
+          </span>}
+        </button>
+      </li>,
+      ...(open ? places.flatMap(id => {
+        const tasks = row.tasks.filter(task => (task.project?.id || '') === id), project = tasks[0].project;
+        return [
+          ...(places.length > 1 ? [<li key={`${row.goal.id}:${id}`} className={styles.segment}>
+            {project ? <button type="button" className={styles.address} title={project.directory} aria-label={`在「${project.name}」里做。点开看这个项目的任务`}
+              onClick={() => onProject(project.id)}>{project.name}</button> : '没有项目目录'}
+          </li>] : []),
+          ...tasks.map(task => card(task, 'flight', { below: true, plain: places.length > 1 })),
+        ];
+      }) : []),
+      ...(open && onGoal ? [<li key={`${row.goal.id}:page`} className={styles.groupEnd}>
+        <button type="button" className={styles.link} onClick={() => onGoal(row.goal.id)}>打开目标页</button>
+      </li>] : []),
+    ];
+  };
+
+  const task = (row: WorkHomeRow & { kind: 'task' }) => {
+    if (!row.children.length) return [card(row.task, 'flight')];
+    const id = row.task.item.id, open = expanded.includes(id);
+    const left = row.children.filter(child => child.state !== 'done' && child.state !== 'cancelled');
+    const count = `含 ${row.children.length} 件子任务`;
+    return [
+      card(row.task, 'flight', {
+        more: left.length ? <button type="button" className={styles.foldLine} aria-expanded={open} onClick={() => toggle(id)}>
+          <Fold open={open} />{left.length < row.children.length ? `${count}，还有 ${left.length} 件没完` : count}
+        </button> : <p className={styles.origin}>{count}，都结束了</p>,
+      }),
+      ...(open ? left.map(child => card(child, 'flight', { below: true })) : []),
+    ];
+  };
+
+  return <>
+    {home.waiting.length ? <section className={styles.block} data-block="waiting" aria-labelledby="work-block-waiting">
+      <h2 id="work-block-waiting" className={styles.blockTitle}>等你 <span className={styles.meta}>{home.waiting.length}</span></h2>
+      <ul className={styles.cards}>{home.waiting.map(row => card(row, 'waiting', { origin: true }))}</ul>
+    </section> : <p className={styles.quiet} role="status">现在没有等你的事。</p>}
+    {!!home.inFlight.length && <section className={styles.block} data-block="flight" aria-labelledby="work-block-flight">
+      <h2 id="work-block-flight" className={styles.blockTitle}>在进行 <span className={styles.meta}>{home.inFlight.length}</span></h2>
+      <ul className={styles.cards}>{home.inFlight.flatMap(row => row.kind === 'goal' ? goal(row) : task(row))}</ul>
+    </section>}
+    {!!home.recentDone.length && <section className={styles.block} data-block="done" aria-label="最近做完">
+      <details className={styles.recent} open={initial?.done}>
+        <summary>最近做完 {home.recentDone.length} 件<span aria-hidden="true"> ›</span></summary>
+        <ul className={styles.cards}>{home.recentDone.map(row => card(row, 'done'))}</ul>
+      </details>
+    </section>}
+  </>;
+}

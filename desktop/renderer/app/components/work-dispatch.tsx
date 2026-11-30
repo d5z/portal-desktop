@@ -15,8 +15,10 @@ export interface WorkDispatched { id: string; title: string; missing: ReturnType
  * One sentence in, a task out. The task exists the moment the sentence is sent: nothing is confirmed first. What the
  * sentence left out is said under the box, and the card of the new task is where it is changed or cancelled.
  */
-export function WorkDispatch({ data, projectId, busy, initialSentence = '', initialSent, onDispatch, onOpen }: {
+export function WorkDispatch({ data, projectId, busy, placeholder = '一句话说清：让谁做什么，做到什么算完', initialSentence = '', initialSent, onDispatch, onOpen }: {
   data: Pick<WorkBoardData, 'people' | 'projects'>; projectId: string; busy: boolean;
+  /** What the empty box shows. Before there is any task it is a whole sentence to copy from. */
+  placeholder?: string;
   initialSentence?: string; initialSent?: WorkDispatched;
   /** Makes the task and answers its ID. */
   onDispatch: (draft: WorkDispatchDraft) => Promise<string | undefined>;
@@ -34,7 +36,7 @@ export function WorkDispatch({ data, projectId, busy, initialSentence = '', init
       setSentence('');
     });
   }}>
-    <input aria-label="一句话派任务" value={sentence} maxLength={400} placeholder="一句话说清：让谁做什么，做到什么算完"
+    <input aria-label="一句话派任务" value={sentence} maxLength={400} placeholder={placeholder}
       onChange={event => setSentence(event.target.value)} />
     <button type="submit" className={styles.primary} disabled={busy || !sentence.trim()}>派出去</button>
     {sent && <p className={styles.dispatched} role="status">

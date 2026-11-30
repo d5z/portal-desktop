@@ -64,19 +64,31 @@ export function WorkWhy({ task }: { task: Pick<WorkTaskView, 'why' | 'said' | 'm
   </>;
 }
 
-/** One line that can be read in full; a second line says why the task is in its state, whatever the state, for every task that is not over. */
-export function WorkTaskCard({ task, now, onOpen, onOwner, onClaim, onNote, onReopen, children }: {
-  task: WorkTaskView; now: number;
+/**
+ * One line that can be read in full; a second line says why the task is in its state, whatever the state, for every task that is not over.
+ *
+ * The project is where the task is done, and on the row it is one small word: pressing it lists the tasks of that
+ * project (`onProject`). Where a task is listed away from what it is kept under, a last line says the goal it counts
+ * for (`origin`).
+ */
+export function WorkTaskCard({ task, now, origin, below, fresh, onOpen, onOwner, onClaim, onNote, onReopen, onProject, children }: {
+  task: WorkTaskView; now: number; origin?: string;
+  /** The row is listed under the row of a goal or of the task above it. */
+  below?: boolean;
+  /** The task was sent a moment ago: its row is marked for the reader to find. */
+  fresh?: boolean;
   onOpen: () => void; onOwner: () => void; onClaim: () => void; onNote: () => void;
   /** Given for a closed task: the reader takes the close back. */
-  onReopen?: () => void; children?: ReactNode;
+  onReopen?: () => void; onProject?: () => void; children?: ReactNode;
 }) {
-  return <li className={styles.card} data-state={task.state}>
+  return <li className={[styles.card, below && styles.below, fresh && styles.fresh].filter(Boolean).join(' ')} data-state={task.state}>
     <div className={styles.cardRow}>
       <button type="button" className={styles.cardMain} onClick={onOpen}>
         <WorkStateMark state={task.state} label={task.label} />
         <span className={styles.cardTitle}>{task.item.title}</span>
       </button>
+      {task.project && onProject && <button type="button" className={styles.address} title={task.project.directory}
+        aria-label={`在「${task.project.name}」里做。点开看这个项目的任务`} onClick={onProject}>{task.project.name}</button>}
       <WorkOwnerButton owner={task.owner} onClick={onOwner} />
       <span className={styles.cardEnd}>
         <span className={styles.cardTime}>最后动作 {workAgo(task.lastActionAt, now)}</span>
@@ -90,6 +102,7 @@ export function WorkTaskCard({ task, now, onOpen, onOwner, onClaim, onNote, onRe
     </div>
     {task.why && <WorkWhy task={task} />}
     {task.closedBy && <p className={styles.why}>{task.closedBy}</p>}
+    {origin && <p className={styles.origin}>属于：{origin}</p>}
     {children}
   </li>;
 }

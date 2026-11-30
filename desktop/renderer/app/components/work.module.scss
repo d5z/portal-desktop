@@ -135,6 +135,7 @@
   align-items: center;
   gap: 4px;
 }
+
 // The way into 「规则与设置」. The dot says the Being changed something the reader has not seen; the label says how many.
 .header .rulesEntry {
   position: relative;
@@ -1159,7 +1160,10 @@
     color: var(--text);
     font-weight: 650;
   }
-  span { display: inline-flex; gap: 3px; }
+  span {
+    display: inline-flex;
+    gap: 3px;
+  }
 }
 .goalPicker { display: none; }
 .goalContent {

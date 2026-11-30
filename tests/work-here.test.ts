@@ -12,6 +12,7 @@ import { workHere, workHereCap, type WorkHere } from '../desktop/main/portal/wor
 import type { WorkItems } from '../desktop/main/portal/work-items';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
 import { WorkBoardView } from '../desktop/renderer/app/components/work-board';
+import { workListed, workPlace } from './support/work-home';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import { WorkBoardModel, workTaskView, workViewTasks } from '../desktop/renderer/app/models/work-board';
 import { ChatState } from '../desktop/renderer/chat/models/chat';
@@ -674,7 +675,7 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
     const data = { items: [view, await read(own)], runs: [], events: [], decisions: [], verdicts: (await stored()).verdicts!, goals: [], projects: [], people: [] };
     const tasks = data.items.map(row => workTaskView(data, row));
     expect(tasks[0]).toMatchObject({ state: 'doing', label: '在做', nextActor: 'being', active: false, why: '全部检查已通过，等 Judy 交代做完' });
-    const filter = { state: 'open', owner: '', project: '' } as const;
+    const filter = { state: 'open', owner: '', project: '', goal: '' } as const;
     expect(workViewTasks(tasks, 'doing', filter).map(row => row.item.id)).toEqual([id]);
     expect(workViewTasks(tasks, 'mine', filter).map(row => row.item.id)).toEqual([own]);
     // A run that is out says so on its card too (S7a 1.5): every task that is not over carries the task service's sentence.
@@ -695,9 +696,8 @@ describe('2.1 a task a Being owns whose checks all passed', () => {
     vi.spyOn(board, 'data', 'get').mockReturnValue({ ...sample, items: sample.items.map(row => row === mail ? { ...mail, owner: { kind: 'being', id: 't_judy', display: 'Judy', since: 1 } } : row) });
     expect(board.tasks.find(row => row.item.id === mail.id)).toMatchObject({ state: 'doing', nextActor: 'being', active: false, why: '全部检查已通过，等 Judy 交代做完' });
     const card = (view: 'mine' | 'doing' | 'all') => {
-      board.filter = { state: 'open', owner: '', project: '' };
-      board.show(view);
-      const html = renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now }));
+      // Where the tasks of that pick are listed since SPEC-UX2: 等你 and 在进行 on the home, and the page 全部 (`workPlace`).
+      const html = workListed(renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now, initial: workPlace(board, view) })), view);
       return new RegExp(`<li[^>]*data-state="[^"]*"[^>]*>(?:(?!</li>).)*${mail.title}(?:(?!</li>).)*</li>`, 's').exec(html)?.[0];
     };
     for (const view of ['doing', 'all'] as const) {

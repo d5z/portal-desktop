@@ -32,9 +32,12 @@ export interface WorkBoardData {
 /** 发生了什么 / 为什么 / 下一步点哪里. Every failure the board shows carries all three. */
 export interface WorkProblem { what: string; why: string; next: string }
 
-export const workBoardViews = [['mine', '该我动'], ['doing', '在做'], ['unclaimed', '待认领'], ['all', '全部']] as const;
-export type WorkBoardViewId = typeof workBoardViews[number][0];
-export interface WorkBoardFilter { state: 'open' | WorkUiState; owner: string; project: string }
+/** The ways `workViewTasks` picks tasks out. None of them is a place to go to: the home reads them for its blocks, and 全部 is the last. */
+export type WorkBoardViewId = 'mine' | 'doing' | 'unclaimed' | 'all';
+/** The two pages of the board: the home, and every task behind its filters. */
+export type WorkBoardPage = 'home' | 'all';
+/** `project` and `goal` are an ID, `unassigned` for the tasks that have none, or empty for all of them. */
+export interface WorkBoardFilter { state: 'open' | WorkUiState; owner: string; project: string; goal: string }
 
 export interface WorkTaskView {
   item: WorkBoardItem;
@@ -76,6 +79,7 @@ export interface WorkTaskView {
   /** Who judged the task done, when it was a Being and not the reader: 「Judy 判定做完」. Empty otherwise. */
   closedBy: string;
   project?: WorkProject;
+  /** The goal the task counts for (`workGoalOf`). */
   goal?: WorkGoal;
 }
 export interface WorkCheck { criterion: WorkCriterion; index: number; verdict?: WorkVerdict; history: WorkVerdict[] }
@@ -204,8 +208,19 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
     active: !!item.activeRun || (!lost && runs.some(active)),
     lastActionAt: Math.max(item.updatedAt, ...data.events.filter(event => event.workId === item.id).map(event => event.at)),
     rounds: Math.max(item.runIds.length, item.executions?.length || 0),
-    goal: data.goals.find(goal => goal.id === project?.goalId),
+    goal: workGoalOf(item, data),
   };
+}
+
+/**
+ * The goal a task counts for. A task has no goal of its own: its project is under a goal or is not. A task below another
+ * that has no such project counts for the goal of the task above it.
+ */
+export function workGoalOf(item: Pick<WorkBoardItem, 'projectId' | 'parentId'>, data: Pick<WorkBoardData, 'items' | 'projects' | 'goals'>): WorkGoal | undefined {
+  const goalId = data.projects.find(project => project.id === item.projectId)?.goalId;
+  const goal = data.goals.find(row => row.id === goalId);
+  const above = goal || !item.parentId ? undefined : data.items.find(row => row.id === item.parentId);
+  return goal || (above && workGoalOf(above, data));
 }
 
 /**
@@ -361,9 +376,54 @@ export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardVie
   if (view === 'unclaimed') return tasks.filter(task => (!task.item.owner || task.item.owner.kind === 'unclaimed') && !finished(task))
     .sort((a, b) => (a.item.owner?.since ?? 0) - (b.item.owner?.since ?? 0));
   return tasks.filter(task => (filter.state === 'open' ? !finished(task) : task.state === filter.state)
-    && (!filter.owner || task.owner === filter.owner) && (!filter.project || (task.item.projectId || 'unassigned') === filter.project))
+    && (!filter.owner || task.owner === filter.owner) && (!filter.project || (task.item.projectId || 'unassigned') === filter.project)
+    && (!filter.goal || (task.goal?.id || 'unassigned') === filter.goal))
     .sort((a, b) => byState(a, b) || b.lastActionAt - a.lastActionAt);
 }
+
+/**
+ * One row of 在进行. A goal with tasks that are not over is one row: `tasks` are those, `done` of `total` counts every
+ * task under the goal but the cancelled ones, and `waiting` is how many of them wait for the reader. A task under no
+ * goal and below no other task is a row too, and the tasks below it (`children`) are on it, never rows of their own.
+ */
+export type WorkHomeRow =
+  | { kind: 'goal'; goal: WorkGoal; tasks: WorkTaskView[]; done: number; total: number; waiting: number; lastActionAt: number }
+  | { kind: 'task'; task: WorkTaskView; children: WorkTaskView[] };
+/** The home in three lists, by who has to move: the reader, somebody else, nobody any more. */
+export interface WorkHome { waiting: WorkTaskView[]; inFlight: WorkHomeRow[]; recentDone: WorkTaskView[] }
+const everyOpen: WorkBoardFilter = { state: 'open', owner: '', project: '', goal: '' };
+/**
+ * What the home shows. 等你 is every task that waits for the reader, wherever it is kept: under a goal, below another
+ * task. 在进行 is what is not over and not in 等你, one row for a goal and one for a task that stands alone, newest
+ * action first. A goal stays a row while any task under it is not over, also when all of those wait for the reader:
+ * its row says how many do. 最近做完 is the ten tasks that were done last.
+ */
+export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals'>): WorkHome {
+  const open = workViewTasks(tasks, 'all', everyOpen);
+  const moving = (task: WorkTaskView) => !finished(task) && task.nextActor !== 'you';
+  const goals = data.goals.flatMap((goal): WorkHomeRow[] => {
+    const under = tasks.filter(task => task.goal?.id === goal.id), left = open.filter(task => task.goal?.id === goal.id);
+    return left.length ? [{
+      kind: 'goal', goal, tasks: left, done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length,
+      waiting: left.filter(task => task.nextActor === 'you').length, lastActionAt: Math.max(...under.map(task => task.lastActionAt)),
+    }] : [];
+  });
+  // A task under no goal is below no task that is under one: it would count for that goal too. So the tasks above it are all here.
+  const loose = tasks.filter(task => !task.goal);
+  const above = (task: WorkTaskView) => loose.find(row => row.item.id === task.item.parentId);
+  const root = (task: WorkTaskView): WorkTaskView => { const up = above(task); return up ? root(up) : task; };
+  const alone = loose.filter(task => !above(task))
+    .map((task): WorkHomeRow & { kind: 'task' } => ({ kind: 'task', task, children: loose.filter(row => row !== task && root(row) === task) }))
+    .filter(row => [row.task, ...row.children].some(moving));
+  const at = (row: WorkHomeRow) => row.kind === 'goal' ? row.lastActionAt : Math.max(row.task.lastActionAt, ...row.children.map(task => task.lastActionAt));
+  return {
+    waiting: workViewTasks(tasks, 'mine', everyOpen),
+    inFlight: [...goals, ...alone].sort((a, b) => at(b) - at(a)),
+    recentDone: tasks.filter(task => task.state === 'done').sort((a, b) => b.item.closed!.at - a.item.closed!.at).slice(0, 10),
+  };
+}
+/** Nothing to show yet: no task and no goal. A project alone is a directory with nothing to do in it, and the reader still starts from nothing. */
+export const workHomeEmpty = (data: Pick<WorkBoardData, 'items' | 'goals'>) => !data.items.length && !data.goals.length;
 
 /** One row per criterion: the latest judgement on `version`, and everything said about it before. */
 export function workChecks(data: Pick<WorkBoardData, 'verdicts'>, item: WorkBoardItem, version: number): WorkCheck[] {
@@ -421,6 +481,16 @@ export function workDraftFromSentence(sentence: string, data: Pick<WorkBoardData
     body = rest.slice(name.length).replace(/^\s*(?:来|去|帮我|帮忙|负责)?[\s，,：:]*/, '');
     break;
   }
+  // Who does it can also be said after what is to be done, in a clause that says nothing else: 「…，Codex 来做，…」.
+  if (!owner) for (const person of data.people) {
+    if (person.kind === 'unclaimed') continue;
+    const names = (person.kind === 'human' ? ['我自己', '我'] : [person.display]).map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    const clause = new RegExp(`[，,]\\s*(?:由|让|请|交给)?\\s*(?:${names})\\s*(?:来做|去做|负责|来|做)\\s*(?=$|[，,；;。])`, 'i').exec(body);
+    if (!clause) continue;
+    owner = person;
+    body = body.slice(0, clause.index) + body.slice(clause.index + clause[0].length);
+    break;
+  }
   let what = body, done = '';
   const marker = /[，,；;。]\s*(?:做到|要求|直到|保证|标准是)\s*/.exec(body);
   const tail = marker ? undefined : /[，,；;]\s*([^，,；;]+?)\s*(?:就|才)?算(?:做)?完/.exec(body);
@@ -465,8 +535,8 @@ const whyFailed = (failure: unknown) => !(failure instanceof WorkRequestFailure)
 const seenKey = (endpoint: string) => `beings:work-seen:${endpoint}`;
 
 export class WorkBoardModel extends Store {
-  view: WorkBoardViewId = 'mine';
-  filter: WorkBoardFilter = { state: 'open', owner: '', project: '' };
+  page: WorkBoardPage = 'home';
+  filter: WorkBoardFilter = { state: 'open', owner: '', project: '', goal: '' };
   mode: 'live' | 'sample' = 'live';
   /** Why sample tasks are on screen instead of real ones. */
   sampleWhy?: WorkProblem;
@@ -497,11 +567,13 @@ export class WorkBoardModel extends Store {
   private liveCache?: { snapshot: unknown; events: WorkEvent[]; decisions: WorkDecision[]; being?: WorkPerson; data: WorkBoardData };
   private taskCache?: { data: WorkBoardData; tasks: WorkTaskView[] };
 
-  constructor(readonly work: WorkModel, private readonly now: () => number = Date.now) { super(); }
+  /** `sampleOf` makes the sample tasks: the ones of `workSample`, or another set of them for a preview. */
+  constructor(readonly work: WorkModel, private readonly now: () => number = Date.now, private readonly sampleOf: (now: number) => WorkBoardData = workSample) { super(); }
 
   get openId() { return this.work.itemId; }
   open(id: string) { this.problem = undefined; this.leaveRules(); this.work.select(id); this.changed(); }
-  show(view: WorkBoardViewId) { this.view = view; this.problem = undefined; this.leaveRules(); if (this.openId) this.work.select(''); this.changed(); }
+  /** Go to the home or to 全部. Whatever was open over it, a task or 「规则与设置」, is put away. */
+  show(page: WorkBoardPage) { this.page = page; this.problem = undefined; this.leaveRules(); if (this.openId) this.work.select(''); this.changed(); }
   /** The settings, the keywords and the rules: the task service's, or the sample ones. Absent until they are read. */
   get settings() { return this.mode === 'sample' ? this.sample?.settings : this.config; }
   /** The authorization rules of this Being, revoked ones too. */
@@ -536,7 +608,7 @@ export class WorkBoardModel extends Store {
     this.changed();
   }
   /** 全部, narrowed to one project. */
-  showProject(id: string) { this.filter = { state: 'open', owner: '', project: id }; this.show('all'); }
+  showProject(id: string) { this.filter = { state: 'open', owner: '', project: id, goal: '' }; this.show('all'); }
 
   get data(): WorkBoardData {
     if (this.mode === 'sample' && this.sample) return this.sample;
@@ -668,8 +740,10 @@ export class WorkBoardModel extends Store {
     this.sampleWhy = why;
     this.partial = undefined;
     if (this.sample) return;
-    this.sample = workSample(this.now());
-    this.catchUp = { events: this.sample.events.slice(-workSampleAwayCount), missing: 0, open: false };
+    this.sample = this.sampleOf(this.now());
+    // The newest updates of the sample arrived while the reader was away. A sample with no update has none to count.
+    const away = this.sample.events.slice(-workSampleAwayCount);
+    this.catchUp = away.length ? { events: away, missing: 0, open: false } : undefined;
   }
   showSample() {
     this.preferSample = true;
@@ -853,6 +927,15 @@ export class WorkBoardModel extends Store {
         this.record(data, item.id, 'work_updated', workdir === undefined ? '你改了「要做什么」' : '你改了「要做什么」和工作目录');
       });
   }
+  /**
+   * Put a project under a goal. A task has no goal of its own, so this is how a task comes to count for one: every
+   * task of the project does from then on.
+   */
+  linkGoal(projectId: string, goalId: string) {
+    return this.act('没能归到这个目标下', '项目还是原样。再点一次「归进去」。',
+      () => this.work.linkProject(projectId, goalId),
+      data => { data.projects = data.projects.map(project => project.id === projectId ? { ...project, goalId } : project); });
+  }
   complete(task: WorkTaskView) {
     return this.act('没能标记完成', '检查结果都还在。点「再试一次」，或再点一次「标记完成」。',
       () => this.request(`items/${task.item.id}/complete`, '标记完成', 'POST', { source: 'human_confirmed' }),
@@ -961,7 +1044,7 @@ export class WorkBoardModel extends Store {
       return created.id;
     } catch (failure) {
       if (created) await this.load();
-      this.problem = { what: step, why: whyFailed(failure), next: created ? '在「全部」里打开这个任务，把缺的补上。' : '这句话还在输入框里，点「再试一次」重新派。' };
+      this.problem = { what: step, why: whyFailed(failure), next: created ? '任务已经在列表里：打开它，把缺的补上。' : '这句话还在输入框里，点「再试一次」重新派。' };
       return;
     } finally { this.busy = false; this.changed(); }
   }

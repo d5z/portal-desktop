@@ -48,6 +48,7 @@ export function Work({ app }: { app: AppModel }) {
   const [deleting, setDeleting] = useState<{ id: string; title: string; endpoint: string }>();
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [newGoal, setNewGoal] = useState(false);
   const openPlace = useCallback(({ view, id }: PlaceTarget) => {
     if (view === 'work') app.openWork(id);
     else app.navigate(view, id);
@@ -68,6 +69,8 @@ export function Work({ app }: { app: AppModel }) {
   const inSession = !work.importing && (work.creating || !!work.selectedId);
   const goalView = work.panel === 'goals' && !work.importing && !inSession;
   const onBoard = !work.importing && !inSession && !goalView;
+  // 「＋长期目标」 opens the goals with a blank one to fill in. Leaving the goals forgets that.
+  useEffect(() => { if (!goalView) setNewGoal(false); }, [goalView]);
   // Links that open a project land on 全部, narrowed to that project.
   // 「规则与设置」 gives way to whatever else is opened: an execution, the goals, the imports. A task opened from a link
   // already takes its place; this puts it away so that it does not come back when the task is closed.
@@ -85,12 +88,14 @@ export function Work({ app }: { app: AppModel }) {
   const codexThread = session?.tasks[0].executor === 'codex' ? session.tasks[0].nativeId : undefined;
   const activeGoal = goalView ? work.goal || (!work.goalId ? work.goals[0] : undefined) : undefined;
   const title = work.importing ? '导入 / 同步' : work.creating ? '直接开一次执行' : work.selectedId ? sessionItem?.title || sessionTitle
-    : goalView ? activeGoal?.title || '长期目标' : onBoard && board.rulesOpen ? '规则与设置' : board.task?.item.title || '任务';
-  const inDetail = work.importing || inSession || goalView || !!work.itemId || (onBoard && board.rulesOpen);
+    : goalView ? activeGoal?.title || '长期目标' : onBoard && board.rulesOpen ? '规则与设置' : board.task?.item.title || (board.page === 'all' ? '全部任务' : '任务');
+  // 全部 is one step in from the home, like a task is: 返回 leaves it.
+  const inDetail = work.importing || inSession || goalView || !!work.itemId || (onBoard && (board.rulesOpen || board.page === 'all'));
   const back = () => {
     if (work.importing) work.back();
     else if (onBoard && board.rulesOpen) board.closeRules();
     else if (work.selectedId && work.itemId) work.select(work.itemId);
+    else if (onBoard && !work.itemId && board.page === 'all') board.show('home');
     else { if (goalView) work.goalId = ''; work.projectId = ''; work.openPanel('items'); }
     headingRef.current?.focus({ preventScroll: true });
   };
@@ -114,9 +119,11 @@ export function Work({ app }: { app: AppModel }) {
     await app.api.copyText(value);
     app.toast(`${label}已复制`, true);
   });
+  // The sample tasks have no page to open and nothing to write to: a goal of theirs is not among the goals of the Being.
   const host: WorkBoardHost = {
-    openGoal: id => work.openGoals(id),
     ...(board.mode === 'live' ? {
+      openGoal: id => work.openGoals(id),
+      newGoal: () => { setNewGoal(true); work.openGoals(); },
       openRun: id => { work.select(id); work.projectId = ''; },
       taskActions: task => [
         { label: '让 Being 一起看', run: () => discuss(task) },
@@ -156,13 +163,13 @@ export function Work({ app }: { app: AppModel }) {
     <header className={styles.header}>
       {inDetail && <IconButton label="返回" onClick={back}><Icon name="back" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       <div className={styles.breadcrumb}>
-        {endpoint && <button type="button" className={styles.workspaceLabel} aria-label="Work 首页" onClick={() => { work.projectId = ''; work.openPanel('items'); if (board.rulesOpen) board.closeRules(); }}>Work</button>}
+        {endpoint && <button type="button" className={styles.workspaceLabel} aria-label="Work 首页" onClick={() => { work.projectId = ''; work.openPanel('items'); board.show('home'); }}>Work</button>}
         {endpoint && <Icon className={styles.breadcrumbArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />}
         {session && <WorkExecutorMark executor={work.currentExecutor} />}
         <h1 id="view-title" ref={headingRef} tabIndex={-1} title={endpoint ? title : undefined}>{endpoint ? title : 'Work'}</h1>
       </div>
       <div className={styles.headerActions}>
-        {/* On the board whatever it shows: each of the four views, a task, the sample tasks. */}
+        {/* On the board whatever it shows: the home, 全部, a task, the sample tasks. */}
         {endpoint && onBoard && <WorkRulesEntry board={board} />}
         {endpoint && session && <IconButton className={styles.refreshSession} label="重读这次执行" title={work.refreshingSession ? '正在重读…' : undefined}
           aria-busy={work.refreshingSession} aria-disabled={work.refreshingSession} onClick={() => void work.refresh({ session: true }).then(() => {
@@ -230,7 +237,7 @@ export function Work({ app }: { app: AppModel }) {
             : <div className={styles.notice}>{work.loading ? <p role="status">正在读这次执行…</p> : <WorkProblemNote problem={{
               what: '打不开这次执行的对话', why: work.snapshot ? '它不在当前读到的记录里，可能还没同步过来' : work.syncError || '任务服务还没有接通',
               next: '点左上角的返回回到任务；或在「更多」里点「导入 / 同步」。' }} />}</div>
-          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} projects={goalProjects} tasks={board.tasks}
+          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} creating={newGoal} projects={goalProjects} tasks={board.tasks}
             openProject={id => { board.showProject(id); work.openPanel('items'); }} openTask={id => work.select(id)}
             addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={discussGoal} toastError={app.toastError} />
           : <WorkBoard board={board} host={host} />}

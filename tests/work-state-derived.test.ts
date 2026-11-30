@@ -382,7 +382,7 @@ describe('the page', () => {
     expect(new Set(tasks.map(task => task.state))).toEqual(new Set(Object.keys(workUiStates)));
     for (const task of tasks) expect(task.label).toBe(workUiStates[task.state]);
     const order = (rows: typeof tasks) => rows.map(task => workUiStateOrder[task.state]);
-    const open = workViewTasks(tasks, 'all', { state: 'open', owner: '', project: '' });
+    const open = workViewTasks(tasks, 'all', { state: 'open', owner: '', project: '', goal: '' });
     expect(order(open)).toEqual([...order(open)].sort((a, b) => a - b));
     expect(open.some(task => task.state === 'queued')).toBe(true);
     expect(open.some(task => task.state === 'done' || task.state === 'cancelled')).toBe(false);

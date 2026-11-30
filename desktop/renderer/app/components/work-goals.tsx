@@ -9,8 +9,12 @@ import styles from './work.module.scss';
 
 const goalSummaryStates = ['doing', 'waiting_you', 'waiting_check'] as const;
 
-export function WorkGoalsPanel({ work, projects, tasks, openProject, openTask, addDirectory, discuss, toastError }: {
+const blank = (): { id: string; fields: WorkGoalFields; version?: number } => ({ id: '', fields: { title: '', outcome: '', acceptanceCriteria: [], status: 'active' } });
+
+export function WorkGoalsPanel({ work, creating = false, projects, tasks, openProject, openTask, addDirectory, discuss, toastError }: {
   work: WorkModel;
+  /** Open with a blank goal to fill in: the reader came here to make one. */
+  creating?: boolean;
   openProject: (id: string) => void;
   openTask: (id: string) => void;
   projects: Array<WorkProject & { total: number; completed: number }>;
@@ -21,7 +25,7 @@ export function WorkGoalsPanel({ work, projects, tasks, openProject, openTask, a
 }) {
   const goal = work.goal || (!work.goalId ? work.goals[0] : undefined);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [editor, setEditor] = useState<{ id: string; fields: WorkGoalFields; version?: number }>();
+  const [editor, setEditor] = useState(creating ? blank : undefined);
   const [projectId, setProjectId] = useState('');
   const [busy, setBusy] = useState(false);
   const editing = !!editor;
@@ -33,7 +37,7 @@ export function WorkGoalsPanel({ work, projects, tasks, openProject, openTask, a
   const begin = (existing?: WorkGoal) => {
     setEditor(existing ? { id: existing.id, version: existing.version, fields: {
       title: existing.title, outcome: existing.outcome, acceptanceCriteria: existing.acceptanceCriteria, status: existing.status,
-    } } : { id: '', fields: { title: '', outcome: '', acceptanceCriteria: [], status: 'active' } });
+    } } : blank());
   };
   const update = (fields: Partial<WorkGoalFields>) => setEditor(current => current && { ...current, fields: { ...current.fields, ...fields } });
   const perform = async (operation: () => Promise<void>) => {

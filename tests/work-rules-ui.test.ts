@@ -7,7 +7,7 @@ import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/co
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkRulesEntry, type WorkRulesInitial } from '../desktop/renderer/app/components/work-rules';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { WorkBoardModel, workBoardViews, workClock, workHanded, workTold } from '../desktop/renderer/app/models/work-board';
+import { WorkBoardModel, workClock, workHanded, workTold } from '../desktop/renderer/app/models/work-board';
 import { workSettingRefusals, workSettings, workThresholdOptions, type WorkDecision, type WorkEvent, type WorkSettingsView } from '../desktop/renderer/app/models/work-view';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
@@ -124,17 +124,18 @@ describe('1.1 the way in', () => {
     expect(labels).toEqual({ grace: '执行器多久没动静算失联', limit: '连续做完几件没人看就停下', hours: '没人看最多自己跑多久' });
   });
 
-  it('is a button in the page header on each of the four views and over the sample tasks, and opens the panel from any of them', async () => {
-    // The header is the Work page's own, outside the views: nothing a view shows takes the button away. It is there
-    // whenever the board is (a view, a task, the samples), and not on an execution, the goals or the imports.
+  // SPEC-UX2 §2: the board has two pages, the home and 全部, and no menu of four views. The button is over both.
+  it('is a button in the page header on both pages of the board and over the sample tasks, and opens the panel from either', async () => {
+    // The header is the Work page's own, outside the board: nothing a page of the board shows takes the button away. It is
+    // there whenever the board is (the home, 全部, a task, the samples), and not on an execution, the goals or the imports.
     const page = readFileSync('desktop/renderer/app/components/work.tsx', 'utf8');
     expect(page).toMatch(/<div className=\{styles\.headerActions\}>\s*(?:\{\/\*[^*]*\*\/\}\s*)?\{endpoint && onBoard && <WorkRulesEntry board=\{board\} \/>\}/);
     expect(page).toContain("const onBoard = !work.importing && !inSession && !goalView;");
 
     const board = await sampleBoard();
     expect(board.mode).toBe('sample');
-    for (const [view, name] of workBoardViews) {
-      board.show(view);
+    for (const name of ['home', 'all'] as const) {
+      board.show(name);
       expect(board.rulesOpen).toBe(false);
       expect(entry(board), name).toMatch(/^<button type="button"[^>]*>规则与设置/);
       expect(tabStops(entry(board)), name).toHaveLength(1);
@@ -143,11 +144,14 @@ describe('1.1 the way in', () => {
       expect(board.rulesOpen, name).toBe(true);
       const html = render(board);
       expect(html, name).toContain('<h2 id="work-rules-title" tabindex="-1">规则与设置</h2>');
-      // No view is the current one while the panel is up, and the button is.
-      expect(/<nav[^>]*aria-label="任务视图"[^>]*>.*?<\/nav>/s.exec(html)![0], name).not.toContain('aria-current');
+      // Nothing on the board is the current place while the panel is up, and the button is.
+      expect(html, name).not.toContain('aria-current');
       expect(entry(board), name).toContain('aria-current="page"');
-      // The four views are still there, and each of them puts the panel away.
-      expect(tabStops(html).slice(0, 4), name).toEqual(expect.arrayContaining([expect.stringContaining('该我动'), expect.stringContaining('在做'), expect.stringContaining('待认领'), expect.stringContaining('全部')]));
+      // The panel is there in place of the page, not over it; going to the page again puts the panel away.
+      expect(html, name).not.toMatch(/data-block=|aria-label="筛选"/);
+      board.show(name);
+      expect(board.rulesOpen, name).toBe(false);
+      expect(render(board), name).toMatch(name === 'home' ? /data-block="waiting"/ : /aria-label="筛选"/);
     }
     board.show('all');
     expect(board.rulesOpen).toBe(false);

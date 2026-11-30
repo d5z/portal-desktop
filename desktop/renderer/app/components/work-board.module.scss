@@ -1,7 +1,7 @@
 @use '../../shared/styles/mixins';
 
-// The Work board: four views, task cards, and the task detail. Every state is carried by a word
-// and a shape; colour only reinforces it, in both themes.
+// The Work board: the home in one column, every task behind its filters, and the task detail. Every state is carried
+// by a word and a shape; colour only reinforces it, in both themes.
 .board {
   --board-you: #a14d08;
   --board-you-surface: #a14d0812;
@@ -21,14 +21,6 @@
   font-size: 14px;
   line-height: 1.6;
   container: board / inline-size;
-
-  // A container cannot restyle itself, so the two-column layout lives one level in.
-  .layout {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-  }
 
   :where(button, input, select, textarea) {
     font: inherit;
@@ -140,47 +132,6 @@
   }
 }
 
-// Left navigation: the four views, ordered by who has to move.
-.views {
-  display: flex;
-  flex: 0 0 200px;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 10px;
-  border-inline-end: 1px solid var(--line);
-  overflow-y: auto;
-
-  > button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 38px;
-    border-color: transparent;
-    background: transparent;
-    text-align: start;
-
-    &[aria-current='page'] {
-      background: var(--selected);
-      font-weight: 600;
-    }
-  }
-}
-.count {
-  min-width: 20px;
-  color: var(--secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-
-  &[data-badge] {
-    padding: 0 6px;
-    border-radius: 10px;
-    background: var(--board-you);
-    color: var(--bg);
-    font-weight: 650;
-  }
-}
 .main {
   display: flex;
   flex: 1;
@@ -188,14 +139,77 @@
   flex-direction: column;
   gap: 14px;
 
-  // Left-aligned, and every child stops at one reading measure: centring the column leaves a band of nothing between
-  // the views and the list, which is a worse trade than a short line.
-  padding: 20px 24px 40px;
+  // One column in the middle of the pane. Every child starts at its left edge and stops at one reading measure, so
+  // the home, 全部 and a task begin in the same place.
+  padding: 20px max(24px, calc((100% - var(--board-measure)) / 2)) 40px;
   overflow-y: auto;
 
+  // A list is as tall as its rows and the column scrolls: left to shrink, a long list is cut off at the bottom of the pane.
   > * {
+    flex-shrink: 0;
     width: 100%;
     max-width: var(--board-measure);
+  }
+}
+
+// The home. Above the box: the title before there is anything, and the one way to 全部.
+.homeTop,
+.listHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+
+  > .link {
+    flex-shrink: 0;
+    margin-inline-start: auto;
+    color: var(--secondary);
+    font-size: 13px;
+  }
+}
+.welcome {
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.start {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.quiet {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+// The blocks of the home. A title is a word and a number, and nothing else.
+.block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.blockTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.recent {
+  > summary {
+    width: fit-content;
+    color: var(--secondary);
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+  &[open] > summary {
+    margin-bottom: 8px;
   }
 }
 .listTitle {
@@ -378,6 +392,9 @@
   border-radius: 12px;
   background: var(--bg);
 }
+.cards > li + li {
+  border-top: 1px solid var(--line);
+}
 .card {
   position: relative;
   padding: 0 4px;
@@ -386,13 +403,10 @@
   background: none;
   transition: background 120ms ease;
 
-  + .card {
-    border-top: 1px solid var(--line);
-  }
-
-  // A rail, not a second frame: the row that waits on the reader is the one the eye finds first.
-  &[data-state='waiting_you'],
-  &[data-state='waiting_check'] {
+  // A rail, not a second frame: the row that waits on the reader is the one the eye finds first. On the home that is
+  // every row of 等你, and no row of 在进行: a task listed there under its goal has its rail in 等你, above.
+  :where([data-block='waiting']) &,
+  &:where([data-state='waiting_you'], [data-state='waiting_check']):not(:where([data-block='flight']) *) {
     &::before {
       position: absolute;
       inset-block: 0;
@@ -426,6 +440,146 @@
     .cardTime {
       visibility: hidden;
     }
+  }
+}
+
+// A row listed under the row of its goal, or of the task above it, starts a step in.
+.below {
+  padding-inline-start: 26px;
+}
+
+// The task that was sent a moment ago, for as long as it takes to find it.
+.fresh {
+  animation: fresh 2s ease-out;
+}
+
+@keyframes fresh {
+  from {
+    background: var(--selected);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+// A goal is a row like a task: as tall, in the same frame, with no fill and no edge of its own. What tells it apart is
+// the triangle where a task has its state, and how far along it is at the end of the line.
+.group {
+  padding: 0 4px;
+  transition: background 120ms ease;
+
+  &:hover {
+    background: var(--hover);
+  }
+}
+.board .groupMain {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+}
+.groupLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+
+  .cardTitle {
+    flex: 1;
+  }
+}
+.fold {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+
+  // The column a task has its state in: the titles of both kinds of row start at one edge.
+  min-width: 86px;
+  color: var(--secondary);
+}
+.foldMark {
+  flex-shrink: 0;
+  transition: transform 120ms ease;
+
+  &[data-open] {
+    transform: rotate(90deg);
+  }
+}
+.progress {
+  flex-shrink: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.groupNote {
+  display: flex;
+  gap: 6px;
+  margin-top: -8px;
+  padding: 0 12px 12px calc(12px + 96px);
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.outcome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// Where the tasks under an open goal are done, when that is more than one place.
+.segment {
+  padding: 2px 12px 2px 26px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.groupEnd {
+  padding: 8px 12px 10px calc(16px + 96px);
+  font-size: 13px;
+}
+
+// 「含 2 件子任务」 on the row of a task that has tasks below it.
+.board .foldLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: -8px 0 8px calc(8px + 96px - 18px);
+  padding: 2px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+// The project is where a task is done: a small word on the row, and never more than that.
+.board .address {
+  flex-shrink: 0;
+  max-width: 160px;
+  min-height: 32px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border-color: transparent;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The goal a task counts for, where the task is listed away from it.
+.origin {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  .card & {
+    margin-top: -8px;
+    padding: 0 12px 12px calc(12px + 96px);
   }
 }
 
@@ -1064,21 +1218,23 @@
   .card:is(:hover, :focus-within) .cardTime {
     visibility: visible;
   }
+  .groupLine {
+    flex-wrap: wrap;
+    gap: 0 10px;
+    padding-bottom: 8px;
+
+    .cardTitle {
+      flex: 1 0 calc(100% - 96px - 80px);
+    }
+    .cardTime {
+      flex: 1 0 100%;
+      padding-inline-start: 96px;
+    }
+  }
 }
 
-// Narrow panes: the four views become a row above the list.
+// Narrow panes: the same one column, with less room around it.
 @container board (max-width: 640px) {
-  .board .layout {
-    flex-direction: column;
-  }
-  .views {
-    flex: 0 0 auto;
-    flex-flow: row wrap;
-    padding: 8px 12px;
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--line);
-    overflow: visible;
-  }
   .main {
     padding: 12px 12px 24px;
   }

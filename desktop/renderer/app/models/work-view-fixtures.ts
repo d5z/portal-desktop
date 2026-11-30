@@ -12,6 +12,9 @@
  * two tasks below it that are done), a task whose dispatch waits for the reader's word (the three answers), a setting
  * the Being changed and one the reader changed, a keyword the Being added and one the reader removed, a rule in force
  * and a revoked one, and a directory the Being registered by itself. What the Being did there the reader has not seen yet.
+ *
+ * `workSampleCases` are other sets of the same tasks, for the preview: none at all, the same tasks with no goal over
+ * them, and more of them under several goals.
  */
 import type { WorkProject } from '../../../shared/types';
 import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-board';
@@ -367,3 +370,93 @@ export function workSample(now: number): WorkBoardData {
 
   return { items, runs, events, decisions, verdicts, goals, projects, people, settings };
 }
+
+/**
+ * The sample in other shapes, by the name the preview asks for them with (`?case=`).
+ *
+ * `empty` has no task and no goal: the home before anything was sent. `nogoal` is the sample with no goal over any
+ * project. `multi` is the sample grown to three goals, of which one is all done, four projects, of which one is under
+ * no goal, and twenty-one tasks: some below another task, some under a goal and waiting for the reader, some in no project.
+ */
+export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number) => WorkBoardData> = {
+  empty: now => ({ ...workSample(now), items: [], runs: [], events: [], decisions: [], verdicts: [], goals: [], projects: [] }),
+  nogoal: now => {
+    const sample = workSample(now);
+    return { ...sample, goals: [], projects: sample.projects.map(project => ({ ...project, goalId: undefined })) };
+  },
+  multi: now => {
+    const sample = workSample(now);
+    const ago = (milliseconds: number) => now - milliseconds;
+    const goal = (id: string, title: string, outcome: string, status: WorkGoal['status'], at: number): WorkGoal => ({
+      id, title, outcome, acceptanceCriteria: [], status, version: 1, createdAt: at, updatedAt: at,
+      history: [{ title, outcome, acceptanceCriteria: [], version: 1, at }],
+    });
+    const aqingOwns = (since: number, reason: string) => {
+      const owner = { kind: 'being' as const, id: 't_sample_aqing', display: '阿青', since, reason };
+      return { owner, ownerHistory: [owner] };
+    };
+    const task = (fields: Partial<WorkBoardItem> & Pick<WorkBoardItem, 'id' | 'title' | 'createdAt'>): WorkBoardItem => ({
+      description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
+      updatedAt: fields.createdAt, runIds: [], artifacts: [], notes: [],
+      criteria: [{ id: `${fields.id}_c1`, text: '做出来的东西有人看过，能用', addedAt: fields.createdAt, addedBy: '你' }], ...fields,
+    });
+    const done = (at: number, reason: string) => ({ updatedAt: at, closed: { outcome: 'done' as const, at, by: aqing, reason } });
+    const shifts = 'work_sample_shifts';
+    return {
+      ...sample,
+      goals: [
+        ...sample.goals,
+        goal('goal_sample_billing', '把结算服务做稳', '月底结账那几天不出错，出了错能当天恢复。', 'active', ago(35 * day)),
+        goal('goal_sample_support', '把客服邮箱迁到新域名', '客户发到旧地址的信一封不丢。', 'done', ago(30 * day)),
+      ],
+      projects: [
+        ...sample.projects.map(project => project.id === 'proj_sample_billing' ? { ...project, goalId: 'goal_sample_billing' } : project),
+        { id: 'proj_sample_support', name: '客服邮箱', directory: '/Users/you/Projects/support-mail', createdAt: ago(30 * day), goalId: 'goal_sample_support' },
+        { id: 'proj_sample_tools', name: '内部工具', directory: '/Users/you/Projects/tools', createdAt: ago(15 * day) },
+      ],
+      items: [
+        ...sample.items,
+        // Under the first goal, and nobody waits for the reader on it.
+        task({
+          id: 'work_sample_signup', title: '注册页换成新版表单', createdAt: ago(26 * hour), updatedAt: ago(12 * minute),
+          projectId: 'proj_sample_site', executor: 'claude', goal: '注册只填邮箱和密码两项。',
+          ...aqingOwns(ago(26 * hour), '表单字段定了，由阿青派给 Claude'),
+          runIds: ['sub_sample_signup_1'], activeRun: { taskId: 'sub_sample_signup_1', submittedAt: ago(12 * minute) },
+        }),
+        // The third goal: everything under it is done, so it is no row of 在进行.
+        task({
+          id: 'work_sample_forward', title: '旧地址的来信自动转到新地址', createdAt: ago(12 * day), projectId: 'proj_sample_support',
+          ...aqingOwns(ago(12 * day), '转发规则由阿青来配'), ...done(ago(8 * day), '发了十封测试信，都转到了'),
+        }),
+        task({
+          id: 'work_sample_signature', title: '把回信的签名换成新域名', createdAt: ago(10 * day), projectId: 'proj_sample_support',
+          ...aqingOwns(ago(10 * day), '模板由阿青来改'), ...done(ago(6 * day), '五个模板都换了'),
+        }),
+        // A project under no goal: a task with two below it, one of them done.
+        task({
+          id: shifts, title: '给值班表加自动排班', createdAt: ago(3 * day), updatedAt: ago(2 * hour), projectId: 'proj_sample_tools',
+          goal: '每周一自动排出下一周的值班表。', ...aqingOwns(ago(3 * day), '要拆成两件来做，由阿青跟'),
+        }),
+        task({
+          id: 'work_sample_shifts_rule', title: '把排班规则写成配置', createdAt: ago(3 * day), parentId: shifts, projectId: 'proj_sample_tools',
+          ...aqingOwns(ago(3 * day), '阿青拆出来的一件'), ...done(ago(28 * hour), '规则都在一个文件里，改了不用重新发版'),
+        }),
+        task({
+          id: 'work_sample_shifts_job', title: '每周一早上自动跑一次排班', createdAt: ago(3 * day), updatedAt: ago(35 * minute), parentId: shifts,
+          projectId: 'proj_sample_tools', executor: 'codex', ...aqingOwns(ago(3 * day), '阿青拆出来的一件'),
+          runIds: ['sub_sample_shifts_1'], activeRun: { taskId: 'sub_sample_shifts_1', submittedAt: ago(35 * minute) },
+        }),
+        // In no project at all.
+        task({
+          id: 'work_sample_onboarding', title: '整理新人入职要办的事', createdAt: ago(28 * hour), updatedAt: ago(9 * hour),
+          goal: '新人第一天知道要找谁、要装什么。', workdirPolicy: 'none', ...aqingOwns(ago(28 * hour), '先由阿青问一圈各组'),
+        }),
+      ],
+      runs: [
+        ...sample.runs,
+        { id: 'sub_sample_signup_1', executor: 'claude', status: 'running', createdAt: ago(12 * minute), turns: 4 },
+        { id: 'sub_sample_shifts_1', executor: 'codex', status: 'running', createdAt: ago(35 * minute), turns: 7 },
+      ],
+    };
+  },
+};

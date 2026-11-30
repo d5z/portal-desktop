@@ -1,7 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorkBoardView } from '../desktop/renderer/app/components/work-board';
+import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
+import { workBlock, workListed, workPlace } from './support/work-home';
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkTaskCard } from '../desktop/renderer/app/components/work-task-card';
 import { WorkModel } from '../desktop/renderer/app/models/work';
@@ -53,12 +54,13 @@ async function liveBoard() {
   board.sceneId = scene.scene_id;
   return { ...fixture, board };
 }
-const render = (board: WorkBoardModel) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: board.mode === 'sample' ? NOW : Date.now() }));
-const show = (board: WorkBoardModel, view: WorkBoardViewId, state: 'open' | WorkUiState = 'open') => {
-  board.filter = { state, owner: '', project: '' };
-  board.show(view);
-  return render(board);
-};
+const render = (board: WorkBoardModel, initial?: WorkBoardInitial) => renderToStaticMarkup(createElement(WorkBoardView, { board, host: {}, now: board.mode === 'sample' ? NOW : Date.now(), initial }));
+/**
+ * The part of the page that lists the tasks of one pick. There is no menu of views (SPEC-UX2): what waits for the reader
+ * (`mine`) is the block 等你 of the home, what is under way or unclaimed (`doing`, `unclaimed`) is the block 在进行 with
+ * every goal opened, and `all` is the page 全部 (`workPlace`).
+ */
+const show = (board: WorkBoardModel, view: WorkBoardViewId, state: 'open' | WorkUiState = 'open') => workListed(render(board, workPlace(board, view, state)), view);
 /** Every task card of the list on the page, by title. */
 const cards = (html: string) => new Map([...html.matchAll(/<li class="[^"]*card[^"]*" data-state="([^"]*)">.*?<\/li>/gs)]
   .map(([whole]) => [/<span class="[^"]*cardTitle[^"]*">([^<]*)</.exec(whole)![1], whole] as const));
@@ -294,7 +296,7 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
     const id = (await live.atTask('note', { title, checks: ['做出来能用'] })).item_id as string;
     expect(await live.atTask('dispatch', { item_id: id, executor: 'self', touches: [], touches_reason: '只在本机做' })).toMatchObject({ ok: true, label: '在做' });
     const read = async () => (await live.person(`items/${id}`)).body as WorkItemView;
-    const inView = async (view: WorkBoardViewId) => { await live.board.load(); return workViewTasks(live.board.tasks, view, { state: 'open', owner: '', project: '' }).map(row => row.item.id); };
+    const inView = async (view: WorkBoardViewId) => { await live.board.load(); return workViewTasks(live.board.tasks, view, { state: 'open', owner: '', project: '', goal: '' }).map(row => row.item.id); };
     return { ...live, id, read, inView };
   }
 
@@ -520,26 +522,32 @@ describe('S7a 1.9 where to work is said once, and is not left in the title', () 
   });
 });
 
-describe('S7a 1.11 the number beside 全部 and the number over the list', () => {
-  const counts = (html: string) => ({
-    left: Number(/<button[^>]*aria-label="全部，(\d+) 个任务"/.exec(html)![1]),
+// SPEC-UX2 §2 took the menu away, and the number beside 全部 with it. What 1.11 asked for stands: the number over a list
+// is the number of its rows, and 全部 says how many tasks there are in all when its filters leave some out.
+describe('S7a 1.11 the number of all tasks and the number over the list', () => {
+  const counts = (html: string, board: WorkBoardModel) => ({
+    left: board.tasks.length,
     title: said(/<h2 class="[^"]*listTitle[^"]*">(.*?)<\/h2>/s.exec(html)![1]),
     rows: cards(html).size,
   });
 
   it('says both when the filters leave some out, and one when they do not', async () => {
     const board = await sampleBoard();
-    // 全部 opens on the tasks that are not over: the list is shorter than the count on the left, and says so.
-    const open = counts(show(board, 'all'));
+    // 全部 opens on the tasks that are not over: the list is shorter than the number of all tasks, and says so.
+    const open = counts(show(board, 'all'), board);
     expect(open.left).toBe(board.tasks.length);
     expect(open.rows).toBeLessThan(open.left);
     expect(open.title).toBe(`全部筛选后 ${open.rows} 个，共 ${open.left} 个`);
-    const done = counts(show(board, 'all', 'done'));
+    const done = counts(show(board, 'all', 'done'), board);
     expect(done.title).toBe(`全部筛选后 ${done.rows} 个，共 ${done.left} 个`);
-    // The other views count what they list, so one number is all there is to say.
-    for (const view of ['mine', 'doing', 'unclaimed'] as const) {
-      const html = show(board, view), rows = cards(html).size;
-      expect(said(/<h2 class="[^"]*listTitle[^"]*">(.*?)<\/h2>/s.exec(html)![1]), view).toMatch(new RegExp(`^[^0-9]+${rows} 个$`));
+    // The blocks of the home count what they list, so one number is all there is to say: a row for each task of 等你,
+    // and in 在进行 a row for each goal and each task that stands alone.
+    board.show('home');
+    const home = render(board);
+    for (const block of ['waiting', 'flight'] as const) {
+      const html = workBlock(home, block), rows = html.match(/<li class="[^"]*(?:card|group)[^"]*"/g)!.length;
+      expect(rows, block).toBeGreaterThan(0);
+      expect(said(/<h2[^>]*>(.*?)<\/h2>/s.exec(html)![1]), block).toMatch(new RegExp(`^[^0-9]+ ${rows}$`));
     }
   });
 
@@ -547,6 +555,6 @@ describe('S7a 1.11 the number beside 全部 and the number over the list', () =>
     const { board, atTask } = await liveBoard();
     for (const title of ['做报名页', '订会场']) await atTask('note', { title, checks: ['做出来能用'] });
     await board.load();
-    expect(counts(show(board, 'all'))).toEqual({ left: 2, title: '全部2 个', rows: 2 });
+    expect(counts(show(board, 'all'), board)).toEqual({ left: 2, title: '全部2 个', rows: 2 });
   });
 });

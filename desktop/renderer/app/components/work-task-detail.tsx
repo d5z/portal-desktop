@@ -18,6 +18,8 @@ export interface WorkBoardHost {
   /** Open the conversation of one execution. Absent where there is none to open (sample tasks). */
   openRun?: (id: string) => void;
   openGoal?: (id: string) => void;
+  /** Start a new goal. Absent where none can be made (sample tasks). */
+  newGoal?: () => void;
   taskActions?: (task: WorkTaskView) => WorkTaskAction[];
   /** Per-task settings that predate this layout; rendered folded, after the fixed sections. */
   taskSettings?: (task: WorkTaskView) => ReactNode;
@@ -40,7 +42,7 @@ function Section({ id, title, subtitle, action, children }: { id: string; title:
  * each check, where the result is, and one line that counts the tasks below it. The tree under it is not laid out.
  */
 export function WorkTaskDetail({ board, task, host, initialPanel }: {
-  board: WorkBoardModel; task: WorkTaskView; host: WorkBoardHost; initialPanel?: 'handoff' | 'claim' | 'cancel' | 'edit';
+  board: WorkBoardModel; task: WorkTaskView; host: WorkBoardHost; initialPanel?: 'handoff' | 'claim' | 'cancel' | 'edit' | 'goal';
 }) {
   const { item } = task;
   const data = board.data;
@@ -49,6 +51,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const [note, setNote] = useState('');
   const [criterion, setCriterion] = useState('');
   const [reason, setReason] = useState('');
+  const [goalId, setGoalId] = useState(data.goals[0]?.id || '');
   const [draft, setDraft] = useState({ title: item.title, goal: item.goal || '', nonGoals: item.nonGoals?.join('\n') || '', specification: item.specification || '',
     workdir: workdirChoice(item) });
   const version = viewing?.id === item.id ? viewing.version : task.version;
@@ -96,6 +99,9 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <WorkStateMark state={task.state} label={task.label} />
         <WorkOwnerButton owner={task.owner} onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
         <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
+        {/* A task has no goal of its own. One whose project is under none can be put under one from here, with its project. */}
+        {task.project && !task.goal && (!!data.goals.length || host.newGoal) && <button type="button" className={styles.link}
+          aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>归到一个长期目标…</button>}
       </div>
       {task.why && <WorkWhy task={task} />}
       {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
@@ -120,6 +126,24 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       {(panel === 'handoff' || panel === 'claim') && <WorkHandoffPanel key={panel} task={task} people={data.people} busy={board.busy} claim={panel === 'claim'}
         onClose={() => setPanel(undefined)}
         onSubmit={(person, why) => void board.setOwner(item.id, person, why).then(done => { if (done) setPanel(undefined); })} />}
+      {panel === 'goal' && task.project && <form className={styles.panel} role="dialog" aria-label={`把「${task.project.name}」归到一个长期目标`}
+        onKeyDown={event => { if (event.key === 'Escape') setPanel(undefined); }}
+        onSubmit={event => {
+          event.preventDefault();
+          if (goalId && !board.busy) void board.linkGoal(task.project!.id, goalId).then(done => { if (done) setPanel(undefined); });
+        }}>
+        <p className={styles.panelLead}>归进去的是这个任务所在的项目「{task.project.name}」：这个项目里的任务，从此都算在这个目标下。</p>
+        {data.goals.length ? <label>哪个目标
+          <select autoFocus value={goalId} disabled={board.busy} onChange={event => setGoalId(event.target.value)}>
+            {data.goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}
+          </select>
+        </label> : <p className={styles.hint}>还没有长期目标。先建一个，再回到这里归进去。</p>}
+        <div className={styles.panelActions}>
+          <button type="button" disabled={board.busy} onClick={() => setPanel(undefined)}>不归了</button>
+          {host.newGoal && <button type="button" disabled={board.busy} onClick={host.newGoal}>新建长期目标</button>}
+          {!!data.goals.length && <button type="submit" className={styles.primary} disabled={board.busy}>归进去</button>}
+        </div>
+      </form>}
       {panel === 'cancel' && <form className={styles.panel} role="dialog" aria-label={`取消「${item.title}」`}
         onKeyDown={event => { if (event.key === 'Escape') setPanel(undefined); }}
         onSubmit={event => submit(event, reason, text => board.cancel(item.id, text), () => { setReason(''); setPanel(undefined); })}>
