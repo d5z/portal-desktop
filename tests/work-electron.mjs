@@ -977,8 +977,8 @@ try {
   assert.equal(await rerunHead.locator('details').count(),0);
   assert.equal(await rerunHead.locator('p q').textContent(),rerunError);
   await page.keyboard.press('Tab');
-  // D1 §3：每个任务的标题下面那一行末尾都有「归到一个长期目标…」，它排在负责人后面，所以先落在它上面。
-  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'归到一个长期目标…');
+  // D1 §3：每个任务的标题下面那一行末尾都有「归到一个目标…」，它排在负责人后面，所以先落在它上面。
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'归到一个目标…');
   await page.keyboard.press('Tab');
   // 验：键盘走得到它：再按一下 Tab，焦点就落在「再执行一轮」上，中间没有别的东西。
   assert.equal(await rerunButton.evaluate(button=>document.activeElement===button),true);
@@ -1036,8 +1036,8 @@ try {
   await rerunRounds.nth(1).scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'run-error-rounds-light.png')});
   await home();
-  await openMore('长期目标');
-  const goalView=page.getByRole('region',{name:'长期目标',exact:true});
+  await openMore('目标');
+  const goalView=page.getByRole('region',{name:'目标',exact:true});
   await goalView.getByRole('button',{name:'新建目标',exact:true}).click();
   const goalEditor=page.getByRole('dialog',{name:'新建目标',exact:true});
   await goalEditor.getByRole('button',{name:'取消',exact:true}).click();
@@ -1051,6 +1051,18 @@ try {
   const goalReply=await creatingGoal;
   assert.equal(goalReply.status(),201);
   const goal=await goalReply.json();
+  await goalView.getByRole('region',{name:'目标总览',exact:true}).getByText('志愿者能在手机上筛选议程',{exact:true}).waitFor();
+  // SPEC-UX2c §1：刚建好、下面还没有任务的目标，在首页「在进行」里有一行，写着还没有任务；点开只有「在这件事下加一项」和「打开目标页」。
+  await home();
+  const flightBlock=page.locator('section[data-block="flight"]');
+  const emptyGoalRow=flightBlock.getByRole('button',{name:/社区开放日准备/});
+  assert.equal(await emptyGoalRow.textContent(),'目标社区开放日准备最后动作 刚刚完成志愿者现场使用的网页。· 还没有任务，点开加第一件');
+  assert.equal(await emptyGoalRow.getAttribute('aria-expanded'),'false');
+  await emptyGoalRow.click();
+  assert.equal(await emptyGoalRow.getAttribute('aria-expanded'),'true');
+  // 验：点开以后紧跟着的那一行就是这两个动作，中间没有任务。
+  assert.deepEqual(await emptyGoalRow.locator('xpath=../following-sibling::li[1]').getByRole('button').allTextContents(),['在这件事下加一项','打开目标页']);
+  await flightBlock.getByRole('button',{name:'打开目标页',exact:true}).click();
   await goalView.getByRole('region',{name:'目标总览',exact:true}).getByText('志愿者能在手机上筛选议程',{exact:true}).waitFor();
   await page.evaluate(directory=>window.chooseWorkProject(directory),goalDirectory);
   const addingGoalProject=page.waitForResponse(response=>response.url()==='beings://desktop/api/subagent/projects'&&response.request().method()==='POST');

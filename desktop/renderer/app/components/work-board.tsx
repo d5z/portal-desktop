@@ -23,7 +23,7 @@ export interface WorkBoardInitial {
   sent?: WorkDispatched;
   detail?: 'handoff' | 'claim' | 'cancel' | 'edit' | 'goal';
   rules?: WorkRulesInitial;
-  /** The rows of 在进行 that are open: the ID of a goal, or of a task with tasks below it. */
+  /** The rows of 在进行 and of 最近做完 that are open: the ID of a goal, or of a task with tasks below it. */
   expanded?: string[];
   /** 最近做完 is open. */
   done?: boolean;
@@ -147,7 +147,7 @@ export function WorkBoardView({ board, host, now, initial }: {
             <div className={styles.listHead}>
               <h2 className={styles.listTitle}>全部
                 <span className={styles.meta}>{rows.length === tasks.length ? `${rows.length} 个` : `筛选后 ${rows.length} 个，共 ${tasks.length} 个`}</span></h2>
-              {host.newGoal && <button type="button" className={styles.link} onClick={host.newGoal}>＋长期目标</button>}
+              {host.newGoal && <button type="button" className={styles.link} onClick={host.newGoal}>＋目标</button>}
             </div>
             <div className={styles.filters} role="group" aria-label="筛选">
               <label>状态<select value={board.filter.state} onChange={event => setFilter({ state: event.target.value as WorkBoardModel['filter']['state'] })}>

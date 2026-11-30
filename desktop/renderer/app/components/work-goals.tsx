@@ -102,7 +102,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, openProject, ope
     </button>
     {goal?.status === 'active' && <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => setClosing('')}>标记完成</button>}
   </div>;
-  return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="长期目标">
+  return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="目标">
     {!!work.goals.length && <label className={styles.goalPicker}>目标
       <select value={goal?.id || ''} aria-label="切换目标" onChange={event => { setProjectId(''); work.openGoals(event.target.value); }}>
         {work.goals.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
@@ -132,7 +132,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, openProject, ope
         {!goal && (work.goalId
           ? <p role="alert" className={styles.itemError}>找不到这个目标：它可能已被删除。点左上角的返回，回到目标列表。</p>
           : work.goals.length ? null
-            : <><p className={styles.hint}>还没有长期目标。点「新建目标」写第一个；不需要的话，直接回任务列表派任务。</p>{actions}</>)}
+            : <><p className={styles.hint}>还没有目标。点「新建目标」写第一个；不需要的话，直接回任务列表派任务。</p>{actions}</>)}
         {goal ? <>
           <section className={styles.goalOverview} aria-label="目标总览">
             {/* What came of it is the first thing a done goal says, in the size of the text and never folded. */}
@@ -180,7 +180,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, openProject, ope
                 <div className={styles.goalProjectRow}><div className={styles.goalRowTitle}>不在项目目录里做的</div><span>{count(nowhere)}</span></div>
                 {rows('不在项目目录里做的任务', nowhere)}
               </li>}
-            </ul> : <p className={styles.hint}>这个目标下还没有任务。{goal.status === 'active' && '派一个任务，再在它的页面上点「归到一个长期目标…」归进来；任务不需要项目目录。'}</p>}
+            </ul> : <p className={styles.hint}>这个目标下还没有任务。{goal.status === 'active' && '派一个任务，再在它的页面上点「归到一个目标…」归进来；任务不需要项目目录。'}</p>}
             {goal.status === 'active' && !!available.length && <form className={styles.goalAttach} onSubmit={event => {
               event.preventDefault();
               if (selectedProject) void perform(async () => { await work.linkProject(selectedProject.id, goal.id); setProjectId(''); });

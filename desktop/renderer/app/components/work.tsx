@@ -69,7 +69,7 @@ export function Work({ app }: { app: AppModel }) {
   const inSession = !work.importing && (work.creating || !!work.selectedId);
   const goalView = work.panel === 'goals' && !work.importing && !inSession;
   const onBoard = !work.importing && !inSession && !goalView;
-  // 「＋长期目标」 opens the goals with a blank one to fill in. Leaving the goals forgets that.
+  // 「＋目标」 opens the goals with a blank one to fill in. Leaving the goals forgets that.
   useEffect(() => { if (!goalView) setNewGoal(false); }, [goalView]);
   // Links that open a project land on 全部, narrowed to that project.
   // 「规则与设置」 gives way to whatever else is opened: an execution, the goals, the imports. A task opened from a link
@@ -88,7 +88,7 @@ export function Work({ app }: { app: AppModel }) {
   const codexThread = session?.tasks[0].executor === 'codex' ? session.tasks[0].nativeId : undefined;
   const activeGoal = goalView ? work.goal || (!work.goalId ? work.goals[0] : undefined) : undefined;
   const title = work.importing ? '导入 / 同步' : work.creating ? '直接开一次执行' : work.selectedId ? sessionItem?.title || sessionTitle
-    : goalView ? activeGoal?.title || '长期目标' : onBoard && board.rulesOpen ? '规则与设置' : board.task?.item.title || (board.page === 'all' ? '全部任务' : '任务');
+    : goalView ? activeGoal?.title || '目标' : onBoard && board.rulesOpen ? '规则与设置' : board.task?.item.title || (board.page === 'all' ? '全部任务' : '任务');
   // 全部 is one step in from the home, like a task is: 返回 leaves it.
   const inDetail = work.importing || inSession || goalView || !!work.itemId || (onBoard && (board.rulesOpen || board.page === 'all'));
   const back = () => {
@@ -114,7 +114,7 @@ export function Work({ app }: { app: AppModel }) {
     const origin = work.snapshot?.tasks.find(row => row.id === runId)?.sceneId || item.launches?.at(-1)?.sceneId;
     draft(askBeing[task.state](workDraftLink(item.title, item.id, { kind: 'state', value: task.state })), origin);
   };
-  const discussGoal = (goal?: WorkGoal) => draft(goal ? `一起看看 ${workDraftLink(goal.title, goal.id)} 做到哪了。` : '/work 帮我创建一个长期目标：');
+  const discussGoal = (goal?: WorkGoal) => draft(goal ? `一起看看 ${workDraftLink(goal.title, goal.id)} 做到哪了。` : '/work 帮我创建一个目标：');
   const copy = (value: string, label: string) => void app.run(async () => {
     await app.api.copyText(value);
     app.toast(`${label}已复制`, true);
@@ -198,7 +198,7 @@ export function Work({ app }: { app: AppModel }) {
               <Icon name="chat-plus" width="16" height="16" />直接开一次执行（不建任务）
             </button>}
             {!goalView && <button type="button" onClick={() => work.openGoals()}>
-              <Icon name="rail-goal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" />长期目标
+              <Icon name="rail-goal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" />目标
             </button>}
             <button type="button" disabled={work.addingProject} onClick={() => void work.addProject(app.api).catch(app.toastError)}>
               <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />添加项目目录

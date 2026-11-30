@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { workAgo, type WorkHome, type WorkHomeRow, type WorkTaskView } from '../models/work-board';
+import { workAgo, type WorkGoalRow, type WorkHome, type WorkHomeRow, type WorkTaskView } from '../models/work-board';
 import { workFirstSentence } from '../models/work-view';
 import styles from './work-board.module.scss';
 
@@ -38,8 +38,16 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
   const [expanded, setExpanded] = useState<readonly string[]>(initial?.expanded || []);
   const toggle = (id: string) => setExpanded(expanded.includes(id) ? expanded.filter(row => row !== id) : [...expanded, id]);
 
-  const goal = (row: WorkHomeRow & { kind: 'goal' }) => {
-    const open = expanded.includes(row.goal.id);
+  // The row of a goal is the same thing in 在进行 and in 最近做完: one button that opens it in place, onto the tasks it
+  // lists and, after them, what can be done with the goal. What differs is its second line and what its time is of.
+  const goal = (row: WorkGoalRow, place: 'flight' | 'done') => {
+    const open = expanded.includes(row.goal.id), over = place === 'done';
+    // Under way, the second line is what the goal is for, and then what the reader finds when it is opened: how many of
+    // its tasks are in 等你 instead, or, with nothing left under it, what there is to do about the goal itself.
+    // Done, it is what came of the goal.
+    const first = over ? row.goal.conclusion && workFirstSentence(row.goal.conclusion) : row.goal.outcome;
+    const second = over ? '' : row.waiting ? `${row.waiting} 件等你（在上面）` : row.tasks.length ? ''
+      : row.under ? '下面的事都结束了，写个结论就能标记完成' : '还没有任务，点开加第一件';
     // What opens are the tasks that do not wait for the reader: the ones that do are in 等你, and the row says how many.
     // Where the tasks are done, when that is more than one place: a short list for each.
     const places = [...new Set(row.tasks.map(task => task.project?.id || ''))];
@@ -49,12 +57,13 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
           <span className={styles.groupLine}>
             <span className={styles.fold}><Fold open={open} />目标</span>
             <span className={styles.cardTitle}>{row.goal.title}</span>
-            <span className={styles.progress}>做完 {row.done}/{row.total}</span>
-            <span className={styles.cardTime}>最后动作 {workAgo(row.lastActionAt, now)}</span>
+            {/* A goal with nothing under it that counts has no 0/0 to say. */}
+            {!!row.total && <span className={styles.progress}>做完 {row.done}/{row.total}</span>}
+            <span className={styles.cardTime}>{!over && '最后动作 '}{workAgo(row.lastActionAt, now)}</span>
           </span>
-          {(row.goal.outcome || !!row.waiting) && <span className={styles.groupNote}>
-            {row.goal.outcome && <span className={styles.outcome}>{row.goal.outcome}</span>}
-            {!!row.waiting && <span>{row.goal.outcome && '· '}{row.waiting} 件等你（在上面）</span>}
+          {(first || second) && <span className={styles.groupNote}>
+            {first && <span className={styles.outcome}>{first}</span>}
+            {second && <span>{first && '· '}{second}</span>}
           </span>}
         </button>
       </li>,
@@ -65,7 +74,7 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
             {project ? <button type="button" className={styles.address} title={project.directory} aria-label={`在「${project.name}」里做。点开看这个项目的任务`}
               onClick={() => onProject(project.id)}>{project.name}</button> : '没有项目目录'}
           </li>] : []),
-          ...tasks.map(task => card(task, 'flight', { below: true, plain: places.length > 1 })),
+          ...tasks.map(task => card(task, place, { below: true, plain: places.length > 1 })),
         ];
       }) : []),
       // A goal that is done takes no new task: it is opened again first, on its page.
@@ -93,21 +102,7 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
     ];
   };
 
-  // A goal that is done says what came of it where a task says how it ended.
-  const ended = ({ goal, done, total }: WorkHome['doneGoals'][number]) => {
-    const line = <>
-      <span className={styles.groupLine}>
-        <span className={styles.fold}>目标</span>
-        <span className={styles.cardTitle}>{goal.title}</span>
-        <span className={styles.progress}>做完 {done}/{total}</span>
-        <span className={styles.cardTime}>{workAgo(goal.updatedAt, now)}</span>
-      </span>
-      {goal.conclusion && <span className={styles.groupNote}><span className={styles.outcome}>{workFirstSentence(goal.conclusion)}</span></span>}
-    </>;
-    return <li key={goal.id} className={styles.group}>
-      {onGoal ? <button type="button" className={styles.groupMain} onClick={() => onGoal(goal.id)}>{line}</button> : <div className={styles.groupMain}>{line}</div>}
-    </li>;
-  };
+  // 最近做完 counts its rows: a goal that is done is one, whatever was done under it, and opens onto those.
   const over = home.doneGoals.length + home.recentDone.length;
 
   return <>
@@ -117,12 +112,12 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
     </section> : <p className={styles.quiet} role="status">现在没有等你的事。</p>}
     {!!home.inFlight.length && <section className={styles.block} data-block="flight" aria-labelledby="work-block-flight">
       <h2 id="work-block-flight" className={styles.blockTitle}>在进行 <span className={styles.meta}>{home.inFlight.length}</span></h2>
-      <ul className={styles.cards}>{home.inFlight.flatMap(row => row.kind === 'goal' ? goal(row) : task(row))}</ul>
+      <ul className={styles.cards}>{home.inFlight.flatMap(row => row.kind === 'goal' ? goal(row, 'flight') : task(row))}</ul>
     </section>}
     {!!over && <section className={styles.block} data-block="done" aria-label="最近做完">
       <details className={styles.recent} open={initial?.done}>
         <summary>最近做完 {over} 件<span aria-hidden="true"> ›</span></summary>
-        <ul className={styles.cards}>{home.doneGoals.map(ended)}{home.recentDone.map(row => card(row, 'done'))}</ul>
+        <ul className={styles.cards}>{home.doneGoals.flatMap(row => goal(row, 'done'))}{home.recentDone.map(row => card(row, 'done'))}</ul>
       </details>
     </section>}
   </>;

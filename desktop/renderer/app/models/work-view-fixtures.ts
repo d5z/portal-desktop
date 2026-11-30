@@ -380,10 +380,10 @@ export function workSample(now: number): WorkBoardData {
  * The sample in other shapes, by the name the preview asks for them with (`?case=`).
  *
  * `empty` has no task and no goal: the home before anything was sent. `nogoal` is the sample with no goal over any
- * task. `multi` is the sample grown to five goals, four projects, of which one gives its tasks no goal, and twenty-six
+ * task. `multi` is the sample grown to six goals, four projects, of which one gives its tasks no goal, and twenty-six
  * tasks: some below another task, some under a goal and waiting for the reader, some in no project. Two of the goals
- * are done, each with what came of it. Two are there to find something out: their tasks are in no project, three under
- * the one that is open and two under the one that is done.
+ * are done, each with what came of it. Three are there to find something out: the tasks of two are in no project, three
+ * under the one that is open and two under the one that is done, and the third was written two hours ago and has no task yet.
  */
 export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number) => WorkBoardData> = {
   empty: now => ({ ...workSample(now), items: [], runs: [], events: [], decisions: [], verdicts: [], goals: [], projects: [] }),
@@ -431,6 +431,8 @@ export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number)
         goal('goal_sample_reports', '弄清要不要自建报表', '有一个能照着办的结论：自建，还是买现成的。', ago(4 * day)),
         goal('goal_sample_search', '弄清站内搜索要不要换', '知道搜索慢在哪儿，换不换有个说法。', ago(9 * day),
           { at: ago(2 * day), conclusion: '不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。' }),
+        // Written two hours ago, with no task under it yet.
+        goal('goal_sample_replies', '弄清客服要不要上自动回复', '知道哪几类问题能自动回，上不上有个说法。', ago(2 * hour)),
       ],
       projects,
       items: [

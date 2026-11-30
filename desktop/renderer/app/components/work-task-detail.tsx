@@ -104,7 +104,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
         {/* The goal is the task's own, whatever project it is done in, or none. */}
         {(!!goals.length || host.newGoal) && <button type="button" className={styles.link}
-          aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>{task.goal ? '换一个长期目标…' : '归到一个长期目标…'}</button>}
+          aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>{task.goal ? '换目标…' : '归到一个目标…'}</button>}
       </div>
       {task.why && <WorkWhy task={task} />}
       {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
@@ -129,7 +129,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       {(panel === 'handoff' || panel === 'claim') && <WorkHandoffPanel key={panel} task={task} people={data.people} busy={board.busy} claim={panel === 'claim'}
         onClose={() => setPanel(undefined)}
         onSubmit={(person, why) => void board.setOwner(item.id, person, why).then(done => { if (done) setPanel(undefined); })} />}
-      {panel === 'goal' && <form className={styles.panel} role="dialog" aria-label={`把「${item.title}」归到一个长期目标`}
+      {panel === 'goal' && <form className={styles.panel} role="dialog" aria-label={`把「${item.title}」归到一个目标`}
         onKeyDown={event => { if (event.key === 'Escape') setPanel(undefined); }}
         onSubmit={event => {
           event.preventDefault();
@@ -143,12 +143,12 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
                 {goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}{goal.status === 'done' ? '（已做完）' : ''}</option>)}
                 <option value="">不属于任何目标</option>
               </select>
-            </label> : <p className={styles.hint}>还没有在做的长期目标。先建一个，再回到这里归进去。</p>}
+            </label> : <p className={styles.hint}>还没有在做的目标。先建一个，再回到这里归进去。</p>}
           </>}
         <div className={styles.panelActions}>
           <button type="button" disabled={board.busy} onClick={() => setPanel(undefined)}>不改了</button>
           {above && <button type="button" onClick={() => board.open(above.item.id)}>打开上面那个任务</button>}
-          {!above && host.newGoal && <button type="button" disabled={board.busy} onClick={host.newGoal}>新建长期目标</button>}
+          {!above && host.newGoal && <button type="button" disabled={board.busy} onClick={host.newGoal}>新建目标</button>}
           {!above && !!goals.length && <button type="submit" className={styles.primary} disabled={board.busy || goalId === item.goalId}>{goalId ? '归进去' : '移出目标'}</button>}
         </div>
       </form>}

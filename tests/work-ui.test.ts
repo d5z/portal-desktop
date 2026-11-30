@@ -335,7 +335,7 @@ describe('Work board', () => {
     // SPEC-UX2 §3: its project is under no goal, so the facts of the task end with the way to put it under one. The
     // button is still the first of the actions, right after the facts.
     const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
-    expect(stops.slice(0, 4)).toEqual(['负责人：你。点开交接', '归到一个长期目标…', '再执行一轮', '取消任务']);
+    expect(stops.slice(0, 4)).toEqual(['负责人：你。点开交接', '归到一个目标…', '再执行一轮', '取消任务']);
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
     // Beside 接手 it says how the two differ: this one keeps the owner.
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).toContain('title="用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。"');
@@ -589,10 +589,13 @@ describe('Work board', () => {
     // The failed sample is among what was read: its sentence in 等你 and in its detail, and the quotation after it.
     expect(text).toContain('上一轮失败：');
     // And so are the home before anything was sent, a goal as a row with how far along it is, and the goal a task counts for.
-    for (const line of ['交给 Being 做一件事', '先看看样例', '做完 3/8', '4 件等你（在上面）', '· 三月前把新版官网上线', '含 2 件子任务，还有 1 件没完', '最近做完 11 件', '归到一个长期目标…', '不在目标下的'])
+    for (const line of ['交给 Being 做一件事', '先看看样例', '做完 3/8', '4 件等你（在上面）', '· 三月前把新版官网上线', '含 2 件子任务，还有 1 件没完', '最近做完 7 件', '归到一个目标…', '不在目标下的'])
       expect(text, line).toContain(line);
+    // SPEC-UX2c: a goal with no task yet is a row that says so, and the thing is called 目标 and nothing longer.
+    expect(text).toContain('还没有任务，点开加第一件');
+    expect(text).not.toContain('长期目标');
     // And what SPEC-D1 added: a task under a goal from its row, the goal of a task from the task, and what came of a goal.
-    for (const line of ['在这件事下加一项', '加在目标「弄清要不要自建报表」下面。', '不加在它下面', '换一个长期目标…', '不属于任何目标', '跟它同一个目标', '（已做完）',
+    for (const line of ['在这件事下加一项', '加在目标「弄清要不要自建报表」下面。', '不加在它下面', '换目标…', '不属于任何目标', '跟它同一个目标', '（已做完）',
       '不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。', '标记完成', '重新打开', '不在项目目录里做的', '在这个目录里新建的任务，默认归到这个目标。'])
       expect(text, line).toContain(line);
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');

@@ -380,26 +380,34 @@ export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardVie
 }
 
 /**
- * One row of 在进行. A goal with tasks that are not over is one row. `tasks` are the ones of them that do not wait for
- * the reader, which is what the row lists when it is opened: the ones that do are in 等你 and are counted here
- * (`waiting`), so that a task is on the home once. `done` of `total` counts every task under the goal but the cancelled
- * ones. A task under no goal and below no other task is a row too, and the tasks below it (`children`) are on it, never
- * rows of their own.
+ * The row of a goal, in 在进行 or in 最近做完. `done` of `total` counts every task under the goal but the cancelled
+ * ones, and `under` counts those too.
+ *
+ * In 在进行, `tasks` are the tasks under the goal that are not over and do not wait for the reader, which is what the
+ * row lists when it is opened: the ones that do are in 等你 and are counted here (`waiting`), so that a task is on the
+ * home once. `lastActionAt` is the last action on any task under it, or, with no task under it, when the goal was
+ * written last.
+ *
+ * In 最近做完, `tasks` are the tasks that were done under the goal, newest first, and `lastActionAt` is when the goal
+ * was marked done.
  */
-export type WorkHomeRow =
-  | { kind: 'goal'; goal: WorkGoal; tasks: WorkTaskView[]; done: number; total: number; waiting: number; lastActionAt: number }
-  | { kind: 'task'; task: WorkTaskView; children: WorkTaskView[] };
-/** A goal that is marked done, with every task under it over: a row of 最近做完, which says what came of it. */
-export interface WorkDoneGoal { goal: WorkGoal; done: number; total: number }
+export interface WorkGoalRow { kind: 'goal'; goal: WorkGoal; tasks: WorkTaskView[]; done: number; total: number; under: number; waiting: number; lastActionAt: number }
+/**
+ * One row of 在进行: a goal, or a task under no goal and below no other task. The tasks below such a task (`children`)
+ * are on its row, never rows of their own.
+ */
+export type WorkHomeRow = WorkGoalRow | { kind: 'task'; task: WorkTaskView; children: WorkTaskView[] };
 /** The home in three lists, by who has to move: the reader, somebody else, nobody any more. */
-export interface WorkHome { waiting: WorkTaskView[]; inFlight: WorkHomeRow[]; doneGoals: WorkDoneGoal[]; recentDone: WorkTaskView[] }
+export interface WorkHome { waiting: WorkTaskView[]; inFlight: WorkHomeRow[]; doneGoals: WorkGoalRow[]; recentDone: WorkTaskView[] }
 const everyOpen: WorkBoardFilter = { state: 'open', owner: '', project: '', goal: '' };
 /**
  * What the home shows. 等你 is every task that waits for the reader, wherever it is kept: under a goal, below another
  * task. 在进行 is what is not over and not in 等你, one row for a goal and one for a task that stands alone, newest
  * action first. A goal stays a row while any task under it is not over, also when all of those wait for the reader:
- * its row says how many do, and lists none of them a second time. 最近做完 is the goals that were marked done and have
- * no task left, newest first, and then the ten tasks that were done last.
+ * its row says how many do, and lists none of them a second time. A goal that is not marked done is a row whatever is
+ * under it: with no task yet it is where the first one is added, and with every task over it waits to be marked done.
+ * 最近做完 is the goals that were marked done and have no task left, newest first, and then the ten tasks that were
+ * done last and are not under one of those goals: the row of the goal lists them.
  */
 export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals'>): WorkHome {
   const open = workViewTasks(tasks, 'all', everyOpen);
@@ -409,10 +417,17 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
     return { goal, under, left: open.filter(task => task.goal?.id === goal.id),
       done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length };
   });
-  const goals = counted.filter(({ left }) => left.length).map(({ goal, under, left, done, total }): WorkHomeRow => ({
-    kind: 'goal', goal, tasks: left.filter(moving), done, total,
-    waiting: left.filter(task => task.nextActor === 'you').length, lastActionAt: Math.max(...under.map(task => task.lastActionAt)),
+  const goals = counted.filter(({ goal, left }) => left.length || goal.status === 'active').map(({ goal, under, left, done, total }): WorkGoalRow => ({
+    kind: 'goal', goal, tasks: left.filter(moving), done, total, under: under.length,
+    waiting: left.filter(task => task.nextActor === 'you').length,
+    lastActionAt: under.length ? Math.max(...under.map(task => task.lastActionAt)) : goal.updatedAt,
   }));
+  const doneGoals = counted.filter(({ goal, left }) => goal.status === 'done' && !left.length).sort((a, b) => b.goal.updatedAt - a.goal.updatedAt).slice(0, 10)
+    .map(({ goal, under, done, total }): WorkGoalRow => ({
+      kind: 'goal', goal, done, total, under: under.length, waiting: 0, lastActionAt: goal.updatedAt,
+      tasks: under.filter(task => task.state === 'done').sort((a, b) => b.item.closed!.at - a.item.closed!.at),
+    }));
+  const listed = new Set(doneGoals.map(row => row.goal.id));
   // A task that is not over is under the goal of the task above it. So the tasks above one that is under no goal are all here.
   const loose = tasks.filter(task => !task.goal);
   const above = (task: WorkTaskView) => loose.find(row => row.item.id === task.item.parentId);
@@ -424,9 +439,8 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
   return {
     waiting: workViewTasks(tasks, 'mine', everyOpen),
     inFlight: [...goals, ...alone].sort((a, b) => at(b) - at(a)),
-    doneGoals: counted.filter(({ goal, left }) => goal.status === 'done' && !left.length).map(({ goal, done, total }) => ({ goal, done, total }))
-      .sort((a, b) => b.goal.updatedAt - a.goal.updatedAt).slice(0, 10),
-    recentDone: tasks.filter(task => task.state === 'done').sort((a, b) => b.item.closed!.at - a.item.closed!.at).slice(0, 10),
+    doneGoals,
+    recentDone: tasks.filter(task => task.state === 'done' && !listed.has(task.goal?.id || '')).sort((a, b) => b.item.closed!.at - a.item.closed!.at).slice(0, 10),
   };
 }
 /** Nothing to show yet: no task and no goal. A project alone is a directory with nothing to do in it, and the reader still starts from nothing. */

@@ -66,7 +66,7 @@ function Preview() {
           </button>
         )}
         <strong>Work</strong>
-        {goals && <h1 style={{ margin: 0, fontSize: 15 }}>{work.goal?.title || "长期目标"}</h1>}
+        {goals && <h1 style={{ margin: 0, fontSize: 15 }}>{work.goal?.title || "目标"}</h1>}
         <span style={{ flex: 1, color: "var(--secondary)", fontSize: 12 }}>界面预览 · 和桌面客户端是同一套组件</span>
         <button
           type="button"
