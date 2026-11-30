@@ -1016,7 +1016,7 @@ try {
   Object.assign(tasks.find(task=>task.id==='sub_rerun_2'),{status:'failed',error:refusedError,endedAt:Date.now()});
   await rerunButton.waitFor();
   // SPEC-UX4 7: 这一行是「执行器没在运行」，原话整段在「详细」里，不说「连不上执行器」。
-  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),'上一轮失败：执行器没在运行。在 Portal 里确认执行器已启动，再点再执行一轮');
+  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),'上一轮失败：执行器没在运行。在 Portal 里确认执行器已启动，再点「再执行一轮」');
   // 验：这一页上哪里都没有「连不上执行器」。
   assert.equal(await rerunDetail.getByText('连不上执行器').count(),0);
   const rerunSaid=rerunHead.locator('details');

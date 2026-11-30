@@ -185,7 +185,7 @@ const active = (run: Pick<WorkRun, 'status'>) => run.status === 'running' || run
  * database is said to have been silent. SPEC-UX4 7 decided for the plain sentence and keeps the words one click away.
  */
 export function workErrorWords(raw: string): { said: string; next: string } {
-  if (/ECONNREFUSED|connect.*refused/i.test(raw)) return { said: '执行器没在运行', next: '在 Portal 里确认执行器已启动，再点再执行一轮' };
+  if (/ECONNREFUSED|connect.*refused/i.test(raw)) return { said: '执行器没在运行', next: '在 Portal 里确认执行器已启动，再点「再执行一轮」' };
   if (/ETIMEDOUT|timeout/i.test(raw)) return { said: '执行器太久没有回话', next: '可以再执行一轮；连着两次就看看执行器日志' };
   if (/ENOENT/.test(raw)) return { said: '找不到要用的文件或程序', next: '检查任务的工作目录还在不在' };
   if (/EACCES|permission denied/i.test(raw)) return { said: '没有权限', next: '去系统设置给 Portal 授权' };

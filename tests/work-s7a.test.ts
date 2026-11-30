@@ -502,7 +502,7 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
     expect(workEventWords(ended({ detail: 'HTTP 401 Unauthorized' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: '执行时出错了。展开下面的原文看具体是什么', said: 'HTTP 401 Unauthorized' });
     // SPEC-UX4 7: a code of the network is said as what it comes to, and the executor's words are kept whole under it.
     expect(workEventWords(ended({ detail: 'connect ECONNREFUSED 127.0.0.1:8443' }), none)).toEqual({
-      who: '系统', title: '执行结束：失败', detail: '执行器没在运行。在 Portal 里确认执行器已启动，再点再执行一轮', said: 'connect ECONNREFUSED 127.0.0.1:8443',
+      who: '系统', title: '执行结束：失败', detail: '执行器没在运行。在 Portal 里确认执行器已启动，再点「再执行一轮」', said: 'connect ECONNREFUSED 127.0.0.1:8443',
     });
     expect(workEventWords(ended({ detail: '导出目录读不出来：EACCES exports/' }), none)).toEqual({
       who: '系统', title: '执行结束：失败', detail: '没有权限。去系统设置给 Portal 授权', said: '导出目录读不出来：EACCES exports/',
