@@ -2057,7 +2057,7 @@ export class WorkNetwork {
     const fields: readonly string[] = taskVerbs[verb as TaskVerb];
     const stray = Object.keys(input).filter(key => !fields.includes(key));
     if (stray.length) throw new WorkError('invalid_argument', `@task ${verb} 不收这些字段：${stray.join('、')}。`, 400,
-      { next_action: fields.length ? `@task ${verb} 能填的字段：${fields.join('、')}` : `@task ${verb} 不带字段`, retryable: false });
+      { next_action: verb === 'here' && stray.includes('item_id') ? '@task here 不带字段；要看某件任务用 @work <task_id>，把 <task_id> 换成该任务的 item_id' : fields.length ? `@task ${verb} 能填的字段：${fields.join('、')}` : `@task ${verb} 不带字段`, retryable: false });
     const actor: WorkEventActor = { kind: 'being', sceneId };
     const ok = (body: object) => JSON.stringify({ ok: true, ...body });
     /** What every answer about a task says of it, under the names a board row uses. */

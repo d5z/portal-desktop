@@ -139,11 +139,24 @@ describe('1. the seven verbs', () => {
     // The old name of the checks is not dropped in silence: that would make a task with no check and say nothing.
     expect(await atTask('note', { title: '做报名页', acceptanceCriteria: ['能打开'] })).toEqual({ ok: false, error: { code: 'invalid_argument', message: '@task note 不收这些字段：acceptanceCriteria。' },
       next_action: `@task note 能填的字段：${taskVerbs.note.join('、')}`, retryable: false });
-    expect(await atTask('here', { item_id: 'work_x' })).toMatchObject({ ok: false, next_action: '@task here 不带字段' });
+    expect(await atTask('here', { other: 'work_x' })).toMatchObject({ ok: false, next_action: '@task here 不带字段' });
     expect(JSON.parse(await network.task('note 做报名页'))).toEqual({ ok: false, error: { code: 'invalid_argument', message: '@task note 后面要跟一个 JSON 对象。' },
       next_action: '照 @task help 里那个动词的例子改', retryable: false });
     expect(await atTask('end', { item_id: 'work_none', outcome: 'done' })).toMatchObject({ ok: false, error: { code: 'not_found', message: '任务不存在："work_none"' }, retryable: false });
     expect((await stored()).items).toEqual([]);
+  });
+
+  it('here without fields reports the current task; with item_id it gives a working command to read that task', async () => {
+    const { atTask, network } = await service();
+    const noted = await atTask('note', { title: '找回报名页', checks: ['报名页能打开'] });
+    await atTask('dispatch', { item_id: noted.item_id, executor: 'self' });
+    expect(await atTask('here')).toMatchObject({ ok: true, item_id: noted.item_id, title: '找回报名页', checks: [{ check: 1, text: '报名页能打开' }] });
+    const refused = await atTask('here', { item_id: noted.item_id });
+    expect(refused).toEqual({ ok: false, error: { code: 'invalid_argument', message: '@task here 不收这些字段：item_id。' },
+      next_action: '@task here 不带字段；要看某件任务用 @work <task_id>，把 <task_id> 换成该任务的 item_id', retryable: false });
+    const command = refused.next_action.match(/@work <task_id>/)![0].replace('<task_id>', noted.item_id);
+    const context = JSON.parse(await network.context(command.slice('@work '.length), undefined, scene.scene_id));
+    expect(context.item).toMatchObject({ id: noted.item_id, title: '找回报名页', criteria: [{ text: '报名页能打开' }] });
   });
 
   it('reach the Being over its command channel, where a refusal is an answer and long arguments fit', async () => {
