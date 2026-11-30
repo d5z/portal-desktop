@@ -31,7 +31,7 @@ import { SurfaceTimeline } from '../shared/intelligent-ui/surfaces';
 import { useMessageScroll } from "./hooks/use-message-scroll";
 import { IntelligentUIExamples, type UIExampleId } from "./components/intelligent-ui-examples";
 import { ConversationSearch, searchEntries } from "./services/conversation-search";
-import { replyBubbles, historyTargetBubble, quietProgressRuns } from "./models/reply-bubbles";
+import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRuns } from "./models/reply-bubbles";
 import { ScheduledMessage } from './components/scheduling';
 import { splitSchedulingHint, withScheduling } from './models/scheduling';
 import {
@@ -59,7 +59,7 @@ import {
 import { inCurrentScene, isGlobalBeingMessage, sceneItems, sceneName, type HistoryScope } from "./models/scenes";
 import { useModel } from "../shared/hooks/use-model";
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
-import { CodeClipboard, isImageOnlyMarkdown } from "../shared/components/markdown";
+import { CodeClipboard, isImageOnlyMarkdown, WorkTaskTitles } from "../shared/components/markdown";
 import { type ComposerHandle } from "../shared/components/rich-composer";
 import { ChatComposer } from "./components/composer";
 import { MessageHoverRow } from './components/message-hover-row';
@@ -231,7 +231,7 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
-  const historyWindow=useHistoryWindow(state.historyLoading ? [] : timelineItems,JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
+  const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
   const visibleItems=historyWindow.items;
   const progressRuns = quietProgressRuns(timelineItems);
   const latestRunByScene = new Map<string | undefined, string>();
@@ -511,6 +511,7 @@ export function ChatView({
     <SurfaceContext.Provider value={surfaceContext}>
     <ChatTooltipGroup>
     <CodeClipboard.Provider value={bridge.copyText}>
+    <WorkTaskTitles.Provider value={bridge.loadWorkTitles}>
     <HomeFileAction.Provider value={location.protocol === "beings:" && parent !== window ? requestHomeFilePreview : undefined}>
     <LocalFileAction.Provider value={location.protocol === "beings:" && parent !== window ? requestLocalFilePreview : undefined}>
     <div
@@ -758,7 +759,6 @@ export function ChatView({
                       text={item.role === 'being' ? item.text : ''}
                       streaming={item.streaming}
                       endpoint={historyEndpoint}
-                      scope={JSON.stringify([item.sceneId || 'global', item.historySeq ?? item.id])}
                       enabled={!mobileWeb}
                     >{(text, blockId) => <ScheduledMessage
                       text={item.role === 'being' ? text : item.text}
@@ -774,7 +774,6 @@ export function ChatView({
                       } : undefined}
                       onSnapshot={(text, _values, _apps, active) => { state.recordIntelligentUISnapshot(item.sceneId || 'global', text, active); }}
                       streaming={item.streaming}
-                      chat
                       onPlace={!keywordNavigation ? undefined : openPlace}
                     />}</ImageGenerationAnswer>}
                 </MessageHoverRow>
@@ -876,6 +875,7 @@ export function ChatView({
               <ChatComposer
                 state={state}
                 onExamples={openExamples}
+                loadWorkTitles={location.protocol === 'beings:' ? bridge.loadWorkTitles : undefined}
                 key={state.currentScene.sceneId || "global"}
                 textareaRef={composer}
                 id="input"
@@ -996,6 +996,7 @@ export function ChatView({
     </div>
     </LocalFileAction.Provider>
     </HomeFileAction.Provider>
+    </WorkTaskTitles.Provider>
     </CodeClipboard.Provider>
     </ChatTooltipGroup>
     </SurfaceContext.Provider>

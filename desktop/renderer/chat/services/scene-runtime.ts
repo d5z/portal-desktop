@@ -6,6 +6,8 @@ import type { SavedSceneSend } from "./scene-queue";
 import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition } from "../models/scenes";
 import type { ChatRuntime, ChatState, RuntimeOptions, Message } from "../models/chat";
 
+const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /** One Being coordinator; scene-local state is not a separate agent or breath. */
 export function createSceneRuntime(state: ChatState, options: RuntimeOptions, createRuntime: any): ChatRuntime {
   const sessions = new Map<any, any>();
@@ -38,7 +40,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       if (disposed) return;
       for (const [session, snapshot] of snapshots) {
         if (disposed) return;
-        if (snapshot) await session.runtime.reconcileActivity(active, snapshot);
+        if (snapshot) await session.runtime.reconcileActivity(active, snapshot, response.status);
       }
       if (disposed) return;
       if (active) owner.runtime.discoverActiveStream?.(active);
@@ -405,8 +407,10 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
     const queued = sendQueue.some(next => next.session === session && next.saved.phase !== 'failed');
     const failed = sendQueue.some(next => next.session === session && next.saved.phase === 'failed');
     if (status && ["queued", "thinking", "replying", "working", "waiting", "reconnecting"].includes(status)) return status;
-    const tasks = (state.sceneTasks || []).filter((t: any) => t.sceneId === session.local.currentScene.sceneId);
-    if (tasks.some((t: any) => t.status === 'running' || t.status === 'queued')) return 'working';
+    // Portal gives Work runs and continuations a work-<launch UUID> session.
+    // Their replies and progress are independent of the Being turn that launched them.
+    const tasks = (state.sceneTasks || []).filter(task => task.sceneId === session.local.currentScene.sceneId && !workLaunchSession.test(task.session ?? ''));
+    if (tasks.some(task => task.status === 'running' || task.status === 'queued')) return 'working';
     if (status === 'error' || status === 'timeout' || status === 'stopped') return queued ? 'queued' : status;
     // Creation order is not completion order: an earlier slow task can finish
     // after a stage reply for a later fast task. Inspect every pending result.
@@ -416,13 +420,13 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       item.sceneId === session.local.currentScene.sceneId && !item.queued).reverse() : [];
     const latestUser = messages.find(item => item.role === 'user');
     const submittedAt = Math.max(session.submittedAt || 0, latestUser?.createdAt || 0);
-    const currentTasks = tasks.filter((t: any) => submittedAt && t.createdAt >= submittedAt);
+    const currentTasks = tasks.filter(task => submittedAt && task.createdAt >= submittedAt);
     const finalReply = messages.find(item => item.role === 'being' &&
       !item.streaming && !item.interim && (item.createdAt || 0) >= submittedAt);
     const repliedAt = Math.max(session.runtime?.replyCompletedAt?.() || 0, finalReply?.createdAt || 0);
-    if (currentTasks.some((t: any) => ['failed','interrupted','budget_exhausted','timeout'].includes(t.status) &&
-        (!t.endedAt || t.endedAt > repliedAt))) return 'task-failed';
-    if (submittedAt && currentTasks.some((t: any) => t.status === 'done' && t.endedAt > repliedAt)) return 'waiting';
+    if (currentTasks.some(task => ['failed','interrupted','budget_exhausted','timeout'].includes(task.status) &&
+        (!task.endedAt || task.endedAt > repliedAt))) return 'task-failed';
+    if (submittedAt && currentTasks.some(task => task.status === 'done' && (task.endedAt ?? 0) > repliedAt)) return 'waiting';
     return queued ? "queued" : failed ? "send-failed" : status;
   };
   function publish() {
@@ -520,14 +524,14 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       onStopMarker(marker: any) {
         for (const target of sessions.values()) target.runtime?.acceptStopMarker?.(marker);
       },
-      routeEvent(type: any, data: any, settled = false) {
+      routeEvent(type: string, data: any, settled: boolean, source: 'sse' | 'replay') {
         if (!Object.hasOwn(data, "scene_id")) return false;
         const scene = messageScene(data);
         if (scene.sceneId === local.currentScene.sceneId ||
             (scene.sceneId && local.currentScene.legacySceneId && inCurrentScene(scene, local.currentScene))) return false;
         const target = sessionFor(scene);
         routed.add(target);
-        target.runtime.acceptSceneEvent(type, data, settled);
+        target.runtime.acceptSceneEvent(type, data, settled, source);
         return true;
       },
       finishRoutes() {
@@ -607,6 +611,20 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       const target = selected;
       args[2] = { intelligentUI: state.intelligentUIEnabled && state.intelligentUIForMessage,
         uiSnapshot: state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'] ?? '', ...args[2] };
+      let onAdmission = args[2].onAdmission;
+      const reportAdmission = (accepted: boolean) => {
+        const notify = onAdmission;
+        onAdmission = undefined;
+        notify?.(accepted);
+      };
+      if (onAdmission) args[2].onAdmission = reportAdmission;
+      const dispatch = () => {
+        const sending = target.runtime.send(...args);
+        if (args[2].onAdmission) {
+          const finishUnaccepted = () => reportAdmission(false);
+          void Promise.resolve(sending).then(finishUnaccepted, finishUnaccepted);
+        }
+      };
       // Detach structured UI values now, before any queued asynchronous work.
       if (args[2].uiAction) args[2].uiAction = structuredClone(args[2].uiAction);
       const sendSnapshot = !Array.isArray(args[1])
@@ -619,22 +637,21 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
         const prepared = typeof target.runtime.prepareSend === 'function'
           ? await target.runtime.prepareSend(args[1], sendSnapshot)
           : (await target.runtime.waitForPendingFiles(), true);
-        if (!prepared) return;
-        if (disposed) return;
+        if (!prepared || disposed) { reportAdmission(false); return; }
         const othersBusy = [...sessions.values()].some(other => other !== target && busy(other));
         const files = Array.isArray(args[1]) ? args[1] : sendSnapshot?.files || [];
         const hasAttachments = desktopAttachments && files.length > 0;
-        if (hasAttachments && !target.local.currentScene.sceneId) { void target.runtime.send(...args); return; }
-        if (hasAttachments || othersBusy || (args[2].mode !== 'interrupt' && (sendQueue.some(next => next.saved.phase !== 'failed') || busy(target)))) {
+        if (hasAttachments && !target.local.currentScene.sceneId) { dispatch(); return; }
+        if (args[2].workDispatch || hasAttachments || othersBusy || (args[2].mode !== 'interrupt' && (sendQueue.some(next => next.saved.phase !== 'failed') || busy(target)))) {
           // Older/embedded runtimes may not expose the durable queue hook yet.
           // Keep sending functional while the host is being upgraded; the full
           // Desktop runtime supplies stageQueuedSend and persists the entry.
           if (typeof target.runtime.stageQueuedSend !== 'function') {
-            void target.runtime.send(...args);
+            dispatch();
             return;
           }
           const entry = target.runtime.stageQueuedSend(...args);
-          if (!entry) return;
+          if (!entry) { reportAdmission(false); return; }
           const saved: SavedSceneSend = { id: crypto.randomUUID(), endpoint: queueStore.endpoint,
             scene: { ...target.local.currentScene }, text: entry.text, files: entry.files,
             createdAt: entry.message.createdAt || Date.now(), order: sendQueue.length, phase: 'queued', sendOptions: entry.sendOptions, ...(hasAttachments ? {attachment:{delivery:'pending'}} : {}) };
@@ -660,9 +677,14 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             }
           };
           await persist();
+          if (onAdmission && !queued.persisted) {
+            detachQueued(queued);
+            state.items = state.items.filter((item: any) => item !== entry.message);
+          }
+          reportAdmission(queued.persisted);
           publish();
         } else {
-          void target.runtime.send(...args);
+          dispatch();
         }
       });
       return submission;

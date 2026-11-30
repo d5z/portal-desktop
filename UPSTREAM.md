@@ -5,7 +5,7 @@
 - Client: https://github.com/baiye0/loom-local, original base commit `5d347107326fd754fafea1c1dc373a42986ff49f`.
 - Heart Portal fork for `portal_dev_zq`: https://github.com/maggie0231/heart-portal, forked from https://github.com/d5z/heart-portal. The submodule at `heart-portal/` tracks `heart-portal_zq` for explicit source updates.
 - Upstream Heart Portal: https://github.com/baiye0/heart-portal.
-- Pinned compatibility revision: `2a9d7f7000da237a48d880adaf7737d347781d90` on `heart-portal_zq`, based on `d5z/heart-portal` at `7b2412f20feecc8f81b106fdb3628d2d44248c05`.
+- Pinned compatibility revision: `19bc109584a6f3e8ce219c3aec43cf87f646b4ff` on `heart-portal_zq`, merging `d5z/heart-portal` at `6b1568d38c7e9092a487e6f2b03990ac14df7997` with the live approval permission changes from `2a9d7f7000da237a48d880adaf7737d347781d90`.
 - Upstream Portal base: `70191f5` (0.8.2), merged with the existing client compatibility changes. The parent repository's gitlink is the authoritative build revision.
 
 The compatibility branch is based on upstream main. It keeps client-managed
