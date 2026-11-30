@@ -110,9 +110,23 @@ export function workGoalTold(events: readonly WorkEvent[], goal: Pick<WorkGoal, 
   const wake = goal.owner.kind !== 'being' ? undefined : events.filter(event => event.cause?.kind === 'goal' && event.cause.ref === goal.id && event.wake).at(-1)?.wake;
   return wake && { at: wake.at, error: wake.at ? undefined : wake.error, retrying: !wake.at && wake.retryAt !== undefined };
 }
-/** The line that says it, under a decision that was answered and under a goal that is a Being's. */
-export const workToldText = (told: WorkTold) => told.at ? `已告诉 Being · ${workClock(told.at)}`
-  : told.error ? `还没有告诉到 Being：${told.error.replace(/[。.！!\s]+$/, '')}。${told.retrying ? '过一会儿会自动再试。' : ''}` : '正在告诉 Being…';
+/**
+ * The line that says it, under a decision that was answered and under a goal that is a Being's.
+ * `name` is the display name of the Being who is responsible. Without one, the line keeps saying Being (SPEC-UX5 2).
+ */
+export const workToldText = (told: WorkTold, name?: string) => {
+  const who = name?.trim();
+  const toldLine = who ? `已告诉${who}` : '已告诉 Being';
+  const missed = who ? `还没有告诉到${who}` : '还没有告诉到 Being';
+  const telling = who ? `正在告诉${who}…` : '正在告诉 Being…';
+  return told.at ? `${toldLine} · ${workClock(told.at)}`
+    : told.error ? `${missed}：${told.error.replace(/[。.！!\s]+$/, '')}。${told.retrying ? '过一会儿会自动再试。' : ''}` : telling;
+};
+/** 「让 … 一起看」: the Being's name when that Being is responsible, and the plain sentence when nobody of that kind is (SPEC-UX5 2). */
+export const workLookTogether = (owner: { kind: string; display?: string } | undefined) => {
+  const who = owner?.kind === 'being' ? owner.display?.trim() : '';
+  return who ? `让${who}一起看` : '让 Being 一起看';
+};
 /**
  * Which option a decision recommends, and why (SPEC-UX4 2). A recommendation is one line of free words: it names its
  * option by the letter the card gives it (「A，因为…」), or by the label of the option, at its start. `reason`

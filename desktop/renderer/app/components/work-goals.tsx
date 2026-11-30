@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../shared/icons/icon';
 import { workGoalNeedsConclusion, type WorkGoal, type WorkGoalFields, type WorkGoalOwnerDraft } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
-import { workGoalTold, workOwnerLabel, workToldText, type WorkTaskView } from '../models/work-board';
+import { workGoalTold, workLookTogether, workOwnerLabel, workToldText, type WorkTaskView } from '../models/work-board';
 import type { WorkEvent } from '../models/work-view';
 import styles from './work.module.scss';
 
@@ -109,7 +109,10 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
     </li>)}</ul>;
   const count = (list: readonly WorkTaskView[]) => list.length ? `${list.length} 个任务，${list.filter(task => task.state === 'done').length} 个已做完` : '';
   const paceOf = (goalId: string) => workGoalPace(counts(goalId), tasks.filter(task => task.goal?.id === goalId && task.state !== 'cancelled').length);
-  // One solid button, the step this goal waits for. Editing is a word. Cancelling is not here (SPEC-UX4 3, 总规则).
+  // One solid button, the step this goal waits for. Every other change is the same text link, and it says 改一改 (SPEC-UX5 3, 4).
+  const look = goal ? workLookTogether(goal.owner) : '';
+  const told = goal ? workGoalTold(events, goal) : undefined;
+  const toldName = goal?.owner.kind === 'being' ? goal.owner.display?.trim() || undefined : undefined;
   const actions = <div className={styles.goalActions}>
     {!goal && <>
       <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => { setWho('unclaimed'); begin(); }}>新建目标</button>
@@ -117,14 +120,14 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
     </>}
     {goal?.status === 'active' && <>
       <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => setClosing('')}>标记完成</button>
-      <button type="button" className={styles.secondaryButton} onClick={() => discuss(goal)}>让 Being 一起看</button>
-      <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>编辑目标</button>
+      <button type="button" className={styles.textButton} onClick={() => discuss(goal)}>{look}</button>
+      <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>改一改</button>
     </>}
     {goal?.status === 'done' && <>
-      <button type="button" className={styles.primaryButton} onClick={() => discuss(goal)}>让 Being 一起看</button>
-      <button type="button" className={styles.secondaryButton} disabled={busy}
+      <button type="button" className={styles.primaryButton} onClick={() => discuss(goal)}>{look}</button>
+      <button type="button" className={styles.textButton} disabled={busy}
         onClick={() => void perform(() => work.saveGoal(goal.id, { ...said(goal), status: 'active' }, goal.version))}>重新打开</button>
-      <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>编辑目标</button>
+      <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>改一改</button>
     </>}
   </div>;
   return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="目标">
@@ -158,12 +161,16 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
             {/* What came of it is the first thing a done goal says, in the size of the text and never folded. */}
             {goal.conclusion && <p className={styles.goalConclusion}><strong>结论</strong>{goal.conclusion}</p>}
             <header className={styles.goalToolbar} data-screen="goal">
-              <div className={styles.goalMeta}><span>{goal.status === 'done' ? '已做完' : '在做'}</span><span>第 {goal.version} 版</span>
-                <span>负责人：{workOwnerLabel(goal.owner)}</span>
-                <button type="button" className={styles.textButton} onClick={() => setHanding(open => !open)}>{handing ? '不改负责人' : '改负责人'}</button>
-                <span className={styles.goalHeadlineCounts}>{paceOf(goal.id)}</span>
-                {workGoalTold(events, goal) && <span role="status">{workToldText(workGoalTold(events, goal)!)}</span>}
-              </div>
+              <h2 className={styles.goalHeading}>{goal.title}</h2>
+              {!handing && actions}
+              <p className={styles.goalFacts}>
+                <span>{goal.status === 'done' ? '已做完' : '在做'}{goal.version > 1 ? `第 ${goal.version} 版` : ''}</span>
+                {' · '}
+                <span>负责人 {workOwnerLabel(goal.owner)}（<button type="button" className={styles.textButton} aria-expanded={handing} onClick={() => setHanding(open => !open)}>{handing ? '不改了' : '改'}</button>）</span>
+                {' · '}
+                <span>{paceOf(goal.id)}</span>
+                {told && <>{' · '}<span role="status">{workToldText(told, toldName)}</span></>}
+              </p>
               {handing && <form className={styles.goalAttach} aria-label={`交接「${goal.title}」`} onSubmit={event => {
                 event.preventDefault();
                 const owner: WorkGoalOwnerDraft = who === 'being' ? { kind: 'being', display: 'Being' } : who === 'human' ? { kind: 'human', display: '你' } : { kind: 'unclaimed' };
@@ -181,7 +188,6 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
                 </label>
                 <button type="submit" className={styles.primaryButton} disabled={busy || who === goal.owner.kind}>交接</button>
               </form>}
-              {!handing && actions}
             </header>
             {goal.outcome && <p className={styles.itemDescription}>{goal.outcome}</p>}
             {!!goal.acceptanceCriteria.length && <><h3>怎么算达成</h3><ul>{goal.acceptanceCriteria.map((value, index) => <li key={index}>{value}</li>)}</ul></>}
@@ -237,7 +243,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
     <dialog ref={dialog} className={styles.itemDialog} aria-labelledby={fields ? 'work-goal-editor-title' : 'work-goal-close-title'}
       onCancel={event => { event.preventDefault(); if (!busy) { setEditor(undefined); setClosing(undefined); } }}>
       {fields && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={save}>
-        <header className="dialog-heading"><h2 id="work-goal-editor-title">{editor.id ? '编辑目标' : '新建目标'}</h2></header>
+        <header className="dialog-heading"><h2 id="work-goal-editor-title">{editor.id ? '改一改' : '新建目标'}</h2></header>
         <div className={`dialog-body ${styles.itemEditorBody}`}>
           <label>标题<input autoFocus required maxLength={200} value={fields.title} onChange={event => update({ title: event.target.value })} /></label>
           <label>预期结果<textarea rows={3} value={fields.outcome} onChange={event => update({ outcome: event.target.value })} /></label>

@@ -630,7 +630,8 @@ describe('1.5 the decision card', () => {
     expect(line).toMatch(new RegExp(`<span[^>]*role="status">已告诉 Being · ${workClock(NOW)}</span>`));
     // On the page, in the task: the same line.
     board.open(decided.workId!);
-    expect(said(block(render(board), 'decision'))).toContain(`已告诉 Being · ${workClock(NOW)}`);
+    // SPEC-UX5 2: this task's owner is the Being 阿青, so the page names 阿青. A card rendered without a name still says Being.
+    expect(said(block(render(board), 'decision'))).toContain(`已告诉阿青 · ${workClock(NOW)}`);
 
     // Not yet told, it says so. Refused, it says why, and whether it will be tried again.
     const event = (wake: WorkEvent['wake']): WorkEvent => ({ ...board.data.events.at(-1)!, wake });

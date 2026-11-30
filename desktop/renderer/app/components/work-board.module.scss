@@ -1046,6 +1046,14 @@
   &[data-stalled] {
     color: var(--board-stalled);
   }
+
+  // 「有一条决定等你」 is the sentence and the way to it (SPEC-UX5 1). It stays in the line.
+  .link {
+    display: inline;
+    font-weight: inherit;
+    color: inherit;
+    vertical-align: baseline;
+  }
 }
 
 // What the executor said, word for word. The marks come from here, so the text itself is never touched.

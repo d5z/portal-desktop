@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppModel } from '../models/app';
-import { WorkBoardModel, type WorkTaskView } from '../models/work-board';
+import { WorkBoardModel, workLookTogether, type WorkTaskView } from '../models/work-board';
 import type { WorkAssignee, WorkGoal, WorkUiState } from '../models/work-view';
 import { useModel } from '../../shared/hooks/use-model';
 import { Icon } from '../../shared/icons/icon';
@@ -126,7 +126,7 @@ export function Work({ app }: { app: AppModel }) {
       newGoal: () => { setNewGoal(true); work.openGoals(); },
       openRun: id => { work.select(id); work.projectId = ''; },
       taskActions: task => [
-        { label: '让 Being 一起看', run: () => discuss(task) },
+        { label: workLookTogether(task.item.owner), run: () => discuss(task) },
         { label: '分享状态给其他 Being', run: () => setSharing({ id: task.item.id, endpoint }) },
         { label: '复制链接', run: () => copy(`beings://work/${task.item.id}`, '任务链接') },
         { label: '删除任务', danger: true, run: () => { setDeleteError(''); setDeleting({ id: task.item.id, title: task.item.title, endpoint }); } },
@@ -189,7 +189,7 @@ export function Work({ app }: { app: AppModel }) {
             {session && sessionItem && <button type="button" onClick={() => work.select(sessionItem.id)}>打开所属任务</button>}
             {session && latest && <button type="button" disabled={work.detailLoading}
               onClick={() => draft(`一起看看 ${workDraftLink(sessionItem?.title || sessionTitle, sessionItem?.id || latest.id)} 做得怎么样。`, latest.sceneId)}>
-              <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />让 Being 一起看
+              <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{workLookTogether(sessionItem?.owner)}
             </button>}
             {onBoard && <button type="button" onClick={() => draft('/work 帮我创建一个任务：')}>
               <Icon name="chat-agent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />让 Being 安排一个任务

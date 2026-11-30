@@ -454,11 +454,12 @@ describe('Work board', () => {
     expect(readable(show(board, 'all'))).not.toMatch(/\d+\s*%/);
   });
 
-  it('orders the task detail: 要做什么, 成果, 决定 above 检查, 在等什么, 动态, history', async () => {
+  it('orders the task detail: an open 决定 before 要做什么, otherwise 要做什么, 成果, 决定 above 检查, 在等什么, 动态, history', async () => {
     const board = await sampleBoard();
     board.open('work_sample_tax');
     const html = render(board);
-    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['what', 'result', 'decision', 'check', 'waiting', 'events', 'history']);
+    // SPEC-UX5 1: while a decision is open it sits against the header, before 要做什么. The rest of the order is unchanged.
+    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['decision', 'what', 'result', 'check', 'waiting', 'events', 'history']);
     expect(html.indexOf('id="work-task-title"')).toBeLessThan(html.indexOf('data-section="what"'));
     expect(html).toMatch(/最后动作 [^<]+ · 已经跑了 1 轮/);
     expect(html).not.toMatch(/<progress|role="progressbar"/);

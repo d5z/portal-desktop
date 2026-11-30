@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   workAllPassed, workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
   type WorkBoardModel, type WorkTaskView,
@@ -27,6 +27,14 @@ export interface WorkBoardHost {
   projectSettings?: (projectId: string) => ReactNode;
 }
 
+/** The first option of the open decision the page keeps next to the title (SPEC-UX5 1). */
+function focusOpenDecision() {
+  const choice = document.getElementById('work-open-decision')?.querySelector('button');
+  if (!(choice instanceof HTMLButtonElement)) return;
+  choice.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  choice.focus();
+}
+
 function Section({ id, title, subtitle, action, children }: { id: string; title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
   return <section className={styles.section} aria-labelledby={`work-section-${id}`} data-section={id}>
     <header><h3 id={`work-section-${id}`}>{title}</h3>{subtitle && <p>{subtitle}</p>}{action}</header>
@@ -37,6 +45,7 @@ function Section({ id, title, subtitle, action, children }: { id: string; title:
 /**
  * The order is fixed: 标题/状态/负责人 → 交给你看（顶层任务等你检查时才显示）→ 要做什么 → 现在的成果 → 决定（有才显示）→ 检查 →
  * 在等什么（有才显示）→ 动态 → 这一路做过什么.
+ * While a decision is still open, 决定 moves up to sit against the header, before 要做什么 (SPEC-UX5 1). Nothing else moves.
  *
  * 交给你看 is what a top-level task hands over when it waits for the reader's check: one conclusion, the evidence of
  * each check, where the result is, and one line that counts the tasks below it. The tree under it is not laid out.
@@ -73,6 +82,9 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   // A decision on whether a task may be dispatched is on its top-level task, and is shown on the task it is about too.
   const decisions = data.decisions.filter(decision => decision.workId === item.id || decision.threshold?.itemId === item.id)
     .sort((a, b) => settled[a.status] - settled[b.status] || b.createdAt - a.createdAt);
+  const firstOpen = decisions.find(row => row.status === 'open')?.id;
+  const toldName = item.owner?.kind === 'being' ? item.owner.display?.trim() || undefined : undefined;
+  useEffect(() => { if (firstOpen) focusOpenDecision(); }, [item.id, firstOpen]);
   // 动态 lists the updates of the task, without the ones that only say again what the update next to them says (`workTimeline`).
   const events = workTimeline(data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq));
   // What you wrote is read by the Being; what anyone else wrote is read by you.
@@ -109,6 +121,12 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     event.preventDefault();
     if (value.trim() && !board.busy) void send(value.trim()).then(sent => { if (sent) clear(); });
   };
+  const decisionBlock = !!decisions.length && <Section id="decision" title="决定" subtitle="要你来定的事。选了才会接着往下做。">
+    {decisions.map(decision => <WorkDecisionCard key={decision.id} decision={decision} busy={board.busy} told={workTold(data.events, decision)} toldName={toldName}
+      anchor={decision.id === firstOpen ? 'work-open-decision' : undefined}
+      startedWith={decision.withdrawnBy === 'started' ? startedWith(decision.id) : undefined}
+      onDecide={choice => void board.decide(decision, choice)} onDefer={(why, reviewAt) => void board.defer(decision, why, reviewAt)} />)}
+  </Section>;
 
   return <article className={styles.detail} aria-labelledby="work-task-title">
     <header className={styles.detailHead} data-screen="task">
@@ -121,7 +139,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         {(!!goals.length || host.newGoal) && <button type="button" className={styles.link}
           aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>{task.goal ? '换目标…' : '归到一个目标…'}</button>}
       </div>
-      {task.why && <WorkWhy task={task} page />}
+      {task.why && <WorkWhy task={task} page onOpenDecision={firstOpen ? focusOpenDecision : undefined} />}
       {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
         <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p>}
       <div className={styles.detailActions}>
@@ -179,6 +197,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       </form>}
     </header>
 
+    {firstOpen && decisionBlock}
+
     {handed && <section className={styles.handed} aria-labelledby="work-section-handed" data-section="handed">
       <header><h3 id="work-section-handed">交给你看</h3><p>第 {handed.version} 版成果等你检查。先看结论，再对一遍每条检查的证据。</p></header>
       <p><strong>结论</strong>：{handed.conclusion ? handed.conclusion.text : 'Being 交回时没写结论，可以在对话里让它补。'}
@@ -200,7 +220,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     </section>}
 
     <Section id="what" title="要做什么" action={!closed && panel !== 'edit' &&
-      <button type="button" onClick={() => setPanel('edit')}>改一改</button>}>
+      <button type="button" className={styles.link} onClick={() => setPanel('edit')}>改一改</button>}>
       {panel === 'edit' && <form className={styles.panel} aria-label="改「要做什么」" onKeyDown={event => { if (event.key === 'Escape') setPanel(undefined); }}
         onSubmit={event => {
           event.preventDefault();
@@ -272,11 +292,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       </ul>}
     </Section>
 
-    {!!decisions.length && <Section id="decision" title="决定" subtitle="要你来定的事。选了才会接着往下做。">
-      {decisions.map(decision => <WorkDecisionCard key={decision.id} decision={decision} busy={board.busy} told={workTold(data.events, decision)}
-        startedWith={decision.withdrawnBy === 'started' ? startedWith(decision.id) : undefined}
-        onDecide={choice => void board.decide(decision, choice)} onDefer={(why, reviewAt) => void board.defer(decision, why, reviewAt)} />)}
-    </Section>}
+    {!firstOpen && decisionBlock}
 
     <Section id="check" title="检查" subtitle={task.version ? `对照第 ${version} 版成果，一条一条看。每个结果都要写证据。` : '一条一条看，每个结果都要写证据。'}>
       <WorkChecks key={`${item.id}:${version}`} task={task} checks={workChecks(data, item, version)} version={version} busy={board.busy}

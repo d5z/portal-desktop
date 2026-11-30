@@ -67,9 +67,17 @@ export function WorkFailureLine({ words, page = false }: { words: Pick<WorkTaskV
  * A start that never got to a run and that is not the reader's to try again, a Being's dispatch, is drawn in a colour
  * of its own (S7d 1): its state word stays what it is, and so does the view it is listed in.
  */
-export function WorkWhy({ task, page = false }: { task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'next' | 'nextActor' | 'stalled'>; page?: boolean }) {
+export function WorkWhy({ task, page = false, onOpenDecision }: {
+  task: Pick<WorkTaskView, 'why' | 'said' | 'more' | 'plain' | 'next' | 'nextActor' | 'stalled'>;
+  page?: boolean;
+  /** The line is 「有一条决定等你」 and pressing it shows that decision (SPEC-UX5 1). Only on the page of the task. */
+  onOpenDecision?: () => void;
+}) {
+  const words = page ? workWhyOnPage(task.why) : task.why;
+  const opens = !!onOpenDecision && /^(?:有一条决定等你|有 \d+ 条决定等你)$/.test(words);
   return <>
-    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{page ? workWhyOnPage(task.why) : task.why}<WorkFailureLine words={task} page={page} /></p>
+    <p className={styles.why} data-yours={task.nextActor === 'you' || undefined} data-stalled={(task.stalled && task.nextActor !== 'you') || undefined}>{opens
+      ? <button type="button" className={styles.link} onClick={onOpenDecision}>{words}</button> : words}<WorkFailureLine words={task} page={page} /></p>
     {task.said && <WorkSaid said={task.said} />}
     {task.more && <WorkMore text={task.more} />}
   </>;

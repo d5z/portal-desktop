@@ -18,12 +18,16 @@ const letter = (index: number) => String.fromCharCode(65 + index);
  *
  * The three answers to a question about a dispatch are named as they are; the options of any other decision are lettered.
  */
-export function WorkDecisionCard({ decision, busy, told, startedWith = workStartButton(false), initialMode = 'view', initialDefer, onDecide, onDefer }: {
+export function WorkDecisionCard({ decision, busy, told, toldName, anchor, startedWith = workStartButton(false), initialMode = 'view', initialDefer, onDecide, onDefer }: {
   decision: WorkDecision; busy: boolean; initialMode?: 'view' | 'defer' | 'change';
   /** The button the person started the task with, by its name on the page, when that is what withdrew this decision. Unless told, the one a task that never ran has. */
   startedWith?: string;
   /** Whether the Being was told of the answer. Absent while the answer has no update to read it from. */
   told?: WorkTold;
+  /** The Being's name, when the one responsible for the task is a Being. Absent, the line says Being (SPEC-UX5 2). */
+  toldName?: string;
+  /** Set on the one open card the page lands on. Its first option takes focus (SPEC-UX5 1). */
+  anchor?: string;
   initialDefer?: { reason: string; reviewAt: string };
   onDecide: (choice: string) => void; onDefer: (reason: string, reviewAt: number) => void;
 }) {
@@ -54,7 +58,7 @@ export function WorkDecisionCard({ decision, busy, told, startedWith = workStart
           : <button type="button" className={`${styles.primary} ${styles.chosen}`} data-chosen aria-label={`已选：${name(decision.options[chosen], chosen)}。点开改主意`}
             onClick={() => setMode('change')}>{tick}{name(decision.options[chosen], chosen)}</button>}
         <span className={styles.meta}>{decision.decidedBy}{decision.decidedAt ? ` · ${workClock(decision.decidedAt)}` : ''}</span>
-        {told && <span className={styles.told} role="status">{workToldText(told)}</span>}</p>
+        {told && <span className={styles.told} role="status">{workToldText(told, toldName)}</span>}</p>
     </div>
     <button type="button" className={styles.link} onClick={() => setMode('change')}>怎么改主意</button>
   </div>;
@@ -64,7 +68,7 @@ export function WorkDecisionCard({ decision, busy, told, startedWith = workStart
     <button type="button" onClick={() => setMode('change')}>现在决定</button>
   </div>;
 
-  return <article className={styles.decision} aria-labelledby={titleId} data-screen="decision">
+  return <article className={styles.decision} aria-labelledby={titleId} data-screen="decision" id={anchor}>
     <h4 id={titleId}>{decision.question}</h4>
     {decision.status === 'decided' && <p className={styles.hint}>重新选一个就行。之前选的「{chosen < 0 ? '已不在的选项' : decision.options[chosen].label}」会留在动态里。</p>}
     <ol className={styles.options}>

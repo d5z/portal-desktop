@@ -1152,8 +1152,7 @@
     -webkit-line-clamp: 2;
   }
 }
-.goalRailCounts,
-.goalHeadlineCounts {
+.goalRailCounts {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 9px;
@@ -1201,7 +1200,6 @@
   }
 }
 .goalActions,
-.goalToolbar,
 .goalAttach,
 .goalProjects > header {
   display: flex;
@@ -1214,20 +1212,47 @@
 
   button { padding-inline: 12px; }
 }
-.goalToolbar > .goalActions { margin-inline-start: auto; }
+.goalToolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  width: 100%;
+}
+.goalToolbar > .goalActions {
+  margin-inline-start: 0;
+  justify-content: flex-end;
+}
+.goalPanel .goalHeading {
+  min-width: 0;
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.goalFacts {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+
+  .textButton {
+    display: inline;
+    padding: 0;
+    font: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
+  }
+}
+.goalToolbar > .goalAttach { grid-column: 1 / -1; }
 .goalProjects > header { justify-content: space-between; }
 .goalProjects > header button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.goalMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--secondary);
-  font-size: 12px;
 }
 
 // What a done goal came to: the first thing on its page, in the size of the text.
@@ -1361,6 +1386,20 @@
   &[data-state='waiting_check'] { color: var(--accent); }
   &[data-state='done'] { color: var(--green); }
   &[data-state='cancelled'] { text-decoration: line-through; }
+}
+
+// A narrow pane: the buttons drop under the facts, and nothing in the header is cut off (SPEC-UX5 4).
+@container work (max-width: 639px) {
+  .goalToolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goalToolbar > .goalHeading { grid-row: 1; }
+  .goalFacts { grid-row: 2; }
+  .goalToolbar > .goalActions {
+    grid-row: 3;
+    justify-content: flex-start;
+  }
+  .goalToolbar > .goalAttach { grid-row: 4; }
 }
 @container work (max-width: 700px) {
   .goalSplit {
