@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../shared/icons/icon';
-import type { WorkGoal, WorkGoalFields } from '../../../shared/work';
-import type { WorkProject } from '../../../shared/types';
+import { workGoalNeedsConclusion, type WorkGoal, type WorkGoalFields } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
 import type { WorkTaskView } from '../models/work-board';
 import { workUiStates } from '../models/work-view';
@@ -10,14 +9,23 @@ import styles from './work.module.scss';
 const goalSummaryStates = ['doing', 'waiting_you', 'waiting_check'] as const;
 
 const blank = (): { id: string; fields: WorkGoalFields; version?: number } => ({ id: '', fields: { title: '', outcome: '', acceptanceCriteria: [], status: 'active' } });
+const said = ({ title, outcome, acceptanceCriteria }: WorkGoal) => ({ title, outcome, acceptanceCriteria });
 
-export function WorkGoalsPanel({ work, creating = false, projects, tasks, openProject, openTask, addDirectory, discuss, toastError }: {
+/**
+ * The goals, one at a time: what it is for, what came of it, and the tasks under it.
+ *
+ * A task is under a goal because it names it, wherever it is done. So the tasks are listed by the directory they are
+ * done in only to be found, with the ones that have none in a list of their own. A directory can give a goal to the
+ * tasks that are made in it, and is listed for that before it has any.
+ *
+ * A goal is marked done with one sentence on what came of it, and not without: that sentence is what the goal leaves.
+ */
+export function WorkGoalsPanel({ work, creating = false, tasks, openProject, openTask, addDirectory, discuss, toastError }: {
   work: WorkModel;
   /** Open with a blank goal to fill in: the reader came here to make one. */
   creating?: boolean;
   openProject: (id: string) => void;
   openTask: (id: string) => void;
-  projects: Array<WorkProject & { total: number; completed: number }>;
   tasks: readonly WorkTaskView[];
   addDirectory: (goalId: string) => void;
   discuss: (goal?: WorkGoal) => void;
@@ -26,17 +34,19 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
   const goal = work.goal || (!work.goalId ? work.goals[0] : undefined);
   const dialog = useRef<HTMLDialogElement>(null);
   const [editor, setEditor] = useState(creating ? blank : undefined);
+  /** The conclusion being written to mark the goal done. */
+  const [closing, setClosing] = useState<string>();
   const [projectId, setProjectId] = useState('');
   const [busy, setBusy] = useState(false);
-  const editing = !!editor;
+  const asking = !!editor || closing !== undefined;
   useEffect(() => {
-    if (editing) dialog.current?.showModal();
+    if (asking) dialog.current?.showModal();
     else dialog.current?.close();
-  }, [editing]);
+  }, [asking]);
 
   const begin = (existing?: WorkGoal) => {
     setEditor(existing ? { id: existing.id, version: existing.version, fields: {
-      title: existing.title, outcome: existing.outcome, acceptanceCriteria: existing.acceptanceCriteria, status: existing.status,
+      ...said(existing), status: existing.status, ...(existing.conclusion ? { conclusion: existing.conclusion } : {}),
     } } : blank());
   };
   const update = (fields: Partial<WorkGoalFields>) => setEditor(current => current && { ...current, fields: { ...current.fields, ...fields } });
@@ -54,8 +64,13 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
       setEditor(undefined);
     });
   };
-  const available = work.projects.filter(project => !project.goalId);
-  const selectedProject = available.find(project => project.id === projectId);
+  const close = (event: FormEvent) => {
+    event.preventDefault();
+    if (goal && closing?.trim()) void perform(async () => {
+      await work.saveGoal(goal.id, { ...said(goal), status: 'done', conclusion: closing.trim() }, goal.version);
+      setClosing(undefined);
+    });
+  };
   const fields = editor?.fields;
   const counts = (goalId: string) => {
     const rows = tasks.filter(task => task.goal?.id === goalId);
@@ -67,11 +82,25 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
   };
   const selectedTasks = goal ? tasks.filter(task => task.goal?.id === goal.id) : [];
   const selectedCounts = goal ? counts(goal.id) : undefined;
+  // The directories the tasks of the goal are done in, and the ones that give new tasks this goal.
+  const places = goal ? work.projects.filter(project => project.goalId === goal.id || selectedTasks.some(task => task.item.projectId === project.id)) : [];
+  const nowhere = selectedTasks.filter(task => !places.some(project => project.id === task.item.projectId));
+  const available = goal ? work.projects.filter(project => project.goalId !== goal.id) : [];
+  const selectedProject = available.find(project => project.id === projectId);
+  const rows = (label: string, list: readonly WorkTaskView[]) => !!list.length && <ul className={styles.goalTaskRows} aria-label={label}>{list.map(task =>
+    <li key={task.item.id}>
+      <button type="button" className={styles.goalTaskTitle} onClick={() => openTask(task.item.id)}>{task.item.title}</button>
+      <span className={styles.goalTaskState} data-state={task.state}>{task.label}</span>
+    </li>)}</ul>;
+  const count = (list: readonly WorkTaskView[]) => list.length ? `${list.length} 个任务，${list.filter(task => task.state === 'done').length} 个已做完` : '还没有任务';
   const actions = <div className={styles.goalActions}>
     <button type="button" className={styles.secondaryButton} onClick={() => discuss(goal)}>{goal ? '让 Being 一起看' : '让 Being 建目标'}</button>
-    <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => begin(goal)}>
+    {goal?.status === 'done' && <button type="button" className={styles.secondaryButton} disabled={busy}
+      onClick={() => void perform(() => work.saveGoal(goal.id, { ...said(goal), status: 'active' }, goal.version))}>重新打开</button>}
+    <button type="button" className={goal?.status === 'active' ? styles.secondaryButton : styles.primaryButton} aria-haspopup="dialog" onClick={() => begin(goal)}>
       {goal ? '编辑目标' : '新建目标'}
     </button>
+    {goal?.status === 'active' && <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => setClosing('')}>标记完成</button>}
   </div>;
   return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="长期目标">
     {!!work.goals.length && <label className={styles.goalPicker}>目标
@@ -86,12 +115,12 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
           const rowCounts = counts(row.id);
           return <li key={row.id}>
             <button type="button" className={styles.goalRailRow} aria-current={goal?.id === row.id ? 'page' : undefined}
-              aria-label={`${row.title}，在做 ${rowCounts.doing} 个，等你 ${rowCounts.waiting_you} 个，等你检查 ${rowCounts.waiting_check} 个`}
+              aria-label={`${row.title}，${row.status === 'done' ? '已做完，' : ''}在做 ${rowCounts.doing} 个，等你 ${rowCounts.waiting_you} 个，等你检查 ${rowCounts.waiting_check} 个`}
               onClick={() => { setProjectId(''); work.openGoals(row.id); }}>
               <strong>{row.title}</strong>
               {row.outcome && <small>{row.outcome}</small>}
               <span className={styles.goalRailCounts} aria-hidden="true">
-                {goalSummaryStates.map(state => <span key={state} data-state={state}>
+                {row.status === 'done' ? <span>已做完</span> : goalSummaryStates.map(state => <span key={state} data-state={state}>
                   {workUiStates[state]} <b>{rowCounts[state]}</b>
                 </span>)}
               </span>
@@ -106,6 +135,8 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
             : <><p className={styles.hint}>还没有长期目标。点「新建目标」写第一个；不需要的话，直接回任务列表派任务。</p>{actions}</>)}
         {goal ? <>
           <section className={styles.goalOverview} aria-label="目标总览">
+            {/* What came of it is the first thing a done goal says, in the size of the text and never folded. */}
+            {goal.conclusion && <p className={styles.goalConclusion}><strong>结论</strong>{goal.conclusion}</p>}
             <header className={styles.goalToolbar}>
               <div className={styles.goalMeta}><span>{goal.status === 'done' ? '已做完' : '在做'}</span><span>第 {goal.version} 版</span>
                 <span className={styles.goalHeadlineCounts} aria-label={`在做 ${selectedCounts!.doing} 个，等你 ${selectedCounts!.waiting_you} 个，等你检查 ${selectedCounts!.waiting_check} 个`}>
@@ -120,33 +151,37 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
               <summary>之前的版本</summary>
               {goal.history.slice(0, -1).reverse().map(version => <details key={version.version}>
                 <summary>第 {version.version} 版 · {version.title}</summary>
+                {version.conclusion && <p className={styles.itemDescription}>当时的结论：{version.conclusion}</p>}
                 {version.outcome && <p className={styles.itemDescription}>{version.outcome}</p>}
                 {!!version.acceptanceCriteria.length && <ul>{version.acceptanceCriteria.map((value, index) => <li key={index}>{value}</li>)}</ul>}
               </details>)}
             </details>}
           </section>
           <section className={styles.goalProjects} aria-label="目标下的项目和任务">
-            <header><h2>项目与任务</h2><button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
+            <header><h2>项目与任务</h2>{goal.status === 'active' && <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
               <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
-            </button></header>
-            {projects.length ? <ul className={styles.goalRows}>{projects.map(project => {
-              const projectTasks = selectedTasks.filter(task => task.item.projectId === project.id);
-              return <li key={project.id} className={styles.goalProjectGroup}>
-                <div className={styles.goalProjectRow}>
-                  <button type="button" className={styles.goalRowTitle} title={project.directory} onClick={() => openProject(project.id)}>
-                    <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
-                  </button>
-                  <span>{project.total ? `${project.total} 个任务，${project.completed} 个已做完` : '还没有任务'}</span>
-                  <button type="button" aria-label={`在 ${project.name} 里直接开一次执行`} onClick={() => work.startNew(project.id)}>直接开一次执行</button>
-                </div>
-                {!!projectTasks.length && <ul className={styles.goalTaskRows} aria-label={`${project.name} 的任务`}>{projectTasks.map(task =>
-                  <li key={task.item.id}>
-                    <button type="button" className={styles.goalTaskTitle} onClick={() => openTask(task.item.id)}>{task.item.title}</button>
-                    <span className={styles.goalTaskState} data-state={task.state}>{task.label}</span>
-                  </li>)}</ul>}
-              </li>;
-            })}</ul> : <p className={styles.hint}>这个目标下还没有项目。</p>}
-            {!!available.length && <form className={styles.goalAttach} onSubmit={event => {
+            </button>}</header>
+            {places.length || nowhere.length ? <ul className={styles.goalRows}>
+              {places.map(project => {
+                const projectTasks = selectedTasks.filter(task => task.item.projectId === project.id);
+                return <li key={project.id} className={styles.goalProjectGroup}>
+                  <div className={styles.goalProjectRow}>
+                    <button type="button" className={styles.goalRowTitle} title={project.directory} onClick={() => openProject(project.id)}>
+                      <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
+                    </button>
+                    <span>{count(projectTasks)}</span>
+                    <button type="button" aria-label={`在 ${project.name} 里直接开一次执行`} onClick={() => work.startNew(project.id)}>直接开一次执行</button>
+                  </div>
+                  {project.goalId === goal.id && goal.status === 'active' && <p className={styles.goalDefault}>在这个目录里新建的任务，默认归到这个目标。</p>}
+                  {rows(`${project.name} 的任务`, projectTasks)}
+                </li>;
+              })}
+              {!!nowhere.length && <li className={styles.goalProjectGroup}>
+                <div className={styles.goalProjectRow}><div className={styles.goalRowTitle}>不在项目目录里做的</div><span>{count(nowhere)}</span></div>
+                {rows('不在项目目录里做的任务', nowhere)}
+              </li>}
+            </ul> : <p className={styles.hint}>这个目标下还没有任务。{goal.status === 'active' && '派一个任务，再在它的页面上点「归到一个长期目标…」归进来；任务不需要项目目录。'}</p>}
+            {goal.status === 'active' && !!available.length && <form className={styles.goalAttach} onSubmit={event => {
               event.preventDefault();
               if (selectedProject) void perform(async () => { await work.linkProject(selectedProject.id, goal.id); setProjectId(''); });
             }}>
@@ -155,13 +190,14 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
                 {available.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
               <button type="submit" disabled={busy || !selectedProject}>关联项目</button>
+              <small>关联以后，这个目录里新建的任务默认归到这个目标；目录里没结束、还不属于任何目标的任务也一起归进来，已经在别的目标下的不动。</small>
             </form>}
           </section>
         </> : null}
       </div>
     </div>
-    <dialog ref={dialog} className={styles.itemDialog} aria-labelledby="work-goal-editor-title"
-      onCancel={event => { event.preventDefault(); if (!busy) setEditor(undefined); }}>
+    <dialog ref={dialog} className={styles.itemDialog} aria-labelledby={fields ? 'work-goal-editor-title' : 'work-goal-close-title'}
+      onCancel={event => { event.preventDefault(); if (!busy) { setEditor(undefined); setClosing(undefined); } }}>
       {fields && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={save}>
         <header className="dialog-heading"><h2 id="work-goal-editor-title">{editor.id ? '编辑目标' : '新建目标'}</h2></header>
         <div className={`dialog-body ${styles.itemEditorBody}`}>
@@ -169,14 +205,25 @@ export function WorkGoalsPanel({ work, creating = false, projects, tasks, openPr
           <label>预期结果<textarea rows={3} value={fields.outcome} onChange={event => update({ outcome: event.target.value })} /></label>
           <label>怎么算达成<textarea rows={3} placeholder="每行一条" value={fields.acceptanceCriteria.join('\n')}
             onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
-          {!!editor.id && <label>状态<select value={fields.status} onChange={event => update({ status: event.target.value as WorkGoalFields['status'] })}>
-            <option value="active">在做</option><option value="done">已做完</option>
-          </select></label>}
+          {fields.status === 'done' && <label>结论<textarea rows={3} required value={fields.conclusion || ''} onChange={event => update({ conclusion: event.target.value })} /></label>}
         </div>
         <footer className="dialog-footer">
           <div className={styles.itemActions}>
             <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => setEditor(undefined)}>取消</button>
-            <button type="submit" className={styles.primaryButton} disabled={busy || !fields.title.trim()}>{editor.id ? '保存修改' : '创建目标'}</button>
+            <button type="submit" className={styles.primaryButton} disabled={busy || !fields.title.trim() || (fields.status === 'done' && !fields.conclusion?.trim())}>{editor.id ? '保存修改' : '创建目标'}</button>
+          </div>
+        </footer>
+      </form>}
+      {closing !== undefined && goal && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={close}>
+        <header className="dialog-heading"><h2 id="work-goal-close-title">标记「{goal.title}」做完</h2></header>
+        <div className={`dialog-body ${styles.itemEditorBody}`}>
+          <label>结论（必填）<textarea autoFocus required rows={3} maxLength={800} placeholder="成了什么，或者查明了什么" value={closing} onChange={event => setClosing(event.target.value)} /></label>
+          <p className={styles.hint}>{workGoalNeedsConclusion}。{selectedTasks.some(task => task.state !== 'done' && task.state !== 'cancelled') && '它下面还有没结束的任务：目标做完以后它们照常进行，但不能再往这个目标下加任务。'}</p>
+        </div>
+        <footer className="dialog-footer">
+          <div className={styles.itemActions}>
+            <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => setClosing(undefined)}>先不标</button>
+            <button type="submit" className={styles.primaryButton} disabled={busy || !closing.trim()}>标记完成</button>
           </div>
         </footer>
       </form>}

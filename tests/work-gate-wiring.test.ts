@@ -133,7 +133,7 @@ describe('the gate message', () => {
 });
 
 describe('turnGate counts the blocks since the person last spoke', () => {
-  const item: WorkItem = { id: 'work_a', title, description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
+  const item: WorkItem = { id: 'work_a', title, description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
     createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], owner: { kind: 'being', since: 1 } };
   const stream = (...rows: WorkEvent['type'][]): WorkEvent[] => rows.map((type, index) => ({ seq: index + 1, id: `event_${index + 1}`, at: index + 1,
     type, actor: { kind: 'being' }, source: 'self_report', title: type, workId: 'work_a', ...(type === 'owner_changed' ? { owner: { kind: 'being' as const } } : {}) }));
@@ -500,7 +500,7 @@ describe('what S1 left open', () => {
     expect(await read(person, id)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成' });
 
     // On the function that derives it: every owner but a Being keeps the sentence, and a Being's never says 等你.
-    const item: WorkItem = { id: 'work_a', title, description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1,
+    const item: WorkItem = { id: 'work_a', title, description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1,
       runIds: [], artifacts: [], notes: [], criteria: [{ id: 'crit_a', text: '报名页能打开', addedAt: 1, addedBy: 'human' }], latestDelivery: { version: 1, at: 2 } };
     const verdicts: WorkVerdict[] = [{ id: 'verdict_a', criterionId: 'crit_a', deliveryVersion: 1, result: 'pass', evidence: 'exit 0', judgedAt: 3, judgedBy: 'being', source: 'verified' }];
     const reason = (owner?: WorkItem['owner']) => workItemState({ ...item, owner }, { verdicts }).stateReason;

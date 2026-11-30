@@ -6,11 +6,11 @@ import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, Wo
 import { localFileReference } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workBuiltInExecutor, workDispatchAgain, workDispatchReply, workFailedRuns, workFailureHeader, workFailureSentence, workNamed, workUnreachable, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workStartButton, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workUpdateWords, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkFailure, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
+import { workBuiltInExecutor, workDispatchAgain, workDispatchReply, workFailedRuns, workFailureHeader, workFailureSentence, workNamed, workUnreachable, workGoalRevision, workItemState, workLatestDelivery, workLostReason, workNoCheckStop, workOwnerKinds, workTouches, workPlanVersionHeader, workPlanVersionToken, workSelfExecutor, workSelfRun, workStartButton, workTaskRequirements, workTitleFromMessage, workUiStateOrder, workUnpassedResults, workUpdateWords, workVerdictSummary, workWaitingKinds, workCriterionResults, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkFailure, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkItemDraft, type WorkItemFields, type WorkItemView, type WorkLaunch, type WorkOrigin, type WorkProjectRules, type WorkResult, type WorkResultPage, type WorkRule, type WorkWakeupTrigger } from '../../shared/work';
 import { WorkProjects, directoryProject } from './work-projects';
 import { WorkImports } from './work-imports';
 import { gateMessage } from '../../shared/work-gate-message';
-import { taskAddChecks, taskChecksCap, taskChecksNextAction, taskChildFields, taskEndOutcomes, taskManual, taskSelfEvidenceBytes, taskVerbs, type TaskVerb } from '../../shared/work-task';
+import { taskAddChecks, taskChecksCap, taskChecksNextAction, taskChildFields, taskEndOutcomes, taskGoalCommands, taskGoalManual, taskManual, taskSelfEvidenceBytes, taskVerbs, type TaskVerb } from '../../shared/work-task';
 import type { WorkDecision, WorkSettingsView, WorkTouchDeclaration } from '../../shared/work';
 import { scheduleMessage } from '../../shared/work-schedule-message';
 import type { ClientChat } from '../chat/proxy';
@@ -20,7 +20,7 @@ import { workHere, type WorkHere } from './work-here';
 import { autoRun, schedule } from './work-next';
 import { keywordChange, settingChange, workSettings, WorkSettings, type WorkSettingKey } from './work-settings';
 import { judgeThreshold, thresholdAsk, touchDeclaration } from './work-threshold';
-import { requireBlockers, clearWaiting, closedMessage, withdrawThresholdOnStart, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
+import { requireBlockers, requireGoal, setItemGoal, clearWaiting, closedMessage, withdrawThresholdOnStart, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workGoalOfParent, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
@@ -232,6 +232,13 @@ const workSideDoors = {
   retry: { message: `这次没有重试：Being 想不经过任务、直接让执行器把上一轮再做一遍，这条路已经关了。要再做一遍得再派一轮；你这边不用做什么，想自己再做一遍可以在任务上点「${workStartButton(true)}」。`,
     next_action: '再派一轮就是重试：@task dispatch {"item_id":"…","executor":"<执行器>","instruction":"…"}' },
 } as const;
+/** The commands that are one request to a route of this client, each with the method and the route it goes to (`routed`). */
+const workRoutedCommands = {
+  'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
+  create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'], note: ['POST', '/api/work/items'],
+  artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], decline: ['PATCH', '/api/work/items'],
+} as const;
+
 const workSideDoor = (door: keyof typeof workSideDoors) => new WorkError('forbidden_boundary', workSideDoors[door].message, 403, { next_action: workSideDoors[door].next_action, retryable: false });
 
 /** The turn-end gate writes as the system (S7c 3). Its ID tells its updates from the scheduler's and the threshold's. */
@@ -309,7 +316,7 @@ export class WorkNetwork {
   constructor(private shellURL: () => string, private runtime: () => { directory: string; pid?: number; endpoint: string }, private fetcher: typeof fetch = fetch, private projectDirectory = path.join(runtime().directory, 'work-projects')) {
     this.projects = new WorkProjects(projectDirectory);
     this.imports = new WorkImports(path.join(projectDirectory, 'imports'));
-    this.items = new WorkItems(path.join(projectDirectory, 'items'));
+    this.items = new WorkItems(path.join(projectDirectory, 'items'), endpoint => this.projects.list(endpoint));
     this.settings = new WorkSettings(path.join(projectDirectory, 'settings'));
     this.runsDirectory = path.join(runtime().directory, 'runs');
   }
@@ -740,9 +747,7 @@ export class WorkNetwork {
     if (this.startingItems.has(key)) throw new AgentError('工作正在启动，请稍后续聊。', 409);
     this.startingItems.set(key, undefined);
     try {
-      const [projects, data] = await Promise.all([this.projects.list(endpoint), this.items.read(endpoint)]);
-      const project = projects.find(row => row.id === owner.projectId);
-      return await submit(owner, data.goals?.find(goal => goal.id === project?.goalId));
+      return await submit(owner, (await this.items.read(endpoint)).goals?.find(goal => goal.id === owner.goalId));
     }
     finally { this.startingItems.delete(key); }
   }
@@ -903,14 +908,19 @@ export class WorkNetwork {
     } });
   }
 
-  /** The fields of a new or an edited item, with a project and an executor that exist. */
-  private async itemFields(input: unknown) {
+  /**
+   * The fields of a new or an edited item, with a project and an executor that exist. A new item that names no goal and
+   * is below no other takes the goal its directory gives new items, while that goal is open. One that names a goal, `''`
+   * for none included, is under the one it names.
+   */
+  private async itemFields(input: unknown, created: boolean): Promise<WorkItemDraft> {
     const fields = workItemFields(input);
     const snapshot = await this.snapshot();
-    if (fields.projectId && !snapshot.projects.some(project => project.id === fields.projectId))
-      throw new AgentError('请选择可用的 Work 项目。', 400);
+    const project = snapshot.projects.find(row => row.id === fields.projectId);
+    if (fields.projectId && !project) throw new AgentError('请选择可用的 Work 项目。', 400);
     if (fields.executor && !snapshot.agents?.some(agent => agent.id === fields.executor)) throw new AgentError('请选择执行器。', 400);
-    return fields;
+    if (!created || fields.goalId !== undefined || fields.parentId) return fields;
+    return { ...fields, goalId: snapshot.goals?.find(goal => goal.id === project?.goalId && goal.status === 'active')?.id ?? '' };
   }
 
   private async itemRequest(request: Request, pathname: string, endpoint: string, headers: Record<string, string>): Promise<Response> {
@@ -965,7 +975,7 @@ export class WorkNetwork {
       const input = await request.json();
       const fields = await this.itemFields(request.method === 'POST' ? {
         description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', ...input,
-      } : input);
+      } : input, !id);
       // The words a new item came from: the conversation of this request when it has one, and what its creator said of the message.
       const origin = id ? undefined : workOrigin(input.origin, actor.sceneId);
       const source = actor.kind === 'being' ? 'being' : 'user';
@@ -979,15 +989,22 @@ export class WorkNetwork {
         if (item.runIds.length && fields.projectId !== item.projectId) throw new AgentError('已有运行记录的工作不能更改项目目录。', 409);
         if (fields.projectId !== item.projectId && (item.handoff?.status === 'armed' || item.wakeup?.status === 'armed'))
           throw new AgentError('请先移除待触发的自动规则，再更改项目目录。', 409);
+        const parent = fields.parentId ? current.items.find(row => row.id === fields.parentId && row.projectId === fields.projectId) : undefined;
         if (fields.parentId) {
-          let ancestor: (typeof current.items)[number] | undefined = current.items.find(row => row.id === fields.parentId && row.projectId === fields.projectId);
-          if (!ancestor) throw new AgentError('请选择同项目中的父任务。', 400);
-          while (ancestor) {
+          if (!parent) throw new AgentError('请选择同项目中的父任务。', 400);
+          for (let ancestor: WorkItem | undefined = parent; ancestor;) {
             if (ancestor.id === id) throw new AgentError('父任务不能指向自己或自己的子任务。', 409);
             const parentId: string = ancestor.parentId;
             ancestor = current.items.find(row => row.id === parentId);
           }
         }
+        // An edit that names no goal keeps the item's own, and an item moved below another goes under that one's goal. A goal the edit
+        // changes is the parent's for an item below another, and any goal that is open for an item below none.
+        const moved = fields.parentId !== item.parentId;
+        const goalId = fields.goalId ?? (parent && moved ? parent.goalId : item.goalId);
+        if (parent && (moved || goalId !== item.goalId) && goalId !== parent.goalId) throw workGoalOfParent();
+        if (!parent && goalId !== item.goalId) requireGoal(current, goalId);
+        const saved = { ...fields, goalId };
         if (fields.projectId !== item.projectId && current.items.some(row => row.parentId === id))
           throw new AgentError('请先移除或移动子任务。', 409);
         requireBlockers(current, { blockedBy: fields.blockedBy ?? item.blockedBy, projectId: fields.projectId }, id);
@@ -1002,8 +1019,10 @@ export class WorkNetwork {
         if (JSON.stringify(before) !== JSON.stringify(after)) {
           (item.planHistory ??= [workPlanVersion(item, 1, item.createdAt, 'user')]).push({ ...after, version: version + 1 });
         }
-        const edited = Object.entries(fields).some(([key, value]) => JSON.stringify(item[key as keyof WorkItemFields]) !== JSON.stringify(value));
-        Object.assign(item, fields);
+        const edited = Object.entries(saved).some(([key, value]) => JSON.stringify(item[key as keyof WorkItemFields]) !== JSON.stringify(value));
+        // The items below it that have not ended go under the goal with it, in this write.
+        if (goalId !== item.goalId) setItemGoal(current, item, goalId);
+        Object.assign(item, saved);
         if (edited) recordWorkEvent(current, { type: 'work_updated', workId: item.id, actor, source: workActorSource(actor), title: `任务更新：${item.title}` });
         return item;
       });
@@ -1271,7 +1290,7 @@ export class WorkNetwork {
           : agentUnreachable(new AgentError(workNamed('', this.executorName(selection.executor), '现在连不上，这次没有开工。'), 409));
       }
       const planVersion = current.planHistory?.at(-1)?.version || 1;
-      const goal = snapshot.goals?.find(row => row.id === project?.goalId);
+      const goal = snapshot.goals?.find(row => row.id === current.goalId);
       const goalRevision = workGoalRevision(goal);
       const descriptionIncludesTitle = current.description === current.title || current.description.startsWith(current.title + '\n') || workTitleFromMessage(current.description) === current.title;
       const requirements = workTaskRequirements(current);
@@ -1493,11 +1512,12 @@ export class WorkNetwork {
       ...(sceneId ? { wake: { class: 'needs_you' as const, sceneId } } : {}) });
     await this.publishWakes(this.runtime());
   }
+  /** The goal a directory is to give its new tasks: one that is open, or none. */
   private async projectGoal(endpoint: string, goalId: unknown) {
     if (goalId === '' || goalId === undefined) return undefined;
-    const goal = (await this.items.read(endpoint)).goals?.find(row => row.id === goalId);
-    if (!goal) throw new AgentError('请选择当前 Work 中的目标。', 400);
-    return goal.id;
+    if (typeof goalId !== 'string') throw new AgentError('请选择当前 Work 中的目标。', 400);
+    requireGoal(await this.items.read(endpoint), goalId);
+    return goalId;
   }
 
   private async goalRequest(request: Request, endpoint: string, id: string | undefined, headers: Record<string, string>) {
@@ -1506,12 +1526,15 @@ export class WorkNetwork {
       if (!id) return Response.json(data.goals || [], { headers });
       const goal = data.goals?.find(row => row.id === id);
       if (!goal) throw new AgentError('目标不存在。', 404);
-      const projects = (await this.projects.list(endpoint)).filter(project => project.goalId === id);
-      return Response.json({ ...goal, work_url: `beings://work/${id}`, projects: projects.map(project => ({ ...project,
-        tasks: data.items.filter(item => item.projectId === project.id).map(item => this.itemView(endpoint, item, data, graceMinutes)).map(item => ({
-          id: item.id, title: item.title, uiState: item.uiState, label: item.label, acceptedDeliveryVersion: item.acceptedDeliveryVersion, work_url: `beings://work/${item.id}`,
-        })),
-      })) }, { headers });
+      // The tasks of a goal are the ones that name it, with or without a directory. `projects` are the directories that give it to their new tasks.
+      const tasks = data.items.filter(item => item.goalId === id).map(item => this.itemView(endpoint, item, data, graceMinutes));
+      // How far the goal is: the tasks that are done out of the ones that were not cancelled, and how many wait for the person.
+      return Response.json({ ...goal, work_url: `beings://work/${id}`,
+        done: tasks.filter(item => item.uiState === 'done').length, total: tasks.filter(item => item.uiState !== 'cancelled').length,
+        waiting: tasks.filter(item => item.nextActor === 'you').length,
+        tasks: tasks.map(item => ({ id: item.id, title: item.title, uiState: item.uiState, label: item.label, nextActor: item.nextActor, projectId: item.projectId,
+          acceptedDeliveryVersion: item.acceptedDeliveryVersion, work_url: `beings://work/${item.id}` })),
+        projects: (await this.projects.list(endpoint)).filter(project => project.goalId === id) }, { headers });
     }
     if (request.method !== (id ? 'PATCH' : 'POST')) return new Response(null, { status: 405, headers });
     const goal = await this.items.saveGoal(endpoint, id, await request.json());
@@ -1520,10 +1543,10 @@ export class WorkNetwork {
 
   /** 我在哪 of this Being, from the store as it stands. */
   private async whereAmI(endpoint: string) {
-    const [data, projects, { graceMinutes }] = await Promise.all([this.items.read(endpoint), this.projects.list(endpoint), this.settings.read(endpoint)]);
+    const [data, { graceMinutes }] = await Promise.all([this.items.read(endpoint), this.settings.read(endpoint)]);
     // One store belongs to one Being, so every Being-owned item in it is this Being's.
     return workHere({ items: data.items.map(item => this.itemView(endpoint, item, data, graceMinutes)), events: data.events || [], verdicts: data.verdicts || [],
-      being: {}, goals: data.goals, projects });
+      being: {}, goals: data.goals });
   }
   /** What a wake-up carries: the whole text when the event is about the item in the Being's hands, which the event itself put there when they were empty; the count line for any other. */
   private async wakeHere(endpoint: string, event: WorkEvent) {
@@ -1943,7 +1966,7 @@ export class WorkNetwork {
       const views = { mine: '我负责或该我动的', doing: '在做的', unclaimed: '待认领的', all: '全部', open: '还没结束的' };
       const selected = input.view === undefined ? 'open' : input.view as keyof typeof views;
       if (!Object.hasOwn(views, selected) || (selected === 'open' && input.view !== undefined)) throw new WorkError('invalid_argument', 'view 无效：只能是 mine / doing / unclaimed / all，不传就是所有还没结束的任务。');
-      const [data, projects, { graceMinutes }] = await Promise.all([this.items.read(endpoint), this.projects.list(endpoint), this.settings.read(endpoint)]);
+      const [data, { graceMinutes }] = await Promise.all([this.items.read(endpoint), this.settings.read(endpoint)]);
       const order = { being: 0, you: 1, executor: 2, nobody: 3 };
       const rows = data.items.map(item => this.itemView(endpoint, item, data, graceMinutes)).filter(item => {
         const closed = item.uiState === 'done' || item.uiState === 'cancelled';
@@ -1951,7 +1974,7 @@ export class WorkNetwork {
           || (selected === 'mine' && !closed && (item.owner?.kind === 'being' || item.nextActor === 'being'))
           || (selected === 'unclaimed' && !closed && (!item.owner || item.owner.kind === 'unclaimed'));
       }).sort((a, b) => workUiStateOrder[a.uiState] - workUiStateOrder[b.uiState] || order[a.nextActor] - order[b.nextActor] || b.updatedAt - a.updatedAt).map(item => {
-        const goal = data.goals?.find(row => row.id === projects.find(project => project.id === item.projectId)?.goalId);
+        const goal = data.goals?.find(row => row.id === item.goalId);
         const doneWhen = item.criteria?.length ? item.criteria.map(row => row.text) : item.acceptanceCriteria?.length ? item.acceptanceCriteria : null;
         const delivery = item.latestDelivery;
         // id is what @work create returned and what item_id takes; work_id stays for the callers that read it.
@@ -2014,7 +2037,8 @@ export class WorkNetwork {
 
   /**
    * `@task`: the seven verbs a Being works its tasks with. `args` is the verb and, after a space, a JSON object. No
-   * verb, or `help`, answers the manual.
+   * verb, or `help`, answers the manual. Beside the seven it takes the commands about goals (`taskGoalCommands`), each
+   * the `@work` command of that name, and `help goal` answers the manual of those.
    *
    * Every other answer has one shape: `{ ok: true, … }`, or `{ ok: false, error: { code, message }, next_action?, retryable? }`.
    * A refusal is an answer too and is not thrown, so the Being reads it whole. An answer about a task names it `item_id`
@@ -2038,13 +2062,19 @@ export class WorkNetwork {
     }
     const separator = args.indexOf(' ');
     const verb = separator < 0 ? args : args.slice(0, separator);
+    const rest = separator < 0 ? '' : args.slice(separator + 1).trim();
+    if (verb === 'help' && rest === 'goal') return taskGoalManual;
     if (!verb || verb === 'help') return taskManual;
+    const goal = (response: (endpoint: string) => Promise<Response>) => this.taskGoal(response).catch(error => workFailure(error).body);
+    // Reading goals takes no JSON: `goals`, and `goal` with the id of one.
+    if (verb === 'goals' || verb === 'goal') return goal(endpoint => this.readGoals(endpoint, verb === 'goal' ? rest : '', signal));
     let input: Record<string, unknown> = {};
     try {
-      if (separator >= 0) input = workCommandPayload(args.slice(separator + 1));
+      if (separator >= 0) input = workCommandPayload(rest);
     } catch {
       return new WorkError('invalid_argument', `@task ${verb} 后面要跟一个 JSON 对象。`, 400, { next_action: '照 @task help 里那个动词的例子改', retryable: false }).body;
     }
+    if ((taskGoalCommands as readonly string[]).includes(verb)) return goal(endpoint => this.routed(endpoint, verb as typeof taskGoalCommands[number], input, signal, sceneId));
     return this.taskVerb(verb, input, signal, sceneId).catch(error => workFailure(error).body);
   }
 
@@ -2074,10 +2104,13 @@ export class WorkNetwork {
     /** A task the Being takes down is its own from the start and waits in the queue. Its checks are kept as written, one check each. */
     const draft = async (said: Record<string, unknown>, parent?: WorkItem) => {
       const checks = taskChecks(said.checks);
-      return { ...await this.itemFields({ title: said.title, description: '', goal: said.goal, projectId: said.projectId ?? parent?.projectId ?? '', executor: said.executor ?? '',
-        priority: said.priority ?? 'none', labels: [], dueDate: said.dueDate ?? '', parentId: parent?.id ?? '', blockedBy: said.blockedBy }), ...(checks.length ? { acceptanceCriteria: checks } : {}) };
+      if (said.workdir !== undefined && !['project', 'isolated', 'none'].includes(said.workdir as string))
+        throw new WorkError('invalid_argument', 'workdir 只能是 project、isolated 或 none。', 400, { next_action: '不要工作目录的任务写 "workdir":"none"；不写就是项目目录', retryable: false });
+      return { ...await this.itemFields({ title: said.title, description: '', goal: said.goal, projectId: said.projectId ?? parent?.projectId ?? '', goalId: said.goal_id, workdirPolicy: said.workdir,
+        executor: said.executor ?? '', priority: said.priority ?? 'none', labels: [], dueDate: said.dueDate ?? '', parentId: parent?.id ?? '', blockedBy: said.blockedBy }, true),
+        ...(checks.length ? { acceptanceCriteria: checks } : {}) };
     };
-    const take = (fields: WorkItemFields, origin?: WorkOrigin, declared?: WorkTouchDeclaration) => this.items.create(endpoint, fields, 'being', origin, { kind: 'being', reason: 'Being 自己记下的任务' }, declared);
+    const take = (fields: WorkItemDraft, origin?: WorkOrigin, declared?: WorkTouchDeclaration) => this.items.create(endpoint, fields, 'being', origin, { kind: 'being', reason: 'Being 自己记下的任务' }, declared);
 
     if (verb === 'here') {
       const { text, held, others } = JSON.parse(await this.taskCommand(endpoint, 'here', {}, sceneId)) as WorkHere;
@@ -2121,7 +2154,7 @@ export class WorkNetwork {
       const parent = input.item_id === undefined ? heldItem({ items: data.items, events: data.events || [], being: {} }).held?.item : await item(input.item_id);
       if (!parent) throw new WorkError('invalid_argument', '手上没有任务，要写明拆的是哪一件。', 400, { next_action: '带上 item_id 再发一次；@task board 里有每件任务的 item_id', retryable: false });
       // Every child is checked before the first one is made.
-      const drafts: { fields: WorkItemFields; declared?: WorkTouchDeclaration }[] = [];
+      const drafts: { fields: WorkItemDraft; declared?: WorkTouchDeclaration }[] = [];
       for (const child of children) drafts.push({ fields: await draft(child, parent), declared: touchDeclaration(child) });
       const rows: string[] = [];
       for (const { fields, declared } of drafts) {
@@ -2179,6 +2212,49 @@ export class WorkNetwork {
       verdictSummary: workVerdictSummary(data.items.find(row => row.id === target.id)!, data.verdicts) });
   }
 
+  /** `goals` and `goal <id>`: the goals of this Being, or one of them with the tasks that are under it. */
+  private readGoals(endpoint: string, goalId: string, signal?: AbortSignal) {
+    return this.handle(new Request(`beings://desktop/api/work/goals${goalId ? '/' + encodeURIComponent(goalId) : ''}`, {
+      headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being' }, signal,
+    }));
+  }
+  /**
+   * A command that is one request to a route of this client. The routes take the whole of a task or a goal, as the page
+   * sends it. `update` and `update-goal` say what changes, and what they leave out stays as it is. A task names its goal
+   * as `goal_id`, with `""` for none.
+   */
+  private async routed(endpoint: string, command: keyof typeof workRoutedCommands, input: Record<string, any>, signal: AbortSignal | undefined, sceneId: string | undefined) {
+    const [method, resource] = workRoutedCommands[command];
+    const suffix = command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch' : '';
+    const target = command === 'create' || command === 'create-goal' ? '' : '/' + encodeURIComponent(
+      command === 'update-goal' ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
+    let body = input;
+    if (command === 'automate' || command === 'decline') body = { ...input, scene_id: sceneId || input.scene_id };
+    else if (command === 'link-project') body = { goalId: input.goal_id };
+    else if (command === 'update-goal') {
+      const goal = (await this.items.read(endpoint)).goals?.find(row => row.id === input.goal_id);
+      if (goal) body = { title: goal.title, outcome: goal.outcome, acceptanceCriteria: goal.acceptanceCriteria, status: goal.status, ...input };
+    } else if (command === 'update') {
+      const item = (await this.items.read(endpoint)).items.find(row => row.id === (input.item_id || input.task_id));
+      if (item) body = { title: item.title, description: item.description, projectId: item.projectId, executor: item.executor, priority: item.priority, labels: item.labels,
+        dueDate: item.dueDate, parentId: item.parentId, ...input };
+    }
+    if ((command === 'create' || command === 'update') && input.goal_id !== undefined) body = { ...body, goalId: input.goal_id };
+    return this.handle(new Request('beings://desktop' + resource + target + suffix, {
+      method, headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
+      body: JSON.stringify(body), signal,
+    }));
+  }
+  /** A command about goals that `@task` takes beside its seven verbs, answered in the shape every `@task` answer has. */
+  private async taskGoal(response: (endpoint: string) => Promise<Response>) {
+    const endpoint = this.runtime().endpoint;
+    if (!endpoint) throw new WorkError('unspecified', '请先连接 Being。', 409);
+    const answered = await response(endpoint);
+    if (!answered.ok) throw await routeFailure(answered);
+    const body = await answered.json();
+    return JSON.stringify(Array.isArray(body) ? { ok: true, goals: body } : { ok: true, ...body });
+  }
+
   async detail(task: import('../../shared/types').SceneTask, endpoint: string) {
     return task.executor ? this.bridge!.read(task) : (await this.readDetails(endpoint, [task.id]))[0];
   }
@@ -2203,16 +2279,8 @@ export class WorkNetwork {
       return this.taskCommand(endpoint, command, separator < 0 ? {} : workCommandPayload(id.slice(separator + 1)), sceneId).catch(error => {
         throw error instanceof AgentError && error.next ? new Error(error.body) : error;
       });
-    const commands: Record<string, [method: string, pathname: string]> = {
-      'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
-      create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'], note: ['POST', '/api/work/items'],
-      artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], decline: ['PATCH', '/api/work/items'],
-    };
     if (id === 'goals' || id.startsWith('goal ') || /^goal_[0-9a-f-]{36}$/.test(id)) {
-      const goalId = command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id;
-      const response = await this.handle(new Request(`beings://desktop/api/work/goals${goalId ? '/' + encodeURIComponent(goalId) : ''}`, {
-        headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being' }, signal,
-      }));
+      const response = await this.readGoals(endpoint, command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id, signal);
       if (!response.ok) throw new Error(await response.text());
       return response.text();
     }
@@ -2223,19 +2291,8 @@ export class WorkNetwork {
       return JSON.stringify({ ...await response.json(), work_id: input.item_id, work_url: `beings://work/${input.item_id}`,
         next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });
     }
-    if (Object.hasOwn(commands, command)) {
-      const [method, resource] = commands[command];
-      const input = workCommandPayload(id.slice(separator + 1));
-      const sourceScene = sceneId || input.scene_id;
-      const suffix = command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch' : '';
-      const target = command === 'create' || command === 'create-goal' ? '' : '/' + encodeURIComponent(
-        command === 'update-goal' ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
-      const response = await this.handle(new Request('beings://desktop' + resource + target + suffix, {
-        method, headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint, 'X-Work-Actor': 'being', ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
-        body: JSON.stringify(command === 'automate' || command === 'decline' ? { ...input, scene_id: sourceScene }
-          : command === 'link-project' ? { goalId: input.goal_id, expectedGoalId: input.expectedGoalId } : input),
-        signal,
-      }));
+    if (Object.hasOwn(workRoutedCommands, command)) {
+      const response = await this.routed(endpoint, command as keyof typeof workRoutedCommands, workCommandPayload(id.slice(separator + 1)), signal, sceneId);
       if (!response.ok) throw new Error(await response.text());
       return response.text();
     }
@@ -2479,15 +2536,23 @@ export class WorkNetwork {
       if (url.pathname.startsWith('/api/subagent/projects/')) {
         if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
         const id = url.pathname.split('/').at(-1)!;
-        const rules = (await request.json()) as (WorkProjectRules & { goalId?: unknown; expectedGoalId?: unknown }) | null;
+        const rules = (await request.json()) as (WorkProjectRules & { goalId?: unknown }) | null;
         if (rules && Object.hasOwn(rules, 'goalId')) {
-          if (typeof rules.goalId !== 'string' || (rules.expectedGoalId !== undefined && typeof rules.expectedGoalId !== 'string'))
-            throw new AgentError('请选择有效的所属目标。', 400);
+          if (typeof rules.goalId !== 'string') throw new AgentError('请选择有效的所属目标。', 400);
           const goalId = await this.projectGoal(runtime.endpoint, rules.goalId);
           const project = (await this.projects.list(runtime.endpoint)).find(row => row.id === id)
             || (await this.snapshot()).projects.find(row => row.id === id);
           if (!project) throw new AgentError('此项目尚未同步到 Work。', 404);
-          return Response.json(await this.projects.setGoal(runtime.endpoint, project, goalId || '', rules.expectedGoalId), { headers });
+          const saved = await this.projects.setGoal(runtime.endpoint, project, goalId || '');
+          // The directory gives the goal to its new tasks from now on. Its tasks that are under no goal and have not ended come under it too;
+          // one that is under another goal stays there. `filled` says how many came.
+          const filled = goalId ? await this.items.update(runtime.endpoint, data => {
+            requireGoal(data, goalId);
+            const loose = data.items.filter(item => item.projectId === saved.id && !item.closed && !item.goalId);
+            for (const item of loose) item.goalId = goalId;
+            return loose.length;
+          }) : 0;
+          return Response.json({ ...saved, filled }, { headers });
         }
         const { agents } = await this.snapshot();
         if (!rules || typeof rules.executor !== 'string' || (rules.executor && !agents?.some(agent => agent.id === rules.executor)) ||

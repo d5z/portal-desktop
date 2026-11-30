@@ -153,10 +153,6 @@ export function Work({ app }: { app: AppModel }) {
     } catch (error) { setDeleteError((error as Error).message); }
     finally { setDeleteBusy(false); }
   }
-  const goalProjects = activeGoal ? work.projects.filter(project => project.goalId === activeGoal.id).map(project => {
-    const tasks = board.tasks.filter(task => task.item.projectId === project.id);
-    return { ...project, total: tasks.length, completed: tasks.filter(task => task.state === 'done').length };
-  }) : [];
   const stale = !!work.snapshot && !!work.syncError;
 
   return <div className={styles.work}>
@@ -237,7 +233,7 @@ export function Work({ app }: { app: AppModel }) {
             : <div className={styles.notice}>{work.loading ? <p role="status">正在读这次执行…</p> : <WorkProblemNote problem={{
               what: '打不开这次执行的对话', why: work.snapshot ? '它不在当前读到的记录里，可能还没同步过来' : work.syncError || '任务服务还没有接通',
               next: '点左上角的返回回到任务；或在「更多」里点「导入 / 同步」。' }} />}</div>
-          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} creating={newGoal} projects={goalProjects} tasks={board.tasks}
+          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} creating={newGoal} tasks={board.tasks}
             openProject={id => { board.showProject(id); work.openPanel('items'); }} openTask={id => work.select(id)}
             addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={discussGoal} toastError={app.toastError} />
           : <WorkBoard board={board} host={host} />}

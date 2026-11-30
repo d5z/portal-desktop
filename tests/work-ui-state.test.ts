@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { workLatestDelivery, workNextActor, workStateReason, workUiState, workVerdictSummary, type WorkClosed, type WorkItem, type WorkVerdict, type WorkWaiting } from '../desktop/shared/work';
 
 const item = (fields: Partial<WorkItem> = {}): WorkItem => ({
-  id: 'work_fixture', title: '整理归档', description: '', projectId: '', executor: '', priority: 'none',
+  id: 'work_fixture', title: '整理归档', description: '', projectId: '', goalId: '', executor: '', priority: 'none',
   labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
 const closed = (outcome: WorkClosed['outcome']): WorkClosed => ({ outcome, at: 5, by: { kind: 'human' } });

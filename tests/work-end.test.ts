@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 const sha = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
-const fields: WorkItemFields = { title: '做活动报名页', description: '', projectId: '', executor: 'internal', priority: 'none', labels: [], dueDate: '', parentId: '', workdirPolicy: 'isolated' };
+const fields: WorkItemFields = { title: '做活动报名页', description: '', projectId: '', goalId: '', executor: 'internal', priority: 'none', labels: [], dueDate: '', parentId: '', workdirPolicy: 'isolated' };
 const options = [{ id: 'resend', label: '换一家发信服务', consequence: '今天能发，要多付一份月费' }, { id: 'wait', label: '等现在这家修好', consequence: '不用多付钱，可能拖到下周' }];
 type Reply = { status: number; body: any };
 type Row = { id: string; seq: number; type: string; [key: string]: unknown };

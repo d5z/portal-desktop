@@ -6,9 +6,11 @@ Work 默认打开「全部任务」看板。顶栏显示当前位置，左侧按
 
 ## 长期目标
 
-- 在 Work 的「目标」视图创建目标，填写预期结果和验收条件，再添加项目目录或关联已有项目。一个目标可包含多个项目，每个项目可关联一个所属目标。
-- 在目标详情可以查看项目和任务进度，并在对应项目下新建执行会话。项目目标及其版本用于 Work 的任务关联和交付记录。手动派发只发送当前任务填写的内容，包括标题、描述和显式填写的规格或验收条件。
-- 也可以直接添加项目目录，再从项目看板新建执行会话。以后需要纳入长期目标时，可以在目标详情关联已有项目，已有执行记录保留原先的版本信息。
+- 目标说的是为什么做、什么算成了，项目说的是在哪个目录里做，两者互不依赖。任务自己记着所属目标（`goalId`，空串是不属于任何目标），和它在不在项目里无关：调研类目标下的任务可以没有项目，工作目录设为「不需要目录」。子任务和父任务属于同一个目标；改父任务的目标，它下面没结束的子任务跟着改。
+- 在 Work 的「目标」视图创建目标，填写预期结果和验收条件。首页上点开一个目标，用「在这件事下加一项」在它下面派任务；已有的任务在任务页用「归到一个长期目标…」归进去、换目标或移出目标。
+- 项目可以带一个默认目标：在这个目录里新建的任务没说目标时，就归到它下面；任务明说了目标（包括明说不要）以任务说的为准。在目标详情添加项目目录或关联已有项目，就是把它设为这个目录的默认目标，并把目录里没结束、还不属于任何目标的任务归进来，已经在别的目标下的任务不动。默认目标可以随时改。
+- 在目标详情可以查看这个目标下的任务（按所在目录分组，没有目录的单列）和进度。目标及其版本用于 Work 的任务关联和交付记录。手动派发只发送当前任务填写的内容，包括标题、描述和显式填写的规格或验收条件。
+- 目标做完要写一句结论：成了什么，或者查明了什么。在目标详情点「标记完成」填写；没有结论不能标记完成。结论显示在目标详情最上面，也显示在首页「最近做完」的目标行上。做完的目标不再接收新任务；「重新打开」后结论留在历史版本里，当前结论清空。
 
 ## 项目目录
 
@@ -33,7 +35,7 @@ Work 草稿、选择及筛选在本次客户端会话中保留；切换 Being �
 
 - 待办任务可拖到「进行中」直接启动，也可以在任务详情点击「开始执行」。执行成功进入「待审核」，侧栏显示审核图标。确认结案后进入「已完成」，侧栏显示勾选图标。执行失败进入「已阻塞」。
 - 任务详情将状态变更、备注和运行结果放在「任务动态」，执行与自动化控件在属性区。结果可打开具体执行轮次。产物支持 HTTPS 链接与项目目录内文件。
-- 修改任务规格或验收标准会保存一个要求版本。每轮执行记录开始时的任务要求版本，以及项目有所属目标时的目标版本，成功后生成交付版本。回执链接到项目内文件时，客户端保留该轮文件副本，续聊覆盖源文件后仍可预览各版。结案时记下最新交付版本。
+- 修改任务规格或验收标准会保存一个要求版本。每轮执行记录开始时的任务要求版本，以及任务有所属目标时的目标版本，成功后生成交付版本。回执链接到项目内文件时，客户端保留该轮文件副本，续聊覆盖源文件后仍可预览各版。结案时记下最新交付版本。
 - 看板工具栏提供搜索、筛选与排序、视图切换和视图设置。视图设置中可选择看板字段、泳道分组和保存的视图。拖拽支持空列、卡片之间或列尾，手动排序会保存位置。按住看板空白区域可横向平移。
 - 内置、Codex 和 DeepSeek 支持在对应运行允许时追加指令。未成功结束的运行可以重试。内置重试沿原任务历史，原生重试使用当前原生会话中的原始指令发起新一轮。原生权限仍由原执行器和客户端策略检查。
 - 在「工作结果」展开回执后，点「与 Being 一起看」会在来源对话填入一句话和对应交付的标题链接。发送后，Being 通过 `@work result <result_id>` 读取该轮正文、版本和归档文件。
@@ -67,7 +69,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 在主对话说 `/work 请在 Project-A 生成一份可筛选的活动议程 HTML，建好任务后直接开始`。Being 安排执行器，拿到启动回执就回复派发状态和任务标题链接，Work 在后台继续执行。随后在同一主对话问「刚才的议程页做好了吗？把文件发给我」，即可查询结果。点任务标题可进入独立会话继续修改，再回到同一主对话问「把最新版发给我」。这些追问可直接用自然语言。
 - 派发回合只确认启动。若执行器仍在启动，Being 报告当前状态。若启动确认超时，Being 可通过 `@work status <work_id>` 核对原派发。查询回合通过 `@work results <work_id> [<work_id> ...]` 一次读取这些任务在当前场景的最新回执和看板状态。直接调用 `@work results` 则获取当前场景的近期回执。
 - 内置通道未接收派发时，Portal 将原派发键锁定后开放重试。在原执行存在时返回它的回执，证据不足时保留「未确认」。
-- `@work goals` 列出当前 Being 的 Work 目标，`@work goal <goal_id>` 读取目标、关联项目和任务进度。`@work create-goal` 和 `@work update-goal` 管理目标，`@work link-project` 关联已经添加的项目。Being 可以用 `[目标标题](beings://work/<goal_id>)` 链接到目标。
+- `@work goals` 列出当前 Being 的 Work 目标，`@work goal <goal_id>` 读取目标、它的结论、它下面的任务（`tasks`，按任务自己的 `goalId` 归属）和进度（`done`、`total`、`waiting`）。`@work create-goal` 和 `@work update-goal` 管理目标；`update-goal` 只需带要改的字段，`status:"done"` 必须带 `conclusion`。`@work create` 和 `@work update` 用 `goal_id` 指定任务的目标，`""` 是移出目标。`@work link-project` 把目标设为一个项目的默认目标，并把该项目里没结束、还不属于任何目标的任务归进来，回执的 `filled` 是归进来的件数。这些命令 `@task` 也收（`@task goals`、`@task goal <goal_id>`、`@task create-goal`、`@task update-goal`、`@task create`、`@task update`），`@task note` 可带 `goal_id` 和 `workdir`；用法和完整例子看 `@task help goal`。Being 可以用 `[目标标题](beings://work/<goal_id>)` 链接到目标。
 - `@work add-project` 给绝对目录 `directory` 时直接登记并返回项目，可带 `create:true` 先新建目录；目录不存在且未带 `create`、路径不是文件夹、文件系统根目录和用户主目录本身会被拒绝，相对路径同样报错。不给目录时才弹出系统选目录窗口；等待超时前选完会直接返回项目，超时后先返回 `waiting_for_user`，选完或取消的结果再作为事件交回原对话，Being 不需要重复发起。选择期间取消请求或切换 Being 不会写入项目。可同时传入所选目标 `goal_id`。
 - `@work projects` 列出项目及目录；`@work project <project_id>` 读取项目和对应任务。当前 Work 项目也包含在客户端场景上下文中。
 - `@work <task_id>` 读取完整会话：从首轮或任意续聊 ID 均可读取首轮及所有后续轮次，保留用户补充、公开回复、工具参数、结果和错误。原生会话附其接口公开的对话记录（不包含运行时注入的配置提示）。超过 12000 字符时返回固定快照的 JSON 文本分页，按 offset 拼接 content，并跟随 next 读取至 null；无最近六轮或单条截断。每个快照保留 10 分钟、最多保留 8 个，过期明确报错并要求重读。重启后可重新读取原生持久历史。
@@ -86,12 +88,12 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 | GET | `beings://desktop/api/work/imports` | 外部项目/会话候选清单、执行器连接状态及当前导入选择 |
 | POST | `beings://desktop/api/work/imports` | 正文 `{ "projectIds": [], "taskIds": [] }`，保存当前 Being 的导入选择；不会改写或删除原生历史 |
 | GET / POST | `beings://desktop/api/work/goals` | 查询或创建当前 Being 的 Work 目标 |
-| GET / PATCH | `beings://desktop/api/work/goals/{goal_id}` | 读取目标及关联项目，或更新目标要求和状态 |
+| GET / PATCH | `beings://desktop/api/work/goals/{goal_id}` | 读取目标、结论及它下面的任务，或更新目标要求和状态；`status: "done"` 必须带 `conclusion` |
 | GET | `beings://desktop/api/contacts` | 读取 Town 公共通讯录供指派选择 |
 | PATCH | `beings://desktop/api/work/items/{item_id}/assignee` | 保存或移除收件 Being |
 | GET | `beings://desktop/api/subagent/projects` | 当前 Being 的本机项目目录 |
 | POST | `beings://desktop/api/subagent/projects` | 正文为 `{ "directory": "绝对目录" }`，可加 `goalId`，校验目录后注册项目 |
-| PATCH | `beings://desktop/api/subagent/projects/{project_id}` | 更新所属目标，或保存默认执行器及审核指令 |
+| PATCH | `beings://desktop/api/subagent/projects/{project_id}` | 设置项目的默认目标（`goalId`，空串为清除），或保存默认执行器及审核指令 |
 | POST | `beings://desktop/api/work/items/{item_id}/runs` | 按任务要求启动执行，使用当前 `scene_id`，可传 `executor` 和 `request_id` |
 | GET / POST / PATCH | `beings://desktop/api/work/items/{item_id}/dispatch` | 查原派发、创建接管请求或记录对话接收及派发失败 |
 | GET | `beings://desktop/api/subagent/tasks` | 现有 ledger 快照与可用状态 |

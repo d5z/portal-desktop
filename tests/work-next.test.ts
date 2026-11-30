@@ -14,7 +14,7 @@ const hour = 3_600_000;
 
 /** An item the Being can start on: 排队中, its own, with one check, blocked by nothing, no run out, no child. */
 const item = (name: string, fields: Partial<Item> = {}): Item => ({
-  id: `work_${name}`, title: name, description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', blockedBy: [],
+  id: `work_${name}`, title: name, description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', blockedBy: [],
   createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], owner: { kind: 'being', since: 1 }, criteria: [{ id: 'crit', text: '做出来能用', addedAt: 1, addedBy: 'human' }],
   uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: 'Being 负责，还没有开始', ...fields });
 const done = { closed: { outcome: 'done', at: 2, by: { kind: 'being' } }, uiState: 'done', label: '已做完' } as const;

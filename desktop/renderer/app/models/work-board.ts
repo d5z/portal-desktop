@@ -94,6 +94,8 @@ export interface WorkCatchUp { events: WorkEvent[]; missing: number; problem?: W
 export interface WorkDispatchDraft {
   title: string; owner?: WorkPerson; criteria: string[]; projectId: string;
   workdir?: NonNullable<WorkViewItem['workdirPolicy']>; goal: string; nonGoals: string;
+  /** The goal the task is sent under, when it was sent from the row of one. Left out, the task takes the goal its directory gives new tasks, or none. */
+  goalId?: string;
 }
 
 /**
@@ -213,16 +215,12 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
 }
 
 /**
- * The goal a task counts for. A task has no goal of its own: its project is under a goal or is not. A task below another
- * that has no such project counts for the goal of the task above it.
+ * The goal a task counts for: the one it names (`goalId`). Where the task is done, its project, has nothing to do with
+ * it, and a task below another names the goal of the one above it, so nothing is looked up for either.
  */
-export function workGoalOf(item: Pick<WorkBoardItem, 'projectId' | 'parentId'>, data: Pick<WorkBoardData, 'items' | 'projects' | 'goals'>): WorkGoal | undefined {
-  const goalId = data.projects.find(project => project.id === item.projectId)?.goalId;
-  const goal = data.goals.find(row => row.id === goalId);
-  const above = goal || !item.parentId ? undefined : data.items.find(row => row.id === item.parentId);
-  return goal || (above && workGoalOf(above, data));
+export function workGoalOf(item: Pick<WorkBoardItem, 'goalId'>, data: Pick<WorkBoardData, 'goals'>): WorkGoal | undefined {
+  return data.goals.find(row => row.id === item.goalId);
 }
-
 /**
  * One update as the page says it: who, what, and the line under it. `said` is what an executor said word for word, when
  * `detail` says it in the reader's words. `more` is what the sentence left out to stay short and nobody's words, the
@@ -391,26 +389,31 @@ export function workViewTasks(tasks: readonly WorkTaskView[], view: WorkBoardVie
 export type WorkHomeRow =
   | { kind: 'goal'; goal: WorkGoal; tasks: WorkTaskView[]; done: number; total: number; waiting: number; lastActionAt: number }
   | { kind: 'task'; task: WorkTaskView; children: WorkTaskView[] };
+/** A goal that is marked done, with every task under it over: a row of 最近做完, which says what came of it. */
+export interface WorkDoneGoal { goal: WorkGoal; done: number; total: number }
 /** The home in three lists, by who has to move: the reader, somebody else, nobody any more. */
-export interface WorkHome { waiting: WorkTaskView[]; inFlight: WorkHomeRow[]; recentDone: WorkTaskView[] }
+export interface WorkHome { waiting: WorkTaskView[]; inFlight: WorkHomeRow[]; doneGoals: WorkDoneGoal[]; recentDone: WorkTaskView[] }
 const everyOpen: WorkBoardFilter = { state: 'open', owner: '', project: '', goal: '' };
 /**
  * What the home shows. 等你 is every task that waits for the reader, wherever it is kept: under a goal, below another
  * task. 在进行 is what is not over and not in 等你, one row for a goal and one for a task that stands alone, newest
  * action first. A goal stays a row while any task under it is not over, also when all of those wait for the reader:
- * its row says how many do, and lists none of them a second time. 最近做完 is the ten tasks that were done last.
+ * its row says how many do, and lists none of them a second time. 最近做完 is the goals that were marked done and have
+ * no task left, newest first, and then the ten tasks that were done last.
  */
 export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals'>): WorkHome {
   const open = workViewTasks(tasks, 'all', everyOpen);
   const moving = (task: WorkTaskView) => !finished(task) && task.nextActor !== 'you';
-  const goals = data.goals.flatMap((goal): WorkHomeRow[] => {
-    const under = tasks.filter(task => task.goal?.id === goal.id), left = open.filter(task => task.goal?.id === goal.id);
-    return left.length ? [{
-      kind: 'goal', goal, tasks: left.filter(moving), done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length,
-      waiting: left.filter(task => task.nextActor === 'you').length, lastActionAt: Math.max(...under.map(task => task.lastActionAt)),
-    }] : [];
+  const counted = data.goals.map(goal => {
+    const under = tasks.filter(task => task.goal?.id === goal.id);
+    return { goal, under, left: open.filter(task => task.goal?.id === goal.id),
+      done: under.filter(task => task.state === 'done').length, total: under.filter(task => task.state !== 'cancelled').length };
   });
-  // A task under no goal is below no task that is under one: it would count for that goal too. So the tasks above it are all here.
+  const goals = counted.filter(({ left }) => left.length).map(({ goal, under, left, done, total }): WorkHomeRow => ({
+    kind: 'goal', goal, tasks: left.filter(moving), done, total,
+    waiting: left.filter(task => task.nextActor === 'you').length, lastActionAt: Math.max(...under.map(task => task.lastActionAt)),
+  }));
+  // A task that is not over is under the goal of the task above it. So the tasks above one that is under no goal are all here.
   const loose = tasks.filter(task => !task.goal);
   const above = (task: WorkTaskView) => loose.find(row => row.item.id === task.item.parentId);
   const root = (task: WorkTaskView): WorkTaskView => { const up = above(task); return up ? root(up) : task; };
@@ -421,6 +424,8 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
   return {
     waiting: workViewTasks(tasks, 'mine', everyOpen),
     inFlight: [...goals, ...alone].sort((a, b) => at(b) - at(a)),
+    doneGoals: counted.filter(({ goal, left }) => goal.status === 'done' && !left.length).map(({ goal, done, total }) => ({ goal, done, total }))
+      .sort((a, b) => b.goal.updatedAt - a.goal.updatedAt).slice(0, 10),
     recentDone: tasks.filter(task => task.state === 'done').sort((a, b) => b.item.closed!.at - a.item.closed!.at).slice(0, 10),
   };
 }
@@ -930,13 +935,24 @@ export class WorkBoardModel extends Store {
       });
   }
   /**
-   * Put a project under a goal. A task has no goal of its own, so this is how a task comes to count for one: every
-   * task of the project does from then on.
+   * Put a task under a goal, or under none (`''`). The tasks below it that have not ended go with it. Where the task is
+   * done has nothing to do with it: its project stays as it is.
    */
-  linkGoal(projectId: string, goalId: string) {
-    return this.act('没能归到这个目标下', '项目还是原样。再点一次「归进去」。',
-      () => this.work.linkProject(projectId, goalId),
-      data => { data.projects = data.projects.map(project => project.id === projectId ? { ...project, goalId } : project); });
+  setGoal(task: WorkTaskView, goalId: string) {
+    const { item } = task;
+    return this.act(goalId ? '没能归到这个目标下' : '没能移出这个目标', `任务还是原样。再点一次「${goalId ? '归进去' : '移出目标'}」。`,
+      () => this.request(`items/${item.id}`, '归目标', 'PATCH', {
+        title: item.title, description: item.description, projectId: item.projectId, executor: item.executor,
+        priority: item.priority, labels: item.labels, dueDate: item.dueDate, parentId: item.parentId, goalId,
+      }),
+      data => {
+        const moved = new Set([item.id]);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const row of data.items) if (!moved.has(row.id) && moved.has(row.parentId) && !row.closed) { moved.add(row.id); grew = true; }
+        }
+        data.items = data.items.map(row => moved.has(row.id) ? { ...row, goalId } : row);
+      });
   }
   complete(task: WorkTaskView) {
     return this.act('没能标记完成', '检查结果都还在。点「再试一次」，或再点一次「标记完成」。',
@@ -1020,8 +1036,11 @@ export class WorkBoardModel extends Store {
       if (this.mode === 'sample') {
         const data = this.sample!, at = this.now(), id = `work_sample_new_${data.items.length + 1}`;
         const who: WorkOwner | undefined = owner && { kind: owner.kind, id: owner.id, display: owner.kind === 'unclaimed' ? undefined : owner.display, since: at, reason: '派任务时指定' };
+        // As the task service does it: a task that names no goal takes the one its directory gives new tasks, while that goal is open.
+        const given = data.projects.find(project => draft.workdir === 'project' && project.id === draft.projectId)?.goalId;
         data.items = [...data.items, {
           id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
+          goalId: draft.goalId ?? data.goals.find(goal => goal.id === given && goal.status === 'active')?.id ?? '',
           executor, labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
           runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, ...(who ? { owner: who, ownerHistory: [who] } : {}), workdirPolicy: draft.workdir,
           criteria: criteria.map((text, index) => ({ id: `${id}_c${index + 1}`, text, addedAt: at, addedBy: '你' })),
@@ -1033,6 +1052,7 @@ export class WorkBoardModel extends Store {
       created = await this.request<WorkBoardItem>('items', '建任务', 'POST', {
         title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
         executor, labels: [], dueDate: '', parentId: '', goal: draft.goal, nonGoals, workdirPolicy: draft.workdir,
+        ...(draft.goalId === undefined ? {} : { goalId: draft.goalId }),
       });
       step = '任务建好了，但「谁来做」没有写进去';
       // Given to an executor, the task is the reader's own: the request names the executor, and the update says whom it went to.

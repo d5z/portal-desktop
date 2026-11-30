@@ -12,7 +12,7 @@ import type { WorkEvent, WorkItem } from '../desktop/shared/work';
 
 const judy = { kind: 'being', id: 't_judy' } as const;
 const item = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
-  id, title: id === 'work_a' ? '做活动报名页' : '整理活动照片', description: '', projectId: '', executor: '', priority: 'none',
+  id, title: id === 'work_a' ? '做活动报名页' : '整理活动照片', description: '', projectId: '', goalId: '', executor: '', priority: 'none',
   labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], owner: { ...judy, since: 1 }, ...fields,
 });
 /** Events in the order given, numbered from 1. */

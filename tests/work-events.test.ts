@@ -12,7 +12,7 @@ const directory = async () => { const root = await mkdtemp(path.join(os.tmpdir()
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 
 const progress = (title: string, extra: Partial<WorkEventInput> = {}): WorkEventInput => ({ type: 'work_updated', actor: { kind: 'system' }, source: 'external_receipt', title, ...extra });
-const fields: WorkItemFields = { title: '整理归档', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
+const fields: WorkItemFields = { title: '整理归档', description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
 
 it('numbers events from 1 without gaps and continues after a restart instead of reusing a seq', async () => {
   const root = await directory();

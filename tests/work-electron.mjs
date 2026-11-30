@@ -977,7 +977,10 @@ try {
   assert.equal(await rerunHead.locator('details').count(),0);
   assert.equal(await rerunHead.locator('p q').textContent(),rerunError);
   await page.keyboard.press('Tab');
-  // 验：键盘走得到它：从负责人按一下 Tab，焦点就落在「再执行一轮」上。
+  // D1 §3：每个任务的标题下面那一行末尾都有「归到一个长期目标…」，它排在负责人后面，所以先落在它上面。
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'归到一个长期目标…');
+  await page.keyboard.press('Tab');
+  // 验：键盘走得到它：再按一下 Tab，焦点就落在「再执行一轮」上，中间没有别的东西。
   assert.equal(await rerunButton.evaluate(button=>document.activeElement===button),true);
   const secondRun=runPosted();
   await page.keyboard.press('Enter');
@@ -1074,6 +1077,41 @@ try {
   await errorToast.filter({hasText:'Work 接口未找到（404），请重启客户端后重试。'}).waitFor();
   await app.evaluate(()=>{globalThis.hideImportedProjectRoute=false;});
   await page.evaluate(()=>window.workApp.toast(''));
+  // SPEC-D1 §3: a goal is marked done with what came of it, which then heads its page. Opened again, it has none.
+  const conclusion='开放日办成了：志愿者当天都用手机查议程。';
+  const goalRoute=response=>response.url()==='beings://desktop/api/work/goals/'+goal.id&&response.request().method()==='PATCH';
+  await goalView.getByRole('button',{name:'标记完成',exact:true}).click();
+  const closingDialog=page.getByRole('dialog',{name:'标记「社区开放日准备」做完',exact:true});
+  const closeGoal=closingDialog.getByRole('button',{name:'标记完成',exact:true});
+  assert.equal(await closeGoal.isDisabled(),true);
+  await closingDialog.getByLabel('结论（必填）',{exact:true}).fill('   ');
+  assert.equal(await closeGoal.isDisabled(),true);
+  await closingDialog.getByLabel('结论（必填）',{exact:true}).fill(conclusion);
+  const closingGoal=page.waitForResponse(goalRoute);
+  await closeGoal.click();
+  const closedGoal=await closingGoal;
+  assert.equal(closedGoal.status(),200);
+  assert.deepEqual([closedGoal.request().postDataJSON().status,closedGoal.request().postDataJSON().conclusion],['done',conclusion]);
+  await closingDialog.waitFor({state:'hidden'});
+  const goalConclusion=goalView.getByRole('region',{name:'目标总览',exact:true}).locator('p[class*="goalConclusion"]');
+  assert.equal(await goalConclusion.innerText(),'结论'+conclusion);
+  assert.equal(await goalConclusion.evaluate(element=>!element.closest('details')&&getComputedStyle(element).fontSize===getComputedStyle(element.parentElement).fontSize),true);
+  assert.equal(await goalView.getByRole('button',{name:'添加项目目录',exact:true}).count(),0);
+  assert.equal(await goalView.getByRole('button',{name:'标记完成',exact:true}).count(),0);
+  // A goal that is done takes no new task, so its directories no longer say that they give it to theirs.
+  assert.equal(await goalView.getByText('在这个目录里新建的任务，默认归到这个目标。',{exact:true}).count(),0);
+  await page.screenshot({path:path.join(output,'goal-conclusion-light.png')});
+  const reopeningGoal=page.waitForResponse(goalRoute);
+  await goalView.getByRole('button',{name:'重新打开',exact:true}).click();
+  const reopenedGoal=await reopeningGoal;
+  assert.equal(reopenedGoal.status(),200);
+  assert.equal(reopenedGoal.request().postDataJSON().status,'active');
+  assert.equal('conclusion' in await reopenedGoal.json(),false);
+  await goalView.getByRole('button',{name:'标记完成',exact:true}).waitFor();
+  assert.equal(await goalConclusion.count(),0);
+  assert.equal(await goalView.getByText('在这个目录里新建的任务，默认归到这个目标。',{exact:true}).count(),2);
+  // What it came to the last time is kept with the version it was said in.
+  assert.equal((await reopenedGoal.json()).history.at(-2).conclusion,conclusion);
   await home();
   await openMore('直接开一次执行（不建任务）');
   const composerExecutor=page.getByLabel('执行器',{exact:true});

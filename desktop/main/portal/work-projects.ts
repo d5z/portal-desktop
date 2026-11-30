@@ -28,7 +28,10 @@ export class WorkProjects {
   async registered(endpoint: string) { return (await this.list(endpoint)).filter(project => !project.executor); }
   /** The projects a person or the Being registered. A directory that is listed because a run worked in it is not one of them. */
   async explicit(endpoint: string) { return (await this.list(endpoint)).filter(project => project.source === 'human' || project.source === 'being'); }
-  /** Puts a directory in the list, or finds it there. `source` says who is doing it. A directory somebody registered stays registered when a run works in it later. */
+  /**
+   * Puts a directory in the list, or finds it there. `source` says who is doing it. A directory somebody registered stays registered when a run works in it later.
+   * `goalId` is the goal the directory gives its new tasks (`setGoal`).
+   */
   async add(endpoint: string, input: unknown, source: WorkProjectSource, goalId?: string) {
     const value = input as { directory?: unknown } | null;
     if (!value || typeof value.directory !== 'string' || !path.isAbsolute(value.directory)) throw new Error('请选择项目目录。');
@@ -37,7 +40,6 @@ export class WorkProjects {
     return this.update(endpoint, projects => {
       const existing = projects.find(project => project.directory === directory);
       if (existing) {
-        if (goalId && existing.goalId && existing.goalId !== goalId) throw new AgentError('该项目已关联其他目标。', 409);
         if (goalId) existing.goalId = goalId;
         delete existing.executor;
         delete existing.nativeId;
@@ -49,11 +51,13 @@ export class WorkProjects {
       return project;
     });
   }
-  setGoal(endpoint: string, project: WorkProject, goalId: string, expectedGoalId?: string) {
+  /**
+   * The goal a directory gives the tasks that are made in it and name none, or '' for none. It says nothing of the tasks
+   * that are there: each is under the goal it names itself. It is set and changed as often as wanted.
+   */
+  setGoal(endpoint: string, project: WorkProject, goalId: string) {
     return this.update(endpoint, projects => {
       const existing = projects.find(row => row.directory === project.directory);
-      if (existing?.goalId && existing.goalId !== goalId && existing.goalId !== expectedGoalId)
-        throw new AgentError('该项目已关联其他目标。', 409);
       if (existing) {
         existing.goalId = goalId || undefined;
         return existing;

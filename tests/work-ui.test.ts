@@ -90,7 +90,7 @@ const card = (html: string, title: string) => {
   return match[0];
 };
 const item = (fields: Partial<WorkViewItem> = {}): WorkViewItem => ({
-  id: 'work_1', title: '任务', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
+  id: 'work_1', title: '任务', description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
   createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
 const closed = (outcome: WorkClosed['outcome']): WorkClosed => ({ outcome, at: 3, by: { kind: 'human', display: '你' } });
@@ -185,8 +185,9 @@ describe('goal rail', () => {
     const site = data.goals[0];
     const billing = { ...site, id: 'goal_sample_billing', title: '把结算服务做稳' };
     const goals = [site, billing];
-    const projects = data.projects.map(project => project.id === 'proj_sample_billing' ? { ...project, goalId: billing.id } : project);
-    const scoped = { ...data, goals, projects };
+    // The tasks of the billing project name the second goal: a goal has the tasks that name it (SPEC-D1 §1.1).
+    const projects = data.projects;
+    const scoped = { ...data, goals, projects, items: data.items.map(row => row.projectId === 'proj_sample_billing' ? { ...row, goalId: billing.id } : row) };
     const tasks = scoped.items.map(row => workTaskView(scoped, row));
     const counts = (goalId: string) => {
       const rows = tasks.filter(task => task.goal?.id === goalId);
@@ -200,12 +201,7 @@ describe('goal rail', () => {
     work.configure(ENDPOINT);
     work.snapshot = { endpoint: ENDPOINT, tasks: [], items: scoped.items, goals, projects } as unknown as WorkModel['snapshot'];
     const renderGoals = () => renderToStaticMarkup(createElement(WorkGoalsPanel, {
-      work, tasks,
-      projects: projects.filter(project => project.goalId === work.goalId).map(project => ({
-        ...project, total: tasks.filter(task => task.item.projectId === project.id).length,
-        completed: tasks.filter(task => task.item.projectId === project.id && task.state === 'done').length,
-      })),
-      openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
+      work, tasks, openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
     }));
 
     work.goalId = site.id;
@@ -562,11 +558,25 @@ describe('Work board', () => {
       work.goalId = id;
       return renderToStaticMarkup(createElement(WorkGoalsPanel, {
         work, tasks: sample.items.map(row => workTaskView({ ...sample, goals: sample.goals, projects: sample.projects }, row)),
-        projects: sample.projects.filter(project => project.goalId === id).map(project => ({ ...project, total: 2, completed: 1 })),
         openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
       }));
     };
     pages.push(goals(''), goals(sample.goals[0].id), goals('goal_missing'));
+    // SPEC-D1: the goals of the larger sample, open and done, a goal open on the home with the box sending under it, and
+    // the panel that puts a task under a goal, on every task.
+    const multi = workSampleCases.multi(NOW);
+    work.snapshot = { endpoint: ENDPOINT, tasks: [], items: multi.items, goals: multi.goals, projects: multi.projects } as unknown as WorkModel['snapshot'];
+    for (const goal of multi.goals) {
+      work.goalId = goal.id;
+      pages.push(renderToStaticMarkup(createElement(WorkGoalsPanel, {
+        work, tasks: multi.items.map(row => workTaskView(multi, row)), openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
+      })));
+    }
+    work.snapshot = undefined;
+    const larger = await sampleBoard(workSampleCases.multi);
+    pages.push(renderToStaticMarkup(createElement(WorkBoardView, { board: larger, host: { openGoal() {} }, now: NOW,
+      initial: { expanded: multi.goals.map(goal => goal.id), under: 'goal_sample_reports', done: true } })));
+    for (const row of larger.data.items) { larger.open(row.id); pages.push(render(larger, { detail: 'goal' })); }
     for (const kind of ['handoff', 'wakeup'] as const) pages.push(renderToStaticMarkup(createElement(WorkAutomation, { item: sample.items[0], work, sceneId: 'scene', kind })));
     pages.push(renderToStaticMarkup(createElement(WorkProjectAutomation, { project: sample.projects[0], work })));
 
@@ -579,7 +589,11 @@ describe('Work board', () => {
     // The failed sample is among what was read: its sentence in 等你 and in its detail, and the quotation after it.
     expect(text).toContain('上一轮失败：');
     // And so are the home before anything was sent, a goal as a row with how far along it is, and the goal a task counts for.
-    for (const line of ['交给 Being 做一件事', '先看看样例', '做完 3/8', '4 件等你（在上面）', '· 三月前把新版官网上线', '含 2 件子任务，还有 1 件没完', '最近做完 6 件', '归到一个长期目标…', '不在目标下的'])
+    for (const line of ['交给 Being 做一件事', '先看看样例', '做完 3/8', '4 件等你（在上面）', '· 三月前把新版官网上线', '含 2 件子任务，还有 1 件没完', '最近做完 11 件', '归到一个长期目标…', '不在目标下的'])
+      expect(text, line).toContain(line);
+    // And what SPEC-D1 added: a task under a goal from its row, the goal of a task from the task, and what came of a goal.
+    for (const line of ['在这件事下加一项', '加在目标「弄清要不要自建报表」下面。', '不加在它下面', '换一个长期目标…', '不属于任何目标', '跟它同一个目标', '（已做完）',
+      '不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。', '标记完成', '重新打开', '不在项目目录里做的', '在这个目录里新建的任务，默认归到这个目标。'])
       expect(text, line).toContain(line);
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
     // And so are the new panel, what a top-level task hands over, and the card that asks about a dispatch.

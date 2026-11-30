@@ -2,13 +2,13 @@ import { stripScenePortalNotice } from './scene-portal-context';
 import { stripWorkHere } from './work-here-block';
 
 /**
- * `@task`: everything a Being is told about tasks. Seven verbs, and this one manual. `@work` stays for the page and for
- * the client itself, and no text a Being reads explains it.
+ * `@task`: everything a Being is told about tasks. Seven verbs and their manual, and beside them the commands about
+ * goals with a manual of their own. `@work` stays for the page and for the client itself, and no text a Being reads explains it.
  */
 
 /** What each verb takes. A field that is not listed is refused, so a misspelt one is never dropped in silence. */
 export const taskVerbs = {
-  note: ['title', 'goal', 'checks', 'origin', 'parent', 'blockedBy', 'priority', 'dueDate', 'projectId', 'executor', 'item_id', 'touches', 'touches_reason'],
+  note: ['title', 'goal', 'checks', 'origin', 'parent', 'blockedBy', 'priority', 'dueDate', 'projectId', 'goal_id', 'workdir', 'executor', 'item_id', 'touches', 'touches_reason'],
   plan: ['item_id', 'children'],
   dispatch: ['item_id', 'executor', 'instruction', 'touches', 'touches_reason'],
   end: ['item_id', 'outcome', 'reason', 'handoff', 'detail', 'run_id', 'decision_id', 'at', 'human_check', 'question', 'options', 'recommendation'],
@@ -17,6 +17,13 @@ export const taskVerbs = {
   board: ['view'],
 } as const satisfies Record<string, readonly string[]>;
 export type TaskVerb = keyof typeof taskVerbs;
+
+/**
+ * The commands about goals that `@task` takes beside its seven verbs. Each is the `@work` command of the same name:
+ * `goals` and `goal <id>` read, the others take a JSON object. `create` and `update` are here because they say which
+ * goal a task is under (`goal_id`).
+ */
+export const taskGoalCommands = ['create-goal', 'update-goal', 'create', 'update'] as const;
 
 /** What a child of `@task plan` takes. */
 export const taskChildFields = ['title', 'goal', 'checks', 'touches', 'touches_reason'] as const;
@@ -35,6 +42,8 @@ export const taskChecksCap = 20;
 export const taskAddChecks = (itemId: string) => `@task note {"item_id":"${itemId}","checks":["…"]}`;
 /** The command that gives a task to the Being itself. On a task nobody owns it is also how the Being takes it. */
 export const taskDispatchSelf = (itemId: string) => `@task dispatch {"item_id":"${itemId}","executor":"self"}`;
+/** The command that marks a goal done. It takes the conclusion with it: what was achieved, or what was found out. */
+export const taskCloseGoal = (goalId: string) => `@task update-goal {"goal_id":"${goalId}","status":"done","conclusion":"成了什么，或者查明了什么"}`;
 /** The longest the evidence of the first check a Being judges on what it did itself may be, in bytes: it is what the delivery says was done. */
 export const taskSelfEvidenceBytes = 400;
 
@@ -42,7 +51,7 @@ export const taskSelfEvidenceBytes = 400;
 export const taskManualCap = 800;
 
 /** The manual: what `@task` and `@task help` answer. Every verb has one line that can be copied and changed. */
-export const taskManual = `@task 加 JSON；被拒照 next_action 做。
+export const taskManual = `被拒照 next_action 做。目标看 @task help goal。
 醒来先 @task here。一轮结束前用 @task end 交代。状态照抄 label。
 入账、拆、派可带 touches:[…] 申报碰什么：irreversible 撤不回的、outward 会被外面看到的、spend 要花钱的、others 会动到别人东西的、ambiguous 歧义；不碰写 touches:[] 带 touches_reason；漏报被拒，补报或带理由。被拦等人拍板。
 入账（checks 只收数组）：
@@ -57,6 +66,31 @@ export const taskManual = `@task 加 JSON；被拒照 next_action 做。
 交代：done；waiting 带 run_id、decision_id、at 或 human_check:true；ask 带 question 和至少两个 options:[{label,consequence}]；drop 放回，handoff:"any" 给别人接：
 @task end {"item_id":"…","outcome":"drop","reason":"先做急的"}
 @task board`;
+
+/**
+ * The manual of goals: what `@task help goal` answers. A goal says why and what counts as done, a project says where,
+ * and neither needs the other. Its example goes from making a goal to writing its conclusion, every line one to copy.
+ */
+export const taskGoalManual = `目标管「为什么做、什么算成了」，项目管「在哪儿做」。目标和项目互不依赖：任务可以只有目标、只有项目、都有、都没有。
+调研类目标的任务可以不要项目，workdir 设 none：自己查，自己判，结论写在目标上。
+任务用 goal_id 归到目标下，填 "" 是不归任何目标；子任务跟父任务同一个目标，不用带。
+例子，从建目标到写结论。先建目标：
+@task create-goal {"title":"弄清要不要自建报表","outcome":"有一个能照着办的结论","acceptanceCriteria":["两条路都比过"],"status":"active"}
+在目标下记两件不要项目的任务，goal_id 抄上一步返回的 id：
+@task note {"title":"查现成的报表工具","goal_id":"goal_…","workdir":"none","checks":["列出三家的价格和限制"]}
+@task note {"title":"估自建要多久","goal_id":"goal_…","workdir":"none","checks":["有一个按周算的估计"]}
+两件各自派给自己做、逐条判（证据里写清成果在哪）、交代做完：
+@task dispatch {"item_id":"…","executor":"self"}
+@task verify {"item_id":"…","check":1,"result":"pass","evidence":"比较表在 notes/tools.md，sha256 …"}
+@task end {"item_id":"…","outcome":"done","reason":"查完了"}
+关目标要写结论，成了什么或者查明了什么，不写会被拒：
+@task update-goal {"goal_id":"goal_…","status":"done","conclusion":"买现成的：自建要六周，买的两天能接上"}
+看目标、它的结论和它下面的任务：
+@task goal goal_…
+已有的任务换目标或移出目标：
+@task update {"item_id":"…","goal_id":""}
+全部目标：
+@task goals`;
 
 
 /**

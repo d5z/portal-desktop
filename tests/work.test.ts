@@ -306,9 +306,15 @@ it('persists projects per Being and assigns work to the closest actual directory
     const linked = await projects.setGoal('one', imported, 'goal_one');
     expect(await new WorkProjects(path.join(root, 'records')).list('one')).toContainEqual({ ...imported, goalId: 'goal_one' });
     expect(await projects.registered('one')).toEqual([project, nested]);
-    await expect(projects.setGoal('one', imported, 'goal_two')).rejects.toMatchObject({ status: 409 });
+    // SPEC-D1 §1.5: the goal of a directory is the one it gives its new tasks, and is changed as often as wanted. Nothing is refused.
+    expect(await projects.setGoal('one', imported, 'goal_two')).toMatchObject({ id: linked.id, goalId: 'goal_two' });
+    expect(await new WorkProjects(path.join(root, 'records')).list('one')).toContainEqual({ ...imported, goalId: 'goal_two' });
     const registered = await projects.add('one', { directory: imported.directory }, 'human');
-    expect(registered).toMatchObject({ id: linked.id, goalId: linked.goalId });
+    expect(registered).toMatchObject({ id: linked.id, goalId: 'goal_two' });
+    // Adding the directory again with another goal changes it too, and with none leaves it.
+    expect(await projects.add('one', { directory: imported.directory }, 'human', 'goal_three')).toMatchObject({ id: linked.id, goalId: 'goal_three' });
+    expect(await projects.add('one', { directory: imported.directory }, 'human')).toMatchObject({ id: linked.id, goalId: 'goal_three' });
+    expect(await projects.setGoal('one', registered, 'goal_two')).toMatchObject({ id: linked.id, goalId: 'goal_two' });
     expect(await projects.registered('one')).toEqual([project, nested, registered]);
     await writeFile(path.join(root, 'file.txt'), 'not a directory');
     await expect(projects.add('one', { directory: path.join(root, 'file.txt') }, 'human')).rejects.toThrow('文件夹');

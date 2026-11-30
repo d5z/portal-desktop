@@ -130,7 +130,7 @@ async function service(options: { turnGate?: TurnGate } = {}) {
 
 // The same shapes for `workHere` alone: items as the task service returns them, and the events that put one in the Being's hands.
 const judy = { kind: 'being', id: 't_judy', display: 'Judy' } as const;
-const item = (id: string, input: Partial<WorkItem> = {}): WorkItem => ({ id, title: id, description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '',
+const item = (id: string, input: Partial<WorkItem> = {}): WorkItem => ({ id, title: id, description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '',
   parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], owner: { ...judy, since: 1 }, ...input });
 const views = (items: WorkItem[], verdicts: WorkVerdict[] = []) => items.map(row => ({ ...row, ...workItemState(row, { verdicts }) }));
 /** Each item was claimed by the Being, in the order given: the last one is the one in its hands. */
@@ -376,12 +376,16 @@ describe('1.2 workHere', () => {
     expect(broken.text.split('\n')).toHaveLength(4);
   });
 
-  it('takes the goal sentence from the task, then from the long-term goal of its project, then from the first line of its description', () => {
-    const goals = [{ id: 'goal_a', title: '年会', outcome: '十二月办成年会' }], projects = [{ id: 'project_a', goalId: 'goal_a' }, { id: 'project_b' }];
-    const first = (input: Partial<WorkItem>) => workHere({ items: views([item(held, { title: '做活动报名页', ...input })]), events: claims(held), verdicts: [], being: {}, goals, projects });
-    expect(first({ goal: '周五前让人能报名', projectId: 'project_a', description: '描述' }).held!.goal).toBe('周五前让人能报名');
-    expect(first({ projectId: 'project_a', description: '描述' }).held!.goal).toBe('十二月办成年会');
-    expect(first({ projectId: 'project_b', description: '\n把报名页做出来\n细节另说' }).held!.goal).toBe('把报名页做出来');
+  it('takes the goal sentence from the task, then from the long-term goal the task names, then from the first line of its description', () => {
+    // SPEC-D1 §1.4: the long-term goal is the one the task names (`goalId`). The projects are not read at all.
+    const goals = [{ id: 'goal_a', title: '年会', outcome: '十二月办成年会' }];
+    const first = (input: Partial<WorkItem>) => workHere({ items: views([item(held, { title: '做活动报名页', ...input })]), events: claims(held), verdicts: [], being: {}, goals });
+    expect(first({ goal: '周五前让人能报名', goalId: 'goal_a', projectId: 'project_a', description: '描述' }).held!.goal).toBe('周五前让人能报名');
+    expect(first({ goalId: 'goal_a', projectId: 'project_a', description: '描述' }).held!.goal).toBe('十二月办成年会');
+    // In no project, the task is under its goal all the same.
+    expect(first({ goalId: 'goal_a', description: '描述' }).held!.goal).toBe('十二月办成年会');
+    // In a project and naming no goal, it has none, whatever goal that project gives its new tasks.
+    expect(first({ projectId: 'project_a', description: '\n把报名页做出来\n细节另说' }).held!.goal).toBe('把报名页做出来');
     const none = first({ projectId: 'project_b' });
     expect(none.held).not.toHaveProperty('goal');
     expect(none.text.split('\n')[0]).toBe(`目标：「做活动报名页」（${held}）`);

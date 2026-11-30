@@ -1201,6 +1201,16 @@
   color: var(--secondary);
   font-size: 12px;
 }
+
+// What a done goal came to: the first thing on its page, in the size of the text.
+.goalConclusion {
+  margin: 0 0 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  strong { margin-inline-end: 10px; }
+}
 .goalOverview {
   line-height: 1.6;
   padding-bottom: 16px;
@@ -1364,6 +1374,15 @@
   span { min-width: 0; }
 }
 .goalAttach { margin-top: 12px; }
+.goalAttach small,
+.goalDefault {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.goalDefault { padding-inline-start: 8px; }
 .goalAttach select { max-width: min(250px, 100%); }
 .itemsPanel[data-layout='board'] {
   display: flex;

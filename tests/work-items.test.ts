@@ -118,10 +118,13 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const project = await (await request('subagent/projects', 'POST', { directory })).json();
     expect(project.goalId).toBeUndefined();
     const linked = JSON.parse(await network.context(`link-project ${JSON.stringify({ project_id: project.id, goal_id: goal.id })}`));
-    expect(linked).toMatchObject({ id: project.id, goalId: goal.id });
+    // The directory has no task yet: nothing was there to come under the goal (SPEC-D1 §1.5).
+    expect(linked).toMatchObject({ id: project.id, goalId: goal.id, filled: 0 });
     const plan = { title: '会议议程', description: '', executor, projectId: project.id, priority: 'none', labels: [], dueDate: '', parentId: '',
       goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'] };
     const item = await (await request('work/items', 'POST', plan)).json();
+    // The task said no goal: it took the one its directory gives new tasks.
+    expect(item.goalId).toBe(goal.id);
     const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
@@ -194,7 +197,9 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const verdict = { criterionId: delivered.criteria![0].id, result: 'pass', evidence: '清空筛选后出现空态', source: 'human_confirmed' };
     expect((await request(`work/items/${item.id}/verdicts`, 'POST', verdict)).status).toBe(201);
     expect((await (await complete()).json()).data.item).toMatchObject({ uiState: 'done', label: '已做完', acceptedDeliveryVersion: 2, closed: { outcome: 'done', by: { kind: 'human' } } });
-    expect(JSON.parse(await network.context(`goal ${goal.id}`))).toMatchObject({ version: 2, projects: [{ id: project.id, tasks: [{ id: item.id, uiState: 'done', label: '已做完', acceptedDeliveryVersion: 2 }] }] });
+    // SPEC-D1 §2: the tasks of a goal are the ones that name it, listed flat with how many are done; `projects` are the directories that give new tasks this goal.
+    expect(JSON.parse(await network.context(`goal ${goal.id}`))).toMatchObject({ version: 2, done: 1, total: 1, waiting: 0,
+      tasks: [{ id: item.id, projectId: project.id, uiState: 'done', label: '已做完', acceptedDeliveryVersion: 2 }], projects: [{ id: project.id }] });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -375,7 +380,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     const projectRules = await request(`subagent/projects/${savedProject.id}`, 'PATCH', { executor: 'codex' });
     expect(projectRules.status).toBe(200);
     expect(JSON.parse(await network.context(`project ${savedProject.id}`)).project.rules).toEqual({ executor: 'codex' });
-    const fields: WorkItemFields = { title: '验证产物', description: '读取项目中的验收文件', projectId: savedProject.id, executor: '',
+    const fields: WorkItemFields = { title: '验证产物', description: '读取项目中的验收文件', projectId: savedProject.id, goalId: '', executor: '',
       priority: 'high', labels: ['质量'], dueDate: '2026-11-24', parentId: '' };
     const response = await request('work/items', 'POST', fields);
     expect(response.status).toBe(201);
@@ -641,7 +646,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       body: JSON.stringify({ directory: root }),
     }));
     const project = await savedProject.json();
-    const fields: WorkItemFields = { title: 'Primary', description: 'Initial requirements', projectId: project.id,
+    const fields: WorkItemFields = { title: 'Primary', description: 'Initial requirements', projectId: project.id, goalId: '',
       executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '', acceptanceCriteria: ['The output is checked'] };
     const primary = await command('create', fields);
     // A task is not created in a state: asking for one is refused, and a new task is queued.
@@ -745,7 +750,8 @@ it('reads a file saved before events, decisions and verdicts existed and adds th
     expect(added).toMatchObject({ status: 201, body: { ok: true, data: { criterion: { text: '旧交付也能逐条检查' }, item: { criteriaCount: 1, verdictSummary: { pending: 1, total: 1 } } } } });
     const saved = JSON.parse(await readFile(file, 'utf8'));
     expect(saved).toMatchObject({ since: 1, pending: [], results: legacy.results, decisions: [], verdicts: [], eventSeq: 1, events: [{ seq: 1, type: 'work_updated', workId: delivered.id }] });
-    expect(saved.items[1]).toEqual(untouched);
+    // SPEC-D1 §1.4: an item saved before items named their goal is written back with the goal its project gave it, here none.
+    expect(saved.items[1]).toEqual({ ...untouched, goalId: '' });
     const verdict = await request(`items/${delivered.id}/verdicts`, 'POST', { criterionId: added.body.data.criterion.id, result: 'pass', evidence: '打开旧归档逐个看过', source: 'verified' });
     expect(verdict).toMatchObject({ status: 201, body: { data: { verdict: { deliveryVersion: 1 }, item: { uiState: 'waiting_you', nextActor: 'you', stateReason: '全部检查已通过，等你确认完成', verdictSummary: { pass: 1, return: 0, pending: 0, total: 1 } } } } });
     const restarted = new WorkItems(path.join(root, 'work-projects', 'items'));

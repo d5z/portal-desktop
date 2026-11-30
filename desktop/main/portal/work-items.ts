@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workPutBackLeads, workSelfExecutor, workSelfRun, workSources, workStartedWith, workRuleCovers, workRulePlace, workTouchNames, workUnpassedResults, workUpdateWords, workVerdictResults, workWaitingKinds, type WorkAuthRule, type WorkTouchDeclaration, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
-import { taskAddChecks, taskChecksCap, taskDispatchSelf } from '../../shared/work-task';
+import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workPutBackLeads, workSelfExecutor, workSelfRun, workSources, workStartedWith, workRuleCovers, workRulePlace, workTouchNames, workUnpassedResults, workUpdateWords, workVerdictResults, workWaitingKinds, workGoalNeedsConclusion, type WorkAuthRule, type WorkTouchDeclaration, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemDraft, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
+import { taskAddChecks, taskChecksCap, taskCloseGoal, taskDispatchSelf } from '../../shared/work-task';
+import type { WorkProject } from '../../shared/types';
 import { AgentError, type ErrorNext } from '../agent-bridge/types';
 import { gateDecisionDraft, gatePrompt } from './work-gate';
 
@@ -338,13 +339,13 @@ function acceptanceLines(value: string | string[]) {
     .map(line => line.replace(/^\s*(?:[-*•]|[（(]\d{1,3}[)）]|\d{1,3}[.)、．](?!\d))\s*/, '').trim()).filter(Boolean);
 }
 
-export function workItemFields(input: unknown): WorkItemFields {
+export function workItemFields(input: unknown): WorkItemDraft {
   const body = input as (Partial<Omit<WorkItemFields, 'acceptanceCriteria'>> & { acceptanceCriteria?: string | string[]; stage?: unknown }) | null;
   // An item has no stage to set. Saying so beats dropping the field: a caller that sent `stage: "done"` must not read the answer as a completion.
   if (body?.stage !== undefined) throw new AgentError('任务没有可以直接设置的阶段（stage）。状态由发生过的事推出来：认领、交接、等待、判定各有自己的命令；做完用 @task end 交代，取消由人操作。', 400);
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
       typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
-      typeof body.projectId !== 'string' || typeof body.executor !== 'string' ||
+      typeof body.projectId !== 'string' || (body.goalId !== undefined && typeof body.goalId !== 'string') || typeof body.executor !== 'string' ||
       typeof body.priority !== 'string' || !Object.hasOwn(workPriorities, body.priority) ||
       !Array.isArray(body.labels) || body.labels.length > 20 || !body.labels.every(label => typeof label === 'string' && label.length <= 40) ||
       typeof body.dueDate !== 'string' || (body.dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ||
@@ -362,6 +363,7 @@ export function workItemFields(input: unknown): WorkItemFields {
   if (body.workdirPolicy !== undefined && !['project', 'isolated', 'none'].includes(body.workdirPolicy))
     throw new AgentError('workdirPolicy 只能是 project、isolated 或 none。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
+    ...(body.goalId === undefined ? {} : { goalId: body.goalId }),
     ...(body.workdirPolicy === undefined ? {} : { workdirPolicy: body.workdirPolicy }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
@@ -375,6 +377,23 @@ export function workItemFields(input: unknown): WorkItemFields {
 export function requireBlockers(data: WorkData, fields: Pick<WorkItemFields, 'blockedBy' | 'projectId'>, self?: string) {
   const wrong = fields.blockedBy?.find(id => id === self || !data.items.some(item => item.id === id && item.projectId === fields.projectId));
   if (wrong !== undefined) throw new AgentError(wrong === self ? '任务不能依赖它自己。' : `blockedBy 只能填同项目里已有的任务：${wrong}`, 400);
+}
+
+/** A goal an item is put under exists and is still open. Checked where `goalId` is written, and nowhere after. */
+export function requireGoal(data: WorkData, goalId: string) {
+  if (!goalId) return;
+  const goal = data.goals?.find(row => row.id === goalId);
+  if (!goal) throw new AgentError(`目标不存在：${goalId}。goalId 要填一个在做的目标的 id，不归任何目标就填空串。`, 400);
+  if (goal.status !== 'active') throw new AgentError(`目标「${goal.title}」（${goalId}）已经做完，不能再往它下面放任务。要接着做，先把这个目标重新打开。`, 400);
+}
+
+/** What a task below another is told when it names a goal that is not its parent's. */
+export const workGoalOfParent = () => new AgentError('子任务和父任务要属于同一个目标', 400, { next_action: '不带 goalId，子任务就跟父任务同一个目标；要换目标，改父任务的，它下面没结束的子任务会一起改', retryable: false });
+
+/** Puts an item under a goal, and with it the items below it that have not ended: a task and the tasks below it are under one goal. */
+export function setItemGoal(data: WorkData, item: WorkItem, goalId: string) {
+  item.goalId = goalId;
+  for (const child of data.items) if (child.parentId === item.id && !child.closed) setItemGoal(data, child, goalId);
 }
 
 /**
@@ -392,7 +411,7 @@ export function workOrigin(input: unknown, sceneId?: string): WorkOrigin | undef
   return Object.keys(origin).length ? origin : undefined;
 }
 
-export function workPlanVersion(fields: WorkItemFields, version: number, at: number, source: WorkPlanVersion['source']): WorkPlanVersion {
+export function workPlanVersion(fields: WorkItemDraft, version: number, at: number, source: WorkPlanVersion['source']): WorkPlanVersion {
   return { version, at, source, title: fields.title, description: fields.description,
     goal: fields.goal || '', specification: fields.specification || '', acceptanceCriteria: fields.acceptanceCriteria || [] };
 }
@@ -400,17 +419,25 @@ export function workPlanVersion(fields: WorkItemFields, version: number, at: num
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
   private writing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string) {}
+  /** `projects` are the directories of an endpoint with the goal each gives new items. Only a file from before an item named its goal is read against them. */
+  constructor(private directory: string, private projects: (endpoint: string) => Promise<Pick<WorkProject, 'id' | 'goalId'>[]> = async () => []) {}
   private file(endpoint: string) {
     return path.join(this.directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
   }
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
     if (!data) {
-      data = readFile(this.file(endpoint), 'utf8').then(text => {
+      data = readFile(this.file(endpoint), 'utf8').then(async text => {
         const saved = JSON.parse(text) as WorkData;
         // A file from before owners were only people and Beings: an item an executor owned reads as one nobody owns. The file is not rewritten for it.
         for (const item of saved.items) if ((item.owner?.kind as string) === 'executor') item.owner = { kind: 'unclaimed', since: item.owner!.since, reason: item.owner!.reason };
+        // A file from before an item named its goal: each item is under the goal its directory had, or under none. The next write saves that, and
+        // from then on the directory is not asked again.
+        const unnamed = saved.items.filter(item => item.goalId === undefined);
+        if (unnamed.length) {
+          const projects = await this.projects(endpoint);
+          for (const item of unnamed) item.goalId = projects.find(project => project.id === item.projectId)?.goalId ?? '';
+        }
         return saved;
       }, error => {
         if (error.code !== 'ENOENT') throw error;
@@ -454,37 +481,51 @@ export class WorkItems {
         !fields.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400) ||
         (fields.status !== 'active' && fields.status !== 'done'))
       throw new AgentError('请检查目标标题、预期结果和验收条件。', 400);
+    if (fields.conclusion !== undefined && (typeof fields.conclusion !== 'string' || Buffer.byteLength(fields.conclusion) > 2500))
+      throw new AgentError('结论是一段不超过 2500 字节的文字。', 400);
     const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
     const status = fields.status;
     return this.update(endpoint, data => {
       const goals = data.goals ??= [];
       const goal = goals.find(row => row.id === id);
+      if (id && !goal) throw new AgentError('目标不存在。', 404);
+      // A goal that is done says what it came to; one that is open has no conclusion. A done goal that is edited without one keeps the one it has.
+      const conclusion = status === 'done' ? (fields.conclusion ?? goal?.conclusion ?? '').trim() : '';
+      if (status === 'done' && !conclusion) throw new AgentError(workGoalNeedsConclusion, 400, id ? {
+        next_action: `带上结论再发一次：${taskCloseGoal(id)}`, retryable: false } : undefined);
+      // What the goal says, as its history keeps it. The conclusion is part of it: the one a goal had stays in the versions before it was opened again.
+      const said = { ...criteria, ...(conclusion ? { conclusion } : {}) };
       const at = Date.now();
-      if (id) {
-        if (!goal) throw new AgentError('目标不存在。', 404);
+      if (goal) {
         if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version) throw new AgentError('目标已更新，请重新打开目标再编辑。', 409);
-        if (goal.title !== criteria.title || goal.outcome !== criteria.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria))
-          goal.history.push({ ...criteria, version: ++goal.version, at });
-        Object.assign(goal, criteria, { status, updatedAt: at });
+        if (goal.title !== said.title || goal.outcome !== said.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(said.acceptanceCriteria)
+          || (goal.conclusion ?? '') !== conclusion)
+          goal.history.push({ ...said, version: ++goal.version, at });
+        delete goal.conclusion;
+        Object.assign(goal, said, { status, updatedAt: at });
         return goal;
       }
-      const created = { ...criteria, status, id: 'goal_' + randomUUID(), version: 1,
-        createdAt: at, updatedAt: at, history: [{ ...criteria, version: 1, at }] };
+      const created = { ...said, status, id: 'goal_' + randomUUID(), version: 1,
+        createdAt: at, updatedAt: at, history: [{ ...said, version: 1, at }] };
       goals.push(created);
       return created;
     });
   }
   /** `owner` is given when the creator is responsible for the item from the start: a Being that took it down with `@task note` or `@task plan`. */
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', origin?: WorkOrigin, owner?: Pick<WorkOwner, 'kind' | 'reason'>, declared?: WorkTouchDeclaration) {
+  create(endpoint: string, fields: WorkItemDraft, source: WorkPlanVersion['source'] = 'user', origin?: WorkOrigin, owner?: Pick<WorkOwner, 'kind' | 'reason'>, declared?: WorkTouchDeclaration) {
     return this.update(endpoint, data => {
-      if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
-        throw new AgentError('请选择同项目中的父任务。', 400);
+      const parent = fields.parentId ? data.items.find(item => item.id === fields.parentId && item.projectId === fields.projectId) : undefined;
+      if (fields.parentId && !parent) throw new AgentError('请选择同项目中的父任务。', 400);
+      // A task below another is under its parent's goal, whatever has become of that goal. Any other task names a goal that is open, or none.
+      const goalId = fields.goalId ?? parent?.goalId ?? '';
+      if (parent && goalId !== parent.goalId) throw workGoalOfParent();
+      if (!parent) requireGoal(data, goalId);
       requireBlockers(data, fields);
       const now = Date.now();
       const actor: WorkEventActor = { kind: source === 'being' ? 'being' : 'human' };
       // Acceptance text alone gives nothing to judge, so each line also becomes a check the result has to pass.
       const criteria = fields.acceptanceCriteria?.map((text): WorkCriterion => ({ id: 'crit_' + randomUUID(), text, addedAt: now, addedBy: workActorName(actor) }));
-      const item: WorkItem = { ...fields, blockedBy: fields.blockedBy ?? [], id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
+      const item: WorkItem = { ...fields, goalId, blockedBy: fields.blockedBy ?? [], id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
         planHistory: [workPlanVersion(fields, 1, now, source)], ...(criteria?.length ? { criteria } : {}), ...(origin ? { origin } : {}),
         ...(owner ? { owner: { ...owner, since: now }, ownerHistory: [{ ...owner, since: now }] } : {}),
         ...(declared ? { touches: declared.touches, ...(declared.reason ? { touchesReason: declared.reason } : {}) } : {}) };

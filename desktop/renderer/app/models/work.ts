@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from './work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection } from '../../../shared/work';
+import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemDraft, type WorkModelSelection } from '../../../shared/work';
 import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
 import { workImageMime } from '../../../shared/work-attachments';
 
@@ -52,7 +52,8 @@ export class WorkModel extends Store {
   private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'items', projectId: '' };
   goalId = '';
   itemId = '';
-  itemEditor?: { id: string; fields: WorkItemFields; expectedVersion?: number; startAfterSave?: boolean };
+  /** `goalId` left out of the fields of a new item lets the task service give it the goal of its directory. */
+  itemEditor?: { id: string; fields: WorkItemDraft; expectedVersion?: number; startAfterSave?: boolean };
   filter = 'all';
   query = '';
   projectId = '';
@@ -152,10 +153,8 @@ export class WorkModel extends Store {
   get projects() { return this.snapshot?.projects || []; }
   get goals() { return this.snapshot?.goals || []; }
   get goal() { return this.goals.find(row => row.id === this.goalId); }
-  goalForProject(id: string | undefined) {
-    const project = this.projects.find(row => row.id === id);
-    return this.goals.find(row => row.id === project?.goalId);
-  }
+  /** The goal an item is under: the one it names. */
+  goalOf(item: Pick<WorkItem, 'goalId'> | undefined) { return this.goals.find(row => row.id === item?.goalId); }
   get project() { return this.projects.find(project => project.id === this.projectId); }
   get projectThreads() { return this.threads.filter(thread => !this.projectId || (this.projectId === 'unassigned' ? !thread.tasks[0].projectId : thread.tasks[0].projectId === this.projectId)); }
   get item() { return this.snapshot?.items?.find(item => item.id === this.itemId); }
@@ -222,9 +221,13 @@ export class WorkModel extends Store {
     await this.refresh();
     if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals(goal.id);
   }
-  async linkProject(projectId: string, goalId: string, expectedGoalId?: string) {
+  /**
+   * Sets the goal a directory gives the tasks that are made in it. Its tasks that are under no goal and have not ended
+   * come under that goal too; a task under another goal stays there.
+   */
+  async linkProject(projectId: string, goalId: string) {
     const endpoint = this.endpoint;
-    await this.workRequest(`projects/${projectId}`, 'PATCH', { goalId, expectedGoalId }, 'subagent');
+    await this.workRequest(`projects/${projectId}`, 'PATCH', { goalId }, 'subagent');
     if (endpoint === this.endpoint) await this.refresh();
   }
   async addProject(api: DesktopAPI, goalId?: string) {
@@ -317,7 +320,7 @@ export class WorkModel extends Store {
     }
     return value;
   }
-  async saveItem(id: string, fields: WorkItemFields, expectedVersion?: number) {
+  async saveItem(id: string, fields: WorkItemDraft, expectedVersion?: number) {
     const endpoint = this.endpoint;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
@@ -338,7 +341,7 @@ export class WorkModel extends Store {
     await this.workRequest(`sessions/${id}`, 'PATCH', { projectVisible });
     if (endpoint === this.endpoint) await this.refresh();
   }
-  createItem(defaults: Partial<WorkItemFields> = {}) {
+  createItem(defaults: Partial<WorkItemDraft> = {}) {
     if (this.panel !== 'items') this.openPanel('items');
     const executor = this.executorChoices.find(agent => agent.id === defaults.executor)?.id || '';
     this.itemEditor = { id: '', fields: {
@@ -473,7 +476,7 @@ export class WorkModel extends Store {
     if (!cancel && ((!draft && !files.length) || task.status === 'queued')) return;
     if (!cancel && files.length && !this.attachmentMode) throw new Error('此会话暂时无法发送附件，草稿已保留。');
     const item = !cancel && !steering ? this.item : undefined;
-    const goal = this.goalForProject(item?.projectId);
+    const goal = this.goalOf(item);
     const version = item ? workPlanVersionToken(item.planHistory?.at(-1)?.version || 1, goal) : undefined;
     const message = draft || (files.length && !task.executor ? '请查看附图。' : '');
     const endpoint = this.endpoint;

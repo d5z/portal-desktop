@@ -15,7 +15,7 @@ import {
 // S0: an item stores no stage. Its state is derived from what happened to it, in one place, and comes with the word to show.
 
 const item = (fields: Partial<WorkItem> = {}): WorkItem => ({
-  id: 'work_fixture', title: '整理归档', description: '', projectId: '', executor: '', priority: 'none',
+  id: 'work_fixture', title: '整理归档', description: '', projectId: '', goalId: '', executor: '', priority: 'none',
   labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], ...fields,
 });
 const criteria = [{ id: 'crit_a', text: '归档里只有真改过的文件', addedAt: 1, addedBy: 'human' }];
@@ -128,7 +128,7 @@ describe('排队中 and 在做', () => {
 
 describe('types', () => {
   it('have no stage on an item, its fields or its view', () => {
-    const fields: WorkItemFields = { title: '整理归档', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
+    const fields: WorkItemFields = { title: '整理归档', description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
     const saved = item();
     const view: WorkItemView = { ...saved, ...workItemState(saved), criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 0 } };
     // @ts-expect-error WorkItemFields has no stage: nothing sets one.

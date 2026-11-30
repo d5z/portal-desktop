@@ -15,6 +15,10 @@
  *
  * `workSampleCases` are other sets of the same tasks, for the preview: none at all, the same tasks with no goal over
  * them, and more of them under several goals.
+ *
+ * A task names its goal (`goalId`). The sample tasks were made in directories that give their tasks a goal, so each has
+ * the goal of the directory it is in, as one made there would. The tasks of the two goals that only find something
+ * out are in no directory, and name their goal themselves.
  */
 import type { WorkProject } from '../../../shared/types';
 import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-board';
@@ -47,7 +51,8 @@ export function workSample(now: number): WorkBoardData {
   const criteria = (workId: string, at: number, ...texts: string[]): WorkCriterion[] =>
     texts.map((text, index) => ({ id: `${workId}_c${index + 1}`, text, addedAt: at, addedBy: '你' }));
   const task = (fields: Partial<WorkBoardItem> & Pick<WorkBoardItem, 'id' | 'title' | 'createdAt'>): WorkBoardItem => ({
-    description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
+    description: '', projectId: '', goalId: projects.find(project => project.id === fields.projectId)?.goalId || '',
+    executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
     updatedAt: fields.createdAt, runIds: [], artifacts: [], notes: [], ...fields,
   });
 
@@ -375,47 +380,83 @@ export function workSample(now: number): WorkBoardData {
  * The sample in other shapes, by the name the preview asks for them with (`?case=`).
  *
  * `empty` has no task and no goal: the home before anything was sent. `nogoal` is the sample with no goal over any
- * project. `multi` is the sample grown to three goals, of which one is all done, four projects, of which one is under
- * no goal, and twenty-one tasks: some below another task, some under a goal and waiting for the reader, some in no project.
+ * task. `multi` is the sample grown to five goals, four projects, of which one gives its tasks no goal, and twenty-six
+ * tasks: some below another task, some under a goal and waiting for the reader, some in no project. Two of the goals
+ * are done, each with what came of it. Two are there to find something out: their tasks are in no project, three under
+ * the one that is open and two under the one that is done.
  */
 export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number) => WorkBoardData> = {
   empty: now => ({ ...workSample(now), items: [], runs: [], events: [], decisions: [], verdicts: [], goals: [], projects: [] }),
   nogoal: now => {
     const sample = workSample(now);
-    return { ...sample, goals: [], projects: sample.projects.map(project => ({ ...project, goalId: undefined })) };
+    return { ...sample, goals: [], projects: sample.projects.map(project => ({ ...project, goalId: undefined })), items: sample.items.map(item => ({ ...item, goalId: '' })) };
   },
   multi: now => {
     const sample = workSample(now);
     const ago = (milliseconds: number) => now - milliseconds;
-    const goal = (id: string, title: string, outcome: string, status: WorkGoal['status'], at: number): WorkGoal => ({
-      id, title, outcome, acceptanceCriteria: [], status, version: 1, createdAt: at, updatedAt: at,
-      history: [{ title, outcome, acceptanceCriteria: [], version: 1, at }],
+    /** A goal as it was written, and, when it is done, as it was closed: the second version is the one with the conclusion. */
+    const goal = (id: string, title: string, outcome: string, at: number, closed?: { at: number; conclusion: string }): WorkGoal => ({
+      id, title, outcome, acceptanceCriteria: [], status: closed ? 'done' : 'active', version: closed ? 2 : 1, createdAt: at, updatedAt: closed?.at ?? at,
+      ...(closed ? { conclusion: closed.conclusion } : {}),
+      history: [{ title, outcome, acceptanceCriteria: [], version: 1, at },
+        ...(closed ? [{ title, outcome, acceptanceCriteria: [], conclusion: closed.conclusion, version: 2, at: closed.at }] : [])],
     });
+    const projects: WorkProject[] = [
+      ...sample.projects.map(project => project.id === 'proj_sample_billing' ? { ...project, goalId: 'goal_sample_billing' } : project),
+      { id: 'proj_sample_support', name: '客服邮箱', directory: '/Users/you/Projects/support-mail', createdAt: ago(30 * day), goalId: 'goal_sample_support' },
+      { id: 'proj_sample_tools', name: '内部工具', directory: '/Users/you/Projects/tools', createdAt: ago(15 * day) },
+    ];
+    const given = (projectId: string) => projects.find(project => project.id === projectId)?.goalId || '';
     const aqingOwns = (since: number, reason: string) => {
       const owner = { kind: 'being' as const, id: 't_sample_aqing', display: '阿青', since, reason };
       return { owner, ownerHistory: [owner] };
     };
     const task = (fields: Partial<WorkBoardItem> & Pick<WorkBoardItem, 'id' | 'title' | 'createdAt'>): WorkBoardItem => ({
-      description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
+      description: '', projectId: '', goalId: given(fields.projectId || ''), executor: '', priority: 'none', labels: [], dueDate: '', parentId: '',
       updatedAt: fields.createdAt, runIds: [], artifacts: [], notes: [],
       criteria: [{ id: `${fields.id}_c1`, text: '做出来的东西有人看过，能用', addedAt: fields.createdAt, addedBy: '你' }], ...fields,
     });
     const done = (at: number, reason: string) => ({ updatedAt: at, closed: { outcome: 'done' as const, at, by: aqing, reason } });
     const shifts = 'work_sample_shifts';
+    /** A task that finds something out: under a goal, in no project, with no directory to work in. */
+    const study = (goalId: string, fields: Partial<WorkBoardItem> & Pick<WorkBoardItem, 'id' | 'title' | 'createdAt'>) =>
+      task({ goalId, workdirPolicy: 'none', ...aqingOwns(fields.createdAt, '阿青自己去查'), ...fields });
     return {
       ...sample,
       goals: [
         ...sample.goals,
-        goal('goal_sample_billing', '把结算服务做稳', '月底结账那几天不出错，出了错能当天恢复。', 'active', ago(35 * day)),
-        goal('goal_sample_support', '把客服邮箱迁到新域名', '客户发到旧地址的信一封不丢。', 'done', ago(30 * day)),
+        goal('goal_sample_billing', '把结算服务做稳', '月底结账那几天不出错，出了错能当天恢复。', ago(35 * day)),
+        goal('goal_sample_support', '把客服邮箱迁到新域名', '客户发到旧地址的信一封不丢。', ago(30 * day),
+          { at: ago(6 * day), conclusion: '迁完了：旧地址的来信都转到新地址，回信的签名也都换了。' }),
+        goal('goal_sample_reports', '弄清要不要自建报表', '有一个能照着办的结论：自建，还是买现成的。', ago(4 * day)),
+        goal('goal_sample_search', '弄清站内搜索要不要换', '知道搜索慢在哪儿，换不换有个说法。', ago(9 * day),
+          { at: ago(2 * day), conclusion: '不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。' }),
       ],
-      projects: [
-        ...sample.projects.map(project => project.id === 'proj_sample_billing' ? { ...project, goalId: 'goal_sample_billing' } : project),
-        { id: 'proj_sample_support', name: '客服邮箱', directory: '/Users/you/Projects/support-mail', createdAt: ago(30 * day), goalId: 'goal_sample_support' },
-        { id: 'proj_sample_tools', name: '内部工具', directory: '/Users/you/Projects/tools', createdAt: ago(15 * day) },
-      ],
+      projects,
       items: [
-        ...sample.items,
+        ...sample.items.map(item => ({ ...item, goalId: given(item.projectId) })),
+        // A goal that finds something out. Its tasks are in no project: one is done, one is under way, one has not begun.
+        study('goal_sample_reports', {
+          id: 'work_sample_reports_tools', title: '查现成的报表工具', createdAt: ago(4 * day),
+          goal: '列出三家，各自多少钱、多久能接上。', ...done(ago(3 * day), '比了三家，比较表在 notes/tools.md'),
+        }),
+        study('goal_sample_reports', {
+          id: 'work_sample_reports_build', title: '估自建要多久', createdAt: ago(4 * day), updatedAt: ago(50 * minute), executor: 'claude',
+          goal: '按现在的人手，自建一套要几周。', runIds: ['sub_sample_reports_1'], activeRun: { taskId: 'sub_sample_reports_1', submittedAt: ago(50 * minute) },
+        }),
+        study('goal_sample_reports', {
+          id: 'work_sample_reports_ask', title: '问三个组现在怎么出报表', createdAt: ago(3 * day), updatedAt: ago(20 * hour),
+          goal: '知道每个组每周花多少时间在报表上。',
+        }),
+        // One that found it out: both tasks are done, and the goal says what came of it.
+        study('goal_sample_search', {
+          id: 'work_sample_search_slow', title: '查搜索慢在哪一步', createdAt: ago(9 * day),
+          ...done(ago(5 * day), '慢在索引：一天才重建一次，新内容搜不到'),
+        }),
+        study('goal_sample_search', {
+          id: 'work_sample_search_cost', title: '估换一套搜索要多久', createdAt: ago(8 * day),
+          ...done(ago(3 * day), '三周，还要重做权限'),
+        }),
         // Under the first goal, and nobody waits for the reader on it.
         task({
           id: 'work_sample_signup', title: '注册页换成新版表单', createdAt: ago(26 * hour), updatedAt: ago(12 * minute),
@@ -456,6 +497,7 @@ export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number)
         ...sample.runs,
         { id: 'sub_sample_signup_1', executor: 'claude', status: 'running', createdAt: ago(12 * minute), turns: 4 },
         { id: 'sub_sample_shifts_1', executor: 'codex', status: 'running', createdAt: ago(35 * minute), turns: 7 },
+        { id: 'sub_sample_reports_1', executor: 'claude', status: 'running', createdAt: ago(50 * minute), turns: 5 },
       ],
     };
   },

@@ -31,9 +31,8 @@ export interface WorkHereInput {
   verdicts: readonly WorkVerdict[];
   /** One store belongs to one Being, so the Town ID only narrows owners that recorded one. */
   being: { townId?: string };
-  /** The long-term goals and the projects that link an item to one. An item with no goal of its own takes its goal sentence from there. */
+  /** The long-term goals. An item with no goal sentence of its own takes it from the one it is under (`goalId`). */
   goals?: readonly Pick<WorkGoal, 'id' | 'title' | 'outcome'>[];
-  projects?: readonly { id: string; goalId?: string }[];
 }
 
 export interface WorkHere {
@@ -71,8 +70,8 @@ const line = (text: string, max: number) => {
  * fixed order and a line with nothing to say is left out: the goal, the words it came from, the path from the root,
  * the checks, who it is stuck on, where the last turn left it, and the count of the other items.
  *
- * The goal sentence is the item's own goal, else the outcome (else the title) of the long-term goal its project is
- * linked to, else the first line of its description. The path is left out for an item with no parent. The other items
+ * The goal sentence is the item's own goal, else the outcome (else the title) of the long-term goal it is under, else
+ * the first line of its description. The path is left out for an item with no parent. The other items
  * are counted the way the Being sees them: 排队 is 排队中, 在做 is 在做, 等人 is 等你 and 等你检查, 等别人 is 等别人.
  *
  * A setting a person changed after the Being last said where an item goes is told in a last line, one entry per
@@ -82,7 +81,7 @@ const line = (text: string, max: number) => {
  * shorter, an item with more than `checksListed` checks lists only the ones not passed, and last the list of checks is
  * cut from its end. Every other line is bounded by `cuts`, so the text never passes the cap.
  */
-export function workHere({ items, events, verdicts, being, goals = [], projects = [] }: WorkHereInput): WorkHere {
+export function workHere({ items, events, verdicts, being, goals = [] }: WorkHereInput): WorkHere {
   const mine = items.filter(item => !item.closed && ownedByBeing(item.owner, being));
   const subject = heldItem({ items, events, being }).held?.item;
   const rest = mine.filter(item => item !== subject);
@@ -102,7 +101,7 @@ export function workHere({ items, events, verdicts, being, goals = [], projects 
   const chain = [subject];
   // A parent is checked when it is set: it exists, and it is not below its own child.
   for (let parent = items.find(row => row.id === subject.parentId); parent; parent = items.find(row => row.id === chain[0].parentId)) chain.unshift(parent);
-  const longTerm = goals.find(row => row.id === projects.find(project => project.id === subject.projectId)?.goalId);
+  const longTerm = goals.find(row => row.id === subject.goalId);
   const goal = subject.goal || longTerm?.outcome || longTerm?.title || subject.description.split(/\r?\n/).find(text => text.trim());
   const delivery = workLatestDelivery(subject);
   const { id, title, origin, uiState, label, nextActor, stateReason, lastEnd } = subject;

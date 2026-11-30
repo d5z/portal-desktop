@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { workAgo, type WorkHome, type WorkHomeRow, type WorkTaskView } from '../models/work-board';
+import { workFirstSentence } from '../models/work-view';
 import styles from './work-board.module.scss';
 
 /**
@@ -23,7 +24,7 @@ const Fold = ({ open }: { open: boolean }) => <svg className={styles.foldMark} d
  * with more things under it: its row is in the same list as the row of a single task, as tall and in the same frame,
  * and opens in place. Nothing here is a place to go to.
  */
-export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onGoal }: {
+export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onGoal, onAdd }: {
   home: WorkHome; now: number; card: WorkCardOf;
   /** The task that was sent a moment ago. Under a goal that is folded, the row of the goal is marked for it. */
   fresh?: string;
@@ -31,6 +32,8 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
   onProject: (id: string) => void;
   /** Open the page of a goal. Absent where there is none to open. */
   onGoal?: (id: string) => void;
+  /** Start a task under a goal: the box that sends a task takes it from here. */
+  onAdd?: (goalId: string) => void;
 }) {
   const [expanded, setExpanded] = useState<readonly string[]>(initial?.expanded || []);
   const toggle = (id: string) => setExpanded(expanded.includes(id) ? expanded.filter(row => row !== id) : [...expanded, id]);
@@ -65,8 +68,10 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
           ...tasks.map(task => card(task, 'flight', { below: true, plain: places.length > 1 })),
         ];
       }) : []),
-      ...(open && onGoal ? [<li key={`${row.goal.id}:page`} className={styles.groupEnd}>
-        <button type="button" className={styles.link} onClick={() => onGoal(row.goal.id)}>打开目标页</button>
+      // A goal that is done takes no new task: it is opened again first, on its page.
+      ...(open && (onGoal || (onAdd && row.goal.status === 'active')) ? [<li key={`${row.goal.id}:page`} className={styles.groupEnd}>
+        {onAdd && row.goal.status === 'active' && <button type="button" className={styles.link} onClick={() => onAdd(row.goal.id)}>在这件事下加一项</button>}
+        {onGoal && <button type="button" className={styles.link} onClick={() => onGoal(row.goal.id)}>打开目标页</button>}
       </li>] : []),
     ];
   };
@@ -88,6 +93,23 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
     ];
   };
 
+  // A goal that is done says what came of it where a task says how it ended.
+  const ended = ({ goal, done, total }: WorkHome['doneGoals'][number]) => {
+    const line = <>
+      <span className={styles.groupLine}>
+        <span className={styles.fold}>目标</span>
+        <span className={styles.cardTitle}>{goal.title}</span>
+        <span className={styles.progress}>做完 {done}/{total}</span>
+        <span className={styles.cardTime}>{workAgo(goal.updatedAt, now)}</span>
+      </span>
+      {goal.conclusion && <span className={styles.groupNote}><span className={styles.outcome}>{workFirstSentence(goal.conclusion)}</span></span>}
+    </>;
+    return <li key={goal.id} className={styles.group}>
+      {onGoal ? <button type="button" className={styles.groupMain} onClick={() => onGoal(goal.id)}>{line}</button> : <div className={styles.groupMain}>{line}</div>}
+    </li>;
+  };
+  const over = home.doneGoals.length + home.recentDone.length;
+
   return <>
     {home.waiting.length ? <section className={styles.block} data-block="waiting" aria-labelledby="work-block-waiting">
       <h2 id="work-block-waiting" className={styles.blockTitle}>等你 <span className={styles.meta}>{home.waiting.length}</span></h2>
@@ -97,10 +119,10 @@ export function WorkHomeBlocks({ home, now, card, fresh, initial, onProject, onG
       <h2 id="work-block-flight" className={styles.blockTitle}>在进行 <span className={styles.meta}>{home.inFlight.length}</span></h2>
       <ul className={styles.cards}>{home.inFlight.flatMap(row => row.kind === 'goal' ? goal(row) : task(row))}</ul>
     </section>}
-    {!!home.recentDone.length && <section className={styles.block} data-block="done" aria-label="最近做完">
+    {!!over && <section className={styles.block} data-block="done" aria-label="最近做完">
       <details className={styles.recent} open={initial?.done}>
-        <summary>最近做完 {home.recentDone.length} 件<span aria-hidden="true"> ›</span></summary>
-        <ul className={styles.cards}>{home.recentDone.map(row => card(row, 'done'))}</ul>
+        <summary>最近做完 {over} 件<span aria-hidden="true"> ›</span></summary>
+        <ul className={styles.cards}>{home.doneGoals.map(ended)}{home.recentDone.map(row => card(row, 'done'))}</ul>
       </details>
     </section>}
   </>;

@@ -64,6 +64,7 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
 };
 /** How a directory came to be in a Being's project list: a person registered it, the Being registered it, or it is there only because a run worked in it. */
 export type WorkProjectSource = 'human' | 'being' | 'run';
+/** `goalId` is the goal the directory gives the tasks made in it that name none. Which goal a task is under is said by the task (`WorkItem.goalId`), never by its directory. */
 export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules;
   /**
    * Who put the directory in the list. The threshold (D10) takes a directory for the person's own ground only when a

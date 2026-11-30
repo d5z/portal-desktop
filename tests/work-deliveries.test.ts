@@ -14,7 +14,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 
 /** The state as the task service derives it: from the item's finished runs, not from anything stored. */
 const derived = (item: WorkItem) => workItemState(item, { runs: (item.executions || []).map(run => ({ status: run.status, at: run.at })) });
-const fields: WorkItemFields = { title: '修好默认环境的测试', description: '', projectId: '', executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' };
+const fields: WorkItemFields = { title: '修好默认环境的测试', description: '', projectId: '', goalId: '', executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' };
 
 it('registers a delivery after a failed run as the next version and keeps the run history untouched', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'work-deliveries-'));

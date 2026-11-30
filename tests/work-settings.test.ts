@@ -243,7 +243,7 @@ describe('我在哪 after a person changed a setting', () => {
 
   it('fits with every other line at its longest too, and still has room to list a check', () => {
     const long = (text: string, length: number) => text.repeat(Math.ceil(length / text.length)).slice(0, length);
-    const row = (id: string, fields: Partial<WorkItem>): WorkItem & WorkItemState => ({ id, title: long('标题很长', 200), description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '',
+    const row = (id: string, fields: Partial<WorkItem>): WorkItem & WorkItemState => ({ id, title: long('标题很长', 200), description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '',
       parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], owner: { kind: 'being', since: 1 },
       uiState: 'waiting_you', label: '等你检查', nextActor: 'you', stateReason: long('等你决定的事说得很长', 700), ...fields });
     const held = 'work_' + long('0123456789abcdef-', 36);

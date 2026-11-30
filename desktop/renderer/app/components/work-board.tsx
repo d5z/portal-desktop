@@ -29,6 +29,8 @@ export interface WorkBoardInitial {
   done?: boolean;
   /** The task whose row is marked as sent a moment ago. */
   fresh?: string;
+  /** The goal the box sends the next task under. */
+  under?: string;
 }
 
 /** The Work board, subscribed to its model. */
@@ -58,6 +60,8 @@ export function WorkBoardView({ board, host, now, initial }: {
   const [panel, setPanel] = useState(initial?.panel);
   const [note, setNote] = useState('');
   const [fresh, setFresh] = useState(initial?.fresh || '');
+  // The goal whose row 「在这件事下加一项」 was pressed on: the next task the box sends is under it.
+  const [under, setUnder] = useState(initial?.under || '');
   useEffect(() => {
     if (!fresh) return;
     const timer = setTimeout(() => setFresh(''), 2000);
@@ -71,6 +75,7 @@ export function WorkBoardView({ board, host, now, initial }: {
   const owners = [...new Set(tasks.map(task => task.owner))];
   const loose = board.looseRuns;
   const task = board.task;
+  const underGoal = data.goals.find(goal => goal.id === under && goal.status === 'active');
   const setFilter = (fields: Partial<WorkBoardModel['filter']>) => { board.filter = { ...board.filter, ...fields }; board.changed(); };
   const card: WorkCardOf = (row, place, show) => {
     const open = panel?.id === row.item.id && (panel.place ?? place) === place ? panel.kind : undefined;
@@ -127,6 +132,7 @@ export function WorkBoardView({ board, host, now, initial }: {
             {(!zero || !!data.projects.length || !!loose.length) && <button type="button" className={styles.link} onClick={() => board.show('all')}>全部任务<span aria-hidden="true"> ›</span></button>}
           </div>}
           <WorkDispatch data={data} projectId={home || board.filter.project === 'unassigned' ? '' : board.filter.project} busy={board.busy}
+            goal={underGoal} onDropGoal={() => setUnder('')}
             placeholder={home && zero ? '把发票邮件换成中文模板，Codex 来做，标题正文都是中文就算完' : undefined}
             initialSentence={initial?.sentence} initialSent={initial?.sent}
             onDispatch={async draft => { const id = await board.dispatch(draft); if (id) setFresh(id); return id; }} onOpen={id => board.open(id)} />
@@ -135,7 +141,7 @@ export function WorkBoardView({ board, host, now, initial }: {
             <button type="button" className={styles.link} onClick={() => board.showSample()}>先看看样例</button>
           </div>}
           {home && !zero && <WorkHomeBlocks home={workHome(tasks, data)} now={now} card={card} fresh={fresh}
-            initial={initial} onProject={id => board.showProject(id)} onGoal={host.openGoal} />}
+            initial={initial} onProject={id => board.showProject(id)} onGoal={host.openGoal} onAdd={setUnder} />}
           {!home && <>
             {/* This list leaves out what the filters leave out, and says both numbers when they differ. */}
             <div className={styles.listHead}>

@@ -13,6 +13,8 @@ export interface WorkGoalFields {
   outcome: string;
   acceptanceCriteria: string[];
   status: 'active' | 'done';
+  /** What the goal came to: what was achieved, or what was found out. A goal that is done has one; one that is open has none. */
+  conclusion?: string;
 }
 
 export interface WorkGoal extends WorkGoalFields {
@@ -22,6 +24,9 @@ export interface WorkGoal extends WorkGoalFields {
   updatedAt: number;
   history: (Omit<WorkGoalFields, 'status'> & { version: number; at: number })[];
 }
+
+/** What a goal that is marked done without a conclusion is told, by the task service and by the page. */
+export const workGoalNeedsConclusion = '目标做完要写一句结论：成了什么，或者查明了什么';
 
 export interface WorkGoalRevision { goalId: string; version: number }
 export function workGoalRevision(goal?: WorkGoal): WorkGoalRevision | undefined {
@@ -258,6 +263,8 @@ export interface WorkItemFields extends WorkPlanFields {
   title: string;
   description: string;
   projectId: string;
+  /** The goal the item is under, or '' for none. Why the item is done, which has nothing to do with where: an item has a goal with or without a project. */
+  goalId: string;
   executor: string;
   modelSelection?: WorkModelSelection | null;
   priority: keyof typeof workPriorities;
@@ -269,6 +276,9 @@ export interface WorkItemFields extends WorkPlanFields {
   /** Where a run of this item works. Absent means 'project'. */
   workdirPolicy?: 'project' | 'isolated' | 'none';
 }
+
+/** What a request says of an item. `goalId` left out is the caller not saying: a new item then takes the goal of its parent or of its directory, and an edited one keeps its own. */
+export type WorkItemDraft = Omit<WorkItemFields, 'goalId'> & { goalId?: string };
 
 export interface WorkAssignee {
   townId: string;

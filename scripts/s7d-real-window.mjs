@@ -355,14 +355,17 @@ try {
     check(`样例数据没换 · 首页、「全部」和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
     const detailLines = await headLines();
     check(`第 3 条 · 详情标题下面也是这一句，也没有「详细」：${detailLines[0]}`, detailLines[0] === `上一轮失败：${backupError}` && await head().locator('details').count() === 0);
-    // 键盘：焦点放在「负责人」上，按一下 Tab，就该落在「再执行一轮」上（S7c 时中间隔着一个「详细」）。
+    // 键盘：焦点放在「负责人」上，往后按 Tab。D1 起每个任务这一行末尾都有一个目标的入口（「归到一个长期目标…」或「换一个长期目标…」），
+    // 先落在它上面，再按一下就该落在「再执行一轮」上；中间没有「详细」（S7c 时隔着一个）。
     const ownerButton = head().getByRole('button', { name: /^负责人：/ }).first();
     await ownerButton.focus();
     const from = flat(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent));
     await page.keyboard.press('Tab');
+    const between = flat(await page.evaluate(() => document.activeElement?.textContent));
+    await page.keyboard.press('Tab');
     const to = flat(await page.evaluate(() => document.activeElement?.textContent));
-    await shot('12-sample-backup-detail-tab', '样例备份任务的详情：从「负责人」按一下 Tab，焦点在「再执行一轮」上');
-    check(`第 3 条 · 从「${from}」按一下 Tab，焦点落在：${to}`, to === '再执行一轮');
+    await shot('12-sample-backup-detail-tab', '样例备份任务的详情：从「负责人」按两下 Tab（中间是目标的入口），焦点在「再执行一轮」上');
+    check(`第 3 条 · 从「${from}」按 Tab，先落在：${between}，再按一下落在：${to}`, /长期目标…$/.test(between) && to === '再执行一轮');
     await section('history').locator('[class*="rounds"] > details').first().locator('> summary').click();
     await page.waitForTimeout(300);
     await part(section('history'), '13-sample-backup-round', '样例备份任务：点开第 1 轮，原话一句，没有「详细」');

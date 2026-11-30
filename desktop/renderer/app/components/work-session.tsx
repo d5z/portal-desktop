@@ -90,7 +90,7 @@ export function WorkSession({ app, work, endpoint, sceneId, onPlace, showPropert
   const projectId = work.creating ? work.newProjectId : selected?.tasks[0].projectId;
   const currentProject = work.projects.find(row => row.id === projectId);
   const workdir = latest?.workdir || currentProject?.directory;
-  const structured = !!(work.goalForProject(projectId) || item?.goal || item?.specification || item?.acceptanceCriteria?.length);
+  const structured = !!(work.goalOf(item) || item?.goal || item?.specification || item?.acceptanceCriteria?.length);
   const composerRef = useRef<ComposerHandle>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
