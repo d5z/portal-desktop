@@ -8,13 +8,18 @@
   --board-stalled: #b3261e;
   --board-radius: 8px;
 
+  // One reading column. Past this width the eye starts again at the far edge and the reason line stops being read.
+  --board-measure: 940px;
+
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   color: var(--text);
-  font-size: 13px;
-  line-height: 1.5;
+
+  // 14px is what the rest of the client reads at; the board used to be a notch smaller than everything around it.
+  font-size: 14px;
+  line-height: 1.6;
   container: board / inline-size;
 
   // A container cannot restyle itself, so the two-column layout lives one level in.
@@ -138,10 +143,10 @@
 // Left navigation: the four views, ordered by who has to move.
 .views {
   display: flex;
-  flex: 0 0 176px;
+  flex: 0 0 200px;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 8px;
+  padding: 12px 10px;
   border-inline-end: 1px solid var(--line);
   overflow-y: auto;
 
@@ -150,7 +155,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 34px;
+    min-height: 38px;
     border-color: transparent;
     background: transparent;
     text-align: start;
@@ -181,9 +186,17 @@
   flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 20px 32px;
+  gap: 14px;
+
+  // Left-aligned, and every child stops at one reading measure: centring the column leaves a band of nothing between
+  // the views and the list, which is a worse trade than a short line.
+  padding: 20px 24px 40px;
   overflow-y: auto;
+
+  > * {
+    width: 100%;
+    max-width: var(--board-measure);
+  }
 }
 .listTitle {
   display: flex;
@@ -352,29 +365,60 @@
 }
 
 // Task cards. The one column is as wide as the list and no wider: a card's own width never pushes it past the edge, its title is cut short instead.
+// One list, not a wall of boxes. Seven cards of equal weight, each in its own rounded frame, give the eye no place to
+// land: everything looks equally important, so nothing is read. The rows share one frame and are separated by a
+// hairline; what differs between them is weight and the rail on the left, which only the rows that wait on the reader
+// carry.
 .cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
 }
 .card {
-  padding: 4px 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
+  position: relative;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  transition: background 120ms ease;
 
-  &[data-state='waiting_you'],
-  &[data-state='waiting_check'] {
-    border-inline-start: 3px solid var(--board-you);
+  + .card {
+    border-top: 1px solid var(--line);
   }
 
-  // A Being's dispatch that never got to a run. The card is not the reader's to move, so it has no state colour of its
-  // own: its edge and the line that says why take the colour of something that went wrong.
-  &:has(> .why[data-stalled]) {
-    border-inline-start: 3px dashed var(--board-stalled);
+  // A rail, not a second frame: the row that waits on the reader is the one the eye finds first.
+  &[data-state='waiting_you'],
+  &[data-state='waiting_check'] {
+    &::before {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 3px;
+      background: var(--board-you);
+      content: '';
+    }
+
+    background: color-mix(in srgb, var(--board-you-surface) 46%, transparent);
+  }
+
+  // A Being's dispatch that never got to a run. The row is not the reader's to move, so it has no state colour of its
+  // own: its rail and the line that says why take the colour of something that went wrong.
+  &:has(> .why[data-stalled])::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 3px;
+    background: repeating-linear-gradient(to bottom, var(--board-stalled) 0 4px, transparent 4px 8px);
+    content: '';
   }
   &:hover,
   &:focus-within {
+    background: var(--hover);
+
     .quick {
       opacity: 1;
       pointer-events: auto;
@@ -384,18 +428,23 @@
     }
   }
 }
+
+// The row is as tall as a comfortable target and the whole of it is the way into the task: a person who sees a task
+// and wants it clicks the task, not a word at the far end of the line.
 .cardRow {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 34px;
+  min-height: 52px;
 }
 .board .cardMain {
   display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 52px;
   align-items: center;
   gap: 10px;
+  padding: 0;
   border-color: transparent;
   background: transparent;
   text-align: start;
@@ -421,7 +470,7 @@
 .cardTime {
   padding-inline-end: 6px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .quick {
@@ -429,6 +478,12 @@
   gap: 4px;
   opacity: 0;
   pointer-events: none;
+
+  // Press targets, not labels: 32px under a pointing device, 40px where a finger does the pressing.
+  button {
+    min-width: 56px;
+    min-height: 32px;
+  }
 }
 
 // Touch screens have no pointing: both stay visible.
@@ -448,10 +503,17 @@
 
 // Why the task is where it is. It takes the colour and the weight of the reader's own move only when it is theirs.
 .why {
-  padding: 0 8px 6px 10px;
+  max-width: var(--board-measure);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+
+  // Under the title, on the card only: the detail page has no state column for it to line up with.
+  .card & {
+    margin-top: -8px;
+    padding: 0 12px 12px calc(12px + 96px);
+  }
 
   &[data-yours] {
     color: var(--board-you);
@@ -472,9 +534,10 @@
 
 // The executor's own words, kept folded behind the sentence that says what they come to.
 .saidMore {
-  padding: 0 8px 6px 10px;
+  margin-top: -6px;
+  padding: 0 12px 12px calc(12px + 96px);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: 13px;
 
   summary {
     width: fit-content;
@@ -485,10 +548,12 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 5px;
-  min-width: 76px;
+  gap: 6px;
+
+  // The column the state word sits in; the title and the reason under it both start where it ends.
+  min-width: 86px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 
@@ -510,9 +575,9 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 4px;
-  max-width: 160px;
-  min-height: 26px;
+  gap: 5px;
+  max-width: 180px;
+  min-height: 32px;
   padding: 2px 8px;
   overflow: hidden;
   border-radius: 13px;
@@ -565,6 +630,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+
+// The step the person is expected to take now is marked by the component (.primary), never guessed from its place in
+// the row: a guess once made 「取消任务」 the loudest button on the page.
+.detailActions {
+  button {
+    min-height: 34px;
+  }
 }
 .menuTrigger {
   anchor-name: --work-task-menu;
@@ -727,6 +800,7 @@
       text-decoration: underline;
     }
   }
+
   // An option is the button that chooses it. Its label can be a sentence, so it wraps and reads from the start.
   button {
     justify-self: start;

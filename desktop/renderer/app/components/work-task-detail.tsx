@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
+  workAllPassed, workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
 import { workOwnerKinds, workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
@@ -79,6 +79,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   };
   const handed = workHanded(data, task);
   const closed = task.state === 'done' || task.state === 'cancelled';
+  // Every check on the latest version passed and nobody has closed it: confirming is the reader's next step.
+  const readyToConfirm = !closed && !!task.version && version === task.version && workAllPassed(workChecks(data, item, task.version));
   const actions = host.taskActions?.(task) || [];
   const settings = host.taskSettings?.(task);
   const menuId = `work-task-menu-${item.id}`;
@@ -99,6 +101,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
         <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p>}
       <div className={styles.detailActions}>
+        {/* The step the line above names, where it is named. The same button stays under the checks, where it is earned. */}
+        {readyToConfirm && <button type="button" className={styles.primary} disabled={board.busy} onClick={() => void board.complete(task)}>确认完成</button>}
         {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
         {!task.active && !closed && (task.failed || (!!item.executor && item.owner?.kind !== 'being' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
           title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
@@ -185,7 +189,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <div><dt>目标</dt><dd>{item.goal || item.description || '没写。'}</dd></div>
         <div><dt>非目标</dt><dd>{item.nonGoals?.length ? <ul>{item.nonGoals.map((value, index) => <li key={index}>{value}</li>)}</ul> : '没写。'}</dd></div>
         {item.specification && <div><dt>补充说明</dt><dd>{item.specification}</dd></div>}
-        <div><dt>验收标准<small>怎么算做完。下面的「检查」就按这几条一条一条对。</small></dt><dd>
+        <div><dt>验收标准</dt><dd>
+          <p className={styles.hint}>怎么算做完。下面的「检查」就按这几条一条一条对。</p>
           {item.criteria?.length ? <ol className={styles.criteria}>{item.criteria.map((row, index) => <li key={row.id}><strong>第 {index + 1} 条</strong> {row.text}</li>)}</ol>
             : item.acceptanceCriteria?.length ? <>
               <ul>{item.acceptanceCriteria.map((value, index) => <li key={index}>{value}</li>)}</ul>

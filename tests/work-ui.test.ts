@@ -441,7 +441,7 @@ describe('Work board', () => {
     board.open('work_sample_hero');
     const html = render(board);
     expect(html.match(/验收/g)).toHaveLength(1);
-    expect(html).toMatch(/验收标准<small>怎么算做完[^<]*<\/small>/);
+    expect(html).toMatch(/<dt>验收标准<\/dt><dd>\s*<p class="[^"]*">怎么算做完[^<]*<\/p>/);
     expect(html).toContain('未读');
     expect(html).toMatch(/已读 \d/);
     for (const source of ['做的人自己说的', '核对过的', '人确认的', '系统记下的']) expect(html).toContain(`>${source}</span>`);

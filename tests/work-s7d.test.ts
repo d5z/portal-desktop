@@ -256,7 +256,9 @@ describe('S7d 1 a start that never happened: where the card is listed stays, and
   it('has a colour of its own for the mark, in both themes, on the line and on the edge of the card', async () => {
     const styles = await source('desktop/renderer/app/components/work-board.module.scss');
     expect(styles.match(/--board-stalled: #[0-9a-f]{6};/g)).toHaveLength(2);
-    expect(styles).toMatch(/&:has\(> \.why\[data-stalled\]\) \{\s*border-inline-start: 3px dashed var\(--board-stalled\);/);
+    // The edge of the card is a dashed rail in the stalled colour on the reading side, whether drawn as a border or a
+    // rail of its own (2026-12-01: the cards became rows of one list, and the edge became a rail).
+    expect(styles).toMatch(/&:has\(> \.why\[data-stalled\]\)::before \{[^}]*inset-inline-start: 0;[^}]*background: repeating-linear-gradient\(to bottom, var\(--board-stalled\) 0 4px, transparent 4px 8px\);/);
     expect(styles).toMatch(/&\[data-stalled\] \{\s*color: var\(--board-stalled\);/);
   });
 });
