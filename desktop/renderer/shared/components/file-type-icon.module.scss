@@ -29,6 +29,13 @@
 .generic {
   color: var(--secondary, var(--text-muted));
 }
+.compact {
+  width: 18px;
+  height: 18px;
+  background: transparent;
+}
+.web { color: light-dark(#b84625, #f49a77); }
+.media { color: light-dark(#6754a2, #c8b7f1); }
 
 :global(:root[data-theme='dark']) {
   .slides {

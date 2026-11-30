@@ -21,6 +21,8 @@ export function localFileReference(value: unknown, decodeURLPath = false): strin
   return file;
 }
 
+export const rasterPreviewExtension = /\.(png|jpe?g|webp|gif)$/i;
+
 export interface LocalFilePreview {
   id: string;
   path: string;

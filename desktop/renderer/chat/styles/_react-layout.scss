@@ -197,7 +197,8 @@ button.step2-back {
 
 /* The row owns the width limit; do not apply the role's percentage again inside it. */
 .message:is(.user, .being, .system) .message-bubble-body > .content,
-.message .message-bubble-body > .intelligent-answer > .content {
+.message .message-bubble-body > .intelligent-answer > .content,
+.message.being .plain-chat-answer > .intelligent-answer > .content {
   max-width: 100%;
 }
 

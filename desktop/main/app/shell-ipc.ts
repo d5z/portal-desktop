@@ -41,6 +41,10 @@ export function registerShellIpc(options: {
   handle('beings:quit', () => { setImmediate(() => app.quit()); });
   handle('beings:browser-state', () => getBrowser()?.state);
   handle('beings:browser-open', (url?: string) => getBrowser()?.open(url));
+  handle('beings:open-codex-thread', (id: unknown) => {
+    if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) throw new Error('Codex 会话 ID 无效。');
+    return shell.openExternal(`codex://threads/${id}`);
+  });
   handle('beings:chat-edit', (command: import('../../shared/types').ChatEditCommand) => editChat(getWindow(), command));
   handle('beings:selection-edit', (command: import('../../shared/types').ChatEditCommand) => editChat(getWindow(), command, 'shell'));
   handle('beings:clipboard-copy', (text: string) => {
@@ -64,8 +68,8 @@ export function registerShellIpc(options: {
   handle('beings:browser-action', (action: import('../../shared/types').BrowserAction) => getBrowser()?.action(action));
   handle('beings:browser-bounds', (bounds: import('../../shared/types').BrowserBounds) => getBrowser()?.setBounds(bounds));
   handle('beings:choose', async (kind: string) => {
-    if (kind !== 'workspace') throw new Error('Invalid dialog');
-    const result = await dialog.showOpenDialog(getWindow()!, { title: '选择 Being 工作目录', properties: ['openDirectory', 'createDirectory'] });
+    if (kind !== 'workspace' && kind !== 'project') throw new Error('Invalid dialog');
+    const result = await dialog.showOpenDialog(getWindow()!, { title: kind === 'project' ? '添加项目目录' : '选择 Being 工作目录', properties: ['openDirectory', 'createDirectory'] });
     return result.canceled ? null : result.filePaths[0];
   });
   handle('beings:workspace', async () => {

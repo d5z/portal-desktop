@@ -84,6 +84,7 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/api/chat/stream') {
     let body = ''; for await (const chunk of request) body += chunk;
     const input = JSON.parse(body); requests.push(input); append('user', input.message, input.scene_id);
+    if (input.message.includes('Work 首页拒绝发送')) return json({ error: 'fixture request failed' }, 400);
     if (heldResponse) return json({ spliced: true }, 202);
     if (input.message === 'http-error') return json({ error: 'fixture request failed' }, 400);
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -97,7 +98,13 @@ const server = createServer(async (request, response) => {
       return;
     }
     event(response, 'thinking', { text: '检查 React 状态与协议' });
-    if (input.message === 'hold') { heldResponse = response; return; }
+    if (input.message === 'hold' || input.message.startsWith('/work 请安排核对活动议程')) { heldResponse = response; return; }
+    if (input.message.startsWith('/work 补充验收要求')) {
+      event(response, 'content_block_delta', { delta: { text: '验收要求已收到。' } });
+      append('being', '验收要求已收到。', input.scene_id);
+      event(response, 'message_stop', { session_id: 'session-fixture' }); response.end();
+      return;
+    }
     event(response, 'content_block_delta', { delta: { text: '开始回复。' } });
     const continuation = input.message === 'continuation';
     if (continuation) {
@@ -500,8 +507,23 @@ try {
 
   // Release the first token only after inspecting the waiting state. Sending it
   // with `thinking` made the screenshot race an intentionally removed indicator.
-  event(heldResponse, 'content_block_delta', {delta:{text:'开始回复。'}});
+  event(heldResponse, 'content_block_delta', {delta:{text:'正在核对本轮请求。'}});
+  await frame.getByText('正在核对本轮请求。',{exact:true}).waitFor();
   await frame.locator('.thinking-bubble').waitFor({state:'detached'});
+  event(heldResponse, 'tool_use', {id:'after-commentary',name:'read_file',input:{path:'/tmp/current-turn.txt'}});
+  await frame.locator('.run-activity[data-status="working"]').waitFor();
+  const activityAfterCommentary = () => frame.locator('#messages').evaluate(el => {
+    const commentary = [...el.querySelectorAll('.message.being')].find(message=>message.textContent.includes('正在核对本轮请求。'));
+    const activity = el.querySelector('.quiet-activity, .run-activity[data-status="working"]');
+    return !!commentary && !!activity && !!(commentary.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  assert.equal(await activityAfterCommentary(),true,'the live tool belongs after the commentary');
+  await post({type:'beings:reasoning-display',show:false});
+  await frame.locator('.quiet-activity[data-status="working"]').waitFor();
+  assert.equal(await activityAfterCommentary(),true,'quiet progress uses the same position');
+  event(heldResponse, 'tool_result', {toolCallId:'after-commentary',content:'current turn checked'});
+  await frame.locator('.quiet-activity[data-status="thinking"]').waitFor();
+  await post({type:'beings:reasoning-display',show:true});
 
   assert.equal(await frame.locator('.run-stop').count(), 0, 'Stop belongs in the composer');
   await pasteDraft('   ');
@@ -539,6 +561,16 @@ try {
   await pasteDraft('http-error'); await frame.locator('#send-btn').click(); await frame.getByRole('alert').filter({hasText:'fixture request failed'}).waitFor({state:'attached'});
   assert.equal(await frame.locator('.run-activity.running').count(), 0);
   assert.equal(await frame.locator('.run-activity').last().getAttribute('data-outcome'), 'error');
+  await pasteDraft('');
+  const workRequestCount = requests.length;
+  await post({ type: 'beings:scene-draft', id: 'work-draft', sceneId: 'desktop-fixture',
+    reference: false, text: '/work 帮我创建一个任务：', expiresAt: Date.now() + 10000 });
+  await frame.locator('#input [data-command="work"]').waitFor();
+  await frame.locator('#input').getByText('帮我创建一个任务：', { exact: false }).waitFor();
+  await child().waitForFunction(() => document.activeElement?.id === 'input');
+  await page.keyboard.insertText('生成一份可筛选的议程 HTML');
+  await frame.locator('#input').getByText('帮我创建一个任务：生成一份可筛选的议程 HTML', { exact: false }).waitFor();
+  assert.equal(requests.length, workRequestCount);
   await pasteDraft('');
   const draft = { type: 'beings:scene-draft', id: 'draft1', text: '一起看：以下是引用内容：fixture', expiresAt: Date.now() + 10000 };
   await post(draft); await child().waitForFunction(() => (document.querySelector('#input').value ?? document.querySelector('#input').textContent).includes('fixture'));
@@ -684,6 +716,39 @@ try {
   const trace = exported.timeline.find(item => item.kind === 'run').entries;
   assert(trace.some(entry => entry.type === 'think' && entry.text.includes('检查 React 状态与协议')));
   assert(trace.some(entry => entry.error && entry.toolCallId === 'failed-tool' && entry.resultDetail === 'fixture permission denied'));
+
+  await input.fill('保留主对话草稿');
+  const homeRequest = '请安排核对活动议程';
+  const sentFromHome = page.waitForResponse(response => new URL(response.url()).pathname === '/api/chat/stream' &&
+    response.request().postDataJSON()?.message.includes('请安排核对活动议程'));
+  await post({ type: 'beings:work-home-send', id: 'work-home-fixture', revision: 'fixture', sceneId: 'desktop-fixture',
+    text: homeRequest, expiresAt: Date.now() + 8000 });
+  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:work-home-send-result' && item.id === 'work-home-fixture' && item.ok));
+  const homeResponse = await sentFromHome;
+  assert.equal(homeResponse.status(), 200);
+  assert.equal(homeResponse.request().postDataJSON().scene_id, 'desktop-fixture');
+  assert(homeResponse.request().postDataJSON().message.startsWith('/work ' + homeRequest));
+  assert.match(homeResponse.request().postDataJSON().message, /@work create/);
+  await frame.locator('.message.user').filter({hasText:homeRequest}).locator('[data-command="work"]').waitFor();
+  assert(heldResponse && !heldResponse.writableEnded, 'Home acknowledges acceptance while the reply is still streaming');
+  assert.equal(await input.textContent(), '保留主对话草稿');
+  await post({ type: 'beings:work-home-send', id: 'work-home-queued', revision: 'fixture', sceneId: 'desktop-fixture',
+    text: '补充验收要求', expiresAt: Date.now() + 8000 });
+  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:work-home-send-result' && item.id === 'work-home-queued' && item.ok === true));
+  assert(!requests.some(request => request.message.startsWith('/work 补充验收要求')));
+  const queuedReply = frame.locator('.message.being').filter({hasText:'验收要求已收到'});
+  assert.equal(await queuedReply.count(), 0);
+  event(heldResponse, 'content_block_delta', { delta: { text: '验收安排已经开始。' } });
+  append('being', '验收安排已经开始。');
+  event(heldResponse, 'message_stop', { session_id: 'session-fixture' });
+  heldResponse.end();
+  heldResponse = null;
+  await queuedReply.waitFor();
+  assert.equal(await input.textContent(), '保留主对话草稿');
+  await post({ type: 'beings:work-home-send', id: 'work-home-rejected', revision: 'fixture', sceneId: 'desktop-fixture',
+    text: 'Work 首页拒绝发送', expiresAt: Date.now() + 8000 });
+  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:work-home-send-result' && item.id === 'work-home-rejected' && item.ok === false));
+  assert.equal(await input.textContent(), '保留主对话草稿');
 
   // The standalone browser build exposes its own React settings controls.
   await page.goto(origin + '/loom.html');
