@@ -155,15 +155,54 @@ try {
   await shot('00-first-window', '连上以后的第一屏');
 
   sceneId = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8')).scene_id;
-  const openWork = async () => {
-    const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
-    if (!await page.getByRole('navigation', { name: '任务视图' }).isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
-    const back = page.getByRole('button', { name: '回到任务', exact: true });
-    if (await back.isVisible()) await back.click();
-    if (!await box.isVisible()) await view('该我动');
-    await box.waitFor();
+  /**
+   * SPEC-UX2 以后没有「任务视图」。SPEC-UX4 以后派发框也不常驻。
+   * 「该我动」是首页「按进度」的「等你」；「在做」是「正在做」（带子任务的行都点开）。
+   * 「待认领」不再是一组：没人负责的和 Being 还拿着的都在「正在做」。只看没人负责的，进「全部任务」把「负责人」筛成「待认领」。
+   * 「全部」是首页列表最下面的「全部任务」。`place` 是当前找卡的范围，rowOf 只在它里面找。
+   */
+  const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
+  const home = () => page.locator('[data-screen="home"]');
+  const blocks = { 该我动: 'waiting', 在做: 'doing' };
+  let place = page;
+  const view = async name => {
+    const filters = page.getByRole('group', { name: '筛选', exact: true });
+    if (name === '全部' || name === '待认领') {
+      place = page.getByRole('list', { name: '全部的任务' });
+      if (!await filters.isVisible()) {
+        if (!await home().isVisible()) await shell.click();
+        await home().waitFor();
+        await page.getByRole('button', { name: /^全部任务/ }).click();
+        await filters.waitFor();
+      }
+      await page.getByRole('combobox', { name: '负责人' }).selectOption({ label: name === '待认领' ? '待认领' : '所有人' });
+      return;
+    }
+    await shell.click();
+    await home().waitFor();
+    place = page.locator(`section[data-group="${blocks[name]}"]`);
+    const folded = place.locator('button[aria-expanded="false"]:not([aria-controls])');
+    if (blocks[name] === 'doing') while (await folded.count()) await folded.first().click();
   };
-  const view = name => page.getByRole('navigation', { name: '任务视图' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  const openWork = async () => {
+    if (!await shell.isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
+    await shell.waitFor();
+    if (!await home().isVisible()) await shell.click();
+    await home().waitFor();
+  };
+  /** 在首页派一件事：点开「+ 新建」，确认「一件事」是按下的。派出或 Esc 之后这段会收起，再派要再打开。 */
+  const openNewTask = async page => {
+    await openWork();
+    const create = page.locator('#work-create');
+    if (!await create.isVisible()) {
+      await page.getByRole('button', { name: '+ 新建', exact: true }).click();
+      await create.waitFor();
+    }
+    const taskKind = page.getByRole('group', { name: '新建什么', exact: true }).getByRole('button', { name: '一件事', exact: true });
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') await taskKind.click();
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') throw new Error('「+ 新建」里「一件事」没有选中');
+    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
+  };
 
   /** 一块区域的截图，和它上面的字。 */
   const part = async (locator, name, what) => {
@@ -180,13 +219,14 @@ try {
   const flat = text => text.replace(/\s+/g, ' ').trim();
   const cards = page.locator('article[aria-labelledby^="work-decision-"]');
   const section = id => page.locator(`section[data-section="${id}"]`);
-  const rowOf = title => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
+  const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
   /** 一张任务卡上、标题那一行下面的每一行字。 */
   const under = async title => (await rowOf(title).locator('p').allInnerTexts()).map(flat);
   const openTask = async (title, from = '全部') => {
     await openWork();
     await view(from);
-    await rowOf(title).getByRole('button').first().click();
+    const main = rowOf(title).locator('button[data-row]');
+    await (await main.count() ? main : rowOf(title).getByRole('button').first()).click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
   };
@@ -243,7 +283,9 @@ try {
     check(`第 3 条 · Being 放回并带 handoff:"any"：回包 ok，Being 读到这件没有人该动（nextActor=${seen(sheet.item_id)?.nextActor}）`, given.ok && seen(sheet.item_id)?.nextActor === 'nobody');
     check(`第 3 条 · handoff 跟「在等」一起带会被拒，拒的话说清两种放回的区别：${refused.error?.message}`, refused.ok === false && /任务进待认领/.test(refused.error?.message || ''));
     await openWork();
-    const banner = page.getByRole('region', { name: '新动态', exact: true });
+    // 顶上那一行是「N 条新动态」这个按钮；点开以后列表才出来，role 是 status，「知道了」在列表底下。
+    const catchUp = () => page.getByRole('button', { name: /^\d+ 条新动态/ });
+    const banner = () => page.getByRole('status', { name: '新动态', exact: true });
     // 第 2 条：窗口到了后台（人没在看），这期间 Being 又记了两件要问的事；窗口回到前台。
     await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
     const added = JSON.parse(await say(`@work add-project ${JSON.stringify({ directory: path.join(root, '活动报名'), create: true, reason: '活动报名的页面和素材都放这里' })}`));
@@ -258,22 +300,25 @@ try {
     await inProject('notice', '在官网首页挂活动通知', ['首页第一屏看得到通知'], ['outward']);
     await writeFile(path.join(output, 'board-replies.json'), JSON.stringify(replies, null, 2));
     await page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
-    await banner.waitFor();
-    const bannerLine = flat(await banner.innerText());
-    check(`第 2 条 · 顶上那一行只按没读过的条数说：「${bannerLine}」`, /^▸?\s*有 \d+ 条新动态/.test(bannerLine) && !/不在期间|补齐/.test(bannerLine));
+    await catchUp().waitFor();
+    const bannerLine = flat(await catchUp().innerText());
+    check(`第 2 条 · 顶上那一行只按没读过的条数说：「${bannerLine}」`, /^\d+ 条新动态/.test(bannerLine) && !/不在期间|补齐/.test(bannerLine));
     await shot('10-board-mine', '看板 · 该我动（顶上一行：有几条新动态）');
-    await banner.getByRole('button').first().click();
+    await catchUp().click();
+    await banner().waitFor();
     await page.waitForTimeout(400);
     const opened = await shot('11-banner-open', '点开顶上那一行：这些新动态各是什么');
     check('第 1、2 条 · 点开的新动态里没有工程话', !jargon.test(opened));
-    await banner.getByRole('button', { name: '知道了', exact: true }).click();
+    await banner().getByRole('button', { name: '知道了', exact: true }).click();
     // 人自己派一件：这是人自己刚做的，不算新动态，顶上那一行不该再出来。
+    await openNewTask(page);
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).fill('把报名页的英文说明改成中文，做到三段说明都是中文');
     await page.getByRole('button', { name: '派出去', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: '已派出' }).waitFor();
+    // 派出成功会收起「+ 新建」，「已派出」那一行写在收起的那段里，跟着卸掉。
+    await page.locator('#work-create').waitFor({ state: 'hidden' });
     await page.waitForTimeout(6000);
     await shot('12-own-dispatch', '人自己派了一件以后（顶上没有那一行）');
-    check('第 2 条 · 人自己刚派了一件，顶上不出现「新动态」那一行', await banner.count() === 0);
+    check('第 2 条 · 人自己刚派了一件，顶上不出现「新动态」那一行', await catchUp().count() === 0);
 
     // 第 5、11 条：「全部」里五个状态各一行理由，数目两处对得上。
     await view('全部');
@@ -284,15 +329,16 @@ try {
       reasons[state] = lines;
       check(`第 5 条 · 「${state}」的「${title}」下面有一句理由：${lines.join(' ｜ ') || '没有'}`, text.startsWith(state) && lines.length === 1 && lines[0].length > 3);
     }
-    const emptyLines = await page.locator('main li p, [class*="cards"] li p').evaluateAll(rows => rows.filter(row => !row.innerText.trim()).length);
-    const rowCount = await page.locator('[class*="cards"] > li').count();
-    const withReason = await page.locator('[class*="cards"] > li').evaluateAll(rows => rows.filter(row => row.querySelector(':scope > p')?.innerText.trim()).length);
+    const allList = page.getByRole('list', { name: '全部的任务' });
+    const emptyLines = await allList.locator('li p').evaluateAll(rows => rows.filter(row => !row.innerText.trim()).length);
+    const rowCount = await allList.locator('> li').count();
+    const withReason = await allList.locator('> li').evaluateAll(rows => rows.filter(row => row.querySelector(':scope > p')?.innerText.trim()).length);
     check(`第 5 条 · 「全部」里 ${rowCount} 行任务，${withReason} 行下面有理由，空的理由行 ${emptyLines} 个`, rowCount > 0 && withReason === rowCount && emptyLines === 0);
-    const leftAll = flat(await page.getByRole('navigation', { name: '任务视图' }).getByRole('button', { name: /^全部/ }).innerText());
+    // 左栏的「全部 N」随视图导航一起撤了。一共多少个，写在列表标题的「共 N 个」里；行数仍是这一页上的行。
     const titleLine = flat(await page.locator('h2').filter({ hasText: /^全部/ }).innerText());
-    note(`左栏：${leftAll}；列表标题：${titleLine}`);
-    const total = Number(/\d+/.exec(leftAll)[0]);
-    check(`第 11 条 · 左栏写「${leftAll}」，列表标题写「${titleLine}」，两个数说的是什么写清了`, titleLine === `全部 筛选后 ${rowCount} 个，共 ${total} 个` && rowCount < total);
+    note(`列表标题：${titleLine}`);
+    const total = Number(/共 (\d+) 个/.exec(titleLine)[1]);
+    check(`第 11 条 · 列表标题写「${titleLine}」，筛选后的行数和一共的个数说的是什么写清了`, titleLine === `全部 筛选后 ${rowCount} 个，共 ${total} 个` && rowCount < total);
     await page.getByRole('combobox', { name: '状态' }).selectOption({ label: '已做完' });
     await shot('14-board-done', '看板 · 全部 · 已做完（做完的不写理由行）');
     const doneLines = await under('写活动日程');
@@ -370,11 +416,11 @@ try {
     // 第 12 条（S6b 第 14 条）：左边对话、右边任务的窄分栏。
     await view('全部');
     const measure = async () => page.evaluate(() => {
-      const main = document.querySelector('[class*="_main_"]'), list = document.querySelector('[class*="_cards_"]');
+      const main = document.querySelector('[data-testid="work-main"]'), list = document.querySelector('ul[aria-label="全部的任务"]');
       const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
       const rows = [...list.children].map(row => row.getBoundingClientRect());
-      const times = [...list.querySelectorAll('[class*="_cardTime_"], [class*="_quick_"]')].map(node => node.getBoundingClientRect().right);
-      return { window: innerWidth, pane: Math.round(document.querySelector('[class*="_board_"]').getBoundingClientRect().width), main: main.clientWidth, scroll: main.scrollWidth,
+      const times = [...list.querySelectorAll('[role="group"][aria-label$="的快捷动作"]')].flatMap(node => [node.previousElementSibling, node].filter(Boolean)).map(node => node.getBoundingClientRect().right);
+      return { window: innerWidth, pane: Math.round(document.querySelector('[data-page]').getBoundingClientRect().width), main: main.clientWidth, scroll: main.scrollWidth,
         widest: Math.round(Math.max(...rows.map(row => row.width))), over: rows.filter(row => row.right > right + 0.5).length, cut: times.filter(edge => edge > right + 0.5).length, rows: rows.length };
     });
     const said = size => `窗口 ${size.window}，任务这一栏 ${size.pane}，列表区可见宽 ${size.main}、内容宽 ${size.scroll}，${size.rows} 行里超出右边的 ${size.over} 行，时间或快捷动作被切掉的 ${size.cut} 处`;
@@ -422,16 +468,17 @@ try {
     const title = '写一个 hello.txt';
     const sentence = `让${/^[A-Za-z]/.test(executor) ? ' ' : ''}${executor} ${title}（单独开一个空目录做），做到 hello.txt 里只有 hello 这一个词`;
     note(`在派发框里打：${sentence}`);
-    await openWork();
+    await openNewTask(page);
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).fill(sentence);
     await page.getByRole('button', { name: '派出去', exact: true }).click();
-    const line = page.getByRole('status').filter({ hasText: '已派出' });
-    await line.waitFor({ timeout: 60_000 });
-    const sent = flat(await line.innerText());
-    await shot('41-run-sent', '派出去以后');
-    check(`第 9 条 · 派发框下面那一行里的标题没有括号里那句：${sent}`, sent.includes(`已派出：「${title}」`) && !sent.includes('单独开一个空目录做'));
+    // 派出成功收起「+ 新建」。「已派出：「标题」」那一行写在这段里，跟着卸掉；标题改从任务行上读。
+    await page.locator('#work-create').waitFor({ state: 'hidden', timeout: 60_000 });
     await view('全部');
     const row = rowOf(title);
+    await row.waitFor({ timeout: 60_000 });
+    const sent = flat(await row.innerText());
+    await shot('41-run-sent', '派出去以后');
+    check(`第 9 条 · 派出的任务行上的标题没有括号里那句：${sent}`, (await row.getByText(title, { exact: true }).count()) === 1 && !sent.includes('单独开一个空目录做'));
     const state = async () => flat(await row.innerText().catch(() => ''));
     const first = await state();
     note(`任务行（刚派出）：${first}`);

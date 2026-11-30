@@ -142,7 +142,7 @@ export function WorkBoardView({ board, host, now, initial }: {
   };
 
   return <div className={styles.board} data-mode={board.mode} data-page={board.page}>
-    <div className={styles.main}>
+    <div className={styles.main} data-testid="work-main">
       {/* The updates not yet read, and the reminders, are a few words on one line. What they open sits under that line, never above it. */}
       {view && <WorkHomeBar board={board} home={view} notes={notes} />}
       {!view && (!!board.catchUp || !!notes.count) && <div className={styles.noteBar}><WorkBarLinks board={board} notes={notes} /></div>}

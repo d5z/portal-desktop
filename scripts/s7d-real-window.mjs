@@ -209,9 +209,10 @@ try {
    * SPEC-UX2 以后没有四个视图的导航了。原来「到某个视图里找一张卡」的地方，现在按那张卡在页面上的位置找：
    * 「该我动」是首页「按进度」的「等你」那一组；「在做」「待认领」是「正在做」那一组（带子任务的行都点开）。SPEC-UX3 以后
    * 首页的行是两行：标题一行，原因、为了什么、时间一行，行上没有状态词和负责人；刚启动的客户端没选过看法，就是「按进度」。
-   * 「全部」是首页右上角「全部任务」进去的那一页。`place` 是当前找卡的范围，rowOf 只在它里面找。
+   * 「全部」是首页列表最下面的「全部任务」。SPEC-UX4 以后派发框不常驻，回首页不等那只输入框。`place` 是当前找卡的范围，rowOf 只在它里面找。
    */
   const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
+  const home = () => page.locator('[data-screen="home"]');
   const blocks = { 该我动: 'waiting', 在做: 'doing', 待认领: 'doing' };
   let place = page;
   const view = async name => {
@@ -220,30 +221,52 @@ try {
       place = page;
       if (await filters.isVisible()) return;
       await shell.click();
+      await home().waitFor();
       await page.getByRole('button', { name: /^全部任务/ }).click();
       await filters.waitFor();
       return;
     }
     // 标题栏上的「Work」从哪儿都回首页：开着的任务、一次执行的对话、「规则与设置」都收起来。
     await shell.click();
-    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
+    await home().waitFor();
     place = page.locator(`section[data-group="${blocks[name]}"]`);
     // 行右端的「›」也带 aria-expanded，它开的是预览，同时只开一个；这里只点开子任务的小三角。
     const folded = place.locator('button[aria-expanded="false"]:not([aria-controls])');
     if (blocks[name] === 'doing') while (await folded.count()) await folded.first().click();
   };
   const openWork = async () => {
-    const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
     // 不在 Work 里就从侧栏进。
     if (!await shell.isVisible()) await page.locator('#rail-work-trigger').click();
     await shell.waitFor();
-    if (!await box.isVisible()) await view('该我动');
-    await box.waitFor();
+    if (!await home().isVisible()) await shell.click();
+    await home().waitFor();
+  };
+  /** 在首页派一件事：点开「+ 新建」，确认「一件事」是按下的。派出或 Esc 之后这段会收起，再派要再打开。 */
+  const openNewTask = async page => {
+    await openWork();
+    const create = page.locator('#work-create');
+    if (!await create.isVisible()) {
+      await page.getByRole('button', { name: '+ 新建', exact: true }).click();
+      await create.waitFor();
+    }
+    const taskKind = page.getByRole('group', { name: '新建什么', exact: true }).getByRole('button', { name: '一件事', exact: true });
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') await taskKind.click();
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') throw new Error('「+ 新建」里「一件事」没有选中');
+    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
   const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
-  /** 一张任务卡上、标题那一行下面的每一行字。首页的行上是第二行开头说原因的那一段。 */
-  const under = async title => (await rowOf(title).locator('p, [class*="rowWhy"]').allInnerTexts()).map(flat);
+  /**
+   * 标题下面说原因的那一段。首页行按钮的第二行第一段是它；「全部」的卡上是 li 下面第一段 p。
+   * 这两处的 class 都被测试按「class 后面紧跟 data-yours 或 >」钉死，加 data-testid 会改掉那串标记。
+   */
+  const under = async title => {
+    const row = rowOf(title);
+    const onHome = row.locator('button[data-row] > span:nth-of-type(2) > span').first();
+    const line = await onHome.count() ? onHome : row.locator(':scope > p').first();
+    if (!await line.count()) return [];
+    return [flat(await line.innerText())];
+  };
   /** 一张任务卡上「详细」里折着的东西：有没有、是引文（q）还是客户端自己的话（span）、全文。 */
   const foldOf = async title => rowOf(title).evaluate(card => {
     const fold = card.querySelector('details');
@@ -251,16 +274,17 @@ try {
     return { there: !!fold, as: inside?.tagName.toLowerCase(), text: inside?.textContent || '', quotes: card.querySelectorAll('q').length };
   });
   /** 一张任务卡的样子：那一行字的颜色、卡左边那条边、两个标记。 */
+  /** 左边那条虚线读卡的 ::before 背景：一段一段的渐变。 */
   const paint = async title => rowOf(title).evaluate(card => {
-    const line = card.querySelector('p[class*="why"]'), ink = getComputedStyle(line), edge = getComputedStyle(card);
-    return { color: ink.color, edge: `${edge.borderInlineStartWidth} ${edge.borderInlineStartStyle} ${edge.borderInlineStartColor}`,
+    const line = card.querySelector(':scope > p'), ink = getComputedStyle(line), rail = getComputedStyle(card, '::before');
+    return { color: ink.color, edge: rail.backgroundImage,
       stalled: line.hasAttribute('data-stalled'), yours: line.hasAttribute('data-yours'), word: card.innerText.trim().split(/\s+/)[0] };
   });
   const openTask = async (title, from = '全部') => {
     await openWork();
     await view(from);
     // 首页的行整行可点，带子任务的行最前面还有一个小三角；「全部」的卡第一个按钮就是标题。
-    const main = rowOf(title).locator('[class*="rowMain"]');
+    const main = rowOf(title).locator('button[data-row]');
     await (await main.count() ? main : rowOf(title).getByRole('button').first()).click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
@@ -370,10 +394,10 @@ try {
     const to = flat(await page.evaluate(() => document.activeElement?.textContent));
     await shot('12-sample-backup-detail-tab', '样例备份任务的详情：从「负责人」按两下 Tab（中间是目标的入口），焦点在「再执行一轮」上');
     check(`第 3 条 · 从「${from}」按 Tab，先落在：${between}，再按一下落在：${to}`, /^(?:归到一个目标|换目标)…$/.test(between) && to === '再执行一轮');
-    await section('history').locator('[class*="rounds"] > details').first().locator('> summary').click();
+    await section('history').locator('[data-testid="work-rounds"] > details').first().locator('> summary').click();
     await page.waitForTimeout(300);
     await part(section('history'), '13-sample-backup-round', '样例备份任务：点开第 1 轮，原话一句，没有「详细」');
-    check('第 3 条 · 「这一路做过什么」里点开第 1 轮，里面也没有「详细」', await section('history').locator('[class*="rounds"] > details').first().locator('details').count() === 0);
+    check('第 3 条 · 「这一路做过什么」里点开第 1 轮，里面也没有「详细」', await section('history').locator('[data-testid="work-rounds"] > details').first().locator('details').count() === 0);
     await reload(false);
   }
 
@@ -513,10 +537,10 @@ try {
   /** 在派发框里打一句话派出去，等任务行上的状态词变。回来的是那一行最后的字。 */
   const dispatch = async (typed, title, name) => {
     note(`在派发框里打：${typed}`);
-    await openWork();
+    await openNewTask(page);
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).fill(typed);
     await page.getByRole('button', { name: '派出去', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: '已派出' }).waitFor({ timeout: 60_000 });
+    await page.locator('#work-create').waitFor({ state: 'hidden', timeout: 60_000 });
     await view('全部');
     const row = rowOf(title);
     const state = async () => flat(await row.innerText().catch(() => ''));
@@ -530,7 +554,7 @@ try {
   };
   /** 一件任务的详情里，「这一路做过什么」的第 1 轮点开以后的那几行，和里面折着的。 */
   const firstRound = async () => {
-    const round = section('history').locator('[class*="rounds"] > details').first();
+    const round = section('history').locator('[data-testid="work-rounds"] > details').first();
     await round.locator('> summary').click();
     await page.waitForTimeout(300);
     const inside = await round.evaluate(node => { const fold = node.querySelector('details'), words = fold?.querySelector('q, span'); return { there: !!fold, as: words?.tagName.toLowerCase(), text: words?.textContent || '' }; });
@@ -629,7 +653,7 @@ try {
     // 人派的那件：在派发框里打一句。客户端等 Codex 回 turn/start，等 30 秒。
     const typed = `让 Codex ${yoursTitle}（单独开一个空目录做），做到导出成一个 csv`;
     note(`在派发框里打：${typed}`);
-    await openWork();
+    await openNewTask(page);
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).fill(typed);
     const pressedAt = Date.now();
     await page.getByRole('button', { name: '派出去', exact: true }).click();
@@ -677,7 +701,7 @@ try {
     const a = await paint(yoursTitle), b = await paint(beingTitle);
     note(`人派的那张：状态词「${a.word}」，那一行的颜色 ${a.color}，左边 ${a.edge}，data-yours=${a.yours} data-stalled=${a.stalled}`);
     note(`Being 派的那张：状态词「${b.word}」，那一行的颜色 ${b.color}，左边 ${b.edge}，data-yours=${b.yours} data-stalled=${b.stalled}`);
-    check(`第 1 条 · 两张卡那一行字的颜色不同（人派的 ${a.color}，Being 派的 ${b.color}），Being 派的左边是一条虚线（${b.edge}）`, a.color !== b.color && b.stalled && !a.stalled && a.yours && !b.yours && b.edge.includes('dashed') && !a.edge.includes('dashed'));
+    check(`第 1 条 · 两张卡那一行字的颜色不同（人派的 ${a.color}，Being 派的 ${b.color}），Being 派的左边是一条虚线（${b.edge}）`, a.color !== b.color && b.stalled && !a.stalled && a.yours && !b.yours && b.edge.includes('repeating-linear-gradient') && !a.edge.includes('repeating-linear-gradient'));
     check(`第 1 条 · 状态词没有加新的：两张都是「${a.word}」「${b.word}」，在六个词里`, a.word === '排队中' && b.word === '排队中' && stateWords.includes(a.word));
     await part(rowOf(yoursTitle), '63-silent-card-yours', '人派的那张卡（「详细」折着）');
     await part(rowOf(beingTitle), '64-silent-card-being', 'Being 派的那张卡：另一种颜色（「详细」折着）');
@@ -693,7 +717,7 @@ try {
     await shot('66-silent-detail', 'Being 派的那件：详情，标题下面那一行是另一种颜色');
     printUpdates(shown);
     const lines = await headLines();
-    const tone = await head().locator('p[class*="why"]').first().evaluate(node => ({ color: getComputedStyle(node).color, stalled: node.hasAttribute('data-stalled') }));
+    const tone = await head().locator('p').first().evaluate(node => ({ color: getComputedStyle(node).color, stalled: node.hasAttribute('data-stalled') }));
     check(`第 9、1 条 · 详情标题下面：${lines[0]}（颜色 ${tone.color}）`, lines[0] === `没能开工：${noReplyLine}` && tone.stalled && tone.color === b.color);
     const startRow = shown.find(row => /没能开始执行/.test(row.said));
     check(`第 5 条 · 动态里没能开工那一条的说话人是系统：${startRow?.said} ｜ 来源「${startRow?.meta.split(' ')[0]}」`, startRow?.said === `系统：没能开始执行：${beingTitle}` && startRow?.meta.split(' ')[0] === '系统记下的');
@@ -753,7 +777,7 @@ try {
     check(`第 2 条 · Being 派的那张卡上：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `没能开工：${unreachableLine}`);
     const b = await paint(title);
     note(`Being 派的那张：状态词「${b.word}」，那一行的颜色 ${b.color}，左边 ${b.edge}，data-yours=${b.yours} data-stalled=${b.stalled}`);
-    check(`第 1 条 · Being 派的那张带着颜色标记，状态词还是六个里的「${b.word}」`, b.stalled && !b.yours && b.edge.includes('dashed') && stateWords.includes(b.word));
+    check(`第 1 条 · Being 派的那张带着颜色标记，状态词还是六个里的「${b.word}」`, b.stalled && !b.yours && b.edge.includes('repeating-linear-gradient') && stateWords.includes(b.word));
     if (pressed) {
       const a = await paint(yoursTitle);
       note(`人点的那张：状态词「${a.word}」，那一行的颜色 ${a.color}，左边 ${a.edge}，data-yours=${a.yours} data-stalled=${a.stalled}`);
@@ -792,7 +816,7 @@ try {
     const back = await under(title), after = await paint(title);
     await show(title);
     await shot('78-back-board', '执行器回来、再派一次以后的看板');
-    check(`第 1 条 · 执行器回来以后，这张卡不再说「连不上执行器」，颜色标记也没有了：${back.join(' ｜ ')}`, back.length === 1 && !back[0].includes(unreachable) && !after.stalled && !after.edge.includes('dashed'));
+    check(`第 1 条 · 执行器回来以后，这张卡不再说「连不上执行器」，颜色标记也没有了：${back.join(' ｜ ')}`, back.length === 1 && !back[0].includes(unreachable) && !after.stalled && !after.edge.includes('repeating-linear-gradient'));
   }
 
   if (process.env.S7D_PAUSE) { note(`停在这里，窗口开着，调试口 ${debugPort}。建出 ${path.join(root, 'go')} 这个文件就继续。`); await until(() => existsSync(path.join(root, 'go')), '继续的信号', 3_600_000, 500); }

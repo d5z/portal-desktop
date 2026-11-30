@@ -186,9 +186,10 @@ try {
    * SPEC-UX2 以后没有四个视图的导航了。原来「到某个视图里找一张卡」的地方，现在按那张卡在页面上的位置找：
    * 「该我动」是首页「按进度」的「等你」那一组；「在做」「待认领」是「正在做」那一组（带子任务的行都点开）。SPEC-UX3 以后
    * 首页的行是两行：标题一行，原因、为了什么、时间一行，行上没有状态词和负责人；刚启动的客户端没选过看法，就是「按进度」。
-   * 「全部」是首页右上角「全部任务」进去的那一页。`place` 是当前找卡的范围，rowOf 只在它里面找。
+   * 「全部」是首页列表最下面的「全部任务」。SPEC-UX4 以后派发框不常驻，回首页不等那只输入框。`place` 是当前找卡的范围，rowOf 只在它里面找。
    */
   const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
+  const home = () => page.locator('[data-screen="home"]');
   const blocks = { 该我动: 'waiting', 在做: 'doing', 待认领: 'doing' };
   let place = page;
   const view = async name => {
@@ -197,35 +198,57 @@ try {
       place = page;
       if (await filters.isVisible()) return;
       await shell.click();
+      await home().waitFor();
       await page.getByRole('button', { name: /^全部任务/ }).click();
       await filters.waitFor();
       return;
     }
     // 标题栏上的「Work」从哪儿都回首页：开着的任务、一次执行的对话、「规则与设置」都收起来。
     await shell.click();
-    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
+    await home().waitFor();
     place = page.locator(`section[data-group="${blocks[name]}"]`);
     // 行右端的「›」也带 aria-expanded，它开的是预览，同时只开一个；这里只点开子任务的小三角。
     const folded = place.locator('button[aria-expanded="false"]:not([aria-controls])');
     if (blocks[name] === 'doing') while (await folded.count()) await folded.first().click();
   };
   const openWork = async () => {
-    const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
     // 不在 Work 里就从侧栏进。
     if (!await shell.isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
     await shell.waitFor();
-    if (!await box.isVisible()) await view('该我动');
-    await box.waitFor();
+    if (!await home().isVisible()) await shell.click();
+    await home().waitFor();
+  };
+  /** 在首页派一件事：点开「+ 新建」，确认「一件事」是按下的。派出或 Esc 之后这段会收起，再派要再打开。 */
+  const openNewTask = async page => {
+    await openWork();
+    const create = page.locator('#work-create');
+    if (!await create.isVisible()) {
+      await page.getByRole('button', { name: '+ 新建', exact: true }).click();
+      await create.waitFor();
+    }
+    const taskKind = page.getByRole('group', { name: '新建什么', exact: true }).getByRole('button', { name: '一件事', exact: true });
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') await taskKind.click();
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') throw new Error('「+ 新建」里「一件事」没有选中');
+    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
   const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
-  /** 一张任务卡上、标题那一行下面的每一行字。首页的行上是第二行开头说原因的那一段。 */
-  const under = async title => (await rowOf(title).locator('p, [class*="rowWhy"]').allInnerTexts()).map(flat);
+  /**
+   * 标题下面说原因的那一段。首页行按钮的第二行第一段是它；「全部」的卡上是 li 下面第一段 p。
+   * 这两处的 class 都被测试按「class 后面紧跟 data-yours 或 >」钉死，加 data-testid 会改掉那串标记。
+   */
+  const under = async title => {
+    const row = rowOf(title);
+    const onHome = row.locator('button[data-row] > span:nth-of-type(2) > span').first();
+    const line = await onHome.count() ? onHome : row.locator(':scope > p').first();
+    if (!await line.count()) return [];
+    return [flat(await line.innerText())];
+  };
   const openTask = async (title, from = '全部') => {
     await openWork();
     await view(from);
     // 首页的行整行可点，带子任务的行最前面还有一个小三角；「全部」的卡第一个按钮就是标题。
-    const main = rowOf(title).locator('[class*="rowMain"]');
+    const main = rowOf(title).locator('button[data-row]');
     await (await main.count() ? main : rowOf(title).getByRole('button').first()).click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
@@ -395,7 +418,7 @@ try {
     const ended = read.find(event => event.type === 'run_finished');
     check(`第 2 条 · Being 读到的那一条：「${ended?.title}」，结构字段 outcome=${ended?.outcome}`, ended?.title === '停下来问你：确认邮件用哪个发件人？' && ended?.outcome === 'ask');
     const history = section('history');
-    const round = flat(await history.locator('[class*="rounds"] > details').first().locator('> summary').innerText());
+    const round = flat(await history.locator('[data-testid="work-rounds"] > details').first().locator('> summary').innerText());
     await part(history, '22-ask-rounds', '停下来问一句的那件：这一路做过什么');
     check(`第 2 条 · 「这一路做过什么」里第 1 轮那一行：${round}`, round.startsWith('第 1 轮') && round.endsWith('停下来问你'));
     sameAsRead(title, shown, read);
@@ -415,14 +438,14 @@ try {
     sameAsRead('整理上次活动的照片', put, putRead);
     // 第 6 条：没人负责的这件，卡片和详情上怎么说去认领。
     const putHead = await headLines();
-    check(`第 6 条 · 详情标题下面：${putHead.join(' ｜ ')}`, putHead.some(line => line === '交出来等人接：这件要有相册权限的人来接。还没有人负责。点「待认领」，交给自己或别人。'));
+    check(`第 6 条 · 详情标题下面：${putHead.join(' ｜ ')}`, putHead.some(line => line === '交出来等人接：这件要有相册权限的人来接。还没有人负责。点「接手」自己来，或在「更多」里点「交给别人」。'));
     await openWork();
     await view('待认领');
     await page.waitForTimeout(600);
     const unclaimed = await under('整理上次活动的照片');
     await shot('25-unclaimed-board', '首页 ·「正在做」：放回的那件，那一行说还没有人负责');
     await part(rowOf('整理上次活动的照片'), '26-unclaimed-card', '待认领的那张卡');
-    check(`第 6 条 · 卡上那一行：${unclaimed.join(' ｜ ')}`, unclaimed.length === 1 && unclaimed[0] === '交出来等人接：这件要有相册权限的人来接。还没有人负责。点「待认领」，交给自己或别人。');
+    check(`第 6 条 · 卡上那一行：${unclaimed.join(' ｜ ')}`, unclaimed.length === 1 && unclaimed[0] === '交出来等人接：这件要有相册权限的人来接。还没有人负责，打开它交给自己或别人');
     check('第 6 条 · 这一页上没有「点右边的」「点上面的」', !/点(右边|上面)的/.test(await pageText()));
   }
 
@@ -442,10 +465,10 @@ try {
   /** 在派发框里打一句话派出去，等任务行上的状态词变。回来的是那一行最后的字。 */
   const dispatch = async (typed, title, name) => {
     note(`在派发框里打：${typed}`);
-    await openWork();
+    await openNewTask(page);
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).fill(typed);
     await page.getByRole('button', { name: '派出去', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: '已派出' }).waitFor({ timeout: 60_000 });
+    await page.locator('#work-create').waitFor({ state: 'hidden', timeout: 60_000 });
     await view('全部');
     const row = rowOf(title);
     const state = async () => flat(await row.innerText().catch(() => ''));
@@ -521,7 +544,7 @@ try {
     const detailButton = page.locator('article[aria-labelledby="work-task-title"]').getByRole('button', { name: '再执行一轮', exact: true });
     check('第 5 条 · 详情上的按钮叫「再执行一轮」', await detailButton.count() === 1);
     // 「这一路做过什么」里点开那一轮，再打开这次执行的对话：会话页。
-    const round = section('history').locator('[class*="rounds"] > details').first();
+    const round = section('history').locator('[data-testid="work-rounds"] > details').first();
     await round.locator('> summary').click();
     await page.waitForTimeout(300);
     await part(section('history'), '43-failed-round-open', '点开第 1 轮：原话就这一句（S7d 第 3 条：全文和首句一样，不再折「详细」）');

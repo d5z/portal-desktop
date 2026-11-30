@@ -323,7 +323,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
     </Section>
 
     <Section id="history" title="这一路做过什么" subtitle={`每一行是一次执行，点开看细节。一共 ${task.rounds} 轮。`}>
-      {item.runIds.length ? <div className={styles.rounds}>
+      {item.runIds.length ? <div className={styles.rounds} data-testid="work-rounds">
         {item.runIds.map((id, index) => {
           const run = data.runs.find(row => row.id === id);
           const records = (item.executions || []).filter(row => row.taskId === id);

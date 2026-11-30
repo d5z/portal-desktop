@@ -159,15 +159,54 @@ try {
   await shot('00-first-window', '连上以后的第一屏');
 
   sceneId = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8')).scene_id;
-  const openWork = async () => {
-    const box = page.getByRole('textbox', { name: '一句话派任务', exact: true });
-    if (!await page.getByRole('navigation', { name: '任务视图' }).isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
-    const back = page.getByRole('button', { name: '回到任务', exact: true });
-    if (await back.isVisible()) await back.click();
-    if (!await box.isVisible()) await view('该我动');
-    await box.waitFor();
+  /**
+   * SPEC-UX2 以后没有「任务视图」。SPEC-UX4 以后派发框也不常驻。
+   * 「该我动」是首页「按进度」的「等你」；「在做」是「正在做」（带子任务的行都点开）。
+   * 「待认领」不再是一组：没人负责的和 Being 还拿着的都在「正在做」。只看没人负责的，进「全部任务」把「负责人」筛成「待认领」。
+   * 「全部」是首页列表最下面的「全部任务」。`place` 是当前找卡的范围，rowOf 只在它里面找。
+   */
+  const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
+  const home = () => page.locator('[data-screen="home"]');
+  const blocks = { 该我动: 'waiting', 在做: 'doing' };
+  let place = page;
+  const view = async name => {
+    const filters = page.getByRole('group', { name: '筛选', exact: true });
+    if (name === '全部' || name === '待认领') {
+      place = page.getByRole('list', { name: '全部的任务' });
+      if (!await filters.isVisible()) {
+        if (!await home().isVisible()) await shell.click();
+        await home().waitFor();
+        await page.getByRole('button', { name: /^全部任务/ }).click();
+        await filters.waitFor();
+      }
+      await page.getByRole('combobox', { name: '负责人' }).selectOption({ label: name === '待认领' ? '待认领' : '所有人' });
+      return;
+    }
+    await shell.click();
+    await home().waitFor();
+    place = page.locator(`section[data-group="${blocks[name]}"]`);
+    const folded = place.locator('button[aria-expanded="false"]:not([aria-controls])');
+    if (blocks[name] === 'doing') while (await folded.count()) await folded.first().click();
   };
-  const view = name => page.getByRole('navigation', { name: '任务视图' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  const openWork = async () => {
+    if (!await shell.isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
+    await shell.waitFor();
+    if (!await home().isVisible()) await shell.click();
+    await home().waitFor();
+  };
+  /** 在首页派一件事：点开「+ 新建」，确认「一件事」是按下的。派出或 Esc 之后这段会收起，再派要再打开。 */
+  const openNewTask = async page => {
+    await openWork();
+    const create = page.locator('#work-create');
+    if (!await create.isVisible()) {
+      await page.getByRole('button', { name: '+ 新建', exact: true }).click();
+      await create.waitFor();
+    }
+    const taskKind = page.getByRole('group', { name: '新建什么', exact: true }).getByRole('button', { name: '一件事', exact: true });
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') await taskKind.click();
+    if ((await taskKind.getAttribute('aria-pressed')) !== 'true') throw new Error('「+ 新建」里「一件事」没有选中');
+    await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
+  };
 
   /** 一块区域的截图，和它上面的字。 */
   const part = async (locator, name, what) => {
@@ -184,13 +223,14 @@ try {
   const flat = text => text.replace(/\s+/g, ' ').trim();
   const cards = page.locator('article[aria-labelledby^="work-decision-"]');
   const section = id => page.locator(`section[data-section="${id}"]`);
-  const rowOf = title => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
+  const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
   /** 一张任务卡上、标题那一行下面的每一行字。 */
   const under = async title => (await rowOf(title).locator('p').allInnerTexts()).map(flat);
   const openTask = async (title, from = '全部') => {
     await openWork();
     await view(from);
-    await rowOf(title).getByRole('button').first().click();
+    const main = rowOf(title).locator('button[data-row]');
+    await (await main.count() ? main : rowOf(title).getByRole('button').first()).click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
   };
@@ -275,7 +315,7 @@ try {
     const givenLines = await under('核对报名表的导出'), keptLines = await under('整理上次活动的照片');
     await part(rowOf('核对报名表的导出'), '11-card-handed-over', '带 handoff 放回的那一行');
     await part(rowOf('整理上次活动的照片'), '12-card-put-back', '只说放回的那一行');
-    check(`第 1 条 · 带 handoff 的那一行，理由句是：${givenLines.join(' ｜ ')}`, givenLines.length === 1 && givenLines[0] === `交出来等人接：${givenReason}。还没有人负责。点「待认领」，交给自己或别人。`);
+    check(`第 1 条 · 带 handoff 的那一行，理由句是：${givenLines.join(' ｜ ')}`, givenLines.length === 1 && givenLines[0] === `交出来等人接：${givenReason}。还没有人负责，打开它交给自己或别人`);
     check(`第 1 条 · 不带 handoff 的那一行，理由句没变：${keptLines.join(' ｜ ')}`, keptLines.length === 1 && keptLines[0] === `放回排队：${keptReason}`);
     const words = [flat(await rowOf('核对报名表的导出').innerText()).split(' ')[0], flat(await rowOf('整理上次活动的照片').innerText()).split(' ')[0]];
     check(`第 1 条 · 两行的状态词都还是「排队中」：${words.join('、')}`, words.every(word => word === '排队中'));
@@ -333,8 +373,13 @@ try {
 
     // 第 6 条：Being 登记一个目录。窗口在后台的时候登记的，回到前台，顶上那一行里有它。
     await openWork();
-    const banner = page.getByRole('region', { name: '新动态', exact: true });
-    if (await banner.count()) await banner.getByRole('button', { name: '知道了', exact: true }).click();
+    // 顶上那一行是「N 条新动态」；点开以后才是列表（role=status），「知道了」在列表底下。
+    const catchUp = () => page.getByRole('button', { name: /^\d+ 条新动态/ });
+    const banner = () => page.getByRole('status', { name: '新动态', exact: true });
+    if (await catchUp().count()) {
+      if ((await catchUp().getAttribute('aria-expanded')) !== 'true') await catchUp().click();
+      await banner().getByRole('button', { name: '知道了', exact: true }).click();
+    }
     await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
     const directory = path.join(root, '客户资料', '活动报名');
     const added = JSON.parse(await say(`@work add-project ${JSON.stringify({ directory, create: true, reason: '活动报名的页面和素材都放这里' })}`));
@@ -344,22 +389,23 @@ try {
     const registered = (await readBack()).filter(event => event.type === 'project_registered').at(-1);
     check(`第 6 条 · Being 读到的那一条：「${registered?.title}」；整段路径在 project.directory 里`, registered?.title === 'Being 登记了项目目录：活动报名' && registered?.project?.directory === whole);
     await page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
-    await banner.waitFor();
-    await banner.getByRole('button').first().click();
+    await catchUp().waitFor();
+    await catchUp().click();
+    await banner().waitFor();
     await page.waitForTimeout(500);
-    const row = banner.getByRole('listitem').filter({ hasText: '登记了项目目录' }).last();
+    const row = banner().getByRole('listitem').filter({ hasText: '登记了项目目录' }).last();
     const more = row.locator('details');
     const line = flat(await row.locator('div > span').first().innerText());
     await shot('30-banner-registered', '顶上那一行点开：项目登记那一条只写末段目录名，「详细」折着');
-    await part(banner, '31-banner-registered-folded', '顶上那一行本身：「详细」折着');
+    await part(banner(), '31-banner-registered-folded', '顶上那一行本身：「详细」折着');
     check(`第 6 条 · 项目登记那一条写的是：${line}`, line === 'Being：Being 登记了项目目录：活动报名');
-    check('第 6 条 · 整段路径没点开时看不见', await more.count() === 1 && !(await more.first().evaluate(node => node.open)) && !(await banner.innerText()).includes(path.dirname(whole)));
+    check('第 6 条 · 整段路径没点开时看不见', await more.count() === 1 && !(await more.first().evaluate(node => node.open)) && !(await banner().innerText()).includes(path.dirname(whole)));
     await more.locator('summary').click();
     await page.waitForTimeout(300);
-    await part(banner, '32-banner-registered-open', '点开「详细」：整段路径');
+    await part(banner(), '32-banner-registered-open', '点开「详细」：整段路径');
     const shownPath = flat(await more.locator('span').first().innerText());
     check(`第 6 条 · 点开「详细」看到的是整段路径：${shownPath}`, shownPath === whole);
-    await banner.getByRole('button', { name: '知道了', exact: true }).click();
+    await banner().getByRole('button', { name: '知道了', exact: true }).click();
     await writeFile(path.join(output, 'board-replies.json'), JSON.stringify(replies, null, 2));
   }
 
@@ -381,10 +427,10 @@ try {
     const title = '写一个 hello.txt';
     const typed = `让${/^[A-Za-z]/.test(executor) ? ' ' : ''}${executor} ${title}（单独开一个空目录做），做到 hello.txt 里只有 hello 这一个词`;
     note(`在派发框里打：${typed}`);
-    await openWork();
+    await openNewTask(page);
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).fill(typed);
     await page.getByRole('button', { name: '派出去', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: '已派出' }).waitFor({ timeout: 60_000 });
+    await page.locator('#work-create').waitFor({ state: 'hidden', timeout: 60_000 });
     await view('全部');
     const row = rowOf(title);
     const state = async () => flat(await row.innerText().catch(() => ''));
@@ -425,7 +471,7 @@ try {
 
     // 第 5 条：「这一路做过什么」里那一轮，点开，再点开「详细」。
     const history = section('history');
-    const round = history.locator('[class*="rounds"] > details').first();
+    const round = history.locator('[data-testid="work-rounds"] > details').first();
     await part(history, '44-rounds-closed', '这一路做过什么：第 1 轮，没点开');
     const summary = flat(await round.locator('> summary').innerText());
     check(`第 5 条 · 第 1 轮那一行：${summary}`, summary.startsWith('第 1 轮') && summary.includes(executor));
