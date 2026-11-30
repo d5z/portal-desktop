@@ -17,16 +17,26 @@ export interface WorkGoalFields {
   conclusion?: string;
 }
 
+/** Who moves a goal on, as a request names them: a person, the Being, or nobody yet (`unclaimed`, 「先放着」). */
+export type WorkGoalOwnerDraft = Pick<WorkOwner, 'kind' | 'id' | 'display'>;
+/** A goal as a request sends it. A new goal says who moves it on; an edit that leaves `owner` out keeps the one it has. */
+export type WorkGoalDraft = WorkGoalFields & { owner?: WorkGoalOwnerDraft };
+
 export interface WorkGoal extends WorkGoalFields {
   id: string;
   version: number;
   createdAt: number;
   updatedAt: number;
-  history: (Omit<WorkGoalFields, 'status'> & { version: number; at: number })[];
+  /** Who moves the goal on. Every goal has one from the moment it is made; nobody is `unclaimed`. */
+  owner: WorkOwner;
+  /** Every version of the goal: what it said, and who moved it on. A change of owner is a version too. */
+  history: (Omit<WorkGoalFields, 'status'> & { version: number; at: number; owner: WorkGoalOwnerDraft })[];
 }
 
 /** What a goal that is marked done without a conclusion is told, by the task service and by the page. */
 export const workGoalNeedsConclusion = '目标做完要写一句结论：成了什么，或者查明了什么';
+/** What a new goal that does not say who moves it on is told. */
+export const workGoalNeedsOwner = '新建目标要说谁来推进：owner.kind 填 human（人）、being（Being）或 unclaimed（先放着）。';
 
 export interface WorkGoalRevision { goalId: string; version: number }
 export function workGoalRevision(goal?: WorkGoal): WorkGoalRevision | undefined {
@@ -500,6 +510,10 @@ export const workEventTypes = {
   /** After a block, the gate put its message into the chat and the Being took it. */
   gate_message_sent: '闸消息已发',
   work_reopened: '重新打开',
+  /** A person made a goal on the page. Carries `cause` (`goal`, the goal's ID, `created`) and `owner`: who moves it on. */
+  goal_created: '目标创建',
+  /** A person changed a goal on the page: what it says, that it is done or open again, or who moves it on. `cause.what` says which. */
+  goal_updated: '目标更新',
   /** The person said something in the Being's chat. Recorded only while the Being runs on its own, where it starts the count again. */
   person_spoke: '人发了消息',
   /** The scheduler handed the Being its next item. Carries `rule`: which line of the order (D6) put this item first. */
@@ -606,6 +620,12 @@ export const workUpdateWords = {
   nextUp: (title: string) => `接着做下一件：${title}`,
   /** Who is responsible from now on. `name` is what the owner is called; nobody is 「待认领」. */
   ownerNow: (kind: WorkOwnerKind, name?: string) => kind === 'unclaimed' ? `放回${workOwnerKinds.unclaimed}，等人来接` : workNamed('改由', name || workOwnerKinds[kind], '负责'),
+  /** A person did something to a goal on the page: 「目标标记完成：官网改版上线」. */
+  goalChanged: (what: keyof typeof workHumanChanges.goal, title: string) => `${workHumanChanges.goal[what]}：${title}`,
+  /** Who moves a goal on from now on. Nobody is 「先放着」. */
+  goalOwner: (owner: Pick<WorkOwner, 'kind' | 'id' | 'display'>) => owner.kind === 'unclaimed' ? '先放着，还没有人推进' : workNamed('由', owner.display || owner.id || workOwnerKinds[owner.kind], '推进'),
+  /** Under a goal a person made and gave to nobody, for the Being that reads the update: it may ask, and does not start. */
+  goalUnclaimed: '要不要接，在对话里问一句，不要自己开工。',
   /** A dispatch a person allowed did not start. What sending it again unchanged means, and what happens otherwise. */
   resendUnchanged: '原样是指同一个执行器、同一条指令、touches 不比上次多：这样再派不用再问人。换了执行器或指令、多报了条目，照常要先问人。',
   /** A Being registered a directory as a project. Only the last part of the path is said: the whole path is in `project`. */
@@ -624,7 +644,25 @@ export interface WorkEventWake {
   error?: string;
   retryAt?: number;
 }
-export interface WorkEventCause { kind: 'run' | 'delivery' | 'decision' | 'owner' | 'human' | 'system'; ref?: string }
+/** What a person did on the page to a goal or a task, as the update about it names it. */
+export const workHumanChanges = {
+  goal: { created: '新建目标', edited: '改了目标', done: '目标标记完成', reopened: '重新打开目标', owner: '目标换了负责人' },
+  task: { created: '新建任务', cancelled: '取消任务', reopened: '重新打开任务', owner: '任务换了负责人' },
+} as const;
+export type WorkHumanChange = 'created' | 'edited' | 'done' | 'reopened' | 'owner' | 'cancelled';
+/**
+ * `goal` and `task` are what a person did on the page: `ref` is the goal or the task, `by` is `human`, and `what` is the
+ * change. Such an update is the record of it, which the Being reads with `@work events`; it wakes the Being only when
+ * the goal or the task is the Being's after the change.
+ */
+export interface WorkEventCause {
+  kind: 'run' | 'delivery' | 'decision' | 'owner' | 'human' | 'system' | 'goal' | 'task';
+  ref?: string;
+  by?: 'human';
+  what?: WorkHumanChange;
+}
+/** The update a person's change on the page wrote. */
+export const workHumanCause = (kind: 'goal' | 'task', ref: string, what: WorkHumanChange): WorkEventCause => ({ kind, ref, by: 'human', what });
 export interface WorkEvent {
   /** Increases by one per Being endpoint, starts at 1 and is never reused. */
   seq: number;
@@ -645,7 +683,7 @@ export interface WorkEvent {
   /** When the Being acknowledged it. */
   beingReadAt?: number;
   wake?: WorkEventWake;
-  /** `owner_changed`, and a `work_created` whose creator is its owner from the start: who the owner is from this event on. */
+  /** `owner_changed`, a `work_created` whose creator is its owner from the start, and `goal_created` or a `goal_updated` that changed who moves the goal on: who the owner is from this event on. */
   owner?: Pick<WorkOwner, 'kind' | 'id'>;
   /** `run_started`: who asked for the run, when a person or a Being did. `threshold_passed`: the person who pressed 「开始」. */
   requestedBy?: Pick<WorkEventActor, 'kind' | 'id'>;

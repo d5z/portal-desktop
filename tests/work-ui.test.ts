@@ -6,7 +6,7 @@ import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/co
 import { WorkChecks } from '../desktop/renderer/app/components/work-checks';
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkDispatch } from '../desktop/renderer/app/components/work-dispatch';
-import { WorkGoalsPanel } from '../desktop/renderer/app/components/work-goals';
+import { WorkGoalsPanel, workGoalPace } from '../desktop/renderer/app/components/work-goals';
 import { WorkHandoffPanel } from '../desktop/renderer/app/components/work-handoff';
 import { WorkCatchUpBanner, WorkProblemNote } from '../desktop/renderer/app/components/work-notices';
 import { WorkRulesEntry, type WorkRulesInitial } from '../desktop/renderer/app/components/work-rules';
@@ -208,8 +208,9 @@ describe('goal rail', () => {
     work.goalId = site.id;
     const siteHtml = readable(renderGoals());
     const siteCounts = counts(site.id), billingCounts = counts(billing.id);
-    expect(siteHtml).toContain(`${site.title}，在做 ${siteCounts.doing} 个，等你 ${siteCounts.waiting_you} 个，等你检查 ${siteCounts.waiting_check} 个`);
-    expect(siteHtml).toContain(`${billing.title}，在做 ${billingCounts.doing} 个，等你 ${billingCounts.waiting_you} 个，等你检查 ${billingCounts.waiting_check} 个`);
+    const pace = (id: string, counted: typeof siteCounts) => workGoalPace(counted, tasks.filter(task => task.goal?.id === id && task.state !== 'cancelled').length);
+    expect(siteHtml).toContain(`${site.title}，${pace(site.id, siteCounts)}`);
+    expect(siteHtml).toContain(`${billing.title}，${pace(billing.id, billingCounts)}`);
     expect(siteHtml).toContain('官网首页首屏改版');
     expect(siteHtml).toContain(workTaskView(scoped, scoped.items.find(row => row.id === 'work_sample_hero')!).label);
     expect(siteHtml).not.toContain('把结算页的税费算法换成新规则');
@@ -228,7 +229,7 @@ describe('Work board', () => {
     expect(board.mode).toBe('sample');
     // On the home the notice is a few words on the line over the list (SPEC-UX3 2). Pressing them opens it under the line.
     const shut = render(board);
-    expect(shut).toMatch(/<button type="button" class="[^"]*barNote[^"]*" data-tone="sample" aria-expanded="false">现在是样例任务<\/button>/);
+    expect(shut).toMatch(/<button type="button" class="[^"]*barNote[^"]*" data-tone="note" aria-expanded="false" aria-controls="work-notes">1 条提醒<\/button>/);
     expect(shut).not.toContain('现在显示的是样例任务');
     const html = render(board, { note: true });
     expect(html).toContain('现在显示的是样例任务，不是你的真实任务');
@@ -247,13 +248,13 @@ describe('Work board', () => {
     expect(html).not.toMatch(/<nav|aria-label="任务视图"|aria-current/);
     // The groups in the order they are read, each a word and the number of its rows.
     expect([...html.matchAll(/<h2[^>]*class="[^"]*groupTitle[^"]*"[^>]*>([^<]+)<span[^>]*>([^<]+)<\/span>/g)].map(match => [match[1], match[2]]))
-      .toEqual([['等你', '7 件'], ['正在做', '3 件'], ['刚做完', '3 件']]);
+      .toEqual([['等你', '7 件'], ['正在做', '3 件'], ['刚做完', '3 件']]); // sample doing has no task listed under another, so the count is the rows
     const waiting = workGroup(html, 'waiting'), doing = workGroup(html, 'doing');
     expect(html.indexOf(waiting)).toBeLessThan(html.indexOf(doing));
     // The one task nobody took is a row of 正在做, and its line says what to press to take it. Who is responsible is a
     // word on the card in 全部 and on the page of the task; a row of the home has none.
-    expect(doing.match(/还没有人负责。点「待认领」，交给自己或别人。<\/span>/g)).toHaveLength(1);
-    expect(card(doing, '整理上季度的客户反馈')).toContain('还没有人负责。点「待认领」，交给自己或别人。</span>');
+    expect(doing.match(/还没有人负责，打开它交给自己或别人<\/span>/g)).toHaveLength(1);
+    expect(card(doing, '整理上季度的客户反馈')).toContain('还没有人负责，打开它交给自己或别人</span>');
     expect(html).not.toContain('aria-label="负责人');
     // Ordered by state: what waits on the reader first, then checks, then what is in the reader's hands and not started.
     expect([...waiting.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'waiting_check', 'queued']);
@@ -271,7 +272,7 @@ describe('Work board', () => {
     expect(mine).toContain('data-state="waiting_you"');
     expect(mine).toMatch(/<span class="[^"]*rowWhy[^"]*" data-yours="true">全部检查已通过，等你确认完成<\/span>/);
     // That is all the task still needs, so the one thing at the end of its row is the reader's word (SPEC-UX3 3).
-    expect(mine).toMatch(/<\/button><button type="button" class="[^"]*primary[^"]*">确认完成<\/button><\/li>$/);
+    expect(mine).toMatch(/<\/button><button type="button" class="[^"]*primary[^"]*"[^>]*tabindex="-1">确认完成<\/button><\/li>$/);
     expect(card(show(board, 'all'), '把发票邮件换成中文模板')).toMatch(/<p[^>]*>全部检查已通过，等你确认完成<\/p>/);
   });
 
@@ -284,26 +285,29 @@ describe('Work board', () => {
     const reason = workStateReason(backup, { runs: [failed] });
     expect(reason).toBe(`上一轮失败：${failed.error}`);
     // S7c 1: what an executor said is never read for 「连不上执行器」. ETIMEDOUT here is the executor's own report of a database
-    // it could not get to, so the line says the first sentence of it, as a quotation, a letter unchanged. (S7b 1.4 read the
-    // code and said 「连不上执行器」 of this card, which was not so.) S7d 3: the report is that one sentence, so the line is
-    // the whole of it and nothing is folded under 「详细」.
-    const said = (html: string) => {
-      // The row of the home says it as the first part of its second line, and folds nothing.
-      const match = /<span class="[^"]*rowWhy[^"]*"[^>]*>([^<]*)<q[^>]*>([^<]*)<\/q><\/span>/.exec(card(html, backup.title));
-      if (!match) throw new Error('No quotation on the card');
-      return { ours: match[1], first: match[2], folded: card(html, backup.title).includes('<details') };
+    // it could not get to. SPEC-UX4 7 says that in the reader's words, and keeps the executor's words whole under 「详细」.
+    const rowLine = (html: string) => {
+      const match = /<span class="[^"]*rowWhy[^"]*"[^>]*>([^<]*)<\/span>/.exec(card(html, backup.title));
+      if (!match) throw new Error('No reason on the row');
+      return { line: match[1], quotes: card(html, backup.title).includes('<q') };
     };
     const plain = '上一轮失败：';
+    const words = { why: plain, plain: '执行器太久没有回话', next: '可以再执行一轮；连着两次就看看执行器日志', said: failed.error };
 
     // Among the samples, which is where the wording scan reads it.
     const samples = await sampleBoard();
-    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, why: '上一轮失败：', first: failed.error });
-    expect(samples.tasks.find(row => row.item.id === backup.id)!.plain).toBeUndefined();
-    expect(samples.tasks.find(row => row.item.id === backup.id)!.said).toBeUndefined();
-    expect(said(show(samples, 'mine'))).toEqual({ ours: plain, first: failed.error, folded: false });
+    expect(samples.tasks.find(row => row.item.id === backup.id)).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, ...words });
+    expect(rowLine(show(samples, 'mine'))).toEqual({ line: `${plain}${words.plain}`, quotes: false });
+    expect(show(samples, 'mine')).not.toContain(failed.error);
     expect(show(samples, 'mine')).not.toContain('连不上执行器');
+    samples.open(backup.id);
+    const detail = render(samples);
+    expect(detail).toContain(`${words.plain}。${words.next}`);
+    const folds = [...detail.matchAll(/<details class="[^"]*saidMore[^"]*">.*?<\/details>/gs)].map(match => match[0]);
+    expect(folds.some(fold => fold.includes(failed.error!))).toBe(true);
+    expect(detail.replace(/<details class="[^"]*saidMore[^"]*">.*?<\/details>/gs, '')).not.toContain(failed.error!);
 
-    // And read from the task service: the same sentence, cut at the same place, nothing reworded or shortened.
+    // And read from the task service: the same cut. The lead stays, the executor's words stay whole, folded.
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       const url = String(input);
       const body = url.includes('/api/subagent/tasks')
@@ -316,11 +320,9 @@ describe('Work board', () => {
     const board = new WorkBoardModel(work, () => NOW);
     await board.load();
     expect(board.mode).toBe('live');
-    expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true });
-    // The task service's sentence is the lead and the executor's words, whole. The page keeps both: the lead, and the words on the line.
-    expect(board.tasks[0]).toMatchObject({ why: '上一轮失败：', first: failed.error });
-    expect(board.tasks[0].why + board.tasks[0].first).toBe(reason);
-    expect(said(show(board, 'mine'))).toEqual({ ours: plain, first: failed.error, folded: false });
+    expect(board.tasks[0]).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, ...words });
+    expect(board.tasks[0].why + (board.tasks[0].said || '')).toBe(reason);
+    expect(rowLine(show(board, 'mine'))).toEqual({ line: `${plain}${words.plain}`, quotes: false });
   });
 
   it('keeps our own sentence whole when the executor gave no error, and quotes nothing', () => {
@@ -337,8 +339,9 @@ describe('Work board', () => {
     board.open('work_sample_backup');
     expect(board.task).toMatchObject({ state: 'waiting_you', nextActor: 'you', failed: true, active: false, rounds: 1 });
     const html = render(board);
-    // S7c 1: the executor's own words on the line. Nothing here says 「连不上执行器」. S7d 3: they are one sentence, so nothing is folded under the line.
-    expect(html).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/p><div/);
+    // SPEC-UX4 7: the line says what the executor's words come to, and what to do. The words themselves are folded under 「详细」. Nothing says 「连不上执行器」.
+    expect(html).toMatch(/<p[^>]*>上一轮失败：执行器太久没有回话。可以再执行一轮；连着两次就看看执行器日志<\/p>/);
+    expect(html).toMatch(/<details class="[^"]*saidMore[^"]*"><summary>详细<\/summary><q[^>]*>连不上数据库：connect ETIMEDOUT 10\.0\.3\.12:5432<\/q><\/details>/);
     expect(html).not.toContain('连不上执行器');
     expect(button(html, '再执行一轮').disabled).toBe(false);
     // A native button, in the tab order right after the owner: Tab reaches it, Enter or Space presses it. (S7d 3 took the stop on 「详细」 out again.)
@@ -346,7 +349,10 @@ describe('Work board', () => {
     // SPEC-UX2 §3: its project is under no goal, so the facts of the task end with the way to put it under one. The
     // button is still the first of the actions, right after the facts.
     const stops = tabStops(/<article[^>]*aria-labelledby="work-task-title".*<\/article>/s.exec(html)![0]);
-    expect(stops.slice(0, 4)).toEqual(['负责人：你。点开交接', '归到一个目标…', '再执行一轮', '取消任务']);
+    expect(stops.slice(0, 5)).toEqual(['负责人：你。点开交接', '归到一个目标…', '详细', '再执行一轮', '更多']);
+    // 取消任务 is in 「更多」, marked as the one that destroys, and is not a stop while that menu is shut.
+    expect(html).toMatch(/popover="auto"[^>]*role="menu"[^>]*>.*?<button[^>]*data-danger="true"[^>]*>取消任务<\/button>/s);
+    expect(stops).not.toContain('取消任务');
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).not.toMatch(/tabindex|aria-hidden|aria-disabled/);
     // Beside 接手 it says how the two differ: this one keeps the owner.
     expect(/<button[^>]*>再执行一轮/.exec(html)![0]).toContain('title="用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。"');
@@ -406,7 +412,7 @@ describe('Work board', () => {
   // the line of its row on the home, and where the card says who is responsible in 全部.
   it('keeps the word 待认领 on the task nobody took, on the home and in 全部', async () => {
     const board = await sampleBoard();
-    expect(card(show(board, 'unclaimed'), '整理上季度的客户反馈')).toContain('点「待认领」，交给自己或别人。');
+    expect(card(show(board, 'unclaimed'), '整理上季度的客户反馈')).toContain('还没有人负责，打开它交给自己或别人');
     expect(card(show(board, 'all'), '整理上季度的客户反馈')).toContain('aria-label="负责人：待认领。点开交接"');
     expect(show(board, 'mine')).not.toContain('整理上季度的客户反馈');
   });
@@ -436,7 +442,9 @@ describe('Work board', () => {
     // The card, in 全部. When the task last moved is a time and nothing before it (SPEC-UX3 6).
     const all = card(show(board, 'all'), '官网首页首屏改版');
     expect(all).toContain('等你检查');
-    expect(all).toContain('aria-label="负责人：你。点开交接"');
+    // A task of the reader's says nothing of who has it (SPEC-UX4 6). Someone else's still names them, and is the way to hand it on.
+    expect(all).not.toContain('负责人：你');
+    expect(card(show(board, 'all'), '整理上季度的客户反馈')).toContain('aria-label="负责人：待认领。点开交接"');
     expect(all).toMatch(/<span class="[^"]*cardTime[^"]*">\d+ 分钟前<\/span>/);
     expect([...all.matchAll(/<button type="button">([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['接手', '留言', '打开']);
     expect(all).toContain('第 2 版成果还有 2 条检查没看');
@@ -610,7 +618,10 @@ describe('Work board', () => {
 
     // What the home says only where the samples have nothing to say it of: nothing waits, nothing moves, a task with no check, a goal whose tasks are all over.
     const { lens: lenses, ...homeWords } = workHomeWords;
-    pages.push(...Object.values(lenses), ...Object.values(homeWords).map(word => typeof word === 'string' ? word : (word as (...of: unknown[]) => string)(2, 1, 3)),
+    const spoken = (word: unknown): string[] => typeof word === 'string' ? [word]
+      : typeof word === 'function' ? [(word as (...of: number[]) => string)(2, 1, 3)]
+        : Object.values(word as Record<string, unknown>).flatMap(spoken);
+    pages.push(...Object.values(lenses), ...Object.values(homeWords).flatMap(spoken),
       workHomeWords.status(0, 0), workHomeWords.checks(0, 0));
 
     const text = readable(pages.join('\n'));
@@ -622,10 +633,10 @@ describe('Work board', () => {
     // The failed sample is among what was read: its sentence in 等你 and in its detail, and the quotation after it.
     expect(text).toContain('上一轮失败：');
     // And so are the home before anything was sent, a goal as a group with how far along it is, and the goal a task counts for.
-    for (const line of ['交给 Being 做一件事', '先看看样例', '4 件等你 · 做完 3/8', '三月前把新版官网上线', '含 2 件子任务', '还有 6 件', '归到一个目标…', '不在目标下的'])
+    for (const line of ['这里放你和 Being 手上的事', '4 件等你 · 做完 3/8', '三月前把新版官网上线', '含 2 件子任务', '还有 6 件', '归到一个目标…', '不在目标下的'])
       expect(text, line).toContain(line);
     // SPEC-UX3: every word the home says of its own was read, the two ways to look at it, its groups, and what a preview says.
-    for (const line of ['按进度', '按目标', '等你', '正在做', '刚做完', '没归到目标', '做完的目标', '现在是样例任务', '7 件在等你 · 8 件在做',
+    for (const line of ['按进度', '按目标', '等你', '正在做', '刚做完', '没归到目标', '做完的目标', '1 条提醒', '7 件在等你 · 9 件在做',
       '确认完成', '全部任务', '打开详情', '还没有执行回报', '检查 2/3 通过'])
       expect(text, line).toContain(line);
     // What the home said before is said nowhere (SPEC-UX3 6).
@@ -640,10 +651,10 @@ describe('Work board', () => {
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
     // And so are the new panel, what a top-level task hands over, and the card that asks about a dispatch.
     for (const line of ['什么时候先问你', 'Being 自己能跑多远', '你答过「以后你自己定」的事', '有 3 处 Being 改的设置你还没看', '要写一句为什么', '已经在这一类里了',
-      '交给你看', 'Being 没写结论。', '这一类以后你自己定', '已告诉 Being']) expect(text, line).toContain(line);
+      '交给你看', 'Being 交回时没写结论，可以在对话里让它补。', '这一类以后你自己定', '已告诉 Being']) expect(text, line).toContain(line);
     expect(found(wording, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
-    for (const match of text.matchAll(/验收.{0,2}/g)) expect(match[0]).toBe('验收标准');
+    for (const match of text.matchAll(/验收.{0,2}/g)) expect(['验收标准', '验收条件'], match[0]).toContain(match[0]);
   });
 
   it('keeps the reason for each way a round can fail clear of both word lists', () => {
@@ -673,8 +684,11 @@ describe('Work board', () => {
       expect(source, name).not.toMatch(/[\u4e00-\u9fff「」（）：，。]\s*(?:运行|交付)|(?:运行|交付)[\u4e00-\u9fff]/);
     }
     for (const name of ['work-board.ts', 'work-home.ts', 'work-view-fixtures.ts']) {
-      const source = readFileSync(`desktop/renderer/app/models/${name}`, 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
+      const raw = readFileSync(`desktop/renderer/app/models/${name}`, 'utf8').replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
+      // SPEC-UX4 7 names this one sentence, and it is the only place 运行 is said.
+      const source = raw.replaceAll('执行器没在运行', '');
       expect(found(source, [...chinese, '运行', '交付']), name).toEqual([]);
+      if (name === 'work-board.ts') expect(raw).toContain('执行器没在运行');
     }
   });
 
@@ -695,15 +709,18 @@ describe('Work board', () => {
     // the box with a whole sentence to copy from, one line on what the sentence is taken apart into, and the way to the samples.
     board.show('home');
     const home = render(board);
-    expect(home).toMatch(/<h2[^>]*>交给 Being 做一件事<\/h2>/);
-    expect(home).toContain('placeholder="把发票邮件换成中文模板，Codex 来做，标题正文都是中文就算完"');
-    expect(home).toMatch(/<p>这句话会被拆成三样：谁来做、怎么算做完、在哪个目录里做。缺的可以之后补。<\/p>/);
-    expect(button(home, '先看看样例').disabled).toBe(false);
-    expect(home).not.toMatch(/data-group=|<ul|全部任务|目标|项目|按进度/);
+    expect(home).toContain('这里放你和 Being 手上的事。可以在对话里交代给 Being，也可以自己新建一件事或一个目标。不管谁做，Being 都看得到进度。');
+    expect(home).toMatch(/<button type="button"[^>]*>\+ 新建<\/button>/);
+    expect(home).not.toMatch(/<button[^>]*disabled[^>]*>\+ 新建<\/button>/);
+    board.setAdding('task');
+    const opened = render(board);
+    expect(opened).toContain('placeholder="把发票邮件换成中文模板，Codex 来做，标题正文都是中文就算完"');
+    expect(opened).toMatch(/<p>这句话会被拆成三样：谁来做、怎么算做完、在哪个目录里做。缺的可以之后补。<\/p>/);
+    expect(home).not.toMatch(/data-group=|<ul|全部任务|项目|按进度/);
     // 全部 has nothing to list yet, and says so with what to do next.
     expect(show(board, 'all')).toMatch(/还没有任务。<\/p><p>[^<]{8,}/);
     // The way to the samples is offered; nothing on either page is one, or is called one.
-    for (const page of [home, render(board)]) expect(page.replace('先看看样例', '')).not.toContain('样例');
+    for (const page of [home, render(board)]) expect(page).not.toContain('样例');
   });
 
   it('keeps real tasks on screen when only 动态 and 决定 cannot be read, and offers the samples instead of swapping them in', async () => {
@@ -719,12 +736,14 @@ describe('Work board', () => {
     const html = show(board, 'all');
     expect(html).toContain('官网首页首屏改版');
     expect(html).not.toContain('把结算页的税费算法换成新规则');
-    expect(html).toMatch(/<strong>动态和决定读不到<\/strong>（本机的任务服务还没有「动态」这个接口，返回 404）。任务照常显示。/);
-    expect(button(html, '再试一次').disabled).toBe(false);
-    expect(button(html, '看样例').disabled).toBe(false);
+    expect(html).toMatch(/>1 条提醒<\/button>/);
+    const noted = render(board, { note: true });
+    expect(noted).toMatch(/<strong>动态和决定读不到<\/strong>（本机的任务服务还没有「动态」这个接口，返回 404）。任务照常显示。/);
+    expect(button(noted, '再试一次').disabled).toBe(false);
+    expect(button(noted, '看样例').disabled).toBe(false);
     expect(readable(html)).not.toMatch(/\/api\/|events|decisions/);
     board.showSample();
-    expect(render(board)).toContain('现在显示的是样例任务，不是你的真实任务');
+    expect(render(board, { note: true })).toContain('现在显示的是样例任务，不是你的真实任务');
   });
 });
 
@@ -947,11 +966,11 @@ describe('decision card', () => {
     const html = cardOf({});
     expect(html).toContain('旧订单要不要按新税率重算？');
     // S6a 1.5: an option is pressed where it is read. There is no second row of 「选 A」「选 B」.
-    expect(html).toMatch(/A\. 只算新订单<\/button><span>旧订单金额不变/);
+    expect(html).toMatch(/A\. 只算新订单<span[^>]*data-recommended="true">建议<\/span><\/button><span>旧订单金额不变/);
     expect(html).toMatch(/B\. 全部重算<\/button><span>规则只剩一套/);
-    expect(html).toContain('建议：A，因为月底前财务来不及把旧订单重新核一遍。');
+    expect(html).toContain('建议的理由：月底前财务来不及把旧订单重新核一遍。');
     expect(html).toContain('以后同类的事：默认不动历史数据，除非财务明确要求。');
-    expect([...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['A. 只算新订单', 'B. 全部重算', '先不决定']);
+    expect([...html.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(match => match[1].replace(/<[^>]*>/g, ''))).toEqual(['A. 只算新订单建议', 'B. 全部重算', '先不决定']);
     // While it is being put off, the options are read and not pressed.
     expect([...cardOf({ initialMode: 'defer' }).matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['返回选项', '先放着']);
   });
@@ -969,7 +988,8 @@ describe('decision card', () => {
     const decided = board.data.decisions[0];
     expect(decided).toMatchObject({ status: 'decided', choice: 'a', decidedBy: '你' });
     const html = cardOf({ decision: decided });
-    expect(html).toContain('<p><strong>已定</strong>：旧订单要不要按新税率重算？</p><p>→ <strong>A. 只算新订单</strong>');
+    expect(html).toContain('<p><strong>已定</strong>：旧订单要不要按新税率重算？</p>');
+    expect(html).toMatch(/<button[^>]*data-chosen="true"[^>]*>.*?A\. 只算新订单<\/button>/s);
     expect(button(html, '怎么改主意').disabled).toBe(false);
     expect(html).not.toContain('<article');
     // The task stops waiting on the reader once the decision is made.
@@ -1091,7 +1111,7 @@ describe('one-sentence dispatch', () => {
     expect(readable(show(board, 'unclaimed'))).toContain('整理一下上周的会议记录');
     const waiting = board.tasks.find(task => task.item.id === bareId)!;
     expect(waiting.owner).toBe('待认领');
-    expect(waiting.why).toBe('还没有检查项，不能开工。还没有人负责。点「待认领」，交给自己或别人。');
+    expect(waiting.why).toBe('还没有检查项，不能开工。还没有人负责，打开它交给自己或别人');
     expect(readable(show(board, 'unclaimed'))).toContain(waiting.why);
     expect(readable(show(board, 'all'))).toContain(waiting.why);
     expect(readable(show(board, 'mine'))).not.toContain('整理一下上周的会议记录');
@@ -1105,7 +1125,7 @@ describe('one-sentence dispatch', () => {
     // The card of the new task offers both ways out: change it, or cancel it with a reason that stays on the record.
     board.open(bareId!);
     const detail = render(board);
-    expect(readable(detail)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。点「待认领」，交给自己或别人。');
+    expect(readable(detail)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。在上面点「接手」自己来，或在「更多」里点「交给别人」。');
     expect(button(detail, '改一改').disabled).toBe(false);
     expect(button(detail, '取消任务').disabled).toBe(false);
     expect(await board.cancel(bareId!, '派错了')).toBe(true);
@@ -1207,20 +1227,22 @@ describe('catching up after being away', () => {
     expect(board.catchUp?.events.map(row => row.seq)).toEqual([4, 5, 6, 7, 8]);
     const html = render(board);
     // On the home it is a few words on the line over the list (SPEC-UX3 2), and nothing under the line until they are pressed.
-    expect(html).toMatch(/<button type="button" class="[^"]*barNote[^"]*" aria-expanded="false">有 5 条新动态<\/button>/);
+    expect(html).toMatch(/<button type="button" class="[^"]*barNote[^"]*" aria-expanded="false"[^>]*>5 条新动态<\/button>/);
     expect(banner(html)).toBe('');
     expect(html).not.toMatch(/<dialog|role="alertdialog"/);
-    // One line, not one notice per update; expanded on request.
+    // One line, not one notice per update; expanded on request. The count stays on the line; the list is what opens.
     board.toggleCatchUp();
-    expect(render(board)).toMatch(/<button type="button" class="[^"]*barNote[^"]*" aria-expanded="true">有 5 条新动态<\/button>/);
-    expect(banner(render(board))).toContain('有 5 条新动态');
+    expect(render(board)).toMatch(/<button type="button" class="[^"]*barNote[^"]*" aria-expanded="true"[^>]*>5 条新动态<\/button>/);
+    expect(banner(render(board))).toContain('知道了');
     expect(banner(render(board)).match(/<li>/g)).toHaveLength(5);
     expect(banner(render(board))).not.toMatch(/<ol[^>]*hidden=""/);
-    // Away from the home there is no such line, and the updates are the line they were: counted, and folded.
+    // The same line is on 全部 (SPEC-UX4 5). Shut, there is no list; open, the list is there.
     board.show('all');
+    expect(render(board)).toMatch(/aria-expanded="true"[^>]*>5 条新动态<\/button>/);
+    expect(banner(render(board)).match(/<li>/g)).toHaveLength(5);
     board.toggleCatchUp();
-    expect(banner(render(board))).toContain('有 5 条新动态');
-    expect(banner(render(board))).toMatch(/<ol[^>]*hidden=""/);
+    expect(banner(render(board))).toBe('');
+    expect(render(board)).toMatch(/aria-expanded="false"[^>]*>5 条新动态<\/button>/);
     board.show('home');
     expect(localStorage.getItem(`beings:work-seen:${ENDPOINT}`)).toBe('8');
 
@@ -1229,7 +1251,7 @@ describe('catching up after being away', () => {
     state.total = 12;
     await board.sync(true);
     expect(board.catchUp?.events.map(row => row.seq)).toEqual([9, 10, 11, 12]);
-    expect(render(board)).toMatch(/aria-expanded="false">有 4 条新动态<\/button>/);
+    expect(render(board)).toMatch(/aria-expanded="false"[^>]*>4 条新动态<\/button>/);
     expect(board.data.events).toHaveLength(12);
   });
 
@@ -1243,10 +1265,10 @@ describe('catching up after being away', () => {
     expect(board.mode).toBe('live');
     // The words on the line over the home say both numbers, in the colour of something that went wrong. The reason and
     // the way to try again are under the line once they are pressed.
-    expect(render(board)).toMatch(/<button type="button" class="[^"]*barNote[^"]*" data-failed="true" aria-expanded="false">读到 5 条新动态，另 2 条没读到<\/button>/);
+    expect(render(board)).toMatch(/<button type="button" class="[^"]*barNote[^"]*" data-failed="true" aria-expanded="false"[^>]*>5 条新动态，另 2 条没读到<\/button>/);
     board.toggleCatchUp();
     const html = banner(render(board));
-    expect(html).toContain('读到 5 条新动态，另 2 条没读到');
+    expect(render(board)).toContain('5 条新动态，另 2 条没读到');
     expect(html).toContain('任务服务正在重启');
     expect(html).toContain('返回 503');
     expect(button(html, '再试一次').disabled).toBe(false);

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workPutBackLeads, workSelfExecutor, workSelfRun, workSources, workStartedWith, workRuleCovers, workRulePlace, workTouchNames, workUnpassedResults, workUpdateWords, workVerdictResults, workWaitingKinds, workGoalNeedsConclusion, type WorkAuthRule, type WorkTouchDeclaration, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkGoalFields, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemDraft, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
+import { checkableEvidence, workCriterionResults, workEndOutcomes, workLatestDelivery, workOriginExcerpt, workOwnerKinds, workPriorities, workPutBackLeads, workSelfExecutor, workSelfRun, workSources, workStartedWith, workRuleCovers, workRulePlace, workTouchNames, workUnpassedResults, workUpdateWords, workVerdictResults, workWaitingKinds, workGoalNeedsConclusion, workGoalNeedsOwner, workHumanCause, workHumanChanges, type WorkGoalDraft, type WorkGoalOwnerDraft, type WorkHumanChange, type WorkAuthRule, type WorkTouchDeclaration, type WorkCriterion, type WorkDecision, type WorkDecisionOption, type WorkDelivery, type WorkDeliveryFile, type WorkEndOutcome, type WorkEvent, type WorkEventActor, type WorkGoal, type WorkOrigin, type WorkGoalRevision, type WorkItem, type WorkItemDraft, type WorkItemFields, type WorkModelSelection, type WorkOwner, type WorkPlanVersion, type WorkResult, type WorkSource, type WorkVerdict, type WorkWaitHandle, type WorkWaiting } from '../../shared/work';
 import { taskAddChecks, taskChecksCap, taskCloseGoal, taskDispatchSelf } from '../../shared/work-task';
 import type { WorkProject } from '../../shared/types';
 import { AgentError, type ErrorNext } from '../agent-bridge/types';
@@ -102,6 +102,22 @@ export function workScene(data: WorkData, workId?: string) {
   if (!workId) return;
   return data.events?.filter(event => event.workId === workId && event.actor.sceneId).at(-1)?.actor.sceneId
     || data.items.find(row => row.id === workId)?.launches?.at(-1)?.sceneId;
+}
+
+/** The Being chat a goal was last worked in: the one that last touched a task under it. A goal no task is under has none. */
+function goalScene(data: WorkData, goalId: string) {
+  const under = new Set(data.items.filter(item => item.goalId === goalId).map(item => item.id));
+  return data.events?.filter(event => event.workId && under.has(event.workId) && event.actor.sceneId).at(-1)?.actor.sceneId;
+}
+
+/**
+ * What a person did to a task on the page, on the update that records it (SPEC-UX4 §1b). It wakes the Being only when
+ * the task is the Being's after the change; `sceneId` is the chat the page was beside, for a task no chat has touched.
+ */
+function humanChange(data: WorkData, item: WorkItem, actor: WorkEventActor, what: WorkHumanChange, sceneId?: string) {
+  if (actor.kind !== 'human') return {};
+  return { cause: workHumanCause('task', item.id, what),
+    ...(item.owner?.kind === 'being' ? { wake: { class: 'needs_you' as const, sceneId: workScene(data, item.id) || sceneId } } : {}) };
 }
 
 /** An event is saved in the same write as the change it describes. A repeated ID returns the saved event. */
@@ -473,8 +489,14 @@ export class WorkItems {
       if (pending) data.pending.push({ taskId, ...pending });
     });
   }
-  saveGoal(endpoint: string, id: string | undefined, input: unknown) {
-    const fields = input as Partial<WorkGoalFields> & { expectedVersion?: number } | null;
+  /**
+   * `by` is who saves it, and the chat the page was beside when a person did. What a person does to a goal on the page
+   * is written down as an update each (SPEC-UX4 §1b): made, edited, marked done, opened again, given to someone else.
+   * The Being reads them with `@work events`, and is woken by one only when the goal is the Being's after the change.
+   * What a Being does to a goal itself writes none: it knows.
+   */
+  saveGoal(endpoint: string, id: string | undefined, input: unknown, by: { actor: WorkEventActor; sceneId?: string }) {
+    const fields = input as Partial<WorkGoalDraft> & { expectedVersion?: number } | null;
     if (!fields || typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200 ||
         typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500 ||
         !Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12 ||
@@ -483,12 +505,28 @@ export class WorkItems {
       throw new AgentError('请检查目标标题、预期结果和验收条件。', 400);
     if (fields.conclusion !== undefined && (typeof fields.conclusion !== 'string' || Buffer.byteLength(fields.conclusion) > 2500))
       throw new AgentError('结论是一段不超过 2500 字节的文字。', 400);
+    const named = fields.owner;
+    if (named !== undefined && (!named || typeof named !== 'object' || !Object.hasOwn(workOwnerKinds, named.kind)
+        || (named.id !== undefined && (typeof named.id !== 'string' || named.id.length > 200)) || (named.display !== undefined && (typeof named.display !== 'string' || named.display.length > 100))))
+      throw new AgentError(`谁来推进这个目标填错了：owner.kind 只能是 ${Object.keys(workOwnerKinds).join(' / ')}。`, 400);
+    if (!id && !named) throw new AgentError(workGoalNeedsOwner, 400);
     const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
     const status = fields.status;
+    const { actor } = by;
     return this.update(endpoint, data => {
       const goals = data.goals ??= [];
       const goal = goals.find(row => row.id === id);
       if (id && !goal) throw new AgentError('目标不存在。', 404);
+      const owner: WorkGoalOwnerDraft = named ? { kind: named.kind, ...(named.id?.trim() ? { id: named.id.trim() } : {}), ...(named.display?.trim() ? { display: named.display.trim() } : {}) }
+        : { kind: goal!.owner.kind, ...(goal!.owner.id ? { id: goal!.owner.id } : {}), ...(goal!.owner.display ? { display: goal!.owner.display } : {}) };
+      /** The update a person's change wrote. Only the last one of a save wakes the Being, and only when the goal is the Being's after it. */
+      const account = (saved: WorkGoal, whats: WorkHumanChange[], detail: (what: WorkHumanChange) => string | undefined) => {
+        if (actor.kind !== 'human') return;
+        whats.forEach((what, index) => recordWorkEvent(data, { type: what === 'created' ? 'goal_created' : 'goal_updated', actor, source: 'human_confirmed',
+          cause: workHumanCause('goal', saved.id, what), title: workUpdateWords.goalChanged(what as keyof typeof workHumanChanges.goal, saved.title), detail: detail(what),
+          ...(what === 'created' || what === 'owner' ? { owner: { kind: owner.kind, id: owner.id } } : {}),
+          ...(saved.owner.kind === 'being' && index === whats.length - 1 ? { wake: { class: 'needs_you' as const, sceneId: by.sceneId || goalScene(data, saved.id) } } : {}) }));
+      };
       // A goal that is done says what it came to; one that is open has no conclusion. A done goal that is edited without one keeps the one it has.
       const conclusion = status === 'done' ? (fields.conclusion ?? goal?.conclusion ?? '').trim() : '';
       if (status === 'done' && !conclusion) throw new AgentError(workGoalNeedsConclusion, 400, id ? {
@@ -498,16 +536,21 @@ export class WorkItems {
       const at = Date.now();
       if (goal) {
         if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version) throw new AgentError('目标已更新，请重新打开目标再编辑。', 409);
-        if (goal.title !== said.title || goal.outcome !== said.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(said.acceptanceCriteria)
-          || (goal.conclusion ?? '') !== conclusion)
-          goal.history.push({ ...said, version: ++goal.version, at });
+        const edited = goal.title !== said.title || goal.outcome !== said.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(said.acceptanceCriteria);
+        const concluded = (goal.conclusion ?? '') !== conclusion;
+        const closed = goal.status !== status;
+        const handed = goal.owner.kind !== owner.kind || (goal.owner.id ?? '') !== (owner.id ?? '');
+        if (edited || concluded || handed) goal.history.push({ ...said, owner, version: ++goal.version, at });
         delete goal.conclusion;
-        Object.assign(goal, said, { status, updatedAt: at });
+        Object.assign(goal, said, { status, updatedAt: at }, handed ? { owner: { ...owner, since: at } } : {});
+        account(goal, [...(edited || (concluded && !closed) ? ['edited' as const] : []), ...(closed ? [status === 'done' ? 'done' as const : 'reopened' as const] : []), ...(handed ? ['owner' as const] : [])],
+          what => what === 'done' ? conclusion : what === 'owner' ? workUpdateWords.goalOwner(owner) : undefined);
         return goal;
       }
-      const created = { ...said, status, id: 'goal_' + randomUUID(), version: 1,
-        createdAt: at, updatedAt: at, history: [{ ...said, version: 1, at }] };
+      const created: WorkGoal = { ...said, status, id: 'goal_' + randomUUID(), version: 1,
+        createdAt: at, updatedAt: at, owner: { ...owner, since: at }, history: [{ ...said, owner, version: 1, at }] };
       goals.push(created);
+      account(created, ['created'], () => `${workUpdateWords.goalOwner(owner)}${owner.kind === 'unclaimed' ? `。${workUpdateWords.goalUnclaimed}` : ''}`);
       return created;
     });
   }
@@ -533,7 +576,8 @@ export class WorkItems {
       recordWorkEvent(data, { type: 'work_created', workId: item.id, actor, source: workActorSource(actor), title: `任务创建：${item.title}`,
         detail: [criteria?.length ? `带 ${criteria.length} 条检查项：${criteria.map(row => row.text).join('；')}` : '',
           declared ? declared.touches.length ? `申报碰到：${workTouchNames(declared.touches)}` : workUpdateWords.declaredNone(declared.reason) : ''].filter(Boolean).join('。') || undefined,
-        ...(owner ? { owner: { kind: owner.kind } } : {}), ...(declared ? { threshold: { touches: declared.touches, reason: declared.reason } } : {}) });
+        ...(owner ? { owner: { kind: owner.kind } } : {}), ...(declared ? { threshold: { touches: declared.touches, reason: declared.reason } } : {}),
+        ...humanChange(data, item, actor, 'created') });
       return item;
     });
   }
@@ -662,7 +706,7 @@ export class WorkItems {
     });
   }
   /** `dispatchedTo` is the executor a person gave the task to while staying its owner, by the name it has on the page: the update says that, and not that the owner changed to themselves. */
-  async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor; dispatchedTo?: string }) {
+  async setOwner(endpoint: string, itemId: string, input: Pick<WorkOwner, 'kind' | 'id' | 'display'> & { reason: string; actor: WorkEventActor; dispatchedTo?: string; sceneId?: string }) {
     if ((input.kind as string) === 'executor') throw new WorkError('invalid_argument', '执行器不能当负责人：负责人只能是人、Being 或待认领，执行器只负责跑。', 400,
       { next_action: '要让执行器做，用 @task dispatch（任务还是你负责）', retryable: false });
     const kind = oneOf(input.kind, 'kind', workOwnerKinds);
@@ -678,7 +722,8 @@ export class WorkItems {
       item.updatedAt = owner.since;
       recordWorkEvent(data, { type: 'owner_changed', workId: item.id, actor: input.actor, source: workActorSource(input.actor), owner: { kind, id },
         // 「交给 Codex 去做」 says who does it and that the person stays its owner: the reason, which says the same, is not said again under it (S7d 8).
-        ...(input.dispatchedTo ? { title: workUpdateWords.handedTo(input.dispatchedTo) } : { title: workUpdateWords.ownerNow(kind, display || id), detail: reason }) });
+        ...(input.dispatchedTo ? { title: workUpdateWords.handedTo(input.dispatchedTo) } : { title: workUpdateWords.ownerNow(kind, display || id), detail: reason }),
+        ...humanChange(data, item, input.actor, 'owner', input.sceneId) });
       return item;
     });
   }
@@ -797,7 +842,7 @@ export class WorkItems {
     });
   }
   /** A person cancels the item. A cancelled run does not come here: it ends the run, not the item. */
-  async cancelWork(endpoint: string, itemId: string, input: { reason: string; by: WorkEventActor }) {
+  async cancelWork(endpoint: string, itemId: string, input: { reason: string; by: WorkEventActor; sceneId?: string }) {
     const reason = requiredText(input.reason, 'reason', '取消任务必须写明原因。', 1000);
     if (input.by.kind !== 'human') throw new WorkError('forbidden_boundary', '取消任务要由人来做。你可以用 @task end 的 ask 问人要不要取消，写明为什么建议取消。', 403);
     return this.update(endpoint, data => {
@@ -808,7 +853,8 @@ export class WorkItems {
       endSelfRun(data, item, item.updatedAt);
       endGrants(data, item, item.updatedAt, 'cancelled');
       item.closed = { outcome: 'cancelled', at: item.updatedAt, by: input.by, reason };
-      recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason });
+      recordWorkEvent(data, { type: 'work_cancelled', workId: item.id, actor: input.by, source: workActorSource(input.by), title: `任务取消：${item.title}`, detail: reason,
+        ...humanChange(data, item, input.by, 'cancelled', input.sceneId) });
       return item;
     });
   }
@@ -816,7 +862,7 @@ export class WorkItems {
    * A person takes a close back: the item is open again and its state is derived from what happened to it, as before.
    * Whatever a Being closed, a person can overturn here. A Being cannot reopen anything.
    */
-  async reopenWork(endpoint: string, itemId: string, input: { reason?: string; by: WorkEventActor }) {
+  async reopenWork(endpoint: string, itemId: string, input: { reason?: string; by: WorkEventActor; sceneId?: string }) {
     const reason = optionalText(input.reason, 'reason', 1000);
     if (input.by.kind !== 'human') throw new WorkError('forbidden_boundary', '重新打开要由人来做。你觉得结错了，用 @work note 留言说明，或开一张决定卡请人定。', 403);
     return this.update(endpoint, data => {
@@ -829,8 +875,8 @@ export class WorkItems {
       const who = closed.by.kind === 'human' ? closed.by.display || '人' : closed.by.kind === 'being' ? closed.by.display || 'Being' : '系统';
       recordWorkEvent(data, { type: 'work_reopened', workId: item.id, actor: input.by, source: 'human_confirmed', title: `重新打开：${item.title}`,
         detail: [`之前由${who}${closed.outcome === 'done' ? '判定做完' : '取消'}`, reason].filter(Boolean).join('。'),
-        // An item a person opened again is work for the Being's side, like a check a person returned.
-        wake: { class: 'needs_you', sceneId: workScene(data, item.id) } });
+        // An item a person opened again is work for the Being when it is the Being's, like a check a person returned. One that is a person's, or nobody's, is only written down.
+        ...humanChange(data, item, input.by, 'reopened', input.sceneId) });
       return item;
     });
   }

@@ -16,7 +16,8 @@
   --board-ground: var(--bg);
 
   // The room over the column. A title that stays put goes up into it, to the very top of the pane.
-  --board-top: 20px;
+  // The home's first row is the bar. From the top of the pane through that bar is at most 56px (SPEC-UX4 5).
+  --board-top: 8px;
 
   // Where the titles of the rows of the home start: after the rail and the triangle that opens what is under a row.
   --board-gutter: 32px;
@@ -89,7 +90,7 @@
     list-style: none;
   }
   :is(button, input, select, textarea, summary, h2):focus-visible {
-    @include mixins.focus-ring(var(--accent), 1px);
+    @include mixins.focus-ring(var(--accent), 2px);
   }
 }
 :global(:root[data-theme='dark']) .board {
@@ -151,7 +152,7 @@
   flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: 14px;
+  gap: 24px;
 
   // One column in the middle of the pane. Every child starts at its left edge and stops at one reading measure, so
   // the home, 全部 and a task begin in the same place.
@@ -197,6 +198,96 @@
   color: var(--secondary);
   font-size: 13px;
 }
+.zero {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 16px;
+  min-height: 320px;
+  text-align: center;
+
+  p {
+    max-width: 36em;
+    margin: 0;
+    line-height: 1.7;
+  }
+}
+.homeList {
+  display: grid;
+  gap: 24px;
+}
+.create {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--board-radius);
+}
+.kinds {
+  display: inline-flex;
+  gap: 4px;
+
+  button[aria-pressed='true'] {
+    border-color: var(--text);
+    font-weight: 650;
+  }
+}
+.goalDraft {
+  display: grid;
+  gap: 10px;
+
+  label {
+    display: grid;
+    gap: 4px;
+  }
+}
+.criteria,
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    flex: 1 0 100%;
+    padding: 0;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+.groupBare {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.rowProblem {
+  padding: 4px 0 8px var(--board-gutter);
+}
+.unwritten {
+  color: var(--secondary);
+}
+.notes {
+  display: grid;
+  gap: 8px;
+}
+.recommended {
+  margin-inline-start: 6px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--board-you-surface);
+  color: var(--board-you);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.6;
+}
+.recommendedWhy {
+  color: var(--secondary);
+}
 
 // The one line over the home, 48px tall: where things stand on the left, and on the right the few words that open what
 // else there is to know, and the two ways to look at the list.
@@ -209,11 +300,31 @@
 .homeStatus {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  margin: 0;
+  overflow: visible;
   font-size: 15px;
   font-weight: 600;
-  text-overflow: ellipsis;
+  line-height: 1.35;
   white-space: nowrap;
+}
+.barRest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-inline-start: auto;
+}
+.barEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.noteBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 32px;
 }
 .board .barNote {
   flex-shrink: 0;
@@ -610,9 +721,13 @@
   p {
     flex: 1 1 320px;
   }
+
+  // A reminder is a sentence under the line, not a card of its own (SPEC-UX4 5, 10).
   &[data-tone='sample'] {
-    border-color: var(--board-you);
-    background: var(--board-you-surface);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--secondary);
   }
 }
 .problemActions {
@@ -620,13 +735,17 @@
   gap: 6px;
 }
 .catchUp {
-  border: 1px solid var(--line);
-  border-radius: var(--board-radius);
-  background: var(--surface);
+  display: grid;
+  gap: 8px;
 
   &[data-failed] {
-    border-color: var(--error);
+    color: var(--error);
   }
+}
+.catchUpFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .catchUpLine {
   display: flex;
@@ -1162,11 +1281,17 @@
 
   li {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: baseline;
     gap: 2px 10px;
+    min-width: 0;
     padding: 3px 0;
-    overflow-wrap: anywhere;
+  }
+  strong,
+  .meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .meta {
     font-family: var(--font-mono, ui-monospace, monospace);
@@ -1472,6 +1597,29 @@
 }
 
 // Narrow panes: the same one column, with less room around it.
+// Below 640 the sentence has a line to itself, and nothing cuts it short (SPEC-UX4 12b 4). Below 720 a row keeps
+// only the first thing on its second line, and the chat is not beside this pane (SPEC-UX4 11).
+@container board (max-width: 719px) {
+  .rowMeta > :not(:first-child) {
+    display: none;
+  }
+}
+@container board (max-width: 639px) {
+  .homeBar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    height: auto;
+    min-height: 48px;
+    padding-block: 6px;
+  }
+  .homeStatus {
+    flex: 1 0 100%;
+    white-space: normal;
+  }
+  .barRest {
+    margin-inline-start: 0;
+  }
+}
 @container board (max-width: 640px) {
   .board {
     --board-top: 12px;

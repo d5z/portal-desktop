@@ -9,7 +9,7 @@ const endpoint = 'fixture';
 const human: WorkEventActor = { kind: 'human' };
 const being: WorkEventActor = { kind: 'being' };
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 }))); });
 
 const fields: WorkItemFields = { title: '归档只收真改过的文件', description: '', projectId: '', goalId: '', executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' };
 async function fixture() {

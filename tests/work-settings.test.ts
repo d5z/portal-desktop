@@ -191,11 +191,12 @@ describe('我在哪 after a person changed a setting', () => {
   it('says so in a last line, until the Being has said where a task goes', async () => {
     const { put, here, inHand, command, person } = await service();
     const id = await inHand('做活动报名页');
-    expect(line((await here()).text)).toBe('另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件');
+    // UX4 §1b: the person made the task on the page, which the count line counts until the Being gives an account.
+    expect(line((await here()).text)).toBe('另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 1 处（@task events 看）');
     await put({ key: 'autoRunLimit', value: 5, reason: '先收紧看看' });
     const told = await here();
-    expect(told.text.split('\n').slice(-2)).toEqual(['另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件', '配置改过：autoRunLimit 10→5（人，理由：先收紧看看）']);
-    expect(told.count).toBe('另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件');
+    expect(told.text.split('\n').slice(-2)).toEqual(['另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 1 处（@task events 看）', '配置改过：autoRunLimit 10→5（人，理由：先收紧看看）']);
+    expect(told.count).toBe('另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 1 处（@task events 看）');
 
     // Several changes: one entry per setting, from the value before the first to the value after the last.
     await put({ key: 'autoRunLimit', value: 3 });
@@ -217,7 +218,7 @@ describe('我在哪 after a person changed a setting', () => {
     const { here, inHand, command } = await service();
     await inHand('做活动报名页');
     await command('config', { key: 'autoRunLimit', value: 5 });
-    expect(line((await here()).text)).toBe('另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件');
+    expect(line((await here()).text)).toBe('另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 1 处（@task events 看）');
   });
 
   it('counts the line in the cap: the longest 我在哪 with all three settings changed still fits', async () => {

@@ -11,7 +11,7 @@ import { AgentError, agentNoReply, agentUnreachable, type AgentAdapter } from '.
 import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
 import { workListed, workPlace } from './support/work-home';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { WorkBoardModel, workDraftFromSentence, workEventWords, workFailureWords, workTimeline, type WorkBoardViewId } from '../desktop/renderer/app/models/work-board';
+import { WorkBoardModel, workDraftFromSentence, workErrorWords, workEventWords, workFailureWords, workTimeline, type WorkBoardViewId } from '../desktop/renderer/app/models/work-board';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 import {
@@ -74,7 +74,7 @@ function playedCodex() {
 /** The real Codex adapter over a `codex` that exits as soon as it is started. `CODEX_HOME` is a directory of the test's: the adapter looks nowhere else for a Codex that is already up. */
 async function codexThatCannotStart() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'work-s7d-codex-'));
-  closers.push(() => rm(root, { recursive: true, force: true }));
+  closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   vi.stubEnv('CODEX_HOME', path.join(root, 'codex-home'));
   const binary = path.join(root, 'codex');
   await writeFile(binary, '#!/bin/sh\nexit 1\n');
@@ -94,7 +94,7 @@ async function codexThatCannotStart() {
  */
 async function standInCodex() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'work-s7d-stand-in-'));
-  closers.push(() => rm(root, { recursive: true, force: true }));
+  closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   vi.stubEnv('CODEX_HOME', path.join(root, 'codex-home'));
   vi.stubEnv('S7C_CODEX_DIR', path.join(root, 'state'));
   const binary = path.join(root, 'codex');
@@ -330,7 +330,7 @@ describe('S7d 2 what is said when an executor cannot be started', () => {
     expect(said(rounds)).toContain(`执行器失联，按没做成算${unreachableLine}`);
     expect(rounds).not.toContain('<q');
     // What an executor said stays a quotation.
-    expect(workFailureWords('第一句。第二句。')).toEqual({ first: '第一句', said: '第一句。第二句。' });
+    expect(workFailureWords('第一句。第二句。')).toEqual({ plain: '执行时出错了', next: '展开下面的原文看具体是什么', said: '第一句。第二句。' });
     expect(workFailureWords('等了 30 秒', { kind: 'executor_no_reply', executor: 'Codex' })).toEqual({ plain: noReplyLine, more: '等了 30 秒' });
     expect(workFailureWords('unexpected status 401', { kind: 'not_signed_in' })).toEqual({ plain: notSignedInLine, said: 'unexpected status 401' });
   });
@@ -355,23 +355,23 @@ describe('S7d 3 「详细」 is there only when the whole says more than the lin
     await report(native[1].id, 'failed', whole);
     await board.load();
     const all = new Map(['跑一遍冒烟测试', '把导出改成四列'].map(title => [title, carded(board, 'mine', title)]));
-    // One sentence: the line is all of it. There is no 「详细」, so nothing opens on the same sentence again.
-    expect(why(all.get('跑一遍冒烟测试')!)).toMatchObject({ line: '上一轮失败：三个用例没过', quoted: '三个用例没过', folded: undefined });
-    expect(all.get('跑一遍冒烟测试')).not.toContain('<details');
-    // More than one: the first on the line, and the whole of it under 「详细」, as a quotation, a letter unchanged.
-    expect(why(all.get('把导出改成四列')!)).toMatchObject({ line: '上一轮失败：导出目录读不出来：EACCES exports/', quoted: '导出目录读不出来：EACCES exports/', folded: whole, foldedAs: 'q' });
+    // SPEC-UX4 7: the line is what the report comes to, and the report is folded whole under 「详细」, one sentence or more.
+    expect(why(all.get('跑一遍冒烟测试')!)).toMatchObject({ line: '上一轮失败：执行时出错了', quoted: undefined, folded: '三个用例没过。' });
+    expect(all.get('跑一遍冒烟测试')).toContain('<summary>详细</summary>');
+    expect(why(all.get('把导出改成四列')!)).toMatchObject({ line: '上一轮失败：没有权限', quoted: undefined, folded: whole });
 
     const pageShort = await opened(board, short), pageLong = await opened(board, long);
-    // The page of the task: the same under the title, in the round, and in the update of the round.
-    expect(/<article[^>]*aria-labelledby="work-task-title".*?<\/header>/s.exec(pageShort)![0]).not.toContain('<details');
-    expect(section(pageShort, 'history')).not.toContain('<summary>详细</summary>');
+    const head = /<article[^>]*aria-labelledby="work-task-title".*?<\/header>/s.exec(pageShort)![0];
+    expect(head).toContain('执行时出错了');
+    expect(head).toContain('<summary>详细</summary>');
+    expect(head.replace(/<details\b[^>]*>.*?<\/details>/gs, '')).not.toContain('三个用例没过');
+    expect(section(pageShort, 'history')).toContain('<summary>详细</summary>');
     expect(section(pageLong, 'history')).toContain(`<summary>详细</summary><q`);
-    expect(updates(pageShort).find(row => /执行结束/.test(row.title))).toEqual({ title: 'Codex：执行结束：失败', detail: '三个用例没过。', source: '做的人自己说的' });
-    // The sample S7c was about is one sentence: its card has the line and no fold.
+    expect(updates(pageShort).find(row => /执行结束/.test(row.title))).toEqual({ title: 'Codex：执行结束：失败', detail: '执行时出错了。展开下面的原文看具体是什么', source: '做的人自己说的', folded: '三个用例没过。', quoted: true });
     const sample = workSample(Date.now());
     const backup = sample.runs.find(row => row.id === 'sub_sample_backup_1')!;
     expect(backup.error).toBe('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
-    expect(workFailureWords(backup.error)).toEqual({ first: backup.error });
+    expect(workFailureWords(backup.error)).toEqual({ plain: '执行器太久没有回话', next: '可以再执行一轮；连着两次就看看执行器日志', said: backup.error });
   });
 });
 
@@ -394,11 +394,17 @@ describe('S7d 4 「执行器没有登录」 comes from a mark the adapter writes
 
   it('has no rule left in the page that reads what an executor said', async () => {
     const code = (await source('desktop/renderer/app/models/work-board.ts')).split('\n').filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
-    expect(code).not.toMatch(/401|unauthori[sz]ed|bearer|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND/i);
+    // SPEC-UX4 7: the five codes are read in workErrorWords and nowhere else on the page.
+    const rest = code.replace(/export function workErrorWords\(raw: string\)[\s\S]*?\n\}/, '');
+    expect(rest).not.toMatch(/401|unauthori[sz]ed|bearer|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND/i);
+    expect(code).toMatch(/function workErrorWords[\s\S]*ETIMEDOUT/);
+    expect(code).toMatch(/function workErrorWords[\s\S]*ECONNREFUSED/);
     expect(code).not.toContain('workPlainError');
-    // Whatever is said, without a mark the line is the first sentence of it.
-    for (const text of [words, '401 Unauthorized', 'Missing bearer token. Sign in first.', '执行器没有登录', '连不上执行器'])
-      expect(workFailureWords(text), text).toEqual({ first: workFirstSentence(text), ...(workSaidMore(text) ? { said: text } : {}) });
+    for (const text of [words, '401 Unauthorized', 'Missing bearer token. Sign in first.', '执行器没有登录', '连不上执行器']) {
+      const translated = workErrorWords(text);
+      expect(workFailureWords(text), text).toEqual({ plain: translated.said, next: translated.next, said: text });
+      expect(translated.said, text).not.toContain('连不上执行器');
+    }
   });
 
   it('shows 「执行器没有登录，需要你先登录一次」 for a turn the adapter marked, and the first sentence of what was said for one it did not', async () => {
@@ -425,12 +431,12 @@ describe('S7d 4 「执行器没有登录」 comes from a mark the adapter writes
     await board.load();
     const all = new Map(['整理这一版的发布说明', '核对登录接口的鉴权'].map(title => [title, carded(board, 'mine', title)]));
     expect(why(all.get('整理这一版的发布说明')!)).toMatchObject({ line: `上一轮失败：${notSignedInLine}`, quoted: undefined, folded: words, foldedAs: 'q' });
-    expect(why(all.get('核对登录接口的鉴权')!)).toMatchObject({ line: '上一轮失败：登录接口返回 401 Unauthorized：测试账号的令牌过期了', quoted: '登录接口返回 401 Unauthorized：测试账号的令牌过期了', folded: raw, foldedAs: 'q' });
+    expect(why(all.get('核对登录接口的鉴权')!)).toMatchObject({ line: '上一轮失败：执行时出错了', quoted: undefined, folded: raw });
     expect(said(all.get('核对登录接口的鉴权')!)).not.toContain('没有登录');
     // 动态 and the round say the same of each.
     const pageMarked = await opened(board, marked), pageUnmarked = await opened(board, unmarked);
     expect(updates(pageMarked).find(row => /执行结束/.test(row.title))).toEqual({ title: 'Codex：执行结束：失败', detail: notSignedInLine, source: '做的人自己说的', folded: words, quoted: true });
-    expect(updates(pageUnmarked).find(row => /执行结束/.test(row.title))).toMatchObject({ title: 'Codex：执行结束：失败', detail: raw });
+    expect(updates(pageUnmarked).find(row => /执行结束/.test(row.title))).toMatchObject({ title: 'Codex：执行结束：失败', detail: '执行时出错了。展开下面的原文看具体是什么', folded: raw });
     expect(said(section(pageMarked, 'history'))).toContain(notSignedInLine);
     expect(said(pageUnmarked)).not.toContain('没有登录');
   }, 30_000);
@@ -438,7 +444,7 @@ describe('S7d 4 「执行器没有登录」 comes from a mark the adapter writes
   it('still shows the words of a record made before the mark was written, as they were said', () => {
     // S7c and before kept no mark for it: the page read the words. It does not any more, so such a round shows what the executor said.
     const old = event(1, 'run_finished', { actor: { kind: 'system', id: 'codex' }, source: 'external_receipt', title: '执行结束：失败', detail: words });
-    expect(workEventWords(old, none)).toMatchObject({ detail: words });
+    expect(workEventWords(old, none)).toMatchObject({ detail: `${workErrorWords(words).said}。${workErrorWords(words).next}`, said: words });
     expect(workEventWords({ ...old, failure: { kind: 'not_signed_in' } }, none)).toMatchObject({ detail: notSignedInLine, said: words });
   });
 });
@@ -652,7 +658,7 @@ describe('S7d 9 a request that was not answered in time is its own kind, and is 
 
   it('marks a request with no answer `executor_no_reply`, and a connection that is gone `executor_unreachable`, in the JSON-RPC layer every native executor is spoken to through', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'work-s7d-rpc-'));
-    closers.push(() => rm(root, { recursive: true, force: true }));
+    closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
     // A process that reads and never answers.
     const silent = path.join(root, 'silent');
     await writeFile(silent, '#!/bin/sh\nexec cat > /dev/null\n');

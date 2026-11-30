@@ -118,7 +118,7 @@ describe('turnGate', () => {
 describe('the gate on the task service', () => {
   const endpoint = 'fixture-being';
   const roots: string[] = [];
-  afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+  afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 }))); });
   const fields = { title: '做活动报名页', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', acceptanceCriteria: '报名页能打开' };
 
   async function service() {

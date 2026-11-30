@@ -7,10 +7,10 @@ import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decisi
 import { WorkTaskCard } from '../desktop/renderer/app/components/work-task-card';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
-  WorkBoardModel, workCatchUpText, workDraftFromSentence, workEventWords, workFailureWords, workMayStillRun, workSourceLabels, workStartButton, workStartedWith,
+  WorkBoardModel, workCatchUpText, workDraftFromSentence, workErrorWords, workEventWords, workFailureWords, workMayStillRun, workSourceLabels, workStartButton, workStartedWith,
   workTaskView, workViewTasks, type WorkBoardViewId,
 } from '../desktop/renderer/app/models/work-board';
-import { workFirstSentence, type WorkDecision, type WorkEvent, type WorkFailure, type WorkItemView, type WorkUiState } from '../desktop/renderer/app/models/work-view';
+import { type WorkDecision, type WorkEvent, type WorkFailure, type WorkItemView, type WorkUiState } from '../desktop/renderer/app/models/work-view';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
 
 // SPEC-S7a: what the page says and shows, changed where a reader tripped on it (REPORT-S6b §8). The page is drawn the way
@@ -254,8 +254,9 @@ describe('S7a 1.2 the line at the top counts the updates the reader has not read
   it('counts what someone else wrote and the reader has not read; not what the reader did, started or already read', async () => {
     const board = await returning(events());
     expect(board.catchUp?.events.map(row => row.seq)).toEqual([4, 8, 9]);
+    expect(render(board)).toMatch(/aria-expanded="false"[^>]*>3 条新动态<\/button>/);
+    board.toggleCatchUp();
     const banner = /<section[^>]*aria-label="新动态".*?<\/section>/s.exec(render(board))![0];
-    expect(said(banner)).toContain('有 3 条新动态');
     expect(said(banner)).not.toMatch(/不在期间|补齐|离开/);
     expect(banner.match(/<li>/g)).toHaveLength(3);
     // Everything the service returned is on the board all the same; only the count leaves out what is not news.
@@ -267,7 +268,9 @@ describe('S7a 1.2 the line at the top counts the updates the reader has not read
     // Opening a task reads what others wrote on it: two of the three were on this one.
     await board.markRead('work_sample_hero');
     expect(board.catchUp?.events.map(row => row.seq)).toEqual([9]);
-    expect(said(/<section[^>]*aria-label="新动态".*?<\/section>/s.exec(render(board))![0])).toContain('有 1 条新动态');
+    board.toggleCatchUp();
+    expect(render(board)).toMatch(/aria-expanded="true"[^>]*>1 条新动态<\/button>/);
+    expect(/<section[^>]*aria-label="新动态".*?<\/section>/s.exec(render(board))![0].match(/<li>/g)).toHaveLength(1);
     await board.markRead('work_other');
     expect(board.catchUp).toBeUndefined();
     expect(render(board)).not.toContain('aria-label="新动态"');
@@ -283,7 +286,7 @@ describe('S7a 1.2 the line at the top counts the updates the reader has not read
     const board = await sampleBoard();
     board.toggleCatchUp();
     const banner = /<section[^>]*aria-label="新动态".*?<\/section>/s.exec(render(board))![0];
-    expect(said(banner)).toMatch(/有 \d+ 条新动态/);
+    expect(render(board)).toMatch(/aria-expanded="true"[^>]*>\d+ 条新动态<\/button>/);
     expect(said(banner)).not.toMatch(engineering);
     // The sample's stopped dispatch is written by the threshold; the reader is told the system said it.
     board.open('work_sample_publish');
@@ -333,7 +336,7 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
     // where a card says who is; 动态 says who put it back and why.
     const row = cards(show(board, 'unclaimed')).get('核对报名表的导出')!, card = cards(show(board, 'all')).get('核对报名表的导出')!;
     expect(card).toContain('aria-label="负责人：待认领。点开交接"');
-    for (const html of [row, card]) expect(reasons(html)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责。点「待认领」，交给自己或别人。` }]);
+    for (const html of [row, card]) expect(reasons(html)).toEqual([{ yours: false, text: `交出来等人接：${reason}。还没有人负责，打开它交给自己或别人` }]);
     board.open(id);
     // S7d 7: the two updates carry one reason, and 动态 lists them as one line, the second. The record above still has both.
     expect(updates(render(board)).slice(-2).map(row => [row.title, row.detail])).toEqual([['系统：执行结束：放下了，没做完', ''], ['Being：放回待认领，等人来接', reason]]);
@@ -398,7 +401,7 @@ describe('S7a 1.5 every task that is not over says why it is where it is', () =>
   it('1.6: once the reader has chosen, the line under the title says what the task waits for now', async () => {
     const board = await sampleBoard();
     board.open('work_sample_tax');
-    const head = (html: string) => /<header class="[^"]*detailHead[^"]*">.*?<\/header>/s.exec(html)![0];
+    const head = (html: string) => /<header class="[^"]*detailHead[^"]*"[^>]*>.*?<\/header>/s.exec(html)![0];
     expect(reasons(head(render(board)))).toEqual([{ yours: true, text: '有一条决定等你' }]);
     await board.decide(board.data.decisions.find(row => row.workId === 'work_sample_tax')!, 'a');
     const task = board.tasks.find(row => row.item.id === 'work_sample_tax')!;
@@ -416,8 +419,8 @@ describe('S7a 1.7 and 1.10 the decision card', () => {
 
   it('1.7: puts the question on one line and what was chosen on the next, the name of the choice whole', () => {
     const html = card({ decision: { ...decision, status: 'decided', choice: 'always', decidedBy: '你', decidedAt: NOW }, told: { at: NOW, retrying: false } });
-    expect(html).toMatch(new RegExp(`^<div class="[^"]*decisionLine[^"]*"><div class="[^"]*decisionSaid[^"]*"><p><strong>已定</strong>：${decision.question.replace(/[?？]/g, '.')}</p>`
-      + '<p>→ <strong>这一类以后你自己定</strong><span[^>]*> · 你 · [^<]*</span><span[^>]*role="status"> · 已告诉 Being · [^<]*</span></p></div><button type="button">怎么改主意</button></div>$'));
+    expect(html).toMatch(new RegExp(`^<div class="[^"]*decisionLine[^"]*"[^>]*><div class="[^"]*decisionSaid[^"]*"><p><strong>已定</strong>：${decision.question.replace(/[?？]/g, '.')}</p>`
+      + '<p class="[^"]*decisionAnswer[^"]*"><button[^>]*data-chosen="true"[^>]*>.*?这一类以后你自己定</button><span[^>]*>你 · [^<]*</span><span[^>]*role="status">已告诉 Being · [^<]*</span></p></div><button type="button"[^>]*>怎么改主意</button></div>$'));
     // A withdrawn card has the same two lines: the question, then why it is gone.
     expect(card({ decision: { ...decision, status: 'withdrawn', withdrawnBy: 'started' }, startedWith: '再执行一轮' }))
       .toMatch(new RegExp(`<p><strong>已作废</strong>：[^<]*</p><p class="[^"]*meta[^"]*">你自己点了「再执行一轮」，这个问题不用再答</p></div></div>$`));
@@ -425,9 +428,9 @@ describe('S7a 1.7 and 1.10 the decision card', () => {
 
   it('1.10: says beside 「先不决定」 what pressing it does, as beside the other three', () => {
     const html = card({});
-    const beside = [...html.matchAll(/<li[^>]*><button[^>]*>([^<]+)<\/button><span[^>]*>([^<]+)<\/span><\/li>/g)].map(match => [match[1], match[2]]);
+    const beside = [...html.matchAll(/<li[^>]*><button[^>]*>([^<]*)(?:<span[^>]*>建议<\/span>)?<\/button><span[^>]*>([^<]*)/g)].map(match => [match[1], match[2]]);
     expect(beside).toEqual(decision.options.map(option => [option.label, option.consequence]));
-    expect(html).toContain('<button type="button">先不决定</button><span>现在不选。要写一句为什么、定一个再看的时间；到那之前这件事停在这里，不会接着做。</span>');
+    expect(html).toContain('>先不决定</button><span>现在不选。要写一句为什么、定一个再看的时间；到那之前这件事停在这里，不会接着做。</span>');
     // Once the form that takes the reason and the time is open, the sentence has done its work.
     expect(card({ initialMode: 'defer' })).not.toContain('现在不选。');
     // A question the Being asked has the same sentence.
@@ -446,7 +449,9 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
       // S7c 1 took the rule of S7b 1.4 out: no code and no 「timed out」 in an executor's words says that the executor could not be reached.
       'getaddrinfo ENOTFOUND api.openai.com', 'connect ECONNREFUSED 127.0.0.1:8443', 'request timeout after 30000ms', 'Timeout',
       '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432', '导出目录读不出来：EACCES exports/', 'exit code 4010']) {
-      expect(workFailureWords(error), error).not.toHaveProperty('plain');
+      const words = workErrorWords(error);
+      expect(workFailureWords(error), error).toEqual({ plain: words.said, next: words.next, said: error });
+      expect(words.said, error).not.toMatch(/连不上执行器/);
       expect(workFailureWords(error, notSignedIn), error).toEqual({ plain: login, said: error });
     }
     expect(workFailureWords('')).toEqual({});
@@ -463,8 +468,7 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
     const raw = 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a6219c51fa25ab65-SIN';
     expect(failed(raw, notSignedIn)).toMatchObject({ why: '上一轮失败：', said: raw, plain: login });
     // S7d 4: without the mark the same words are the executor's, and the line quotes their first sentence.
-    expect(failed(raw)).toMatchObject({ why: '上一轮失败：', said: raw, first: workFirstSentence(raw) });
-    expect(failed(raw)).not.toHaveProperty('plain');
+    expect(failed(raw)).toMatchObject({ why: '上一轮失败：', said: raw, plain: '执行时出错了', next: '展开下面的原文看具体是什么' });
     expect(failed('执行器没有给出错误信息')).toMatchObject({ why: '上一轮失败：执行器没有给出错误信息' });
     expect(failed('执行器没有给出错误信息')).not.toHaveProperty('said');
     expect(failed('执行器没有给出错误信息')).not.toHaveProperty('plain');
@@ -476,7 +480,7 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
       + `<details class="[^"]*"><summary>详细</summary><q class="[^"]*">${raw.replace(/[.?]/g, '\\$&')}</q></details>`));
     // S7c 1: a code of the network in what the executor said is the executor's own report. It is quoted, and nothing of ours is said over it.
     // S7d 3: it is one sentence, the line already says all of it, and nothing is folded under it.
-    expect(drawn('connect ECONNREFUSED 127.0.0.1:8443')).toMatch(/上一轮失败：<q[^>]*>connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/p><\/li>/);
+    expect(drawn('connect ECONNREFUSED 127.0.0.1:8443')).toMatch(/上一轮失败：执行器没在运行<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
     expect(drawn('connect ECONNREFUSED 127.0.0.1:8443')).not.toContain('连不上执行器');
     // Not open until asked for: a closed <details> shows its summary only.
     expect(drawn(raw, notSignedIn)).not.toMatch(/<details[^>]*\sopen/);
@@ -484,10 +488,9 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
 
   it('leaves an error it has no sentence for as the executor said it: its first sentence on the line as a quotation, the whole of it folded when it says more (S7c 1, S7d 3)', () => {
     const html = drawn('导出目录读不出来：EACCES exports/');
-    expect(html).toMatch(/<p class="[^"]*why[^"]*" data-yours="true">上一轮失败：<q class="[^"]*">导出目录读不出来：EACCES exports\/<\/q><\/p><\/li>/);
-    expect(html).not.toContain('详细');
+    expect(html).toMatch(/<p class="[^"]*why[^"]*" data-yours="true">上一轮失败：没有权限<\/p><details class="[^"]*"><summary>详细<\/summary><q class="[^"]*">导出目录读不出来：EACCES exports\/<\/q><\/details>/);
     const long = '导出目录读不出来。原因是 EACCES exports/，请检查目录权限\n  at export (file.js:10)';
-    expect(drawn(long)).toMatch(/上一轮失败：<q class="[^"]*">导出目录读不出来<\/q><\/p><details class="[^"]*"><summary>详细<\/summary><q class="[^"]*">导出目录读不出来。原因是 EACCES exports\/，请检查目录权限\n  at export \(file\.js:10\)<\/q><\/details>/);
+    expect(drawn(long)).toMatch(/上一轮失败：没有权限<\/p><details class="[^"]*"><summary>详细<\/summary><q class="[^"]*">导出目录读不出来。原因是 EACCES exports\/，请检查目录权限\n  at export \(file\.js:10\)<\/q><\/details>/);
   });
 
   it('does the same in 动态 for the update that ended the run, and leaves what a finished run said alone', () => {
@@ -496,10 +499,14 @@ describe('S7a 1.8 an executor\'s error the reader can act on is said in their wo
     expect(workEventWords(ended({ detail: 'HTTP 401 Unauthorized', failure: notSignedIn }), none))
       .toEqual({ who: '系统', title: '执行结束：失败', detail: '执行器没有登录，需要你先登录一次', said: 'HTTP 401 Unauthorized' });
     // S7d 4: the same words without the mark are what the executor said, and are shown as that.
-    expect(workEventWords(ended({ detail: 'HTTP 401 Unauthorized' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: 'HTTP 401 Unauthorized' });
-    // S7c 1: a code of the network in what the executor said stays what the executor said.
-    expect(workEventWords(ended({ detail: 'connect ECONNREFUSED 127.0.0.1:8443' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: 'connect ECONNREFUSED 127.0.0.1:8443' });
-    expect(workEventWords(ended({ detail: '导出目录读不出来：EACCES exports/' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: '导出目录读不出来：EACCES exports/' });
+    expect(workEventWords(ended({ detail: 'HTTP 401 Unauthorized' }), none)).toEqual({ who: '系统', title: '执行结束：失败', detail: '执行时出错了。展开下面的原文看具体是什么', said: 'HTTP 401 Unauthorized' });
+    // SPEC-UX4 7: a code of the network is said as what it comes to, and the executor's words are kept whole under it.
+    expect(workEventWords(ended({ detail: 'connect ECONNREFUSED 127.0.0.1:8443' }), none)).toEqual({
+      who: '系统', title: '执行结束：失败', detail: '执行器没在运行。在 Portal 里确认执行器已启动，再点再执行一轮', said: 'connect ECONNREFUSED 127.0.0.1:8443',
+    });
+    expect(workEventWords(ended({ detail: '导出目录读不出来：EACCES exports/' }), none)).toEqual({
+      who: '系统', title: '执行结束：失败', detail: '没有权限。去系统设置给 Portal 授权', said: '导出目录读不出来：EACCES exports/',
+    });
     // A run that finished its work reports what it did. A report that mentions a timeout it fixed is not an error.
     expect(workEventWords(ended({ source: 'self_report', title: '执行结束：完成', detail: '把请求的 timeout 从 5 秒改成了 30 秒' }), none).detail).toBe('把请求的 timeout 从 5 秒改成了 30 秒');
   });

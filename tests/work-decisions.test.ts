@@ -10,7 +10,7 @@ const endpoint = 'fixture';
 const human: WorkEventActor = { kind: 'human' };
 const being: WorkEventActor = { kind: 'being' };
 const roots: string[] = [];
-afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 }))); });
 
 const fields: WorkItemFields = { title: '归档改成按实际改动收', description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
 const options = [

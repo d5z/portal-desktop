@@ -7,7 +7,7 @@ import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
 import {AttachmentFileViewer} from './components/attachment-file-viewer';
 import {AttachmentImageViewer} from './components/attachment-image-viewer';
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppModel } from "./models/app";
 import { useModel } from "../shared/hooks/use-model";
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
@@ -42,6 +42,16 @@ export function App({ model }: { model: AppModel }) {
     frame = useRef<HTMLIFrameElement>(null);
   const chatPanel = useRef<HTMLElement>(null);
   const [chatWidth, setChatWidth] = usePanelWidth("chat", 640);
+  // A work pane beside the chat needs the window to be wide enough for both. Under 720 the chat stays a switch, not a column (SPEC-UX4 11).
+  const [workNarrow, setWorkNarrow] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 719px)").matches);
+  useEffect(() => {
+    const media = matchMedia("(max-width: 719px)");
+    const apply = () => setWorkNarrow(media.matches);
+    media.addEventListener("change", apply);
+    apply();
+    return () => media.removeEventListener("change", apply);
+  }, []);
+  const splitChat = app.view !== "chat" && app.chatSplitOpen && !(app.view === "work" && workNarrow);
   usePointerFocus();
   useChatBridge(app, frame);
   useEffect(() => app.start(), [app]);
@@ -140,12 +150,12 @@ export function App({ model }: { model: AppModel }) {
           {app.api.platform === 'darwin' && <div className="workspace-window-drag" aria-hidden="true" />}
           <WorkspaceNavigation app={app} />
           <div className="workspace-stage">
-            <div className={`workspace-content${app.view !== "chat" && app.chatSplitOpen ? " split-chat" : ""}`}>
-            <WorkspaceDrawer as="section" fluid ref={chatPanel} id="chat-view" className="view" open={app.view === "chat" || app.chatSplitOpen}
+            <div className={`workspace-content${splitChat ? " split-chat" : ""}`}>
+            <WorkspaceDrawer as="section" fluid ref={chatPanel} id="chat-view" className="view" open={app.view === "chat" || splitChat}
               style={{ "--chat-pane-width": `${chatWidth}px` } as import("react").CSSProperties}>
               <Topbar model={app} />
               <SceneRibbon model={app.workspace} />
-              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
+              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !splitChat} />
               <div
                 id="welcome"
                 hidden={!app.snapshot || app.snapshot.settings.hasToken}

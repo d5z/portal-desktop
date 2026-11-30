@@ -25,7 +25,7 @@ import type { WorkBoardData, WorkBoardItem, WorkPerson, WorkRun } from './work-b
 import {
   workSettings, workThresholdOptions, workTouchKinds,
   type WorkCriterion, type WorkDecision, type WorkDeliveryFile, type WorkEvent, type WorkEventActor, type WorkEventType, type WorkExecutionVersion,
-  type WorkGoal, type WorkSettingsView, type WorkSource, type WorkVerdict,
+  type WorkGoal, type WorkGoalOwnerDraft, type WorkSettingsView, type WorkSource, type WorkVerdict,
 } from './work-view';
 
 const minute = 60_000;
@@ -59,8 +59,8 @@ export function workSample(now: number): WorkBoardData {
   const goals: WorkGoal[] = [{
     id: 'goal_sample_site', title: '三月前把新版官网上线', outcome: '新访客能在首页看懂产品并完成注册。',
     acceptanceCriteria: ['首页、定价页、注册页全部换成新版'], status: 'active', version: 1,
-    createdAt: ago(20 * day), updatedAt: ago(20 * day),
-    history: [{ title: '三月前把新版官网上线', outcome: '新访客能在首页看懂产品并完成注册。', acceptanceCriteria: ['首页、定价页、注册页全部换成新版'], version: 1, at: ago(20 * day) }],
+    createdAt: ago(20 * day), updatedAt: ago(20 * day), owner: { kind: 'human', display: '你', since: ago(20 * day) },
+    history: [{ title: '三月前把新版官网上线', outcome: '新访客能在首页看懂产品并完成注册。', acceptanceCriteria: ['首页、定价页、注册页全部换成新版'], owner: { kind: 'human', display: '你' }, version: 1, at: ago(20 * day) }],
   }];
   const projects: WorkProject[] = [
     { id: 'proj_sample_site', name: '官网改版', directory: '/Users/you/Projects/site', createdAt: ago(20 * day), goalId: 'goal_sample_site' },
@@ -395,12 +395,13 @@ export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number)
     const sample = workSample(now);
     const ago = (milliseconds: number) => now - milliseconds;
     /** A goal as it was written, and, when it is done, as it was closed: the second version is the one with the conclusion. */
-    const goal = (id: string, title: string, outcome: string, at: number, closed?: { at: number; conclusion: string }): WorkGoal => ({
+    const goal = (id: string, title: string, outcome: string, at: number, owner: WorkGoalOwnerDraft, closed?: { at: number; conclusion: string }): WorkGoal => ({
       id, title, outcome, acceptanceCriteria: [], status: closed ? 'done' : 'active', version: closed ? 2 : 1, createdAt: at, updatedAt: closed?.at ?? at,
-      ...(closed ? { conclusion: closed.conclusion } : {}),
-      history: [{ title, outcome, acceptanceCriteria: [], version: 1, at },
-        ...(closed ? [{ title, outcome, acceptanceCriteria: [], conclusion: closed.conclusion, version: 2, at: closed.at }] : [])],
+      owner: { ...owner, since: at }, ...(closed ? { conclusion: closed.conclusion } : {}),
+      history: [{ title, outcome, acceptanceCriteria: [], owner, version: 1, at },
+        ...(closed ? [{ title, outcome, acceptanceCriteria: [], conclusion: closed.conclusion, owner, version: 2, at: closed.at }] : [])],
     });
+    const being: WorkGoalOwnerDraft = { kind: 'being', id: 't_sample_aqing', display: '阿青' };
     const projects: WorkProject[] = [
       ...sample.projects.map(project => project.id === 'proj_sample_billing' ? { ...project, goalId: 'goal_sample_billing' } : project),
       { id: 'proj_sample_support', name: '客服邮箱', directory: '/Users/you/Projects/support-mail', createdAt: ago(30 * day), goalId: 'goal_sample_support' },
@@ -425,14 +426,14 @@ export const workSampleCases: Record<'empty' | 'nogoal' | 'multi', (now: number)
       ...sample,
       goals: [
         ...sample.goals,
-        goal('goal_sample_billing', '把结算服务做稳', '月底结账那几天不出错，出了错能当天恢复。', ago(35 * day)),
-        goal('goal_sample_support', '把客服邮箱迁到新域名', '客户发到旧地址的信一封不丢。', ago(30 * day),
+        goal('goal_sample_billing', '把结算服务做稳', '月底结账那几天不出错，出了错能当天恢复。', ago(35 * day), being),
+        goal('goal_sample_support', '把客服邮箱迁到新域名', '客户发到旧地址的信一封不丢。', ago(30 * day), being,
           { at: ago(6 * day), conclusion: '迁完了：旧地址的来信都转到新地址，回信的签名也都换了。' }),
-        goal('goal_sample_reports', '弄清要不要自建报表', '有一个能照着办的结论：自建，还是买现成的。', ago(4 * day)),
-        goal('goal_sample_search', '弄清站内搜索要不要换', '知道搜索慢在哪儿，换不换有个说法。', ago(9 * day),
+        goal('goal_sample_reports', '弄清要不要自建报表', '有一个能照着办的结论：自建，还是买现成的。', ago(4 * day), being),
+        goal('goal_sample_search', '弄清站内搜索要不要换', '知道搜索慢在哪儿，换不换有个说法。', ago(9 * day), being,
           { at: ago(2 * day), conclusion: '不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。' }),
-        // Written two hours ago, with no task under it yet.
-        goal('goal_sample_replies', '弄清客服要不要上自动回复', '知道哪几类问题能自动回，上不上有个说法。', ago(2 * hour)),
+        // Written two hours ago, with no task under it yet, and nobody to push it: the reader left it for later.
+        goal('goal_sample_replies', '弄清客服要不要上自动回复', '知道哪几类问题能自动回，上不上有个说法。', ago(2 * hour), { kind: 'unclaimed' }),
       ],
       projects,
       items: [

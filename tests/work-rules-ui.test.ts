@@ -571,8 +571,8 @@ describe('1.4 what a top-level task hands over', () => {
     const board = await sampleBoard();
     const handed = block(titled(board, 'work_sample_hero'), 'handed');
     const text = said(handed);
-    expect(text).toContain('结论：Being 没写结论。 直接看下面的证据和成果。');
-    expect(handed).toMatch(/<strong>结论<\/strong>：Being 没写结论。<span[^>]*> 直接看下面的证据和成果。<\/span>/);
+    expect(text).toContain('结论：Being 交回时没写结论，可以在对话里让它补。 直接看下面的证据和成果。');
+    expect(handed).toMatch(/<strong>结论<\/strong>：Being 交回时没写结论，可以在对话里让它补。<span[^>]*> 直接看下面的证据和成果。<\/span>/);
     expect(text).toContain('第 2 版成果等你检查。');
     expect([...handed.matchAll(/<li><p><strong>第 (\d) 条<\/strong>/g)].map(match => match[1])).toEqual(['1', '2', '3']);
     // A check somebody judged shows the result and its evidence; one nobody has looked at says so.
@@ -597,7 +597,7 @@ describe('1.5 the decision card', () => {
     const decision = board.data.decisions.find(row => row.threshold)!;
     expect(decision.options).toEqual(workThresholdOptions(['outward']));
     const html = card(decision);
-    expect([...html.matchAll(/<li[^>]*><button[^>]*>([^<]+)<\/button><span>([^<]+)<\/span><\/li>/g)].map(match => [match[1], match[2]])).toEqual([
+    expect([...html.matchAll(/<li[^>]*><button[^>]*>([^<]*)(?:<span[^>]*>建议<\/span>)?<\/button><span>([^<]*)/g)].map(match => [match[1], match[2]])).toEqual([
       ['这次可以', '只放行这一次，马上按原样开工；下次碰到同样的事还会再问你。'],
       ['不行', '这次不开工；会告诉 Being，由它决定这件任务接下来怎么办。'],
       ['这一类以后你自己定', '这次马上按原样开工，并记成一条规则：这个项目里碰到「会被外面看到的」这种事，以后不用先问你；在「规则与设置」里随时能撤销。'],
@@ -622,9 +622,12 @@ describe('1.5 the decision card', () => {
     const line = card(decided, { told });
     expect(line).not.toContain('<article');
     // The question is one paragraph and the answer the next (S7a 1.7), so nothing stands between them once the tags are gone.
-    expect(line).toContain(`<p><strong>已定</strong>：${asked.question}</p><p>→ <strong>这次可以</strong>`);
-    expect(said(line)).toContain(`已定：${asked.question}→ 这次可以 · 你 · ${workClock(NOW)} · 已告诉 Being · ${workClock(NOW)}`);
-    expect(line).toMatch(new RegExp(`<span[^>]*role="status"> · 已告诉 Being · ${workClock(NOW)}</span>`));
+    expect(line).toContain(`<p><strong>已定</strong>：${asked.question}</p>`);
+    expect(line).toMatch(/data-chosen="true"[^>]*>.*?这次可以/);
+    expect(said(line)).toContain(`已定：${asked.question}`);
+    expect(said(line)).toContain(`这次可以你 · ${workClock(NOW)}`);
+    expect(said(line)).toContain(`已告诉 Being · ${workClock(NOW)}`);
+    expect(line).toMatch(new RegExp(`<span[^>]*role="status">已告诉 Being · ${workClock(NOW)}</span>`));
     // On the page, in the task: the same line.
     board.open(decided.workId!);
     expect(said(block(render(board), 'decision'))).toContain(`已告诉 Being · ${workClock(NOW)}`);
@@ -633,11 +636,11 @@ describe('1.5 the decision card', () => {
     const event = (wake: WorkEvent['wake']): WorkEvent => ({ ...board.data.events.at(-1)!, wake });
     const waiting = workTold([event({ class: 'needs_you' })], decided);
     expect(waiting).toEqual({ at: undefined, error: undefined, retrying: false });
-    expect(said(card(decided, { told: waiting }))).toContain(' · 正在告诉 Being…');
+    expect(said(card(decided, { told: waiting }))).toContain('正在告诉 Being…');
     expect(said(card(decided, { told: waiting }))).not.toContain('已告诉 Being');
     const failed = workTold([event({ class: 'needs_you', error: 'Being 连不上。', retryAt: NOW + 60_000 })], decided);
-    expect(said(card(decided, { told: failed }))).toContain(' · 还没有告诉到 Being：Being 连不上。过一会儿会自动再试。');
-    expect(said(card(decided, { told: workTold([event({ class: 'needs_you', error: 'Being 连不上' })], decided) }))).toMatch(/ · 还没有告诉到 Being：Being 连不上。(?!过一会儿)/);
+    expect(said(card(decided, { told: failed }))).toContain('还没有告诉到 Being：Being 连不上。过一会儿会自动再试。');
+    expect(said(card(decided, { told: workTold([event({ class: 'needs_you', error: 'Being 连不上' })], decided) }))).toMatch(/还没有告诉到 Being：Being 连不上。(?!过一会儿)/);
     // An answer with no update to read the telling from says nothing about it.
     expect(said(card(decided))).not.toMatch(/告诉/);
   });
@@ -686,7 +689,7 @@ describe('1.5 the decision card', () => {
     // The card folds into its line, and says the Being was told once it has been.
     await until(async () => { await board.sync(); return !!workTold(board.data.events, board.data.decisions.find(row => row.id === asked.id)!)?.at; }, 'the Being to be told of the answer');
     board.open(id);
-    expect(said(block(render(board), 'decision'))).toMatch(/已定：.*可以吗？→ 这一类以后你自己定 · 你 · [\d/: ]+ · 已告诉 Being · \d/);
+    expect(said(block(render(board), 'decision'))).toMatch(/已定：.*可以吗？.*?这一类以后你自己定.*?已告诉 Being/);
   });
 });
 
@@ -822,7 +825,7 @@ describe('words, and the keyboard', () => {
     const pricing = data.items.find(row => row.id === 'work_sample_pricing')!;
     expect(workHanded({ ...data, items: [{ ...pricing, criteria: [] }] }, { item: { ...pricing, criteria: [] }, state: 'waiting_check', version: 1 })!.checks).toEqual([]);
     const text = readable(pages.join('\n'));
-    for (const line of ['交给你看', 'Being 没写结论。', '拆成 2 件，全部做完。', '这一类以后你自己定', '已告诉 Being', '正在告诉 Being…', '还没有告诉到 Being'])
+    for (const line of ['交给你看', 'Being 交回时没写结论，可以在对话里让它补。', '拆成 2 件，全部做完。', '这一类以后你自己定', '已告诉 Being', '正在告诉 Being…', '还没有告诉到 Being'])
       expect(text, line).toContain(line);
     expect(found(text, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);

@@ -275,7 +275,14 @@ try {
   };
   const home=async()=>{
     await header.getByRole('button',{name:'Work 首页',exact:true}).click();
-    await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+    await page.getByRole('button',{name:'+ 新建',exact:true}).waitFor();
+  };
+  // SPEC-UX4 1: the sentence box is shut until 「+ 新建」. Opening it again when it is already open would shut it.
+  const openDispatch=async(target=page)=>{
+    const box=target.getByRole('form',{name:'一句话派任务',exact:true});
+    if(!await box.isVisible()) await target.getByRole('button',{name:'+ 新建',exact:true}).click();
+    await box.waitFor();
+    return box;
   };
   // SPEC-UX2：没有左边的四个视图了。「全部」是首页右上角的一个文字入口；已经在「全部」上就不用再点，开着任务详情时先回首页。
   // 加完项目目录，页面自己会落到「全部」并按那个项目筛好：这时候入口正在消失，点不到不算错，等到筛选出来就是到了。
@@ -298,7 +305,7 @@ try {
   };
   const errorToast=page.locator('#toast[data-tone="error"]:popover-open[role="alert"]');
   await page.waitForFunction(()=>window.workApp.work.snapshot&&window.workApp.work.snapshot.endpoint==='fixture-being');
-  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+  await page.getByRole('button',{name:'+ 新建',exact:true}).waitFor();
   if (process.env.PORTAL_WORK_GOALS_SCREENSHOT === '1') {
     // Two goals at once: each goal's states stay readable in the left rail, and one click switches the tasks beside it.
     const siteGoalId = await page.evaluate(async ({siteDirectory, billingDirectory}) => {
@@ -352,8 +359,8 @@ try {
       assert(layout.buttons.length>=2);
       assert(layout.rail.x+layout.rail.width<=layout.detail.x);
     }
-    assert(wide.buttons.some(label=>/把新版官网上线，在做 \d+ 个，等你 \d+ 个，等你检查 \d+ 个/.test(label)));
-    assert(wide.buttons.some(label=>/把结算服务做稳，在做 \d+ 个，等你 \d+ 个，等你检查 \d+ 个/.test(label)));
+    assert(wide.buttons.some(label=>/把新版官网上线，/.test(label)&&/件|还没有任务|都做完了/.test(label)));
+    assert(wide.buttons.some(label=>/把结算服务做稳，/.test(label)&&/件|还没有任务|都做完了/.test(label)));
     await page.setViewportSize({width:1440,height:900});
     console.log('Work goal rail screenshots written.');
     await app.close();
@@ -404,7 +411,7 @@ try {
   await connectionSettings.waitFor({state:'hidden'});
   // 派出即生效（D5）：没有确认卡。写那句话的时候什么都不写进 items，按「派出去」那一下才写。
   const sentence='让 Codex 把导出说明改成中文，做到三条标题都是中文';
-  const dispatchBox=page.getByRole('form',{name:'一句话派任务',exact:true});
+  const dispatchBox=await openDispatch();
   const dispatchInput=page.getByRole('textbox',{name:'一句话派任务',exact:true});
   const dispatchButton=dispatchBox.getByRole('button',{name:'派出去',exact:true});
   // 验：一个字都没写的时候「派出去」按不了。
@@ -438,7 +445,7 @@ try {
   assert.equal((await addingProject).status(),201);
   await projectFilter().locator('option',{hasText:'Design-System'}).waitFor({state:'attached'});
   await page.reload();
-  await page.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+  await page.getByRole('button',{name:'+ 新建',exact:true}).waitFor();
   await showAll();
   await projectFilter().locator('option',{hasText:'Town-Client'}).waitFor({state:'attached'});
   await projectFilter().locator('option',{hasText:'Design-System'}).waitFor({state:'attached'});
@@ -695,23 +702,23 @@ try {
   // Dispatch for real, then 留言 / 交接 / 现在的成果. Still no item write until 派出去.
   await home();
   assert.deepEqual(itemWrites,[]);
-  await dispatchInput.fill(sentence);
+  const sending=await openDispatch();
+  const sendingInput=sending.getByRole('textbox',{name:'一句话派任务',exact:true});
+  const sendingButton=sending.getByRole('button',{name:'派出去',exact:true});
+  await sendingInput.fill(sentence);
   assert.deepEqual(itemWrites,[]);
   const creation=page.waitForResponse(response=>response.url()==='beings://desktop/api/work/items'&&response.request().method()==='POST');
-  await dispatchButton.click();
+  await sendingButton.click();
   const createdItem=await (await creation).json();
   assert.equal(createdItem.title,'把导出说明改成中文');
   assert(itemWrites.some(line=>line.startsWith('POST ')));
-  // 验：派出即生效：按下去任务就有了，输入框下面一行说派出了什么、这句话缺了什么，输入框清空等下一句。
-  const dispatched=dispatchBox.getByRole('status');
-  await dispatched.waitFor();
-  assert.equal(await dispatched.textContent(),'已派出：「把导出说明改成中文」。没说在哪个目录里做，还没有开工。打开这张卡，去改或撤');
-  assert.equal(await dispatchInput.inputValue(),'');
+  // SPEC-UX4 1: 派出以后那一行收起来。缺了目录这件事写在任务自己的页面上（下面「没有指定。」）。
+  await sending.waitFor({state:'hidden'});
   await page.screenshot({path:path.join(output,'dispatch-sent-light.png')});
   // 验：这句话说了谁来做（Codex 执行、你负责）和怎么算做完，这两样已经写进任务；没说目录，所以没有开工：没有哪次写入是 runs。
   assert.deepEqual(itemWrites.map(line=>line.replace(createdItem.id,':id').replace('beings://desktop/api/work/','')),['POST items','POST items/:id/owner','POST items/:id/criteria']);
-  // 验：要改要撤都在这张卡上：那一行里的按钮打开的就是刚派出去的这件。
-  await dispatched.getByRole('button',{name:'打开这张卡，去改或撤',exact:true}).click();
+  // 验：要改要撤都在这张卡上：点刚派出去的那一行打开的就是这件。
+  await page.locator('button[data-row]').filter({hasText:'把导出说明改成中文'}).click();
   const sentDetail=page.getByRole('article',{name:'把导出说明改成中文',exact:true});
   await sentDetail.waitFor();
   const sentWhat=sentDetail.getByRole('region',{name:'要做什么',exact:true});
@@ -777,7 +784,7 @@ try {
     {id:'translate',label:'产品名也翻成中文',consequence:'标题全是中文，和界面上的写法对不上'},
   ];
   // 选项本身就是按钮（S6a 1.5）：按钮的名字是「A. 选项名」，不是另起的「选 A：…」。
-  const chooseButtons=[...choices.map(({label},index)=>`${'AB'[index]}. ${label}`),'先不决定'];
+  const chooseButtons=[`A. ${choices[0].label}建议`,`B. ${choices[1].label}`,'先不决定'];
   const retiredChooseButtons=choices.map(({label},index)=>`选 ${'AB'[index]}：${label}`);
   const openedDecision=await page.evaluate(async body=>{
     const response=await fetch('beings://desktop/api/work/decisions',{method:'POST',headers:{'Content-Type':'application/json','X-Being-Endpoint':'fixture-being','X-Work-Scene':'scene-main'},body:JSON.stringify(body)});
@@ -800,7 +807,7 @@ try {
   assert.equal(await decisionOptions.count(),2);
   for (const [index,{label,consequence}] of choices.entries()) {
     // 验：每个选项（A. / B.）下面写着选了它的后果。
-    assert.equal(await decisionOptions.filter({has:page.getByText(`${'AB'[index]}. ${label}`,{exact:true})}).getByText(consequence,{exact:true}).count(),1);
+    assert.equal(await decisionOptions.filter({has:page.getByRole('button',{name:chooseButtons[index],exact:true})}).getByText(consequence,{exact:false}).count(),1);
   }
   // 验：能按的是两个选项本身（「A. …」「B. …」）和「先不决定」，读出来的名字就是选项。
   for (const name of chooseButtons) assert.equal(await decisionCard.getByRole('button',{name,exact:true}).count(),1);
@@ -811,7 +818,7 @@ try {
   await page.screenshot({path:path.join(output,'decision-card-light.png')});
   // 验：每个选项按钮和它的后果在同一条里：按哪个会怎样，就写在那个按钮旁边。
   for (const [index,{consequence}] of choices.entries())
-    assert.equal(await decisionOptions.filter({has:page.getByRole('button',{name:chooseButtons[index],exact:true})}).getByText(consequence,{exact:true}).count(),1);
+    assert.equal(await decisionOptions.filter({has:page.getByRole('button',{name:chooseButtons[index],exact:true})}).getByText(consequence,{exact:false}).count(),1);
   const deciding=page.waitForResponse(response=>response.url()===`beings://desktop/api/work/decisions/${openedDecision.body.data.id}/decide`&&response.request().method()==='POST');
   await decisionCard.getByRole('button',{name:chooseButtons[0],exact:true}).click();
   const decidedReply=await deciding;
@@ -823,12 +830,12 @@ try {
   const decidedLine=decisionSection.getByRole('paragraph').filter({has:page.getByText('已定',{exact:true})});
   // 验：选完以后，这条决定在详情里收成一行「已定」。
   await decidedLine.waitFor();
-  // 验：那一行写着问题；选的是 A 的哪一项、是你定的，另起一行写在它下面（S7a 第 7 条）。
+  // 验：那一行写着问题。选中的那一项是实心按钮，名字整个在一行上（SPEC-UX4 2）。
   assert.equal(await decidedLine.textContent(),`已定：${question}`);
-  const chosenLine=decisionSection.getByRole('paragraph').filter({hasText:'→'});
-  assert((await chosenLine.textContent()).startsWith(`→ A. ${choices[0].label} · 你`));
-  // 验：选的那一项的名字整个在一行上，没有从中间折开。
-  assert.equal(await chosenLine.locator('strong').evaluate(node=>node.getClientRects().length),1);
+  const chosenLine=decisionSection.getByRole('button',{name:`已选：A. ${choices[0].label}。点开改主意`,exact:true});
+  await chosenLine.waitFor();
+  assert.equal(await chosenLine.getAttribute('data-chosen'),'true');
+  assert.equal(await chosenLine.evaluate(node=>node.getClientRects().length),1);
   await decidedLine.scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'decision-decided-light.png')});
   // 验：定了以后不能再选：这张卡收起来了。
@@ -902,20 +909,21 @@ try {
   // 标题故意写得长：窄分栏里一行放不下它，要截短的是标题，不是把整行撑出右边界（S7a 第 12 条）。
   const rerunTitle='清点导出目录里每一个文件的大小并且按从大到小排好';
   const writesBefore=itemWrites.length;
-  await dispatchInput.fill(`让内置 Subagent ${rerunTitle}（单独开一个空目录做），做到列出每个文件的大小`);
+  const rerunBox=await openDispatch();
+  await rerunBox.getByRole('textbox',{name:'一句话派任务',exact:true}).fill(`让内置 Subagent ${rerunTitle}（单独开一个空目录做），做到列出每个文件的大小`);
   // 验：没有确认卡：按「派出去」之前没有新的写入。
   assert.equal(await page.getByRole('form',{name:'派任务前确认',exact:true}).count(),0);
   assert.equal(itemWrites.length,writesBefore);
   const firstRun=runPosted();
-  await dispatchButton.click();
+  await rerunBox.getByRole('button',{name:'派出去',exact:true}).click();
   const firstRunReply=await firstRun;
-  // 验：谁来做、怎么算做完、在哪做都说了，派出去就开工：那一行只说派出了什么，没有哪样缺着。
-  await dispatchBox.getByRole('status').waitFor();
-  assert.equal(await dispatchBox.getByRole('status').textContent(),`已派出：「${rerunTitle}」。打开这张卡，去改或撤`);
+  // SPEC-UX4 1: 派出后收起。开工这件事由上面的 runs 请求证明，任务出现在列表里。
+  await rerunBox.waitFor({state:'hidden'});
+  await page.locator('button[data-row]').filter({hasText:rerunTitle}).waitFor();
   await page.screenshot({path:path.join(output,'dispatch-started-light.png')});
   // 验（S7a 第 12 条）：左边对话、右边任务的窄分栏里，任务行不横向溢出：列表区没有横向滚动，每一行、每一行上的时间和快捷动作都在列表区右边界以内。
   const narrowFit=await page.evaluate(()=>{
-    const main=document.querySelector('form[aria-label="一句话派任务"]').parentElement;
+    const main=document.querySelector('[role="group"][aria-label="任务列表"]');
     const right=main.getBoundingClientRect().right-parseFloat(getComputedStyle(main).paddingRight);
     const rows=[...main.querySelectorAll('li[data-state]')];
     const ends=rows.flatMap(row=>[...row.firstElementChild.lastElementChild.children]);
@@ -963,8 +971,9 @@ try {
   assert.deepEqual(await readRerun(),{uiState:'waiting_you',label:'等你',runIds:['sub_rerun_1'],waitingFor:null,ended:[['sub_rerun_1','failed']]});
   // 验：详情的状态变成「等你」。
   assert.equal((await rerunState.textContent()).trim(),'等你');
-  // 验：标题下面那一行写的是上一轮失败，后面是执行器的原话。
-  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),`上一轮失败：${rerunError}`);
+  // SPEC-UX4 7: 标题下面那一行是人话，执行器的原话收在「详细」里。
+  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),'上一轮失败：没有权限。去系统设置给 Portal 授权');
+  assert.equal(await rerunHead.locator('details q').textContent(),rerunError);
   // 验：已经跑过 1 轮，所以按钮叫「再执行一轮」，轮数还是 1。
   assert.equal(await rerunHead.getByText('已经跑了 1 轮').count(),1);
   // 验：跑过一轮的任务不给「开始执行」。
@@ -974,14 +983,13 @@ try {
   // 验：按钮是能按的，没有被禁用。
   assert.equal(await rerunButton.isEnabled(),true);
   await rerunHead.getByRole('button',{name:/^负责人：/}).focus();
-  // S7d 第 3 条：执行器的原话就这一句，标题下面那一行已经是全文，不再折一个「详细」（S7c 时这里有一个，Tab 要多按一下）。
-  assert.equal(await rerunHead.locator('details').count(),0);
-  assert.equal(await rerunHead.locator('p q').textContent(),rerunError);
   await page.keyboard.press('Tab');
   // D1 §3：每个任务的标题下面那一行末尾都有「归到一个目标…」，它排在负责人后面，所以先落在它上面。
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),'归到一个目标…');
   await page.keyboard.press('Tab');
-  // 验：键盘走得到它：再按一下 Tab，焦点就落在「再执行一轮」上，中间没有别的东西。
+  // SPEC-UX4 7: 「详细」收着执行器的原话，它在「再执行一轮」前面，是一个 Tab 停靠点。
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'详细');
+  await page.keyboard.press('Tab');
   assert.equal(await rerunButton.evaluate(button=>document.activeElement===button),true);
   const secondRun=runPosted();
   await page.keyboard.press('Enter');
@@ -1007,8 +1015,8 @@ try {
   const refusedError=`${refusedFirst}. 接口没有起来，我什么都没改。`;
   Object.assign(tasks.find(task=>task.id==='sub_rerun_2'),{status:'failed',error:refusedError,endedAt:Date.now()});
   await rerunButton.waitFor();
-  // 验：标题下面那一行是「上一轮失败：」加执行器原话的首句。
-  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),`上一轮失败：${refusedFirst}`);
+  // SPEC-UX4 7: 这一行是「执行器没在运行」，原话整段在「详细」里，不说「连不上执行器」。
+  assert.equal(await rerunHead.locator('p').filter({hasText:'上一轮失败：'}).textContent(),'上一轮失败：执行器没在运行。在 Portal 里确认执行器已启动，再点再执行一轮');
   // 验：这一页上哪里都没有「连不上执行器」。
   assert.equal(await rerunDetail.getByText('连不上执行器').count(),0);
   const rerunSaid=rerunHead.locator('details');
@@ -1026,14 +1034,13 @@ try {
   const rerunRounds=rerunDetail.locator('section[data-section="history"] details').filter({has:page.locator('summary strong')});
   assert.equal(await rerunRounds.count(),2);
   await rerunRounds.nth(1).locator('summary').first().click();
-  assert.equal(await rerunRounds.nth(1).locator('> p q').isVisible(),true);
-  assert.equal(await rerunRounds.nth(1).locator('> p q').textContent(),refusedFirst);
+  assert.match(await rerunRounds.nth(1).locator('> p').first().textContent(),/执行器没在运行/);
   assert.equal(await rerunRounds.nth(1).locator('details summary').textContent(),'详细');
   assert.equal(await rerunRounds.nth(1).locator('details q').isVisible(),false);
   assert.equal(await rerunRounds.nth(1).locator('details q').textContent(),refusedError);
   await rerunRounds.nth(0).locator('summary').first().click();
-  assert.equal(await rerunRounds.nth(0).locator('> p q').textContent(),rerunError);
-  assert.equal(await rerunRounds.nth(0).locator('details').count(),0);
+  assert.match(await rerunRounds.nth(0).locator('> p').first().textContent(),/没有权限/);
+  assert.equal(await rerunRounds.nth(0).locator('details q').textContent(),rerunError);
   await rerunRounds.nth(1).scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'run-error-rounds-light.png')});
   await home();
@@ -1061,7 +1068,10 @@ try {
   assert.equal(await page.evaluate(()=>localStorage.getItem('work.home.lens')),null);
   assert.deepEqual(await pressed(),['true','false']);
   assert.equal(await page.locator('section[data-group="goal"]').count(),0);
-  assert.equal(await page.getByRole('region',{name:'Work',exact:true}).getByText('社区开放日准备',{exact:true}).count(),0);
+  // SPEC-UX4 12b.3: 按进度里，没任务的在做目标写在「正在做」末尾，不再从这一看里消失。
+  const bare=page.locator('[data-bare]');
+  await bare.waitFor();
+  assert.match(await bare.textContent(),/还没有任务的目标：社区开放日准备/);
   // 验：切到「按目标」，这个目标是一组（SPEC-UX2c §1 的意思不变：刚建的目标在首页找得到、加得进任务），写着「还没有任务」，下面是「在这件事下加一项」。
   await byGoals.click();
   assert.deepEqual(await pressed(),['false','true']);
@@ -1098,7 +1108,7 @@ try {
   assert.equal(goalProject.status(),201);
   assert.deepEqual(goalProject.request().postDataJSON(),{directory:goalDirectory,goalId:goal.id});
   await goalView.getByRole('button',{name:'Open-Day',exact:true}).waitFor();
-  await goalView.getByText('还没有任务',{exact:true}).waitFor();
+  await goalView.getByRole('region',{name:'目标总览',exact:true}).getByText('还没有任务',{exact:true}).waitFor();
   await goalView.getByLabel('已有项目',{exact:true}).selectOption({label:'Design-System'});
   const linkingProject=page.waitForResponse(response=>response.url().includes('/api/subagent/projects/')&&response.request().method()==='PATCH');
   await goalView.getByRole('button',{name:'关联项目',exact:true}).click();
@@ -1182,7 +1192,7 @@ try {
   app=await launchDesktop(launch);
   const reopened=await app.firstWindow();reopened.setDefaultTimeout(12000);
   const reopenedErrors=[];reopened.on('pageerror',error=>reopenedErrors.push(error.message));
-  await reopened.getByRole('textbox',{name:'一句话派任务',exact:true}).waitFor();
+  await reopened.getByRole('button',{name:'+ 新建',exact:true}).waitFor();
   const lensAgain=reopened.getByRole('group',{name:'看法',exact:true});
   // 验：没有人点过任何东西，首页就是「按目标」：按钮按下的是它，列表是目标的组，没有按进度的三组。
   assert.deepEqual([await lensAgain.getByRole('button',{name:'按进度',exact:true}).getAttribute('aria-pressed'),await lensAgain.getByRole('button',{name:'按目标',exact:true}).getAttribute('aria-pressed')],['false','true']);

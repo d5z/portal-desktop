@@ -10,7 +10,7 @@ const endpoint = 'fixture';
 const human: WorkEventActor = { kind: 'human' };
 const being: WorkEventActor = { kind: 'being' };
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 }))); });
 
 /** The state as the task service derives it: from the item's finished runs, not from anything stored. */
 const derived = (item: WorkItem) => workItemState(item, { runs: (item.executions || []).map(run => ({ status: run.status, at: run.at })) });
@@ -128,5 +128,5 @@ it('archives the files and records who registered them, then judges the new vers
     const selfReported = JSON.parse(await current.context(`deliver ${JSON.stringify({ item_id: other.id, summary: '修好了', files: [] })}`, undefined, 'scene'));
     expect(selfReported.data.delivery).toMatchObject({ version: 1, source: 'self_report', registeredBy: 'being', files: [] });
     expect(selfReported.data.item).toMatchObject({ uiState: 'waiting_check', latestDelivery: { source: 'self_report', registeredBy: 'being' } });
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });

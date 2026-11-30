@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { workCatchUpText, workClock, type WorkCatchUp, type WorkEventWords, type WorkProblem } from '../models/work-board';
+import { workClock, type WorkCatchUp, type WorkEventWords, type WorkProblem } from '../models/work-board';
 import { WorkMore } from './work-task-card';
 import styles from './work-board.module.scss';
 
@@ -18,17 +18,11 @@ export function WorkCatchUpBanner({ catchUp, titleOf, wordsOf, onToggle, onDismi
   wordsOf: (event: WorkCatchUp['events'][number]) => WorkEventWords;
   onToggle: () => void; onDismiss: () => void; onRetry: () => void; onOpen: (workId: string) => void;
 }) {
-  return <section className={styles.catchUp} aria-label="新动态" data-failed={!!catchUp.problem || undefined}>
-    <div className={styles.catchUpLine} role="status">
-      <button type="button" className={styles.catchUpToggle} aria-expanded={catchUp.open} aria-controls="work-catch-up-list"
-        disabled={!catchUp.events.length} onClick={onToggle}>
-        <span className={styles.catchUpMark} aria-hidden="true">{catchUp.open ? '▾' : '▸'}</span>{workCatchUpText(catchUp)}
-      </button>
-      {catchUp.problem && <span className={styles.catchUpWhy}>（{catchUp.problem.why.replace(/[。.！!\s]+$/, '')}）。{catchUp.problem.next}</span>}
-      {catchUp.problem && <button type="button" onClick={onRetry}>再试一次</button>}
-      <button type="button" onClick={onDismiss}>知道了</button>
-    </div>
-    <ol id="work-catch-up-list" className={styles.catchUpList} hidden={!catchUp.open}>
+  // The count is a link on the line over the page (`onToggle` lives there). Opened, this is only the list, and 「知道了」 is at its bottom (SPEC-UX4 5).
+  void onToggle;
+  return <section id="work-catch-up" className={styles.catchUp} aria-label="新动态" role="status" aria-expanded={catchUp.open} data-failed={!!catchUp.problem || undefined}>
+    {catchUp.problem && <p className={styles.catchUpWhy}>（{catchUp.problem.why.replace(/[。.！!\s]+$/, '')}）。{catchUp.problem.next}</p>}
+    <ol className={styles.catchUpList}>
       {catchUp.events.map(event => {
         const words = wordsOf(event);
         return <li key={event.id}>
@@ -39,5 +33,9 @@ export function WorkCatchUpBanner({ catchUp, titleOf, wordsOf, onToggle, onDismi
         </li>;
       })}
     </ol>
+    <div className={styles.catchUpFoot}>
+      {catchUp.problem && <button type="button" onClick={onRetry}>再试一次</button>}
+      <button type="button" onClick={onDismiss}>知道了</button>
+    </div>
   </section>;
 }

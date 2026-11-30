@@ -1,7 +1,7 @@
 // Review-only entry: the Work board exactly as the desktop client renders it, served by `build:web`.
 // The task service is not reachable from a browser, so the board shows its labelled sample tasks.
 // `?case=empty`, `?case=nogoal` and `?case=multi` show the sample in its other shapes (`workSampleCases`).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../desktop/renderer/app/styles.scss";
 import { WorkModel } from "../desktop/renderer/app/models/work";
@@ -36,8 +36,37 @@ class PreviewWork extends WorkModel {
 
 const work = new PreviewWork();
 work.configure("preview");
-const sample = new URLSearchParams(location.search).get("case") || "";
-const board = new WorkBoardModel(work, Date.now, Object.hasOwn(workSampleCases, sample) ? workSampleCases[sample as keyof typeof workSampleCases] : undefined);
+const params = new URLSearchParams(location.search);
+const sample = params.get("case") || "";
+/** The backup task, with the executor's words replaced by a refused connection, so the detail can be shot saying what that comes to. */
+const refused = (now: number) => {
+  const data = workSampleCases.multi(now);
+  const error = "connect ECONNREFUSED 127.0.0.1:8443";
+  return {
+    ...data,
+    runs: data.runs.map(row => row.id === "sub_sample_backup_1" ? { ...row, error } : row),
+    events: data.events.map(event => event.workId === "work_sample_backup" && event.type === "run_finished" ? { ...event, detail: error } : event),
+  };
+};
+/** The multi sample, plus the update that told the Being the billing goal is its own. */
+const told = (now: number) => {
+  const data = workSampleCases.multi(now);
+  const at = now - 35 * 24 * 60 * 60 * 1000;
+  const seq = Math.max(0, ...data.events.map(event => event.seq)) + 1;
+  return {
+    ...data,
+    events: [...data.events, {
+      seq, id: "event_sample_goal_told", type: "goal_created" as const, at, workId: "",
+      actor: { kind: "human" as const, display: "你" }, source: "human_confirmed" as const,
+      cause: { kind: "goal" as const, ref: "goal_sample_billing", by: "human" as const, what: "created" as const },
+      title: "新建目标：把结算服务做稳", readAt: now,
+      wake: { class: "needs_you" as const, sceneId: "desktop-main", at },
+    }],
+  };
+};
+const sampleOf = sample === "refused" ? refused : sample === "told" ? told
+  : Object.hasOwn(workSampleCases, sample) ? workSampleCases[sample as keyof typeof workSampleCases] : undefined;
+const board = new WorkBoardModel(work, Date.now, sampleOf);
 work.board = board;
 void board.load();
 board.watch();
@@ -47,6 +76,14 @@ function Preview() {
   const [said, setSaid] = useState("");
   useModel(board);
   useModel(work);
+  useEffect(() => {
+    const goal = params.get("goal");
+    const open = params.get("open");
+    if (goal) work.openGoals(goal);
+    if (open) board.open(open);
+    if (params.get("add") === "goal") board.setAdding("goal");
+    if (params.get("add") === "task") board.setAdding("task");
+  }, [board.loaded]);
   const goals = work.panel === "goals";
   // The desktop client has 返回 in its title bar, and the title of what is open next to it. Here 返回 is the way out
   // of a task, of 「规则与设置」, of 全部 and of the page of a goal.
@@ -89,6 +126,7 @@ function Preview() {
           <WorkGoalsPanel
             work={work}
             tasks={board.tasks}
+            events={board.data.events}
             openProject={id => {
               board.showProject(id);
               work.openPanel("items");

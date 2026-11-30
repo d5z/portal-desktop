@@ -9,7 +9,7 @@ import type { WorkItemFields } from '../desktop/shared/work';
 const endpoint = 'fixture';
 const roots: string[] = [];
 const directory = async () => { const root = await mkdtemp(path.join(os.tmpdir(), 'work-events-')); roots.push(root); return root; };
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 }))); });
 
 const progress = (title: string, extra: Partial<WorkEventInput> = {}): WorkEventInput => ({ type: 'work_updated', actor: { kind: 'system' }, source: 'external_receipt', title, ...extra });
 const fields: WorkItemFields = { title: '整理归档', description: '', projectId: '', goalId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };

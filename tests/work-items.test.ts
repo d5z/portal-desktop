@@ -25,7 +25,7 @@ it('answers board pipes with a copyable client command and still runs board with
       }
     }
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -52,7 +52,7 @@ it('identifies unquoted pipes for task verbs while preserving pipes in JSON stri
     const note = JSON.parse(await network.task('note {"title":"left | right"}'));
     expect(note, JSON.stringify(note)).toMatchObject({ ok: true, title: 'left | right' });
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -200,7 +200,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     // SPEC-D1 §2: the tasks of a goal are the ones that name it, listed flat with how many are done; `projects` are the directories that give new tasks this goal.
     expect(JSON.parse(await network.context(`goal ${goal.id}`))).toMatchObject({ version: 2, done: 1, total: 1, waiting: 0,
       tasks: [{ id: item.id, projectId: project.id, uiState: 'done', label: '已做完', acceptedDeliveryVersion: 2 }], projects: [{ id: project.id }] });
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('archives a result when its task starts and finishes during a ledger read', async () => {
@@ -248,7 +248,7 @@ it('archives a result when its task starts and finishes during a ledger read', a
     const [outcome] = await command(`results ${item.id}`);
     expect(outcome).toMatchObject({ uiState: 'waiting_check', label: '等你检查', result: { deliveryVersion: 1, files: [{ source: html }] } });
     expect(await readFile(outcome.result.files[0].path, 'utf8')).toBe('<h1>照片墙</h1>');
-  } finally { resumeLedgerRead(); await collecting; await rm(directory, { recursive: true, force: true }); }
+  } finally { resumeLedgerRead(); await collecting; await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
@@ -289,7 +289,7 @@ it('allows a fresh launch only after the original Portal admission is proven abs
     expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried', status: 'started' });
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('makes a persisted result available while notification delivery is still pending', async () => {
@@ -325,7 +325,7 @@ it('makes a persisted result available while notification delivery is still pend
   } finally {
     finish();
     await publishing;
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -528,7 +528,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(await removed.json()).toEqual({ id: child.id });
     expect((await request(`work/items/${child.id}`)).status).toBe(404);
     expect(await (await request(`work/items/${grandchild.id}`)).json()).toMatchObject({ parentId: plan.id });
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('finds a late launch after the Being command stops waiting and replays the same receipt', async () => {
@@ -584,7 +584,7 @@ it('finds a late launch after the Being command stops waiting and replays the sa
   } finally {
     release();
     vi.useRealTimers();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -708,7 +708,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted[6].executor).toBe('deepseek');
     expect(submitted[6].brief).toContain(rule.instruction);
     expect((await restarted.snapshot()).items?.find(item => item.id === inherited.id)?.handoff).toMatchObject({ status: 'started', runId: submitted[6].id });
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('reads a file saved before events, decisions and verdicts existed and adds them on its first write', async () => {
@@ -757,7 +757,7 @@ it('reads a file saved before events, decisions and verdicts existed and adds th
     const restarted = new WorkItems(path.join(root, 'work-projects', 'items'));
     expect(await restarted.events(endpoint)).toMatchObject({ events: [{ seq: 1 }, { seq: 2, type: 'verdict_recorded' }], latest: 2 });
     expect((await restarted.read(endpoint)).verdicts).toHaveLength(1);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('serves owner, waiting, criteria, verdicts, completion and cancellation, and records each change as an event', async () => {
@@ -962,7 +962,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     expect((await send(`work/items/${id}/owner`, 'PATCH', '{}', false)).status).toBe(405);
     expect((await send('work/events', 'POST', '{}', false)).status).toBe(405);
     expect((await send(`work/items/${id}/unknown`, 'POST', '{}', false)).status).toBe(404);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a store that cannot be written as missing write permission', async () => {
@@ -980,7 +980,7 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a s
     expect([response.status, body.ok, body.error.code]).toEqual([500, false, 'unspecified']);
     expect(body.error.message).toMatch(/^没有写权限：.+\.json\.tmp$/);
     expect(body.error.message).toContain(store);
-  } finally { await chmod(store, 0o700); await rm(root, { recursive: true, force: true }); }
+  } finally { await chmod(store, 0o700); await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 function workdirFixture(root: string, answer: (id: string) => Response = id => Response.json({ task_id: id })) {
@@ -1049,7 +1049,7 @@ it('runs an isolated task in an empty directory of its own and delivers the file
     expect((await request(`work/events?workId=${item.id}`)).body.data.events.at(-1)).toMatchObject({ type: 'delivery_ready', title: '成果就绪：第 1 版，2 个文件' });
     // The output stays where the run left it.
     expect((await readdir(workdir)).sort()).toEqual(['node_modules', 'notes.txt', 'out']);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('removes the unused directory of an isolated launch the executor refused', async () => {
@@ -1061,7 +1061,7 @@ it('removes the unused directory of an isolated launch the executor refused', as
     expect(await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' })).toEqual({ status: 409, body: { error: 'executor busy' } });
     expect(launched).toHaveLength(1);
     expect(await readdir(path.join(root, 'runs'))).toEqual([]);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('names the real reason a run directory cannot be used', async () => {
@@ -1092,7 +1092,7 @@ it('names the real reason a run directory cannot be used', async () => {
     expect(await request(`work/items/${unplaced.id}/runs`, 'POST', { scene_id: 'scene' })).toMatchObject({ status: 400, body: { error: '请先为工作选择项目目录。' } });
     expect(launched).toEqual([]);
     for (const reply of [missing, refused]) expect(JSON.stringify(reply.body)).not.toMatch(/重启|更新/);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a runs folder that cannot be written as missing write permission', async () => {
@@ -1108,7 +1108,7 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a r
     expect(reply.body.error).toMatch(/^没有写权限：.+。请检查这个位置的写权限。$/);
     expect(reply.body.error).toContain(runs);
     expect(launched).toEqual([]);
-  } finally { await chmod(runs, 0o700); await rm(root, { recursive: true, force: true }); }
+  } finally { await chmod(runs, 0o700); await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('shows a failed run as waiting for you with the executor\'s own error until a new run starts', async () => {
@@ -1134,7 +1134,7 @@ it('shows a failed run as waiting for you with the executor\'s own error until a
     Object.assign(tasks[1], { status: 'done', endedAt: Date.now() });
     await network.collectResults();
     expect(await item()).toMatchObject({ uiState: 'waiting_check', label: '等你检查', nextActor: 'you', stateReason: '第 1 版成果还有 1 条检查没看' });
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('starts a new launch when a returned task is run again without request_id, and reuses the launch while it is still running', async () => {
@@ -1170,7 +1170,7 @@ it('starts a new launch when a returned task is run again without request_id, an
     // Repeating that new run while it is running still returns it instead of dispatching a third.
     expect(await run()).toMatchObject({ status: 200, body: { request_id: redoId, task_id: 'sub_run2', reused: true } });
     expect(launched).toHaveLength(2);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('says a Portal lacks the Work interface only when its capability file is missing, and names any other file failure', async () => {
@@ -1203,7 +1203,7 @@ it('says a Portal lacks the Work interface only when its capability file is miss
     const denied = await request(`work/items/${id}/criteria`, 'POST', { text: '首页能打开' });
     expect(denied.status).toBe(500);
     expect(denied.body.error.message).toMatch(new RegExp(`^没有写权限：${store.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/.+\\.tmp$`));
-  } finally { await chmod(path.join(root, 'work-projects', 'items'), 0o700).catch(() => undefined); await rm(root, { recursive: true, force: true }); }
+  } finally { await chmod(path.join(root, 'work-projects', 'items'), 0o700).catch(() => undefined); await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 it('records a deferred decision, a run that could not start and a deleted task as events the Being can read from a seq', async () => {
@@ -1236,5 +1236,5 @@ it('records a deferred decision, a run that could not start and a deleted task a
     expect((await events({ since: since + 4 })).events.map((event: { type: string }) => event.type)).toEqual(['work_deleted']);
     expect((await request(`work/events?since=${since + 1}`)).body.data.events.map((event: { type: string }) => event.type)).toEqual(['decision_deferred', 'threshold_passed', 'run_failed_to_start', 'work_deleted']);
     expect(await network.context('events {"since":-1}', undefined, 'scene').catch(error => error.message)).toBe('since 必须是 0 到 9007199254740991 之间的整数。');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });

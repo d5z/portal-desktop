@@ -37,12 +37,14 @@ const notice = '【客户端场景与 Portal：桌面·测试；场景 ID：desk
 const fields = { title: '做活动报名页', description: '', projectId: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '' };
 const encoder = new TextEncoder();
 // S3 1.9 (1): the count line is the Being's view. 等人 is what a person sees as 等你 and 等你检查, and 在做 is counted on its own.
-const countLine = (queued: number, person: number, others: number, doing = 0) => `另外：排队 ${queued} 件，在做 ${doing} 件，等人 ${person} 件，等别人 ${others} 件`;
+// UX4 §1b: what a person did to a task or a goal on the page since the Being last gave an account is counted at the end of it.
+const countLine = (queued: number, person: number, others: number, doing = 0, byPerson = 0) =>
+  `另外：排队 ${queued} 件，在做 ${doing} 件，等人 ${person} 件，等别人 ${others} 件${byPerson ? `；人在页面上改了 ${byPerson} 处（@task events 看）` : ''}`;
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 })));
 });
 
 /** The task service on a store in a temporary directory, the chat proxy in front of a stub Being, and Portal as a list of what it was told. */
@@ -199,9 +201,10 @@ describe('1.2 workHere', () => {
       '1. 提交后能收到确认邮件：没判',
       '卡在谁：排队中——Being 负责，还没有开始',
       '上一轮去向：还没交代过',
-      countLine(0, 0, 0),
+      // The person made the three tasks of the chain on the page, and the Being has given no account since.
+      countLine(0, 0, 0, 0, 3),
     ]);
-    expect(count).toBe(countLine(0, 0, 0));
+    expect(count).toBe(countLine(0, 0, 0, 0, 3));
     expect(others).toEqual({ queued: 0, doing: 0, waitingPerson: 0, waitingOthers: 0 });
   });
 
@@ -285,9 +288,9 @@ describe('1.2 workHere', () => {
   it('5. is the count line alone when no task is in the Being\'s hands', async () => {
     const { task, claim, putback, here, raw, person } = await service();
     expect(await here()).toEqual({ text: countLine(0, 0, 0), others: { queued: 0, doing: 0, waitingPerson: 0, waitingOthers: 0 }, count: countLine(0, 0, 0) });
-    // A task nobody gave to the Being is not counted either: the line counts what this Being owns.
+    // A task nobody gave to the Being is not counted either: the line counts what this Being owns. That a person made one is.
     await task({ title: '隔壁组的事' });
-    expect((await here()).text).toBe(countLine(0, 0, 0));
+    expect((await here()).text).toBe(countLine(0, 0, 0, 0, 1));
     const id = await task({ title: '做活动报名页' });
     await claim(id);
     expect((await here()).held).toMatchObject({ id });
@@ -298,7 +301,8 @@ describe('1.2 workHere', () => {
     expect(JSON.parse(await raw('here'))).toEqual(after);
     // A closed task is counted nowhere.
     expect((await person(`items/${id}/cancel`, 'POST', { reason: '不办了' })).status).toBe(200);
-    expect((await here()).text).toBe(countLine(0, 0, 0));
+    // That the person cancelled it is one thing done on the page since the Being's account.
+    expect((await here()).text).toBe(countLine(0, 0, 0, 0, 1));
   });
 
   it('6. names no task but the one in hand and the layers above it: the others have no title and no ID in it', async () => {
@@ -311,7 +315,7 @@ describe('1.2 workHere', () => {
     await claim(ids[1]);
 
     const output = await raw('here');
-    expect(JSON.parse(output).text.split('\n').at(-1)).toBe(countLine(1, 1, 1));
+    expect(JSON.parse(output).text.split('\n').at(-1)).toBe(countLine(1, 1, 1, 0, 2));
     for (const title of ['整理活动照片', '催供应商报价', '定年会菜单', '隔壁组的采购单', '供应商', '餐厅']) expect(output).not.toContain(title);
     for (const id of Object.values(other)) expect(output).not.toContain(id);
     // A layer above is named by its title, never by its ID: the Being acts on the item in hand.
@@ -645,12 +649,12 @@ describe('1.6 a wake-up', () => {
     const c = await task({ title: '订会议室', acceptanceCriteria: '会议室订到了' });
     await claim(c);
     // Both other tasks had their check returned and wait to be done again, which the line counts under 排队.
-    expect(await woken(b)).toBe(countLine(2, 0, 0));
+    expect(await woken(b)).toBe(countLine(2, 0, 0, 0, 1));
     // And a wake-up about the task in hand tells it.
     await deliver(c);
     const third = await woken(c);
     expect(third.split('\n')[0]).toBe(`目标：「订会议室」（${c}）`);
-    expect(third.split('\n').at(-1)).toBe(countLine(2, 0, 0));
+    expect(third.split('\n').at(-1)).toBe(countLine(2, 0, 0, 0, 1));
     for (const text of [first, third]) expect(text.length).toBeLessThanOrEqual(workHereCap);
   });
 });

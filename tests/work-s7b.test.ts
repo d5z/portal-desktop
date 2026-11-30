@@ -8,7 +8,7 @@ import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/co
 import { workListed, workPlace } from './support/work-home';
 import { WorkCatchUpBanner } from '../desktop/renderer/app/components/work-notices';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { WorkBoardModel, workDraftFromSentence, workEventWords, workFailureWords, workOwnerReason, workSourceLabels, type WorkBoardViewId, type WorkPerson } from '../desktop/renderer/app/models/work-board';
+import { WorkBoardModel, workDraftFromSentence, workErrorWords, workEventWords, workFailureWords, workOwnerReason, workSourceLabels, type WorkBoardViewId, type WorkPerson } from '../desktop/renderer/app/models/work-board';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 import { workDispatchedTo, workNamed, workStartButton, workUiStates, workUpdateWords, type WorkDecision, type WorkEvent } from '../desktop/shared/work';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
@@ -138,7 +138,7 @@ describe('S7b 1.1 a task given away says so in its reason', () => {
     // What a person reads on the two cards. The whole sentence of DECISION-S7a-report 8.1 is on the first.
     await board.load();
     const html = show(board, 'all');
-    expect(reasons(cards(html).get('整理上次活动的照片')!)).toEqual([`交出来等人接：${reason}。还没有人负责。点「待认领」，交给自己或别人。`]);
+    expect(reasons(cards(html).get('整理上次活动的照片')!)).toEqual([`交出来等人接：${reason}。还没有人负责，打开它交给自己或别人`]);
     expect(reasons(cards(html).get('核对报名名单')!)).toEqual(['放回排队：先做急的，下午接着做']);
     expect([...cards(html).values()].map(card => [/data-state="([^"]*)"/.exec(card)![1], /<span class="[^"]*state[^"]*" data-state="queued">.*?<\/svg>([^<]*)</s.exec(card)?.[1]])).toEqual([['queued', '排队中'], ['queued', '排队中']]);
     // The record keeps that it was given away as a field of the update, and the item keeps it with where its last turn went.
@@ -343,7 +343,11 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
     for (const error of [
       'connect ETIMEDOUT 104.18.7.192:443', 'connect ECONNREFUSED 127.0.0.1:8443', 'read ECONNRESET', 'getaddrinfo ENOTFOUND api.openai.com', 'getaddrinfo EAI_AGAIN api.openai.com',
       'Connection timed out', 'Request timed out.', 'socket hang up: the socket timed out', 'network request timed out after 30s', 'stream error: request to https://api.openai.com/v1/responses timed out',
-    ]) expect(workFailureWords(error), error).not.toHaveProperty('plain');
+    ]) {
+      const words = workErrorWords(error);
+      expect(workFailureWords(error), error).toEqual({ plain: words.said, next: words.next, said: error });
+      expect(words.said, error).not.toMatch(/连不上执行器/);
+    }
   });
 
   it('does not say it of an executor whose own work ran out of time, nor of the word timeout by itself', () => {
@@ -354,7 +358,11 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
       'Timeout', 'timeout: the test suite exceeded 300s', 'request timeout after 30000ms', 'jest: Exceeded timeout of 5000 ms for a test', 'TimeoutError: waiting for selector `.done` failed',
       // A code that only looks like one of the five.
       'error code ETIMEDOUTX', 'MY_ECONNRESET_COUNT=3',
-    ]) expect(workFailureWords(error), error).not.toHaveProperty('plain');
+    ]) {
+      const words = workErrorWords(error);
+      expect(workFailureWords(error), error).toEqual({ plain: words.said, next: words.next, said: error });
+      expect(words.said, error).not.toMatch(/连不上执行器/);
+    }
   });
 
   it('shows such an error on the page as what the executor said, word for word, with no sentence of ours over it', async () => {
@@ -366,8 +374,7 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
     await board.load();
     const card = cards(show(board, 'all')).get('跑一遍全量测试')!;
     // S7c 1: the first sentence on the line, as a quotation. S7d 3: it is the whole of what was said, so nothing is folded under it.
-    expect(card).toMatch(new RegExp(`<p[^>]*>上一轮失败：<q[^>]*>${error}</q></p></li>`));
-    expect(card).not.toContain('详细');
+    expect(card).toMatch(new RegExp(`<p[^>]*>上一轮失败：执行时出错了</p><details[^>]*><summary>详细</summary><q[^>]*>${error}</q></details>`));
     expect(said(card)).not.toContain('连不上');
     const html = await opened(board, id);
     expect(said(html)).not.toContain('连不上');
@@ -378,7 +385,7 @@ describe('S7b 1.4, taken out by S7c 1: nothing an executor says is read as 「�
     await report('agent_codex_n2', 'failed', 'stream disconnected: connect ECONNREFUSED 127.0.0.1:8443');
     await board.load();
     const refused = cards(show(board, 'all')).get('跑一遍冒烟测试')!;
-    expect(refused).toMatch(/<p[^>]*>上一轮失败：<q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/p><\/li>/);
+    expect(refused).toMatch(/<p[^>]*>上一轮失败：执行器没在运行<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>stream disconnected: connect ECONNREFUSED 127\.0\.0\.1:8443<\/q><\/details>/);
     expect(said(refused)).not.toContain('连不上执行器');
   });
 });
@@ -406,7 +413,7 @@ describe('S7b 1.5 a round that failed keeps what the executor said', () => {
     await report('agent_codex_n2', 'failed', refused);
     expect((await item()).executions!.map(row => row.error)).toEqual([login, refused]);
     const both = section(await opened(board, id), 'history');
-    expect(both).toMatch(/<p[^>]*><q[^>]*>邮件服务拒绝了：550 5\.1\.1 mailbox unavailable<\/q><\/p>/);
+    expect(both).toMatch(/<p[^>]*>执行时出错了。展开下面的原文看具体是什么<\/p><details[^>]*><summary>详细<\/summary><q[^>]*>邮件服务拒绝了：550 5\.1\.1 mailbox unavailable<\/q><\/details>/);
     // The first round still has its own.
     expect(both).toContain('执行器没有登录，需要你先登录一次');
 

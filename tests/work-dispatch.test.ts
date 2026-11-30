@@ -230,7 +230,7 @@ describe('1.3 an executor is not an owner', () => {
 
   it('reads an item that a file from before gave to an executor as one nobody owns, without rewriting the file', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'work-dispatch-old-'));
-    closers.push(() => rm(root, { recursive: true, force: true }));
+    closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
     const file = path.join(root, 'work-projects', 'items', createHash('sha256').update(endpoint).digest('hex') + '.json');
     const old = (id: string, fields: object) => ({ id, title: id, description: '', projectId: '', executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '',
       createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [], owner: { kind: 'executor', id: 'codex', display: 'Codex', since: 5, reason: '交给 Codex 写' },
@@ -583,7 +583,7 @@ describe('1.5 / 1.6 a report that is not of the current run', () => {
 
   it('does not let a report with another run\'s ID end the current run or touch the checks', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'work-dispatch-stale-'));
-    closers.push(() => rm(root, { recursive: true, force: true }));
+    closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
     const runs: SceneTask[] = [];
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, pid: 7, endpoint }), async (url, init) => {
       if (String(url).endsWith('/api/subagent/results')) return Response.json({ delivered: true });

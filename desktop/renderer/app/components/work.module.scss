@@ -42,7 +42,7 @@
   }
   :is(button, input, textarea, select, summary):focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 }
 .work .primaryButton {
@@ -57,6 +57,17 @@
   &:active:enabled {
     background: color-mix(in srgb, var(--accent) 78%, var(--bg));
   }
+}
+.work .textButton {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+
+  &:hover:enabled { color: var(--accent); }
 }
 .work .secondaryButton {
   min-height: var(--work-control-height);
@@ -328,7 +339,7 @@
   }
   &:focus-within {
     outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
   input:focus-visible { outline: none; }
 }
@@ -1172,6 +1183,23 @@
   max-width: 880px;
   gap: 16px;
 }
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    flex: 1 0 100%;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
 .goalActions,
 .goalToolbar,
 .goalAttach,
@@ -1362,16 +1390,23 @@
 .goalPanel .goalRowTitle {
   display: inline-flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   padding-inline: 8px;
   border: 0;
   background: transparent;
   text-align: left;
-  overflow-wrap: anywhere;
 
   svg { flex: none; }
-  span { min-width: 0; }
+
+  // A directory name stays one line and keeps its full name on the button (SPEC-UX4 11).
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 .goalAttach { margin-top: 12px; }
 .goalAttach small,

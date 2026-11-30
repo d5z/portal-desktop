@@ -89,6 +89,8 @@ export const taskGoalManual = `目标管「为什么做、什么算成了」，�
 @task goal goal_…
 已有的任务换目标或移出目标：
 @task update {"item_id":"…","goal_id":""}
+目标有 owner，说的是谁来推进：你建的归你。人新建、没指定负责人的目标，你可以在对话里问一句要不要接，不要自己开工。人说让你接，再记到自己名下：
+@task update-goal {"goal_id":"goal_…","owner":{"kind":"being"}}
 全部目标：
 @task goals`;
 

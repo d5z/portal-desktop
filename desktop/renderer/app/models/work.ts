@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from './work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemDraft, type WorkModelSelection } from '../../../shared/work';
+import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalDraft, type WorkItem, type WorkItemDraft, type WorkModelSelection } from '../../../shared/work';
 import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
 import { workImageMime } from '../../../shared/work-attachments';
 
@@ -214,7 +214,11 @@ export class WorkModel extends Store {
     this.goalId = id;
     this.openPanel('goals');
   }
-  async saveGoal(id: string, fields: WorkGoalFields, expectedVersion?: number) {
+  /**
+   * `owner` is who pushes the goal: a new goal has to say, and a change that leaves it out keeps who it was. `scene_id`
+   * is the chat the page is beside, where the Being is told of a goal that is its own.
+   */
+  async saveGoal(id: string, fields: WorkGoalDraft & { scene_id?: string }, expectedVersion?: number) {
     const endpoint = this.endpoint;
     const goal = await this.workRequest<WorkGoal>(id ? `goals/${id}` : 'goals', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint !== this.endpoint) return;

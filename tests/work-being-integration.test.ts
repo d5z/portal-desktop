@@ -148,7 +148,7 @@ it('lets Being discover projects, launch executors through tasks, cancel and col
     expect((await command(ids[0])).error).toContain('不存在');
     expect((await command(`context ${JSON.stringify({ snapshot: beforeSwitch.snapshot, offset: 0 })}`)).error).toContain('已过期');
     expect(starts).toHaveLength(2);
-  } finally { await server.close(); network.bridge.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { await server.close(); network.bridge.close(); await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 type Told = { event_id: string; scene_id: string; title: string; summary: string; task_id?: string; executor?: string; status?: string;
@@ -217,7 +217,7 @@ async function taskFixture(capability: object = { events: true }) {
     network.bridge!.invalidate();
     await network.collectResults();
   };
-  const close = async () => { await server.close(); network.bridge!.close(); await rm(root, { recursive: true, force: true }); };
+  const close = async () => { await server.close(); network.bridge!.close(); await rm(root, { recursive: true, force: true, maxRetries: 3 }); };
   const projectId: string = (await person('subagent/projects', 'POST', { directory: project })).body.id;
   const fields = { title: '做活动报名页', description: '', projectId, executor: 'codex', priority: 'none', labels: [], dueDate: '', parentId: '' };
   /** The same task with one check, which is what lets it start. */
@@ -311,7 +311,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
       event: { id: ready.id, seq: ready.seq, type: 'delivery_ready', workId: id, runId: native[0].id, deliveryVersion: 1, title: '成果就绪：第 1 版', actor: { kind: 'system', id: 'codex', display: 'Codex' }, source: 'self_report',
         // The task the Being is woken for is the one in its hands, so the wake-up carries 我在哪 for it.
         here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：没判', '2. 提交后能收到确认邮件：没判',
-          '卡在谁：等你检查——第 1 版成果还有 2 条检查没看', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } });
+          '卡在谁：等你检查——第 1 版成果还有 2 条检查没看', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 2 处（@task events 看）'].join('\n') } });
     expect(ready.wake).toEqual({ class: 'delivery_ready', sceneId: 'calling-scene', at: expect.any(Number) });
 
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'waiting_check', label: '等你检查', resume: { pickUp: '第 1 版成果还有 2 条检查没看' } });
@@ -350,7 +350,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(told[1]).toEqual({ event_id: made.id, scene_id: 'calling-scene', title: made.title, summary: expect.stringContaining('月费我批了'),
       event: { id: made.id, seq: made.seq, type: 'decision_made', workId: id, title: made.title, actor: { kind: 'human', display: '泽平' }, source: 'human_confirmed',
         here: [`目标：「做活动报名页」（${id}）——周五前让人能报名`, '检查项（对第 1 版成果）：', '1. 手机上能填完表单：通过', '2. 提交后能收到确认邮件：被退回',
-          '卡在谁：排队中——第 2 条被退回，等重做', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } });
+          '卡在谁：排队中——第 2 条被退回，等重做', '上一轮去向：还没交代过', '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 2 处（@task events 看）'].join('\n') } });
     expect(await being('decisions', { item_id: id })).toMatchObject([{ id: decision.id, status: 'decided', choice: 'resend', decidedBy: '泽平' }]);
 
     // A check the person returns wakes the Being too; none of the three is sent a second time.
@@ -605,7 +605,7 @@ it('wakes the Being when a run fails, with the event of that failure, and the ov
     expect(told).toEqual([{ task_id: native[0].id, event_id: native[0].id + ':turn', scene_id: 'calling-scene', executor: 'codex', title: expect.any(String), status: 'failed', summary: '找不到 node：/usr/local/bin/node',
       event: { id: failed.id, seq: failed.seq, type: 'run_finished', workId: id, runId: native[0].id, title: '执行结束：失败', actor: { kind: 'system', id: 'codex', display: 'Codex' }, source: 'self_report',
         here: [`目标：「做活动报名页」（${id}）`, '检查项（还没有成果）：', '1. 报名页能打开：没判', '卡在谁：在做——上一轮执行失败，等 Being 决定重跑还是要问', '上一轮去向：还没交代过',
-          '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件'].join('\n') } }]);
+          '另外：排队 0 件，在做 0 件，等人 0 件，等别人 0 件；人在页面上改了 1 处（@task events 看）'].join('\n') } }]);
     // The failure is the Being's to pick up: 在做, with the Being to move. The executor's own words are in the event that woke it.
     expect((await being('board', { view: 'mine' })).items[0]).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'being', resume: { pickUp: '上一轮执行失败，等 Being 决定重跑还是要问' } });
 

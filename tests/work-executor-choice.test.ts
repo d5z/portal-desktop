@@ -64,5 +64,5 @@ it('uses the executor a run names and refuses an unavailable one instead of fall
     expect(native).toHaveLength(0);
     expect(internal).toHaveLength(1);
     expect(await person(`work/items/${other.id}`)).toMatchObject({ executor: 'codex', runIds: [] });
-  } finally { network.bridge!.close(); await rm(directory, { recursive: true, force: true }); }
+  } finally { network.bridge!.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }
 });

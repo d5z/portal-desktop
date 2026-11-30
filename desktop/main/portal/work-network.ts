@@ -32,7 +32,9 @@ const resultStatuses: Record<WorkResult['status'], string> = { done: '完成', f
 /** What the Being is told about an event. The seq is the one `@work events` reads from; `here` is 我在哪 as the event finds it. */
 function wakeEnvelope(event: WorkEvent, here: string) {
   return { id: event.id, seq: event.seq, type: event.type, workId: event.workId, runId: event.runId, deliveryVersion: event.deliveryVersion,
-    title: event.title, actor: event.actor, source: event.source, here };
+    title: event.title, actor: event.actor, source: event.source,
+    // What a person did on the page says which goal or task it was done to, and what was done.
+    ...(event.cause?.by === 'human' ? { cause: event.cause } : {}), here };
 }
 
 /** How much of what an executor said when its run failed is kept with the run, in characters: its end, as a result's summary is cut for the Being. */
@@ -594,7 +596,8 @@ export class WorkNetwork {
     const supported = (await this.portalCapability(runtime).catch(() => undefined))?.events === true;
     const due = waiting.filter(({ wake }) => !wake!.error || (wake!.retryAt !== undefined && wake!.retryAt <= Date.now()) || (supported && wake!.error === unsupportedWake)).slice(0, 10);
     const outcomes = await Promise.all(due.map(async event => {
-      if (!event.wake!.sceneId) return { id: event.id, error: '不知道该在哪个对话里告诉 Being：Being 还没有在任何对话里处理过这条任务。' };
+      if (!event.wake!.sceneId) return { id: event.id, error: event.cause?.kind === 'goal' ? '不知道该在哪个对话里告诉 Being：这个目标下还没有 Being 在对话里处理过的任务，旁边也没有开着的对话。'
+        : '不知道该在哪个对话里告诉 Being：Being 还没有在任何对话里处理过这条任务。' };
       if (!supported) return { id: event.id, error: unsupportedWake };
       const response = await this.portalRequest(runtime, '/api/subagent/results', { event_id: event.id, scene_id: event.wake!.sceneId, title: event.title.slice(0, 200),
         summary: (event.detail || '').slice(0, 2000), event: wakeEnvelope(event, await this.wakeHere(endpoint, event)) }, AbortSignal.timeout(5000), {}).catch(() => undefined);
@@ -678,6 +681,11 @@ export class WorkNetwork {
         settleRun(item);
       }
     });
+  }
+
+  /** The chat the page was beside when a person did something on it, when it is one of this client's. A change the Being is to be told of is told there when no chat has touched the task or the goal yet. */
+  private besideScene(sceneId: unknown) {
+    return typeof sceneId === 'string' && this.sceneIds().includes(sceneId) ? sceneId : undefined;
   }
 
   private actor(request: Request): WorkEventActor {
@@ -1537,7 +1545,10 @@ export class WorkNetwork {
         projects: (await this.projects.list(endpoint)).filter(project => project.goalId === id) }, { headers });
     }
     if (request.method !== (id ? 'PATCH' : 'POST')) return new Response(null, { status: 405, headers });
-    const goal = await this.items.saveGoal(endpoint, id, await request.json());
+    const input = await request.json();
+    const goal = await this.items.saveGoal(endpoint, id, input, { actor: this.actor(request), sceneId: this.besideScene(input?.scene_id) });
+    // What a person did to a goal of the Being's is told to the Being, the way an answer to a decision is.
+    void this.publishWakes(this.runtime());
     return Response.json({ ...goal, work_url: `beings://work/${goal.id}` }, { status: id ? 200 : 201, headers });
   }
 
@@ -1870,7 +1881,7 @@ export class WorkNetwork {
         // A person who gives the task to an executor stays responsible for it, and says which executor (`executor`). The update names it as the page does.
         if (input.executor !== undefined && (typeof input.executor !== 'string' || input.kind !== 'human' || actor.kind !== 'human' || !(await this.snapshot()).agents?.some(agent => agent.id === input.executor)))
           throw new WorkError('invalid_argument', 'executor 无效：只在人把任务交给一个执行器、自己当负责人时带，并且要是一个已有的执行器。');
-        await this.items.setOwner(endpoint, itemId, { kind: input.kind, id: input.id, display: input.display, reason: input.reason, actor,
+        await this.items.setOwner(endpoint, itemId, { kind: input.kind, id: input.id, display: input.display, reason: input.reason, actor, sceneId: this.besideScene(input.scene_id),
           ...(input.executor ? { dispatchedTo: this.executorName(input.executor) } : {}) });
       }
       else if (itemAction === 'waiting') {
@@ -1883,9 +1894,10 @@ export class WorkNetwork {
       else if (itemAction === 'complete') await this.items.completeWork(endpoint, itemId, { source: input.source, by: actor, note: input.note },
         (item, data) => { if (this.unsettled(endpoint, item, data)) throw new AgentError('请先确认派发并等待执行结束、收集交付后再结案。', 409); });
       else if (itemAction === 'end') said = await this.endItem(endpoint, itemId, input, actor);
-      else if (itemAction === 'reopen') await this.items.reopenWork(endpoint, itemId, { reason: input.reason, by: actor });
-      else await this.items.cancelWork(endpoint, itemId, { reason: input.reason, by: actor });
-      if (itemAction === 'verdicts' || itemAction === 'reopen') void this.publishWakes(this.runtime());
+      else if (itemAction === 'reopen') await this.items.reopenWork(endpoint, itemId, { reason: input.reason, by: actor, sceneId: this.besideScene(input.scene_id) });
+      else await this.items.cancelWork(endpoint, itemId, { reason: input.reason, by: actor, sceneId: this.besideScene(input.scene_id) });
+      // What a person did to a task of the Being's is told to the Being: a check they returned, and a task they gave it, cancelled or opened again.
+      if (itemAction === 'verdicts' || itemAction === 'reopen' || itemAction === 'owner' || itemAction === 'cancel') void this.publishWakes(this.runtime());
       return ok({ item: await view(), ...created, ...said }, created ? 201 : 200);
     } catch (error) {
       const failure = workFailure(error);
@@ -2231,6 +2243,8 @@ export class WorkNetwork {
     let body = input;
     if (command === 'automate' || command === 'decline') body = { ...input, scene_id: sceneId || input.scene_id };
     else if (command === 'link-project') body = { goalId: input.goal_id };
+    // A goal the Being makes is the Being's to move on, unless it says whose it is.
+    else if (command === 'create-goal') body = { owner: { kind: 'being' }, ...input };
     else if (command === 'update-goal') {
       const goal = (await this.items.read(endpoint)).goals?.find(row => row.id === input.goal_id);
       if (goal) body = { title: goal.title, outcome: goal.outcome, acceptanceCriteria: goal.acceptanceCriteria, status: goal.status, ...input };

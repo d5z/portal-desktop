@@ -150,7 +150,7 @@ describe('types', () => {
 
 const endpoint = 'fixture';
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 }))); });
 
 /** A task service with an executor that accepts every run. A request with `being` set comes from the Being; one without comes from the person. */
 async function service() {

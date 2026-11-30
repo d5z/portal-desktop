@@ -28,7 +28,7 @@ const roots: string[] = [];
 const closers: (() => void)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0)) close();
-  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 3 })));
 });
 
 /** What the stub Being does in one turn before its stream ends, or the response it gives instead of a turn. */

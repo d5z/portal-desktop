@@ -22,12 +22,46 @@ export const workHomeWords = {
   add: '在这件事下加一项',
   confirm: '确认完成',
   all: '全部任务',
-  sample: '现在是样例任务',
   openDetail: '打开详情',
   noReport: '还没有执行回报',
+  /** What opens the one place a task or a goal is made in, and the two things it makes (SPEC-UX4 1, 1b). */
+  create: '+ 新建',
+  kinds: { task: '一件事', goal: '一个目标' },
+  kindLabel: '新建什么',
+  /** The goal half of that row (SPEC-UX4 1b). Every word of it is here, so the row itself writes none. */
+  goalDraft: {
+    label: '新建一个目标',
+    title: '标题',
+    outcome: '要做到什么',
+    criteria: '验收条件（可选）',
+    criterion: (index: number) => `验收条件 ${index}`,
+    another: '再加一条',
+    who: '谁来推进',
+    mine: '我',
+    being: 'Being',
+    later: '先放着',
+    reader: '你',
+    cancel: '不建了',
+    save: '保存',
+  },
+  /** The home before anything was made: what it is for, in a paragraph, over the one button. */
+  welcome: '这里放你和 Being 手上的事。可以在对话里交代给 Being，也可以自己新建一件事或一个目标。不管谁做，Being 都看得到进度。',
+  /** The sentence in the box before anything was sent, to copy from. */
+  example: '把发票邮件换成中文模板，Codex 来做，标题正文都是中文就算完',
+  takenApart: '这句话会被拆成三样：谁来做、怎么算做完、在哪个目录里做。缺的可以之后补。',
+  /** The things that are worth knowing and stop nothing, behind one small word after the sentence: that the tasks are sample ones, that 动态 could not be read. */
+  notes: (count: number) => `${count} 条提醒`,
+  gotIt: '知道了',
+  /** By progress, the goals that are being worked on and have no task yet: they are in no group of tasks, so the list names them (SPEC-UX4 12b 3). */
+  bare: '还没有任务的目标：',
+  sep: '、',
+  /** Who the task is with, on the second line of a row, when it is not the reader (SPEC-UX4 6). */
+  with: (owner: string) => `交给 ${owner}`,
+  list: '任务列表',
   /** What is on the reader, and what is under way, in one sentence. A part that counts nothing is left out. */
   status: (waiting: number, doing: number) => [waiting && `${waiting} 件在等你`, doing && `${doing} 件在做`].filter(Boolean).join(' · ') || '现在没有在等你或在做的事',
-  count: (rows: number) => `${rows} 件`,
+  /** How many tasks a group has. It counts tasks, never rows: a task that is listed under the one it is below is counted too (SPEC-UX4 12b 1). */
+  count: (tasks: number) => `${tasks} 件`,
   more: (rows: number) => `还有 ${rows} 件`,
   below: (tasks: number) => `含 ${tasks} 件子任务`,
   /** Beside the name of a goal: how many of its tasks wait for the reader, and how far along it is. */
@@ -47,8 +81,15 @@ export type WorkRail = 'waiting' | 'doing' | 'done';
  * however deep, in the order they are kept: they open in place under the row.
  */
 export interface WorkHomeRow { task: WorkTaskView; rail: WorkRail; ready: boolean; below: WorkHomeRow[] }
-/** The rows of one group in the order they are listed: what waits for the reader, what is under way, what was done lately. */
-export interface WorkHomeRows { waiting: WorkHomeRow[]; doing: WorkHomeRow[]; done: WorkHomeRow[] }
+/**
+ * The rows of one group in the order they are listed: what waits for the reader, what is under way, what was done lately.
+ * `moving` is how many tasks are under way. It is not the number of rows in `doing`: a task below one that is under way
+ * too has no row of its own there, and is a task all the same (SPEC-UX4 12b 1). Every task in `waiting` and in `done`
+ * is a row, so those two are counted by their rows.
+ */
+export interface WorkHomeRows { waiting: WorkHomeRow[]; doing: WorkHomeRow[]; done: WorkHomeRow[]; moving: number }
+/** How many tasks the rows of a group stand for. */
+export const workHomeCount = (rows: WorkHomeRows) => rows.waiting.length + rows.moving + rows.done.length;
 /**
  * The group of a goal that is being worked on. `finished` of `total` counts every task under the goal but the
  * cancelled ones, also the ones that were done too long ago to be a row, and `under` counts the cancelled ones too.
@@ -65,6 +106,11 @@ export interface WorkHome extends WorkHomeRows {
   loose: WorkHomeRows;
   /** The goals that were marked done and have no task left, newest first. `done` are the rows of the home that are under each. */
   doneGoals: { goal: WorkGoal; done: WorkHomeRow[] }[];
+  /**
+   * The goals that are being worked on and have no task that was not cancelled, newest first. By goal each is a group
+   * with nothing in it. By progress no row would say they are there, so the list names them after 正在做 (SPEC-UX4 12b 3).
+   */
+  bare: WorkGoal[];
 }
 
 /**
@@ -101,6 +147,7 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
       waiting: waiting.filter(pick).map(top),
       doing: [...doing].filter(task => !above(task)).map(top).sort((a, b) => last(b) - last(a)),
       done: recent.filter(pick).map(top),
+      moving: doing.size,
     };
   };
   const counted = data.goals.map(goal => {
@@ -117,8 +164,25 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
     loose: rows(task => !task.goal),
     doneGoals: counted.filter(({ goal, left }) => goal.status === 'done' && !left).sort((a, b) => b.goal.updatedAt - a.goal.updatedAt)
       .map(({ goal }) => ({ goal, done: recent.filter(task => task.goal?.id === goal.id).map(top) })),
+    bare: counted.filter(({ goal, all }) => goal.status === 'active' && all.every(task => task.state === 'cancelled')).map(({ goal }) => goal).sort((a, b) => b.updatedAt - a.updatedAt),
   };
 }
+
+/**
+ * Where the keyboard goes from a row of the home (SPEC-UX4 12). `keys` are the rows in the order they are on the page,
+ * `at` the one it is on. ↓ and j go one down, ↑ and k one up, Home and End to the ends; at an end it stays. Any other
+ * key, and a list with no row, answer nothing. With no row to start from, down is the first and up the last.
+ */
+export function workRove(keys: readonly string[], at: string, key: string): string | undefined {
+  const step = key === 'ArrowDown' || key === 'j' ? 1 : key === 'ArrowUp' || key === 'k' ? -1 : undefined;
+  if (!keys.length || (step === undefined && key !== 'Home' && key !== 'End')) return undefined;
+  if (key === 'Home') return keys[0];
+  if (key === 'End') return keys.at(-1);
+  const index = keys.indexOf(at);
+  return index < 0 ? keys.at(step! > 0 ? 0 : -1) : keys[Math.min(keys.length - 1, Math.max(0, index + step!))];
+}
+/** The row a Tab stops at: the one the keyboard was on last when it is still listed, or else the first. */
+export const workRoveStop = (keys: readonly string[], at: string) => keys.includes(at) ? at : keys[0];
 
 /** What the preview of a row says: the first three lines of what the newest execution reported back, and how many checks passed. */
 export interface WorkPeek { lines: string[]; passed: number; total: number }

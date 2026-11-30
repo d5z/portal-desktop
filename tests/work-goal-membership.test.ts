@@ -27,7 +27,8 @@ async function service() {
     return { status: response.status, body: await response.json() as Reply };
   };
   const said = (title: string) => ({ title, outcome: `${title}，有个说法`, acceptanceCriteria: [], status: 'active' });
-  const goal = async (title: string) => (await api('work/goals', 'POST', said(title))).body as WorkGoal;
+  /** A goal as the page makes one: the person says who pushes it (UX4 §1b). Here they do it themselves. */
+  const goal = async (title: string) => (await api('work/goals', 'POST', { ...said(title), owner: { kind: 'human' } })).body as WorkGoal;
   /** Marks a goal done, with what came of it. */
   const close = (row: WorkGoal, conclusion = '查明了') => api(`work/goals/${row.id}`, 'PATCH', { ...said(row.title), status: 'done', conclusion });
   const project = async (name: string, goalId?: string) => {
@@ -185,7 +186,7 @@ describe('§1.3 a goal that is named has to be there and open', () => {
 describe('§1.4 a file from before a task named its goal', () => {
   it('reads each task under the goal its project had, the same every time, writes that on the next write, and never asks the project again', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'work-goal-migration-'));
-    closers.push(() => rm(root, { recursive: true, force: true }));
+    closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
     const directory = path.join(root, 'items'), file = path.join(directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`);
     const old = { description: '', executor: '', priority: 'none', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [] };
     const legacy = { since: 1, pending: [], results: [], goals: [{ id: 'goal_a', title: '年会', outcome: '', acceptanceCriteria: [], status: 'active', version: 1, createdAt: 1, updatedAt: 1, history: [] }],
@@ -311,7 +312,7 @@ describe('§1.6 a goal is closed with what came of it', () => {
     expect((await api(`work/goals/${why.id}`)).body).toMatchObject({ status: 'active', version: 1 });
     expect((await api(`work/goals/${why.id}`)).body).not.toHaveProperty('conclusion');
     // A new goal cannot be born done without one either.
-    expect((await api('work/goals', 'POST', { ...said('弄清站内搜索要不要换'), status: 'done' })).body.error).toBe(workGoalNeedsConclusion);
+    expect((await api('work/goals', 'POST', { ...said('弄清站内搜索要不要换'), owner: { kind: 'human' }, status: 'done' })).body.error).toBe(workGoalNeedsConclusion);
 
     const closed = await api(`work/goals/${why.id}`, 'PATCH', { ...fields, status: 'done', conclusion: '  买现成的：自建要六周，买的两天能接上。 ' });
     expect(closed.status).toBe(200);
@@ -400,7 +401,10 @@ describe('§2 @task and @work on goals', () => {
     expect(taskGoalManual).toContain('关目标要写结论，成了什么或者查明了什么，不写会被拒：');
     // The whole way is in it, in order: a goal, two tasks with no project under it, each judged and ended, the goal closed with what came of it.
     const steps = taskGoalManual.split('\n').filter(line => line.startsWith('@task ')).map(line => line.split(' ')[1]);
-    expect(steps).toEqual(['create-goal', 'note', 'note', 'dispatch', 'verify', 'end', 'update-goal', 'goal', 'update', 'goals']);
+    // UX4 §1b: after the way through, how a goal a person made and gave to nobody comes into the Being's name: asked for, then written down.
+    expect(steps).toEqual(['create-goal', 'note', 'note', 'dispatch', 'verify', 'end', 'update-goal', 'goal', 'update', 'update-goal', 'goals']);
+    expect(taskGoalManual).toContain('人新建、没指定负责人的目标，你可以在对话里问一句要不要接，不要自己开工。');
+    expect(JSON.parse(taskGoalManual.split('\n').filter(line => line.startsWith('@task update-goal {'))[1].slice('@task update-goal '.length))).toEqual({ goal_id: 'goal_…', owner: { kind: 'being' } });
     for (const line of taskGoalManual.split('\n').filter(row => row.startsWith('@task note '))) expect(JSON.parse(line.slice('@task note '.length))).toMatchObject({ workdir: 'none', goal_id: 'goal_…' });
     expect(taskGoalManual).not.toMatch(/projectId|项目目录/);
   });

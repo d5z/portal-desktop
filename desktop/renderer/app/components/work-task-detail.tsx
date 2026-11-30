@@ -3,7 +3,7 @@ import {
   workAllPassed, workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
-import { workOwnerKinds, workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
+import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
@@ -87,7 +87,22 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const closed = task.state === 'done' || task.state === 'cancelled';
   // Every check on the latest version passed and nobody has closed it: confirming is the reader's next step.
   const readyToConfirm = !closed && !!task.version && version === task.version && workAllPassed(workChecks(data, item, task.version));
-  const actions = host.taskActions?.(task) || [];
+  /**
+   * 「更多」: what the place around the board offers, and the two things the page keeps out of the row of buttons.
+   * Handing the task on is there because it is not the next step, and cancelling because it cannot be taken back by a
+   * slip: what destroys something is never a button beside the one that moves the task on (SPEC-UX4 总规则, 4).
+   */
+  const offered = host.taskActions?.(task) || [];
+  const actions: WorkTaskAction[] = [
+    ...offered.filter(action => !action.danger),
+    ...(closed ? [] : [{ label: '交给别人', run: () => setPanel('handoff') }, { label: '取消任务', danger: true, run: () => setPanel('cancel') }]),
+    ...offered.filter(action => action.danger),
+  ];
+  // The one filled button of the header is the step the task waits for: the reader's word first, a run next. While a
+  // form is open under the buttons, the step is in the form, and no button above it is filled.
+  const canStart = !task.active && !closed && (task.failed || (!!item.executor && item.owner?.kind !== 'being' && (task.state === 'queued' || task.state === 'waiting_check')));
+  const asking = panel === 'handoff' || panel === 'claim' || panel === 'goal' || panel === 'cancel';
+  const lead = asking ? undefined : readyToConfirm ? 'confirm' : canStart ? 'start' : undefined;
   const settings = host.taskSettings?.(task);
   const menuId = `work-task-menu-${item.id}`;
   const submit = (event: FormEvent, value: string, send: (text: string) => Promise<boolean>, clear: () => void) => {
@@ -96,30 +111,29 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   };
 
   return <article className={styles.detail} aria-labelledby="work-task-title">
-    <header className={styles.detailHead}>
+    <header className={styles.detailHead} data-screen="task">
       <h2 id="work-task-title" tabIndex={-1}>{item.title}</h2>
       <div className={styles.detailFacts}>
         <WorkStateMark state={task.state} label={task.label} />
-        <WorkOwnerButton owner={task.owner} onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
+        <WorkOwnerButton task={task} always onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
         <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
         {/* The goal is the task's own, whatever project it is done in, or none. */}
         {(!!goals.length || host.newGoal) && <button type="button" className={styles.link}
           aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>{task.goal ? '换目标…' : '归到一个目标…'}</button>}
       </div>
-      {task.why && <WorkWhy task={task} />}
+      {task.why && <WorkWhy task={task} page />}
       {task.closedBy && <p className={styles.why}>{task.closedBy}{item.closed?.reason ? `：${item.closed.reason}` : ''}
         <span className={styles.meta}> · {workClock(item.closed!.at)} · 觉得不对可以重新打开</span></p>}
       <div className={styles.detailActions}>
         {/* The step the line above names, where it is named. The same button stays under the checks, where it is earned. */}
-        {readyToConfirm && <button type="button" className={styles.primary} disabled={board.busy} onClick={() => void board.complete(task)}>确认完成</button>}
+        {readyToConfirm && <button type="button" className={lead === 'confirm' ? styles.primary : undefined} disabled={board.busy} onClick={() => void board.complete(task)}>确认完成</button>}
         {item.closed && <button type="button" disabled={board.busy} onClick={() => void board.reopen(item.id)}>重新打开</button>}
-        {!task.active && !closed && (task.failed || (!!item.executor && item.owner?.kind !== 'being' && (task.state === 'queued' || task.state === 'waiting_check'))) && <button type="button"
+        {canStart && <button type="button" className={lead === 'start' ? styles.primary : undefined}
           title={!item.criteria?.length ? '还没有检查项，不能开工。先在「验收标准」里加一条。' : task.rounds ? '用同一个任务再派一次执行，负责人不变。「接手」是把负责人换成你。' : undefined}
           disabled={board.busy || !item.criteria?.length || (board.mode === 'live' && !board.sceneId)} onClick={() => void board.start(task)}>{workStartButton(!!task.rounds)}</button>}
         {!closed && item.owner?.kind !== 'human' && <button type="button" onClick={() => setPanel(panel === 'claim' ? undefined : 'claim')}>接手</button>}
-        {!closed && <button type="button" onClick={() => setPanel(panel === 'cancel' ? undefined : 'cancel')}>取消任务</button>}
         {!!actions.length && <>
-          <button type="button" className={styles.menuTrigger} popoverTarget={menuId} aria-haspopup="menu">更多</button>
+          <button type="button" className={`${styles.link} ${styles.menuTrigger}`} popoverTarget={menuId} aria-haspopup="menu">更多</button>
           <div id={menuId} className={styles.menu} popover="auto" role="menu" aria-label="更多任务操作"
             onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
             {actions.map(action => <button key={action.label} type="button" role="menuitem" data-danger={action.danger || undefined} onClick={action.run}>{action.label}</button>)}
@@ -160,14 +174,14 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         </label>
         <div className={styles.panelActions}>
           <button type="button" disabled={board.busy} onClick={() => setPanel(undefined)}>不取消了</button>
-          <button type="submit" className={styles.primary} disabled={board.busy || !reason.trim()}>取消这个任务</button>
+          <button type="submit" data-danger disabled={board.busy || !reason.trim()}>取消这个任务</button>
         </div>
       </form>}
     </header>
 
     {handed && <section className={styles.handed} aria-labelledby="work-section-handed" data-section="handed">
       <header><h3 id="work-section-handed">交给你看</h3><p>第 {handed.version} 版成果等你检查。先看结论，再对一遍每条检查的证据。</p></header>
-      <p><strong>结论</strong>：{handed.conclusion ? handed.conclusion.text : 'Being 没写结论。'}
+      <p><strong>结论</strong>：{handed.conclusion ? handed.conclusion.text : 'Being 交回时没写结论，可以在对话里让它补。'}
         <span className={styles.meta}>{handed.conclusion ? ` · ${handed.conclusion.by} 写的 · ${workClock(handed.conclusion.at)}` : ' 直接看下面的证据和成果。'}</span></p>
       {handed.checks.length ? <ol className={styles.handedProof} aria-label="每条检查的证据">
         {handed.checks.map(check => <li key={check.criterion.id}>
@@ -177,7 +191,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         </li>)}
       </ol> : <p className={styles.empty}>这个任务没有写检查项，所以没有逐条的证据。在下面「要做什么」里加一条标准。</p>}
       {handed.files.length || handed.links.length ? <ul className={styles.files} aria-label={`第 ${handed.version} 版成果在哪`}>
-        {handed.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}
+        {handed.files.map(file => <li key={file.source}><strong title={file.name}>{file.name}</strong><span className={styles.meta} title={file.path}>{file.path}</span></li>)}
         {handed.links.map(value => <li key={value}><span>{value}</span></li>)}
       </ul> : <p className={styles.evidence}>这一版没有列出文件，也没有附链接。</p>}
       {!!handed.below.total && <p>{handed.below.open ? `拆成 ${handed.below.total} 件，还有 ${handed.below.open} 件没完。`
@@ -218,8 +232,10 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
           {host.openGoal ? <button type="button" className={styles.link} onClick={() => host.openGoal!(task.goal!.id)}>{task.goal.title}</button> : task.goal.title}
           {task.goal.outcome && <span className={styles.meta}> · {task.goal.outcome}</span>}
         </dd></div>}
-        <div><dt>目标</dt><dd>{item.goal || item.description || '没写。'}</dd></div>
-        <div><dt>非目标</dt><dd>{item.nonGoals?.length ? <ul>{item.nonGoals.map((value, index) => <li key={index}>{value}</li>)}</ul> : '没写。'}</dd></div>
+        {/* An empty field says what it is for and how to fill it, or is not there: what the task is not for needs no line when nobody wrote any (SPEC-UX4 9). */}
+        <div><dt>目标</dt><dd>{item.goal || item.description || <span className={styles.unwritten}>没写这件事是为了什么。补一句，Being 判断做到哪算完时会用它。
+          {!closed && panel !== 'edit' && <button type="button" className={styles.link} onClick={() => setPanel('edit')}>补一句</button>}</span>}</dd></div>
+        {!!item.nonGoals?.length && <div><dt>非目标</dt><dd><ul>{item.nonGoals.map((value, index) => <li key={index}>{value}</li>)}</ul></dd></div>}
         {item.specification && <div><dt>补充说明</dt><dd>{item.specification}</dd></div>}
         <div><dt>验收标准</dt><dd>
           <p className={styles.hint}>怎么算做完。下面的「检查」就按这几条一条一条对。</p>
@@ -248,7 +264,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <p className={styles.resultLead}><strong>第 {version} 版</strong>{version !== item.acceptedDeliveryVersion ? '' : task.closedBy ? `（${task.closedBy}的那一版）` : '（你确认过的那一版）'}
           <span className={styles.meta}> · {shown ? `${shown.by} 交的 · ${workClock(shown.at)}` : item.latestDelivery ? workClock(item.latestDelivery.at) : ''}</span></p>
         {files.length ? <ul className={styles.files} aria-label={`第 ${version} 版改了哪些文件`}>
-          {files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}
+          {files.map(file => <li key={file.source}><strong title={file.name}>{file.name}</strong><span className={styles.meta} title={file.path}>{file.path}</span></li>)}
         </ul> : <p className={styles.empty}>这一版没有列出改了哪些文件。打开下面「这一路做过什么」里对应的那次执行，看它实际做了什么。</p>}
       </>}
       {!!item.artifacts.length && <ul className={styles.files} aria-label="另外附上的链接和文件">
@@ -328,18 +344,18 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
             </summary>
             {execution?.sideEffectsMayRemain && <p className={styles.eventDetail}>{workMayStillRun}</p>}
             {execution?.lost && records.some(row => row.late) && <p className={styles.meta}>判失联以后它又交回了结果。任务状态没有因此改变，交回的内容在「动态」里。</p>}
-            {(words.plain || words.first) && <p className={styles.eventDetail}><WorkFailureLine words={words} /></p>}
+            {words.plain && <p className={styles.eventDetail}><WorkFailureLine words={words} page /></p>}
             {words.said && <WorkSaid said={words.said} />}
             {words.more && <WorkMore text={words.more} />}
             {run?.turns !== undefined && <p className={styles.meta}>来回了 {run.turns} 次{run.endedAt ? ` · ${workClock(run.endedAt)} 结束` : ''}</p>}
-            {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong>{file.name}</strong><span className={styles.meta}>{file.path}</span></li>)}</ul>}
+            {!!execution?.files?.length && <ul className={styles.files}>{execution.files.map(file => <li key={file.source}><strong title={file.name}>{file.name}</strong><span className={styles.meta} title={file.path}>{file.path}</span></li>)}</ul>}
             {host.openRun && run && board.mode === 'live' ? <button type="button" className={styles.link} onClick={() => host.openRun!(id)}>打开这次执行的对话</button>
               : !workSelfRun(id) && <p className={styles.meta}>{board.mode === 'sample' ? '样例任务没有对话记录可以打开。' : '这次执行的对话还没同步过来，过一会儿再点开。'}</p>}
           </details>;
         })}
       </div> : <p className={styles.empty}>还没有执行过。{item.executor ? '执行器开始做以后，每一轮会在这里留一行。'
         : item.owner && item.owner.kind !== 'unclaimed' ? `现在由${workOwnerLabel(item.owner)}负责，还没有派给执行器。`
-          : `这个任务还在待认领：没有人负责，也没有派给执行器。点「${workOwnerKinds.unclaimed}」，交给自己或别人。`}</p>}
+          : '这个任务还在待认领：没有人负责，也没有派给执行器。在上面点「接手」自己来，或在「更多」里点「交给别人」。'}</p>}
       {(item.ownerHistory?.length || 0) > 1 && <p className={styles.meta}>换过 {item.ownerHistory!.length - 1} 次负责人：{item.ownerHistory!.map(owner => workOwnerLabel(owner)).join(' → ')}</p>}
     </Section>
 

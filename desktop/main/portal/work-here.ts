@@ -55,7 +55,12 @@ export interface WorkHere {
   };
   /** The open items this Being owns besides the one above, as the Being counts them: a person it waits for is 等人. */
   others: { queued: number; doing: number; waitingPerson: number; waitingOthers: number };
-  /** The count line. It ends the text, unless a person changed a setting since the Being last gave an account: then that is said in one more line. */
+  /**
+   * The count line. When a person did something to a goal or a task on the page since the Being last gave an account,
+   * and the Being has not read it, the line ends with how many such things there are (SPEC-UX4 §1b): a Being woken by
+   * something else reads there that there is something to look up. It ends the text, unless a person changed a setting
+   * since then: that is said in one more line.
+   */
   count: string;
   text: string;
 }
@@ -89,8 +94,11 @@ export function workHere({ items, events, verdicts, being, goals = [] }: WorkHer
     doing: rest.filter(item => item.uiState === 'doing').length,
     waitingPerson: rest.filter(item => item.uiState === 'waiting_you' || item.uiState === 'waiting_check').length,
     waitingOthers: rest.filter(item => item.uiState === 'waiting_others').length };
-  const count = `另外：排队 ${others.queued} 件，在做 ${others.doing} 件，等人 ${others.waitingPerson} 件，等别人 ${others.waitingOthers} 件`;
   const accounted = events.filter(event => event.type === 'turn_ended' && event.actor.kind === 'being').at(-1)?.seq ?? 0;
+  // Counted, not named: 我在哪 names no task but the one in hand. What each was is in the events.
+  const done = events.filter(event => event.cause?.by === 'human' && event.seq > accounted && !event.beingReadAt).length;
+  const count = `另外：排队 ${others.queued} 件，在做 ${others.doing} 件，等人 ${others.waitingPerson} 件，等别人 ${others.waitingOthers} 件`
+    + (done ? `；人在页面上改了 ${done} 处（@task events 看）` : '');
   const changed = new Map<string, { from: number; to: number; reason?: string }>();
   for (const { seq, type, actor, setting, detail } of events) if (type === 'settings_changed' && actor.kind === 'human' && seq > accounted && setting)
     changed.set(setting.key, { from: changed.get(setting.key)?.from ?? setting.from, to: setting.to, reason: detail });

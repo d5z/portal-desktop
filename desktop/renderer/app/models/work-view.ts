@@ -9,7 +9,7 @@
 import type { WorkDecision, WorkEvent, WorkItem, WorkItemView, WorkVerdict } from '../../../shared/work';
 
 export type {
-  WorkAssignee, WorkDeliveryFile, WorkExecutionVersion, WorkGoal, WorkItem, WorkItemFields, WorkModelSelection, WorkResult,
+  WorkAssignee, WorkDeliveryFile, WorkExecutionVersion, WorkGoal, WorkGoalDraft, WorkGoalOwnerDraft, WorkHumanChange, WorkItem, WorkItemFields, WorkModelSelection, WorkResult,
   WorkOwner, WorkOwnerKind, WorkSource, WorkWaiting, WorkWaitingKind, WorkDeliveryRef, WorkCriterion, WorkVerdict, WorkVerdictResult,
   WorkDecision, WorkDecisionOption, WorkDecisionStatus, WorkEvent, WorkEventType, WorkEventActor, WorkEventCause, WorkUiState, WorkNextActor, WorkStateInput,
   WorkItemState, WorkItemView, WorkClosed, WorkEndOutcome, WorkLastEnd, WorkWaitHandle, WorkAuthRule, WorkTouch,
@@ -19,7 +19,7 @@ export {
   workOwnerKinds, workSources, workWaitingKinds, workVerdictResults, workDecisionStatus, workEventTypes, workUiStates,
   workUiState, workNextActor, workStateReason, workItemState, workUiStateOrder, workFailedRuns, workFailedLead, workNoError, workEndOutcomes, workUnpassedResults,
   workSelfExecutor, workSelfRun, workDecisionWithdrawn, workTouches, workTouchKinds, workRuleCovers, workSettings, workSettingRefusals, workThresholdChoices, workThresholdOptions,
-  workStartButton, workStartedWith, workBuiltInExecutor, workDispatchedTo, workUpdateWords,
+  workStartButton, workStartedWith, workBuiltInExecutor, workDispatchedTo, workUpdateWords, workHumanChanges, workHumanCause,
   workUnreachableWords, workFailureSentence, workSaidMore, workNotStartedLead, workFirstSentence,
 } from '../../../shared/work';
 

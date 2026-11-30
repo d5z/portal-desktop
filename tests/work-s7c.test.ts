@@ -12,12 +12,12 @@ import { workListed, workPlace } from './support/work-home';
 import { WorkSession } from '../desktop/renderer/app/components/work-session';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
-  WorkBoardModel, workActorLabel, workDraftFromSentence, workEventWords, workFailureWords, workSelfRoundEnd, workSourceLabels, workUnclaimedHint,
+  WorkBoardModel, workActorLabel, workDraftFromSentence, workErrorWords, workEventWords, workFailureWords, workSelfRoundEnd, workSourceLabels, workUnclaimedHint,
   type WorkBoardViewId,
 } from '../desktop/renderer/app/models/work-board';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
-import { workBuiltInExecutor, workFailureHeader, workFirstSentence, workSaidMore, workStartButton, workUiStates, workUpdateWords, type WorkEvent } from '../desktop/shared/work';
+import { workBuiltInExecutor, workFailureHeader, workFirstSentence, workStartButton, workUiStates, workUpdateWords, type WorkEvent } from '../desktop/shared/work';
 import { endpoint, hereItem, scene, scheduleFixture } from './work-schedule-fixture';
 
 // SPEC-S7c: 「连不上执行器」 is said only where the main process itself could not reach the executor, and the rest of the
@@ -169,18 +169,19 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     await board.load();
     expect(board.mode).toBe('sample');
     const task = board.tasks.find(row => row.item.id === backup.id)!;
-    expect(task).toMatchObject({ state: 'waiting_you', failed: true, why: '上一轮失败：', first: backupError });
-    expect(task.plain).toBeUndefined();
-    // S7d 3: the report is one sentence. The line says all of it, so nothing is kept folded under it.
-    expect(task).not.toHaveProperty('said');
+    // SPEC-UX4 7: the line is what the report comes to. The report itself is kept whole, folded, and is not 「连不上执行器」.
+    const plain = workErrorWords(backupError);
+    expect(task).toMatchObject({ state: 'waiting_you', failed: true, why: '上一轮失败：', plain: plain.said, next: plain.next, said: backupError });
+    expect(plain.said).not.toContain(unreachable);
 
-    // On the card: the first sentence of what the executor said, as a quotation. It is the whole of it, and there is no 「详细」 (S7d 3).
     const pages = (['mine', 'doing', 'unclaimed', 'all'] as const).map(view => show(board, view));
-    for (const html of [pages[0], pages[3]]) {
-      const card = cards(html).get(backup.title)!;
-      expect(why(card)).toEqual({ line: `上一轮失败：${backupError}`, quoted: backupError, folded: undefined });
-      expect(said(card)).toContain('上一轮失败：连不上数据库');
-    }
+    // A row of the home says the sentence and not the report. 全部 folds the report under 「详细」.
+    const row = cards(pages[0]).get(backup.title)!;
+    expect(why(row)).toEqual({ line: `上一轮失败：${plain.said}`, quoted: undefined, folded: undefined });
+    expect(row).not.toContain(backupError);
+    const card = cards(pages[3]).get(backup.title)!;
+    expect(why(card)).toEqual({ line: `上一轮失败：${plain.said}`, quoted: undefined, folded: backupError });
+    expect(said(card)).toContain(backupError);
     // And on the page of the task itself. Nothing anywhere, in any view, says the executor could not be reached.
     board.open(backup.id);
     pages.push(render(board));
@@ -192,8 +193,10 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
   it('has no rule left that reads a code of the network, in what an executor said, as 「连不上执行器」', () => {
     for (const error of ['connect ETIMEDOUT 104.18.7.192:443', 'connect ECONNREFUSED 127.0.0.1:8443', 'read ECONNRESET', 'getaddrinfo ENOTFOUND api.openai.com',
       'getaddrinfo EAI_AGAIN api.openai.com', 'Connection timed out', 'network request timed out after 30s', backupError]) {
-      // S7d 3, 4: no rule reads what an executor said any more, and each of these is one sentence: the line is all there is.
-      expect(workFailureWords(error), error).toEqual({ first: workFirstSentence(error) });
+      // SPEC-UX4 7: the line is one of five sentences. The words are kept whole, and none of the five is 「连不上执行器」.
+      const words = workErrorWords(error);
+      expect(workFailureWords(error), error).toEqual({ plain: words.said, next: words.next, said: error });
+      expect(words.said, error).not.toContain('连不上执行器');
     }
     // The mark is the only thing that says it, whatever the words under it are. What is kept with it is the client's own account (S7d 2).
     expect(workFailureWords('导出目录读不出来：EACCES exports/', { kind: 'executor_unreachable' })).toEqual({ plain: '连不上执行器，过一会儿再试一次', more: '导出目录读不出来：EACCES exports/' });
@@ -218,9 +221,9 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
     await board.load();
     const all = cards(show(board, 'all'));
     for (const [index, title] of titles.entries()) {
-      const card = all.get(title)!, first = workFirstSentence(errors[index]);
-      // S7d 3: the whole of it is folded under 「详细」 only where it says more than its first sentence.
-      expect(why(card), title).toEqual({ line: `上一轮失败：${first}`, quoted: first, folded: workSaidMore(errors[index]) ? errors[index] : undefined });
+      const card = all.get(title)!, words = workErrorWords(errors[index]);
+      // SPEC-UX4 7: the line is what the report comes to, and the whole of the report is folded under 「详细」.
+      expect(why(card), title).toEqual({ line: `上一轮失败：${words.said}`, quoted: undefined, folded: errors[index] });
       expect(said(card)).not.toContain(unreachable);
       // The record: no mark on the state, on the execution or on the update. The page and `@work events` read the same record.
       const view = await read(ids[index]);
@@ -231,15 +234,14 @@ describe('S7c 1 「连不上执行器」 is the main process\'s to say, in a fie
       expect(await opened(board, ids[index])).not.toContain(unreachable);
     }
     expect(await network.context('events {}', undefined, scene.scene_id)).not.toContain(unreachable);
-    expect(titles.map(title => why(all.get(title)!).line)).toEqual([
-      '上一轮失败：连不上数据库：connect ETIMEDOUT 10.0.3.12:5432', '上一轮失败：stream disconnected: connect ECONNREFUSED 127.0.0.1:8443', '上一轮失败：read ECONNRESET',
-      '上一轮失败：getaddrinfo ENOTFOUND registry.npmjs.org', '上一轮失败：getaddrinfo EAI_AGAIN api.openai.com']);
+    expect(titles.map(title => why(all.get(title)!).line)).toEqual(errors.map(error => `上一轮失败：${workErrorWords(error).said}`));
+    expect(titles.map(title => why(all.get(title)!).folded)).toEqual(errors);
   });
 
   /** The real Codex adapter over a `codex` that exits as soon as it is started. `CODEX_HOME` is a directory of the test's: the adapter looks nowhere else for a Codex that is already up. */
   async function codexThatCannotStart() {
     const root = await mkdtemp(path.join(os.tmpdir(), 'work-s7c-codex-'));
-    closers.push(() => rm(root, { recursive: true, force: true }));
+    closers.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
     vi.stubEnv('CODEX_HOME', path.join(root, 'codex-home'));
     const binary = path.join(root, 'codex');
     await writeFile(binary, '#!/bin/sh\nexit 1\n');
@@ -569,7 +571,12 @@ describe('S7c 4 the sentences that were still the task service\'s own terms', ()
     for (const id of [declined, given, lost]) {
       const rows = board.data.events.filter(row => row.workId === id);
       expect(rows.length).toBeGreaterThan(4);
-      for (const row of rows) expect({ title: workEventWords(row, board.data).title, detail: workEventWords(row, board.data).detail ?? row.detail }, row.title).toEqual({ title: row.title, detail: row.detail });
+      for (const row of rows) {
+        const words = workEventWords(row, board.data);
+        // A failed round is said as what it comes to; the sentence that was stored is the one folded under it (SPEC-UX4 7).
+        if (words.said) expect({ title: words.title, said: words.said }, row.title).toEqual({ title: row.title, said: row.detail });
+        else expect({ title: words.title, detail: words.detail ?? row.detail }, row.title).toEqual({ title: row.title, detail: row.detail });
+      }
     }
     expect(updates(await opened(board, given)).map(row => row.title)).toContain('你：交给 Codex 去做');
     expect(updates(await opened(board, declined)).map(row => row.title)).toEqual(expect.arrayContaining(['Being：申报：这件事不算「会被外面看到的」', 'Being：开始等：GitHub 回执', 'Being：放回待认领，等人来接']));
@@ -672,26 +679,26 @@ describe('S7c 5 one name for the button that runs a task again', () => {
 });
 
 describe('S7c 6 how to take a task nobody has', () => {
-  it('says 「点「待认领」，交给自己或别人。」 on the card and on the task\'s page, and nowhere says which side the button is on', async () => {
+  it('says where to take a task nobody has, on the card and on the task\'s page, and nowhere says which side the button is on', async () => {
     const { atTask, board, note, self, read, task } = await liveBoard();
     const id = await note('整理上次活动的照片');
     expect(await self(id)).toMatchObject({ ok: true });
     expect(await atTask('end', { item_id: id, outcome: 'drop', handoff: 'any', reason: '这件我接不了' })).toMatchObject({ ok: true });
-    expect(workUnclaimedHint).toBe('还没有人负责。点「待认领」，交给自己或别人。');
+    expect(workUnclaimedHint).toBe('还没有人负责，打开它交给自己或别人');
     expect(await read(id)).toMatchObject({ label: '排队中', owner: { kind: 'unclaimed' } });
     await board.load();
     // The list.
     const lists = [show(board, 'unclaimed'), show(board, 'all')];
-    for (const html of lists) expect(said(cards(html).get('整理上次活动的照片')!)).toContain('交出来等人接：这件我接不了。还没有人负责。点「待认领」，交给自己或别人。');
-    // The task's own page: the same sentence under its state, and the same way of saying it where it has had no round.
+    for (const html of lists) expect(said(cards(html).get('整理上次活动的照片')!)).toContain('交出来等人接：这件我接不了。还没有人负责，打开它交给自己或别人');
+    // The task's own page names the two controls that are there, and so does the line where it has had no round.
     const detail = await opened(board, id);
-    expect(said(detail)).toContain('还没有人负责。点「待认领」，交给自己或别人。');
+    expect(said(detail)).toContain('还没有人负责。点「接手」自己来，或在「更多」里点「交给别人」。');
     const fresh = await task('核对报名名单');
     const never = await opened(board, fresh);
-    expect(said(never)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。点「待认领」，交给自己或别人。');
-    for (const html of [...lists, detail, never]) expect(said(html)).not.toMatch(/点(右边|上面|左边|下面)的/);
-    // And the button it names is there to be pressed.
-    expect(detail).toMatch(/<button[^>]*>(?:<[^>]*>)*待认领/);
+    expect(said(never)).toContain('这个任务还在待认领：没有人负责，也没有派给执行器。在上面点「接手」自己来，或在「更多」里点「交给别人」。');
+    for (const html of [...lists, detail, never]) expect(said(html)).not.toMatch(/点(右边|左边)的/);
+    // And the button the page names is there to be pressed.
+    expect(detail).toMatch(/<button[^>]*>(?:<[^>]*>)*接手/);
   });
 
   it('leaves the six state words as they were', () => {
