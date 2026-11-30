@@ -1,5 +1,5 @@
 import { connectorResourceMethods } from '../../shared/connector-resources';
-import type { HomeClient } from './client';
+import { HomeSessionExpired, type HomeClient } from './client';
 import type { HomeService } from './service';
 import { HomeError } from './protocol';
 
@@ -25,8 +25,10 @@ export class HomeConnectorResources {
     const url = new URL(request.url);
     const methods = connectorResourceMethods(url.pathname);
     if (!methods?.includes(request.method) || url.search) return new Response(null, { status: 405 });
+    const session = request.headers.get('X-Home-Session');
+    const endpoint = request.headers.get('X-Home-Endpoint');
     const current = () => {
-      if (this.loggingOut || this.client.authenticating || !this.client.authenticated || request.headers.get('X-Home-Session') !== String(this.client.sessionVersion) || request.headers.get('X-Home-Endpoint') !== this.endpoint())
+      if (this.loggingOut || this.client.authenticating || !this.client.authenticated || session !== String(this.client.sessionVersion) || endpoint !== this.endpoint())
         throw new HomeError(409, 'home_session_changed');
     };
     current();
@@ -63,10 +65,14 @@ export class HomeConnectorResources {
       current();
       return response ?? new Response(null, { status: 204 });
     } catch (error) {
-      current();
+      // Only the 401 that invalidated this session may cross its own version change.
+      const expiredHere = error instanceof HomeSessionExpired && !!error.response &&
+        session === String(error.session) && this.client.sessionVersion === error.session + 1 &&
+        !this.client.authenticated && !this.client.authenticating && !this.loggingOut && endpoint === this.endpoint() && !request.signal.aborted;
+      if (!expiredHere) current();
       if (error instanceof HomeError && error.response) {
         const contentType = error.response.headers.get('Content-Type');
-        return new Response(error.response.body, { status: error.status, headers: contentType ? { 'Content-Type': contentType } : {} });
+        return new Response(error.response.body, { status: error.status, statusText: error.response.statusText, headers: contentType ? { 'Content-Type': contentType } : {} });
       }
       throw error;
     }

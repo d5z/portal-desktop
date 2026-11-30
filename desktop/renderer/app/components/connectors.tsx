@@ -7,7 +7,7 @@ import type {
   HomeConnectorInstallation, HomeConnectorPreview, HomeConnectorTool, HomeLocalKitDetail,
 } from '../../../shared/home';
 import type { AppModel } from '../models/app';
-import type { LocalKit } from '../../../shared/types';
+import type { KitTool, LocalKit } from '../../../shared/types';
 import { Icon } from '../../shared/icons/icon';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
 import { ConnectorIcon } from './connector-icon';
@@ -718,8 +718,12 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
               if (installation.desired_state !== 'removed') {
                 const operation = lifecycleRequests.current.get(id) || { id: crypto.randomUUID(), revision: installation.revision };
                 lifecycleRequests.current.set(id, operation);
-                await resources.request(context, `/v1/me/kit-installations/${encodeURIComponent(id)}/actions`, 'POST', {
+                await resources.request(context, path + '/actions', 'POST', {
                   action: 'uninstall', expected_revision: operation.revision, request_id: operation.id,
+                }).catch(error => {
+                  // A revision conflict rejects this operation. A lost response may have committed it.
+                  if (error?.status === 409 && error.code !== 'home_session_changed') lifecycleRequests.current.delete(id);
+                  throw error;
                 });
                 let removed = false;
                 for (let attempt = 0; attempt < 8; attempt++) {
@@ -884,7 +888,7 @@ function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, 
       {!localKit && Boolean(localDetail?.tools.length) && <p className="field-help">以下为发布的工具声明，安装到本机后可使用。</p>}
       {localTools.length ? <div className="connector-tools">
         <button className="connector-tools-toggle" type="button" aria-expanded={toolsExpanded} onClick={() => setToolsExpanded(value => !value)}><span>{localTools.length} 个工具</span><Icon className="connector-line-icon" name="chevron-down" aria-hidden="true" style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }} /></button>
-        {toolsExpanded && <ConnectorToolList key={kit.release_id} tools={localTools} declared
+        {toolsExpanded && <ConnectorToolList<Pick<KitTool, 'name' | 'description'>> key={kit.release_id} tools={localTools} declared
           searchText={tool => `${tool.name} ${tool.description ?? ''}`}
           renderTool={tool => <div className="connector-tool" role="listitem" key={tool.name}><span><strong>{tool.name}</strong>{tool.description && <small>{tool.description}</small>}</span></div>} />}
       </div> : <p className="field-help">{!localKitsReady ? localKitsError ? '暂时无法显示本机工具。' : '正在读取本机状态…' : localKit ? '此 Kit 未声明工具。' : '安装后可查看此 Kit 提供的本地工具。'}</p>}

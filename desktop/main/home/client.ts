@@ -9,6 +9,11 @@ interface Tokens { access: string; refresh: string; expires: number; subject: st
 export interface PendingOperation { kind: 'ensure' | 'stop' | 'recreate'; key: string; operation?: HomeOperation }
 interface Saved { version: 1; tokens: Tokens; pending?: PendingOperation }
 interface OAuthTokens { access_token: string; refresh_token?: string; expires_in?: number; token_type: string; id_token?: string; scope?: string }
+export class HomeSessionExpired extends HomeError {
+  constructor(readonly session: number, status: number, code: string, response?: Response) {
+    super(status, code, response);
+  }
+}
 /** Node fetch deliberately has no browser cookie jar or Origin header. */
 export class HomeClient {
   private saved?: Saved;
@@ -99,6 +104,7 @@ export class HomeClient {
       } catch (error) {
         if (generation === this.generation && error instanceof HomeError && (error.code === 'invalid_grant' || error.status === 401)) {
           this.saved = undefined; this.generation++; await this.persist();
+          throw new HomeSessionExpired(generation, error.status, error.code);
         }
         throw error;
       }
@@ -121,7 +127,13 @@ export class HomeClient {
       return result;
     } catch (error) {
       if (!(error instanceof HomeError) || error.status !== 401 || generation !== this.generation || requestGeneration !== this.requestGeneration) throw error;
-      await this.refreshToken(access);
+      try { await this.refreshToken(access); }
+      catch (refreshError) {
+        if (refreshError instanceof HomeSessionExpired && refreshError.session === generation &&
+            this.generation === generation + 1 && requestGeneration === this.requestGeneration)
+          throw new HomeSessionExpired(generation, error.status, error.code, error.response);
+        throw refreshError;
+      }
       current();
       // A rejected authentication is safe to retry; ambiguous transport failures never replay writes.
       const result = await send(this.saved!.tokens.access);

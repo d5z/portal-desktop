@@ -19,5 +19,6 @@ function hostRequest<T>(operation: string, args: unknown[], signal?: AbortSignal
 }
 export const chatConnectorResources: ConnectorResources = {
   context: () => hostRequest<ConnectorContext>('context', []),
+  confirmDelete: () => hostRequest<boolean>('confirm-delete', []),
   request: (context, path, method, body, signal) => hostRequest('request', [context, path, method, body], signal),
 };

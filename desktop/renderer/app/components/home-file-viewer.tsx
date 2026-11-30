@@ -1,5 +1,5 @@
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
-import { ConnectorResourceAction } from '../../shared/components/connector-workspace-file';
+import { ConnectorResourceAction, confirmWorkspaceCopyDeletion } from '../../shared/components/connector-workspace-file';
 import { useCallback, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import type { HomeAPI } from '../../../shared/home';
 import { workspacePath } from '../../../shared/being-files';
@@ -54,6 +54,7 @@ export function HomeFileViewer({ api, frame, scope, children, onNotice }: {
         if (!port || !resources || !Array.isArray(message.args)) return;
         if (message.operation === 'request' && (typeof message.args[1] !== 'string' || !message.args[1].startsWith('/v1/me/connector-imports/'))) { port.postMessage({ error: '不支持的工作区资源' }); port.close(); return; }
         const work = message.operation === 'context' ? resources.context()
+          : message.operation === 'confirm-delete' ? Promise.resolve().then(confirmWorkspaceCopyDeletion)
           : message.operation === 'request' ? resources.request(message.args[0], message.args[1], message.args[2], message.args[3])
           : Promise.reject(new Error('不支持的工作区操作'));
         void work.then(value => {

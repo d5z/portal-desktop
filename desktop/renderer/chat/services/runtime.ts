@@ -2838,13 +2838,20 @@ function createStreamRuntime(state: any, options: any): any {
     let index = items.indexOf(message);
     if (index < 0 || !message.historySeq) return;
     const seq = message.historySeq;
+    function previousHistoryIndex(before: number) {
+      for (let i = before - 1; i >= 0; i--) {
+        const previousSeq = items[i].historySeq;
+        if (previousSeq && previousSeq < seq) return i;
+      }
+      return -1;
+    }
     // History seq remains authoritative for persisted items.
     const misplaced = items.some((item, i) => item.historySeq &&
       (i < index ? item.historySeq > seq : i > index && item.historySeq < seq));
     if (misplaced) {
       items.splice(index, 1);
       const next = items.findIndex(item => item.historySeq && item.historySeq > seq);
-      index = next >= 0 ? next : items.findLastIndex(item => item.historySeq && item.historySeq < seq) + 1;
+      index = next >= 0 ? next : previousHistoryIndex(items.length) + 1;
       items.splice(index, 0, message);
     }
 
@@ -2854,7 +2861,7 @@ function createStreamRuntime(state: any, options: any): any {
       const activity = items.findIndex((item, i) => i < index && item.sceneId === message.sceneId &&
         (item.kind === "run" || (item.kind === "message" && item.role === "being")));
       if (activity < 0) return;
-      const previous = items.findLastIndex((item, i) => i < index && item.historySeq && item.historySeq < seq);
+      const previous = previousHistoryIndex(index);
       const target = Math.max(activity, previous + 1);
       if (target < index) {
         items.splice(index, 1);
@@ -2965,7 +2972,7 @@ function createStreamRuntime(state: any, options: any): any {
         : visibleMessageText(role, message.content);
       const historyContentError = !isHistoryMarker(message) && role === 'being' && !message.content.trim();
       if (!text && !historyContentError) continue;
-      const item = isHistoryMarker(message)
+      const item: ChatItem = isHistoryMarker(message)
         ? { ...identity, kind: "separator", id: `marker-${options.nextId()}`, marker: true, handoffMarker: /^\[breath (?:yielded|superseded)/i.test(message.content || ''), stopMarker: /^\[breath interrupted/i.test(message.content || ''), text }
         : { ...identity, kind: "message", id: `message-${options.nextId()}`, role, text, historyContentError,
             streaming: false, label: role === "user" ? "you" : beingName, consecutive: false };

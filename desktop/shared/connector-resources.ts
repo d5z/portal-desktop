@@ -40,6 +40,7 @@ export interface ConnectorAccess {
 export type ConnectorResourceMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export interface ConnectorResources {
   context(): Promise<ConnectorContext>;
+  confirmDelete?(): Promise<boolean>;
   request<T>(context: ConnectorContext, path: string, method?: ConnectorResourceMethod, body?: unknown, signal?: AbortSignal): Promise<T>;
 }
 export const weixinAutoChannelPath = (connectionId: string) => `/v1/me/connector-connections/${encodeURIComponent(connectionId)}/auto-channel`;

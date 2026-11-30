@@ -4,6 +4,7 @@ import type { ConnectorContext, ConnectorImport, ConnectorImportReceipt, Connect
 import { HomeFileAction } from './being-files';
 
 export const ConnectorResourceAction = createContext<ConnectorResources | undefined>(undefined);
+export const confirmWorkspaceCopyDeletion = () => window.confirm('仅删除此文件的工作区副本？原飞书文档不受影响。');
 const labels: Record<ConnectorImport['state'], string> = {
   pending: '导出完成，等待保存', copying: '导出完成，正在保存到工作区…', write_unknown: '保存结果确认中…',
   ready: '文件已保存到工作区', failed: '工作区保存失败', deleting: '正在删除工作区副本…', delete_unknown: '删除结果确认中…', deleted: '工作区副本已删除',
@@ -51,11 +52,13 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
     return () => { disposed.current = true; clearTimeout(timer.current); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
   }, [resources, initial.import_id]);
   const mutate = async (remove: boolean) => {
-    if (!resources || !context.current || locked.current) return;
-    if (remove && !window.confirm('仅删除此文件的工作区副本？原飞书文档不受影响。')) return;
+    const current = context.current;
+    if (!resources || !current || locked.current) return;
     locked.current = true; setBusy(true); setError(''); clearTimeout(timer.current);
     try {
-      await resources.request(context.current, root + (remove ? '' : '/retry'), remove ? 'DELETE' : 'POST');
+      if (remove && !(await (resources.confirmDelete?.() ?? confirmWorkspaceCopyDeletion()))) return;
+      if (disposed.current || context.current !== current) return;
+      await resources.request(current, root + (remove ? '' : '/retry'), remove ? 'DELETE' : 'POST');
       setValue(current => current && { ...current, state: remove ? 'deleting' : 'pending', path: null });
     } catch (e) { setError(e instanceof Error ? e.message : '操作未完成'); }
     finally { locked.current = false; setBusy(false); void update(); }
