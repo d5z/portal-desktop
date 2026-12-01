@@ -196,7 +196,7 @@ try {
    */
   const shell = page.getByRole('button', { name: 'Work 首页', exact: true });
   const home = () => page.locator('[data-screen="home"]');
-  const blocks = { 该我动: 'waiting', 在做: 'doing', 待认领: 'doing' };
+  const blocks = { 该我动: 'waiting', 在做: 'doing', 待认领: 'unclaimed' };
   let place = page;
   const view = async name => {
     const filters = page.getByRole('group', { name: '筛选', exact: true });
