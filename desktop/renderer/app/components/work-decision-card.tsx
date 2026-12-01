@@ -58,7 +58,8 @@ export function WorkDecisionCard({ decision, busy, told, toldName, anchor, start
           : <button type="button" className={`${styles.primary} ${styles.chosen}`} data-chosen aria-label={`已选：${name(decision.options[chosen], chosen)}。点开改主意`}
             onClick={() => setMode('change')}>{tick}{name(decision.options[chosen], chosen)}</button>}
         <span className={styles.meta}>{decision.decidedBy}{decision.decidedAt ? ` · ${workClock(decision.decidedAt)}` : ''}</span>
-        {told && <span className={styles.told} role="status">{workToldText(told, toldName)}</span>}</p>
+        {/* The same 「 · 」 the other fact lines use, so the clock does not run into 「已告诉」. */}
+        {told && <>{' · '}<span className={styles.told} role="status">{workToldText(told, toldName)}</span></>}</p>
     </div>
     <button type="button" className={styles.link} onClick={() => setMode('change')}>怎么改主意</button>
   </div>;

@@ -42,6 +42,9 @@ if (process.env.CODEX_HOME) { console.error('CODEX_HOME 设着。这个脚本不
 const binary = path.resolve('resources/heart-portal');
 if (!existsSync(binary)) { console.error(`没有 ${binary}：先跑 npm run build:portal`); process.exit(2); }
 if (!existsSync('desktop/generated')) { console.error('没有 desktop/generated：先跑 npm run prepare:desktop'); process.exit(2); }
+// D1 起说明书开头不再是「只用 @task 加 JSON。」。第一句从 work-task.ts 读出来比，不手抄。
+const taskManualFirst = /export const taskManual = `([^。]*。)/.exec(await readFile(path.resolve('desktop/shared/work-task.ts'), 'utf8'))?.[1];
+if (!taskManualFirst) throw new Error('work-task.ts 里读不出 taskManual 的第一句');
 
 const output = path.resolve('test-results/s7c');
 await rm(output, { recursive: true, force: true });
@@ -305,7 +308,26 @@ try {
   /** 整页的字，折着没点开的也算。 */
   const everyWord = () => page.evaluate(() => document.body.textContent);
   const pageText = () => page.evaluate(() => document.body.innerText);
-  const sampleNote = page.getByText('现在显示的是样例任务，不是你的真实任务');
+  /**
+   * 样例那句收在「N 条提醒」里，折着时不在页面上。先展开再看那句在不在。
+   * 折着不能当成已经回到真实任务。
+   */
+  const sampleShown = async page => {
+    const sentence = '现在显示的是样例任务，不是你的真实任务';
+    const note = page.getByText(sentence);
+    if (await note.isVisible().catch(() => false)) return true;
+    const toggle = page.locator('button[aria-controls="work-notes"]');
+    if (await toggle.count().catch(() => 0) === 0) return false;
+    if (await toggle.first().getAttribute('aria-expanded').catch(() => null) !== 'true') {
+      const opened = await toggle.first().click({ timeout: 3_000 }).then(() => true, () => false);
+      if (!opened) return false;
+      await page.locator('#work-notes').waitFor({ timeout: 5_000 }).catch(() => {});
+    }
+    return note.isVisible().catch(() => false);
+  };
+  /** 看板已经画出来、而且不在「正在读任务…」，才谈得上样例还在不在。 */
+  const boardSettled = async () => (await page.locator('[data-page]').count()) > 0
+    && !await page.getByRole('status', { name: '正在读任务…', exact: true }).isVisible().catch(() => false);
 
   await page.evaluate(async input => {
     const { settings } = await window.beings.snapshot();
@@ -331,19 +353,19 @@ try {
     await reload(true);
     await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
     await shell.waitFor();
-    await sampleNote.waitFor({ timeout: 30_000 });
-    check('任务页显示的是样例任务（页面去任务服务的请求被这个脚本挡掉了）', await sampleNote.isVisible());
+    await until(async () => sampleShown(page), '展开「条提醒」以后看得到「现在显示的是样例任务，不是你的真实任务」', 30_000);
+    check('任务页显示的是样例任务（页面去任务服务的请求被这个脚本挡掉了）', await sampleShown(page));
     await view('该我动');
     await rowOf(title).waitFor();
     await shot('10-sample-mine', '样例 · 首页「等你」：有「给订单库加每晚自动备份」那张卡');
     const card = rowOf(title);
     const cardLines = await under(title);
     await part(card, '11-sample-backup-card', '样例备份卡');
-    check(`第 1 条 · 样例备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `上一轮失败：${backupError}`);
-    check('第 1 条 · 那一行以「上一轮失败：连不上数据库」开头', (cardLines[0] || '').startsWith('上一轮失败：连不上数据库'));
-    // S7d 第 3 条：原话全文就是那一句，和首句一样，卡上不再折一个「详细」。那一行里引着的就是执行器的原话全文。
-    const quoted = flat(await card.locator('q').first().innerText().catch(() => ''));
-    check(`第 1 条 · 那一行里引着的是执行器的原话全文：${quoted}；卡上没有「详细」`, quoted === backupError && await card.locator('details').count() === 0);
+    // SPEC-UX4 7：行上是这句人话。原话全文不在首页这一行上，折在「全部」和详情的「详细」里。
+    const plain = '上一轮失败：执行器太久没有回话';
+    check(`第 1 条 · 样例备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === plain);
+    check('第 1 条 · 那一行以「上一轮失败：执行器太久没有回话」开头，首页这一行不引原话', (cardLines[0] || '').startsWith(plain) && !(await card.innerText()).includes(backupError));
+    check('第 1 条 · 首页这一行没有「详细」', await card.locator('details').count() === 0 && await card.locator('q').count() === 0);
     // 哪里都没有「连不上执行器」：首页（「正在做」里能点开的都点开）、「全部」、这件任务的详情，折着没点开的字也算。
     const seen = [];
     for (const [name, at] of [['首页', '在做'], ['全部', '全部']]) {
@@ -353,6 +375,7 @@ try {
       seen.push([name, words.includes(unreachable), words.includes('连不上数据库')]);
     }
     await shot('13-sample-all', '样例 · 全部');
+    const quoted = flat(await rowOf(title).locator('details q').evaluate(node => node.textContent || ''));
     await rowOf(title).getByRole('button').first().click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
@@ -360,13 +383,15 @@ try {
     const detailLines = await headLines();
     const detailWords = await everyWord();
     seen.push(['详情', detailWords.includes(unreachable), detailWords.includes('连不上数据库')]);
-    check(`第 1 条 · 详情标题下面也是这一句：${detailLines[0]}`, detailLines[0] === `上一轮失败：${backupError}`);
+    const detailQuote = flat(await head().locator('details q').evaluate(node => node.textContent || ''));
+    check(`第 1 条 · 详情标题下面也是这一句：${detailLines[0]}；详细里：${detailQuote}`, detailLines[0] === '上一轮失败：执行器太久没有回话。可以再执行一轮；连着两次就看看执行器日志' && detailQuote === backupError);
     const sampleUpdates = await updates();
     await part(section('events'), '15-sample-backup-updates', '样例备份任务的动态');
     printUpdates(sampleUpdates);
     await part(section('history'), '16-sample-backup-rounds', '样例备份任务：这一路做过什么');
     check(`第 1 条 · 首页、「全部」和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
-    check(`第 1 条 · 「连不上数据库」在：${seen.filter(([, , has]) => has).map(([name]) => name).join('、')}`, seen.filter(([, , has]) => has).map(([name]) => name).join('、') === '首页、全部、详情');
+    const where = seen.filter(([, , has]) => has).map(([name]) => name).join('、');
+    check(`第 1 条 · 「连不上数据库」在：${where}；「全部」的详细里是原话全文`, where === '全部、详情' && seen[0][2] === false && quoted === backupError);
     await reload(false);
   }
 
@@ -382,15 +407,18 @@ try {
   const real = openFiles.filter(file => file.startsWith(`${realHome}/.heart-portal`) || file.startsWith(`${realHome}/.codex`));
   check(`门户进程打开着的 ${openFiles.length} 个文件里，在 ${realHome}/.heart-portal 或 ${realHome}/.codex 下的：${real.length} 个`, !real.length);
   const manual = await say('@task help');
-  check(`经这个客户端自己起的门户发 @task help，回来的是任务说明书（${[...manual].length} 个字，开头：${manual.slice(0, 24)}）`, manual.startsWith('只用 @task 加 JSON。') && manual.includes('@task board'));
+  check(`经这个客户端自己起的门户发 @task help，回来的是任务说明书（${[...manual].length} 个字，开头：${manual.slice(0, 24)}）`, manual.startsWith(taskManualFirst) && manual.includes('@task board'));
   sceneId = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8')).scene_id;
   // 任务页从样例换成真实任务。
   if (!await shell.isVisible()) await page.getByRole('button', { name: 'Work · 工作', exact: true }).click();
   await until(async () => {
-    if (!await sampleNote.isVisible()) return true;
-    await page.getByRole('button', { name: /^(再试一次|回到真实任务)$/ }).first().click().catch(() => {});
-    await page.waitForTimeout(1500);
-    return false;
+    if (!await boardSettled()) return false;
+    if (await sampleShown(page)) {
+      await page.locator('#work-notes').getByRole('button', { name: /^(再试一次|回到真实任务)$/ }).click({ timeout: 3_000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      return false;
+    }
+    return true;
   }, '任务页换成真实任务', 60_000, 500);
   await openWork();
   await shot('00-live-board', '门户连上以后的任务页：真实任务，还是空的');
@@ -527,7 +555,7 @@ try {
     check(`替身 Codex 交回的是失败：任务行 ${last.slice(0, 60)}`, last.split(' ')[0] === '等你');
     const cardLines = await under(title);
     await part(rowOf(title), '41-failed-card', '真任务里的同一句报错：卡片');
-    check(`第 1 条 · 真任务的卡上那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `上一轮失败：${backupError}`);
+    check(`第 1 条 · 真任务的卡上那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === '上一轮失败：执行器太久没有回话');
     check('第 1 条 · 看板整页（折着的也算）没有「连不上执行器」', !(await everyWord()).includes(unreachable));
     await rowOf(title).getByRole('button').first().click();
     await page.locator('#work-task-title').waitFor();
@@ -549,7 +577,8 @@ try {
     await page.waitForTimeout(300);
     await part(section('history'), '43-failed-round-open', '点开第 1 轮：原话就这一句（S7d 第 3 条：全文和首句一样，不再折「详细」）');
     const roundLines = (await round.locator('> p').allInnerTexts()).map(flat);
-    check(`第 1 条 · 第 1 轮点开以后：${roundLines.join(' ｜ ')}`, roundLines.includes(backupError) && !roundLines.some(line => line.includes(unreachable)));
+    const roundQuote = flat(await round.locator('details q').evaluate(node => node.textContent || ''));
+    check(`第 1 条 · 第 1 轮点开以后：${roundLines.join(' ｜ ')}；详细里：${roundQuote}`, roundLines.includes('执行器太久没有回话。可以再执行一轮；连着两次就看看执行器日志') && roundQuote === backupError && !roundLines.some(line => line.includes(unreachable)));
     await round.getByRole('button', { name: '打开这次执行的对话', exact: true }).click();
     const again = page.getByRole('button', { name: /^再执行一/ });
     await again.first().waitFor();
@@ -565,6 +594,8 @@ try {
     await until(async () => (await codexState()).threads.flatMap(thread => thread.turns).filter(turn => turn.status === 'failed').length === 2, '第 2 轮也交回了', 60_000, 500).catch(error => note(String(error.message)));
     await page.waitForTimeout(5000);
     await openTask(title);
+    // 轮次是任务服务回写以后才出现在标题行上。截图那一帧已经是 2 轮时，这一行可能还停在 1 轮，等到字换过来再读。
+    await head().getByText('已经跑了 2 轮').waitFor({ timeout: 30_000 }).catch(() => {});
     const rounds = flat(await head().innerText());
     await shot('46-failed-second-round', '在会话页点了「再执行一轮」以后的详情');
     check(`第 5 条 · 点了以后同一件任务跑了第 2 轮：${/已经跑了 \d+ 轮/.exec(rounds)?.[0]}`, /已经跑了 2 轮/.test(rounds));
@@ -620,7 +651,8 @@ try {
       await openWork();
       await view('全部');
       const other = await under('给订单库加每晚自动备份');
-      check(`第 1 条 · 同一块看板上，执行器交回 ETIMEDOUT 的那件还是：${other.join(' ｜ ')}`, other.length === 1 && other[0] === `上一轮失败：${backupError}`);
+      const otherQuote = flat(await rowOf('给订单库加每晚自动备份').locator('details q').evaluate(node => node.textContent || ''));
+      check(`第 1 条 · 同一块看板上，执行器交回 ETIMEDOUT 的那件还是：${other.join(' ｜ ')}；详细里：${otherQuote}`, other.length === 1 && other[0] === '上一轮失败：执行器太久没有回话' && otherQuote === backupError);
     }
 
     // 执行器回来：再派一次，这句话就没有了。

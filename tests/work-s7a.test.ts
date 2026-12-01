@@ -420,7 +420,7 @@ describe('S7a 1.7 and 1.10 the decision card', () => {
   it('1.7: puts the question on one line and what was chosen on the next, the name of the choice whole', () => {
     const html = card({ decision: { ...decision, status: 'decided', choice: 'always', decidedBy: '你', decidedAt: NOW }, told: { at: NOW, retrying: false } });
     expect(html).toMatch(new RegExp(`^<div class="[^"]*decisionLine[^"]*"[^>]*><div class="[^"]*decisionSaid[^"]*"><p><strong>已定</strong>：${decision.question.replace(/[?？]/g, '.')}</p>`
-      + '<p class="[^"]*decisionAnswer[^"]*"><button[^>]*data-chosen="true"[^>]*>.*?这一类以后你自己定</button><span[^>]*>你 · [^<]*</span><span[^>]*role="status">已告诉 Being · [^<]*</span></p></div><button type="button"[^>]*>怎么改主意</button></div>$'));
+      + '<p class="[^"]*decisionAnswer[^"]*"><button[^>]*data-chosen="true"[^>]*>.*?这一类以后你自己定</button><span[^>]*>你 · [^<]*</span> · <span[^>]*role="status">已告诉 Being · [^<]*</span></p></div><button type="button"[^>]*>怎么改主意</button></div>$'));
     // A withdrawn card has the same two lines: the question, then why it is gone.
     expect(card({ decision: { ...decision, status: 'withdrawn', withdrawnBy: 'started' }, startedWith: '再执行一轮' }))
       .toMatch(new RegExp(`<p><strong>已作废</strong>：[^<]*</p><p class="[^"]*meta[^"]*">你自己点了「再执行一轮」，这个问题不用再答</p></div></div>$`));
@@ -435,6 +435,13 @@ describe('S7a 1.7 and 1.10 the decision card', () => {
     expect(card({ initialMode: 'defer' })).not.toContain('现在不选。');
     // A question the Being asked has the same sentence.
     expect(card({ decision: { ...decision, threshold: undefined, options: [{ id: 'a', label: '江边那家', consequence: '贵两千' }, { id: 'b', label: '园区里那家', consequence: '便宜' }] } })).toContain('先不决定</button><span>现在不选。');
+  });
+
+  it('keeps the clock from sitting against 已告诉', () => {
+    const html = card({ decision: { ...decision, status: 'decided', choice: 'always', decidedBy: '你', decidedAt: NOW }, told: { at: NOW, retrying: false } });
+    const text = said(html);
+    expect(text).toContain(' · 已告诉 Being · ');
+    expect(text).not.toMatch(/\d已告诉/);
   });
 });
 

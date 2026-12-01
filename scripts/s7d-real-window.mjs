@@ -47,6 +47,9 @@ if (process.env.CODEX_HOME) { console.error('CODEX_HOME 设着。这个脚本不
 const binary = path.resolve('resources/heart-portal');
 if (!existsSync(binary)) { console.error(`没有 ${binary}：先跑 npm run build:portal`); process.exit(2); }
 if (!existsSync('desktop/generated')) { console.error('没有 desktop/generated：先跑 npm run prepare:desktop'); process.exit(2); }
+// D1 起说明书开头不再是「只用 @task 加 JSON。」。第一句从 work-task.ts 读出来比，不手抄。
+const taskManualFirst = /export const taskManual = `([^。]*。)/.exec(await readFile(path.resolve('desktop/shared/work-task.ts'), 'utf8'))?.[1];
+if (!taskManualFirst) throw new Error('work-task.ts 里读不出 taskManual 的第一句');
 
 const output = path.resolve('test-results/s7d');
 await rm(output, { recursive: true, force: true });
@@ -235,8 +238,16 @@ try {
     if (blocks[name] === 'doing') while (await folded.count()) await folded.first().click();
   };
   const openWork = async () => {
-    // 不在 Work 里就从侧栏进。
-    if (!await shell.isVisible()) await page.locator('#rail-work-trigger').click();
+    // 不在 Work 里就从侧栏进。并排对话把任务栏挤到 620px 以内时，「Work」这个按钮按容器查询收起来，
+    // 先收起对话，栏变宽它才回来。侧栏的 Work 在已经开着 Work 时不会收起并排。
+    if (!await shell.isVisible()) {
+      const foldChat = page.getByRole('button', { name: '收起对话', exact: true });
+      if (await foldChat.isVisible().catch(() => false)) {
+        await foldChat.click();
+        await shell.waitFor({ timeout: 5_000 }).catch(() => {});
+      }
+      if (!await shell.isVisible().catch(() => false)) await page.locator('#rail-work-trigger').click();
+    }
     await shell.waitFor();
     if (!await home().isVisible()) await shell.click();
     await home().waitFor();
@@ -333,7 +344,26 @@ try {
   const sourceNames = { self_report: '做的人自己说的', verified: '核对过的', human_confirmed: '人确认的', external_receipt: '系统记下的' };
   /** 整页的字，折着没点开的也算。 */
   const everyWord = () => page.evaluate(() => document.body.textContent);
-  const sampleNote = page.getByText('现在显示的是样例任务，不是你的真实任务');
+  /**
+   * 样例那句收在「N 条提醒」里，折着时不在页面上。先展开再看那句在不在。
+   * 折着不能当成已经回到真实任务。
+   */
+  const sampleShown = async page => {
+    const sentence = '现在显示的是样例任务，不是你的真实任务';
+    const note = page.getByText(sentence);
+    if (await note.isVisible().catch(() => false)) return true;
+    const toggle = page.locator('button[aria-controls="work-notes"]');
+    if (await toggle.count().catch(() => 0) === 0) return false;
+    if (await toggle.first().getAttribute('aria-expanded').catch(() => null) !== 'true') {
+      const opened = await toggle.first().click({ timeout: 3_000 }).then(() => true, () => false);
+      if (!opened) return false;
+      await page.locator('#work-notes').waitFor({ timeout: 5_000 }).catch(() => {});
+    }
+    return note.isVisible().catch(() => false);
+  };
+  /** 看板已经画出来、而且不在「正在读任务…」，才谈得上样例还在不在。 */
+  const boardSettled = async () => (await page.locator('[data-page]').count()) > 0
+    && !await page.getByRole('status', { name: '正在读任务…', exact: true }).isVisible().catch(() => false);
 
   await page.evaluate(async input => {
     const { settings } = await window.beings.snapshot();
@@ -359,15 +389,15 @@ try {
     await reload(true);
     await page.locator('#rail-work-trigger').click();
     await shell.waitFor();
-    await sampleNote.waitFor({ timeout: 30_000 });
-    check('任务页显示的是样例任务（页面去任务服务的请求被这个脚本挡掉了）', await sampleNote.isVisible());
+    await until(async () => sampleShown(page), '展开「条提醒」以后看得到「现在显示的是样例任务，不是你的真实任务」', 30_000);
+    check('任务页显示的是样例任务（页面去任务服务的请求被这个脚本挡掉了）', await sampleShown(page));
     await view('该我动');
     await rowOf(title).waitFor();
     await shot('10-sample-mine', '样例 · 首页「等你」：有「给订单库加每晚自动备份」那张卡');
     const cardLines = await under(title), fold = await foldOf(title);
     await part(rowOf(title), '11-sample-backup-card', '样例备份卡：一行字，下面没有「详细」');
-    check(`样例数据没换 · 备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === `上一轮失败：${backupError}`);
-    check(`第 3 条 · 这张卡上没有「详细」（原话全文就是那一句，和首句一样）：details ${fold.there ? '有' : '无'}，引文 ${fold.quotes} 处`, !fold.there && fold.quotes === 1);
+    check(`样例数据没换 · 备份卡标题下面那一行：${cardLines.join(' ｜ ')}`, cardLines.length === 1 && cardLines[0] === '上一轮失败：执行器太久没有回话');
+    check(`第 3 条 · 首页这一行没有「详细」，也不引原话：details ${fold.there ? '有' : '无'}，引文 ${fold.quotes} 处`, !fold.there && fold.quotes === 0);
     // 首页（「正在做」里能点开的都点开）和「全部」两页，再加详情。
     const seen = [];
     for (const [name, at] of [['首页', '在做'], ['全部', '全部']]) {
@@ -376,28 +406,32 @@ try {
       seen.push([name, (await everyWord()).includes(unreachable)]);
     }
     await view('全部');
+    const allQuote = flat(await rowOf(title).locator('details q').evaluate(node => node.textContent || ''));
     await rowOf(title).getByRole('button').first().click();
     await page.locator('#work-task-title').filter({ hasText: title }).waitFor();
     await page.waitForTimeout(500);
     seen.push(['详情', (await everyWord()).includes(unreachable)]);
     check(`样例数据没换 · 首页、「全部」和详情里，整页的字（折着的也算）都没有「连不上执行器」：${seen.map(([name, bad]) => `${name}${bad ? '有' : '无'}`).join('、')}`, seen.every(([, bad]) => !bad));
     const detailLines = await headLines();
-    check(`第 3 条 · 详情标题下面也是这一句，也没有「详细」：${detailLines[0]}`, detailLines[0] === `上一轮失败：${backupError}` && await head().locator('details').count() === 0);
-    // 键盘：焦点放在「负责人」上，往后按 Tab。D1 起每个任务这一行末尾都有一个目标的入口（「归到一个目标…」或「换目标…」），
-    // 先落在它上面，再按一下就该落在「再执行一轮」上；中间没有「详细」（S7c 时隔着一个）。
+    const detailQuote = flat(await head().locator('details q').evaluate(node => node.textContent || ''));
+    check(`第 3 条 · 详情标题下面是这一句，原话在「详细」里：${detailLines[0]}；${detailQuote}`, detailLines[0] === '上一轮失败：执行器太久没有回话。可以再执行一轮；连着两次就看看执行器日志' && await head().locator('details').count() === 1 && detailQuote === backupError && allQuote === backupError);
+    // 键盘：焦点放在「负责人」上，往后按 Tab。目标的入口在前，SPEC-UX4 7 起「详细」夹在它和「再执行一轮」中间。
     const ownerButton = head().getByRole('button', { name: /^负责人：/ }).first();
     await ownerButton.focus();
     const from = flat(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent));
     await page.keyboard.press('Tab');
     const between = flat(await page.evaluate(() => document.activeElement?.textContent));
     await page.keyboard.press('Tab');
+    const folded = flat(await page.evaluate(() => document.activeElement?.textContent));
+    await page.keyboard.press('Tab');
     const to = flat(await page.evaluate(() => document.activeElement?.textContent));
-    await shot('12-sample-backup-detail-tab', '样例备份任务的详情：从「负责人」按两下 Tab（中间是目标的入口），焦点在「再执行一轮」上');
-    check(`第 3 条 · 从「${from}」按 Tab，先落在：${between}，再按一下落在：${to}`, /^(?:归到一个目标|换目标)…$/.test(between) && to === '再执行一轮');
+    await shot('12-sample-backup-detail-tab', '样例备份任务的详情：从「负责人」按 Tab，经过目标的入口和「详细」，焦点在「再执行一轮」上');
+    check(`第 3 条 · 从「${from}」按 Tab，先落在：${between}，再落在：${folded}，再按一下落在：${to}`, /^(?:归到一个目标|换目标)…$/.test(between) && folded === '详细' && to === '再执行一轮');
     await section('history').locator('[data-testid="work-rounds"] > details').first().locator('> summary').click();
     await page.waitForTimeout(300);
     await part(section('history'), '13-sample-backup-round', '样例备份任务：点开第 1 轮，原话一句，没有「详细」');
-    check('第 3 条 · 「这一路做过什么」里点开第 1 轮，里面也没有「详细」', await section('history').locator('[data-testid="work-rounds"] > details').first().locator('details').count() === 0);
+    const roundQuote = flat(await section('history').locator('[data-testid="work-rounds"] > details').first().locator('details q').evaluate(node => node.textContent || ''));
+    check(`第 3 条 · 「这一路做过什么」里点开第 1 轮，原话在「详细」里：${roundQuote}`, await section('history').locator('[data-testid="work-rounds"] > details').first().locator('details').count() === 1 && roundQuote === backupError);
     await reload(false);
   }
 
@@ -413,15 +447,18 @@ try {
   const real = openFiles.filter(file => file.startsWith(`${realHome}/.heart-portal`) || file.startsWith(`${realHome}/.codex`));
   check(`门户进程打开着的 ${openFiles.length} 个文件里，在 ${realHome}/.heart-portal 或 ${realHome}/.codex 下的：${real.length} 个`, !real.length);
   const manual = await say('@task help');
-  check(`第 2 条 · 经这个客户端自己起的门户发 @task help，回来的任务说明书 ${[...manual].length} 个字（不超过 800）`, manual.startsWith('只用 @task 加 JSON。') && [...manual].length <= 800);
+  check(`第 2 条 · 经这个客户端自己起的门户发 @task help，回来的任务说明书 ${[...manual].length} 个字（不超过 800）`, manual.startsWith(taskManualFirst) && [...manual].length <= 800);
   sceneId = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8')).scene_id;
   // 任务页从样例换成真实任务。
   if (!await shell.isVisible()) await page.locator('#rail-work-trigger').click();
   await until(async () => {
-    if (!await sampleNote.isVisible()) return true;
-    await page.getByRole('button', { name: /^(再试一次|回到真实任务)$/ }).first().click().catch(() => {});
-    await page.waitForTimeout(1500);
-    return false;
+    if (!await boardSettled()) return false;
+    if (await sampleShown(page)) {
+      await page.locator('#work-notes').getByRole('button', { name: /^(再试一次|回到真实任务)$/ }).click({ timeout: 3_000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      return false;
+    }
+    return true;
   }, '任务页换成真实任务', 60_000, 500);
   await openWork();
   await shot('00-live-board', '门户连上以后的任务页：真实任务，还是空的');
@@ -598,9 +635,9 @@ try {
     const signedOut = 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses';
     const says401 = '登录接口返回 401 Unauthorized：测试账号的令牌过期了。其余 12 个接口都过了，报告在 report.md 里。';
     const cases = [
-      { title: '给订单库加每晚自动备份', typed: '做到每晚 2 点自动备份一次', line: `上一轮失败：${backupError}`, fold: undefined, mark: undefined, raw: backupError, what: '原话就一句' },
+      { title: '给订单库加每晚自动备份', typed: '做到每晚 2 点自动备份一次', line: '上一轮失败：执行器太久没有回话', fold: { as: 'q', text: backupError }, mark: undefined, raw: backupError, pageDetail: '执行器太久没有回话。可以再执行一轮；连着两次就看看执行器日志', what: '原话里有 ETIMEDOUT' },
       { title: '整理这一版的发布说明', typed: '做到每条改动一句话', line: `上一轮失败：${notSignedInLine}`, fold: { as: 'q', text: signedOut }, mark: 'not_signed_in', raw: signedOut, what: '协议字段里写明没登录' },
-      { title: '核对登录接口的鉴权', typed: '做到 13 个接口都过', line: '上一轮失败：登录接口返回 401 Unauthorized：测试账号的令牌过期了', fold: { as: 'q', text: says401 }, mark: undefined, raw: says401, what: '反例：话里有 401，字段里没写' },
+      { title: '核对登录接口的鉴权', typed: '做到 13 个接口都过', line: '上一轮失败：执行时出错了', fold: { as: 'q', text: says401 }, mark: undefined, raw: says401, pageDetail: '执行时出错了。展开下面的原文看具体是什么', what: '反例：话里有 401，字段里没写' },
     ];
     for (const [index, each] of cases.entries()) {
       const last = await dispatch(`让 Codex ${each.title}（单独开一个空目录做），${each.typed}`, each.title);
@@ -624,11 +661,12 @@ try {
         row?.said === 'Codex：执行结束：失败' && row?.meta.split(' ')[0] === '做的人自己说的' && ended?.actor?.display === 'Codex' && ended?.source === 'self_report');
       check(`第 4 条 · Being 读到的那一条的结构字段 failure=${JSON.stringify(ended?.failure)}，原话 detail 没动`, ended?.failure?.kind === each.mark && ended?.detail === each.raw);
       if (each.mark) check(`第 4 条 · 动态里那一条下面写的是人话，原话折在「详细」里（引文）：${row?.detail}`, row?.detail === notSignedInLine && row?.foldedAs === 'q' && row?.folded === each.raw);
-      else check(`第 ${index === 0 ? 3 : 4} 条 · 动态里那一条下面就是原话：${row?.detail.slice(0, 60)}`, row?.detail === each.raw && !row?.detail.includes('没有登录'));
+      else check(`第 ${index === 0 ? 3 : 4} 条 · 动态里那一条下面是这一句，原话折在「详细」里：${row?.detail}`, row?.detail === each.pageDetail && row?.folded === each.raw && row?.foldedAs === 'q' && !String(row?.detail).includes('没有登录'));
       const round = await firstRound();
       await shot(`5${index}-failed-detail-${index + 1}`, `「${each.title}」的详情，第 1 轮点开（${each.what}）`);
-      check(`第 ${index === 0 ? 3 : 4} 条 · 点开第 1 轮：${round.lines.join(' ｜ ').slice(0, 120)}；「详细」${round.fold.there ? '有' : '没有'}`,
-        each.fold ? round.fold.there && round.fold.as === 'q' && round.fold.text === each.raw && round.lines.includes(each.line.slice('上一轮失败：'.length)) : !round.fold.there && round.lines.includes(each.raw));
+      const saidLine = each.pageDetail || each.line.slice('上一轮失败：'.length);
+      check(`第 ${index === 0 ? 3 : 4} 条 · 点开第 1 轮：${round.lines.join(' ｜ ').slice(0, 120)}；「详细」${round.fold.there ? `有，${round.fold.as === 'q' ? '引文' : '不带引号'}，${round.fold.text.slice(0, 80)}` : '没有'}`,
+        each.fold ? round.fold.there && round.fold.as === 'q' && round.fold.text === each.raw && round.lines.includes(saidLine) : !round.fold.there && round.lines.includes(each.raw));
       if (!each.mark) check(`第 4 条 · 这一页整页（折着的也算）没有「没有登录」，也没有「连不上执行器」`, !(await everyWord()).includes('没有登录') && !(await everyWord()).includes(unreachable));
     }
     await openWork();

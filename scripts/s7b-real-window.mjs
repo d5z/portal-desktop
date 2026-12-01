@@ -34,6 +34,9 @@ if (os.homedir() === realHome) { console.error('HOME 指着真实的家目录。
 const binary = path.resolve('resources/heart-portal');
 if (!existsSync(binary)) { console.error(`没有 ${binary}：先跑 npm run build:portal`); process.exit(2); }
 if (!existsSync('desktop/generated')) { console.error('没有 desktop/generated：先跑 npm run prepare:desktop'); process.exit(2); }
+// D1 起说明书开头不再是「只用 @task 加 JSON。」。第一句从 work-task.ts 读出来比，不手抄。
+const taskManualFirst = /export const taskManual = `([^。]*。)/.exec(await readFile(path.resolve('desktop/shared/work-task.ts'), 'utf8'))?.[1];
+if (!taskManualFirst) throw new Error('work-task.ts 里读不出 taskManual 的第一句');
 
 const output = path.resolve('test-results/s7b');
 await mkdir(output, { recursive: true });
@@ -142,7 +145,7 @@ try {
   const openFiles = execFileSync('/usr/sbin/lsof', ['-p', String(portalPid), '-Fn'], { encoding: 'utf8' }).split('\n').filter(line => line.startsWith('n/')).map(line => line.slice(1));
   check(`门户进程打开着的 ${openFiles.length} 个文件里，在 ${realHome}/.heart-portal 下的：${openFiles.filter(file => file.startsWith(`${realHome}/.heart-portal`)).length} 个`, !openFiles.some(file => file.startsWith(`${realHome}/.heart-portal`)));
   const manual = await say('@task help');
-  check(`经这个客户端自己起的门户发 @task help，回来的是任务说明书（${[...manual].length} 个字，开头：${manual.slice(0, 24)}）`, manual.startsWith('只用 @task 加 JSON。') && manual.includes('@task board'));
+  check(`经这个客户端自己起的门户发 @task help，回来的是任务说明书（${[...manual].length} 个字，开头：${manual.slice(0, 24)}）`, manual.startsWith(taskManualFirst) && manual.includes('@task board'));
 
   /** 截一张图，并把这张图上的字另存一份。 */
   const shot = async (name, what) => {
