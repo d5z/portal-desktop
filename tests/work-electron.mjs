@@ -553,12 +553,17 @@ try {
   assert.match(await page.evaluate(()=>window.entryDrafts[0].text),/^一起看看 \[.+\]\(beings:\/\/work\/sub_active#read\) 做得怎么样。$/);
   await page.evaluate(()=>{window.workApp.chatSplitOpen=false;window.workApp.changed()});
   await home();
-  await openMore('让 Being 安排一个任务');
+  await more.click();
+  const moreDialog=page.getByRole('dialog',{name:'更多',exact:true});
+  for(const removed of ['让 Being 安排一个任务','直接开一次执行（不建任务）','目标']) assert.equal(await moreDialog.getByRole('button',{name:removed,exact:true}).count(),0);
+  assert.deepEqual(await moreDialog.getByRole('button').allTextContents(),['添加项目目录','导入 / 同步','执行器连接']);
+  await more.click();
+  await page.evaluate(()=>window.workApp.draftWorkMessage('/work 帮我创建一个任务：'));
   await page.waitForFunction(()=>window.entryDrafts.length===2);
   const {type,text,sceneId,reference}=await page.evaluate(()=>window.entryDrafts[1]);
   assert.deepEqual({type,text,sceneId,reference},{type:'beings:scene-draft',text:'/work 帮我创建一个任务：',sceneId:'scene-main',reference:false});
   await page.evaluate(()=>{window.workApp.chatSplitOpen=false;window.workApp.changed()});
-  await openMore('直接开一次执行（不建任务）');
+  await page.evaluate(()=>window.workApp.work.startNew(window.workApp.work.projects[0]?.id));
   await page.getByRole('heading',{name:'直接开一次执行，不建任务',exact:true}).waitFor();
   await page.getByRole('textbox',{name:'发消息开始执行',exact:true}).fill('独立工作：整理后续行动');
   await page.getByRole('button',{name:'发送',exact:true}).click();
@@ -1046,9 +1051,9 @@ try {
   await rerunRounds.nth(1).scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'run-error-rounds-light.png')});
   await home();
-  await openMore('目标');
+  await showAll();
+  await page.getByRole('button',{name:'＋目标',exact:true}).click();
   const goalView=page.getByRole('region',{name:'目标',exact:true});
-  await goalView.getByRole('button',{name:'新建目标',exact:true}).click();
   const goalEditor=page.getByRole('dialog',{name:'新建目标',exact:true});
   await goalEditor.getByRole('button',{name:'取消',exact:true}).click();
   await goalEditor.waitFor({state:'hidden'});
@@ -1164,7 +1169,10 @@ try {
   // What it came to the last time is kept with the version it was said in.
   assert.equal((await reopenedGoal.json()).history.at(-2).conclusion,conclusion);
   await home();
-  await openMore('直接开一次执行（不建任务）');
+  await more.click();
+  assert.equal(await page.getByRole('dialog',{name:'更多',exact:true}).getByRole('button',{name:'直接开一次执行（不建任务）',exact:true}).count(),0);
+  await more.click();
+  await page.evaluate(()=>window.workApp.work.startNew(window.workApp.work.projects[0]?.id));
   const composerExecutor=page.getByLabel('执行器',{exact:true});
   await composerExecutor.selectOption('codex');
   await page.getByRole('textbox',{name:'发消息开始执行',exact:true}).fill('执行器断线后保留这条草稿');

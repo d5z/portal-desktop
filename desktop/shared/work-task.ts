@@ -23,7 +23,7 @@ export type TaskVerb = keyof typeof taskVerbs;
  * `goals` and `goal <id>` read, the others take a JSON object. `create` and `update` are here because they say which
  * goal a task is under (`goal_id`).
  */
-export const taskGoalCommands = ['create-goal', 'update-goal', 'create', 'update'] as const;
+export const taskGoalCommands = ['create-goal', 'update-goal', 'archive', 'unarchive', 'delete', 'create', 'update'] as const;
 
 /** What a child of `@task plan` takes. */
 export const taskChildFields = ['title', 'goal', 'checks', 'touches', 'touches_reason'] as const;
@@ -91,6 +91,8 @@ export const taskGoalManual = `目标管「为什么做、什么算成了」，�
 @task update {"item_id":"…","goal_id":""}
 目标有 owner，说的是谁来推进：你建的归你。人新建、没指定负责人的目标，你可以在对话里问一句要不要接，不要自己开工。人说让你接，再记到自己名下：
 @task update-goal {"goal_id":"goal_…","owner":{"kind":"being"}}
+归档、取消归档、删除没有任务的目标：
+@task archive {"goal_id":"goal_…"}；@task unarchive {"goal_id":"goal_…"}；@task delete {"goal_id":"goal_…"}
 全部目标：
 @task goals`;
 

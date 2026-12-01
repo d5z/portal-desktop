@@ -295,6 +295,16 @@
     color: var(--secondary);
   }
 }
+.displayMenuHeading {
+  margin: 4px 8px 2px;
+  color: var(--secondary);
+  font-size: 11px;
+
+  &[data-separated] {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+}
 .deleteDialog {
   width: min(440px, calc(100vw - 40px));
   padding: 20px;
@@ -1114,6 +1124,18 @@
   font-size: 13px;
   font-weight: 600;
 }
+.goalRailSection {
+  display: grid;
+  gap: 4px;
+
+  summary {
+    padding: 5px 0;
+    color: var(--secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
 .goalRail ul {
   display: grid;
   gap: 4px;
@@ -1212,6 +1234,34 @@
 
   button { padding-inline: 12px; }
 }
+.goalMore {
+  anchor-name: --work-goal-more;
+}
+.goalMenu {
+  position: fixed;
+  inset: auto;
+  top: anchor(bottom);
+  right: anchor(right);
+  position-anchor: --work-goal-more;
+  min-width: 130px;
+  margin-top: 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--popover-shadow);
+
+  button {
+    display: block;
+    width: 100%;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 5px;
+    text-align: left;
+  }
+  button:hover { background: var(--hover); }
+  button[data-danger] { color: var(--error); }
+}
 .goalToolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1230,6 +1280,31 @@
   font-weight: 650;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+.goalArchivedTag {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.goalArchivedNotice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--secondary);
+  font-size: 13px;
+
+  button { margin-inline-start: 6px; }
+}
+.goalDeleteDialog {
+  width: min(480px, calc(100vw - 40px));
+  padding: 20px;
 }
 .goalFacts {
   grid-column: 1 / -1;

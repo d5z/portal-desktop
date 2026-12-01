@@ -17,6 +17,7 @@ export const workHomeWords = {
   done: '刚做完',
   loose: '没归到目标',
   doneGoals: '做完的目标',
+  otherGoals: (count: number) => `另有 ${count} 个做完或归档的目标`,
   nothingWaiting,
   noTask: '还没有任务',
   allOver: '下面的事都结束了，写个结论就能标记完成',
@@ -165,6 +166,8 @@ export interface WorkHome extends WorkHomeRows {
    * with nothing in it. By progress no row would say they are there, so the list names them after 正在做 (SPEC-UX4 12b 3).
    */
   bare: WorkGoal[];
+  /** Goals not shown as groups on 按目标: done or archived. */
+  otherGoals: number;
 }
 
 /**
@@ -177,7 +180,7 @@ export interface WorkHome extends WorkHomeRows {
  * is added. One that is marked done stays a group while a task under it is not over. The groups that have something
  * waiting for the reader come first, the one with the most of it at the top, and the rest by their last action.
  */
-export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals' | 'verdicts'>): WorkHome {
+export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardData, 'goals' | 'verdicts' | 'archivedGoals'>): WorkHome {
   const kept = tasks.filter(task => task.state !== 'cancelled');
   const byId = new Map(kept.map(task => [task.item.id, task]));
   const children = new Map<string, WorkTaskView[]>();
@@ -204,13 +207,14 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
       moving: doing.size,
     };
   };
-  const counted = data.goals.map(goal => {
+  const goals = [...data.goals, ...(data.archivedGoals || [])];
+  const counted = goals.map(goal => {
     const all = tasks.filter(task => task.goal?.id === goal.id);
     return { goal, all, left: open.some(task => task.goal?.id === goal.id) };
   });
   return {
     ...rows(() => true),
-    goals: counted.filter(({ goal, left }) => left || goal.status === 'active').map(({ goal, all }): WorkGoalGroup => ({
+    goals: counted.filter(({ goal }) => goal.status === 'active' && !goal.archivedAt).map(({ goal, all }): WorkGoalGroup => ({
       goal, ...rows(task => task.goal?.id === goal.id), under: all.length,
       finished: all.filter(task => task.state === 'done').length, total: all.filter(task => task.state !== 'cancelled').length,
       lastActionAt: all.length ? Math.max(...all.map(task => task.lastActionAt)) : goal.updatedAt,
@@ -218,7 +222,8 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
     loose: rows(task => !task.goal),
     doneGoals: counted.filter(({ goal, left }) => goal.status === 'done' && !left).sort((a, b) => b.goal.updatedAt - a.goal.updatedAt)
       .map(({ goal }) => ({ goal, done: recent.filter(task => task.goal?.id === goal.id).map(top) })),
-    bare: counted.filter(({ goal, all }) => goal.status === 'active' && all.every(task => task.state === 'cancelled')).map(({ goal }) => goal).sort((a, b) => b.updatedAt - a.updatedAt),
+    bare: counted.filter(({ goal, all }) => goal.status === 'active' && !goal.archivedAt && all.every(task => task.state === 'cancelled')).map(({ goal }) => goal).sort((a, b) => b.updatedAt - a.updatedAt),
+    otherGoals: counted.filter(({ goal }) => goal.status === 'done' || !!goal.archivedAt).length,
   };
 }
 

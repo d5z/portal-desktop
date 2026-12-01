@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { workAgo, workBeingName, workCatchUpLink, type WorkBoardData, type WorkBoardModel, type WorkDispatchDraft, type WorkLens, type WorkPerson } from '../models/work-board';
 import { workHomeCount, workHomeWords as words, workPeek, workReasonNamesOwner, workRove, workRoveStop, type WorkHome, type WorkHomeRow, type WorkHomeRows } from '../models/work-home';
-import { workFirstSentence } from '../models/work-view';
 import { WorkDispatch, type WorkDispatched } from './work-dispatch';
 import { WorkFailureLine, workWith } from './work-task-card';
 import styles from './work-board.module.scss';
@@ -102,7 +101,6 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
   const [expanded, setExpanded] = useState<readonly string[]>(initial?.expanded || []);
   const [folded, setFolded] = useState<readonly string[]>([]);
   const [more, setMore] = useState<readonly string[]>([]);
-  const [doneGoals, setDoneGoals] = useState(!!initial?.doneGoals);
   const { lens } = board;
   const list = useRef<HTMLDivElement>(null);
   const main = (key: string) => list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
@@ -222,27 +220,9 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
       })}
       {!!some(home.loose) && group('loose', words.loose, workHomeCount(home.loose),
         [...rows(home.loose.waiting, 'loose'), ...rows(home.loose.doing, 'loose'), ...recent(home.loose.done, 'loose')])}
-      {!!home.doneGoals.length && <section className={styles.group} data-group="doneGoals" aria-labelledby="work-group-doneGoals">
-        <h2 id="work-group-doneGoals" className={styles.groupTitle}>
-          <button type="button" className={styles.groupToggle} aria-expanded={doneGoals} onClick={() => setDoneGoals(!doneGoals)}><Fold open={doneGoals} />{words.doneGoals}</button>
-          <span className={styles.groupCount}>{words.count(home.doneGoals.length)}</span>
-        </h2>
-        {/* The row of a goal that is done: its name, and what came of it. The tasks of the home that are under it open in place, like the tasks below a task. */}
-        {doneGoals && <ul className={styles.rows}>{home.doneGoals.flatMap(({ goal, done }) => {
-          const open = expanded.includes(goal.id), said = goal.conclusion ? workFirstSentence(goal.conclusion) : '';
-          const lines = <><span className={styles.rowTitle}>{goal.title}</span>{said && <span className={styles.rowMeta}><span className={styles.rowWhy}>{said}</span></span>}</>;
-          return [
-            <li key={goal.id} className={styles.row} data-goal={goal.id} data-rail="done">
-              {!!done.length && <button type="button" className={styles.rowFold} tabIndex={-1} aria-expanded={open} aria-label={words.fold(goal.title)}
-                onClick={() => setExpanded(flip(expanded, goal.id))}><Fold open={open} /></button>}
-              {onGoal ? <button type="button" className={styles.rowMain} title={`${goal.title}\n${said}`} {...roving(`goal:${goal.id}`)} onClick={() => onGoal(goal.id)}
-                onKeyDown={event => { if (done.length && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') && open !== (event.key === 'ArrowRight')) setExpanded(flip(expanded, goal.id)); }}>{lines}</button>
-                : <div className={styles.rowMain} title={`${goal.title}\n${said}`}>{lines}</div>}
-            </li>,
-            ...(open ? rows(done, goal.id, 1) : []),
-          ];
-        })}</ul>}
-      </section>}
+      {!!home.otherGoals && <p className={styles.quiet}>{onGoal
+        ? <button type="button" className={styles.link} onClick={() => onGoal('')}>{words.otherGoals(home.otherGoals)}</button>
+        : words.otherGoals(home.otherGoals)}</p>}
     </>;
   };
 

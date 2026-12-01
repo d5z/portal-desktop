@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
-import { WorkGoalsPanel } from '../desktop/renderer/app/components/work-goals';
+import { WorkGoalsPanel, workGoalSections } from '../desktop/renderer/app/components/work-goals';
 import type { WorkBoardHost } from '../desktop/renderer/app/components/work-task-detail';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import {
@@ -242,20 +242,21 @@ describe('SPEC-UX3 §1 workHome: one set of tasks, read by progress and by goal'
     }
   });
 
-  it('② loses no task by goal whatever its goal is: done with tasks left, gone, or done long ago', () => {
+  it('② by goal lists only tasks of advancing goals or no goal, and summarizes goals that are done', () => {
     const data = workSampleCases.multi(NOW);
     const same = (changed: WorkBoardData) => {
       const home = homeOf(changed);
       const all = (rows: WorkHomeRows) => listed(rows).flatMap(row => [row, ...row.below]).map(row => row.task.item.id);
-      const byGoals = new Set([...home.goals.flatMap(all), ...all(home.loose), ...home.doneGoals.flatMap(group => group.done.flatMap(row => [row, ...row.below]).map(row => row.task.item.id))]);
-      expect([...byGoals].sort()).toEqual([...new Set(all(home))].sort());
+      const byGoals = new Set([...home.goals.flatMap(all), ...all(home.loose)]);
+      const eligible = new Set(tasksOf(changed).filter(task => !task.goal || (task.goal.status === 'active' && !task.goal.archivedAt)).map(task => task.item.id));
+      expect([...byGoals].sort()).toEqual([...new Set(all(home).filter(id => eligible.has(id)))].sort());
       return home;
     };
-    // A goal that is done while a task under it is not over is a group among the goals that are being worked on.
+    // A done goal no longer occupies a group even while a task below it is still open; the summary still counts it.
     const left = same({ ...data, items: data.items.map(row => row.id === 'work_sample_search_cost' ? { ...row, closed: undefined } : row) });
-    expect(left.goals.map(group => group.goal.id)).toContain(search);
-    expect(left.doneGoals.map(group => group.goal.id)).toEqual([support]);
-    expect(ids(left.goals.find(group => group.goal.id === search)!.done)).toEqual(['search_slow']);
+    expect(left.goals.map(group => group.goal.id)).not.toContain(search);
+    expect(left.otherGoals).toBe(2);
+    expect(ids(left.done)).toContain('search_slow');
     // A task that names a goal that is not there is under no goal.
     const gone = same({ ...data, items: data.items.map(row => row.id === 'work_sample_hero' ? { ...row, goalId: 'goal_gone' } : row) });
     expect(ids(gone.loose.waiting)).toEqual(['hero']);
@@ -265,8 +266,9 @@ describe('SPEC-UX3 §1 workHome: one set of tasks, read by progress and by goal'
     const many = same({ ...data, items: [...data.items, ...more] });
     expect(many.done.map(row => row.task.item.id)).toEqual(more.slice(0, 10).map(row => row.id));
     expect(many.goals.find(group => group.goal.id === site)!.done.map(row => row.task.item.id)).toEqual(more.slice(0, 10).map(row => row.id));
-    // A goal that is done long ago, none of whose tasks is among those ten, is still a row of 做完的目标: with nothing to open under it.
-    expect(many.doneGoals.map(group => [group.goal.id, group.done])).toEqual([[search, []], [support, []]]);
+    // Done goals stay out of the groups however old their tasks are; one summary count represents both.
+    expect(many.goals.map(group => group.goal.id)).not.toContain(search);
+    expect(many.otherGoals).toBe(2);
     // A cancelled task was not done, and is no row anywhere.
     expect(ids(listed(homeOf(workSample(NOW))))).not.toContain('dark');
   });
@@ -280,9 +282,23 @@ describe('SPEC-UX3 §1 workHome: one set of tasks, read by progress and by goal'
     expect(group.lastActionAt).toBe(Math.max(...under.map(task => task.lastActionAt)));
   });
 
+  it('keeps an archived goal out of home groups and assignment choices while existing tasks still know their goal', async () => {
+    const data = workSampleCases.multi(NOW);
+    const goals = data.goals.map(goal => goal.id === reports ? { ...goal, archivedAt: NOW } : goal);
+    const home = workHome(data.items.map(row => workTaskView({ ...data, goals }, row)), { ...data, goals });
+    expect(home.goals.map(group => group.goal.id)).not.toContain(reports);
+    expect(home.bare.map(goal => goal.id)).not.toContain(reports);
+    expect(home.otherGoals).toBe(3);
+
+    const { board } = await liveBoard({ items: data.items, projects: data.projects, goals });
+    expect(board.data.goals.map(goal => goal.id)).not.toContain(reports);
+    expect(board.data.archivedGoals?.map(goal => goal.id)).toEqual([reports]);
+    expect(board.tasks.find(task => task.item.goalId === reports)?.goal?.id).toBe(reports);
+  });
+
   it('with nothing at all: nothing either way, and that is the zero state', () => {
     const data = workSampleCases.empty(NOW);
-    expect(homeOf(data)).toEqual({ waiting: [], doing: [], done: [], moving: 0, goals: [], loose: { waiting: [], doing: [], done: [], moving: 0 }, doneGoals: [], bare: [] });
+    expect(homeOf(data)).toEqual({ waiting: [], doing: [], done: [], moving: 0, goals: [], loose: { waiting: [], doing: [], done: [], moving: 0 }, doneGoals: [], bare: [], otherGoals: 0 });
     expect(workHomeEmpty(data)).toBe(true);
   });
 
@@ -394,7 +410,8 @@ describe('SPEC-UX3 §5 the way the home is read is the reader\'s, and is kept', 
     board.setLens('goals');
     expect(kept.get(workLensKey)).toBe('goals');
     expect(pressed(render(board))).toEqual([['按进度', false], ['按目标', true]]);
-    expect([...render(board).matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal', 'goal', 'goal', 'goal', 'loose', 'doneGoals']);
+    expect([...render(board).matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal', 'goal', 'goal', 'goal', 'loose']);
+    expect(render(board)).toContain('另有 2 个做完或归档的目标');
     // The board made again, as when the window is opened again: still by goal.
     const again = await boardOf(workSampleCases.multi);
     expect(again.lens).toBe('goals');
@@ -626,8 +643,9 @@ describe('SPEC-UX3 §2 the home on the page', () => {
     }
     // No part that counts nothing: no 「0 件等你」, and no 「做完 0/0」 on the goal with no task.
     expect(html).not.toMatch(/>0 件等你|做完 0\/0/);
-    // Then what is under no goal, and last the goals that are done.
-    expect([...html.matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal', 'goal', 'goal', 'goal', 'loose', 'doneGoals']);
+    // Then what is under no goal, followed by one link for the goals that are done or archived.
+    expect([...html.matchAll(/data-group="([^"]*)"/g)].map(match => match[1])).toEqual(['goal', 'goal', 'goal', 'goal', 'loose']);
+    expect(html.indexOf('data-group="loose"')).toBeLessThan(html.indexOf('另有 2 个做完或归档的目标'));
     // The title of a goal: a triangle that folds the group, the name as the way to the page of the goal, the numbers small at the far end.
     expect(/<h2[^>]*>.*?<\/h2>/s.exec(groups[0].group)![0]).toMatch(new RegExp('^<h2 class="[^"]*goalTitle[^"]*" data-rail="waiting">'
       + '<button type="button" class="[^"]*rowFold[^"]*" aria-expanded="true" aria-label="「三月前把新版官网上线」这一组"><svg[^>]*width="12" height="12"[^>]*aria-hidden="true"[^>]*>.*?</svg></button>'
@@ -729,17 +747,16 @@ describe('SPEC-UX3 §2 the home on the page', () => {
     expect(over.group).not.toMatch(/<ul|还没有任务/);
   });
 
-  it('by goal: a goal that is done while a task under it is not over is a group still, and takes no new task', async () => {
+  it('by goal: a goal that is done while a task under it is not over takes no group and is counted in the summary', async () => {
     const late = await boardOf(now => {
       const data = workSampleCases.multi(now);
       return { ...data, items: data.items.map(row => row.id === 'work_sample_search_cost' ? { ...row, closed: undefined } : row) };
     });
     late.setLens('goals');
     const html = render(late, { doneGoals: true });
-    const group = goalGroups(html).find(entry => entry.id === search)!;
-    expect(titles(group.group)).toEqual(['估换一套搜索要多久', '查搜索慢在哪一步']);
-    expect(group.group).not.toMatch(/在这件事下加一项|groupFoot/);
-    expect(workGroup(html, 'doneGoals')).not.toContain('弄清站内搜索要不要换');
+    expect(goalGroups(html).map(entry => entry.id)).not.toContain(search);
+    expect(titles(html)).not.toContain('估换一套搜索要多久');
+    expect(html).toContain('另有 2 个做完或归档的目标');
   });
 
   it('③ by goal: the tasks that name no goal are one group, 没归到目标, after the goals, and it is not drawn with nothing in it', async () => {
@@ -753,9 +770,9 @@ describe('SPEC-UX3 §2 the home on the page', () => {
     // Every row of it names no goal, and no row of a goal's group does.
     for (const row of workRows(loose)) expect(board.data.items.find(item => item.id === row.id)!.goalId, row.title).toBe('');
     for (const group of goalGroups(html)) for (const row of workRows(group.group)) expect(board.data.items.find(item => item.id === row.id)!.goalId, row.title).toBe(group.id);
-    // It is after every goal that is being worked on, and before the goals that are done.
+    // It is after every goal that is being worked on, and before the summary of done or archived goals.
     expect(html.lastIndexOf('data-group="goal"')).toBeLessThan(html.indexOf('data-group="loose"'));
-    expect(html.indexOf('data-group="loose"')).toBeLessThan(html.indexOf('data-group="doneGoals"'));
+    expect(html.indexOf('data-group="loose"')).toBeLessThan(html.indexOf('另有 2 个做完或归档的目标'));
     // A task that is taken out of its goal is there the next time the home is drawn.
     board.open('work_sample_hero');
     expect(await board.setGoal(board.task!, '')).toBe(true);
@@ -773,34 +790,27 @@ describe('SPEC-UX3 §2 the home on the page', () => {
     expect(render(under)).not.toMatch(/data-group="loose"|没归到目标/);
   });
 
-  it('by goal: the goals that are done are the last group, folded until it is opened, each a row with its name and the first sentence of what came of it', async () => {
+  it('by goal: goals that are done become one quiet link to the goal page', async () => {
     const board = await boardOf(workSampleCases.multi);
     board.setLens('goals');
     const host: WorkBoardHost = { openGoal() {} };
-    const folded = workGroup(render(board, undefined, host), 'doneGoals');
-    // Folded: the title, which is what opens it, how many there are, and no row.
-    expect(folded).toMatch(/<h2 id="work-group-doneGoals" class="[^"]*groupTitle[^"]*"><button type="button" class="[^"]*groupToggle[^"]*" aria-expanded="false"><svg[^>]*>.*?<\/svg>做完的目标<\/button><span class="[^"]*groupCount[^"]*">2 件<\/span><\/h2><\/section>$/s);
-    expect(folded).not.toMatch(/<ul|<li/);
-    expect(render(board, undefined, host)).toMatch(/data-group="doneGoals".*?<\/section><p class="[^"]*homeEnd/s);
-    // Open: a row for each, newest first.
-    const open = workGroup(render(board, { doneGoals: true }, host), 'doneGoals');
-    expect(open).toContain('aria-expanded="true"');
-    const goals = [...open.matchAll(/<li class="[^"]*row[^"]*" data-goal="([^"]*)" data-rail="done">(.*?)<\/li>/gs)].map(([, id, inner]) => ({ id, inner }));
-    expect(goals.map(goal => goal.id)).toEqual([search, support]);
+    const summary = render(board, undefined, host);
+    expect(summary).toMatch(/<button type="button" class="[^"]*link[^"]*">另有 2 个做完或归档的目标<\/button>/);
+    expect(summary).not.toMatch(/data-group="doneGoals"|做完的目标/);
     const whole = board.data.goals.find(row => row.id === search)!.conclusion!;
     expect(whole).toBe('不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了。换一套要三周，还得重做权限，不值。');
     // Two lines: the name, and the first sentence of the conclusion. The whole of it is on the page of the goal.
-    expect(said(goals[0].inner)).toBe('弄清站内搜索要不要换不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了');
-    expect(goals[0].inner).toMatch(/<span class="[^"]*rowTitle[^"]*">弄清站内搜索要不要换<\/span><span class="[^"]*rowMeta[^"]*"><span class="[^"]*rowWhy[^"]*">不换：搜索慢是因为索引一天才重建一次，改成每小时重建就够了<\/span><\/span><\/button>$/);
-    expect(open).not.toContain('换一套要三周');
+    expect(summary).not.toContain('不换：搜索慢是因为索引一天才重建一次');
+    expect(summary).not.toMatch(/data-goal="goal_sample_search"/);
+    expect(summary).not.toContain('换一套要三周');
     // The row is the way to the page of the goal; where there is no such page it is nothing to press.
-    expect(goals[0].inner).toMatch(/<button type="button" class="[^"]*rowMain[^"]*"[^>]*title="/);
-    expect(workGroup(render(board, { doneGoals: true }), 'doneGoals')).toMatch(/<div class="[^"]*rowMain[^"]*" title="[^"]*"><span class="[^"]*rowTitle[^"]*">弄清站内搜索要不要换</);
+    expect(summary).toContain('另有 2 个做完或归档的目标');
+    expect(render(board, { doneGoals: true })).not.toContain('data-group="doneGoals"');
     // The tasks that were done under it lately are not lost by this way of reading: they open under its row, set in like the tasks below a task.
-    expect(workRows(open)).toEqual([]);
-    expect(goals[0].inner).toMatch(/^<button type="button" class="[^"]*rowFold[^"]*" tabindex="-1" aria-expanded="false" aria-label="「弄清站内搜索要不要换」这一组">/);
-    const under = workRows(workGroup(render(board, { doneGoals: true, expanded: [search] }, host), 'doneGoals'));
-    expect(under.map(row => [row.title, /data-depth="(\d)"/.exec(row.row)?.[1]])).toEqual([['估换一套搜索要多久', '1'], ['查搜索慢在哪一步', '1']]);
+    expect(workRows(summary).some(row => row.id === 'work_sample_search_cost')).toBe(false);
+    expect(summary).not.toContain('「弄清站内搜索要不要换」这一组');
+    const under = workRows(render(board, { doneGoals: true, expanded: [search] }, host));
+    expect(under.map(row => row.id)).not.toContain('work_sample_search_cost');
     // A goal none of whose tasks is a row of the home has nothing to open.
     const safari = board.data.items.find(row => row.id === 'work_sample_safari')!;
     const old = await boardOf(now => {
@@ -808,16 +818,16 @@ describe('SPEC-UX3 §2 the home on the page', () => {
       return { ...data, items: [...data.items, ...Array.from({ length: 10 }, (_, at) => ({ ...safari, id: `work_done_${at}`, closed: { ...safari.closed!, at: now - at * 1000 } }))] };
     });
     old.setLens('goals');
-    const none = workGroup(render(old, { doneGoals: true, expanded: [search, support] }), 'doneGoals');
-    expect(none).not.toMatch(/rowFold|data-task=/);
-    expect(none.match(/data-goal=/g)).toHaveLength(2);
-    // With no goal that is done there is no such group.
+    const none = render(old, { doneGoals: true, expanded: [search, support] });
+    expect(none).toContain('另有 2 个做完或归档的目标');
+    expect(none).not.toMatch(/data-goal="goal_sample_(search|support)"/);
+    // With no goal that is done there is no such link.
     const plain = await boardOf();
     plain.setLens('goals');
-    expect(render(plain)).not.toMatch(/data-group="doneGoals"|做完的目标/);
+    expect(render(plain)).not.toMatch(/另有 \d+ 个做完或归档的目标/);
   });
 
-  it('② shows the same tasks either way, with everything on the home opened', async () => {
+  it('② by goal omits tasks of done or archived goals while progress keeps every task', async () => {
     for (const sampleOf of [workSample, workSampleCases.nogoal, workSampleCases.multi]) {
       const board = await boardOf(sampleOf);
       const seen = (lens: 'progress' | 'goals') => {
@@ -826,7 +836,8 @@ describe('SPEC-UX3 §2 the home on the page', () => {
         return [...new Set(workRows(render(board, open)).map(row => row.id))].sort();
       };
       const byProgress = seen('progress'), byGoals = seen('goals');
-      expect(byGoals).toEqual(byProgress);
+      const expectedByGoal = board.tasks.filter(task => task.state !== 'cancelled' && (!task.goal || (task.goal.status === 'active' && !task.goal.archivedAt))).map(task => task.item.id).sort();
+      expect(byGoals).toEqual(expectedByGoal);
       // Every task that is not over, and every one that was done: the cancelled one is the only task of the samples that is no row.
       expect(byProgress).toEqual(board.tasks.filter(task => task.state !== 'cancelled').map(task => task.item.id).sort());
       expect(board.tasks.filter(task => task.state === 'cancelled').map(task => task.item.id)).toEqual(['work_sample_dark']);
@@ -1511,9 +1522,36 @@ describe('SPEC-D1 §3 the page of a goal', () => {
     const reopened = { ...rest, status: 'active' as const, version: 3, history: [...closed.history, { title: closed.title, outcome: closed.outcome, acceptanceCriteria: [], owner: closed.history[0].owner, version: 3, at: NOW }] };
     const top = overview(pageOf(search, data.goals.map(goal => goal.id === search ? reopened : goal)));
     expect(top).not.toMatch(/goalConclusion/);
-    expect(said(top)).toContain('在做第 3 版');
+    expect(said(top)).toContain('在推进第 3 版');
     expect(top).toContain(`<summary>第 2 版 · ${closed.title}</summary><p class="_itemDescription_`);
     expect(said(top)).toContain(`当时的结论：${conclusion}`);
+  });
+
+  it('splits advancing, done and archived goals in both wide and narrow lists, newest action first', () => {
+    const goals = data.goals.map(goal => goal.id === reports ? { ...goal, archivedAt: NOW - 1000, updatedAt: NOW - 1000 } : goal);
+    const html = pageOf(site, goals);
+    expect(html).toMatch(/<h2>在推进的<\/h2>/);
+    expect(html).toMatch(/<summary>已做完（2）<\/summary>/);
+    expect(html).toMatch(/<summary>已归档（1）<\/summary>/);
+    expect(html).toMatch(/<optgroup label="在推进的">/);
+    expect(html).toMatch(/<optgroup label="已做完（2）">/);
+    expect(html).toMatch(/<optgroup label="已归档（1）"><option value="goal_sample_reports">弄清要不要自建报表<\/option><\/optgroup>/);
+    expect(html).not.toMatch(/<details[^>]*open/);
+    const sections = workGoalSections(goals, data.items.map(row => workTaskView({ ...data, goals }, row)));
+    expect(sections.archived.map(goal => goal.id)).toEqual([reports]);
+    expect(sections.advancing.every(goal => goal.status === 'active' && !goal.archivedAt)).toBe(true);
+  });
+
+  it('shows an archived tag and only unarchive plus discuss actions, with the undo path wired after archive', () => {
+    const goals = data.goals.map(goal => goal.id === reports ? { ...goal, archivedAt: NOW } : goal);
+    const top = overview(pageOf(reports, goals));
+    expect(said(top)).toContain('已归档');
+    expect(button(top, '取消归档')).not.toContain('disabled');
+    expect(top).toContain('让阿青一起看');
+    expect(top).not.toMatch(/标记完成|改一改|更多目标操作|>归档<|>删除</);
+    const source = readFileSync('desktop/renderer/app/components/work-goals.tsx', 'utf8');
+    expect(source).toContain("setArchivedNotice(archived ? row.id : '');");
+    expect(source).toContain('已归档。<button type="button" className={styles.textButton} disabled={busy} onClick={() => archive(goal, false)}>撤销</button>');
   });
 });
 
@@ -1538,6 +1576,16 @@ describe('the Work page around the board', () => {
     board.show('home');
     expect(board.openId).toBe('');
     expect(render(board)).toContain('data-group="waiting"');
+  });
+
+  it('keeps only the three settings entries in the top-right menu and separates them from execution actions', () => {
+    expect(page).not.toContain('让 Being 安排一个任务');
+    expect(page).not.toContain('直接开一次执行（不建任务）');
+    expect(page).not.toContain('>目标</button>');
+    expect(page).toContain('<div className={styles.displayMenuHeading} data-separated={!!(codexThread || (session && sessionItem) || (session && latest)) || undefined}>设置</div>');
+    const entries = ['添加项目目录', '导入 / 同步', '执行器连接'];
+    const settings = page.slice(page.indexOf('className={styles.displayMenuHeading}'));
+    expect(entries.map(entry => settings.indexOf(entry))).toEqual([...entries].map(entry => settings.indexOf(entry)).sort((a, b) => a - b));
   });
 
   it('offers a way back to the list when a task cannot be opened, and no longer points at a menu on the left', async () => {

@@ -24,7 +24,8 @@ export interface WorkPerson { kind: WorkOwnerKind | 'executor'; id?: string; dis
 export type WorkOwnerChoice = WorkPerson & { kind: WorkOwnerKind };
 export interface WorkBoardData {
   items: WorkBoardItem[]; runs: WorkRun[]; events: WorkEvent[]; decisions: WorkDecision[]; verdicts: WorkVerdict[];
-  goals: WorkGoal[]; projects: WorkProject[]; people: WorkPerson[];
+  /** Goals offered for new membership. Archived goals stay separately so existing tasks can still name why they exist. */
+  goals: WorkGoal[]; archivedGoals?: WorkGoal[]; projects: WorkProject[]; people: WorkPerson[];
   /** 「规则与设置」 of the sample tasks. Real ones are read from the task service and kept by the board model. */
   settings?: WorkSettingsView;
 }
@@ -339,8 +340,8 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
  * The goal a task counts for: the one it names (`goalId`). Where the task is done, its project, has nothing to do with
  * it, and a task below another names the goal of the one above it, so nothing is looked up for either.
  */
-export function workGoalOf(item: Pick<WorkBoardItem, 'goalId'>, data: Pick<WorkBoardData, 'goals'>): WorkGoal | undefined {
-  return data.goals.find(row => row.id === item.goalId);
+export function workGoalOf(item: Pick<WorkBoardItem, 'goalId'>, data: Pick<WorkBoardData, 'goals' | 'archivedGoals'>): WorkGoal | undefined {
+  return [...data.goals, ...(data.archivedGoals || [])].find(row => row.id === item.goalId);
 }
 /**
  * One update as the page says it: who, what, and the line under it. `said` is what an executor said word for word, when
@@ -739,9 +740,10 @@ export class WorkBoardModel extends Store {
     const snapshot = this.work.snapshot as (WorkModel['snapshot'] & WorkDataAdditions) | undefined;
     const cache = this.liveCache;
     if (cache && cache.snapshot === snapshot && cache.events === this.events && cache.decisions === this.decisions && cache.being === this.being) return cache.data;
+    const goals = snapshot?.goals || [];
     const data: WorkBoardData = {
       items: snapshot?.items || [], events: this.events, decisions: this.decisions, verdicts: snapshot?.verdicts || [],
-      goals: snapshot?.goals || [], projects: snapshot?.projects || [],
+      goals: goals.filter(goal => !goal.archivedAt), archivedGoals: goals.filter(goal => !!goal.archivedAt), projects: snapshot?.projects || [],
       runs: this.work.threads.map(({ id, tasks }) => ({
         id, title: tasks[0].brief?.split('\n')[0], executor: tasks[0].executor || 'internal', status: tasks.at(-1)!.status,
         createdAt: tasks[0].createdAt, endedAt: tasks.at(-1)!.endedAt, turns: tasks.at(-1)!.turns, error: tasks.at(-1)!.error,
@@ -1209,7 +1211,7 @@ export class WorkBoardModel extends Store {
         const given = data.projects.find(project => draft.workdir === 'project' && project.id === draft.projectId)?.goalId;
         data.items = [...data.items, {
           id, title: draft.title, description: '', projectId: draft.workdir === 'project' ? draft.projectId : '', priority: 'none',
-          goalId: draft.goalId ?? data.goals.find(goal => goal.id === given && goal.status === 'active')?.id ?? '',
+          goalId: draft.goalId ?? data.goals.find(goal => goal.id === given && goal.status === 'active' && !goal.archivedAt)?.id ?? '',
           executor, labels: [], dueDate: '', parentId: '', createdAt: at, updatedAt: at,
           runIds: [], artifacts: [], notes: [], goal: draft.goal, nonGoals, ...(who ? { owner: who, ownerHistory: [who] } : {}), workdirPolicy: draft.workdir,
           criteria: criteria.map((text, index) => ({ id: `${id}_c${index + 1}`, text, addedAt: at, addedBy: '你' })),

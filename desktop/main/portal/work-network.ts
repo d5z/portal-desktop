@@ -237,6 +237,7 @@ const workSideDoors = {
 /** The commands that are one request to a route of this client, each with the method and the route it goes to (`routed`). */
 const workRoutedCommands = {
   'create-goal': ['POST', '/api/work/goals'], 'update-goal': ['PATCH', '/api/work/goals'], 'link-project': ['PATCH', '/api/subagent/projects'],
+  archive: ['PATCH', '/api/work/goals'], unarchive: ['PATCH', '/api/work/goals'], delete: ['DELETE', '/api/work/goals'],
   create: ['POST', '/api/work/items'], update: ['PATCH', '/api/work/items'], note: ['POST', '/api/work/items'],
   artifact: ['POST', '/api/work/items'], deliver: ['POST', '/api/work/items'], automate: ['POST', '/api/work/items'], decline: ['PATCH', '/api/work/items'],
 } as const;
@@ -928,7 +929,7 @@ export class WorkNetwork {
     if (fields.projectId && !project) throw new AgentError('请选择可用的 Work 项目。', 400);
     if (fields.executor && !snapshot.agents?.some(agent => agent.id === fields.executor)) throw new AgentError('请选择执行器。', 400);
     if (!created || fields.goalId !== undefined || fields.parentId) return fields;
-    return { ...fields, goalId: snapshot.goals?.find(goal => goal.id === project?.goalId && goal.status === 'active')?.id ?? '' };
+    return { ...fields, goalId: snapshot.goals?.find(goal => goal.id === project?.goalId && goal.status === 'active' && !goal.archivedAt)?.id ?? '' };
   }
 
   private async itemRequest(request: Request, pathname: string, endpoint: string, headers: Record<string, string>): Promise<Response> {
@@ -1544,8 +1545,18 @@ export class WorkNetwork {
           acceptedDeliveryVersion: item.acceptedDeliveryVersion, work_url: `beings://work/${item.id}` })),
         projects: (await this.projects.list(endpoint)).filter(project => project.goalId === id) }, { headers });
     }
+    if (id && request.method === 'DELETE') {
+      const deleted = await this.items.deleteGoal(endpoint, id, this.actor(request));
+      await this.projects.clearGoal(endpoint, id);
+      return Response.json({ id: deleted.id, title: deleted.title, deleted: true }, { headers });
+    }
     if (request.method !== (id ? 'PATCH' : 'POST')) return new Response(null, { status: 405, headers });
     const input = await request.json();
+    if (id && Object.hasOwn(input || {}, 'archived')) {
+      if (typeof input.archived !== 'boolean') throw new AgentError('请选择归档或取消归档。', 400);
+      const goal = await this.items.setGoalArchived(endpoint, id, input.archived, this.actor(request));
+      return Response.json({ ...goal, work_url: `beings://work/${goal.id}` }, { headers });
+    }
     const goal = await this.items.saveGoal(endpoint, id, input, { actor: this.actor(request), sceneId: this.besideScene(input?.scene_id) });
     // What a person did to a goal of the Being's is told to the Being, the way an answer to a decision is.
     void this.publishWakes(this.runtime());
@@ -2239,12 +2250,14 @@ export class WorkNetwork {
     const [method, resource] = workRoutedCommands[command];
     const suffix = command === 'note' ? '/notes' : command === 'artifact' ? '/artifacts' : command === 'deliver' ? '/deliveries' : command === 'automate' ? '/automation' : command === 'decline' ? '/dispatch' : '';
     const target = command === 'create' || command === 'create-goal' ? '' : '/' + encodeURIComponent(
-      command === 'update-goal' ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
+      command === 'update-goal' || command === 'archive' || command === 'unarchive' || command === 'delete'
+        ? input.goal_id : command === 'link-project' ? input.project_id : input.item_id || input.task_id);
     let body = input;
     if (command === 'automate' || command === 'decline') body = { ...input, scene_id: sceneId || input.scene_id };
     else if (command === 'link-project') body = { goalId: input.goal_id };
     // A goal the Being makes is the Being's to move on, unless it says whose it is.
     else if (command === 'create-goal') body = { owner: { kind: 'being' }, ...input };
+    else if (command === 'archive' || command === 'unarchive') body = { archived: command === 'archive' };
     else if (command === 'update-goal') {
       const goal = (await this.items.read(endpoint)).goals?.find(row => row.id === input.goal_id);
       if (goal) body = { title: goal.title, outcome: goal.outcome, acceptanceCriteria: goal.acceptanceCriteria, status: goal.status, ...input };
