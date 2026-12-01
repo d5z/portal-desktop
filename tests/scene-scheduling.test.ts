@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { SceneTaskObserver, publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
-import { splitSchedulingHint, withScheduling } from '../desktop/renderer/chat/models/scheduling';
+import { currentWorkContext, splitSchedulingHint, withScheduling } from '../desktop/renderer/chat/models/scheduling';
 import { createSceneRuntime } from '../desktop/renderer/chat/services/scene-runtime';
 import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
 
@@ -386,4 +386,31 @@ it.each(['queued','thinking','replying','working','waiting','reconnecting'])('pr
     expect(activity.mock.lastCall?.[0].a).toBe(status);
     expect(state.sceneTasks).toHaveLength(2);
   } finally {runtime.dispose();}
+});
+
+it('follows a newly named Work task even when its dispatch receipt has no link', () => {
+  const request = { kind: 'message', role: 'user', sceneId: 'main', id: 'request', createdAt: 100,
+    timestamp: '', label: '', streaming: false, consecutive: false,
+    text: '给原目标补一项「首页案例入口改稿」。' } as const;
+  const target = { id: 'work_revision', title: '首页案例入口改稿', createdAt: 110, stage: 'in_progress' } as const;
+  const progress = { records: [], targets: [target] };
+  expect(currentWorkContext(progress, [request], 'main')?.id).toBe(target.id);
+  expect(currentWorkContext(progress, [request], 'another')).toBeUndefined();
+  expect(currentWorkContext(progress, [{ ...request, createdAt: 115 }], 'main')).toBeUndefined();
+  expect(currentWorkContext(progress, [request, { ...request, id: 'later', createdAt: 105, text: '别的事情' }], 'main')).toBeUndefined();
+  expect(currentWorkContext({ records: [], targets: [target, { ...target, id: 'work_other' }] }, [request], 'main')).toBeUndefined();
+});
+
+it('follows the new branches of a named goal before and after the dispatch receipt', () => {
+  const request = { kind: 'message', role: 'user', sceneId: 'main', id: 'revision', createdAt: 100,
+    timestamp: '', label: '', streaming: false, consecutive: false, text: '给「官网交付」补一轮改稿' } as const;
+  const goal = { id: 'goal_d5', title: '官网交付', createdAt: 10, stage: 'in_progress' } as const;
+  const first = { id: 'work_a', goalId: goal.id, title: '导览卡', createdAt: 110, stage: 'in_progress' } as const;
+  const second = { ...first, id: 'work_b', title: '案例卡', createdAt: 112 };
+  const progress = { records: [], targets: [goal, first, second, { ...first, id: 'work_old', createdAt: 20 },
+    { ...first, id: 'work_unrelated', goalId: 'goal_other' }, { ...first, id: 'work_elsewhere', sourceSceneId: 'other' }] };
+  const expected = { id: goal.id, messageId: request.id, stepIds: [first.id, second.id] };
+  expect(currentWorkContext(progress, [request], 'main')).toMatchObject(expected);
+  expect(currentWorkContext(progress, [request, { ...request, id: 'reply', role: 'being', text: '两项已派发。' }], 'main')).toMatchObject(expected);
+  expect(currentWorkContext(progress, [{ ...request, createdAt: 120 }], 'main')).toBeUndefined();
 });

@@ -65,7 +65,7 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
 export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules }
 export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
-export interface WorkSnapshot extends SceneTaskSnapshot { projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[]; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean }
+export interface WorkSnapshot extends SceneTaskSnapshot { splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[]; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean }
 export interface SceneTask { executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
 export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
 export interface SubagentStep {
@@ -117,6 +117,8 @@ export interface DesktopAPI {
   dshPlugins?: import("./dsh-plugins").DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
   answerToolApproval?(id: string, allowed: boolean): Promise<void>;
+  onWorkChanged?(callback: (endpoint: string) => void): () => void;
+  onWorkBlockersChanged?(callback: () => void): () => void;
   onToolApproval?(callback: (value: import('./security').ToolApprovalView | null) => void): () => void;
   checkLocalFiles?(paths: string[]): Promise<boolean[]>;
   revealLocalFile?(path: string): Promise<import('./local-file').LocalFileRevealResult | boolean>;
@@ -129,7 +131,7 @@ export interface DesktopAPI {
   unlinkApp?(id: string): Promise<void>;
   plugins?: import('./plugins').DesktopPluginAPI;
   platform: string;
-  changeChatSession(operation: 'create' | 'bind' | 'select' | 'rename' | 'delete', value: string, endpoint: string, sceneId?: string): Promise<Snapshot>;
+  changeChatSession(operation: 'select', value: string, endpoint: string): Promise<Snapshot>;
   clientStartup(enabled?: boolean): Promise<ClientStartup>;
   notifications(patch?: Partial<NotificationPreferences>): Promise<NotificationSettings>;
   testNotification(): Promise<void>;

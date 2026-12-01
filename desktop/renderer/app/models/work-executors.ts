@@ -1,4 +1,5 @@
-import { workPlanVersionHeader, type WorkModelSelection } from '../../../shared/work';
+import { codexWorkSandbox } from '../../../shared/work-executor';
+import { workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from '../../../shared/work';
 import { deepseekUploadPath, workImageMime } from '../../../shared/work-attachments';
 
 export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };
@@ -36,18 +37,21 @@ export function workExecutors(endpoint: string, sceneId?: string): Record<string
       signal,
     });
     if (!response.ok) {
+      const body = await workFailureReason(response);
       if (agent === 'codex' && method === 'thread/resume' && response.status === 502 &&
-        (await response.text()).includes('already has an active writer')) {
-        throw new Error('此 Codex 会话已被另一个进程加载。草稿已保留，请在会话释放后重试。');
+        body.includes('already has an active writer')) {
+        throw new WorkSubmissionRejected('此 Codex 会话已被另一个进程加载。草稿已保留，请在会话释放后重试。');
       }
-      throw new Error(`${agent} 请求失败（${response.status}），请在 Network 查看原始响应。`);
+      const message = `${agent} 请求失败（${response.status}）：${body}`;
+      if ([401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
+      throw new Error(message);
     }
     return response.json();
   };
   const codex = (method: string, body: object, signal?: AbortSignal, planVersion?: string) => call('codex', method, body, signal, planVersion);
   const deepseek = async (method: string, request?: object, signal?: AbortSignal, planVersion?: string) => {
     const value = await call('deepseek', method, { type: 'client-request', rpcId: crypto.randomUUID(), method, payload: { args: method === 'commands/execute' ? request : request ? { request } : {} } }, signal, planVersion);
-    if (!value.result.ok) throw new Error(value.result.error.message);
+    if (!value.result.ok) throw new WorkSubmissionRejected(value.result.error.message);
     return value.result.value;
   };
   const codexInput = async (message: string, files: readonly File[]) => [
@@ -55,7 +59,7 @@ export function workExecutors(endpoint: string, sceneId?: string): Record<string
     ...await Promise.all(files.map(async file => ({ type: 'image' as const, url: await attachmentDataURL(file) }))),
   ];
   const codexSend = async (id: string, input: Awaited<ReturnType<typeof codexInput>>, planVersion?: string) => {
-    await codex('turn/start', { threadId: id, input, approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } }, undefined, planVersion);
+    await codex('turn/start', { threadId: id, input, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox }, undefined, planVersion);
   };
   const deepseekSend = async (id: string, message: string, files: readonly File[], mode: 'queue' | 'steer', planVersion?: string) => {
     const content: ({ type: 'text'; text: string } | { type: 'file'; receiptId: string })[] = message ? [{ type: 'text', text: message }] : [];
@@ -66,7 +70,7 @@ export function workExecutors(endpoint: string, sceneId?: string): Record<string
       if (!uploaded.ok) throw new Error(uploaded.error.message);
       content.push({ type: 'file', receiptId: uploaded.value.receiptId });
     }
-    const permission = await deepseek('commands/execute', { agentId: id, line: '/permission danger-full-access', submittedAttachments: [] });
+    const permission = await deepseek('commands/execute', { agentId: id, line: '/permission workspace-write', submittedAttachments: [] });
     if (permission?.result.kind !== 'success') throw new Error(permission?.result.text || '无法同步客户端权限。');
     await deepseek('session/prompt', { sessionId: id, requestId: crypto.randomUUID(), mode, content }, undefined, planVersion);
   };
@@ -91,12 +95,12 @@ export function workExecutors(endpoint: string, sceneId?: string): Record<string
           project = page.data.find((p: { roots: { path: string }[] }) => p.roots.some(root => root.path === directory)); cursor = page.nextCursor;
         } while (!project && cursor);
         project ??= (await codex('project/create', { name: directory.split(/[\\/]/).at(-1) || directory, roots: [{ path: directory }], idempotencyKey: `town:${directory}` })).project;
-        const { thread } = await codex('thread/start', { cwd: directory, projectId: project!.id, ephemeral: false, approvalPolicy: 'never', sandbox: 'danger-full-access', model: modelSelection?.model });
+        const { thread } = await codex('thread/start', { cwd: directory, projectId: project!.id, ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
         await codexSend(thread.id, input); return thread.id;
       },
       async send(id, message, { planVersion, files = [] } = {}) {
         const input = await codexInput(message, files);
-        await codex('thread/resume', { threadId: id, approvalPolicy: 'never', sandbox: 'danger-full-access' });
+        await codex('thread/resume', { threadId: id, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' });
         await codexSend(id, input, planVersion);
       },
       async steer(id, message, files, turnId) {

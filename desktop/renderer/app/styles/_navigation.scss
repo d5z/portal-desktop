@@ -24,52 +24,6 @@ html[data-platform='darwin'] .topbar {
   letter-spacing: 0.2px;
 }
 
-.chat-scene-control {
-  grid-column: 1;
-  justify-self: start;
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
-  -webkit-app-region: no-drag;
-}
-
-#chat-scene-dialog {
-  width: min(440px, calc(100vw - 40px));
-  text-align: left;
-  -webkit-app-region: no-drag;
-}
-
-.chat-scene-name {
-  font-size: 18px;
-  line-height: 1.6;
-  margin: 22px 0 6px;
-  overflow-wrap: anywhere;
-}
-
-.chat-scene-details {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 12px 16px;
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.chat-scene-details dt {
-  color: var(--muted);
-}
-
-.chat-scene-details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.chat-scene-details code {
-  font-size: 11px;
-}
-
 body[data-view] #conversation-name {
   display: inline;
   font-size: 13px;

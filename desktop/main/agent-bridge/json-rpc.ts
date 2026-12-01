@@ -13,7 +13,7 @@ export class JsonRpcProcess {
   private pending = new Map<number, { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
   closed: () => void = () => {};
   notification: (method: string, params: any) => void = () => {};
-  serverRequest: (method: string, params: any) => Promise<unknown> = async method => { throw new AgentError(`Unsupported agent request: ${method}`); };
+  serverRequest: (method: string, params: any, id: string | number) => Promise<unknown> = async method => { throw new AgentError(`Unsupported agent request: ${method}`); };
   start(command: string, args: string[]) {
     const child = spawn(command, args, { stdio: 'pipe', windowsHide: true });
     const connection = this.connection = { write: frame => { child.stdin.write(frame + '\n'); }, close: () => { child.kill(); } };
@@ -38,7 +38,7 @@ export class JsonRpcProcess {
     let frame: Frame;
     try { frame = JSON.parse(text); } catch { this.close(new AgentError('Agent returned invalid JSON-RPC.')); return; }
     if (frame.method && frame.id !== undefined) {
-      void this.serverRequest(frame.method, frame.params).then(result => { if (this.connection === connection) this.write({ id: frame.id, result }); },
+      void this.serverRequest(frame.method, frame.params, frame.id).then(result => { if (result !== undefined && this.connection === connection) this.write({ id: frame.id, result }); },
         error => { if (this.connection === connection) this.write({ id: frame.id, error: { code: -32603, message: (error as Error).message } }); });
     } else if (frame.method) this.notification(frame.method, frame.params);
     else if (typeof frame.id === 'number') {

@@ -32,12 +32,12 @@ export async function createDesktopChat(options: {
     proxy, sessions: chatSessions, currentScene: currentPluginScene,
     registerSessions(handle: RegisterHandler, exclusive: Exclusive, notice: () => string | undefined, closePluginSessions: () => void) {
       const snapshot = () => ({ settings: store.settings, portal: portal.state, background: background.state, chatScene: sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene), chatSessions: chatSessions?.list(store.connection?.endpoint).map(scene => sceneWithPortal(scene)!), notice: [notice() && errorLog.report('startup-notice', notice()), chatSceneNotice].filter(Boolean).join('\n') || undefined });
-      handle('beings:chat-session', (operation: string, value: string, endpoint: string, sceneId?: string) => exclusive(async () => {
+      handle('beings:chat-session', (operation: string, value: string, endpoint: string) => exclusive(async () => {
         if (!chatSessions || !store.connection) throw new Error('请先连接 Being，或检查场景目录。');
         if (endpoint !== store.connection.endpoint) throw new Error('Being 连接已切换，请重试。');
-        if (!['create', 'bind', 'select', 'rename', 'delete'].includes(operation)) throw new Error('无效的场景操作。');
+        if (operation !== 'select') throw new Error('仅支持打开本机已有对话。');
         const previousPluginScene = JSON.stringify(currentPluginScene());
-        await chatSessions.change(endpoint, operation as 'create' | 'bind' | 'select' | 'rename' | 'delete', value, sceneId);
+        chatSessions.select(endpoint, value);
         if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();
         return snapshot();
       }));

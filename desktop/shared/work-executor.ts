@@ -19,3 +19,6 @@ export type WorkAgentConnection = WorkAgentDescriptor & {
   enabled?: boolean;
   diagnostic?: 'unavailable' | 'error';
 };
+
+export const codexWorkSandbox = { type: 'workspaceWrite', writableRoots: [], networkAccess: false,
+  excludeTmpdirEnvVar: false, excludeSlashTmp: false } as const;

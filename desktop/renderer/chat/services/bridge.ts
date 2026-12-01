@@ -6,7 +6,8 @@ import { HistoryCache } from './history-cache';
 import { localActivityHistory } from './activity-history';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
-import { parseComposerCommands } from '../models/composer-commands';
+import { workDraftReference } from '../../shared/lib/navigation';
+import { appendComposerDraft } from '../models/composer-commands';
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
@@ -299,6 +300,18 @@ export function createChatBridge(state: ChatState) {
           requestAnimationFrame(() => ui.focus());
           return;
         }
+        case 'beings:work-splits':
+          if (data.revision !== revision || typeof data.sceneId !== 'string' || (data.progress !== null && (!Array.isArray(data.progress?.records) || !Array.isArray(data.progress?.targets)))) return;
+          state.workSplits = { sceneId: data.sceneId, progress: data.progress };
+          state.changed();
+          return;
+        case 'beings:work-view': {
+          if (data.revision !== revision || typeof data.href !== 'string') return;
+          const ref = workDraftReference(data.href);
+          state.visibleWorkCommand = ref?.kind === 'project' ? `@work project ${ref.id}`
+            : ref?.kind === 'read' ? `@work ${ref.id.startsWith('goal_') ? 'goal ' : ''}${ref.id}` : '';
+          return;
+        }
         case "beings:scene-draft": {
           if (
             typeof data.id !== "string" ||
@@ -314,7 +327,7 @@ export function createChatBridge(state: ChatState) {
             const previous = append ? state.draft.trimEnd() : '';
             const ok = (append || (!state.draft.trim() && !state.files.length)) && (data.sceneId === undefined || data.sceneId === state.currentScene.sceneId);
             if (ok) {
-              state.draft = previous ? `${previous}\n\n${data.text}` : data.text;
+              state.draft = appendComposerDraft(previous, data.text);
               if (!previous) draftPrefix = data.reference === false ? "" : data.text.split("以下是引用内容：")[0];
               state.changed();
               if (data.reference === false) requestAnimationFrame(() => ui.focus());
@@ -330,20 +343,6 @@ export function createChatBridge(state: ChatState) {
         case 'beings:work-titles-result':
           if (data.revision === revision && data.titles && typeof data.titles === 'object') finishWorkTitles?.(data.titles);
           return;
-        case 'beings:work-home-send': {
-          const { id, text, sceneId, expiresAt } = data;
-          if (data.revision !== revision || typeof id !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 16000 ||
-            typeof sceneId !== 'string' || typeof expiresAt !== 'number') return;
-          const finish = (ok: boolean) => send({ type: 'beings:work-home-send-result', id, ok });
-          const submit = () => {
-            if (disposed || Date.now() > expiresAt || sceneId !== state.currentScene.sceneId) { finish(false); return; }
-            const message = parseComposerCommands(text).commands.includes('work') ? text : `/work ${text}`;
-            void runtime.send(message, [], { preserveComposer: true, onAdmission: finish }).catch(() => finish(false));
-          };
-          if (sceneId !== state.currentScene.sceneId && selectingScene) void selectingScene.then(submit, () => finish(false));
-          else submit();
-          return;
-        }
         case "beings:town-reply": {
           if (
             typeof data.id !== "string" ||

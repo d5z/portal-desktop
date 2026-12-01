@@ -24,6 +24,7 @@ export function WorkArtifactsPanel({ artifacts, tasks, openSource }: {
   const sourceIds = new Set(tasks.map(task => task.id));
 
   return <section className={styles.artifactPanel} aria-label="产物列表">
+    {!!artifacts.length && <header className={styles.collectionHeading}><h2>最近产物 <small>{artifacts.length} 个文件</small></h2></header>}
     {artifacts.length ? <table className={styles.artifactTable} aria-label="最近交付的产物" role="table">
       <thead role="rowgroup">
         <tr role="row">

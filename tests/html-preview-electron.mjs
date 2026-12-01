@@ -16,13 +16,14 @@ await new Promise(resolve => web.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${web.address().port}`;
 const html = `<!doctype html><html><head><link rel="stylesheet" href="${origin}/style.css"></head><body><h1>Interactive preview</h1>
 <a href="https://example.test/plain">普通链接</a><a target="_blank" href="https://example.test/blank">新窗口链接</a><a target="_top" href="https://example.test/top">顶层链接</a>
-<a href="#section">页内跳转</a><h2 id="section">目标段落</h2>
+<a href="#section">页内跳转</a><h2 id="section">目标段落</h2><a href="case.html">浏览渲染案例</a>
 <button onclick="window.open('https://example.test/script')">脚本打开</button><button onclick="location.href='https://example.test/location'">页面跳转</button>
 <form action="https://example.test/form" target="_blank"><button>提交表单</button></form><p id="isolation"></p><p id="network"></p>
 <script src="${origin}/script.js"></script><script>isolation.textContent=typeof window.beings;try{parent.document.body.dataset.compromised='yes'}catch{isolation.textContent+=':isolated'};fetch('${origin}/data').then(r=>r.text()).then(t=>network.textContent=t);</script></body></html>`;
 let application;
 try {
   await writeFile(path.join(directory, 'sample.html'), html);
+  await writeFile(path.join(directory, 'case.html'), '<h1>光之峡谷</h1><a href="sample.html">返回预览</a>');
   const csp = (await readFile('desktop/renderer/index.html', 'utf8')).match(/<meta http-equiv="Content-Security-Policy"[^>]+>/)[0];
   await writeFile(path.join(directory, 'index.html'), `<!doctype html>${csp}<iframe title="preview" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" style="width:100%;height:600px"></iframe><script src="shell.js"></script>`);
   await writeFile(path.join(directory, 'shell.js'), `window.showPreview=(url,html)=>{const previous=document.querySelector('iframe'),frame=previous.cloneNode(false);frame.onload=()=>{if(html)frame.contentWindow.postMessage({type:'home:html-preview',html},'*')};frame.src=url;previous.replaceWith(frame);};`);
@@ -65,6 +66,13 @@ try {
     await preview.getByText('页内跳转', { exact: true }).click();
     assert.deepEqual(await application.evaluate(() => globalThis.opened), []);
     assert.equal(await page.locator('body').getAttribute('data-compromised'), null);
+    if (url === local) {
+      await preview.getByRole('link', { name: '浏览渲染案例' }).click();
+      await preview.getByRole('heading', { name: '光之峡谷' }).waitFor();
+      assert.equal(page.url(), 'beings://desktop/');
+      await preview.getByRole('link', { name: '返回预览' }).click();
+      await preview.getByRole('heading', { name: 'Interactive preview' }).waitFor();
+    }
   }
   console.log('PASS: cloud/local HTML scripts, remote styles/scripts/fetch, normal/blank/top links, window.open, location, forms, fragments, shell and IPC isolation.');
 } finally { await application?.close(); web.close(); await rm(directory, { recursive: true, force: true }); }

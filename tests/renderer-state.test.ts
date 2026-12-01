@@ -331,7 +331,7 @@ describe("React desktop state lifecycle", () => {
     expect(app.chatHistoryScope).toBe('current');
     expect(new URL(app.chatSource).searchParams.get('scene_scope')).toBe('current');
   });
-  it('restores both history views after restart and keeps preferences separate by Being and scene', async () => {
+  it('always starts in main and scopes legacy history jumps to their original conversation', async () => {
     vi.useFakeTimers();
     const saved = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
@@ -351,19 +351,19 @@ describe("React desktop state lifecycle", () => {
       expect(app.chatHistoryScope).toBe('current');
       app.changeChatHistoryScope('all');
       const restored = create();
-      expect(restored.chatHistoryScope).toBe('all');
-      expect(new URL(restored.chatSource).searchParams.get('scene_scope')).toBe('all');
-      expect(restored.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'all' }));
+      expect(restored.chatHistoryScope).toBe('current');
+      expect(new URL(restored.chatSource).searchParams.get('scene_scope')).toBe('current');
+      expect(restored.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'current' }));
       expect(create({ ...first, settings: state('river').settings }).chatHistoryScope).toBe('current');
       await restored.changeChatSession('select', second.chatScene.scene_id);
       expect(restored.chatHistoryScope).toBe('current');
       changeChatSession.mockResolvedValue(first);
       await restored.changeChatSession('select', first.chatScene.scene_id);
-      expect(restored.chatHistoryScope).toBe('all');
-      expect(restored.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'all' }));
-      await restored.changeChatSession('select', first.chatScene.scene_id, undefined, 42);
       expect(restored.chatHistoryScope).toBe('current');
-      expect(create().chatHistoryScope).toBe('all');
+      expect(restored.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'current' }));
+      await restored.changeChatSession('select', first.chatScene.scene_id, 42);
+      expect(restored.chatHistoryScope).toBe('current');
+      expect(create().chatHistoryScope).toBe('current');
       restored.changeChatHistoryScope('current');
       expect(create().chatHistoryScope).toBe('current');
     } finally { vi.unstubAllGlobals(); }
@@ -388,7 +388,7 @@ describe("React desktop state lifecycle", () => {
       }
     } finally { vi.unstubAllGlobals(); }
   });
-  it("updates scene context without showing a toast when switching or renaming", async () => {
+  it("opens a saved history conversation without showing a toast", async () => {
     vi.useFakeTimers();
     const original = { scene_id: "desktop-original", scene_meta: { client: "portal-desktop", scene_label: "日常对话" } };
     const discussion = { scene_id: "desktop-discussion", scene_meta: { client: "portal-desktop", scene_label: "方案讨论" } };
@@ -407,9 +407,6 @@ describe("React desktop state lifecycle", () => {
     expect(app.toastMessage).toBe("");
     expect(app.view).toBe("bonfire");
 
-    await app.changeChatSession("rename", "技术方案", discussion.scene_id);
-    expect(app.snapshot?.chatScene?.scene_meta.scene_label).toBe("技术方案");
-    expect(app.toastMessage).toBe("");
   });
   it("returns to the main scene without closing the right page from the Being shortcut", async () => {
     const main = { scene_id: "desktop-main", scene_meta: { client: "portal-desktop", scene_label: "日常对话" } };

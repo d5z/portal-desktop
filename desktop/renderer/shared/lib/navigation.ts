@@ -4,7 +4,7 @@ import { workStages, type WorkStage } from '../../../shared/work';
 export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: 'Work' } as const;
 export type PlaceView = keyof typeof placeNames;
 export interface PlaceTarget { view: PlaceView; id?: string }
-type WorkDraftAction = { kind: 'read' | 'project' } | { kind: 'run' | 'result' | 'assign' | 'share'; value: string } | { kind: 'stage'; value: WorkStage };
+type WorkDraftAction = { kind: 'read' | 'project' | 'plan' | 'continue' } | { kind: 'run' | 'result' | 'accept' | 'assign' | 'share'; value: string } | { kind: 'stage'; value: WorkStage };
 export const isWorkProjectId = (id: string) => /^(?:proj_|codex_project_|deepseek_project_)[a-zA-Z0-9_-]{1,160}$/.test(id);
 
 export function workMentionMarkdown(label: string, href: string) {
@@ -17,17 +17,19 @@ export function workDraftLink(title: string, id: string, action: WorkDraftAction
 }
 
 export function workDraftReference(raw: string): (WorkDraftAction & { id: string }) | undefined {
-  const link = /^beings:\/\/work\/([a-zA-Z0-9_-]{1,180})#(read|project|run|result|assign|share|stage)(?:=([a-zA-Z0-9_:%-]{1,960}))?$/.exec(raw);
+  const link = /^beings:\/\/work\/([a-zA-Z0-9_-]{1,180})#(read|project|plan|continue|run|result|accept|assign|share|stage)(?:=([a-zA-Z0-9_:%-]{1,960}))?$/.exec(raw);
   if (!link) return;
   const [, id, kind, encoded] = link;
   if (kind === 'project' && !encoded && isWorkProjectId(id)) return { id, kind };
   const item = /^work_[0-9a-f-]{36}$/.test(id);
   const session = /^(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}$/.test(id);
-  if (kind === 'read' && !encoded && (item || session || /^goal_[0-9a-f-]{36}$/.test(id))) return { id, kind };
+  const goal = /^goal_[0-9a-f-]{36}$/.test(id);
+  if ((kind === 'plan' || kind === 'continue') && !encoded && (item || goal)) return { id, kind };
+  if (kind === 'read' && !encoded && (item || session || goal)) return { id, kind };
   if (kind === 'run' && item && encoded && /^[a-zA-Z0-9-]{1,80}$/.test(encoded)) return { id, kind, value: encoded };
   if (kind === 'stage' && item && encoded && Object.hasOwn(workStages, encoded)) return { id, kind, value: encoded as WorkStage };
   if ((kind === 'assign' || kind === 'share') && item && encoded?.startsWith('t_') && validTownIdentity(encoded)) return { id, kind, value: encoded };
-  if (kind === 'result' && session && encoded) {
+  if (((kind === 'result' && session) || (kind === 'accept' && item)) && encoded) {
     const resultId = encoded.replace(/%3A/gi, ':');
     if (/^[a-zA-Z0-9_:-]{1,320}$/.test(resultId)) return { id, kind, value: resultId };
   }
@@ -41,7 +43,7 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
   if (!value || typeof value !== 'object') return false;
   const target = value as PlaceTarget;
   if (!Object.hasOwn(placeNames, target.view)) return false;
-  if (target.view === 'work') return typeof target.id === 'string' && (isWorkProjectId(target.id) || workTaskReferences(target.id)[0]?.id === target.id);
+  if (target.view === 'work') return target.id === undefined || typeof target.id === 'string' && (isWorkProjectId(target.id) || workTaskReferences(target.id)[0]?.id === target.id);
   if (target.id === undefined) return true;
   if (typeof target.id !== 'string') return false;
   return target.view === 'firesides' ? /^\d{1,16}$/.test(target.id) :

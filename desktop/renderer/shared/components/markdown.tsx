@@ -493,7 +493,7 @@ const MarkdownText = memo(function MarkdownText({
           const local = previewLocalFile ? localFileReference(unescapeText(link.href), true) : undefined;
           const homeFile = homeFileReference(unescapeText(link.href));
           node = target?.view === 'work' ? <button type="button" className="chat-place-link" data-work-task={target.id}
-            title={target.id?.startsWith('goal_') ? '打开 Work 目标' : '打开 Work 会话'} onClick={() => onPlace!(target)}>{target.id && (link.text === 'Work 任务' && target.id.startsWith('work_') || link.text === 'Work 目标' && target.id.startsWith('goal_'))
+            title={target.id?.startsWith('goal_') ? '打开 Work 目标' : target.id?.startsWith('work_') ? '打开 Work 任务' : '打开 Work 记录'} onClick={() => onPlace!(target)}>{target.id && (link.text === 'Work 任务' && target.id.startsWith('work_') || link.text === 'Work 目标' && target.id.startsWith('goal_'))
               ? <LegacyWorkTaskTitle id={target.id} fallback={link.text} /> : render(link.tokens, false)}</button> : homeFile ? <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink> : local ? <LocalFileLink path={local} card>{render(link.tokens, false)}</LocalFileLink> : (
             <a
               href={href}

@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workPriorities, workStages, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
+import { workPriorities, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
+import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work-split';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
   taskId: string;
   sceneId: string;
   expectedTurn?: string;
+  offlineNotified?: boolean;
   requestId?: string;
   message: string;
   submittedAt: number;
@@ -15,7 +17,9 @@ export interface PendingWorkResult {
   goalRevision?: WorkGoalRevision;
   deferCallback?: boolean;
 }
-interface WorkData {
+export interface WorkData {
+  splits?: WorkSplitRecord[];
+  blockers?: WorkBlocker[];
   goals?: WorkGoal[];
   items: WorkItem[];
   results: WorkResult[];
@@ -53,6 +57,7 @@ export function workItemFields(input: unknown): WorkItemFields {
   const body = input as Partial<WorkItemFields> | null;
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
       typeof body.description !== 'string' || Buffer.byteLength(body.description) > 15000 ||
+      (body.isolated !== undefined && typeof body.isolated !== 'boolean') ||
       typeof body.projectId !== 'string' || typeof body.executor !== 'string' ||
       typeof body.stage !== 'string' || !Object.hasOwn(workStages, body.stage) ||
       typeof body.priority !== 'string' || !Object.hasOwn(workPriorities, body.priority) ||
@@ -66,12 +71,22 @@ export function workItemFields(input: unknown): WorkItemFields {
         !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400))))
     throw new AgentError('请检查目标、规格和验收标准。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
+    ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
     ...(body.acceptanceCriteria === undefined ? {} : { acceptanceCriteria: body.acceptanceCriteria.map(value => value.trim()).filter(Boolean) }),
     ...(body.modelSelection === undefined ? {} : { modelSelection: workModelSelection(body.modelSelection, body.executor) }),
     stage: body.stage, priority: body.priority, labels: [...new Set(body.labels.map(label => label.trim()).filter(Boolean))],
     dueDate: body.dueDate, parentId: body.parentId };
+}
+
+export interface WorkSplitSource { id: string; sceneId: string | null }
+
+export function linkWorkSplit(data: WorkData, source: WorkSplitSource | undefined, targetId: string) {
+  if (!source) return;
+  const record = data.splits?.find(row => row.id === source.id && row.sceneId === source.sceneId);
+  if (!record) throw new AgentError('找不到本次对话确认的拆分记录。', 400);
+  if (!record.targetIds.includes(targetId)) record.targetIds.push(targetId);
 }
 
 export function workPlanVersion(fields: WorkItemFields, version: number, at: number, source: WorkPlanVersion['source']): WorkPlanVersion {
@@ -82,14 +97,25 @@ export function workPlanVersion(fields: WorkItemFields, version: number, at: num
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
   private writing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string) {}
+  constructor(private directory: string, private onSaved?: (endpoint: string, previous: WorkData, current: WorkData) => void) {}
   private file(endpoint: string) {
     return path.join(this.directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
   }
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
     if (!data) {
-      data = readFile(this.file(endpoint), 'utf8').then(text => JSON.parse(text) as WorkData, error => {
+      data = readFile(this.file(endpoint), 'utf8').then(text => {
+        const saved = JSON.parse(text) as WorkData;
+        // Older clients stored an empty activeRun when retry returned a tool envelope.
+        for (const item of saved.items) {
+          if (item.activeRun && !item.activeRun.taskId) {
+            delete item.activeRun;
+            if (item.runPlans) delete item.runPlans.undefined;
+            if (item.runGoals) delete item.runGoals.undefined;
+          }
+        }
+        return saved;
+      }, error => {
         if (error.code !== 'ENOENT') throw error;
         return { items: [], results: [], pending: [], since: Date.now() };
       });
@@ -107,6 +133,7 @@ export class WorkItems {
       await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 });
       await rename(file + '.tmp', file);
       this.loads.set(endpoint, Promise.resolve(data));
+      this.onSaved?.(endpoint, previous, data);
       return value;
     });
     this.writing = write.catch(() => {});
@@ -118,14 +145,28 @@ export class WorkItems {
       if (pending) data.pending.push({ taskId, ...pending });
     });
   }
-  saveGoal(endpoint: string, id: string | undefined, input: unknown) {
+  saveSplit(endpoint: string, sceneId: string, split: SubmittedWorkSplit) {
+    const id = createHash('sha256').update(JSON.stringify([sceneId, split])).digest('hex').slice(0, 24);
+    return this.update(endpoint, data => {
+      const records = data.splits ??= [];
+      if (!records.some(record => record.id === id)) {
+        records.push({ id, sceneId, ...split, at: Date.now(), targetIds: split.scope ? [split.scope] : [] });
+      }
+      return id;
+    });
+  }
+  saveGoal(endpoint: string, id: string | undefined, input: unknown, source?: WorkSplitSource, sceneId?: string) {
     const fields = input as Partial<WorkGoalFields> & { expectedVersion?: number } | null;
-    if (!fields || typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200 ||
-        typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500 ||
-        !Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12 ||
-        !fields.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400) ||
-        (fields.status !== 'active' && fields.status !== 'done'))
-      throw new AgentError('请检查目标标题、预期结果和验收条件。', 400);
+    if (!fields || typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
+      throw new AgentError('请填写目标标题，最多 200 个字符。', 400);
+    if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
+      throw new AgentError('预期结果须为文本，最多 2500 个 UTF-8 字节。', 400);
+    if (!Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12)
+      throw new AgentError('请按列表提交验收条件，最多 12 条。', 400);
+    const invalidCriterion = fields.acceptanceCriteria.findIndex(value => typeof value !== 'string' || Buffer.byteLength(value) > 400);
+    if (invalidCriterion >= 0)
+      throw new AgentError(`第 ${invalidCriterion + 1} 条验收条件须为文本，最多 400 个 UTF-8 字节。可将详细说明写入任务规格。`, 400);
+    if (fields.status !== 'active' && fields.status !== 'done') throw new AgentError('目标状态须为 active 或 done。', 400);
     const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
     const status = fields.status;
     return this.update(endpoint, data => {
@@ -137,22 +178,25 @@ export class WorkItems {
         if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version) throw new AgentError('目标已更新，请重新打开目标再编辑。', 409);
         if (goal.title !== criteria.title || goal.outcome !== criteria.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria))
           goal.history.push({ ...criteria, version: ++goal.version, at });
+        linkWorkSplit(data, source, goal.id);
         Object.assign(goal, criteria, { status, updatedAt: at });
         return goal;
       }
-      const created = { ...criteria, status, id: 'goal_' + randomUUID(), version: 1,
+      const created = { ...criteria, status, ...(sceneId && { sourceSceneId: sceneId }), id: 'goal_' + randomUUID(), version: 1,
         createdAt: at, updatedAt: at, history: [{ ...criteria, version: 1, at }] };
+      linkWorkSplit(data, source, created.id);
       goals.push(created);
       return created;
     });
   }
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user') {
+  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string) {
     return this.update(endpoint, data => {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
       const now = Date.now();
-      const item: WorkItem = { ...fields, id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
+      const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
         planHistory: [workPlanVersion(fields, 1, now, source)] };
+      linkWorkSplit(data, split, item.id);
       data.items.push(item);
       return item;
     });

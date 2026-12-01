@@ -1,24 +1,36 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createTwoFilesPatch, OMIT_HEADERS } from 'diff';
 import { marked } from 'marked';
 import { localFileReference } from '../../shared/local-file';
-import type { WorkDeliveryFile } from '../../shared/work';
+import type { WorkDeliveryFile, WorkFileDiff } from '../../shared/work';
 import { directoryProject } from './work-projects';
 
 export async function archiveWorkDeliveries(directory: string, projectDirectory: string, summary: string) {
   const links = new Set<string>();
   const paths = new Set<string>();
+  const declared = new Set<string>();
   marked.walkTokens(marked.lexer(summary), token => {
+    if (token.type === 'table') {
+      for (const [label, value] of token.rows) {
+        if (!value || !/^(新增文件|交付文件|交付物|Deliverables?)$/i.test(label.text.trim())) continue;
+        marked.walkTokens(value.tokens, entry => {
+          if (entry.type === 'codespan') declared.add(entry.text);
+          if (entry.type === 'link') declared.add(entry.href);
+        });
+      }
+    }
     if (token.type === 'link') links.add(token.href);
-    else if (token.type === 'codespan' && /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg)$/i.test(token.text))
+    else if (token.type === 'codespan' && /\.(?:html?|md|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|svg|zip|css|js)$/i.test(token.text))
       paths.add(token.text);
   });
   const save = async (references: Set<string>) => (await Promise.all([...references].slice(0, 20).map(value =>
     archiveWorkDelivery(directory, projectDirectory, value).catch(() => undefined)))).filter(file => file !== undefined);
   // A reply can mention other tasks' filenames. Prefer its linked deliverables.
   const linked = await save(links);
-  const files = linked.length ? linked : await save(paths);
+  const files = linked.length ? linked : await save(declared.size ? declared : paths);
   return [...new Map(files.map(file => [file.source, file])).values()];
 }
 
@@ -43,4 +55,17 @@ export async function archiveWorkDelivery(directory: string, projectDirectory: s
     await rm(temporary, { force: true });
   }
   return { source, path: archived, name, sha256, bytes: content.length };
+}
+
+export async function compareWorkFiles(before: WorkDeliveryFile | undefined, after: WorkDeliveryFile): Promise<WorkFileDiff> {
+  if (before?.sha256 === after.sha256) return { message: '两版文件内容相同。' };
+  if (Math.max(before?.bytes || 0, after.bytes) > 512 * 1024) return { message: '文件较大，可打开归档版本查看。' };
+  const [oldBytes, newBytes] = await Promise.all([before ? readFile(before.path) : Buffer.alloc(0), readFile(after.path)]);
+  if ([oldBytes, newBytes].some(bytes => bytes.includes(0) || !isUtf8(bytes)))
+    return { message: '此文件无法按文本比较，可打开归档版本查看。' };
+  const patch = createTwoFilesPatch(after.name, after.name, oldBytes.toString(), newBytes.toString(), undefined, undefined,
+    { context: 3, timeout: 100, headerOptions: OMIT_HEADERS });
+  if (patch === undefined) return { message: '改动较多，可分别打开两个版本查看。' };
+  const lines = patch.split('\n').filter(Boolean);
+  return { lines, added: lines.filter(line => line.startsWith('+')).length, removed: lines.filter(line => line.startsWith('-')).length };
 }

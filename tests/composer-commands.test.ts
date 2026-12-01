@@ -34,6 +34,9 @@ it('expands Work references into scoped commands only while sending', () => {
     [`一起看看 ${result} 的第 2 版交付。`, [`@work result ${session}:turn-28`, 'files[].path']],
     [`一起看看 ${workDraftLink('报表', item)} 的进度。`, [`@work ${item}`, `@work results ${item}`]],
     [`一起看看 ${workDraftLink('会话', session)} 的执行情况。`, [`@work ${session}`, '按 next 翻页']],
+    [`帮我为 ${workDraftLink('目标', goal, { kind: 'plan' })} 编排`, [`@work goal ${goal}`, '可编辑的 work-plan', '复用已有任务']],
+    [`帮我为 ${workDraftLink('报表', item, { kind: 'plan' })} 编排`, [`@work ${item}`, `parentId 固定为 ${item}`, '单一步骤沿用该任务']],
+    [`双击说明也加到 ${workDraftLink('目标', goal, { kind: 'continue' })}`, [`@work goal ${goal}`, '@work update-goal', 'expectedVersion']],
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`@work goal ${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`@work project ${project}`, `projectId 固定为 ${project}`, '@work create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],
@@ -50,6 +53,16 @@ it('expands Work references into scoped commands only while sending', () => {
   for (const visible of [`> ${run}`, `\`\`\`md\n${run}\n\`\`\``, run.replace('after-original-run', 'invalid.request'), '[报表](beings://work/' + item + ')', '请为报表安排下一轮执行。']) {
     expect(withComposerCommandContext(visible, false)).toBe(visible);
   }
+});
+
+it('uses the visible Work object for Work questions and prioritizes an explicit reference', () => {
+  const id = 'work_12345678-abcd-4321-9876-123456789abc';
+  const visible = '@work goal goal_11223344-abcd-4321-9876-123456789abc';
+  const send = (text: string) => withComposerCommandContext(text, false, undefined, undefined, 'main', undefined, false, visible);
+  expect(send('/work 这个目标进展如何？')).toContain(visible);
+  expect(send('这个目标现在卡在哪？')).toContain(visible);
+  expect(withComposerCommandContext('你好', false)).toBe('你好');
+  expect(send('/work 看看 ' + workDraftLink('首页', id))).not.toContain(visible);
 });
 
 it('scopes Being interaction by task state without dispatching on review or progress checks', () => {

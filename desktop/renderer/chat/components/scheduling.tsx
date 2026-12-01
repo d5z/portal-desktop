@@ -1,13 +1,40 @@
+import { marked } from "marked";
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
-import type { ComponentProps } from 'react';
+import { Fragment, type ComponentProps } from 'react';
 import type { SceneTask } from '../../../shared/types';
 import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
+import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
+import { WorkConfirmation } from '../../shared/components/work-split';
+import { submittedWorkSplits } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
 
-export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId }: UIActions & { text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
+export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan }: UIActions & { sendWorkPlan?: (text: string) => Promise<void>; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);
+  if (intelligentUI && content.text.includes('```work-plan')) {
+    const blocks = marked.lexer(content.text);
+    const parts = [];
+    let prose = '';
+    for (const [index, block] of blocks.entries()) {
+      if (block.type === 'code' && block.lang === 'work-plan' && streaming) {
+        parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
+          <WorkPlanLoading /></Fragment>);
+        prose = '';
+        continue;
+      }
+      const plan = block.type === 'code' && block.lang === 'work-plan' && readWorkPlan(block.text);
+      if (!plan) { prose += block.raw; continue; }
+      parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
+        <WorkPlan plan={plan} scope={workScope} send={onEdit && sendWorkPlan} prepare={onEdit && onContinue} /></Fragment>);
+      prose = '';
+    }
+    if (parts.length) return <>{parts}{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}</>;
+  }
+  if (commandLabels && text.trimStart().startsWith('/work 我已确认')) {
+    const splits = submittedWorkSplits(text);
+    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split} />)}</>;
+  }
   if (intelligentUI) return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey} onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} />;
   if (commandLabels) return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;
   return <ChatMessageMarkdown content={content.text} className={`content${streaming ? ' stream-cursor' : ''}`} onPlace={onPlace} streaming={streaming} />;

@@ -27,8 +27,8 @@ const runtimeManifest=JSON.parse(await readFile(path.join(sourceRuntime,'runtime
 const sharedRuntime=path.join(root,'portal-runtimes',runtimeManifest.id);
 await mkdir(path.dirname(sharedRuntime),{recursive:true});
 await cp(sourceRuntime,sharedRuntime,{recursive:true,verbatimSymlinks:true});
-let child,relay,seq=0,diagnostics='',generation=0;
-const pending=new Map(), requests=[],callbacks=[],approvals=[],held=[];
+let child,relay,seq=0,diagnostics='',generation=0,webToolsAvailable=false,inheritModel=true,permissionMode;
+const pending=new Map(), requests=[],callbacks=[],approvals=[],webRequests=[],held=[];
 const report={kind:'real Portal/Pi with local model fixture',cases:[],requests};
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':12,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(12)'); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
@@ -45,15 +45,41 @@ const steps={
  parallelA:[['portal_file_write',{path:'a.txt',content:'A'}]],
  parallelB:[['portal_file_write',{path:'b.txt',content:'B'}]],
  custom:[['portal_exec',{command:`python3 -c ${quote("import pathlib,sys,json; assert 'portal-runtime' in sys.executable; pathlib.Path('custom-result.json').write_text(json.dumps({'ok':True,'text':'自定义子任务'},ensure_ascii=False),encoding='utf-8')")} && node -e ${quote("const fs=require('node:fs'); if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE'); const d=JSON.parse(fs.readFileSync('custom-result.json','utf8')); if(!d.ok)throw Error('BAD_DATA'); console.log('CUSTOM_RUNTIME_OK', d.text)")}`}]],
+ webSearch:[['web_search',{query:'Rust 官方异步编程文档',limit:2}]],
+ webRead:[['web_read',{urls:['https://doc.rust-lang.org/book/']}]],
 };
+const webCatalog=[
+ {name:'web_search',description:'Search public web pages',inputSchema:{type:'object',properties:{query:{type:'string'},limit:{type:'integer'}},required:['query']}},
+ {name:'web_read',description:'Read public web pages',inputSchema:{type:'object',properties:{urls:{type:'array',items:{type:'string'}}},required:['urls']}},
+];
+const webResults={web_search:'Asynchronous Programming — https://doc.rust-lang.org/book/ch17-00-async-await.html',web_read:'https://doc.rust-lang.org/book/ — The Rust Programming Language'};
 const server=createServer(async(req,res)=>{
  if(req.url==='/command'){
-  assert.equal(req.headers.authorization,'Bearer test-approval');let t='';for await(const b of req)t+=b;const d=JSON.parse(t);approvals.push(d);const denied=d.args.includes('denied.txt');res.setHeader('Content-Type','application/json');res.end(JSON.stringify({text:denied?'deny':'allow-once'}));return;
+  assert.equal(req.headers.authorization,'Bearer test-approval');let t='';for await(const b of req)t+=b;const d=JSON.parse(t);res.setHeader('Content-Type','application/json');
+  if(d.verb==='home-web'){
+   assert.equal(d.sceneId,'subagent-test-scene');
+   const args=JSON.parse(d.args);webRequests.push(args);
+   const result=args.type==='catalog' ? (webToolsAvailable?{scope:'home-fixture',tools:webCatalog}:{scope:'',tools:[]}) : {content:[{type:'text',text:webResults[args.name]}]};
+   res.end(JSON.stringify({text:JSON.stringify(result)}));return;
+  }
+  approvals.push(d);res.end(JSON.stringify({text:d.args.includes('denied.txt')?'deny':'allow-once'}));return;
  }
  if(req.url?.includes('/v1/chat/completions')){
   let raw='';for await(const b of req)raw+=b;const d=JSON.parse(raw);if(d.stream===false){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:'OK'},finish_reason:'stop'}]}));return;}const text=JSON.stringify(d.messages);const name=text.match(/CASE:([A-Za-z]+)/)?.[1]||'unknown';
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
-  requests.push({case:name,model:d.model,tools:d.tools?.map(t=>t.function.name),authorized:req.headers.authorization==='Bearer fixture-model-key'});
+  requests.push({case:name,mode:permissionMode,model:d.model,tools:d.tools?.map(t=>t.function.name),authorized:req.headers.authorization==='Bearer fixture-model-key'});
+  if(name==='webSearch'||name==='webRead'){
+   const system=d.messages.find(m=>m.role==='system').content;
+   for(const tool of webCatalog){
+    assert.match(system,new RegExp(`prefer ${tool.name}`));
+    assert.deepEqual(d.tools.find(t=>t.function.name===tool.name).function.parameters.required,tool.inputSchema.required);
+   }
+   if(permissionMode==='read-only') assert.ok(d.tools.some(t=>t.function.name==='portal_file_read') &&
+    !d.tools.some(t=>['portal_exec','portal_file_write'].includes(t.function.name)));
+   const result=d.messages.find(m=>m.role==='tool');
+   if(result) assert.equal(result.content,webResults[steps[name][0][0]]);
+  }
+  if(name==='webUnavailable') assert.ok(!d.tools.some(t=>webCatalog.some(tool=>tool.name===t.function.name)));
   if(name==='output'){
    const result=d.messages.find(m=>m.role==='tool');
    if(result){
@@ -96,13 +122,15 @@ async function start(mode='full-access'){
  if(child){const done=once(child,'exit');child.kill();await done;}
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
+ permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
  child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
 }
-const spawnCase=async(name,budget={})=>call('portal_subagent_spawn',{brief:`CASE:${name} synthetic native test`,session:name,scene_id:'subagent-test-scene',model:'must-be-ignored',budget:{max_turns:10,max_tokens:10000,timeout_secs:60,...budget}});
+const webPrompts={webSearch:'帮我找 Rust 官方的异步编程文档',webRead:'读一下 https://doc.rust-lang.org/book/ 并概述它的内容',webUnavailable:'帮我查找 Rust 官方文档'};
+const spawnCase=async(name,budget={})=>call('portal_subagent_spawn',{brief:`CASE:${name} ${webPrompts[name]??'synthetic native test'}`,session:name,scene_id:'subagent-test-scene',...(inheritModel?{model:'must-be-ignored'}:{}),budget:{max_turns:10,max_tokens:10000,timeout_secs:60,...budget}});
 const finish=async(task,ms=40000)=>until(async()=>{const s=await call('portal_subagent_status',{task_id:task.task_id});return s.status==='running'?false:s;},ms);
-async function run(name,status='done',budget){const task=await spawnCase(name,budget);const result=await finish(task);assert.equal(result.status,status,JSON.stringify(result));const log=await call('portal_subagent_log',{task_id:task.task_id});report.cases.push({name,status:result.status,turns:result.turns,log:JSON.stringify(log).slice(-3000)});console.log('PASS',name,result.status);return result;}
+async function run(name,status='done',budget){const task=await spawnCase(name,budget);const result=await finish(task);assert.equal(result.status,status,JSON.stringify(result));const log=await call('portal_subagent_log',{task_id:task.task_id});report.cases.push({name,mode:permissionMode,status:result.status,turns:result.turns,log:JSON.stringify(log).slice(-3000)});console.log('PASS',name,result.status,permissionMode);return result;}
 async function runBudgetCases() {
  await run('auth','failed');
  const uncapped=await run('budget','done',{max_turns:1,max_tokens:1});
@@ -126,6 +154,20 @@ async function runBudgetCases() {
   report.cases.push({name:'restart-ledger',status:'done'});
   console.log('PASS restart-ledger');
  }
+}
+async function runWebCases() {
+ webToolsAvailable=true;
+ for(const name of ['webSearch','webRead']){
+  const {task_id}=await run(name);
+  const [tool,args]=steps[name][0];
+  assert.deepEqual(webRequests.filter(r=>r.sessionId===task_id),[
+   {type:'catalog',sessionId:task_id},{type:'call',sessionId:task_id,scope:'home-fixture',name:tool,arguments:args},
+  ]);
+  const activity=(await readFile(path.join(root,'state',`task-${task_id}.jsonl`),'utf8')).trim().split('\n').map(JSON.parse);
+  assert.ok(activity.some(step=>step.kind==='tool'&&step.name===tool));
+  assert.ok(activity.some(step=>step.kind==='tool-result'&&step.output===webResults[tool]&&step.failed===false));
+ }
+ webToolsAvailable=false;
 }
 try{
  // Install Portal's pinned Pi into this fixture; a clean CI host has no user-level Pi.
@@ -161,6 +203,11 @@ try{
  await start('supervised');await run('denied');await run('allowed');
  await assert.rejects(readFile(path.join(workspace,'denied.txt')), {code:'ENOENT'});assert.equal(await readFile(path.join(workspace,'allowed.txt'),'utf8'),'approved');assert.equal(approvals.length,2);assert(approvals.every(a=>a.sceneId==='subagent-test-scene'));
  report.cases.push({name:'approval-policy',status:'passed'});
+ await runWebCases();
+ await run('webUnavailable');
+ await start('read-only');await runWebCases();
+ const legacyConfig=parse(await readFile(configFile,'utf8'));legacyConfig.subagent.inherit_model=false;await writeFile(configFile,stringify(legacyConfig));
+ await start('full-access');await runWebCases();
  }
  assert(requests.every(r=>r.authorized));assert(requests.every(r=>r.model!=='must-be-ignored'));
  assert(requests.every(r=>!r.tools?.includes('bash')),'All tasks must use Portal tools, including full access');

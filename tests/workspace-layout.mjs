@@ -51,10 +51,9 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   app.api.downloadDirectory = async choose => choose ? '/Users/example/Downloads' : '';
   app.api.diagnostics = async () => ({version:'0.1.11',platform:'darwin',build:'fixture',pid:123,startedAt:Date.now(),checks:[{status:'ok',name:'本机配置',detail:'读取正常'}]});
   app.api.connectionDefaults = async () => ({portalName:'fixture',workspace:'/fixture'});
-  app.api.beingModelConfig = async () => ({provider:'self-hosted',model:'glm-5.3',thinking:'medium',presets:[]});
-  app.api.beingModelCatalog = async input => ({status:200,data:input.kind==='routes'
-    ? {routes:[{id:'self-hosted',name:'本机模型线路',base_url:'https://example.invalid/v1',has_key:true}]}
-    : {models:[{id:'glm-5.3',name:'GLM 5.3',context:262144,reasoning:true,tool_call:true},{id:'fixture-next',name:'示例备用模型'}]}});
+  const fetchFixture = window.fetch.bind(window);
+  window.fetch = (url, init) => String(url).startsWith('beings://chat/api/llm/')
+    ? fetchFixture(new URL(new URL(String(url)).pathname, location.origin), init) : fetchFixture(url,init);
   app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium'});
   app.api.subagentStatus = async () => ({enabled:true,inheritModel:false,configured:true,provider:'openai',model:'local-fixture',thinking:'medium',apiKeyConfigured:true,ready:true,health:'ok',message:''});
   window.fixtureApp = app;
@@ -74,6 +73,9 @@ const server = createServer((request,response) => {
   ]});
   if (pathname === '/api/stream/active') {response.writeHead(204);response.end();return;}
   if (pathname === '/health') {response.end('OK');return;}
+  if (pathname === '/api/llm/config') return json({provider:'self-hosted',model:'glm-5.3',thinking:'medium',presets:[],sbs_enabled:true});
+  if (pathname === '/api/llm/routes') return json({routes:[{id:'self-hosted',name:'本机模型线路',base_url:'https://example.invalid/v1',has_key:true}]});
+  if (pathname === '/api/llm/models') return json({models:[{id:'glm-5.3',name:'GLM 5.3',context:262144,reasoning:true,tool_call:true},{id:'fixture-next',name:'示例备用模型'}]});
   if (pathname.startsWith('/api/')) return json({being_name:'Willow',sbs_enabled:true});
   const file = bundle.outputFiles.find(file => file.path.replaceAll('\\', '/').endsWith(pathname));
   if(file) {response.setHeader('Content-Type',request.url.endsWith('.css')?'text/css':'text/javascript');response.end(file.contents);return;}
@@ -479,13 +481,13 @@ try {
     } else {
       assert.ok(c.y + c.height <= p.y, 'Narrow split panes stack without overlap');
     }
-    const sceneControl = await page.locator('#chat-scene-indicator').boundingBox();
+    const sceneControl = await page.locator('.rail-being').boundingBox();
     const actions = await page.locator('#chat-view .topbar-actions').boundingBox();
     const identity = await page.locator('.pair-name').boundingBox();
     assert.ok(identity.x + identity.width <= actions.x, 'Split chat identity stays clear of its actions');
     assert.equal(toolbar.y, c.y);
     assert.equal(toolbar.height, mainToolbar.height, 'Every chat width keeps the shared floating header');
-    assert.ok(sceneControl.x + sceneControl.width <= actions.x, 'Scene picker and chat actions must not overlap');
+    assert.ok(sceneControl.x + sceneControl.width <= actions.x, 'Navigation and chat actions stay clear of each other');
     assert.ok(actions.x + actions.width <= toolbar.x + toolbar.width);
   }
   await page.setViewportSize({width:1440,height:960});
@@ -512,65 +514,11 @@ try {
   assert.equal(await page.locator('#being-info').isVisible(),false);
   await page.getByRole('button',{name:'资料',exact:true}).click();
   assert.equal(await page.locator('#being-info').isVisible(),true);
-  assert.equal(await page.locator('.topbar #chat-scene-indicator').count(), 0, 'Scene navigation lives in the rail');
   const chatBeforeHover = await page.locator('#chat-view').boundingBox();
   await rail.getByRole('button',{name:'对话',exact:true}).hover();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('#chat-session-panel').count(), 0, 'Hover must not open the scene list');
   assert.equal((await page.locator('#chat-view').boundingBox()).x, chatBeforeHover.x, 'Hover must not shift chat');
-  await page.getByRole('button',{name:'展开场景列表',exact:true}).click();
-  await page.locator('#toggle-being-info').focus();
-  assert.equal(await page.locator('#chat-session-panel').isVisible(),true);
-  const picker = await page.locator('#chat-session-panel').boundingBox();
-  assert.ok(picker.y < 80 && picker.width <= 400);
-  const sceneChatFrame = await page.locator('#chat-frame').elementHandle();
-  const assertPinnedLayout = async () => {
-    const list = await page.locator('#chat-session-panel').boundingBox();
-    const chat = await page.locator('#chat-view').boundingBox();
-    const stage = await page.locator('.workspace-stage').boundingBox();
-    if (stage.width > 700) assert.ok(chat.x >= list.x + list.width - 1, 'Pinned scenes reserve space on wide layouts');
-    else assert.ok(list.width >= 240 && list.x + list.width <= stage.x + stage.width, 'Narrow layouts show a readable overlay');
-    assert.ok(chat.width > 0 && chat.x + chat.width <= page.viewportSize().width + 1);
-    assert.ok(await sceneChatFrame.evaluate(node => node === document.querySelector('#chat-frame')), 'Resizing must retain the conversation');
-  };
-  await assertPinnedLayout();
-  await page.getByRole('separator',{name:'调整场景列表宽度'}).press('ArrowRight');
-  assert.equal(Math.round((await page.locator('#chat-session-panel').boundingBox()).width),344);
-  const sceneDivider = page.getByRole('separator',{name:'调整场景列表宽度'});
-  const sceneHandle = await sceneDivider.boundingBox();
-  await page.mouse.move(sceneHandle.x + sceneHandle.width / 2, sceneHandle.y + 200);
-  await page.mouse.down();
-  await page.mouse.move(sceneHandle.x + sceneHandle.width / 2 + 40, sceneHandle.y + 200, {steps:5});
-  await page.mouse.up();
-  assert.equal(Math.round((await page.locator('#chat-session-panel').boundingBox()).width),384);
-  assert.equal(await page.locator('#chat-session-panel').evaluate(node => node.style.flexBasis), '', 'Dragging preserves the scene panel responsive flex basis');
-  await assertPinnedLayout();
-  for (const width of [1100,760,435]) {
-    await page.setViewportSize({width,height:746});
-    await assertPinnedLayout();
-  }
-  await page.evaluate(() => {
-    const app = window.fixtureApp;
-    app.chatSessionCreateRequest++;
-    app.changed();
-  });
-  const sceneEditor = page.getByRole('dialog', {name:'新建场景'});
-  await sceneEditor.waitFor();
-  assert.equal(await sceneEditor.evaluate(el => el.scrollHeight - el.clientHeight), 0);
-  for (const name of ['取消', '创建并进入']) {
-    assert.equal(await sceneEditor.getByRole('button', {name, exact:true}).evaluate(el => {
-      const label = document.createRange();
-      label.selectNodeContents(el);
-      return label.getClientRects().length;
-    }), 1, `${name} stays on one line inside the scene dialog`);
-  }
-  await sceneEditor.getByRole('button', {name:'取消', exact:true}).click();
-  await page.setViewportSize({width:1440,height:960});
-
-  assert.equal(await page.locator('#chat-session-panel .chat-session-titlebar').getByRole('button',{name:'收起场景列表',exact:true}).count(), 1, 'Collapse belongs to the list header');
-  await page.getByRole('button',{name:'收起场景列表',exact:true}).click();
-  await page.locator('#chat-session-panel').waitFor({state:'detached'});
-  assert.equal(await page.locator('.workspace-stage').evaluate(node => node.style.getPropertyValue('--scene-panel-width')), '');
   await page.evaluate(()=>{window.fixtureApp.theme='dark';window.fixtureApp.changed();});
   await page.screenshot({animations:'disabled',path:'test-results/workspace-dark.png'});
   await page.setViewportSize({width:760,height:700});
@@ -634,7 +582,6 @@ try {
   await page.waitForFunction(() => { const frame = document.getElementById('chat-frame'); return !frame.src || Math.abs(frame.contentWindow.innerHeight - frame.clientHeight) < 1; });
   await page.screenshot({animations:'disabled',path:'test-results/workspace-split.png'});
   assert.ok(await page.locator('#chat-frame').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
-  await page.getByRole('button',{name:'展开场景列表',exact:true}).click();
   await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'Willow · 返回主对话',exact:true}).click();
   assert.equal(await page.locator('#place-panel').count(),1,'Returning to the main scene keeps the right page open');
   assert.equal(await page.locator('#chat-view').isVisible(),true);

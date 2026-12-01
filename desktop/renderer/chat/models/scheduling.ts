@@ -1,3 +1,6 @@
+import type { WorkSceneProgress } from '../../../shared/work-split';
+import { workTaskReferences } from '../../shared/lib/navigation';
+import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatItem, Message, Run } from './chat';
 import type { SceneTask } from '../../../shared/types';
 import type { MessageScene } from './scenes';
@@ -51,4 +54,56 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
     });
   }
   return items.map(item => replacements.get(item.id) || item);
+}
+
+/** A plan confirmation or a task addressed in this conversation owns the dock.
+ * Scene-wide progress also contains older and independently running Work items. */
+export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[], sceneId?: string) {
+  const latest = progress.records.at(-1);
+  if (!latest && !progress.targets.length) return;
+  let reference: string | undefined;
+  let replyIds: string[] = [];
+  let nextTurnAt = Infinity;
+  let messageId: string | undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const message = items[i];
+    if (message.kind !== 'message' || message.sceneId !== sceneId || message.queued) continue;
+    if (latest && message.createdAt !== undefined && message.createdAt < latest.at) break;
+    // An unconfirmed plan owns the conversation until Work records its creation.
+    if (message.role === 'being' && /^```work-plan\s*$/m.test(message.text)) return;
+    if (message.streaming) continue;
+    if (message.role === 'being' && (message.text.includes('work_') || message.text.includes('goal_'))) {
+      replyIds = workTaskReferences(message.text).map(ref => ref.id).concat(replyIds);
+    }
+    if (message.role !== 'user') continue;
+    // An additional round can name an existing goal while Being chooses every task title.
+    if (message.createdAt !== undefined) {
+      const requestedAt = message.createdAt;
+      const goals = progress.targets.filter(target => target.id.startsWith('goal_') && target.createdAt < requestedAt && message.text.includes(target.title));
+      if (goals.length === 1) {
+        const goal = goals[0];
+        const steps = progress.targets.filter(target => target.goalId === goal.id && (!target.sourceSceneId || target.sourceSceneId === sceneId) &&
+          target.createdAt >= requestedAt && target.createdAt < nextTurnAt);
+        if (steps.length) return { id: goal.id, record: undefined, messageId: message.id, stepIds: steps.map(step => step.id) };
+      }
+    }
+    // A direct creation without a plan can be identified by Being's receipt for this turn.
+    reference = replyIds.find(id => progress.targets.some(target => target.id === id && target.createdAt >= (message.createdAt ?? Infinity)));
+    reference ??= composerWorkReferences(message.text).find(ref => progress.targets.some(task => task.id === ref.id))?.id;
+    if (!reference && message.createdAt !== undefined) {
+      // A direct request can name its task before Being returns a clickable receipt.
+      const requestedAt = message.createdAt;
+      const named = progress.targets.filter(target => target.id.startsWith('work_') &&
+        target.createdAt >= requestedAt && target.createdAt < nextTurnAt && message.text.includes(target.title));
+      if (named.length === 1) reference = named[0].id;
+    }
+    if (reference) {
+      messageId = message.id;
+      break;
+    }
+    nextTurnAt = message.createdAt ?? nextTurnAt;
+    replyIds = [];
+  }
+  const record = reference ? [...progress.records].reverse().find(row => row.targets.some(t => t.id === reference)) : latest;
+  return record ? { id: record.id, record, messageId } : reference ? { id: reference, record: undefined, messageId } : undefined;
 }

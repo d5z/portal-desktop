@@ -1,3 +1,4 @@
+import { ChatHistoryPicker } from '../../shared/components/chat-history-picker';
 import { AnimatePresence } from "motion/react";
 import { DropdownMenuMotion } from "../../shared/components/animate-ui/dropdown-menu-motion";
 import { NavigationMenuMotion } from "../../shared/components/animate-ui/navigation-menu-motion";
@@ -73,7 +74,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
     };
   }, []);
   const hasToken = Boolean(app.snapshot?.settings.hasToken);
-  const sceneName = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene?.scene_meta.scene_label : undefined;
+  const scene = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene : undefined;
+  const sessions = app.snapshot?.chatSessions ?? [];
   const checkingUpdate = app.updateChecking || app.update?.phase === "checking";
   const updateActivity = app.update?.activity;
   const portal = app.snapshot?.portal;
@@ -84,7 +86,9 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   };
   return (
     <header className={`topbar ${styles.bar}`}>
-      {sceneName ? <h2 id="current-chat-scene" className={styles.sceneName} title={sceneName}>{sceneName}</h2> : <div aria-hidden="true" />}
+      {scene ? <div className={styles.sceneName}>{sessions.length > 1
+        ? <ChatHistoryPicker sessions={sessions} current={scene.scene_id} select={id => void app.run(() => app.changeChatSession('select', id))} />
+        : <span>主对话</span>}</div> : <div aria-hidden="true" />}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
         <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
           origin={app.chatSbsOrigin} phase={app.chatSbsPhase} showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}

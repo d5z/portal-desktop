@@ -211,7 +211,7 @@ function DetailedChatActivity({
           </span>
           {!settledSummary && showElapsed && <span className="run-elapsed">{`· ${duration(Math.max(0, Math.floor(((run.end || now) - run.start) / 1000)))}`}</span>}
           {run.autonomousOrigin
-            ? <span className="message-scene" title="后台自主活动，与当前场景对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>
+            ? <span className="message-scene" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>
             : sceneLabel && <span className="message-scene" title={run.sceneId}>{sceneLabel}</span>}
         </span>
         {(!superseded || !showTrace) && failed > 0 && <span className="run-failures">{failed} 次工具调用失败</span>}

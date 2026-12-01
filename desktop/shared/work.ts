@@ -10,6 +10,14 @@ export const workStages = {
   cancelled: '已取消',
 } as const;
 export type WorkStage = keyof typeof workStages;
+export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>) {
+  const total = items.length;
+  const completed = items.filter(item => item.stage === 'done').length;
+  const cancelled = items.filter(item => item.stage === 'cancelled').length;
+  const label = total ? `${completed} / ${total} 项已完成` + (cancelled ? ` · ${cancelled} 项已取消` : '') : '暂无任务';
+  return { total, completed, label };
+}
+
 export const workPriorities = { none: '无', low: '低', medium: '中', high: '高', urgent: '紧急' } as const;
 
 export type WorkModelSelection = { model: string; provider?: string };
@@ -26,6 +34,7 @@ export interface WorkGoalFields {
 }
 
 export interface WorkGoal extends WorkGoalFields {
+  sourceSceneId?: string;
   id: string;
   version: number;
   createdAt: number;
@@ -53,6 +62,7 @@ export interface WorkPlanVersion extends WorkPlanFields {
 }
 
 export interface WorkDeliveryFile { source: string; path: string; name: string; sha256: string; bytes: number }
+export type WorkFileDiff = { lines: string[]; added: number; removed: number } | { message: string };
 export interface WorkRecentArtifact {
   file: Pick<WorkDeliveryFile, 'path' | 'name'>;
   resultId: string;
@@ -74,6 +84,7 @@ export interface WorkExecutionVersion {
 }
 
 export interface WorkItemFields extends WorkPlanFields {
+  isolated?: boolean;
   title: string;
   description: string;
   projectId: string;
@@ -92,6 +103,8 @@ export interface WorkAssignee {
 }
 
 export interface WorkItem extends WorkItemFields {
+  workspace?: { directory: string; branch: string };
+  sourceSceneId?: string;
   id: string;
   createdAt: number;
   updatedAt: number;
@@ -108,11 +121,24 @@ export interface WorkItem extends WorkItemFields {
   dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
   launches?: WorkLaunch[];
   activeRun?: { taskId: string; submittedAt?: number };
-  handoff?: WorkRule & { kind: 'review' };
+  handoff?: WorkRule & { kind: 'review'; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
   projectHandoffDisabled?: boolean;
   workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
     callback?: { delivered: boolean; error?: string; retryAt?: number } };
   wakeup?: WorkRule & WorkWakeupTrigger;
+}
+
+export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | undefined {
+  const rule = item.wakeup;
+  if (rule?.kind === 'task_done') {
+    const before = items.find(row => row.id === rule.itemId && row.projectId === item.projectId);
+    if (!before) return '前置任务已移除，请调整执行依赖。';
+    if (before.stage !== 'done') return '等待「' + before.title + '」验收完成。';
+  }
+  if (rule?.kind === 'children_done') {
+    const children = items.filter(row => row.parentId === item.id);
+    if (!children.length || children.some(row => row.stage !== 'done')) return '等待子任务全部验收完成。';
+  }
 }
 
 export interface WorkLaunch {
@@ -121,18 +147,53 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
-  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; workflowReview?: WorkRuleInput; workflowHandoff?: boolean };
+  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean };
 }
 
 export type WorkWakeupTrigger = { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
 export type WorkRuleInput = { executor: string; instruction: string };
-export interface WorkProjectRules { executor: string; handoff?: WorkRuleInput; portalCallback?: boolean }
+export function workTaskOwner(task: WorkItem, rules?: WorkProjectRules) {
+  const review = task.stage === 'review' || (task.stage === 'in_progress' && !!task.activeRun && task.activeRun.taskId === task.handoff?.runId);
+  const executor = review ? task.handoff?.executor || (!task.projectHandoffDisabled ? rules?.handoff?.executor : undefined)
+    : task.executor || task.wakeup?.executor || rules?.executor;
+  return { review, executor };
+}
+
+export interface WorkProjectRules { executor: string; instruction?: string; handoff?: WorkRuleInput; portalCallback?: boolean }
 export interface WorkRule extends WorkRuleInput {
   id: string;
   sceneId: string;
-  status: 'armed' | 'starting' | 'started' | 'failed';
+  status: 'paused' | 'armed' | 'starting' | 'started' | 'failed';
   runId?: string;
   error?: string;
+}
+
+export class WorkSubmissionRejected extends Error {}
+
+export async function workFailureReason(response: Response): Promise<string> {
+  const text = await response.text();
+  if (response.headers.get('content-type')?.includes('json') && text) {
+    try {
+      const data = JSON.parse(text);
+      const reason = data?.error?.message || data?.message || data?.error;
+      if (typeof reason === 'string' && reason.trim()) return reason.trim().slice(0, 1600);
+    } catch { /* The executor may return plain text with a JSON content type. */ }
+  }
+  return text.trim().slice(0, 1600) || `执行器请求失败（HTTP ${response.status}）`;
+}
+
+export interface WorkBlocker {
+  id: string;
+  title: string;
+  executor: string;
+  reason: string;
+  sceneId: string;
+  itemId?: string;
+  taskId?: string;
+  launchId?: string;
+  checkOnly?: boolean;
+  rule?: 'handoff' | 'wakeup';
+  instruction?: string;
 }
 
 export interface WorkResult {

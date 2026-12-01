@@ -1,7 +1,7 @@
 import { Icon } from '../../shared/icons/icon';
 /** Fixed-size placeholders keep loading calm without mounting message resources. */
 export function SceneLoading({sceneName}: {sceneName: string}) {
-  return <div className="chat-scene-loading" role="status" aria-label="正在加载场景对话">
+  return <div className="chat-scene-loading" role="status" aria-label="正在加载对话">
     <div className="scene-loading-heading" aria-hidden="true">
       <div className="scene-loading-mark">
         <Icon name="chat-loading" fill="none" />

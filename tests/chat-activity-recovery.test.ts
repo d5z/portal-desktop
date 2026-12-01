@@ -233,7 +233,7 @@ it.each(['callback', 'beating'])('discovers SBS %s while idle, lets a room inter
     await vi.advanceTimersByTimeAsync(500);
     expect(f.state.streaming).toBe(true);
     expect(f.state.sbsStreamingOrigin).toBeUndefined();
-    expect(f.state.items.find(i=>i.kind==='run' && !i.sceneId)).toMatchObject({end:expect.any(Number),label:'已切换到场景对话'});
+    expect(f.state.items.find(i=>i.kind==='run' && !i.sceneId)).toMatchObject({end:expect.any(Number),label:'已切换到当前对话'});
     expect(f.state.items.filter(i=>i.kind==='run' && !i.end)).toHaveLength(1);
     f.setActive({...active,next_seq:5,events:[
       {seq:4,event:'message_stop',data:{scene_id:'room'}},

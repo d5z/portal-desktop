@@ -105,7 +105,7 @@ try {
   await assertAlignedPage();
   const frame=await settings.boundingBox();
   await page.evaluate(()=>{window.settingsOpenMutations=0;window.settingsObserver=new MutationObserver(records=>settingsOpenMutations+=records.length);settingsObserver.observe(document.querySelector('#client-settings-dialog'),{attributes:true,attributeFilter:['open']});});
-  await settings.getByRole('button',{name:'通知设置 桌面通知、私信、围炉与场景提醒',exact:true}).click();
+  await settings.getByRole('button',{name:'通知设置 桌面通知、私信、围炉与对话提醒',exact:true}).click();
   assert.equal(await settings.locator('.settings-page-title').innerText(),'通知设置');
   await assertAlignedPage();
   assert.equal(await settings.locator('#notification-enabled').isVisible(),true);

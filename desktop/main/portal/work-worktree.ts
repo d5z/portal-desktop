@@ -1,0 +1,35 @@
+import { execFile } from 'node:child_process';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { AgentError } from '../agent-bridge/types';
+import type { WorkItem } from '../../shared/work';
+
+const exec = promisify(execFile);
+
+export async function prepareTaskWorktree(project: string, item: Pick<WorkItem, 'id' | 'title' | 'workspace'>) {
+  const git = async (...args: string[]) => (await exec('git', ['-C', project, ...args], { windowsHide: true })).stdout;
+  const top = await git('rev-parse', '--show-toplevel').catch(() => '');
+  if (!top || path.relative(project, top.trimEnd()) !== '')
+    throw new AgentError('独立工作树需要 Git 仓库根目录。请检查 Git 安装和项目目录，或选择共享目录。', 422);
+  const label = item.title.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 32).replace(/^-|-$/g, '');
+  const branch = item.workspace?.branch || `being/${label || 'task'}-${item.id.slice(-12)}`;
+  const parent = path.join(project, '.being-worktrees');
+  const directory = path.join(parent, item.id);
+  const registered = (await git('worktree', 'list', '--porcelain', '-z')).split('\0\0')
+    .map(record => record.split('\0')).find(fields => path.relative(directory, fields[0].slice(9)) === '');
+  if (registered?.includes('branch refs/heads/' + branch) && !registered.some(field => field.startsWith('prunable')) &&
+      await realpath(directory).catch(() => '') === directory)
+    return { directory, branch };
+  if (registered || item.workspace)
+    throw new AgentError('任务工作树已移动、删除或切换了分支，请恢复原工作树后继续。', 422);
+
+  await git('rev-parse', '--verify', 'HEAD').catch(() => { throw new AgentError('请先在项目中创建首次 Git 提交，再启动独立工作树。', 422); });
+  await mkdir(parent, { recursive: true });
+  if (await realpath(parent) !== parent) throw new AgentError('工作树目录不能指向其他位置。', 422);
+  await writeFile(path.join(parent, '.gitignore'), '*\n', { flag: 'wx' }).catch(error => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  await git('worktree', 'add', '-b', branch, directory, 'HEAD');
+  return { directory, branch };
+}

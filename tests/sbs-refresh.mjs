@@ -46,7 +46,6 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
     return <><ClientSettings model={app} /><div className="workspace-body"><WorkspaceNavigation app={app} /><div className="workspace-stage"><Topbar model={app} /><div className="workspace-content"><section id="chat-view" className="view"><iframe id="chat-frame" title="Loom fixture"
       src={'/loom' + new URL(app.chatSource).search} onLoad={() => app.frameLoaded()} /></section></div></div><BeingInfo app={app} /></div></>;
   }
-  localStorage.setItem('beings:scenes-pinned', 'true');
   app.applySnapshot(snapshot);
   app.beingInfoOpen = true;
   createRoot(document.getElementById('root')).render(<Fixture />);
@@ -150,13 +149,7 @@ try {
   holdReads = false; release(pendingReads);
   await confirmed(false);
 
-  // The upper-left scene indicator owns the persistent scene panel and details dialog.
-  const sceneButton = page.locator('#chat-scene-indicator');
-  const scenePanel = page.getByRole('complementary', { name: '场景列表' });
-  const contextToggle = page.getByRole('checkbox', { name: '显示全部场景上下文', exact: true });
-  const currentSceneButton = page.getByRole('button', { name: '切换到场景：桌面·测试电脑', exact: true });
   const chat = page.frameLocator('#chat-frame');
-  await scenePanel.waitFor();
   await chat.getByText('当前桌面的对话', { exact: true }).waitFor();
   assert.equal(await chat.locator('.chat-history-scope').count(), 0, 'Embedded chat has no duplicate scope toolbar');
   assert.equal(await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).count(), 0);
@@ -183,39 +176,23 @@ try {
   await page.getByRole('button', { name: '关闭客户端设置' }).click();
   assert.equal(await chat.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '切换时保留的草稿');
   await page.evaluate(() => window.sbsApp.post({ type: 'beings:history-limit', limit: 5, revision: 'stale' }));
-  await mkdir('test-results', { recursive: true });
-  await page.screenshot({ path: 'test-results/chat-scene-panel-light.png' });
   const beforeAll = historyReads.length;
   history.push({ seq: 4, role: 'being', content: '切换后从服务器取回的网页对话', scene_id: 'loom-fixture', at: '2026-09-15T08:00:03Z' });
-  await contextToggle.check();
+  await page.evaluate(() => window.sbsApp.changeChatHistoryScope('all'));
   await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).waitFor();
   await chat.getByText('切换后从服务器取回的网页对话', { exact: true }).waitFor();
   assert.ok(historyReads.length > beforeAll, 'Switching to all scenes fetches the latest history');
   assert.equal(historyLimits.at(-1), 250, 'Saved limit reaches the live chat; stale messages cannot change it');
-  await page.waitForFunction(() => document.querySelector('#chat-scene-indicator').title.includes('桌面·测试电脑'));
   assert.equal(await chat.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '切换时保留的草稿');
   assert.equal(await chat.locator('#input').isDisabled(), false, '全部场景上下文仍向当前场景发送');
-  await page.getByRole('button', { name: '收起场景列表', exact: true }).click();
-  await scenePanel.waitFor({state:'detached'});
-  assert.equal(await sceneButton.evaluate(el => el === document.activeElement), true);
-  await sceneButton.click();
-  assert.equal(await contextToggle.isChecked(), true);
-  assert.equal(await currentSceneButton.getAttribute('aria-current'), 'true');
-  await page.getByLabel('场景列表选项', { exact: true }).click();
-  await page.getByRole('button', { name: '场景详情', exact: true }).click();
-  await page.locator('#chat-scene-dialog[open]').waitFor();
-  await page.getByRole('button', { name: '复制场景 ID', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.copiedScene), 'desktop-fixture');
-  await page.getByRole('button', { name: '关闭场景详情', exact: true }).click();
   const beforeCurrent = historyReads.length;
   history.push({ seq: 5, role: 'being', content: '返回时从服务器取回的桌面对话', scene_id: 'desktop-fixture', at: '2026-09-15T08:00:04Z' });
-  await contextToggle.uncheck();
+  await page.evaluate(() => window.sbsApp.changeChatHistoryScope('current'));
   await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).waitFor({ state: 'hidden' });
   await chat.getByText('返回时从服务器取回的桌面对话', { exact: true }).waitFor();
   assert.ok(historyReads.length > beforeCurrent, 'Returning to the current scene also refreshes history');
   assert.equal(await chat.getByText('切换后从服务器取回的网页对话', { exact: true }).count(), 0);
   assert.equal(await chat.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '切换时保留的草稿');
-  await page.waitForFunction(() => document.querySelector('#chat-scene-indicator').title.includes('桌面·测试电脑'));
   // An out-of-date frame command cannot switch the current chat.
   const scopeReplies = await page.evaluate(() => {
     const count = window.scopeStates.length;
@@ -228,16 +205,13 @@ try {
   assert.equal(await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).count(), 0);
   await page.setViewportSize({ width: 420, height: 820 });
   await page.evaluate(async () => { await window.sbsApp.toggleTheme(); document.documentElement.dataset.theme = window.sbsApp.theme; });
-  assert.equal(await scenePanel.evaluate(el => { const box = el.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth; }), true);
-  await page.screenshot({ path: 'test-results/chat-scene-panel-dark-narrow.png' });
   await chat.locator('#input').focus();
-  assert.equal(await scenePanel.isVisible(), true, 'Typing keeps scene navigation open');
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.evaluate(async () => { await window.sbsApp.toggleTheme(); document.documentElement.dataset.theme = window.sbsApp.theme; });
 
   // Refresh preserves either explicitly selected history view in the real frame.
   for (const scope of ['all', 'current']) {
-    await (scope === 'all' ? contextToggle.check() : contextToggle.uncheck());
+    await page.evaluate(scope => window.sbsApp.changeChatHistoryScope(scope), scope);
     await page.waitForFunction(scope => window.sbsApp.chatHistoryScopeKnown && window.sbsApp.chatHistoryScope === scope, scope);
     const source = await page.locator('#chat-frame').getAttribute('src');
     await page.getByRole('button', { name: '刷新 Being 对话', exact: true }).click();
@@ -246,8 +220,6 @@ try {
     await chat.getByText('当前桌面的对话', { exact: true }).waitFor();
     if (scope === 'all') await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).waitFor();
     else assert.equal(await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).count(), 0);
-    assert.equal(await contextToggle.isChecked(), scope === 'all');
-    assert.equal(await currentSceneButton.getAttribute('aria-current'), 'true');
     await confirmed(false);
   }
 
@@ -323,7 +295,7 @@ try {
   assert.equal(patches.length, 3, 'Only explicit test toggles write configuration');
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
-  console.log('PASS: Persistent scene panel, collapse/focus behavior, scope synchronization, draft preservation, responsive themes; SBS refresh, stale-read isolation and failure recovery.');
+  console.log('PASS: Main conversation, scope synchronization, draft preservation, responsive themes; SBS refresh, stale-read isolation and failure recovery.');
 } finally {
   release(pendingReads); release(pendingPatches);
   await browser?.close();

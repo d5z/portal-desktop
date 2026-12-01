@@ -13,6 +13,17 @@ let seq = 1;
 const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
 for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
+const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
+history[18].content = `/work 请为 [@D5 官网](beings://work/${d5PlanId}#plan) 安排任务`;
+history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
+  kind: 'goal', title: '搭建 D5 渲染器官网', summary: '交付可直接在浏览器预览的官网原型。', criteria: ['可离线打开'],
+  questions: [
+    {question:'官网需要包含哪些页面或板块？',detail:'页面范围决定网站的导航结构和这次交付的内容。',options:['单页落地页','多页面站点','先完成首页与产品介绍']},
+    {question:'首要展示什么内容？',options:['产品功能','渲染案例']},
+    {question:'网站如何交付？',options:['可离线浏览的文件','线上预览地址']},
+  ],
+  steps: [{title:'制作官网',instruction:'交付静态首页',executor:'',after:0},{title:'检查布局',instruction:'核对移动端布局',executor:'internal',after:1}],
+}) + '\n```\n\n确定后我来安排执行。';
 history[0].at = '2024-01-02T03:04:05.000Z';
 history[21].content = '已生成 **小镇介绍页**。\n\n下面是文件信息： ' + JSON.stringify({type:'being.files',version:1,files:[{
   path:'artifacts/20261104-delivery-v5/index.html',name:'文件交付链路测试',
@@ -84,7 +95,6 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/api/chat/stream') {
     let body = ''; for await (const chunk of request) body += chunk;
     const input = JSON.parse(body); requests.push(input); append('user', input.message, input.scene_id);
-    if (input.message.includes('Work 首页拒绝发送')) return json({ error: 'fixture request failed' }, 400);
     if (heldResponse) return json({ spliced: true }, 202);
     if (input.message === 'http-error') return json({ error: 'fixture request failed' }, 400);
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -98,13 +108,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     event(response, 'thinking', { text: '检查 React 状态与协议' });
-    if (input.message === 'hold' || input.message.startsWith('/work 请安排核对活动议程')) { heldResponse = response; return; }
-    if (input.message.startsWith('/work 补充验收要求')) {
-      event(response, 'content_block_delta', { delta: { text: '验收要求已收到。' } });
-      append('being', '验收要求已收到。', input.scene_id);
-      event(response, 'message_stop', { session_id: 'session-fixture' }); response.end();
-      return;
-    }
+    if (input.message === 'hold') { heldResponse = response; return; }
     event(response, 'content_block_delta', { delta: { text: '开始回复。' } });
     const continuation = input.message === 'continuation';
     if (continuation) {
@@ -164,6 +168,104 @@ try {
   await mkdir('test-results', {recursive:true});
   await deliveredFile.screenshot({animations:'disabled',path:'test-results/chat-being-files.png'});
 
+  const plan = frame.getByRole('region',{name:'Being 工作计划'});
+  await frame.getByText('先确认交付范围。',{exact:true}).waitFor();
+  await frame.getByText('确定后我来安排执行。',{exact:true}).waitFor();
+  await plan.scrollIntoViewIfNeeded();
+  const gaps=await plan.evaluate(el=>{
+    const bounds=el.getBoundingClientRect();
+    return [bounds.top-el.previousElementSibling.getBoundingClientRect().bottom,el.nextElementSibling.getBoundingClientRect().top-bounds.bottom];
+  });
+  assert(gaps.every(gap=>gap>=14),JSON.stringify(gaps));
+  const sectionButton=plan.getByRole('button',{name:/^执行步骤/});
+  const scopeButton=plan.getByRole('button',{name:/^范围选择/});
+  assert(await sectionButton.isVisible());
+  const originalFooter=await plan.getByRole('button',{name:'创建目标',exact:true}).elementHandle();
+  await plan.screenshot({path:'test-results/work-plan-inline-d5.png'});
+  assert(await plan.getByRole('button',{name:'下一题 · Q2'}).isDisabled());
+  await plan.getByRole('button',{name:/单页落地页/}).click();
+  await plan.getByRole('button',{name:'下一题 · Q2'}).click();
+  await plan.getByLabel('自定义答案').fill('优先展示建筑案例');
+  await plan.getByRole('button',{name:'下一题 · Q3'}).click();
+  await plan.getByRole('button',{name:'Q1',exact:true}).click();
+  assert.equal(await plan.getByRole('button',{name:/单页落地页/}).getAttribute('aria-pressed'),'true');
+  await page.setViewportSize({width:390,height:720});
+  assert(await plan.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert((await plan.boundingBox()).width>=320);
+  await plan.screenshot({path:'test-results/work-plan-questions-narrow.png'});
+  await page.setViewportSize({width:1100,height:850});
+  await sectionButton.click();
+  assert(await plan.getByRole('button',{name:/2. 检查布局/}).isVisible());
+  assert(await plan.getByRole('button',{name:'Q1',exact:true}).isVisible());
+  await scopeButton.click();
+  const savedAnswer=plan.getByRole('button',{name:/Q2.*优先展示建筑案例/});
+  await savedAnswer.click();
+  assert.equal(await plan.getByLabel('自定义答案').inputValue(),'优先展示建筑案例');
+  await scopeButton.click();
+  assert(await savedAnswer.isVisible());
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).evaluate((el,footer)=>el===footer,originalFooter));
+  await plan.locator('..').screenshot({animations:'disabled',path:'test-results/work-plan-conversation.png'});
+  await plan.getByRole('button',{name:'编辑目标'}).click();
+  await plan.getByLabel('预期结果').fill('交付可离线浏览的 D5 官网。');
+  await plan.getByRole('button',{name:'完成编辑'}).click();
+  await plan.getByRole('button',{name:/2. 检查布局/}).click();
+  const stepForm=plan.getByRole('form',{name:'编辑执行步骤'});
+  assert.equal(await frame.locator('dialog[open]').count(),0);
+  assert(await stepForm.evaluate(form=>form.closest('li')?.textContent.includes('检查布局')));
+  await stepForm.getByLabel('执行器',{exact:true}).selectOption('codex');
+  await stepForm.getByLabel('执行指令',{exact:true}).fill('检查手机和桌面布局并附截图');
+  await plan.getByRole('region',{name:'执行步骤'}).screenshot({path:'test-results/work-plan-inline-edit.png'});
+  await stepForm.getByRole('button',{name:'保存',exact:true}).click();
+  await plan.getByRole('button',{name:/添加步骤/}).click();
+  await stepForm.getByLabel('步骤名称').fill('临时步骤');
+  assert.equal(await stepForm.getByRole('button',{name:'保存'}).isEnabled(),false);
+  await stepForm.getByRole('button',{name:'取消'}).click();
+  assert.equal(await plan.getByRole('button',{name:/临时步骤/}).count(),0);
+  await plan.getByRole('button',{name:/添加步骤/}).click();
+  await stepForm.getByLabel('步骤名称').fill('发布预览');
+  await stepForm.getByLabel('执行指令').fill('提供预览地址');
+  assert.equal(await stepForm.getByLabel('前置任务').inputValue(),'0');
+  await stepForm.getByLabel('前置任务').selectOption('2');
+  await stepForm.getByRole('button',{name:'保存'}).click();
+  await plan.locator('summary').filter({hasText:'验收标准'}).click();
+  await plan.getByRole('button',{name:/可离线打开/}).click();
+  const criterionForm=plan.getByRole('form',{name:'编辑验收标准'});
+  await criterionForm.getByLabel('通过条件').fill('断网打开首页后可跳转至案例');
+  await criterionForm.getByLabel('验证方式').selectOption('human');
+  await criterionForm.getByLabel('必选标准').uncheck();
+  await criterionForm.screenshot({path:'test-results/work-plan-criterion.png'});
+  await criterionForm.getByRole('button',{name:'保存'}).click();
+  await plan.locator('summary').filter({hasText:'验收标准'}).click();
+  await page.setViewportSize({width:390,height:670});
+  const narrowPlan=await plan.boundingBox();
+  assert(narrowPlan.width<=390);
+  assert(await plan.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await plan.screenshot({path:'test-results/work-plan-inline-narrow.png'});
+  await plan.locator('summary').filter({hasText:'验收标准'}).click();
+  await plan.getByRole('button',{name:/添加验收标准/}).click();
+  await criterionForm.getByLabel('标准标题').fill('临时标准');
+  await criterionForm.getByRole('button',{name:'保存',exact:true}).click();
+  await plan.getByRole('button',{name:/临时标准/}).click();
+  await criterionForm.getByRole('button',{name:'删除此项'}).click();
+  assert.equal(await plan.getByRole('button',{name:/临时标准/}).count(),0);
+  await page.setViewportSize({width:1100,height:850});
+  await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
+  await plan.getByRole('status').waitFor();
+  const preparedPlan = await frame.locator('#input').innerText();
+  assert.match(preparedPlan,/搭建 D5 渲染器官网/);
+  assert.equal(await frame.locator('#input').getByText('@D5 官网',{exact:true}).count(),1);
+  assert.match(preparedPlan,/交付可离线浏览的 D5 官网/);
+  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待步骤 2/);
+  assert.match(preparedPlan,/可选，人工确认/);
+  assert.match(preparedPlan,/断网打开首页后可跳转至案例/);
+  assert.match(preparedPlan,/已选：单页落地页/);
+  assert.match(preparedPlan,/自定义：优先展示建筑案例/);
+  assert.match(preparedPlan,/已跳过/);
+  assert.match(preparedPlan,/Codex｜等待步骤 1/);
+  assert.match(preparedPlan,/检查手机和桌面布局并附截图/);
+  assert.match(preparedPlan,/先建成待办，等我确认后再开工/);
+  await frame.locator('#input').press('ControlOrMeta+a');
+  await frame.locator('#input').press('Backspace');
   await child().evaluate(() => {
     document.querySelector('#input').addEventListener('keydown', event => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') event.stopPropagation();
@@ -718,37 +820,12 @@ try {
   assert(trace.some(entry => entry.error && entry.toolCallId === 'failed-tool' && entry.resultDetail === 'fixture permission denied'));
 
   await input.fill('保留主对话草稿');
-  const homeRequest = '请安排核对活动议程';
-  const sentFromHome = page.waitForResponse(response => new URL(response.url()).pathname === '/api/chat/stream' &&
-    response.request().postDataJSON()?.message.includes('请安排核对活动议程'));
-  await post({ type: 'beings:work-home-send', id: 'work-home-fixture', revision: 'fixture', sceneId: 'desktop-fixture',
-    text: homeRequest, expiresAt: Date.now() + 8000 });
-  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:work-home-send-result' && item.id === 'work-home-fixture' && item.ok));
-  const homeResponse = await sentFromHome;
-  assert.equal(homeResponse.status(), 200);
-  assert.equal(homeResponse.request().postDataJSON().scene_id, 'desktop-fixture');
-  assert(homeResponse.request().postDataJSON().message.startsWith('/work ' + homeRequest));
-  assert.match(homeResponse.request().postDataJSON().message, /@work create/);
-  await frame.locator('.message.user').filter({hasText:homeRequest}).locator('[data-command="work"]').waitFor();
-  assert(heldResponse && !heldResponse.writableEnded, 'Home acknowledges acceptance while the reply is still streaming');
-  assert.equal(await input.textContent(), '保留主对话草稿');
-  await post({ type: 'beings:work-home-send', id: 'work-home-queued', revision: 'fixture', sceneId: 'desktop-fixture',
-    text: '补充验收要求', expiresAt: Date.now() + 8000 });
-  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:work-home-send-result' && item.id === 'work-home-queued' && item.ok === true));
-  assert(!requests.some(request => request.message.startsWith('/work 补充验收要求')));
-  const queuedReply = frame.locator('.message.being').filter({hasText:'验收要求已收到'});
-  assert.equal(await queuedReply.count(), 0);
-  event(heldResponse, 'content_block_delta', { delta: { text: '验收安排已经开始。' } });
-  append('being', '验收安排已经开始。');
-  event(heldResponse, 'message_stop', { session_id: 'session-fixture' });
-  heldResponse.end();
-  heldResponse = null;
-  await queuedReply.waitFor();
-  assert.equal(await input.textContent(), '保留主对话草稿');
-  await post({ type: 'beings:work-home-send', id: 'work-home-rejected', revision: 'fixture', sceneId: 'desktop-fixture',
-    text: 'Work 首页拒绝发送', expiresAt: Date.now() + 8000 });
-  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:work-home-send-result' && item.id === 'work-home-rejected' && item.ok === false));
-  assert.equal(await input.textContent(), '保留主对话草稿');
+  const goalDraft = '帮我把需求整理成一个目标，并拆成任务。';
+  await post({ type: 'beings:scene-draft', id: 'work-goal-draft', revision: 'fixture', sceneId: 'desktop-fixture',
+    text: '/work ' + goalDraft, reference: false, append: true, expiresAt: Date.now() + 2500 });
+  await page.waitForFunction(() => window.received.some(item => item.type === 'beings:scene-draft-result' && item.id === 'work-goal-draft' && item.ok));
+  assert.equal(await input.evaluate(el=>el.editor.getMarkdown()), '/work 保留主对话草稿\n\n' + goalDraft);
+  assert(!requests.some(request => request.message.includes(goalDraft)));
 
   // The standalone browser build exposes its own React settings controls.
   await page.goto(origin + '/loom.html');

@@ -66,10 +66,11 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
   const [request, setRequest] = useState<ToolApprovalView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const denyButton = useRef<HTMLButtonElement>(null);
   const answering = useRef<string | null>(null);
   const requestId = useRef<string | null>(null);
-  useEffect(() => { if (request) denyButton.current?.focus(); }, [request?.id]);
+  useLayoutEffect(() => {
+    if (request) document.getElementById('tool-approval-dialog')?.focus({ preventScroll: true });
+  }, [request?.id]);
   useEffect(() => {
     let active = true, changed = false;
     const off = app.api.onToolApproval?.(value => { changed = true; requestId.current = value?.id ?? null; setRequest(value); setBusy(false); setError(''); });
@@ -85,10 +86,10 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
     catch (e) { if (requestId.current === id) setError(e instanceof Error ? e.message : '审批失败'); return false; }
     finally { if (answering.current === id) answering.current = null; if (!requestId.current || requestId.current === id) setBusy(false); }
   }
-  return <Dialog open={Boolean(request)} busy={busy} onClose={() => void answer(false)} className={styles.dialog} aria-labelledby="tool-approval-title">
-    <header className={styles.header}><span className={styles.headerIcon}><PermissionIcon/></span><div><h2 id="tool-approval-title">此操作需要你的允许</h2><p>仅对当前这一次调用生效</p></div></header>
+  return <Dialog id="tool-approval-dialog" open={Boolean(request)} busy={busy} onClose={() => void answer(false)} className={styles.dialog} aria-labelledby="tool-approval-title">
+    <header className={styles.header}><span className={styles.headerIcon}><PermissionIcon/></span><div><h2 id="tool-approval-title">此操作需要你的允许</h2><p>{request?.title} · {request?.scope === 'turn' ? '授权有效期为当前执行轮次' : '仅对当前这一次调用生效'}</p></div></header>
     <div className={styles.body}><strong className={styles.action}>{request?.message}</strong><pre className={styles.request}>{request?.detail}</pre>
       <p className={styles.note}>关闭即拒绝 · 1 分钟后自动过期 · 不会记住此授权</p>{error && <p role="alert" className="form-error">{error}</p>}</div>
-    <footer className={styles.footer}><button type="button" className={styles.manage} disabled={busy} onClick={() => { void answer(false).then(answered => { if (answered) app.openPermissionSettings(); }); }}>调整权限…</button><button type="button" ref={denyButton} onClick={() => void answer(false)} disabled={busy}>拒绝</button><button type="button" className="primary" onClick={() => void answer(true)} disabled={busy}>允许这一次</button></footer>
+    <footer className={styles.footer}><button type="button" className={styles.manage} disabled={busy} onClick={() => { void answer(false).then(answered => { if (answered) app.openPermissionSettings(); }); }}>调整权限…</button><button type="button" onClick={() => void answer(false)} disabled={busy}>拒绝</button><button type="button" className="primary" onClick={() => void answer(true)} disabled={busy}>{request?.scope === 'turn' ? '允许本轮' : '允许这一次'}</button></footer>
   </Dialog>;
 }

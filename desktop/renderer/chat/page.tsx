@@ -32,8 +32,11 @@ import { useMessageScroll } from "./hooks/use-message-scroll";
 import { IntelligentUIExamples, type UIExampleId } from "./components/intelligent-ui-examples";
 import { ConversationSearch, searchEntries } from "./services/conversation-search";
 import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRuns } from "./models/reply-bubbles";
+import { WorkRunDock } from './components/work-run-dock';
+import { WorkTaskPreview } from './components/work-task-preview';
+import { workDraftLink } from '../shared/lib/navigation';
 import { ScheduledMessage } from './components/scheduling';
-import { splitSchedulingHint, withScheduling } from './models/scheduling';
+import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
 import {
   Component,
   Fragment,
@@ -66,7 +69,7 @@ import { MessageHoverRow } from './components/message-hover-row';
 import { ComposerSend } from "./components/composer-send";
 import { ComposerAddMenu } from './components/composer-add-menu';
 import { ComposerQueueContent } from './components/composer-queue-content';
-import { canUseComposerCommand, parseComposerCommands } from './models/composer-commands';
+import { appendComposerDraft, canUseComposerCommand, parseComposerCommands } from './models/composer-commands';
 import {useMessageMenu} from '../shared/components/message-menu';
 import {startsTimeGroup,messageTimeLabel,fullMessageTime} from '../shared/lib/message-time';
 import { CopyMessage } from '../shared/components/copy-message';
@@ -76,6 +79,7 @@ import { SceneLoading } from './components/scene-loading';
 import { ChatSettings } from "./components/settings";
 import { ChatInfoPanels } from "./components/panels";
 import { EditContextMenu } from "../shared/components/context-menu";
+import { composerWorkReferences } from "./services/composer-command-context";
 import { ChatIndex, JumpToLatest } from "./components/navigation";
 import type { ChatBridge } from "./services/bridge";
 import { useChatSession } from "./hooks/use-chat-session";
@@ -231,6 +235,8 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
+  const progress = state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits?.progress : undefined;
+  const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
   const visibleItems=historyWindow.items;
   const progressRuns = quietProgressRuns(timelineItems);
@@ -272,7 +278,8 @@ export function ChatView({
     id: item.id, identity: String(item.historySeq ?? item.id), scope: surfaceScope(item.sceneId), text: splitSchedulingHint(item.text).text, streaming: item.streaming,
   })));
   const surfaceContext = useMemo(() => ({ blocks: surfaceBlocks }), [surfaceBlocks]);
-  const currentSceneName = sceneName(state.currentScene, state.currentScene);
+  const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, workContext?.id, ...(workContext?.stepIds?.slice(0, 1) || [])]);
+  const currentSceneName = state.mainSceneId === state.currentScene.sceneId ? "主对话" : sceneName(state.currentScene, state.currentScene);
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
   const pendingList = useRef<HTMLDivElement>(null);
   const queueTooltipRoot = useRef<HTMLDivElement>(null);
@@ -360,7 +367,9 @@ export function ChatView({
     : action === 'steer' ? '引导' : action === 'queue' ? '排队' : '发送消息';
   function sendDraft(mode?: "interrupt") {
     if (state.stopping || readingFiles) return;
-    if (!parseComposerCommands(state.draft).commands.every(command => canUseComposerCommand(command, state))) return;
+    const { commands } = parseComposerCommands(state.draft);
+    if (!commands.every(command => canUseComposerCommand(command, state))) return;
+    if (location.protocol === 'beings:' && commands.includes('work')) openPlace({ view: 'work' });
     releaseAnchor();
     scrollLock.current = true;
     void runtime.send(state.draft, null, { mode });
@@ -490,6 +499,13 @@ export function ChatView({
       bridge.send({ type: "beings:open-place", ...target }),
     [bridge],
   );
+  const [peek, setPeek] = useState<{ id: string; sceneId?: string }>();
+  const peekTask = peek && peek.sceneId === state.currentScene.sceneId ? progress?.targets.find(row => row.id === peek.id) : undefined;
+  const openFromFlow = useMemoizedFn((target: import('../shared/lib/navigation').PlaceTarget) => {
+    if (target.view === 'work' && target.id?.startsWith('work_') && progress?.targets.some(row => row.id === target.id))
+      setPeek({ id: target.id, sceneId: state.currentScene.sceneId });
+    else openPlace(target);
+  });
   const [showIntelligentUI, setShowIntelligentUI] = useState(false);
   const [uiExample, setUIExample] = useState<UIExampleId>("bicycle");
   const openExamples = () => {
@@ -587,7 +603,7 @@ export function ChatView({
             ⚙
           </button>
         </header>
-        {parent === window && <div className="chat-history-scope">
+        {!state.mainSceneId && parent === window && <div className="chat-history-scope">
           <label className="chat-scope-switch">
             <input type="checkbox" checked={state.historyScope === "all"} disabled={!state.currentScene.sceneId}
               onChange={event => changeScope(event.target.checked ? "all" : "current")} />
@@ -599,6 +615,8 @@ export function ChatView({
               : "包含未标记场景的历史对话"}
           </span>
         </div>}
+        {progress && workContext && <WorkRunDock key={workCardKey}
+          contextId={workContext.id} messageId={workContext.messageId} stepIds={workContext.stepIds} record={workContext.record} cardKey={workCardKey} progress={progress} intervene={id => setPeek({ id, sceneId: state.currentScene.sceneId })} open={id => openPlace({ view: 'work', id })} />}
         {(() => {
           const viewportProps: ComponentProps<'div'> = {
             id: 'messages', ref: messages, tabIndex: 0, 'aria-label': '对话消息',
@@ -619,8 +637,8 @@ export function ChatView({
           )}
           {!state.historyLoading && !state.historyRefreshing && !state.historyLoadFailed && !visibleItems.some(item => item.kind === "message") && !state.thinking && (
             <div className="chat-scope-empty" role="status">
-              {state.historyScope === "current" ? "当前场景还没有对话。" : "暂无对话记录。"}
-              {state.historyScope === "current" && <button type="button" onClick={() => changeScope("all")}>查看所有场景的消息</button>}
+              暂无对话记录。
+              {!state.mainSceneId && state.historyScope === "current" && <button type="button" onClick={() => changeScope("all")}>查看所有场景的消息</button>}
             </div>
           )}
           <div className="history-page-control">
@@ -763,10 +781,23 @@ export function ChatView({
                     >{(text, blockId) => <ScheduledMessage
                       text={item.role === 'being' ? text : item.text}
                       messageId={item.id}
+                      sendWorkPlan={message => new Promise<void>((resolve, reject) => {
+                        const failed = () => reject(new Error('方案未能提交，请重试。'));
+                        void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() : failed() }).catch(reject);
+                      })}
+                      workScope={() => {
+                        const at = state.items.findIndex(entry => entry.id === item.id || item.sourceMessageIds?.includes(entry.id));
+                        for (let i = at - 1; i >= 0; i--) {
+                          const entry = state.items[i];
+                          if (entry.kind === 'message' && entry.role === 'user' && !entry.queued && entry.sceneId === item.sceneId)
+                            return composerWorkReferences(entry.text).filter(ref => ref.kind === 'plan' || ref.kind === 'project').map(ref => ref.markdown).join(' ');
+                        }
+                        return '';
+                      }}
                       intelligentUI={item.role === "being"}
                       commandLabels={item.role === 'user'}
                       storageKey={JSON.stringify([historyEndpoint || location.origin, state.soul.being_id || state.name, item.sceneId || 'global', item.historySeq ?? item.id]) + (blockId ? `:${blockId}` : '')}
-                      onContinue={text => { state.draft = [state.draft.trim(), text].filter(Boolean).join('\n\n'); state.changed(); composer.current?.focus(); }}
+                      onContinue={text => { state.draft = appendComposerDraft(state.draft, text); state.changed(); composer.current?.focus(); }}
                       onEdit={inCurrentScene(item, state.currentScene) ? () => {
                         state.setIntelligentUIEnabled(true);
                         state.setIntelligentUIForMessage(true);
@@ -774,7 +805,7 @@ export function ChatView({
                       } : undefined}
                       onSnapshot={(text, _values, _apps, active) => { state.recordIntelligentUISnapshot(item.sceneId || 'global', text, active); }}
                       streaming={item.streaming}
-                      onPlace={!keywordNavigation ? undefined : openPlace}
+                      onPlace={!keywordNavigation ? undefined : openFromFlow}
                     />}</ImageGenerationAnswer>}
                 </MessageHoverRow>
                 </>}
@@ -792,6 +823,14 @@ export function ChatView({
             height="calc(var(--chat-composer-clearance) + var(--chat-composer-blur-lead))" strength={1} layers={6} autoHide container={messages}
             curve="bezier" exponential={false} tint="var(--chat-edge-tint)" duration={0} zIndex={2} />
         </>}
+
+        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} close={() => setPeek(undefined)}
+          openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
+          send={(message, onAdmission, acceptResult) => {
+            releaseAnchor();
+            scrollLock.current = true;
+            void runtime.send(`${workDraftLink(peekTask.title, peekTask.id, acceptResult ? { kind: 'accept', value: acceptResult } : { kind: 'continue' })} ${message}`, [], { preserveComposer: true, onAdmission });
+          }} />}
         {!toastHosted && <Toast message={connectionNotice} />}
         <ChatIndex items={visibleTimeline.map(item=>item.kind==='message' && hasAttachmentMessage(item) ? {...item,text:originalMessageText(item) || '附件消息'} : item)} container={messages} elements={messageElements} scrollLock={scrollLock} clearAnchor={releaseAnchor} highlight={setHighlighted} />
         <div id="composer-dock" ref={composerDock}>
@@ -870,8 +909,11 @@ export function ChatView({
               </div></ChatTooltipGroup>
             </div>
             <div id="input-row">
-              {!editingQueued && <ComposerAddMenu state={state} onUpload={() => fileInput.current?.click()} onSelect={() => requestAnimationFrame(() => composer.current?.focus())}
-               />}
+              {!editingQueued && <ComposerAddMenu state={state} onUpload={() => fileInput.current?.click()}
+                onSelect={command => {
+                  if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' });
+                  requestAnimationFrame(() => composer.current?.focus());
+                }} />}
               <ChatComposer
                 state={state}
                 onExamples={openExamples}

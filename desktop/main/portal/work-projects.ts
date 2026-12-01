@@ -16,7 +16,7 @@ export function directoryProject<T extends Pick<WorkProject, 'directory'>>(proje
 /** Work projects belong to one Being. Imported project metadata carries no directory permission. */
 export class WorkProjects {
   private writing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string) {}
+  constructor(private directory: string, private onSaved?: (endpoint: string) => void) {}
   private file(endpoint: string) { return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`); }
   async list(endpoint: string): Promise<WorkProject[]> {
     try {
@@ -26,7 +26,7 @@ export class WorkProjects {
     } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   }
   async registered(endpoint: string) { return (await this.list(endpoint)).filter(project => !project.executor); }
-  async add(endpoint: string, input: unknown, goalId?: string) {
+  async add(endpoint: string, input: unknown, goalId?: string, existingId?: string) {
     const value = input as { directory?: unknown } | null;
     if (!value || typeof value.directory !== 'string' || !path.isAbsolute(value.directory)) throw new Error('请选择项目目录。');
     const directory = await realpath(value.directory);
@@ -40,7 +40,7 @@ export class WorkProjects {
         delete existing.nativeId;
         return existing;
       }
-      const project = { id: `proj_${randomUUID()}`, name: path.basename(directory) || directory, directory, createdAt: Date.now(), goalId };
+      const project = { id: existingId || `proj_${randomUUID()}`, name: path.basename(directory) || directory, directory, createdAt: Date.now(), goalId };
       projects.push(project);
       return project;
     });
@@ -81,6 +81,7 @@ export class WorkProjects {
       const file = this.file(endpoint);
       await writeFile(`${file}.tmp`, JSON.stringify(projects), { mode: 0o600 });
       await rename(`${file}.tmp`, file);
+      this.onSaved?.(endpoint);
       return project;
     });
     this.writing = saved.catch(() => {});

@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from './work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, workTitleFromMessage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
 import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
 import { workImageMime } from '../../../shared/work-attachments';
 
@@ -53,19 +53,16 @@ export class WorkModel extends Store {
   details: SubagentTaskDetail[] = [];
   selectedId = '';
   resultTurnId = '';
-  panel: 'home' | 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' = 'home';
-  private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'home', projectId: '' };
-  homeDraft = '';
-  homeSending = false;
+  panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' = 'goals';
+  private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
   goalId = '';
   itemId = '';
-  itemEditor?: { id: string; fields: WorkItemFields; expectedVersion?: number; startAfterSave?: boolean };
+  itemEditor?: { id: string; fields: WorkItemFields; expectedVersion?: number };
   filter = 'all';
   query = '';
   projectId = '';
   addingProject = false;
   creating = false;
-  newWorkKind: 'session' | 'task' = 'session';
   newProjectId = '';
   newDraft = '';
   drafts: Record<string, string> = {};
@@ -76,7 +73,9 @@ export class WorkModel extends Store {
   sending = false;
   error = '';
   syncError = '';
+  submissionIssue?: { id: string; executor: string; title: string; reason: string; taskId?: string; retry?: () => Promise<void> };
   sidebarCollapsed = false;
+  readonly taskStageExpansion = new Map<WorkStage, boolean>();
   importing = false;
   importLoading = false;
   importSaving = false;
@@ -101,11 +100,9 @@ export class WorkModel extends Store {
     return this.executorChoices.some(agent => agent.id === this.executor) ? this.executor : '';
   }
   get currentAgent() { return this.agents.find(agent => agent.id === this.currentExecutor); }
-  get createsItem() { return this.newWorkKind === 'task'; }
-  get draftProjects() { return this.createsItem ? this.projects : this.projects.filter(project => !project.goalId); }
+  get draftProjects() { return this.projects.filter(project => !project.goalId); }
   get draftProject() { return this.draftProjects.find(project => project.id === this.newProjectId); }
   get attachmentMode() {
-    if (this.creating && this.createsItem) return;
     const capabilities = this.currentAgent?.capabilities;
     if (this.selected?.tasks.at(-1)?.status === 'running' && !capabilities?.steerAttachments) return;
     return capabilities?.attachments;
@@ -169,22 +166,23 @@ export class WorkModel extends Store {
   get projectThreads() { return this.threads.filter(thread => !this.projectId || (this.projectId === 'unassigned' ? !thread.tasks[0].projectId : thread.tasks[0].projectId === this.projectId)); }
   get item() { return this.snapshot?.items?.find(item => item.id === this.itemId); }
   get selected() {
-    const id = this.selectedId || this.item?.runIds.at(-1);
+    const id = this.selectedId;
     return id ? this.threads.find(thread => thread.id === id || thread.tasks.some(task => task.id === id)) : undefined;
   }
   configure(endpoint: string) {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
+    this.submissionIssue = undefined;
+    this.taskStageExpansion.clear();
     this.requestRevision++; this.selectionRevision++;
     this.pendingTask = undefined; this.syncError = '';
     this.detailCache.clear(); this.detailRequests.clear();
     this.importing = false; this.importLoading = false; this.importSaving = false; this.importError = ''; this.importCatalog = undefined;
     this.snapshot = undefined; this.details = []; this.selectedId = ''; this.drafts = {}; this.attachmentDrafts = {}; this.error = ''; this.sending = false;
-    this.panel = 'home'; this.itemId = ''; this.goalId = ''; this.itemEditor = undefined;
-    this.overview = { panel: 'home', projectId: '' };
-    this.homeDraft = ''; this.homeSending = false;
+    this.panel = 'goals'; this.itemId = ''; this.goalId = ''; this.itemEditor = undefined;
+    this.overview = { panel: 'goals', projectId: '' };
     this.filter = 'all'; this.query = ''; this.projectId = ''; this.addingProject = false; this.loading = false; this.refreshingSession = false; this.detailLoading = false;
-    this.creating = false; this.newWorkKind = 'session'; this.newProjectId = ''; this.newDraft = '';
+    this.creating = false; this.newProjectId = ''; this.newDraft = '';
     this.newModel = null;
     this.changed();
   }
@@ -195,6 +193,11 @@ export class WorkModel extends Store {
         ...(fresh ? { 'Cache-Control': 'no-cache' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+    if (!response.ok && resource === 'tasks' && body) {
+      const message = `Work 请求失败（${response.status}）：${await workFailureReason(response)}`;
+      if ([401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
+      throw new Error(message);
+    }
     if (!response.ok) throw new Error(resource === 'projects' ? `项目目录添加失败（${response.status}），请确认目录存在并可访问。` : `Work 请求失败（${response.status}），请检查执行器连接或在 Network 查看详情。`);
     return response.json();
   }
@@ -221,11 +224,8 @@ export class WorkModel extends Store {
     finally { if (endpoint === this.endpoint) { this.importSaving = false; this.changed(); } }
   }
   selectProject(id: string) { this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
-  openHome() {
-    this.projectId = ''; this.filter = 'all'; this.query = '';
-    this.openPanel('home');
-  }
   openGoals(id = '') {
+    this.projectId = ''; this.filter = 'all'; this.query = '';
     this.goalId = id;
     this.openPanel('goals');
   }
@@ -279,8 +279,8 @@ export class WorkModel extends Store {
       }
       if (current?.id !== previous?.id) this.details = [];
       const latest = current?.tasks.at(-1), prior = previous?.tasks.at(-1);
-      if (session || (!this.pendingTask && (!this.details.length || latest?.id !== prior?.id || latest?.status !== prior?.status ||
-        latest?.createdAt !== prior?.createdAt || latest?.turns !== prior?.turns || (latest && (workActive(latest) || latest.status === 'unknown'))))) await this.loadDetails(session);
+      if (latest && (session || (!this.pendingTask && (!this.details.length || latest.id !== prior?.id || latest.status !== prior.status ||
+        latest.createdAt !== prior.createdAt || latest.turns !== prior.turns || workActive(latest) || latest.status === 'unknown')))) await this.loadDetails(session);
     } catch (error) {
       if (revision !== this.requestRevision) return;
       if (session) throw error;
@@ -315,12 +315,13 @@ export class WorkModel extends Store {
   back() {
     if (this.importing) { this.importing = false; this.changed(); return; }
     if (this.panel === 'goals') { this.openGoals(); return; }
+    if (this.selectedId && this.itemId) { this.select(this.itemId); return; }
     this.projectId = this.overview.projectId;
     this.openPanel(this.overview.panel);
   }
-  async workRequest<T>(path: string, method = 'GET', body?: object, resource: 'work' | 'subagent' = 'work'): Promise<T> {
+  async workRequest<T>(path: string, method = 'GET', body?: object, resource: 'work' | 'subagent' = 'work', sceneId?: string): Promise<T> {
     const response = await fetch(`beings://desktop/api/${resource}/${path}`, {
-      method, headers: { 'X-Being-Endpoint': this.endpoint, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      method, headers: { 'X-Being-Endpoint': this.endpoint, ...(sceneId ? { 'X-Work-Scene': sceneId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body && JSON.stringify(body),
     });
     const value = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : { error: await response.text() };
@@ -330,9 +331,9 @@ export class WorkModel extends Store {
     }
     return value;
   }
-  async saveItem(id: string, fields: WorkItemFields, expectedVersion?: number, expectedStage?: WorkStage) {
+  async saveItem(id: string, fields: WorkItemFields, expectedVersion?: number) {
     const endpoint = this.endpoint;
-    const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion, expectedStage });
+    const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
       this.itemEditor = undefined;
       await this.refresh();
@@ -345,11 +346,6 @@ export class WorkModel extends Store {
     if (endpoint !== this.endpoint) return;
     if (this.itemId === id) this.openPanel('items');
     await this.refresh();
-  }
-  async setProjectSessionVisible(id: string, projectVisible: boolean) {
-    const endpoint = this.endpoint;
-    await this.workRequest(`sessions/${id}`, 'PATCH', { projectVisible });
-    if (endpoint === this.endpoint) await this.refresh();
   }
   createItem(defaults: Partial<WorkItemFields> = {}) {
     if (this.panel !== 'items') this.openPanel('items');
@@ -365,22 +361,15 @@ export class WorkModel extends Store {
     await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();
   }
-  startNew(projectId = this.project?.id, kind: WorkModel['newWorkKind'] = 'session') {
-    this.overview = kind === 'task' && projectId && this.panel !== 'sessions' ? { panel: 'items', projectId }
-      : { panel: this.panel, projectId: this.projectId };
+  startNew(projectId = this.project?.id) {
+    this.overview = { panel: this.panel, projectId: this.projectId };
     this.openPanel('sessions');
-    this.newWorkKind = kind;
     this.creating = true;
     const projects = this.draftProjects;
     this.selectDraftProject(projects.find(project => project.id === projectId)?.id || projects.find(project => project.id === this.newProjectId)?.id || projects[0]?.id || '');
   }
   selectDraftProject(projectId: string) {
     this.newProjectId = projectId;
-    const preferred = this.projects.find(project => project.id === projectId)?.rules?.executor;
-    if (this.newWorkKind === 'task' && preferred && this.canExecute(preferred) && preferred !== this.executor) {
-      this.executor = preferred;
-      this.newModel = null;
-    }
     this.changed();
   }
   async createTask(sceneId: string) {
@@ -391,24 +380,10 @@ export class WorkModel extends Store {
     const attachmentKey = this.attachmentKey;
     if (this.sending || !this.ready || !project || (!message && !files.length) || !sceneId) return;
     if (files.length && !this.attachmentMode) throw new Error('此会话暂时无法发送附件。');
+    const executor = this.executor;
     const endpoint = this.endpoint;
-    const kind = this.newWorkKind;
-    const creatingHere = () => this.creating && this.newWorkKind === kind && this.newProjectId === project.id;
     this.sending = true; this.error = ''; this.changed();
-    let itemId = '';
-    let runId: string | undefined;
     try {
-      if (this.createsItem) {
-        const title = workTitleFromMessage(message);
-        const item = await this.workRequest<WorkItem>('items', 'POST', {
-          title, description: message === title ? '' : message, projectId: project.id, executor: this.executor,
-          modelSelection: this.newModel, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
-        });
-        if (endpoint !== this.endpoint) return;
-        itemId = item.id;
-        ({ task_id: runId } = await this.workRequest<{ task_id?: string }>(`items/${item.id}/runs`, 'POST', { scene_id: sceneId }));
-        return;
-      }
       const external = workExecutors(endpoint, sceneId)[this.executor];
       const receipt = external ? { task_id: `agent_${this.executor}_${await external.start(project.directory, draft.trim(), this.newModel ?? undefined, files)}` } : await this.request<{ task_id: string }>('', {
         brief: draft.trim() || '请查看附图。', workdir: project.directory, scene_id: sceneId,
@@ -422,23 +397,22 @@ export class WorkModel extends Store {
       this.newModel = null;
       this.creating = false; this.projectId = project.id; this.filter = 'all'; this.query = ''; this.selectedId = receipt.task_id;
       await this.refresh();
-    } catch (error) { if (endpoint === this.endpoint) throw error; }
-    finally {
-      if (endpoint === this.endpoint && itemId) {
-        await this.refresh();
-        if (endpoint === this.endpoint && creatingHere()) {
-          this.projectId = project.id;
-          this.overview = { panel: 'items', projectId: project.id };
-          this.select(runId && this.threads.some(thread => thread.id === runId) ? runId : itemId);
-        }
-      }
+    } catch (error) {
       if (endpoint === this.endpoint) {
-        if (itemId && this.newDraft === draft) this.newDraft = '';
-        if (itemId) this.newModel = null;
-        this.sending = false; this.changed();
+        this.submissionIssue = { id: crypto.randomUUID(), executor, title: draft.trim().split('\n')[0] || project.name, reason: (error as Error).message,
+          retry: error instanceof WorkSubmissionRejected ? async () => {
+            if (!this.creating || this.draftProject?.id !== project.id || this.executor !== executor || this.newDraft !== draft || !this.ready)
+              throw new Error('任务草稿或执行器状态已变化，请返回 Work 检查。');
+            await this.createTask(sceneId);
+          } : undefined };
+        throw error;
       }
     }
+    finally {
+      if (endpoint === this.endpoint) { this.sending = false; this.changed(); }
+    }
   }
+
   async loadDetails(fresh = false) {
     const revision = ++this.selectionRevision;
     const selected = this.selected;
@@ -517,7 +491,17 @@ export class WorkModel extends Store {
       if (!cancel && this.drafts[selected.id] === submittedDraft) this.drafts[selected.id] = '';
       if (!cancel && this.attachmentDrafts[selected.id] === files) delete this.attachmentDrafts[selected.id];
       await this.refresh();
-    } catch (error) { if (endpoint === this.endpoint) throw error; }
+    } catch (error) {
+      if (endpoint === this.endpoint) {
+        this.submissionIssue = { id: crypto.randomUUID(), executor: task.executor || 'internal', title: this.item?.title || task.brief || '执行会话', taskId: task.id, reason: (error as Error).message,
+          retry: !cancel && error instanceof WorkSubmissionRejected ? async () => {
+            if (this.selected?.tasks.at(-1)?.id !== task.id || this.drafts[selected.id] !== submittedDraft)
+              throw new Error('会话或草稿已变化，请返回 Work 检查。');
+            await this.send(false, sceneId);
+          } : undefined };
+        throw error;
+      }
+    }
     finally { if (endpoint === this.endpoint) { this.sending = false; this.changed(); } }
   }
   async retry(task: SceneTask, sceneId: string) {
@@ -527,11 +511,24 @@ export class WorkModel extends Store {
     try {
       await this.request(`/${task.id}/retry`, {}, 'tasks', sceneId || undefined);
       if (endpoint === this.endpoint) await this.refresh();
-    } catch (error) { if (endpoint === this.endpoint) throw error; }
+    } catch (error) {
+      if (endpoint === this.endpoint) {
+        this.submissionIssue = { id: crypto.randomUUID(), retry: error instanceof WorkSubmissionRejected ? () => this.retry(task, sceneId) : undefined, executor: task.executor || 'internal', title: this.item?.title || task.brief || '执行会话', taskId: task.id, reason: (error as Error).message };
+        throw error;
+      }
+    }
     finally { if (endpoint === this.endpoint) { this.sending = false; this.changed(); } }
   }
   watch(api: DesktopAPI) {
     const unsubscribe = api.onSceneTasks(snapshot => { if (snapshot.endpoint === this.endpoint && !this.refreshingSession) void this.refresh(); });
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const unwatch = api.onWorkChanged?.(endpoint => {
+      if (endpoint !== this.endpoint || pending) return;
+      pending = setTimeout(() => {
+        pending = undefined;
+        if (!this.refreshingSession) void this.refresh();
+      }, 40);
+    });
     let disposed = false;
     const poll = async () => {
       if (disposed) return;
@@ -539,6 +536,6 @@ export class WorkModel extends Store {
       if (!disposed) timer = setTimeout(poll, 2500);
     };
     let timer = setTimeout(poll, 2500);
-    return () => { disposed = true; clearTimeout(timer); unsubscribe(); };
+    return () => { disposed = true; clearTimeout(timer); clearTimeout(pending); unwatch?.(); unsubscribe(); };
   }
 }

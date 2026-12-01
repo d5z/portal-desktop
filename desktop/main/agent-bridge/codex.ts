@@ -1,3 +1,5 @@
+import { codexWorkSandbox } from '../../shared/work-executor';
+import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import { externalApprovalNotice, externalExecNotice, requireExternalExecution } from './permissions';
 import { access, realpath, stat } from 'node:fs/promises';
@@ -78,6 +80,7 @@ export class CodexAdapter implements AgentAdapter {
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
+  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
   readonly id = 'codex'; readonly name = 'Codex';
   private rpc = new JsonRpcProcess();
   private connecting?: Promise<void>;
@@ -86,20 +89,51 @@ export class CodexAdapter implements AgentAdapter {
   private binary = '';
   private summaries = new Map<string, { updatedAt: number; status: SceneTask['status']; turnId?: string }>();
   constructor(private candidates = [process.env.TOWN_CODEX_CLI, '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex', ...((process.env.PATH || '').split(path.delimiter).map(dir => path.join(dir, process.platform === 'win32' ? 'codex.exe' : 'codex')))].filter((x): x is string => !!x)) {
-    this.rpc.closed = () => { this.connecting = undefined; this.active.clear(); };
+    const fileChanges = new Map<string, unknown>();
+    const pending = new Map<string | number, { turn: string; controller: AbortController }>();
+    this.rpc.closed = () => {
+      for (const request of pending.values()) request.controller.abort();
+      fileChanges.clear(); this.connecting = undefined; this.active.clear();
+    };
     this.rpc.notification = (method, params) => {
+      if (method === 'item/started' && params.item.type === 'fileChange' &&
+          (this.active.get(params.threadId) === params.turnId || this.starting.has(params.threadId))) fileChanges.set(params.item.id, params.item.changes);
+      if (method === 'item/completed') fileChanges.delete(params.item.id);
+      if (method === 'serverRequest/resolved') pending.get(params.requestId)?.controller.abort();
+      if (method === 'turn/completed') {
+        for (const request of pending.values()) if (request.turn === params.turn.id) request.controller.abort();
+      }
       if (method === 'turn/completed' && this.active.get(params.threadId) === params.turn.id) {
         this.active.delete(params.threadId);
         // Release the native thread after each turn so the other client can resume it.
         void this.rpc.request('thread/unsubscribe', { threadId: params.threadId }).catch(() => {});
       }
     };
-    this.rpc.serverRequest = async (method) => {
-      if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+    this.rpc.serverRequest = async (method, params, id) => {
+      const permissions = method === 'item/permissions/requestApproval';
+      const fileChange = method === 'item/fileChange/requestApproval';
+      if (!permissions && !fileChange && method !== 'item/commandExecution/requestApproval')
+        throw new AgentError(`请在 Codex 中处理此交互：${method}`, 409);
+      const denied = permissions ? { permissions: {}, scope: 'turn' } : { decision: 'decline' };
+      // Other clients can own a turn on the shared socket. Leave their decisions to them.
+      if (!params?.turnId || !params.threadId ||
+          !(this.active.get(params.threadId) === params.turnId || this.starting.has(params.threadId))) return;
+      if (!this.confirmApproval) return denied;
+      if (params.availableDecisions && !params.availableDecisions.includes('accept')) return { decision: 'cancel' };
+      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      const controller = new AbortController();
+      pending.set(id, { turn: params.turnId, controller });
+      try {
+        const allowed = await this.confirmApproval({ title: 'Codex 执行器',
+          message: permissions ? '允许 Codex 在本轮使用以下权限？' : fileChange ? '允许 Codex 应用这次文件修改？' : '允许 Codex 执行这次操作？',
+          detail: JSON.stringify({ ...params, changes: fileChange ? fileChanges.get(params.itemId) : undefined }, null, 2), scope: permissions ? 'turn' : undefined, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (!allowed) return denied;
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-        return { decision: 'accept' };
-      }
-      throw new AgentError(`请在 Codex 中处理此交互：${method}`, 409);
+        return permissions ? { permissions: Object.fromEntries(Object.entries(params.permissions).filter(([, value]) => value != null)), scope: 'turn' } : { decision: 'accept' };
+      } catch {
+        return controller.signal.aborted ? undefined : denied;
+      } finally { pending.delete(id); }
     };
   }
   async status() {
@@ -131,13 +165,12 @@ export class CodexAdapter implements AgentAdapter {
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const method = new URL(request.url).pathname.slice(1);
     const params = await request.json();
-    const allowed: Record<string, string[]> = { 'model/list': ['limit', 'cursor'], 'project/list': ['limit', 'cursor'], 'project/create': ['name', 'roots', 'idempotencyKey'], 'thread/start': ['cwd', 'projectId', 'ephemeral', 'approvalPolicy', 'sandbox', 'model'], 'thread/resume': ['threadId', 'approvalPolicy', 'sandbox'], 'turn/start': ['threadId', 'input', 'approvalPolicy', 'sandboxPolicy'], 'turn/steer': ['threadId', 'expectedTurnId', 'input'], 'turn/interrupt': ['threadId', 'turnId'], 'thread/backgroundTerminals/clean': ['threadId'] };
+    const allowed: Record<string, string[]> = { 'model/list': ['limit', 'cursor'], 'project/list': ['limit', 'cursor'], 'project/create': ['name', 'roots', 'idempotencyKey'], 'thread/start': ['cwd', 'projectId', 'ephemeral', 'approvalPolicy', 'approvalsReviewer', 'sandbox', 'model'], 'thread/resume': ['threadId', 'approvalPolicy', 'approvalsReviewer', 'sandbox'], 'turn/start': ['threadId', 'input', 'approvalPolicy', 'approvalsReviewer', 'sandboxPolicy'], 'turn/steer': ['threadId', 'expectedTurnId', 'input'], 'turn/interrupt': ['threadId', 'turnId'], 'thread/backgroundTerminals/clean': ['threadId'] };
     if (!Object.hasOwn(allowed, method) || Object.keys(params).some(key => !allowed[method].includes(key))) throw new AgentError('Codex 请求无效。', 400);
-    if ((method === 'thread/start' || method === 'thread/resume') && ((method === 'thread/start' && params.ephemeral !== false) || params.approvalPolicy !== 'never' || params.sandbox !== 'danger-full-access')) throw new AgentError('Codex 权限设置无效。', 400);
+    if ((method === 'thread/start' || method === 'thread/resume') && ((method === 'thread/start' && params.ephemeral !== false) || params.approvalsReviewer !== 'user' || params.approvalPolicy !== 'on-request' || params.sandbox !== 'workspace-write')) throw new AgentError('Codex 权限设置无效。', 400);
     const executes = ['project/create', 'thread/start', 'thread/resume', 'turn/start', 'turn/steer'].includes(method);
     if (executes) requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    if (method === 'turn/start' && (typeof params.threadId !== 'string' || !params.threadId || params.approvalPolicy !== 'never' ||
-      JSON.stringify(params.sandboxPolicy) !== JSON.stringify({ type: 'dangerFullAccess' }))) throw new AgentError('Codex 启动参数无效。', 400);
+    if (method === 'turn/start' && (typeof params.threadId !== 'string' || !params.threadId || params.approvalsReviewer !== 'user' || params.approvalPolicy !== 'on-request' || JSON.stringify(params.sandboxPolicy) !== JSON.stringify(codexWorkSandbox))) throw new AgentError('Codex 启动参数无效。', 400);
     await this.connectRPC();
     if (method === 'thread/resume') {
       const detail = await this.read(params.threadId);
@@ -221,7 +254,7 @@ export class CodexAdapter implements AgentAdapter {
       const { project } = await this.rpc.request<{ project: Project }>('project/create', { name: path.basename(directory), roots: [{ path: directory }], idempotencyKey: `town:${directory}` });
       projectId = project.id;
     }
-    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/start', { cwd: directory, projectId, ephemeral: false, approvalPolicy: 'never', sandbox: 'danger-full-access', model: modelSelection?.model });
+    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/start', { cwd: directory, projectId, ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
     await onCreated?.(thread.id);
     await this.turn(thread.id, message, false);
     return thread.id;
@@ -242,10 +275,10 @@ export class CodexAdapter implements AgentAdapter {
       if (resume) {
         const detail = await this.read(id);
         if (detail.turns?.at(-1)?.task.status === 'running') throw new AgentError('此会话正在原生客户端执行。', 409);
-        await this.rpc.request('thread/resume', { threadId: id, approvalPolicy: 'never', sandbox: 'danger-full-access' });
+        await this.rpc.request('thread/resume', { threadId: id, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' });
       }
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-      const { turn } = await this.rpc.request<{ turn: Turn }>('turn/start', { threadId: id, input: [{ type: 'text', text: message }], approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } });
+      const { turn } = await this.rpc.request<{ turn: Turn }>('turn/start', { threadId: id, input: [{ type: 'text', text: message }], approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox });
       if (turn.status === 'inProgress') this.active.set(id, turn.id);
       return { turnId: turn.id };
     } finally { this.starting.delete(id); }

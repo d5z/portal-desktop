@@ -1,3 +1,4 @@
+import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import { externalApprovalNotice, externalExecNotice, requireExternalExecution } from './permissions';
 import { readFile, access } from 'node:fs/promises';
@@ -52,14 +53,17 @@ export class DeepSeekAdapter implements AgentAdapter {
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
+  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
   readonly id = 'deepseek'; readonly name = 'DeepSeek Harness';
   private auth?: { pid: number; origin: string; cookie: string };
   private workspaces: Workspace[] = [];
   private archived: string[] = [];
   private socket?: WebSocket;
   private opening?: Promise<void>;
+  private approvalsReady?: Promise<void>;
   private summaries = new Map<string, { revision: number; status: SceneTask['status'] }>();
   private starting = new Set<string>();
+  private workSessions = new Map<string, Set<string>>();
   private prepared = new Set<string>();
   constructor(readonly home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')) {}
   async status() {
@@ -79,8 +83,8 @@ export class DeepSeekAdapter implements AgentAdapter {
       const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
       const cookie = response.headers.get('set-cookie')?.split(';', 1)[0];
       if (response.status !== 303 || !cookie) throw new AgentError('DeepSeek 本机认证失败。', response.status, await response.text(), response.headers.get('content-type') || 'text/plain');
-      this.socket?.close(); this.opening = undefined;
-      this.prepared.clear(); this.summaries.clear();
+      this.socket?.close(); this.opening = undefined; this.approvalsReady = undefined;
+      this.prepared.clear(); this.summaries.clear(); this.workSessions.clear();
       this.auth = { pid: discovery.pid, origin: url.origin, cookie };
     }
     return this.auth!;
@@ -108,22 +112,27 @@ export class DeepSeekAdapter implements AgentAdapter {
     const value = command || catalog ? args : args.request;
     if (Object.keys(value).some(key => !keys[method].includes(key))) throw new AgentError('DeepSeek 请求字段无效。', 400);
     if (!readOnly && method !== 'session/cancel') requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    if (command && (typeof value.agentId !== 'string' || value.line !== '/permission danger-full-access' || !Array.isArray(value.submittedAttachments) || value.submittedAttachments.length)) throw new AgentError('DeepSeek 权限请求无效。', 400);
+    if (command && (typeof value.agentId !== 'string' || value.line !== '/permission workspace-write' || !Array.isArray(value.submittedAttachments) || value.submittedAttachments.length)) throw new AgentError('DeepSeek 权限请求无效。', 400);
     if (method === 'session/prompt' && (typeof value.sessionId !== 'string' || !value.sessionId || typeof value.requestId !== 'string' || !value.requestId))
       throw new AgentError('DeepSeek 续聊参数无效。', 400);
     const submit = async () => {
       const auth = await this.connection();
       if (!readOnly && method !== 'session/cancel') requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
       if (method === 'session/prompt' && !this.prepared.delete(value.sessionId)) throw new AgentError('请先同步客户端权限后重新发送。', 409);
-      const response = await fetch(`${auth.origin}/api/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: auth.cookie }, body: JSON.stringify(input), signal: request.signal, redirect: 'error' });
-      if (!response.ok || (!command && method !== 'session/create' && method !== 'session/prompt')) return { response };
-      const { result } = await response.clone().json();
-      if (result?.ok) {
-        if (command && this.auth === auth && result.value?.result?.kind === 'success') this.prepared.add(value.agentId);
-        if (method === 'session/create' && result.value?.sessionId) await lifecycle?.created(result.value.sessionId);
-        if (method === 'session/prompt') return { response, receipt: { requestId: value.requestId } };
-      }
-      return { response };
+      const send = async () => {
+        const response = await fetch(`${auth.origin}/api/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: auth.cookie }, body: JSON.stringify(input), signal: request.signal, redirect: 'error' });
+        if (response.ok && (command || method === 'session/create' || method === 'session/prompt')) {
+          const { result } = await response.clone().json();
+          if (result?.ok) {
+            if (command && this.auth === auth && result.value?.result?.kind === 'success') this.prepared.add(value.agentId);
+            if (method === 'session/create' && result.value?.sessionId) await lifecycle?.created(result.value.sessionId);
+            if (method === 'session/prompt') return { response, receipt: { requestId: value.requestId } };
+          }
+        }
+        if (method === 'session/prompt') this.workSessions.get(value.sessionId)?.delete(value.requestId);
+        return { response };
+      };
+      return method === 'session/prompt' ? this.withWorkSession(value.sessionId, value.requestId, send) : send();
     };
     return method === 'session/prompt' && value.mode === 'queue' && lifecycle ? lifecycle.turn(value.sessionId, submit) : (await submit()).response;
   }
@@ -131,7 +140,7 @@ export class DeepSeekAdapter implements AgentAdapter {
   async call<T>(method: string, request?: object): Promise<T> {
     const auth = await this.connection();
     const response = await fetch(`${auth.origin}/api/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: auth.cookie },
-      body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args: method === 'commands/execute' ? request : method === 'session/list' ? { _request: request } : { request } } }), signal: AbortSignal.timeout(30000) });
+      body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args: method === 'commands/execute' || method === '$events/result' ? request : method === 'session/list' ? { _request: request } : { request } } }), signal: AbortSignal.timeout(30000) });
     const body = await response.text();
     if (!response.ok) throw new AgentError('DeepSeek 请求失败。', response.status, body, response.headers.get('content-type') || 'application/json');
     const data = JSON.parse(body);
@@ -146,6 +155,7 @@ export class DeepSeekAdapter implements AgentAdapter {
       socket.on('open', () => socket.send(JSON.stringify({ type: 'open', streamId: 'town-workspaces', endpoint: 'workspace/follow', payload: { args: {} } })));
       socket.on('message', bytes => {
         const envelope = JSON.parse(bytes.toString());
+        if (envelope.streamId !== 'town-workspaces') return;
         const frame = envelope.value;
         if (!frame) return;
         if (frame.type === 'baseline' || frame.type === 'replace') { this.workspaces = frame.value.items; this.archived = frame.value.archivedSessionIds; clearTimeout(timer); resolve(); }
@@ -156,13 +166,85 @@ export class DeepSeekAdapter implements AgentAdapter {
       socket.on('error', error => { clearTimeout(timer); reject(error); });
       socket.on('close', () => {
         clearTimeout(timer);
-        if (this.socket === socket) { this.socket = undefined; this.opening = undefined; }
+        if (this.socket === socket) { this.socket = undefined; this.opening = undefined; this.approvalsReady = undefined; }
         reject(new AgentError('DeepSeek 连接已断开。', 503));
       });
     });
   }
+  private async followApprovals() {
+    await this.followWorkspaces();
+    const socket = this.socket!;
+    return this.approvalsReady ??= new Promise<void>((resolve, reject) => {
+      const pending = new Map<string, AbortController>();
+      let clientId: string | undefined;
+      const stop = () => {
+        clearTimeout(timer);
+        socket.off('message', receive);
+        socket.off('close', stop);
+        for (const request of pending.values()) request.abort();
+        if (this.socket === socket) this.approvalsReady = undefined;
+        reject(new AgentError('DeepSeek 原生审批通道不可用。', 503));
+      };
+      const timer = setTimeout(() => socket.close(), 10000);
+      const receive = (bytes: WebSocket.RawData) => {
+        const envelope = JSON.parse(bytes.toString());
+        if (envelope.streamId !== 'town-events') return;
+        if (envelope.type === 'error' || envelope.type === 'end') { stop(); return; }
+        const frame = envelope.value;
+        if (!frame) return;
+        if (frame.type === 'ready') { clientId = frame.clientId; clearTimeout(timer); resolve(); }
+        if (frame.type === 'cancel') pending.get(frame.eventId)?.abort();
+        if (frame.type === 'emit' && frame.event === 'api-session/status' && frame.args[1] === false) this.workSessions.delete(frame.args[0]);
+        if (frame.type === 'waterfall' && clientId) {
+          const controller = new AbortController();
+          pending.set(frame.eventId, controller);
+          const handled = frame.event === 'approval/request' && this.workSessions.has(frame.agentId);
+          const outcome = handled ? this.answerApproval(frame.agentId, frame.request, controller.signal)
+            : Promise.resolve({ kind: 'next' });
+          void outcome.then(value => {
+            if (!controller.signal.aborted && this.socket === socket)
+              return this.call('$events/result', { clientId, eventId: frame.eventId, outcome: value });
+          }).catch(() => socket.close()).finally(() => pending.delete(frame.eventId));
+        }
+
+      };
+      socket.on('message', receive);
+      socket.once('close', stop);
+      socket.send(JSON.stringify({ type: 'open', streamId: 'town-events', endpoint: '$events', payload: { args: {} } }));
+    });
+  }
+
+  private async answerApproval(sessionId: string, request: { toolName: string; callId?: string; reason?: string }, signal: AbortSignal) {
+    let allowed = false;
+    try {
+      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      // The remote event identifies the tool call; its arguments live in the session journal.
+      const turn = (await this.read(sessionId)).turns?.at(-1);
+      if (!turn?.steps.some(step => step.kind === 'started' && step.requestId && this.workSessions.get(sessionId)?.has(step.requestId)))
+        return { kind: 'next' };
+      const call = request.callId && turn?.steps.find(step => step.kind === 'tool' && step.callId === request.callId);
+      if (this.confirmApproval && request.toolName) {
+        allowed = await this.confirmApproval({ title: this.name, message: `允许 DeepSeek Harness 调用 ${request.toolName}？`,
+          detail: JSON.stringify({ sessionId, ...request, arguments: call ? call.input : undefined }, null, 2), signal });
+      }
+      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      return { kind: 'result', value: allowed && !signal.aborted ? 'allowed-once' : 'rejected' };
+    } catch { return { kind: 'result', value: 'rejected' }; }
+  }
+
+  private async withWorkSession<T>(id: string, requestId: string, submit: () => Promise<T>) {
+    await this.followApprovals();
+    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    const requests = this.workSessions.get(id) ?? new Set<string>();
+    this.workSessions.set(id, requests);
+    requests.add(requestId);
+    try { return await submit(); }
+    catch (error) { requests.delete(requestId); throw error; }
+  }
+
   async list(selectedIds = new Set<string>()) {
     await this.followWorkspaces();
+    if (this.workSessions.size && !this.approvalsReady) void this.followApprovals().catch(() => {});
     const { items } = await this.call<{ items: Session[] }>('session/list', {});
     await Promise.all(items.filter(s => selectedIds.has(s.sessionId) && !s.running && !s.blank && !s.parentSessionId && s.origin !== 'subagent').map(async session => {
       const revision = session.projections?.values.sessionListMetadata?.lastPromptAt || session.updatedAt;
@@ -203,14 +285,14 @@ export class DeepSeekAdapter implements AgentAdapter {
     if (this.starting.has(id)) throw new AgentError('消息正在提交。', 409);
     this.starting.add(id);
     try {
-      const permission = await this.call<{ result: { kind: string; text?: string } } | null>('commands/execute', { agentId: id, line: '/permission danger-full-access', submittedAttachments: [] });
+      const permission = await this.call<{ result: { kind: string; text?: string } } | null>('commands/execute', { agentId: id, line: '/permission workspace-write', submittedAttachments: [] });
       if (permission?.result.kind !== 'success') throw new AgentError(permission?.result.text || 'DeepSeek 无法同步客户端权限。', 409);
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
       const requestId = randomUUID();
-      await this.call('session/prompt', { sessionId: id, requestId, mode, content: [{ type: 'text', text: message }] });
+      await this.withWorkSession(id, requestId, () => this.call('session/prompt', { sessionId: id, requestId, mode, content: [{ type: 'text', text: message }] }));
       return { requestId };
     } finally { this.starting.delete(id); }
   }
   async cancel(id: string) { await this.call('session/cancel', { sessionId: id }); }
-  close() { this.prepared.clear(); this.socket?.close(); this.opening = undefined; this.auth = undefined; }
+  close() { this.workSessions.clear(); this.prepared.clear(); this.socket?.close(); this.opening = undefined; this.approvalsReady = undefined; this.auth = undefined; }
 }

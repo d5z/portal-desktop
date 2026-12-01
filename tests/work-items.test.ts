@@ -1,13 +1,53 @@
+import { execFileSync } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
+import { unzipSync, zipSync } from 'fflate';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { archiveWorkDeliveries } from '../desktop/main/portal/work-deliveries';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
 import { WorkItems } from '../desktop/main/portal/work-items';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
+import { submittedWorkSplits } from '../desktop/shared/work-split';
 import type { WorkItem, WorkItemFields } from '../desktop/shared/work';
+
+it('archives the declared output without capturing a parallel task or its reference page', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-parallel-files-')));
+  try {
+    for (const name of ['home-card.html', 'case-card.html', 'index.html']) await writeFile(path.join(root, name), name);
+    const summary = '| 项目 | 结果 |\n|---|---|\n| 新增文件 | `home-card.html` |\n\n并行任务正在改 `case-card.html`。来源为 `index.html`。';
+    const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, summary);
+    expect(files.map(file => file.name)).toEqual(['home-card.html']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('keeps the offline package and its assets across three delivery revisions', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-offline-')));
+  const names = ['showcase.zip', 'styles.css', 'filter.js'];
+  const references = names.map(name => '`' + name + '`').join('、');
+  try {
+    const revisions = [];
+    const styles = ['body { margin: 0 }', 'body { margin: 1rem }', 'body { margin: 1rem }'];
+    const filters = ['showAll()', 'showAll()', 'showSelected()'];
+    for (let version = 0; version < styles.length; version++) {
+      const assets = { 'styles.css': Buffer.from(styles[version]), 'filter.js': Buffer.from(filters[version]) };
+      await writeFile(path.join(root, 'showcase.zip'), zipSync(assets));
+      for (const [name, bytes] of Object.entries(assets)) await writeFile(path.join(root, name), bytes);
+      const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, references);
+      expect(files.map(file => file.name)).toEqual(names);
+      revisions.push(files);
+    }
+    for (const [version, [zip, css, js]] of revisions.entries()) {
+      const archive = unzipSync(await readFile(zip.path));
+      expect(Buffer.from(archive['styles.css']).toString()).toBe(styles[version]);
+      expect(Buffer.from(archive['filter.js']).toString()).toBe(filters[version]);
+      expect(await readFile(css.path, 'utf8')).toBe(styles[version]);
+      expect(await readFile(js.path, 'utf8')).toBe(filters[version]);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and preserves the goal revisions of both HTML deliveries', async executor => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-reconcile-')));
@@ -81,6 +121,9 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const launchedPrompt = executor === 'internal' ? JSON.parse(String(fetcher.mock.calls[0][1]?.body)).brief : nativeStart.mock.calls[0][1];
     expect(launchedPrompt).toBe('会议议程\n\n任务目标：离线浏览议程\n\n规格：带分类筛选\n\n验收标准：\n- 有空态');
     const changedGoal = { ...goalFields, goal_id: goal.id, expectedVersion: 1, outcome: '增加无障碍筛选提示' };
+    const invalidGoal = await request(`work/goals/${goal.id}`, 'PATCH', { ...changedGoal, acceptanceCriteria: ['首页可打开', '验'.repeat(134)] });
+    expect(invalidGoal.status).toBe(400);
+    expect(await invalidGoal.text()).toContain('第 2 条验收条件');
     expect(JSON.parse(await network.context(`update-goal ${JSON.stringify(changedGoal)}`))).toMatchObject({ version: 2 });
     expect((await request(`work/goals/${goal.id}`, 'PATCH', changedGoal)).status).toBe(409);
     network = createNetwork();
@@ -132,6 +175,18 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(delivered.executions?.map(row => row.files?.map(file => file.source))).toEqual([[html], [html]]);
     expect(await readFile(delivered.executions![0].files![0].path, 'utf8')).toBe('<h1>首版议程</h1>');
     expect(await readFile(delivered.executions![1].files![0].path, 'utf8')).toContain('type="search"');
+    const [v1, v2] = delivered.executions!;
+    const selection = { source: html, resultId: v2.resultId, from: v1.resultId };
+    const diff = await request(`work/items/${item.id}/file-diff`, 'POST', selection);
+    expect(diff.status).toBe(200);
+    expect(await diff.json()).toMatchObject({ added: 1, removed: 1, lines: expect.arrayContaining(['-<h1>首版议程</h1>']) });
+    expect((await request(`work/items/${item.id}/file-diff`, 'POST', { ...selection, source: related })).status).toBe(404);
+    const copy = () => request(`work/items/${item.id}/file-copy`, 'POST', { source: html, resultId: v1.resultId });
+    const restored = await copy();
+    expect(restored.status).toBe(201);
+    expect(await readFile((await restored.json()).path, 'utf8')).toBe('<h1>首版议程</h1>');
+    expect((await copy()).status).toBe(409);
+    expect(await readFile(html, 'utf8')).toContain('type="search"');
     const historical = JSON.parse(await network.context(`result ${delivered.executions![0].resultId}`, undefined, 'scene'));
     expect(historical).toMatchObject({ deliveryVersion: 1, files: delivered.executions![0].files });
     expect(await (await request(`work/items/${item.id}`, 'PATCH', { ...changed, stage: 'done', expectedVersion: 2 })).json()).toMatchObject({ acceptedDeliveryVersion: 2 });
@@ -185,6 +240,40 @@ it('archives a result when its task starts and finishes during a ledger read', a
     expect(outcome).toMatchObject({ stage: 'review', result: { deliveryVersion: 1, files: [{ source: html }] } });
     expect(await readFile(outcome.result.files[0].path, 'utf8')).toBe('<h1>照片墙</h1>');
   } finally { resumeLedgerRead(); await collecting; await rm(directory, { recursive: true, force: true }); }
+});
+
+it('tracks an internal retry from the Portal tool receipt and recovers older empty active runs', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-retry-receipt-')));
+  const endpoint = 'fixture';
+  const tasks: SceneTask[] = [{ id: 'sub_first', sceneId: 'scene', workdir: directory, createdAt: Date.now(), endedAt: Date.now(), status: 'failed' }];
+  const receipt = { content: [{ type: 'text', text: JSON.stringify({ task_id: 'sub_retry', status: 'running' }) }] };
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async () => Response.json(receipt), directory);
+  network.sceneIds = () => ['scene'];
+  network.chooseProject = async directory => directory || null;
+  network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+  const command = async (args: string) => JSON.parse(await network.context(args, undefined, 'scene'));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const { project } = await command(`add-project ${JSON.stringify({ directory })}`);
+    const item = await command(`create ${JSON.stringify({ title: '核对现有文件', projectId: project.id, executor: 'internal' })}`);
+    const store = new WorkItems(path.join(directory, 'items'));
+    await store.update(endpoint, data => {
+      const row = data.items.find(row => row.id === item.id)!;
+      row.runIds = ['sub_first'];
+      row.activeRun = JSON.parse('{}');
+      row.runPlans = { undefined: 1 };
+    });
+    const restored = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async () => Response.json(receipt), directory);
+    restored.readTasks = network.readTasks;
+    const reply = await restored.handle(new Request('beings://desktop/api/subagent/tasks/sub_first/retry', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: '{}',
+    }));
+    expect(await reply.json()).toEqual(receipt);
+    const saved = (await new WorkItems(path.join(directory, 'items')).read(endpoint)).items[0];
+    expect(saved.activeRun).toEqual({ taskId: 'sub_retry' });
+    expect(saved.runPlans).not.toHaveProperty('undefined');
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
@@ -274,6 +363,7 @@ it('keeps plans separate from runs, collects native results once and restores re
   const native: SceneTask[] = [];
   const internal: SceneTask[] = [];
   const details = new Map<string, SubagentTaskDetail>();
+  let nativeOnline = true;
   const steer = vi.fn(async () => {});
   const send = vi.fn(async () => ({ turnId: 'followup' }));
   const network = new WorkNetwork(() => 'beings://desktop/', runtime, async (url, init) => {
@@ -287,7 +377,7 @@ it('keeps plans separate from runs, collects native results once and restores re
   network.readTasks = async () => ({ endpoint, tasks: internal, subagentReady: true });
   network.sceneIds = () => ['scene'];
   network.bridge = new AgentBridge([{
-    id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
+    id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: nativeOnline, message: nativeOnline ? undefined : 'CLI 连接已断开' }),
     list: async () => ({ projects: [], tasks: native }),
     start: async (directory, message) => {
       const task: SceneTask = { id: 'agent_codex_fixture', nativeId: 'fixture', executor: 'codex', workdir: directory,
@@ -386,6 +476,19 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect((await request(`subagent/tasks/${receipt.task_id}/messages`, 'POST', { message: '补充说明' }, 'other-scene')).status).toBe(200);
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'scene'))[0]).toMatchObject({ stage: 'in_progress', result: null });
+    nativeOnline = false;
+    network.bridge.invalidate();
+    await network.collectResults();
+    const offline = (await (await request('work/blockers')).json()).find((row: { itemId: string }) => row.itemId === plan.id);
+    expect(offline).toMatchObject({ executor: 'codex', reason: 'CLI 连接已断开', checkOnly: true });
+    expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, offline.sceneId))[0].pendingDecisions)
+      .toEqual([{ executor: 'codex', reason: offline.reason, checkOnly: true }]);
+    expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'another-scene'))[0].pendingDecisions).toEqual([]);
+    expect((await request('work/blockers', 'POST', { id: offline.id, action: 'retry' })).status).toBe(409);
+    expect((await request('work/blockers', 'POST', { id: offline.id, action: 'ignore' })).ok).toBe(true);
+    await network.collectResults();
+    expect((await (await request('work/blockers')).json()).some((row: { itemId: string }) => row.itemId === plan.id)).toBe(false);
+    nativeOnline = true;
     native[0].status = 'failed';
     details.get(native[0].id)!.turns!.push({
       task: { ...native[0], id: native[0].id + ':followup', error: '续聊失败' },
@@ -393,6 +496,13 @@ it('keeps plans separate from runs, collects native results once and restores re
     });
     network.bridge.invalidate();
     await network.collectResults();
+    expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('blocked');
+    const blockers = await (await request('work/blockers')).json();
+    const nativeFailure = blockers.find((row: { itemId: string }) => row.itemId === plan.id);
+    expect(nativeFailure).toMatchObject({ executor: 'codex', taskId: receipt.task_id, reason: '续聊失败' });
+    expect((await request('work/blockers', 'POST', { id: nativeFailure.id, action: 'ignore' })).ok).toBe(true);
+    await network.collectResults();
+    expect((await (await request('work/blockers')).json()).some((row: { id: string }) => row.id === nativeFailure.id)).toBe(false);
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('blocked');
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'scene'))[0]).toMatchObject({
       stage: 'blocked', result: { id: receipt.task_id + ':followup', sceneId: 'scene', summary: '续聊失败' },
@@ -506,11 +616,19 @@ it('hands off review and wakes on a dependency, all children, or time only once'
   const endpoint = 'fixture';
   const runtime = () => ({ directory: root, pid: 7, endpoint });
   const submitted: SceneTask[] = [];
+  const verdicts = new Map<string, string>();
   const callbacks: string[] = [];
   const workflowCallbacks: Array<Record<string, unknown>> = [];
   let retryWorkflowCallback = true;
   const fetcher: typeof fetch = async (url, init) => {
     const body = JSON.parse(String(init?.body));
+    if (String(url).endsWith('/messages')) {
+      const parentTaskId = String(url).split('/').at(-2)!;
+      const worker = submitted.find(task => task.id === parentTaskId)!;
+      const id = 'sub_' + (submitted.length + 1);
+      submitted.push({ id, parentTaskId, sceneId: worker.sceneId, workdir: worker.workdir, brief: body.message, status: 'running', createdAt: Date.now() });
+      return Response.json({ task_id: id }, { status: 201 });
+    }
     if (String(url).endsWith('/tasks')) {
       expect(body.defer_callback).toBe(true);
       const id = 'sub_' + (submitted.length + 1);
@@ -538,7 +656,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       const task = submitted.find(task => task.nativeId === id)!;
       return { taskId: task.id, steps: [], turns: [{ task: { ...task, id: task.id + ':turn' }, steps: [
         { kind: 'started' as const, at: task.createdAt, input: task.brief },
-        { kind: 'message' as const, at: task.createdAt, output: 'first result' },
+        { kind: 'message' as const, at: task.createdAt, output: verdicts.get(task.id) || 'first result' },
       ] }] };
     },
     send: async () => {}, cancel: async () => {}, close: () => {},
@@ -563,27 +681,41 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     const project = await savedProject.json();
     const fields: WorkItemFields = { title: 'Primary', description: 'Initial requirements', projectId: project.id,
       executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
-    const primary = await command('create', fields);
+    execFileSync('git', ['-C', root, 'init', '-q']);
+    execFileSync('git', ['-C', root, '-c', 'user.name=Work', '-c', 'user.email=work@localhost', 'commit', '--allow-empty', '-qm', 'D5 baseline']);
+    const primary = await command('create', { ...fields, isolated: true });
+    expect(primary.next_step).toContain('@work automate');
     const parent = await command('create', { ...fields, title: 'Parent', stage: 'blocked' });
     const child = await command('create', { ...fields, title: 'Child', parentId: parent.id });
     const otherChild = await command('create', { ...fields, title: 'Other child', parentId: parent.id, stage: 'done' });
+    const extraChildren = [];
+    for (const title of ['Copy', 'Cases', 'Offline assets']) {
+      extraChildren.push(await command('create', { ...fields, title, parentId: parent.id, stage: 'done' }));
+    }
     const waiting = await command('create', { ...fields, title: 'Dependency' });
+    const draftStep = await command('create', { ...fields, title: 'D5 官网移动端验收' });
     const timed = await command('create', { ...fields, title: 'Timed' });
     const rule = { executor: 'deepseek', instruction: 'Check the output' };
     await expect(command('automate', { item_id: primary.id, scene_id: 'unknown', handoff: rule })).rejects.toThrow('当前客户端对话');
     await command('automate', { item_id: primary.id, scene_id: 'scene', handoff: rule });
     await command('automate', { item_id: parent.id, scene_id: 'scene', wakeup: { ...rule, kind: 'children_done' } });
     await command('automate', { item_id: waiting.id, scene_id: 'scene', wakeup: { ...rule, kind: 'task_done', itemId: primary.id } });
+    await command('automate', { item_id: draftStep.id, scene_id: 'scene', wakeup: { ...rule, kind: 'task_done', itemId: primary.id, enabled: false } });
     const initialNow = Date.now();
     await command('automate', { item_id: timed.id, scene_id: 'scene', wakeup: { ...rule, kind: 'at', at: initialNow + 60_000 } });
     await command('run', { item_id: primary.id, scene_id: 'scene' });
     await network.collectResults();
     expect(submitted).toHaveLength(1);
+    const assetNames = ['index.html', 'cases.html', 'cases.json', 'copy.md', 'site.css', 'site.js', 'release.zip'];
+    for (const name of assetNames) await writeFile(path.join(submitted[0].workdir!, name), name);
+    verdicts.set(submitted[0].id, 'first result ' + assetNames.map(name => '[' + name + '](' + name + ')').join(' '));
     submitted[0].status = 'done';
     bridge.invalidate();
     await Promise.all([network.collectResults(), network.collectResults()]);
     expect(submitted.map(task => task.executor)).toEqual(['codex', 'deepseek']);
     expect(submitted[1].brief).toContain('first result');
+    await expect(command('automate', { item_id: primary.id, scene_id: 'scene', handoff: null })).rejects.toThrow('请等待本轮审核结束');
+    verdicts.set(submitted[1].id, 'Reviewer evidence only');
     submitted[1].status = 'done';
     bridge.invalidate();
     await network.collectResults();
@@ -598,11 +730,20 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       await restarted.collectResults();
     } finally { time.mockRestore(); }
     expect(submitted).toHaveLength(5);
+    expect(submitted[0].workdir).not.toBe(root);
+    expect(submitted[1]).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
     const items = (await restarted.snapshot()).items!;
     expect(items.find(item => item.id === primary.id)?.handoff).toMatchObject({ status: 'started', runId: submitted[1].id });
+    expect(items.find(item => item.id === draftStep.id)?.wakeup).toMatchObject({ status: 'paused', itemId: primary.id });
     expect(items.filter(item => item.wakeup?.status === 'started')).toHaveLength(3);
     expect(submitted[2].brief).toContain(otherChild.id);
+    for (const child of extraChildren) expect(submitted[2].brief).toContain(child.id);
     expect(submitted[3].brief).toContain(primary.id);
+    const archivedZip = items.find(item => item.id === primary.id)?.executions?.[0].files?.find(file => file.name === 'release.zip');
+    expect(archivedZip).toBeDefined();
+    expect(submitted[3].brief).toContain(archivedZip!.path);
+    expect(submitted[3].brief).toContain('first result');
+    expect(submitted[3].brief).not.toContain('Reviewer evidence only');
     const config = await restarted.handle(new Request(`beings://desktop/api/subagent/projects/${project.id}`, {
       method: 'PATCH', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
       body: JSON.stringify({ executor: 'codex', handoff: rule }),
@@ -672,5 +813,145 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted).toHaveLength(workerCount);
     expect(callbacks).toHaveLength(callbackCount + 1);
     expect(workflowCallbacks.at(-1)).toMatchObject({ task_id: failedWorker.id, status: 'failed', workflow: { work_id: failed.id } });
+
+    const reviewCommand = async (name: string, input: object) => JSON.parse(await retry.context(name + ' ' + JSON.stringify(input), undefined, 'scene'));
+    const automatic = await reviewCommand('create', { ...fields, title: 'Being 验收', executor: 'internal', isolated: true });
+    await reviewCommand('automate', { item_id: automatic.id, scene_id: 'scene', handoff: { executor: 'being', instruction: '核对交付' } });
+    await retry.context('run ' + JSON.stringify({ item_id: automatic.id }), undefined, 'scene');
+    const autoWorker = submitted.at(-1)!;
+    const beforeCallback = callbacks.length;
+    Object.assign(autoWorker, { status: 'done', endedAt: Date.now() });
+    await retry.collectResults();
+    await connect().collectResults();
+    expect(callbacks).toHaveLength(beforeCallback + 1);
+    expect(workflowCallbacks.at(-1)?.summary).toContain(autoWorker.id);
+    expect(workflowCallbacks.at(-1)?.summary).toContain(autoWorker.workdir);
+    expect(autoWorker.workdir).not.toBe(root);
+    expect((await retry.snapshot()).items?.find(row => row.id === automatic.id)).toMatchObject({
+      stage: 'review', handoff: { executor: 'being', callback: { delivered: true, resultId: autoWorker.id } },
+    });
+
+    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked']]) {
+      const task = await reviewCommand('create', { ...fields, title: verdict, executor: 'internal' });
+      await retry.context('run ' + JSON.stringify({ item_id: task.id }), undefined, 'scene');
+      const work = submitted.at(-1)!;
+      Object.assign(work, { status: 'done', endedAt: Date.now() });
+      await retry.collectResults();
+      const review = submitted.at(-1)!;
+      expect(review.brief).toContain('WORK_REVIEW_PASS ' + work.id);
+      verdicts.set(review.id, verdict + ' ' + work.id);
+      review.status = 'done';
+      bridge.invalidate();
+      await retry.collectResults();
+      const result = (await retry.snapshot()).items?.find(row => row.id === task.id);
+      expect(result?.stage).toBe(stage);
+      expect(result?.executions?.filter(run => run.deliveryVersion)).toHaveLength(1);
+      if (stage === 'done') expect(result?.acceptedDeliveryVersion).toBe(1);
+      else {
+        const request = (body?: object) => retry.handle(new Request('beings://desktop/api/work/blockers', {
+          method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+        }));
+        const blockers = await (await request()).json();
+        const blocker = blockers.find((row: { itemId: string }) => row.itemId === task.id);
+        expect((await request({ id: blocker.id, action: 'retry' })).status).toBe(200);
+        expect(submitted.at(-1)).toMatchObject({ parentTaskId: work.id, brief: expect.stringContaining(verdict) });
+        expect((await retry.snapshot()).items?.find(row => row.id === task.id)?.stage).toBe('in_progress');
+      }
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('queues budget and launch failures for the active Being, retries with a note, and persists decisions', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-blockers-')));
+  const endpoint = 'fixture';
+  const runtime = () => ({ directory, endpoint, pid: 7 });
+  let available = false;
+  const sent: string[] = [];
+  const network = new WorkNetwork(() => 'beings://desktop/', runtime, async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)).brief);
+    return Response.json({ task_id: 'sub_recovered' });
+  });
+  const tasks: SceneTask[] = [];
+  network.readTasks = async () => ({ endpoint, tasks, subagentReady: available });
+  network.sceneIds = () => ['scene'];
+  network.chooseProject = async () => directory;
+  const signal = vi.fn();
+  network.onBlockersChanged = signal;
+  const request = (path: string, body?: object, target = network) => target.handle(new Request('beings://desktop/api/' + path, {
+    method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  }));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'test' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'test', port: 4321, token: 'fixture' }));
+    const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ directory }), undefined, 'scene'));
+    const item = JSON.parse(await network.context('create ' + JSON.stringify({ title: '生成官网', projectId: project.id, executor: 'internal' }), undefined, 'scene'));
+    expect((await request('work/items/' + item.id + '/runs', { scene_id: 'scene', executor: 'internal' })).status).toBe(409);
+    const [environment] = await (await request('work/blockers')).json();
+    expect(environment).toMatchObject({ itemId: item.id, executor: 'internal', title: '生成官网', reason: expect.stringContaining('不可用') });
+    expect(signal).toHaveBeenCalledWith(endpoint, true);
+    expect(sent).toEqual([]);
+    available = true;
+    expect((await request('work/blockers', { id: environment.id, action: 'retry', note: '先生成首页' })).ok).toBe(true);
+    expect(sent).toEqual([expect.stringContaining('先生成首页')]);
+    expect((await request('work/blockers', { id: environment.id, action: 'retry' })).status).toBe(409);
+    tasks.push({ id: 'sub_recovered', status: 'budget_exhausted', error: 'Budget exceeded', sceneId: 'scene', createdAt: Date.now(), endedAt: Date.now() });
+    await network.collectResults();
+    await network.collectResults();
+    const issues = await (await request('work/blockers')).json();
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ itemId: item.id, reason: 'Budget exceeded' });
+    const missing = path.join(directory, 'deleted-project');
+    await mkdir(missing);
+    network.chooseProject = async () => missing;
+    const added = JSON.parse(await network.context('add-project ' + JSON.stringify({ directory: missing }), undefined, 'scene'));
+    const site = JSON.parse(await network.context('create ' + JSON.stringify({ title: '检查网站目录', projectId: added.project.id, executor: 'internal' }), undefined, 'scene'));
+    await rm(missing, { recursive: true });
+    const failure = await request('work/items/' + site.id + '/runs', { scene_id: 'scene', executor: 'internal' });
+    expect(failure.status).toBe(404);
+    const { error } = await failure.json();
+    expect(error).toContain('工作目录不存在');
+    const directoryIssue = (await (await request('work/blockers')).json()).find((row: WorkItem) => row.title === site.title);
+    expect(directoryIssue).toMatchObject({ itemId: site.id, executor: 'internal', reason: error });
+    expect((await request('work/blockers', { id: directoryIssue.id, action: 'ignore' })).ok).toBe(true);
+    const reopened = new WorkNetwork(() => 'beings://desktop/', runtime);
+    expect((await (await request('work/blockers', undefined, reopened)).json()).some((row: WorkItem) => row.title === site.title)).toBe(false);
+    const restarted = new WorkNetwork(() => 'beings://desktop/', runtime);
+    expect(await (await request('work/blockers', undefined, restarted)).json()).toEqual(issues);
+    expect((await request('work/blockers', { id: issues[0].id, action: 'abandon' }, restarted)).ok).toBe(true);
+    expect((await (await request('work/items/' + item.id, undefined, restarted)).json()).stage).toBe('cancelled');
+    expect(await (await request('work/blockers', undefined, restarted)).json()).toEqual([]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('restores independent chat split choices and task progress after restart, including repeated submissions and different conversations', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-split-'));
+  const endpoint = 'fixture';
+  const open = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+    network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+    return network;
+  };
+  try {
+    const original = open();
+    const body = '【范围选择】\n页面范围\n自定义：先做产品首页\n\n【未纳入的步骤】\n多页导航\n\n【纳入的步骤】\n交付首页\n\n【执行方式】\n先建成待办。';
+    const incoming = `/work 我已确认以下任务方案，请按此创建：D5 官网\n\n${body}`;
+    const splits = submittedWorkSplits(incoming + '\n\n' + incoming.replace('先做产品首页', '已跳过') + '\n\n[客户端斜杠功能上下文]\ntransport instructions');
+    expect(splits).toHaveLength(2);
+    expect(splits[0].body).toBe(body);
+    const refs = await Promise.all(splits.map(split => original.saveSplit(endpoint, 'main', split)));
+    expect(await original.saveSplit(endpoint, 'main', splits[0])).toBe(refs[0]);
+    expect(refs[1]).not.toBe(refs[0]);
+    const create = (scene: string, splitRef: string) => original.context('create ' + JSON.stringify({ title: '首页', splitRef }), undefined, scene);
+    const item = JSON.parse(await create('main', refs[0]));
+    await expect(create('another', refs[0])).rejects.toThrow('找不到本次对话');
+    const restored = open();
+    expect(JSON.parse(await restored.context('progress', undefined, 'another'))).toEqual({ records: [], targets: [] });
+    const main = JSON.parse(await restored.context('progress', undefined, 'main'));
+    expect(main.records).toHaveLength(2);
+    expect(main.records.find((r: { id: string }) => r.id === refs[0])).toMatchObject({ body, targets: [{ id: item.id, stage: 'todo' }] });
+    expect(main.records.find((r: { id: string }) => r.id === refs[1]).targets).toEqual([]);
+    expect((await restored.snapshot()).items).toHaveLength(1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

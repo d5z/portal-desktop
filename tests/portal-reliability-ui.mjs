@@ -10,28 +10,38 @@ const assets = new Map(await Promise.all(['loom.html','chat.js','chat.css','high
 const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
   import {createRoot} from 'react-dom/client';
   import {PermissionSettings,ToolApprovalDialog} from './desktop/renderer/app/components/permissions';
+  import {WorkBlockerDialog} from './desktop/renderer/app/components/work-blocker-dialog';
   import {AppModel} from './desktop/renderer/app/models/app';
   import {useModel} from './desktop/renderer/shared/hooks/use-model';
-  import {ChatSceneIndicator} from './desktop/renderer/app/components/chat-scene';
   import {ChatActivity} from './desktop/renderer/chat/components/messages';
   import './desktop/renderer/app/styles.scss';
   import './desktop/renderer/chat/styles.scss';
   const request = id => ({id,title:'工具操作审批',message:'允许 portal_exec 执行这一次操作？',detail:'本机工具 · 本次命令需要访问输入文件\\n\\npython3 inputs/report.py',expiresAt:Date.now()+60000});
   let listener;
   window.answers=[];
-  window.approval = id => listener(request(id));
+  window.approval = (id, fields) => listener({...request(id), ...fields});
   const api = {save:async settings=>({...app.snapshot,settings}),toolApprovalPending:async()=>null,onToolApproval:fn=>{listener=fn;return()=>{};},answerToolApproval:async(id,allowed)=>{
     window.answers.push({id,allowed});listener(null);
     if(id==='first'){listener(request('second'));await new Promise(resolve=>window.resolveOld=resolve);}
   }};
   const app=new AppModel(api);
   app.snapshot={settings:{permissionMode:'supervised',hasToken:true,being:'Fixture',endpoint:'https://fixture.test'},portal:{phase:'stopped',logs:[]}};
+  let pending=[], changed;
+  api.onWorkBlockersChanged=fn=>{changed=fn;return()=>{};};
+  window.decisions=[];
+  window.blockExecution=()=>{pending=[
+    {id:'budget',executor:'codex',title:'D5 渲染器官网',reason:'Budget exceeded'},
+    {id:'environment',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
+    {id:'pending',executor:'internal',title:'等待执行回执',reason:'尚未收到执行器回执。',checkOnly:true}
+  ];changed();};
+  app.work.workRequest=async (path,method,body)=>{
+    if(method==='POST'){ window.decisions.push(body);pending=pending.filter(row=>row.id!==body.id);changed(); }
+    return pending;
+  };
   window.permissionMode=()=>app.snapshot.settings.permissionMode;
-  function Permissions(){useModel(app);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><PermissionSettings app={app}/><ToolApprovalDialog app={app}/></>;}
-  const scene={scene_id:'building',scene_meta:{scene_label:'building',client:'fixture'}};
-  localStorage.setItem('beings:scenes-pinned','true');
+  function Permissions(){useModel(app);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app}/></>;}
   const run={kind:'run',id:'failure',start:1,end:1000,status:'done',outcome:'done',label:'执行记录',entries:[{type:'tool',id:'timeout',name:'portal_exec',done:true,error:true,result:'命令运行超过 30 秒，进程已终止。',nextAction:'查看已保留的输出；长任务使用 background=true。',resultDetail:'started\\nCommand timed out after 30s',durationMs:30000}]};
-  createRoot(document.getElementById('root')).render(<><div className="workspace-stage" style={{height:'100vh'}}><ChatSceneIndicator scene={scene} sessions={[scene]} activity={{building:'send-failed'}} connected scope="current" scopeReady onScope={()=>{}} onCopy={()=>{}} onSession={async()=>{}}/><main style={{marginLeft:340,padding:24,width:'min(660px, 100%)'}}><ChatActivity run={run}/></main></div><Permissions/></>);
+  createRoot(document.getElementById('root')).render(<><div className="workspace-stage" style={{height:'100vh'}}><main style={{marginLeft:340,padding:24,width:'min(660px, 100%)'}}><ChatActivity run={run}/></main></div><Permissions/></>);
 `},bundle:true,write:false,outdir:'/fixture',jsx:'automatic',loader:{'.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"','import.meta.env.DEV':'false'}});
 let modelRequests=0;
 const server=createServer(async(req,res)=>{
@@ -62,10 +72,38 @@ try {
   const page=await browser.newPage({viewport:{width:1200,height:800},reducedMotion:'reduce'});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url);
-  const failedScene = page.getByRole('button',{name:'切换到场景：building',exact:true});
-  await failedScene.waitFor();
-  assert.equal(await failedScene.getAttribute('aria-description'),'消息未发送');
-  assert.match(await failedScene.locator('[data-status="send-failed"]').getAttribute('title'),/重试附件处理或删除/);
+  await page.evaluate(()=>window.blockExecution());
+  const blocked=page.getByRole('dialog',{name:'D5 渲染器官网'});
+  await blocked.getByText('Budget exceeded',{exact:true}).waitFor();
+  assert.equal(await blocked.getByRole('button',{name:'确定'}).isDisabled(),true);
+  assert.equal(await blocked.evaluate(dialog=>document.activeElement===dialog.querySelector('h2')),true);
+  await mkdir('output/playwright',{recursive:true});
+  for (const width of [1200,390]) {
+    await page.setViewportSize({width,height:740});
+    const geometry=await blocked.getByRole('radio',{name:'重试这项任务'}).evaluate(input=>{
+      const radio=input.getBoundingClientRect(), label=input.nextElementSibling.getBoundingClientRect();
+      return {width:radio.width,gap:label.left-radio.right,line:label.height};
+    });
+    assert(geometry.width<=20 && geometry.gap>=6 && geometry.gap<=16 && geometry.line<30,JSON.stringify(geometry));
+    await blocked.screenshot({path:`output/playwright/work-blocker-${width}.png`});
+  }
+  await blocked.getByRole('radio',{name:'重试这项任务'}).check();
+  await blocked.getByRole('button',{name:'添加备注'}).click();
+  await blocked.getByRole('textbox',{name:'补充说明'}).fill('恢复额度后重试');
+  await blocked.screenshot({path:'output/playwright/work-blocker-note.png'});
+  await blocked.getByRole('button',{name:'确定'}).click();
+  const nextBlocker=page.getByRole('dialog',{name:'检查构建产物'});
+  await nextBlocker.getByText('工作目录不存在').waitFor();
+  assert.equal(await nextBlocker.getByRole('button',{name:'确定'}).isDisabled(),true);
+  await nextBlocker.getByRole('button',{name:'忽略'}).click();
+  await nextBlocker.waitFor({state:'hidden'});
+  const pending=page.getByRole('dialog',{name:'等待执行回执'});
+  await pending.getByRole('button',{name:'查看任务'}).waitFor();
+  assert.equal(await pending.getByRole('radio').count(),0);
+  await pending.screenshot({path:'output/playwright/work-blocker-check-only.png'});
+  await pending.getByRole('button',{name:'忽略'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.decisions),[{id:'budget',action:'retry',note:'恢复额度后重试'},{id:'environment',action:'ignore',note:''},{id:'pending',action:'ignore',note:''}]);
+  await page.setViewportSize({width:1200,height:800});
   await page.locator('.run-activity > summary').click();
   await page.locator('.run-entry > summary').click();
   await page.getByText('查看已保留的输出；长任务使用 background=true。',{exact:true}).waitFor();
@@ -82,10 +120,18 @@ try {
   await menu.getByRole('menuitemradio',{name:/每次询问/}).click();
   await page.waitForFunction(()=>window.permissionMode()==='supervised');
   await page.evaluate(()=>window.approval('first'));
+  const approvalDialog=page.getByRole('dialog',{name:'此操作需要你的允许'});
+  await approvalDialog.waitFor();
+  assert.equal(await approvalDialog.evaluate(dialog=>document.activeElement===dialog),true);
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>window.answers),[]);
+  await page.keyboard.press('Tab');
+  assert.equal(await approvalDialog.evaluate(dialog=>dialog.contains(document.activeElement) && document.activeElement.tagName==='BUTTON'),true);
   await page.getByRole('button',{name:'允许这一次',exact:true}).click();
   await page.waitForFunction(()=>window.resolveOld);
   await page.evaluate(()=>window.resolveOld());
   await page.waitForFunction(()=>document.querySelector('dialog[open]'));
+  assert.equal(await approvalDialog.evaluate(dialog=>document.activeElement===dialog),true);
   await page.getByRole('button',{name:'允许这一次',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
   assert.deepEqual(await page.evaluate(()=>window.answers),[{id:'first',allowed:true},{id:'second',allowed:true}]);
@@ -98,6 +144,15 @@ try {
   await page.screenshot({path:'output/playwright/portal-approval-dark-narrow.png'});
   await page.keyboard.press('Escape');
   assert.equal((await page.evaluate(()=>window.answers)).at(-1).allowed,false);
+  for (const [title, scope, button, allowed] of [['Codex 执行器', 'turn', '允许本轮', true], ['DeepSeek Harness', undefined, '拒绝', false]]) {
+    await page.evaluate(({title, scope})=>window.approval(title, {title, scope, message:'允许这次操作？', detail:'index.html'}), {title, scope});
+    const approval = page.getByRole('dialog', { name:'此操作需要你的允许' });
+    await approval.getByText(title, {exact:false}).waitFor();
+    await approval.getByText('index.html').waitFor();
+    await approval.getByRole('button', {name:button, exact:true}).click();
+    await approval.waitFor({state:'hidden'});
+    assert.deepEqual((await page.evaluate(()=>window.answers)).at(-1), {id:title,allowed});
+  }
   // Seed a failed outbox row, then let the real chat restore and remove it.
   await page.evaluate(async()=>{
     const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('portal-scene-outbox',1);request.onupgradeneeded=()=>request.result.createObjectStore('sends',{keyPath:'id'});request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});

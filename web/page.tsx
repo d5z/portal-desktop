@@ -18,16 +18,9 @@ import {
 import { Icon } from "../desktop/renderer/shared/icons/web";
 import {
   loadScenes,
-  saveScenes,
-  changeScene,
   type WebScenes,
-  type SceneOperation,
 } from "./scenes";
-import { ScenePicker } from "./scene-picker";
-import {
-  CHAT_SCENE_ACTIVITY_LABELS,
-  type ChatSceneActivity,
-} from "../desktop/shared/types";
+import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import {
   tabs,
   primaryTab,
@@ -82,22 +75,16 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const refreshRef = useRef("");
   refreshRef.current = refreshId;
   const [search, setSearch] = useState("");
-  const [entries, setEntries] = useState<{ id: string; text: string }[]>([]);
+  const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState("connecting");
-  const [sceneOpen, setSceneOpen] = useState(false);
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
   const [sceneError, setSceneError] = useState("");
   const [chatSource, setChatSource] = useState("");
   const [chatPanel, setChatPanel] = useState<string | null>(null);
   const [sceneSwitching, setSceneSwitching] = useState(false);
   const sourceConnection = useRef<WebConnection | null>(null);
-  const [activity, setActivity] = useState<Record<string, ChatSceneActivity>>(
-    {},
-  );
   const sceneRef = useRef<WebScenes | undefined>(undefined);
   const revisionRef = useRef("");
-  const activityRef = useRef(activity);
-  activityRef.current = activity;
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     try {
       return localStorage.getItem("town-web:theme") === "dark"
@@ -143,55 +130,31 @@ export function WebApp({ installation }: { installation: InstallController }) {
     }, 30000);
     return () => clearTimeout(timer);
   }, [refreshId]);
-  const selectScene = (group: WebScenes) => {
+  useEffect(() => {
+    if (searchOpen) post({ type: 'beings:search-request', query: search });
+  }, [searchOpen, search, chatSource]);
+  const selectScene = (group: WebScenes, historySeq?: number) => {
     setSceneSwitching(true);
     post({
       type: "beings:session-select",
       revision: revisionRef.current,
       scene: group.scenes.find((scene) => scene.scene_id === group.active),
       scenes: group.scenes,
+      historySeq,
       scope: group.scope,
     });
   };
-  const updateScene = (
-    operation: SceneOperation,
-    value: string,
-    id?: string,
-  ) => {
-    if (!connection || !sceneRef.current) return;
-    if (
-      operation === "delete" &&
-      ["queued", "thinking", "replying", "working", "waiting"].includes(
-        activityRef.current[value],
-      )
-    )
-      throw new Error("此场景正在回复，请结束后再移除。");
-    const previousSceneId = sceneRef.current.active;
-    const next = changeScene(sceneRef.current, operation, value, id);
-    saveScenes(connection.endpoint, next);
+  const openHistory = (id: string, historySeq?: number) => {
+    if (!sceneRef.current) return;
+    const next: WebScenes = { ...sceneRef.current, active: id, scope: 'current' };
     sceneRef.current = next;
     setSceneGroup(next);
-    selectScene(next);
-    if (next.active !== previousSceneId) {
-      const scene = next.scenes.find((item) => item.scene_id === next.active);
-      if (scene) notify(`已切到「${scene.scene_meta.scene_label}」场景`);
-    }
+    selectScene(next, historySeq);
   };
-  const updateScope = (scope: "current" | "all") => {
-    if (!connection || !sceneRef.current) return;
-    try {
-      const next = { ...sceneRef.current, scope };
-      saveScenes(connection.endpoint, next);
-      sceneRef.current = next;
-      setSceneGroup(next);
-      post({
-        type: "beings:history-scope",
-        revision: revisionRef.current,
-        scope,
-      });
-    } catch (error) {
-      notify(error);
-    }
+  const navigateTab = (view: string) => {
+    const group = sceneRef.current;
+    if (view === 'chat' && group && group.active !== group.scenes[0].scene_id) openHistory(group.scenes[0].scene_id);
+    navigate(view);
   };
   useEffect(() => {
     setChatSource("");
@@ -199,7 +162,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
     setSceneGroup(undefined);
     sceneRef.current = undefined;
     setSceneError("");
-    setActivity({});
     setChatPanel(null);
     setSceneSwitching(false);
     sourceConnection.current = connection;
@@ -213,7 +175,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
         (item) => item.scene_id === group.active,
       )!;
       setChatSource(
-        `./chat.html?${new URLSearchParams({ history_scope: connection.endpoint, name: connection.name, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: "1", scene_scope: group.scope, revision: revisionRef.current })}`,
+        `./chat.html?${new URLSearchParams({ history_scope: connection.endpoint, name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: "1", scene_scope: group.scope, revision: revisionRef.current })}`,
       );
     } catch (error) {
       setSceneError(
@@ -337,26 +299,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
           ["model", "being", "privacy"].includes(data.panel))
       )
         setChatPanel(data.panel);
-      if (
-        data.type === "beings:history-scope-state" &&
-        data.revision === revisionRef.current &&
-        data.sceneId === sceneRef.current?.active &&
-        ["all", "current"].includes(data.scope) &&
-        data.scope !== sceneRef.current?.scope
-      ) {
-        const next = {
-          ...sceneRef.current!,
-          scope: data.scope as "all" | "current",
-        };
-        if (connectionRef.current)
-          try {
-            saveScenes(connectionRef.current.endpoint, next);
-            sceneRef.current = next;
-            setSceneGroup(next);
-          } catch (error) {
-            notify(error);
-          }
-      }
       if (data.type === "beings:scene-tasks-request") {
         if (sceneRef.current) selectScene(sceneRef.current);
         post({ type: "beings:appearance", theme: appearanceRef.current.theme });
@@ -365,24 +307,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
           size: appearanceRef.current.readingSize,
         });
       }
-      if (
-        data.type === "beings:scene-activity" &&
-        data.revision === revisionRef.current &&
-        data.activity &&
-        typeof data.activity === "object"
-      ) {
-        setActivity(
-          Object.fromEntries(
-            Object.entries(data.activity).filter(
-              ([id, value]) =>
-                id.length <= 256 &&
-                typeof value === "string" &&
-                Object.hasOwn(CHAT_SCENE_ACTIVITY_LABELS, value),
-            ),
-          ) as Record<string, ChatSceneActivity>,
-        );
-      }
-      if (data.type === "beings:session-create") setSceneOpen(true);
       if (data.type === "beings:open-place" && typeof data.view === "string")
         navigate(data.view, typeof data.id === "string" ? data.id : undefined);
       if (
@@ -399,18 +323,18 @@ export function WebApp({ installation }: { installation: InstallController }) {
       if (data.type === "beings:open-settings") navigate("settings");
       if (data.type === "beings:chat-search") {
         setSearchOpen(true);
-        post({ type: "beings:search-request" });
+
       }
       if (
-        data.type === "beings:search-index" &&
+        data.type === "beings:search-index" && data.query === search && data.revision === revisionRef.current &&
         Array.isArray(data.entries) &&
         data.entries.length <= 2000 &&
         data.entries.every(
-          (entry: { id?: unknown; text?: unknown }) =>
+          (entry: { id?: unknown; text?: unknown; sceneId?: unknown }) =>
             typeof entry?.id === "string" &&
-            /^turn-\d+$/.test(entry.id) &&
+            /^history-\d+$/.test(entry.id) && typeof entry.sceneId === "string" && entry.sceneId.length <= 256 &&
             typeof entry.text === "string" &&
-            entry.text.length <= 240,
+            entry.text.length <= 1100,
         )
       )
         setEntries(data.entries);
@@ -434,7 +358,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, []);
+  }, [search]);
   const title = places.find(([key]) => key === route.view)?.[1] || "对话";
   const activeTab = primaryTab(route.view);
   const home = tabs.some((tab) => tab.view === route.view);
@@ -445,11 +369,11 @@ export function WebApp({ installation }: { installation: InstallController }) {
       data-chat-panel={route.view === "chat" ? chatPanel : undefined}
     >
       <aside className="ios-sidebar">
-        <a className="ios-brand" href="#chat">
+        <a className="ios-brand" href="#chat" onClick={() => navigateTab("chat")}>
           <img src={themedLogo} alt="" />
           <span>Beings Town</span>
         </a>
-        <TabNavigation active={activeTab} navigate={navigate} />
+        <TabNavigation active={activeTab} navigate={navigateTab} />
 
         <button
           className="ios-sidebar-profile"
@@ -554,39 +478,9 @@ export function WebApp({ installation }: { installation: InstallController }) {
           hidden={route.view !== "chat"}
           aria-label="Being 对话"
         >
-          {connection && sceneGroup && (
-            <div className="web-scene-toolbar">
-              <button
-                className="web-current-scene"
-                onClick={() => setSceneOpen(true)}
-                aria-label="切换对话场景"
-              >
-                <Icon name="chat" size={18} />
-                <span>
-                  {
-                    sceneGroup.scenes.find(
-                      (scene) => scene.scene_id === sceneGroup.active,
-                    )?.scene_meta.scene_label
-                  }
-                </span>
-                <Icon name="chevron" size={14} />
-              </button>
-              <div className="ios-segment" role="group" aria-label="历史范围">
-                <button
-                  aria-pressed={sceneGroup.scope === "current"}
-                  onClick={() => updateScope("current")}
-                >
-                  当前
-                </button>
-                <button
-                  aria-pressed={sceneGroup.scope === "all"}
-                  onClick={() => updateScope("all")}
-                >
-                  全部
-                </button>
-              </div>
-            </div>
-          )}
+          {connection && sceneGroup && sceneGroup.scenes.length > 1 && <div className="web-scene-toolbar">
+            <ChatHistoryPicker sessions={sceneGroup.scenes} current={sceneGroup.active} select={openHistory} disabled={sceneSwitching} />
+          </div>}
           {sceneError && (
             <p className="form-error" role="alert">
               {sceneError}
@@ -597,7 +491,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
               <button
                 onClick={() => {
                   setSearchOpen(true);
-                  post({ type: "beings:search-request" });
+
                 }}
               >
                 <Icon name="search" size={17} />
@@ -684,19 +578,10 @@ export function WebApp({ installation }: { installation: InstallController }) {
             <Town model={town} />
           </div>
         </section>
-        <TabNavigation active={activeTab} navigate={navigate} mobile />
+        <TabNavigation active={activeTab} navigate={navigateTab} mobile />
       </main>
       <TownAuth model={town} pairPrompt={pairPrompt} />
       <TownComposer model={town} />
-      {sceneGroup && (
-        <ScenePicker
-          open={sceneOpen}
-          close={() => setSceneOpen(false)}
-          group={sceneGroup}
-          activity={activity}
-          change={updateScene}
-        />
-      )}
       <Dialog
         open={chatActions}
         onClose={() => setChatActions(false)}
@@ -717,7 +602,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
             onClick={() => {
               setChatActions(false);
               setSearchOpen(true);
-              post({ type: "beings:search-request" });
+
             }}
           >
             <Icon name="search" />
@@ -761,12 +646,12 @@ export function WebApp({ installation }: { installation: InstallController }) {
           <input
             aria-label="搜索对话内容"
             autoFocus
-            placeholder="搜索已加载的对话…"
+            placeholder="搜索对话记录…"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
           <p className="field-help">
-            搜索当前已加载的用户消息；选择后跳转到对应回复。
+            选择结果可查看原对话。
           </p>
           <div className="web-search-results">
             {entries
@@ -781,7 +666,9 @@ export function WebApp({ installation }: { installation: InstallController }) {
                   onClick={() => {
                     navigate("chat");
                     setSearchOpen(false);
-                    post({ type: "beings:search-jump", id: entry.id });
+                    if (sceneGroup?.scenes.some(scene => scene.scene_id === entry.sceneId))
+                      openHistory(entry.sceneId, Number(entry.id.slice("history-".length)));
+                    else post({ type: "beings:search-jump", id: entry.id });
                   }}
                 >
                   {entry.text}

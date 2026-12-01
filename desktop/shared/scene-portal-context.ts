@@ -16,6 +16,6 @@ export function withScenePortalNotice(text: string, scene: ChatScene): string {
   const meta = scene.scene_meta;
   const portal = meta.portal_name ? label(meta.portal_name) : '未确认';
   const status = meta.portal_status ? states[meta.portal_status] : '未确认本机场景对应的实例';
-  const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}】`;
+  const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}；用户委托需要分步交付的工作时，用 @work plan 了解如何在对话里规划并确认。查询任务、审核或结果时可用 @work progress】`;
   return `${notice}\n\n${stripScenePortalNotice(text).replace(transitionPattern, '')}`;
 }

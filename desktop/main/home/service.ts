@@ -9,7 +9,11 @@ export interface HomeMe {
   computer_enabled: boolean; storage: { status: string } | null;
   storage_enabled?: boolean; files_enabled?: boolean;
 }
-interface Heart { configured: boolean; conflicted?: boolean; origin?: string; heart_being_id?: string }
+export interface HomeHeart { configured: boolean; conflicted?: boolean; origin?: string; heart_being_id?: string }
+export function matchesHomeHeart(connection: Connection | null, heart?: HomeHeart) {
+  return !!connection && !!heart?.configured && !heart.conflicted &&
+    heart.heart_being_id === connection.being && heart.origin === new URL(connection.endpoint).origin;
+}
 interface Viewer { open(url: string, id: string): void; close(): void }
 const json = (body = {}, key?: string): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) }, body: JSON.stringify(body) });
 export class HomeService {
@@ -21,7 +25,7 @@ export class HomeService {
   private actionFlight?: Promise<HomeState>;
   private me?: HomeMe;
   constructor(private client: HomeClient, private viewer: Viewer, private connection: () => Connection | null,
-    private publish: (state: HomeState) => void) {}
+    private publish: (state: HomeState) => void, private closeWebTools?: () => void) {}
   update(patch: Partial<HomeState> = {}) {
     this.state = { ...this.state, ...patch, authenticated: this.client.authenticated, authenticating: this.client.authenticating };
     this.publish(this.state); return this.state;
@@ -29,7 +33,7 @@ export class HomeService {
   contextChanged() {
     const key = this.connection()?.endpoint || '';
     if (this.context === key) return;
-    this.context = key; this.generation++; this.client.cancelRequests(); this.me = undefined; this.refreshFlight = undefined;
+    this.context = key; this.generation++; this.closeWebTools?.(); this.client.cancelRequests(); this.me = undefined; this.refreshFlight = undefined;
     this.viewer.close(); this.state = { authenticated: this.client.authenticated, authenticating: this.client.authenticating, viewer: 'closed' };
     this.update();
   }
@@ -51,9 +55,8 @@ export class HomeService {
     check();
     const me = await this.client.request<HomeMe>('/v1/me'); check();
     if (!me.being) throw new Error('请先在电脑栏初始化 Being Home。');
-    const heart = await this.client.request<Heart>('/v1/me/heart'); check();
-    const connection = this.connection();
-    if (!connection || !heart.configured || heart.conflicted || heart.heart_being_id !== connection.being || heart.origin !== new URL(connection.endpoint).origin)
+    const heart = await this.client.request<HomeHeart>('/v1/me/heart'); check();
+    if (!matchesHomeHeart(this.connection(), heart))
       throw new Error('请在电脑栏连接并关联当前 Being 的 Home 账号。');
     if (!me.storage_enabled || !me.files_enabled) throw new Error('当前 Home 尚未启用工作区文件服务。');
     if (me.storage?.status !== 'ready') throw new Error('云端存储正在准备，请稍后刷新。');
@@ -74,9 +77,9 @@ export class HomeService {
   private async read(generation: number) {
     if (!this.client.authenticated) return this.update();
     const me = await this.client.request<HomeMe>('/v1/me'); this.current(generation); this.me = me;
-    const heart = me.being ? await this.client.request<Heart>('/v1/me/heart') : undefined; this.current(generation);
+    const heart = me.being ? await this.client.request<HomeHeart>('/v1/me/heart') : undefined; this.current(generation);
     const connection = this.connection();
-    const matched = !!connection && !!heart?.configured && !heart.conflicted && heart.heart_being_id === connection.being && heart.origin === new URL(connection.endpoint).origin;
+    const matched = matchesHomeHeart(connection, heart);
     let computer: HomeComputer | undefined;
     if (matched && me.computer_enabled && me.being) {
       try { computer = await this.client.request<HomeComputer>('/v1/me/computer'); }
@@ -105,6 +108,7 @@ export class HomeService {
     if (action === 'close') { this.viewIntent++; this.viewer.close(); return Promise.resolve(this.state); }
     if (action === 'cancel-login') { this.client.cancelLogin(); return Promise.resolve(this.update()); }
     if (action === 'logout') {
+      this.closeWebTools?.();
       this.generation++; this.viewer.close(); this.me = undefined; this.refreshFlight = undefined; this.actionFlight = undefined;
       this.state = { authenticated: false, authenticating: false, viewer: 'closed' };
       return this.client.logout().then(() => this.update()).catch(error => this.update({ error: error.message }));
@@ -122,7 +126,7 @@ export class HomeService {
   private async perform(action: HomeAction, generation: number, initialViewIntent: number): Promise<HomeState> {
     this.update({ error: undefined });
     if (action === 'login') {
-      this.viewer.close(); await this.client.login(() => this.update()); this.current(generation); return this.refresh();
+      this.closeWebTools?.(); this.viewer.close(); await this.client.login(() => this.update()); this.current(generation); return this.refresh();
     }
     await this.refresh(); this.current(generation);
     if (this.state.error || !this.me) throw new Error(this.state.error || '请先连接 Being Home。');
@@ -177,5 +181,5 @@ export class HomeService {
     this.update({ computer: queued.computer, operation: queued.operation, pending: kind });
     return this.state;
   }
-  dispose() { this.generation++; this.client.cancelRequests(); this.client.cancelLogin(); this.viewer.close(); }
+  dispose() { this.generation++; this.closeWebTools?.(); this.client.cancelRequests(); this.client.cancelLogin(); this.viewer.close(); }
 }

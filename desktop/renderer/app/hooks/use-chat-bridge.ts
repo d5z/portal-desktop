@@ -4,6 +4,7 @@ import { validPlaceTarget } from "../../shared/lib/navigation";
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from "../../../shared/types";
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
+import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
@@ -72,6 +73,24 @@ export function useChatBridge(
     refresh();
     return () => { disposed = true; stop?.(); target?.removeEventListener('load', refresh); };
   }, [app, frame, app.snapshot?.settings.endpoint, app.snapshot?.settings.portalConfigPath, app.snapshot?.portal.phase, app.snapshot?.portal.pid, app.chatSource, app.snapshot?.chatSessions?.map(scene => scene.scene_id).join('|')]);
+  useEffect(() => {
+    const sceneId = app.snapshot?.chatScene?.scene_id, endpoint = app.work.endpoint;
+    if (!app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
+    const revision = new URL(app.chatSource).searchParams.get('revision');
+    let sequence = 0;
+    const refresh = async () => {
+      const request = ++sequence;
+      try {
+        const progress = await app.work.workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId);
+        if (request === sequence) app.post({ type: 'beings:work-splits', revision, sceneId, progress });
+      } catch {
+        if (request === sequence) app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
+      }
+    };
+    void refresh();
+    const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
+    return () => { sequence++; stop?.(); };
+  }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
   useEffect(() => {
     let enablingSubagent = false;
     let connectionNotice = '';
@@ -144,7 +163,7 @@ export function useChatBridge(
       if (message.type === 'beings:subagent-tasks-open') {
         if (Array.isArray(message.taskIds) && message.taskIds.length > 0 && message.taskIds.length <= 200 &&
           message.taskIds.every((id: unknown) => typeof id === 'string' && id.length <= 256)) {
-          if (typeof message.selectedId === 'string' && message.taskIds.includes(message.selectedId)) app.openWork(message.selectedId);
+          if (typeof message.selectedId === 'string' && message.taskIds.includes(message.selectedId)) app.openWork(message.selectedId, true);
           else app.openSubagentTasks(message.taskIds);
         }
         return;
@@ -161,12 +180,6 @@ export function useChatBridge(
           await app.enableSubagent();
           reply(true);
         })().catch(() => reply(false)).finally(() => { enablingSubagent = false; });
-        return;
-      }
-      if (message.type === "beings:session-create") {
-        if (app.chatHistoryScope !== "all" || !app.snapshot?.settings.hasToken || document.querySelector("dialog[open]")) return;
-        app.chatSessionCreateRequest++;
-        app.changed();
         return;
       }
       if (message.type === "beings:scene-activity") {
@@ -281,7 +294,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
-        if (message.view === 'work') app.openWork(message.id);
+        if (message.view === 'work') app.openWork(message.id, true);
         else app.navigate(message.view, message.id);
         return;
       }
@@ -306,10 +319,6 @@ export function useChatBridge(
         app.searchError = typeof message.error === "string" ? message.error.slice(0,200) : "";
         app.searchEntries = entries;
         app.changed();
-        return;
-      }
-      if (message.type === 'beings:work-home-send-result' && typeof message.id === 'string') {
-        app.finishWorkHomeSend(message.id, message.ok === true);
         return;
       }
       app.workspace.receive(message);

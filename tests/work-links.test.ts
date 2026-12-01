@@ -21,7 +21,7 @@ describe('Work conversation references', () => {
     expect(validPlaceTarget({ view: 'work', id })).toBe(true);
     for (const raw of [`beings://work/${id}?token=x`, `beings://work/${id}/cancel`, `beings://work@evil/${id}`, `https://evil/work/${id}`, `beings://work/../${id}`]) expect(placeFromURL(raw)).toBeNull();
     expect(validPlaceTarget({ view: 'work', id: '../' + id })).toBe(false);
-    expect(validPlaceTarget({ view: 'work' })).toBe(false);
+    expect(validPlaceTarget({ view: 'work' })).toBe(true);
   });
   it('links ordinary text, inline code and table cells, preserving original text and source copying', () => {
     const source = `已安排 ${ids[0]}，续聊 \`${ids[1]}\`。\n\n| 会话 |\n| --- |\n| ${ids[2]} |`;
@@ -96,20 +96,26 @@ it('opens another Work session from chat or an already open import view without 
   request.mockRestore();
 });
 
-it('opens the latest execution conversation for a managed task and keeps task details when switching sessions', async () => {
+it('opens managed task details first and loads execution history on request', async () => {
   const work = new WorkModel();
   work.configure('one');
   const itemId = 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';
   const item = { id: itemId, title: '生成欢迎页', description: '', projectId: '', executor: '', stage: 'review' as const, priority: 'none' as const,
     labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 2, runIds: ids.slice(1), artifacts: [], notes: [] };
   const tasks = ids.slice(1).map((id, index) => ({ id, status: 'done' as const, createdAt: index + 1, sceneId: 'scene' }));
-  vi.spyOn(work, 'request').mockImplementation(async (path = '') => (path ? { taskId: path.slice(1), steps: [{ at: 1, kind: 'message', output: path }] }
+  const request = vi.spyOn(work, 'request').mockImplementation(async (path = '') => (path ? { taskId: path.slice(1), steps: [{ at: 1, kind: 'message', output: path }] }
     : { endpoint: work.endpoint, items: [item], tasks }) as never);
   work.select(itemId);
   await work.refresh();
   expect(work.item?.id).toBe(itemId);
-  expect(work.selected?.id).toBe(ids[2]);
-  expect(work.conversation[0]?.steps[0].output).toBe(`/${ids[2]}`);
+  expect(work.selected).toBeUndefined();
+  expect(work.conversation).toEqual([]);
+  expect(request).toHaveBeenCalledTimes(1);
+  work.select(ids[2]);
+  await vi.waitFor(() => expect(work.conversation[0]?.steps[0].output).toBe(`/${ids[2]}`));
+  work.back();
+  expect(work.item?.id).toBe(itemId);
+  expect(work.selected).toBeUndefined();
   work.select(ids[1]);
   expect(work.panel).toBe('items');
   expect(work.item?.id).toBe(itemId);

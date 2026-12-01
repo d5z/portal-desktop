@@ -3,13 +3,13 @@ import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 import { clearMenuGlide, menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { canUseComposerCommand, composerCommands, insertComposerCommand } from '../models/composer-commands';
+import { canUseComposerCommand, composerCommands, insertComposerCommand, type ComposerCommandId } from '../models/composer-commands';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import type { ChatState } from '../models/chat';
 
 
 export function ComposerAddMenu({ state, onUpload, onSelect }: {
-  state: ChatState; onUpload: () => void; onSelect: () => void;
+  state: ChatState; onUpload: () => void; onSelect: (command: ComposerCommandId) => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -67,7 +67,7 @@ export function ComposerAddMenu({ state, onUpload, onSelect }: {
         close();
         if (!canUseComposerCommand(command.id, state)) return;
         state.draft = insertComposerCommand(state.draft, command.id);
-        state.changed(); onSelect();
+        state.changed(); onSelect(command.id);
       }}><ComposerMenuIcon chat kind={command.id}/><span className="composer-menu-copy"><strong>{command.label}</strong></span></button>)}
     </div>
   </div>;

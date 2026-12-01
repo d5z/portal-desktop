@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ChatState, type ChatRuntime, type ChatSendOptions } from '../desktop/renderer/chat/models/chat';
+import { ChatState, type ChatRuntime } from '../desktop/renderer/chat/models/chat';
 import { createChatBridge } from '../desktop/renderer/chat/services/bridge';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -131,27 +131,16 @@ it('sends a Town reply request immediately without replacing the visible draft o
   f.bridge.dispose();
 });
 
-it('sends Work home requests only into the selected scene and preserves the composer', async () => {
+it('keeps the Work command at the start when offering to plan a new goal', () => {
   const f = fixture();
-  f.runtime.send.mockImplementation((_text, _files, options: ChatSendOptions) => {
-    options.onAdmission?.(true);
-    return new Promise<void>(() => {});
-  });
-  f.state.currentScene = { sceneId: 'main' };
-  f.state.draft = '主对话草稿';
-  const input = { type: 'beings:work-home-send', revision: 'fixture', text: '请分配任务' };
-  f.send({ ...input, id: 'wrong-scene', sceneId: 'other' });
-  f.send({ ...input, id: 'expired', sceneId: 'main', expiresAt: Date.now() - 1 });
-  f.send({ ...input, id: 'main-send', sceneId: 'main' });
-  f.send({ ...input, id: 'explicit-work', sceneId: 'main', text: '/doc /工作 整理交付说明' });
-  await Promise.resolve();
-  const options = { preserveComposer: true, onAdmission: expect.any(Function) };
-  expect(f.runtime.send.mock.calls).toEqual([['/work 请分配任务', [], options], ['/doc /工作 整理交付说明', [], options]]);
-  expect(f.state.draft).toBe('主对话草稿');
-  const receipts = f.parent.postMessage.mock.calls.map(call => call[0]).filter(message => message.type === 'beings:work-home-send-result');
-  expect(receipts.map(({ id, ok }) => ({ id, ok }))).toEqual([
-    { id: 'wrong-scene', ok: false }, { id: 'expired', ok: false }, { id: 'main-send', ok: true }, { id: 'explicit-work', ok: true },
-  ]);
+  vi.stubGlobal('requestAnimationFrame', vi.fn());
+  f.state.currentScene.sceneId = 'main';
+  f.state.draft = '/doc 已写好的活动需求';
+  const text = '帮我把下面的需求整理成一个目标，并拆成可执行的任务：';
+  f.send({ sceneId: 'main', reference: false, append: true, text: '/work ' + text });
+  expect(f.state.draft).toBe('/work /doc 已写好的活动需求\n\n' + text);
+  expect(f.results()[0]).toMatchObject({ ok: true, appended: true });
+  expect(f.runtime.send).not.toHaveBeenCalled();
   f.bridge.dispose();
 });
 

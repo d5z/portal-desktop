@@ -98,7 +98,7 @@ export class DesktopNotifications {
     this.recent.set(key, now);
     if (this.recent.size > 500) this.recent.delete(this.recent.keys().next().value!);
     if (target.channel === 'scenes') {
-      this.show({title:'场景对话完成',body:'场景对话已处理完成，点击查看回复。'}, target);
+      this.show({title:'对话完成',body:'对话已处理完成，点击查看回复。'}, target);
       return;
     }
     const label = { mail: '私信', firesides: '围炉', bonfire: '篝火' }[target.channel];
@@ -107,7 +107,7 @@ export class DesktopNotifications {
   test() {
     if (!this.preferences.enabled) throw new Error('请先开启桌面通知。');
     if (!this.options.supported()) throw new Error('当前系统暂不支持桌面通知。');
-    if (!this.show({ title: '测试通知', body: '桌面通知已送出。你可以分别设置私信、围炉、篝火和场景对话完成提醒。' }))
+    if (!this.show({ title: '测试通知', body: '桌面通知已送出。你可以分别设置私信、围炉、篝火和对话完成提醒。' }))
       throw new Error(this.warning);
   }
   private show(content: { title: string; body: string }, target?: NotificationTarget) {

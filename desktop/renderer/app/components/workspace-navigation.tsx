@@ -1,4 +1,3 @@
-import { ChatSceneIndicator } from "./chat-scene";
 import { NavigationIcon } from '../../shared/icons/navigation';
 import { Icon } from '../../shared/icons/icon';
 import { menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
@@ -140,23 +139,16 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
     setOrder(next);
     try { localStorage.setItem("beings:navigation-order", JSON.stringify(next)); } catch { /* Keep session order. */ }
   });
-  const connected = Boolean(app.snapshot?.settings.hasToken);
-  const sceneOrderKey = `beings:scene-order:${JSON.stringify([app.snapshot?.settings.endpoint, app.snapshot?.settings.being])}`;
+  const avatar = beingMonogram(name, beingId);
   return <nav className="workspace-rail" aria-label="主导航">
-    {app.startup === 'ready' && <ChatSceneIndicator orderKey={sceneOrderKey}
-      beingName={name} beingId={beingId} onHome={() => void app.returnToMainChat()}
-      createRequest={app.chatSessionCreateRequest}
-      scene={app.snapshot?.chatScene} sessions={app.snapshot?.chatSessions} activity={app.chatSceneActivity}
-      onSession={(operation, value, sceneId) => app.changeChatSession(operation, value, sceneId)}
-      connected={connected} scope={app.chatHistoryScope}
-      scopeReady={connected && !app.chatLoading && app.chatHistoryScopeKnown}
-      onScope={scope => app.changeChatHistoryScope(scope)}
-      onCopy={id => void app.run(async () => { await app.api.copyText(id); app.toast('场景 ID 已复制', true); })}
-    />}
+    {app.startup === 'ready' && <button type="button" className="rail-button rail-being" data-palette={avatar.palette}
+      aria-label={name + ' · 返回主对话'} title="返回主对话" onClick={() => void app.returnToMainChat()}>
+      <span className="rail-scene-avatar" aria-hidden="true">{avatar.initial}</span>
+    </button>}
     <DockTooltipGroup rail={railLinks}>
     <div className="rail-links" ref={railLinks} data-warm-tooltip-scope {...sort}>
       {orderedKeys.map(key => {
-        if (key === "chat") return <RailButton key={key} navigationKey={key} id="rail-chat-trigger" tooltip={false} label="对话" shortcut={app.api.platform === 'darwin' ? '⌘1' : 'Ctrl 1'} active={app.view === "chat"} onClick={() => app.navigate("chat")}><NavigationIcon name="rail-chat" /></RailButton>;
+        if (key === "chat") return <RailButton key={key} navigationKey={key} id="rail-chat-trigger" tooltip={false} label="对话" shortcut={app.api.platform === 'darwin' ? '⌘1' : 'Ctrl 1'} active={app.view === "chat"} onClick={() => void app.returnToMainChat()}><NavigationIcon name="rail-chat" /></RailButton>;
         if (key === "work") return <RailButton key={key} navigationKey={key} id="rail-work-trigger" label="Work · 工作" active={app.view === "work"} onClick={() => app.openWork()}><NavigationIcon name="rail-work" /></RailButton>;
         if (key === "search") return <RailButton key={key} navigationKey={key} id="toggle-chat-search" expanded={app.searchOpen} label="查找对话" shortcut={app.api.platform === 'darwin' ? '⌘F' : 'Ctrl F'} disabled={!app.snapshot?.settings.hasToken} onClick={() => app.openSearch()}><NavigationIcon name="rail-search" /></RailButton>;
         const entry = entries.find(entry => entry.key === key)!;
@@ -273,7 +265,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
     <section id="being-profile-panel" role="tabpanel" tabIndex={0} aria-labelledby="being-profile-tab" hidden={tab !== "profile"}>
       <h3>当前状态</h3>
       <dl className="being-details">
-        <div><dt><Icon name="lucide-message-circle" />当前场景</dt><dd>{app.snapshot?.chatScene?.scene_meta.scene_label || "尚未创建"}</dd></div>
+        <div><dt><Icon name="lucide-message-circle" />当前对话</dt><dd>{app.snapshot?.chatScene?.scene_id === app.snapshot?.chatSessions?.[0]?.scene_id ? "主对话" : app.snapshot?.chatScene?.scene_meta.scene_label || "主对话"}</dd></div>
         <div><dt><Icon name="lucide-sun" />自主醒来</dt><dd><button className="being-wake-switch" type="button" role="switch" aria-label="自主醒来" aria-checked={app.sbsKnown && app.sbsEnabled} disabled={!app.snapshot?.settings.hasToken || !app.sbsKnown || app.chatLoading} onClick={() => app.toggleSbs()}>
           <span>{app.sbsKnown ? app.sbsEnabled ? "已开启" : "已关闭" : "待同步"}</span><span className="being-wake-track" aria-hidden="true" />
         </button></dd></div>

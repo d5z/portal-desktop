@@ -18,13 +18,18 @@ try {
     if (url.pathname.endsWith('/web-config.json')) return route.fulfill({ json: { mode: 'static', apiBase: '' } });
     if (!url.pathname.startsWith('/fixture/')) return route.continue();
     if (url.pathname.endsWith('/stream/active')) return route.fulfill({ status: 204 });
+    if (url.pathname.endsWith('/chat/stream')) return route.fulfill({ contentType:'text/event-stream',
+      body: 'event: content_block_delta\ndata: {"scene_id":"web-old","delta":{"text":"收到续聊"}}\n\nevent: message_stop\ndata: {"scene_id":"web-old"}\n\n' });
     if (url.pathname.endsWith('/history')) return route.fulfill({ json: { messages: [
-      { seq: 1, role: 'user', content: '网页样式检查', scene_id: url.searchParams.get('scene_id'), at: '2026-10-01T08:00:00Z' },
-      { seq: 2, role: 'being', content: '主题、布局与 **输入框** 都应正常。\n\n'.repeat(30) + '最后一段仍可见。', scene_id: url.searchParams.get('scene_id'), at: '2026-10-01T08:00:01Z' },
+      { seq: 1, role: 'user', content: '网页样式检查', scene_id: 'web-main', at: '2026-10-01T08:00:00Z' },
+      { seq: 2, role: 'being', content: '主题、布局与 **输入框** 都应正常。\n\n'.repeat(30) + '最后一段仍可见。', scene_id: 'web-main', at: '2026-10-01T08:00:01Z' },
+      { seq: 3, role: 'user', content: '升级前的网页对话', scene_id: 'web-old', at: '2026-10-01T08:05:00Z' },
     ] } });
     return route.fulfill({ json: { being_name: '样式测试', model: 'fixture', sbs_enabled: false, presets: [] } });
   });
   await page.addInitScript(endpoint => {
+    const scenes = ['web-main','web-old'].map(id => ({scene_id:id,scene_meta:{scene_label:id,client:'town-web'}}));
+    if (!localStorage.getItem('town-web:scenes:' + endpoint)) localStorage.setItem('town-web:scenes:' + endpoint, JSON.stringify({active:'web-old',scope:'all',scenes}));
     localStorage.setItem('town-web:connection', JSON.stringify({ endpoint, token: 'fixture', relaySecret: 'fixture' }));
   }, `${origin}/fixture`);
   await page.goto(origin);
@@ -35,6 +40,20 @@ try {
     console.error({ errors, frames: page.frames().map(frame => frame.url()), body: await page.locator('body').innerText() });
     throw error;
   }
+  const picker = page.getByRole('combobox', { name: '查看历史对话' });
+  assert.equal(await picker.inputValue(),'web-main');
+  await frame.getByText('网页样式检查',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'搜索对话',exact:true}).click();
+  await page.getByRole('textbox',{name:'搜索对话内容'}).fill('升级前');
+  await page.getByRole('button',{name:'升级前的网页对话'}).click();
+  await frame.getByText('升级前的网页对话',{exact:true}).waitFor();
+  await frame.locator('#input').fill('继续网页里的旧对话');
+  const legacySend = page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname.endsWith('/chat/stream'));
+  await frame.locator('#send-btn').click();
+  assert.equal((await legacySend).postDataJSON().scene_id,'web-old');
+  await frame.locator('.message.being').getByText('收到续聊',{exact:true}).waitFor();
+  await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'对话',exact:true}).click();
+  await frame.getByText('网页样式检查',{exact:true}).waitFor();
   await mkdir('test-results', { recursive: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });

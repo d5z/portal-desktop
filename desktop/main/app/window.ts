@@ -47,6 +47,9 @@ export function createMainWindow(options: MainWindowOptions) {
     const parsed = new URL(url);
     // Open web destinations without replacing the preview or exposing host pages.
     if (event.frame?.url.startsWith('beings://preview/')) {
+      const scope = new URL(event.frame.url).pathname.match(/^\/[a-f0-9-]{36}\//)?.[0];
+      if (!event.isMainFrame && scope && parsed.protocol === 'beings:' && parsed.host === 'preview'
+        && parsed.pathname.startsWith(scope) && /\.html?$/i.test(parsed.pathname)) return;
       event.preventDefault();
       if (['http:', 'https:', 'mailto:'].includes(parsed.protocol)) options.openExternal(url);
       return;

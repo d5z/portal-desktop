@@ -3,6 +3,7 @@ import {attachmentError} from '../../shared/attachment-error';
 import { attachmentRoute, handleAttachment } from './attachments';
 import { handleImageGeneration, imageGenerationRoute } from './image-generations';
 import type { Connection } from './connection';
+import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work-split';
 import type { ChatScene } from '../../shared/types';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 
@@ -35,6 +36,7 @@ export function upstreamRequest(request: Request, connection: Connection) {
 }
 
 export class ChatProxy {
+  onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   onAttachmentUploaded?: (token:string, endpoint:string, id:string, checksum:string) => Promise<void>;
   private requests = new Set<AbortController>();
   private noticeSequence = 0;
@@ -154,6 +156,18 @@ export class ChatProxy {
         // scope or any scene fields supplied by the renderer, splices or retries.
         // The short Portal cue is opt-in for desktop sends, and is generated
         // from main-process identity rather than renderer-supplied metadata.
+        if (scene && this.onWorkSplit && typeof message.message === 'string') {
+          const splits = submittedWorkSplits(message.message);
+          if (splits.length) {
+            const refs = [];
+            for (const split of splits) {
+              const ref = await this.onWorkSplit(connection.endpoint, scene.scene_id, split);
+              refs.push(`${split.title} → ${ref}`);
+            }
+            const hint = `本轮确认的拆分记录（按方案顺序）：${refs.join('；')}。单项任务确认按交付要求创建或更新一项任务；目标确认按预期和验收条件创建或更新目标，并落实已选任务及依赖。显式自定义的任务步骤沿用确认的编排。对本方案执行 @work create、create-goal、update、update-goal 时在 JSON 加入对应的 splitRef，复用已有任务时用 update 关联原记录。`;
+            message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () => '\n' + hint + '\n[/客户端斜杠功能上下文]');
+          }
+        }
         if (this.notifyScenePortal && scene && typeof message.message === 'string') {
           notice = { key: JSON.stringify([connection.endpoint, scene, this.portalRevision]), sequence: ++this.noticeSequence };
           message.message = stripScenePortalNotice(message.message);

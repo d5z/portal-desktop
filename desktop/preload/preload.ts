@@ -140,7 +140,7 @@ const api: DesktopAPI = {
     },
   },
   platform: process.platform,
-  changeChatSession: (operation, value, endpoint, sceneId) => ipcRenderer.invoke('beings:chat-session', operation, value, endpoint, sceneId),
+  changeChatSession: (operation, value, endpoint) => ipcRenderer.invoke('beings:chat-session', operation, value, endpoint),
   clientStartup: enabled => ipcRenderer.invoke('beings:client-startup', enabled),
   notifications: patch => ipcRenderer.invoke('beings:notifications', patch),
   testNotification: () => ipcRenderer.invoke('beings:notification-test'),
@@ -230,6 +230,16 @@ const api: DesktopAPI = {
   },
   toolApprovalPending: () => ipcRenderer.invoke('beings:tool-approval-pending'),
   answerToolApproval: (id, allowed) => ipcRenderer.invoke('beings:tool-approval-answer', id, allowed),
+  onWorkChanged: callback => {
+    const listener = (_event: unknown, endpoint: string) => callback(endpoint);
+    ipcRenderer.on('beings:work-changed', listener);
+    return () => ipcRenderer.removeListener('beings:work-changed', listener);
+  },
+  onWorkBlockersChanged: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('beings:work-blockers-changed', listener);
+    return () => ipcRenderer.removeListener('beings:work-blockers-changed', listener);
+  },
   onToolApproval: callback => {
     const listener = (_event: unknown, value: import('../shared/security').ToolApprovalView | null) => callback(value);
     ipcRenderer.on('beings:tool-approval', listener);

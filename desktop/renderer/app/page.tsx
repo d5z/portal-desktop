@@ -30,6 +30,7 @@ import { ConnectionSettings, ClientSettings } from "./components/settings";
 import { SubagentModelSettings } from "./components/subagent-model-settings";
 import { SubagentTasks } from "./components/subagent-tasks";
 import { Diagnostics } from "./components/diagnostics";
+import { WorkBlockerDialog } from './components/work-blocker-dialog';
 import { PermissionSettings, ToolApprovalDialog } from './components/permissions';
 import { EditContextMenu } from "../shared/components/context-menu";
 import { CodeClipboard } from "../shared/components/clipboard";
@@ -85,7 +86,7 @@ export function App({ model }: { model: AppModel }) {
       }
       if ((event.metaKey || event.ctrlKey) && event.key === "1" && !dialog) {
         event.preventDefault();
-        app.navigate("chat");
+        void app.returnToMainChat();
       }
       if ((event.metaKey || event.ctrlKey) && event.key === "," && !dialog) {
         event.preventDefault();
@@ -206,6 +207,7 @@ export function App({ model }: { model: AppModel }) {
       <KitInstall model={app.town} />
       <KitDelete model={app.town} />
       <PermissionSettings app={app}/>
+      {app.snapshot?.settings.hasToken && app.work.endpoint && <WorkBlockerDialog key={app.work.endpoint} app={app}/>}
       <ToolApprovalDialog app={app}/>
       <Toast message={app.toastMessage} copied={app.toastCopied} tone={app.toastTone} />
       <EditContextMenu edit={app.api.editSelection} rootSelector="#client-main, dialog[open]"

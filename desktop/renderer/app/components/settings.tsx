@@ -367,7 +367,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           <section className="settings-group general-settings-group" aria-labelledby="settings-notifications-link-heading">
             <h3 id="settings-notifications-link-heading">通知</h3>
             <div className="settings-section-card">
-              <button className="settings-page-link" onClick={() => setGeneralDetail('notifications')}><span><strong>通知设置</strong><small>桌面通知、私信、围炉与场景提醒</small></span><Icon name="chevron-right-20" /></button>
+              <button className="settings-page-link" onClick={() => setGeneralDetail('notifications')}><span><strong>通知设置</strong><small>桌面通知、私信、围炉与对话提醒</small></span><Icon name="chevron-right-20" /></button>
             </div>
           </section>
           <section className="settings-group general-settings-group" aria-labelledby="settings-system-heading">
@@ -400,7 +400,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   ["mail", "私信", "私信通知"],
                   ["firesides", "围炉", "围炉通知"],
                   ["bonfire", "篝火", "篝火通知"],
-                  ["scenes", "场景对话完成", "场景对话完成通知"],
+                  ["scenes", "对话完成", "对话完成通知"],
                 ] as const).map(([key, title, help]) => (
                   <SettingsItem key={key} label={title} htmlFor={`notification-${key}`}>
                     <input id={`notification-${key}`} type="checkbox" role="switch"

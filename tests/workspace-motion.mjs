@@ -201,28 +201,21 @@ try {
   await page.getByRole('button',{name:'回到对话',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('#place-panel') && !document.querySelector('#chat-view').hasAttribute('data-animating'));
   assert.equal(await page.locator('#chat-view').isVisible(),true,'Closing the last right page restores chat');
-  await page.getByRole('button',{name:'展开场景列表',exact:true}).click();
-  await page.getByRole('complementary',{name:'场景列表'}).waitFor();
-  await page.waitForFunction(()=>!document.querySelector('#chat-session-panel').hasAttribute('data-animating'));
   await toggle.click();
   await page.waitForFunction(()=>document.querySelector('#being-info').getAnimations().length);
   const stableLeft=await page.evaluate(()=>{
     const panel=document.querySelector('#being-info');
     for(const animation of panel.getAnimations()) { animation.pause(); animation.currentTime=85; }
-    const chat=document.querySelector('#chat-view'),frame=document.querySelector('#chat-frame'),left=document.querySelector('#chat-session-panel');
-    const result={leftAnimations:left.getAnimations().length,offset:frame.getBoundingClientRect().left-chat.getBoundingClientRect().left,width:frame.getBoundingClientRect().width-chat.getBoundingClientRect().width,transform:getComputedStyle(chat).transform,opacity:getComputedStyle(chat).opacity};
+    const chat=document.querySelector('#chat-view'),frame=document.querySelector('#chat-frame');
+    const result={offset:frame.getBoundingClientRect().left-chat.getBoundingClientRect().left,width:frame.getBoundingClientRect().width-chat.getBoundingClientRect().width,transform:getComputedStyle(chat).transform,opacity:getComputedStyle(chat).opacity};
     for(const animation of panel.getAnimations()) animation.finish();
     return result;
   });
-  assert.equal(stableLeft.leftAnimations,0,'Opening the right drawer does not replay the left drawer');
   assert.ok(Math.abs(stableLeft.offset)<1 && Math.abs(stableLeft.width)<1,'Chat has no blank strip or centering jump during drawer motion');
   assert.equal(stableLeft.transform,'none'); assert.equal(stableLeft.opacity,'1');
   await settle();
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await panel.waitFor({state:'hidden'});
-  await page.getByRole('button',{name:'收起场景列表',exact:true}).focus();
-  await page.keyboard.press('Escape');
-  await page.locator('#chat-session-panel').waitFor({state:'hidden'});
   // Responsive panes keep the same layout axis when chat is collapsed or restored.
   await page.evaluate(()=>window.fixtureApp.navigate('firesides'));
   await page.waitForFunction(()=>!document.querySelector('#place-panel').dataset.animating);
@@ -264,16 +257,6 @@ try {
   assert.ok((await panel.boundingBox()).x>=64);
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await panel.waitFor({state:'hidden'});
-  await page.getByRole('button',{name:'展开场景列表',exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector('#chat-session-panel')?.getAnimations().length);
-  assert.equal(await page.locator('#chat-session-panel').evaluate(node=>{
-    for(const animation of node.getAnimations()) { animation.pause(); animation.currentTime=85; }
-    return document.elementFromPoint(38,150)?.closest('#chat-session-panel')!==null;
-  }),false,'Sliding scenes stay clipped inside the content area and do not cover navigation');
-  await page.screenshot({path:'output/playwright/motion-narrow-scene-midpoint.png'});
-  await page.locator('#chat-session-panel').evaluate(node=>node.getAnimations().forEach(animation=>animation.finish()));
-  await page.getByRole('button',{name:'收起场景列表',exact:true}).click();
-  await page.locator('#chat-session-panel').waitFor({state:'hidden'});
   await toggle.click(); await settle();
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
@@ -285,7 +268,7 @@ try {
   await page.locator('#chat-frame').contentFrame().locator('html').evaluate(e=>e.dataset.theme='dark');
   await page.screenshot({path:'output/playwright/motion-dark.png'});
   assert.deepEqual(errors,[]);
-  console.log('Motion: shared drawers, coordinated middle/right navigation, reversal, exit retention, focus, SBS, scenes, narrow clipping and reduced motion passed.');
+  console.log('Motion: shared drawers, coordinated middle/right navigation, reversal, exit retention, focus, SBS, narrow clipping and reduced motion passed.');
   console.log(JSON.stringify(measurements));
 } finally {
   await browser?.close();

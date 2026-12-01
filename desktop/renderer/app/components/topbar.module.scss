@@ -25,7 +25,8 @@
   pointer-events: none;
 }
 
-.bar button {
+.bar button,
+.bar select {
   -webkit-app-region: no-drag;
 }
 
@@ -41,6 +42,15 @@
   line-height: 30px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sceneName select {
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .bar > :global([class~='pair-name']) {

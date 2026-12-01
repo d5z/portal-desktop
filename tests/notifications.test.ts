@@ -139,7 +139,7 @@ it('notifies once on scene completion, excludes restored history and failures, a
   service.receiveSceneActivity(endpoint,{a:'done',b:'done',c:'error'});
   service.receiveSceneActivity(endpoint,{a:'done',b:'done',c:'error'});
   expect(created).toHaveLength(2);
-  expect(options.create).toHaveBeenCalledWith({title:'场景对话完成',body:'场景对话已处理完成，点击查看回复。'});
+  expect(options.create).toHaveBeenCalledWith({title:'对话完成',body:'对话已处理完成，点击查看回复。'});
   created[0].emit('click');
   expect(options.open).toHaveBeenCalledWith({channel:'scenes',sceneId:'a',endpoint});
   service.receiveSceneActivity(endpoint,{c:'thinking'});

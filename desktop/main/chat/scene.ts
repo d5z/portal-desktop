@@ -32,7 +32,7 @@ const validSceneId = (value: unknown): value is string => typeof value === "stri
 
 interface SessionGroup { active: string; scenes: ChatScene[] }
 
-/** Per-Being session directory. The original desktop room is migrated in place. */
+/** Reuse saved conversations by ID. Browsing never rewrites the legacy directory. */
 export class ChatSessions {
   private groups: Record<string, SessionGroup> = {};
   constructor(private directory: string, private fallback: ChatScene) {}
@@ -45,6 +45,7 @@ export class ChatSessions {
           !validSceneId(scene?.scene_id) ||
           typeof scene.scene_meta?.scene_label !== 'string' || !scene.scene_meta.scene_label.trim() || scene.scene_meta.scene_label.length > 128) ||
           new Set(group.scenes.map(scene => scene.scene_id)).size !== group.scenes.length || !group.scenes.some(scene => scene.scene_id === group.active)) throw new Error('场景目录无效');
+        group.active = group.scenes[0].scene_id;
       }
       this.groups = saved.groups;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
@@ -57,45 +58,9 @@ export class ChatSessions {
     const scenes = this.list(endpoint);
     return scenes.find(scene => scene.scene_id === (endpoint && this.groups[endpoint]?.active)) || scenes[0];
   }
-  async change(endpoint: string, operation: 'create' | 'bind' | 'select' | 'rename' | 'delete', value: string, sceneId?: string) {
-    if (!endpoint) throw new Error('请先连接 Being。');
-    if (typeof value !== 'string') throw new Error('无效的场景参数。');
-    let scenes = this.list(endpoint);
-    let active = this.current(endpoint).scene_id;
-    if (operation === 'select') {
-      if (!scenes.some(scene => scene.scene_id === value)) throw new Error('场景不存在。');
-      active = value;
-    } else if (operation === 'delete') {
-      const index = scenes.findIndex(scene => scene.scene_id === value);
-      if (index < 0) throw new Error('场景不存在。');
-      scenes.splice(index, 1);
-      if (!scenes.length) scenes.push({ scene_id: `desktop-${randomUUID()}`, scene_meta: { ...this.fallback.scene_meta, scene_label: '新场景' } });
-      if (active === value) active = scenes[Math.min(index, scenes.length - 1)].scene_id;
-    } else {
-      const label = value.trim();
-      if (!label || label.length > 128 || /[\r\n\u0000-\u001f]/.test(label)) throw new Error('场景名称需为 1–128 个字符。');
-      if (operation === 'bind') {
-        const id = typeof sceneId === 'string' ? sceneId.trim() : '';
-        if (!validSceneId(id)) throw new Error('场景 ID 需为 1–256 个非空白 ASCII 字符。');
-        if (!scenes.some(scene => scene.scene_id === id)) {
-          if (scenes.length >= 500) throw new Error('当前 Being 的场景数量已达上限。');
-          scenes.push({ scene_id: id, scene_meta: { ...this.fallback.scene_meta, scene_label: label } });
-        }
-        active = id;
-      } else if (operation === 'create') {
-        if (scenes.length >= 500) throw new Error('当前 Being 的场景数量已达上限。');
-        active = `desktop-${randomUUID()}`;
-        scenes.push({ scene_id: active, scene_meta: { ...this.fallback.scene_meta, scene_label: label } });
-      } else {
-        const current = scenes.find(scene => scene.scene_id === (sceneId || active));
-        if (!current) throw new Error('场景不存在。');
-        current.scene_meta = { ...current.scene_meta, scene_label: label };
-      }
-    }
-    const groups = { ...this.groups, [endpoint]: { active, scenes } };
-    const file = path.join(this.directory, 'chat-sessions.json');
-    await writeFile(file + '.tmp', JSON.stringify({ version: 1, groups }), { mode: 0o600 });
-    await rename(file + '.tmp', file);
-    this.groups = groups;
+  select(endpoint: string, id: string) {
+    if (!this.list(endpoint).some(scene => scene.scene_id === id)) throw new Error('本机没有这条对话。');
+    const group = this.groups[endpoint];
+    if (group) group.active = id;
   }
 }

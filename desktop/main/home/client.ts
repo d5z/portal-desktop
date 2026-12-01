@@ -104,15 +104,22 @@ export class HomeClient {
     this.refreshFlight = flight;
     try { await flight; } finally { if (this.refreshFlight === flight) this.refreshFlight = undefined; }
   }
-  async request<T>(pathname: string, init: RequestInit = {}, read?: (response: Response, progress: () => void) => Promise<T>): Promise<T> {
-    const generation = this.generation, requestGeneration = this.requestGeneration;
+  async accessToken() {
+    const generation = this.generation;
     if (!this.saved) throw new HomeError(401, '');
     if (this.saved.tokens.expires <= Date.now() + 60_000) await this.refreshToken();
     const access = this.saved?.tokens.access;
-    if (!access || generation !== this.generation || requestGeneration !== this.requestGeneration) throw new HomeError(401, '');
+    if (!access || generation !== this.generation) throw new HomeError(401, '');
+    return access;
+  }
+  async request<T>(pathname: string, init: RequestInit = {}, read?: (response: Response, progress: () => void) => Promise<T>): Promise<T> {
+    const generation = this.generation, requestGeneration = this.requestGeneration;
+    const access = await this.accessToken();
+    if (generation !== this.generation || requestGeneration !== this.requestGeneration) throw new HomeError(401, '');
     const request = new AbortController(); this.requests.add(request);
+    const signal = init.signal ? AbortSignal.any([init.signal, request.signal]) : request.signal;
     const current = () => { if (generation !== this.generation || requestGeneration !== this.requestGeneration) throw new Error('请求已取消，请重试。'); };
-    const send = (token: string) => { current(); return this.raw<T>(pathname, { ...init, signal: request.signal, headers: { ...init.headers, Authorization: `Bearer ${token}` } }, read); };
+    const send = (token: string) => { current(); signal.throwIfAborted(); return this.raw<T>(pathname, { ...init, signal, headers: { ...init.headers, Authorization: `Bearer ${token}` } }, read); };
     try {
       const result = await send(access);
       current();

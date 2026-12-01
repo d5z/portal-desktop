@@ -1,14 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { WorkItem, WorkProjectRules, WorkRule, WorkWakeupTrigger } from '../../../shared/work';
+import type { WorkGoal, WorkItem, WorkProjectRules, WorkRule, WorkWakeupTrigger } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { Dialog } from '../../shared/components/dialog';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
+import { workDraftLink } from '../../shared/lib/navigation';
+import { WorkPlan } from '../../shared/components/work-plan';
 import { WorkExecutorMark } from './work-executor-mark';
 import styles from './work.module.scss';
 
-const stateLabel: Record<WorkRule['status'], string> = { armed: '等待触发', starting: '正在启动', started: '已派发', failed: '启动失败' };
+export const workRuleStatus: Record<WorkRule['status'], string> = { paused: '待启用', armed: '等待触发', starting: '正在启动', started: '已派发', failed: '启动失败' };
 const dispatchTimes = [280, 2880, 4940];
 const travelTime = 860;
 const resetTime = 6880;
@@ -160,7 +162,8 @@ function playOrchestrationPreview(root: HTMLDivElement, status: HTMLSpanElement)
   };
 }
 
-function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, reviewerName, reviewerAvailable, callback, callbackAvailable }: {
+function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, reviewerName, reviewerAvailable, callback, callbackAvailable, onChoose, onEdit }: {
+  onChoose: (id: string) => void; onEdit: (node: 'executor' | 'reviewer' | 'return') => void;
   executor: string; choices: { id: string; name: string }[]; executorAvailable: boolean;
   reviewer: string; reviewerName?: string; reviewerAvailable: boolean; callback: boolean; callbackAvailable: boolean;
 }) {
@@ -182,18 +185,19 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
   useLayoutEffect(() => {
     playback.current?.setPaused(paused);
   }, [paused, previewKey]);
-  const node = (step: string, title: string, description: string, icon: ReactNode, enabled: boolean, options?: ReactNode) => <div className={styles.orchestrationNode} data-orchestration-step={step} data-enabled={enabled} data-manual={step === 'reviewer' && !reviewer || undefined}>
+  const node = (step: 'source' | 'executor' | 'reviewer' | 'return', title: string, description: string, icon: ReactNode, enabled: boolean, options?: ReactNode) => <div className={styles.orchestrationNode} data-orchestration-step={step} data-enabled={enabled} data-manual={step === 'reviewer' && !reviewer || undefined}>
     <span className={styles.orchestrationMark} aria-hidden="true">{icon}
       <svg className={styles.orchestrationRing} viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r="16" /><circle cx="18" cy="18" r="16" pathLength="100" strokeDashoffset="100" data-flow-progress="" />
       </svg>
     </span>
-    <span className={styles.orchestrationLabel}><strong>{title}</strong><small>{description}</small></span>
+    {step === 'source' ? <span className={styles.orchestrationLabel}><strong>{title}</strong><small>{description}</small></span>
+      : <button type="button" className={styles.orchestrationLabel} aria-label={`编辑${title}节点`} onClick={() => onEdit(step)}><strong>{title}</strong><small>{description}</small></button>}
     {options}
   </div>;
   return <div className={styles.orchestrationPreview} role="group" aria-label="执行顺序">
     <div className={styles.orchestrationPreviewHeader}>
-      <h3>流程预览</h3>
+      <h3>编排画布</h3>
       <div className={styles.orchestrationPlayback}>
         <span className={styles.orchestrationStatus} ref={status} aria-hidden="true" data-flow-status="" />
         <IconButton type="button" label={paused ? '继续播放编排预览' : '暂停编排预览'} className={styles.orchestrationReplay} disabled={!canRun} onClick={() => setPaused(value => !value)}>
@@ -210,7 +214,8 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
           <Icon name="play-20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />, canRun,
           choices.length > 0 && <ul className={styles.orchestrationChoices} role="list" aria-label="可用执行器">
             {choices.map(choice => <li key={choice.id} data-executor={choice.id} data-flow-candidate={!executor || choice.id === executor ? '' : undefined} aria-current={choice.id === executor || undefined}>
-              <span aria-hidden="true"><WorkExecutorMark executor={choice.id} /></span><span>{choice.name}</span>
+              <button type="button" aria-label={`选择 ${choice.name} 执行`} aria-pressed={choice.id === executor} onClick={() => onChoose(choice.id)}>
+                <WorkExecutorMark executor={choice.id} />{choice.name}</button>
             </li>)}
           </ul>)}
         {node('reviewer', '审核', reviewerAvailable ? reviewerName || '手动审核' : '当前审核执行器不可用', reviewer ? <WorkExecutorMark executor={reviewer} />
@@ -239,11 +244,14 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
   </div>;
 }
 
-export function WorkOrchestration({ work, initialProjectId, close, notify, reportError }: {
-  work: WorkModel; initialProjectId: string; close: () => void;
+export function WorkOrchestration({ work, target, initialProjectId, close, notify, reportError, prepare }: {
+  prepare: (message: string, project: WorkProject) => Promise<void>;
+  work: WorkModel; target?: WorkItem | WorkGoal; initialProjectId: string; close: () => void;
   notify: (message: string) => void; reportError: (error: unknown) => void;
 }) {
-  const projects = work.projects;
+  const [custom, setCustom] = useState(!!target);
+  const item = target && 'stage' in target ? target : undefined;
+  const projects = target ? work.projects.filter(project => item ? project.id === item.projectId : project.goalId === target.id) : work.projects;
   const [projectId, setProjectId] = useState(initialProjectId);
   const [saving, setSaving] = useState(false);
   const project = projects.find(row => row.id === projectId) || projects[0];
@@ -251,17 +259,28 @@ export function WorkOrchestration({ work, initialProjectId, close, notify, repor
     <div className={`dialog-form ${styles.itemEditor}`}>
       <header className="dialog-heading"><h2 id="work-orchestration-title">任务编排</h2></header>
       <div className={`dialog-body ${styles.itemEditorBody}`}>
+        {target && <strong className={styles.canvasTarget}>{target.title}</strong>}
         {project ? <>
           <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
             {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label>
-          <WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
-            notify={notify} reportError={reportError} />
-        </> : <p className={styles.hint}>添加项目目录后，就可以配置任务编排。</p>}
+          {!target && <nav className={styles.viewSwitch} aria-label="编排模式">
+            <button type="button" aria-pressed={!custom} onClick={() => setCustom(false)}>项目规则</button>
+            <button type="button" aria-pressed={custom} onClick={() => setCustom(true)}>自定义任务</button>
+          </nav>}
+          <div hidden={!custom}><WorkPlan key={project.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
+            plan={{ kind: target && !item ? 'goal' : 'task', title: target?.title || '',
+              summary: target && 'outcome' in target ? target.outcome : '', criteria: target?.acceptanceCriteria, questions: [],
+              steps: item ? [{ title: item.title, instruction: item.specification || item.description, executor: item.executor, after: 0 }] : [] }}
+            scope={target && (() => workDraftLink(target.title, target.id, { kind: 'plan' }))}
+            prepare={message => prepare(message, project).then(close)} /></div>
+          {!target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
+            notify={notify} reportError={reportError} /></div>}
+        </> : <p className={styles.hint}>{item ? '请先编辑任务并选择项目。' : target ? '请先在这个目标下添加或关联项目。' : '添加项目目录后，就可以配置任务编排。'}</p>}
       </div>
       <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
         <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project ? '关闭' : '返回 Work'}</button>
-        {project && <button type="submit" form="work-orchestration-form" className={styles.primaryButton} disabled={saving}>{saving ? '保存中…' : '保存编排'}</button>}
+        {project && !custom && <button type="submit" form="work-orchestration-form" className={styles.primaryButton} disabled={saving}>{saving ? '保存中…' : '保存编排'}</button>}
       </footer>
     </div>
   </Dialog>;
@@ -272,12 +291,14 @@ function WorkProjectAutomation({ project, work, saving, setSaving, notify, repor
   notify: (message: string) => void; reportError: (error: unknown) => void;
 }) {
   const [executor, setExecutor] = useState(project.rules?.executor || '');
+  const [workerInstruction, setWorkerInstruction] = useState(project.rules?.instruction || '');
+  const inspector = useRef<HTMLFormElement>(null);
   const [reviewer, setReviewer] = useState(project.rules?.handoff?.executor || '');
   const [instruction, setInstruction] = useState(project.rules?.handoff?.instruction || '');
   const [callback, setCallback] = useState(!!project.rules?.portalCallback);
   const choices = work.executorChoices;
   const executorAvailable = !executor || choices.some(agent => agent.id === executor);
-  const reviewerAvailable = !reviewer || choices.some(agent => agent.id === reviewer);
+  const reviewerAvailable = !reviewer || reviewer === 'being' || choices.some(agent => agent.id === reviewer);
   const callbackAvailable = !!work.snapshot?.portalWorkflowCallbacks;
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -286,37 +307,43 @@ function WorkProjectAutomation({ project, work, saving, setSaving, notify, repor
     if (callback && !callbackAvailable) return reportError('当前 Portal 版本暂不支持编排回执。');
     setSaving(true);
     try {
-      const rules: WorkProjectRules = { executor, ...(reviewer ? { handoff: { executor: reviewer, instruction } } : {}), portalCallback: callback };
+      const rules: WorkProjectRules = { executor, ...(workerInstruction.trim() && { instruction: workerInstruction.trim() }), ...(reviewer ? { handoff: { executor: reviewer, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' } } : {}), portalCallback: reviewer === 'being' || callback };
       await work.workRequest(`projects/${project.id}`, 'PATCH', rules, 'subagent');
       await work.refresh();
       notify('已保存项目编排');
     } catch (error) { reportError(error); }
     finally { setSaving(false); }
   };
-  return <form id="work-orchestration-form" aria-label="项目任务编排" className={styles.orchestrationForm} onSubmit={save}>
+  return <form ref={inspector} id="work-orchestration-form" aria-label="项目任务编排" className={styles.orchestrationForm} onSubmit={save}>
     <OrchestrationFlow executor={executor} choices={choices.filter(agent => agent.available && agent.canExecute !== false)} executorAvailable={executorAvailable}
-      reviewer={reviewer} reviewerName={work.agents.find(agent => agent.id === reviewer)?.name} reviewerAvailable={reviewerAvailable}
-      callback={callback} callbackAvailable={callbackAvailable} />
+      reviewer={reviewer} reviewerName={reviewer === 'being' ? 'Being 自动验收' : work.agents.find(agent => agent.id === reviewer)?.name} reviewerAvailable={reviewerAvailable}
+      callback={callback} callbackAvailable={callbackAvailable} onChoose={setExecutor} onEdit={node => {
+        const control = inspector.current?.elements.namedItem(node) as HTMLInputElement;
+        (control.disabled ? inspector.current?.querySelector<HTMLElement>('[name="reviewer"]') : control)?.focus();
+      }} />
     <div className={styles.orchestrationSelectors}>
-      <label>默认执行器<select aria-label="默认执行器" value={executorAvailable ? executor : '__unavailable'} disabled={saving} onChange={event => setExecutor(event.target.value)}>
+      <label>默认执行器<select name="executor" aria-label="默认执行器" value={executorAvailable ? executor : '__unavailable'} disabled={saving} onChange={event => setExecutor(event.target.value)}>
       {!executorAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
       <option value="">由 Being 按任务选择</option>
       {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
       </select></label>
-      <label>默认审核执行器<select aria-label="默认审核执行器" value={reviewerAvailable ? reviewer : '__unavailable'} disabled={saving} onChange={event => {
+      <label>默认审核执行器<select name="reviewer" aria-label="默认审核执行器" value={reviewerAvailable ? reviewer : '__unavailable'} disabled={saving} onChange={event => {
       setReviewer(event.target.value);
+      if (event.target.value === 'being') setCallback(true);
       if (!event.target.value) setCallback(false);
     }}>
       {!reviewerAvailable && <option value="__unavailable" disabled hidden>当前审核执行器不可用</option>}
-      <option value="">手动审核</option>
+      <option value="">人工审核</option>
+      <option value="being" disabled={!callbackAvailable}>Being 自动验收</option>
       {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
       </select></label>
     </div>
-    {reviewer && <label>审核指令<textarea value={instruction} required maxLength={1000} rows={3} disabled={saving}
+    <label>执行指令<textarea rows={2} maxLength={1000} disabled={saving} value={workerInstruction} placeholder="每次执行项目任务时需要遵循的要求" onChange={event => setWorkerInstruction(event.target.value)} /></label>
+    {reviewer && <label>审核指令<textarea value={instruction} required={reviewer !== 'being'} maxLength={1000} rows={3} disabled={saving}
       placeholder="例如：按验收标准检查交付，列出问题和审核结论。" onChange={event => setInstruction(event.target.value)} /></label>}
-    <label className={styles.orchestrationToggle}><input type="checkbox" aria-describedby="work-orchestration-callback" checked={callback} disabled={saving || !reviewer || (!callbackAvailable && !callback)}
+    <label className={styles.orchestrationToggle}><input name="return" type="checkbox" aria-describedby="work-orchestration-callback" checked={callback} disabled={saving || reviewer === 'being' || !reviewer || (!callbackAvailable && !callback)}
       onChange={event => setCallback(event.target.checked)} />编排结束后发送 Portal 回执</label>
-    <p id="work-orchestration-callback" className={styles.hint}>{!callbackAvailable ? '当前 Portal 版本暂不支持编排回执。' : '启用后，新启动的任务会在审核结束后合并回执到来源对话。结案由你确认。'}</p>
+    <p id="work-orchestration-callback" className={styles.hint}>{!callbackAvailable ? '当前 Portal 版本暂不支持编排回执。' : reviewer === 'being' ? '执行器交付后，Portal 会通知 Being 核验本次结果。' : '启用后，新启动的任务会在审核结束后合并回执到来源对话。结案由你确认。'}</p>
   </form>;
 }
 
@@ -324,7 +351,7 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   item: WorkItem; work: WorkModel; sceneId: string; kind: 'handoff' | 'wakeup';
 }) {
   const rule = item[kind];
-  const [executor, setExecutor] = useState(rule?.executor || item.executor);
+  const [executor, setExecutor] = useState(rule?.executor || (kind === 'handoff' ? item.projectHandoffDisabled ? '' : work.projects.find(p => p.id === item.projectId)?.rules?.handoff?.executor || '' : item.executor));
   const [instruction, setInstruction] = useState(rule?.instruction || '');
   const [trigger, setTrigger] = useState<WorkWakeupTrigger['kind']>(item.wakeup?.kind || 'children_done');
   const [dependency, setDependency] = useState(item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '');
@@ -336,13 +363,13 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const choices = work.executorChoices;
-  const executorAvailable = !executor || choices.some(agent => agent.id === executor);
+  const executorAvailable = !executor || (kind === 'handoff' && executor === 'being') || choices.some(agent => agent.id === executor);
   const workflowActive = kind === 'handoff' && item.workflow && !item.workflow.callback;
 
   const save = async (enabled: boolean) => {
     setError('');
     setBusy(true);
-    const fields = { executor, instruction };
+    const fields = { executor, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' };
     const value = kind === 'handoff' ? fields : {
       ...fields, kind: trigger, ...(trigger === 'at' ? { at: Date.parse(at) } : trigger === 'task_done' ? { itemId: dependency } : {}),
     };
@@ -355,14 +382,14 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
       setBusy(false);
     }
   };
-  const submit = (event: FormEvent) => { event.preventDefault(); void save(true); };
+  const submit = (event: FormEvent) => { event.preventDefault(); void save(kind === 'wakeup' || !!executor); };
   const title = kind === 'handoff' ? '审核交接' : '自动唤醒';
   return <details className={styles.automationRule}>
-    <summary>{title}<span>{rule ? stateLabel[rule.status] : '未启用'}</span></summary>
+    <summary>{title}<span>{rule ? workRuleStatus[rule.status] : '未启用'}</span></summary>
     {rule?.error && <p role="status" className={styles.itemError}>{rule.error}</p>}
     {rule?.runId && <button type="button" onClick={() => work.select(rule.runId!)}>打开本次运行</button>}
-    <form onSubmit={submit} aria-label={title}>
-      <p>{kind === 'handoff' ? '任务进入待审核时，将当前结果交给指定执行器。' : '待办或阻塞的任务在满足条件时自动启动一次。'}</p>
+    <form onSubmit={submit} aria-label={title} data-work-rule={kind}>
+      <p>{kind === 'handoff' ? '任务进入待审核时，由选定的审核人核验这次交付。' : '待办或阻塞的任务在满足条件时自动启动一次。'}</p>
       {kind === 'wakeup' && <label>触发条件
         <select aria-label="触发条件" value={trigger} onChange={event => setTrigger(event.target.value as WorkWakeupTrigger['kind'])}>
           <option value="children_done">全部子任务完成</option>
@@ -382,14 +409,15 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
       <label>执行器
         <select aria-label={title + '执行器'} value={executorAvailable ? executor : '__unavailable'} onChange={event => setExecutor(event.target.value)}>
           {!executorAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
-          <option value="">选择执行器</option>
+          <option value="">{kind === 'handoff' ? '人工审核' : '选择执行器'}</option>
+          {kind === 'handoff' && <option value="being" disabled={!work.snapshot?.portalWorkflowCallbacks}>Being 自动验收</option>}
           {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>
-      <label>本轮指令<textarea required maxLength={1000} rows={3} value={instruction} onChange={event => setInstruction(event.target.value)} /></label>
+      <label>本轮指令<textarea required={kind === 'wakeup' || (!!executor && executor !== 'being')} maxLength={1000} rows={3} value={instruction} onChange={event => setInstruction(event.target.value)} /></label>
       {error && <p role="alert" className={styles.itemError}>{error}</p>}
       <div className={styles.itemActions}>
-        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || !item.projectId || !executor || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>启用一次</button>
+        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || !item.projectId || (kind === 'wakeup' && !executor) || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>{kind === 'handoff' ? '保存审核方式' : '启用一次'}</button>
         {(rule || (kind === 'handoff' && !item.projectHandoffDisabled && work.projects.find(project => project.id === item.projectId)?.rules?.handoff)) &&
           <button type="button" disabled={busy || !sceneId || !!workflowActive || rule?.status === 'starting'} onClick={() => void save(false)}>{rule ? '移除规则' : '跳过项目默认审核'}</button>}
       </div>

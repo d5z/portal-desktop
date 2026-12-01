@@ -34,7 +34,7 @@ export function RecentHistory({ app, visible = true }: { app: AppModel; visible?
           .then(rows => receive('local', rows), () => failed('local', '本地对话读取失败，请重试。')),
         (async () => {
           if (typeof app.api.recentChatHistory !== 'function') {
-            failed('remote', '客户端接口已更新，请重新打开客户端后查看场景动态。');
+            failed('remote', '客户端接口已更新，请重新打开客户端后查看对话动态。');
             return;
           }
           try { receive('remote', await app.api.recentChatHistory(endpoint)); }
@@ -53,9 +53,9 @@ export function RecentHistory({ app, visible = true }: { app: AppModel; visible?
   // Local availability controls navigation, never whether a question can appear.
   const groups = recentQuestionGroups(rows);
   return <div className="being-recent-history">
-    <div className="being-history-heading"><h3>场景动态</h3><button type="button" disabled={!endpoint || loading} onClick={() => refresh(value => value + 1)}>{loading ? '读取中…' : '刷新'}</button></div>
+    <div className="being-history-heading"><h3>对话动态</h3><button type="button" disabled={!endpoint || loading} onClick={() => refresh(value => value + 1)}>{loading ? '读取中…' : '刷新'}</button></div>
     {error && <p className="being-empty" role="status">{error}<button type="button" disabled={loading} onClick={() => refresh(value => value + 1)}>重试</button></p>}
-    {!groups.length && !error && <p className="being-empty" role="status">{!endpoint ? '连接 Being 后查看场景动态' : loading ? '正在读取场景动态…' : '暂无对话动态'}</p>}
+    {!groups.length && !error && <p className="being-empty" role="status">{!endpoint ? '连接 Being 后查看对话动态' : loading ? '正在读取对话动态…' : '暂无对话动态'}</p>}
     <div className="being-history-list" role="region" aria-label="最近提问" aria-busy={loading}>{groups.map(group => <section key={group.day}>
       <h4 className="being-history-date">{group.label}</h4>
       <ol aria-label={group.label + '的提问'}>{group.questions.map(({ message: row, preview, time }) => {
@@ -63,7 +63,7 @@ export function RecentHistory({ app, visible = true }: { app: AppModel; visible?
         const content = <><span className="being-history-icon" aria-hidden="true"><Icon name="chat-history" /></span>
           <span className="being-history-text"><span className="being-history-preview">{preview}</span>
           {time && <time className="being-history-time" dateTime={row.at}>{time}</time>}</span></>;
-        return <li key={row.seq}>{scene ? <button type="button" className="being-history-row" title={preview} onClick={() => void app.run(() => app.changeChatSession('select', scene.scene_id, undefined, row.seq))}>{content}</button>
+        return <li key={row.seq}>{scene ? <button type="button" className="being-history-row" title={preview} onClick={() => void app.run(() => app.changeChatSession('select', scene.scene_id, row.seq))}>{content}</button>
           : <div className="being-history-row" title={preview}>{content}</div>}</li>;
       })}</ol>
     </section>)}</div>

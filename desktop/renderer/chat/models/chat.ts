@@ -178,6 +178,8 @@ export class ChatState extends Store {
     const selected = this.uiSnapshotStore.record(scene, text, active);
     if (selected !== undefined) this.intelligentUISnapshots[scene] = selected;
   }
+  workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null };
+  visibleWorkCommand = '';
   intelligentUIEnabled = readIntelligentUIPreference();
   permissionMode?: import('../../../shared/security').PermissionMode;
   permissionMenuOpen = false;
@@ -204,6 +206,7 @@ export class ChatState extends Store {
   sceneTasks: import('../../../shared/types').SceneTask[] = [];
   sceneNames: Record<string, string> = {};
   currentScene: MessageScene = { ...messageScene(Object.fromEntries(new URLSearchParams(location.search))), ...(new URLSearchParams(location.search).get("scene_strict") === "1" ? { strict: true } : {}) };
+  readonly mainSceneId = new URLSearchParams(location.search).get('main_scene_id');
   activeScene: MessageScene = this.currentScene;
   historyScope: HistoryScope = this.currentScene.sceneId && new URLSearchParams(location.search).get("scene_scope") !== "all" ? "current" : "all";
   private sbsVisibility = new Map<string, boolean>();

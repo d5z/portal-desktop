@@ -11,7 +11,7 @@ export class ApprovalDialogs {
     if (input.signal.aborted) return Promise.reject(new Error('审批调用已取消，操作未执行'));
     if (this.pending) return Promise.reject(new Error('另一个操作正在等待审批，请完成后再试'));
     return new Promise((resolve, reject) => {
-      const view = { id: randomUUID(), title: input.title, message: input.message, detail: input.detail, expiresAt: Date.now() + TOOL_APPROVAL_TIMEOUT_MS };
+      const view = { id: randomUUID(), title: input.title, message: input.message, detail: input.detail, scope: input.scope, expiresAt: Date.now() + TOOL_APPROVAL_TIMEOUT_MS };
       const abort = () => finish(false, new Error('审批调用已取消，操作未执行'));
       const finish = (allowed: boolean, error?: Error) => {
         clearTimeout(timer); input.signal.removeEventListener('abort', abort);
@@ -19,7 +19,7 @@ export class ApprovalDialogs {
         this.pending = undefined; this.publish(null);
         if (error) reject(error); else resolve(allowed);
       };
-      const timer = setTimeout(() => finish(false, new Error('审批等待超过 60 秒，操作未执行；请重新发起并在弹窗中允许')), TOOL_APPROVAL_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(false, new Error('审批等待超过 60 秒，操作未执行。请向用户说明正在等待哪项授权，等用户确认后再重新发起。')), TOOL_APPROVAL_TIMEOUT_MS);
       this.pending = { view, finish };
       input.signal.addEventListener('abort', abort, { once: true });
       this.publish(view);

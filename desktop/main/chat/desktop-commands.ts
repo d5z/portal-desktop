@@ -9,10 +9,11 @@ import { ApprovalDialogs } from './approval-dialogs';
 import { ClientContextReader } from './client-context';
 import { ClientCommandServer } from './client-server';
 import { ChatSessions } from './scene';
-import { ToolApproval } from './tool-approval';
+import { ToolApproval, type ApprovalPrompt } from './tool-approval';
 
 export async function createDesktopCommands(options: {
   workContext?(id: string, signal: AbortSignal, sceneId?: string): Promise<string>;
+  homeWeb(args: string, signal: AbortSignal): Promise<string>;
   directory: string; store: SettingsStore; plugins: PluginRegistry; chatSessions?: ChatSessions;
   errorLog: ClientErrorLog; shellURL(): string; window(): BrowserWindow | null;
 }) {
@@ -37,9 +38,11 @@ export async function createDesktopCommands(options: {
         ? options.workContext(request.args.trim(), signal, request.sceneId)
       : request.verb === 'plugins'
         ? plugins.agentCommand(request.endpoint, request.args, request.sceneId)
-        : clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) }));
+        : request.verb === 'home-web'
+          ? options.homeWeb(request.args, signal)
+          : clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) }));
   try { await clientCommands.start(); }
   catch (error) { startupNotice = errorLog.report('client-commands', error, '场景历史服务启动失败。'); }
   app.once('will-quit', () => { clientContext.close(); void clientCommands.close().catch(error => errorLog.report('client-commands-close', error)); });
-  return { approvalDialogs, startupNotice };
+  return { approvalDialogs, confirmExecutor: (input: ApprovalPrompt) => toolApproval.confirm(input), startupNotice };
 }

@@ -271,7 +271,7 @@ try {
   await upgradedPage.locator('#options-trigger').click();
   await upgradedPage.locator('#client-settings-button').click();
   await upgradedPage.locator('#settings-tab-general').click();
-  await upgradedPage.getByRole('button',{name:'通知设置 桌面通知、私信、围炉与场景提醒',exact:true}).click();
+  await upgradedPage.getByRole('button',{name:'通知设置 桌面通知、私信、围炉与对话提醒',exact:true}).click();
   await upgradedPage.locator('#notification-enabled').check();
   assert.equal(await upgradedPage.locator('#notification-test').count(), 0);
   await assert.rejects(upgradedPage.evaluate(() => window.beings.testNotification()), /No handler registered/);

@@ -1,6 +1,7 @@
+import { codexWorkSandbox } from '../desktop/shared/work-executor';
 import { expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { chmod, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
@@ -8,7 +9,8 @@ import { AgentBridge, mergeProjects } from '../desktop/main/agent-bridge/registr
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import { CodexAdapter, codexDetail } from '../desktop/main/agent-bridge/codex';
 import { JsonRpcProcess } from '../desktop/main/agent-bridge/json-rpc';
-import { deepseekDetail } from '../desktop/main/agent-bridge/deepseek';
+import { ApprovalDialogs } from '../desktop/main/chat/approval-dialogs';
+import { DeepSeekAdapter, deepseekDetail } from '../desktop/main/agent-bridge/deepseek';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
 import { workExecutors } from '../desktop/renderer/app/models/work-executors';
 function adapter(id: string): AgentAdapter {
@@ -152,12 +154,12 @@ it('reads the DeepSeek catalog and selects the model before submitting the first
   } finally { vi.unstubAllGlobals(); }
 });
 
-it('applies the approved full-access policy on both resume and turn start', async () => {
+it('requests native user approval and a workspace sandbox on both resume and turn start', async () => {
   const calls: { url: string; body: any }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({}); }));
   try {
     await workExecutors('being').codex.send('native', 'continue');
-    expect(calls[0]).toEqual({ url: 'beings://codex/thread/resume', body: { threadId: 'native', approvalPolicy: 'never', sandbox: 'danger-full-access' } });
+    expect(calls[0]).toEqual({ url: 'beings://codex/thread/resume', body: { threadId: 'native', approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' } });
     expect(calls[1].url).toBe('beings://codex/turn/start');
   } finally { vi.unstubAllGlobals(); }
 });
@@ -179,7 +181,7 @@ it('cleans the stopped Codex session terminals before interrupt releases the thr
       { url: 'beings://codex/turn/interrupt', body: { threadId: 'native', turnId: 'turn' } },
     ]);
     await adapter.native(new Request('beings://codex/turn/start', { method: 'POST', body: JSON.stringify({
-      threadId: 'native', input: [{ type: 'text', text: 'work' }], approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' },
+      threadId: 'native', input: [{ type: 'text', text: 'work' }], approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox,
     }) }));
     await adapter.cancel('native');
     expect(request.mock.calls.slice(-2)).toEqual([
@@ -209,9 +211,11 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
     'thread/start': { thread: { id: 'native-thread', projectId: 'native-project' } },
     'turn/start': { turn: { id: 'turn', status: 'inProgress' } },
   };
+  const decisions = new Map<string, unknown>();
   wss.on('connection', client => client.on('message', bytes => {
     const request = JSON.parse(bytes.toString());
     if (request.id === undefined) return;
+    if (!request.method) { decisions.set(request.id, request.result); return; }
     calls.push(request);
     client.send(JSON.stringify({ id: request.id, result: replies[request.method] }));
   }));
@@ -225,6 +229,35 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
     await expect(adapter.start('/work', 'Run this')).resolves.toBe('native-thread');
     expect(calls.find(call => call.method === 'thread/start')?.params).toMatchObject({ cwd: '/work', projectId: 'native-project', ephemeral: false });
     expect(calls.find(call => call.method === 'turn/start')?.params.threadId).toBe('native-thread');
+    const dialogs = new ApprovalDialogs(() => {});
+    adapter.confirmApproval = input => dialogs.request(input);
+    const peer = [...wss.clients][0];
+    const ask = (id: string, action: string, extra = {}) => peer.send(JSON.stringify({ id, method: 'item/' + action + '/requestApproval',
+      params: { threadId: 'native-thread', turnId: 'turn', itemId: 'operation', ...extra } }));
+    ask('allow', 'commandExecution', { command: 'pwd' });
+    await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('pwd'));
+    expect(decisions.has('allow')).toBe(false);
+    dialogs.answer(dialogs.current()!.id, true);
+    await vi.waitFor(() => expect(decisions.get('allow')).toEqual({ decision: 'accept' }));
+    ask('deny', 'fileChange', { reason: 'change index.html' });
+    await vi.waitFor(() => expect(dialogs.current()?.message).toContain('文件修改'));
+    dialogs.answer(dialogs.current()!.id, false);
+    await vi.waitFor(() => expect(decisions.get('deny')).toEqual({ decision: 'decline' }));
+    ask('grant', 'permissions', { permissions: { network: { enabled: true }, fileSystem: null } });
+    await vi.waitFor(() => expect(dialogs.current()?.scope).toBe('turn'));
+    dialogs.answer(dialogs.current()!.id, true);
+    await vi.waitFor(() => expect(decisions.get('grant')).toEqual({ permissions: { network: { enabled: true } }, scope: 'turn' }));
+    ask('withdraw', 'commandExecution', { command: 'pwd' });
+    await vi.waitFor(() => expect(dialogs.current()).toBeTruthy());
+    peer.send(JSON.stringify({ method: 'serverRequest/resolved', params: { requestId: 'withdraw', threadId: 'native-thread' } }));
+    await vi.waitFor(() => expect(dialogs.current()).toBeNull());
+    ask('foreign', 'commandExecution', { turnId: 'other-turn' });
+    ask('next', 'commandExecution', { command: 'pwd' });
+    await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('pwd'));
+    expect(decisions.has('foreign')).toBe(false);
+    expect(decisions.has('withdraw')).toBe(false);
+    dialogs.answer(dialogs.current()!.id, false);
+    await vi.waitFor(() => expect(decisions.get('next')).toEqual({ decision: 'decline' }));
   } finally {
     adapter.close(); vi.unstubAllEnvs();
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -301,5 +334,73 @@ it('honors the client command-execution switch even with full access', async () 
     await expect(external.send('native', 'write')).rejects.toThrow('关闭命令执行');
     expect((await external.status()).canExecute).toBe(false);
     external.close();
+  }
+});
+
+it('answers the original DeepSeek approval on its authenticated event stream and releases withdrawn requests', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'town-harness-'));
+  const dialogs = new ApprovalDialogs(() => {});
+  const adapter = new DeepSeekAdapter(home);
+  adapter.permissionMode = () => 'full-access';
+  adapter.confirmApproval = input => dialogs.request(input);
+  let requestId = '';
+  const decisions = new Map<string, unknown>();
+  const server = createServer(async (req, res) => {
+    if (req.url === '/connect') { res.writeHead(303, { 'set-cookie': 'session=fixture' }); res.end(); return; }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { method, payload } = JSON.parse(body);
+    expect(req.headers.cookie).toBe('session=fixture');
+    expect(req.url).toBe('/api/' + method);
+    const args = payload.args;
+    let value: unknown = {};
+    if (method === 'commands/execute') {
+      expect(args.line).toBe('/permission workspace-write');
+      value = { result: { kind: 'success' } };
+    }
+    if (method === 'session/prompt') requestId = args.request.requestId;
+    if (method === 'session/page') value = { records: [
+      { event: { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: 'update homepage' }] } } },
+      { event: { type: 'tool/call', seq: 2, time: 2, data: { callId: 'tool-1', name: 'write', arguments: { path: 'index.html' } } } },
+    ], hasMore: false };
+    if (method === '$events/result') {
+      expect(args.clientId).toBe('client-1');
+      decisions.set(args.eventId, args.outcome);
+    }
+    res.end(JSON.stringify({ result: { ok: true, value } }));
+  });
+  const wss = new WebSocketServer({ server, path: '/api/remote.mux' });
+  wss.on('connection', peer => peer.on('message', bytes => {
+    const { endpoint, streamId } = JSON.parse(bytes.toString());
+    peer.send(JSON.stringify({ type: 'item', streamId, value: endpoint === '$events'
+      ? { type: 'ready', clientId: 'client-1' } : { type: 'baseline', value: { items: [], archivedSessionIds: [] } } }));
+  }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as { port: number };
+  try {
+    await mkdir(path.join(home, 'town-bridge'));
+    await writeFile(path.join(home, 'town-bridge/host.json'), JSON.stringify({ version: 1, pid: process.pid, url: 'http://127.0.0.1:' + address.port + '/connect' }));
+    await adapter.send('d5', 'update homepage');
+    const frame = (value: object) => [...wss.clients][0].send(JSON.stringify({ type: 'item', streamId: 'town-events', value }));
+    const ask = (eventId: string, agentId = 'd5') => frame({ type: 'waterfall', event: 'approval/request', eventId, agentId, request: { toolName: 'write', callId: 'tool-1', reason: 'save homepage' } });
+    for (const [id, allow] of [['allow', true], ['deny', false]] as const) {
+      ask(id);
+      await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('index.html'));
+      expect(decisions.has(id)).toBe(false);
+      dialogs.answer(dialogs.current()!.id, allow);
+      await vi.waitFor(() => expect(decisions.get(id)).toEqual({ kind: 'result', value: allow ? 'allowed-once' : 'rejected' }));
+    }
+    ask('withdraw');
+    await vi.waitFor(() => expect(dialogs.current()?.title).toBe('DeepSeek Harness'));
+    frame({ type: 'cancel', eventId: 'withdraw' });
+    await vi.waitFor(() => expect(dialogs.current()).toBeNull());
+    expect(decisions.has('withdraw')).toBe(false);
+    ask('other', 'native-app');
+    await vi.waitFor(() => expect(decisions.get('other')).toEqual({ kind: 'next' }));
+    expect(dialogs.current()).toBeNull();
+  } finally {
+    adapter.close(); wss.close(); server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
   }
 });

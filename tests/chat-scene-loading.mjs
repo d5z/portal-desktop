@@ -46,7 +46,7 @@ try{
     request.onsuccess=()=>{const db=request.result,tx=db.transaction(['messages','meta'],'readwrite');rows.forEach(row=>tx.objectStore('messages').put(row));tx.objectStore('meta').put({key:'state',lastSeq:102});tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};
   }),cached);
   await page.goto(origin);
-  const frame=page.frameLocator('#chat'),loading=frame.getByRole('status',{name:'正在加载场景对话'});
+  const frame=page.frameLocator('#chat'),loading=frame.getByRole('status',{name:'正在加载对话'});
   await loading.waitFor();
   const first=await nextRequest();
   await page.waitForTimeout(150); // cached scene has time to restore while network remains held
@@ -94,7 +94,7 @@ try{
   mode='empty';
   await page.evaluate(()=>document.querySelector('iframe').src='/loom.html?revision=empty&scene_id=empty&history_scope='+encodeURIComponent(location.origin+'/empty'));
   await frame.locator('.chat-scope-empty').waitFor();
-  assert.match(await frame.locator('.chat-scope-empty').innerText(),/当前场景还没有对话/);
+  assert.match(await frame.locator('.chat-scope-empty').innerText(),/暂无对话记录/);
   assert.equal(await loading.count(),0);
   // Desktop onLoad posts session-select while startup is still reading the outbox.
   // Hold the real IDB result callback so this ordering is deterministic.
