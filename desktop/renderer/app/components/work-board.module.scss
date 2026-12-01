@@ -493,6 +493,9 @@
   &[data-rail='doing']::before {
     background: var(--board-doing);
   }
+  &[data-rail='unclaimed']::before {
+    background: var(--board-over);
+  }
   & + &::after,
   & + .rowMore::after {
     position: absolute;

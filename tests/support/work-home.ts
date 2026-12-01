@@ -9,7 +9,8 @@ import type { WorkUiState } from '../../desktop/renderer/app/models/work-view';
  * where each is read:
  *
  * - `mine`, the tasks that wait for the reader: the group 等你 of the home, by progress;
- * - `doing` and `unclaimed`, the tasks under way and the ones nobody took: the group 正在做 of the home, by progress;
+ * - `doing`, the tasks under way: the group 正在做 of the home, by progress;
+ * - `unclaimed`, the tasks nobody took that were never dispatched: the group 待认领 of the home, by progress;
  * - `all`: the page 全部, behind its filters.
  *
  * This puts the board on that page and answers what to render it with: every row with tasks below it is opened, and so
@@ -38,6 +39,6 @@ export const workRows = (html: string) => [...html.matchAll(/<li class="[^"]*row
  */
 export const workListed = (html: string, view: WorkBoardViewId) => {
   if (view === 'all') return html;
-  const rail = view === 'mine' ? 'waiting' : 'doing';
+  const rail = view === 'mine' ? 'waiting' : view === 'unclaimed' ? 'unclaimed' : 'doing';
   return workRows(workGroup(html, rail)).filter(row => row.rail === rail).map(row => row.row).join('');
 };

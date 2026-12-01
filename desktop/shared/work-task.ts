@@ -2,7 +2,7 @@ import { stripScenePortalNotice } from './scene-portal-context';
 import { stripWorkHere } from './work-here-block';
 
 /**
- * `@task`: everything a Being is told about tasks. Seven verbs and their manual, and beside them the commands about
+ * `@task`: everything a Being is told about tasks. The verbs and their manual, and beside them the commands about
  * goals with a manual of their own. `@work` stays for the page and for the client itself, and no text a Being reads explains it.
  */
 
@@ -11,15 +11,17 @@ export const taskVerbs = {
   note: ['title', 'goal', 'checks', 'origin', 'parent', 'blockedBy', 'priority', 'dueDate', 'projectId', 'goal_id', 'workdir', 'executor', 'item_id', 'touches', 'touches_reason'],
   plan: ['item_id', 'children'],
   dispatch: ['item_id', 'executor', 'instruction', 'touches', 'touches_reason'],
-  end: ['item_id', 'outcome', 'reason', 'handoff', 'detail', 'run_id', 'decision_id', 'at', 'human_check', 'question', 'options', 'recommendation'],
+  end: ['item_id', 'outcome', 'reason', 'handoff', 'detail', 'run_id', 'decision_id', 'at', 'human_check', 'external', 'question', 'options', 'recommendation'],
   verify: ['item_id', 'check', 'result', 'evidence'],
+  show: ['item_id'],
+  'notify-external': ['ref'],
   here: [],
   board: ['view'],
 } as const satisfies Record<string, readonly string[]>;
 export type TaskVerb = keyof typeof taskVerbs;
 
 /**
- * The commands about goals that `@task` takes beside its seven verbs. Each is the `@work` command of the same name:
+ * The commands about goals that `@task` takes beside its verbs. Each is the `@work` command of the same name:
  * `goals` and `goal <id>` read, the others take a JSON object. `create` and `update` are here because they say which
  * goal a task is under (`goal_id`).
  */
@@ -58,24 +60,26 @@ export const taskManual = `被拒照 next_action 做。目标看 @task help goal
 @task note {"title":"做报名页","checks":["可用"]}
 拆：
 @task plan {"children":[{"title":"写表单","checks":["校验"]}]}
-派需项目；无则 @work add-project {"directory":"<绝对路径>"}。回报叫醒可派，接回任务原来的对话。
-派（self 自己做）：
+派需项目；无则 @work add-project {"directory":"<绝对路径>"}。接回任务原来的对话。
+派：
 @task dispatch {"item_id":"…","executor":"self"}
-判（pass 要退出码、sha256 或回执编号）：
+判：
 @task verify {"item_id":"…","check":1,"result":"pass","evidence":"exit 0"}
-交代：done；waiting 带 run_id、decision_id、at 或 human_check:true；ask 带 question 和至少两个 options:[{label,consequence}]；drop 放回，handoff:"any" 给别人接：
+交代 done/waiting/ask/drop。waiting 可带 external:{"kind":"external","ref":"codex:…"}。drop 带 handoff:"any" 交给别人。
 @task end {"item_id":"…","outcome":"drop","reason":"先做急的"}
+@task show {"item_id":"…"}
+@task notify-external {"ref":"codex:…"}
 @task board`;
 
 /**
- * The manual of goals: what `@task help goal` answers. A goal says why and what counts as done, a project says where,
- * and neither needs the other. Its example goes from making a goal to writing its conclusion, every line one to copy.
+ * The manual of goals: what `@task help goal` answers. A goal says why and what counts as done, a project says where.
+ * Its example goes from making a goal (with a project) to writing its conclusion, every line one to copy.
  */
-export const taskGoalManual = `目标管「为什么做、什么算成了」，项目管「在哪儿做」。目标和项目互不依赖：任务可以只有目标、只有项目、都有、都没有。
+export const taskGoalManual = `目标管「为什么做、什么算成了」，项目管「在哪儿做」。目标和项目互不依赖：任务可以只有目标、只有项目、都有、都没有。建目标时带上项目目录：projectId 填已有项目的 id。这个目标下新建、没写项目的任务默认用它。
 调研类目标的任务可以不要项目，workdir 设 none：自己查，自己判，结论写在目标上。
 任务用 goal_id 归到目标下，填 "" 是不归任何目标；子任务跟父任务同一个目标，不用带。
-例子，从建目标到写结论。先建目标：
-@task create-goal {"title":"弄清要不要自建报表","outcome":"有一个能照着办的结论","acceptanceCriteria":["两条路都比过"],"status":"active"}
+例子，从建目标到写结论。先建目标，projectId 换成已有项目的 id；调研、不在目录里做的，去掉 projectId：
+@task create-goal {"title":"弄清要不要自建报表","outcome":"有一个能照着办的结论","acceptanceCriteria":["两条路都比过"],"status":"active","projectId":"proj_…"}
 在目标下记两件不要项目的任务，goal_id 抄上一步返回的 id：
 @task note {"title":"查现成的报表工具","goal_id":"goal_…","workdir":"none","checks":["列出三家的价格和限制"]}
 @task note {"title":"估自建要多久","goal_id":"goal_…","workdir":"none","checks":["有一个按周算的估计"]}

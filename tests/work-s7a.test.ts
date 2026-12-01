@@ -111,7 +111,7 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
     expect(after.map(row => [row.title, row.detail, row.source])).toEqual([
       ['你：不用再等你点头了', '决定已下：这一类以后你自己定', '人确认的'],
       ['你：没有项目的任务里碰到「会被外面看到的」这种事，以后不用先问', '在「规则与设置」里随时可以撤销。', '人确认的'],
-      ['你：决定已下：「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？ → 这一类以后你自己定', '', '人确认的'],
+      ['你：决定已下：「给客户发版本说明」要开工，会碰到「会被外面看到的」这种事。要做的是：给客户发版本说明。可以吗？ → 这一类以后你自己定', expect.stringMatching(/^item_id work_[0-9a-f-]+，run_id self_[0-9a-f-]+。下一步直接 @task verify 再 @task end，不用再 @task dispatch。$/), '人确认的'],
       // What the system judged and what it started are the system's word, not a person's and not the doer's (S7b 1.3).
       ['系统：不用先问你，可以开工', '开工会碰到「会被外面看到的」这种事。依据：你之前答过「这一类以后你自己定」。', '系统记下的'],
       ['系统：开始执行：Being 自己做', '', '系统记下的'],

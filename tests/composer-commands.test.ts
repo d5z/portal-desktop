@@ -97,8 +97,8 @@ it('teaches /work the seven verbs of @task and nothing of @work, without leaking
   const request = withComposerCommandContext(text, false);
   // The manual a Being reads with `@task help`, word for word, and the seven verbs by name.
   expect(request).toContain(taskManual);
-  expect(request).toContain(`七个动词 ${Object.keys(taskVerbs).join('、')}`);
-  expect(Object.keys(taskVerbs)).toEqual(['note', 'plan', 'dispatch', 'end', 'verify', 'here', 'board']);
+  expect(request).toContain(`九个动词 ${Object.keys(taskVerbs).join('、')}`);
+  expect(Object.keys(taskVerbs)).toEqual(['note', 'plan', 'dispatch', 'end', 'verify', 'show', 'notify-external', 'here', 'board']);
   // Project registration is the one @work command in the task manual.
   expect(request).toContain('@work add-project');
   for (const gone of ['内置 Subagent（internal）', 'acceptanceCriteria', 'create-goal', 'automate', 'scene_id']) expect(request).not.toContain(gone);

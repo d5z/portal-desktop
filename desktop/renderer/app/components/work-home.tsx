@@ -7,7 +7,7 @@ import styles from './work-board.module.scss';
 
 const lenses: WorkLens[] = ['progress', 'goals'];
 const flip = (list: readonly string[], id: string) => list.includes(id) ? list.filter(row => row !== id) : [...list, id];
-const some = (rows: WorkHomeRows) => rows.waiting.length + rows.doing.length + rows.done.length;
+const some = (rows: WorkHomeRows) => rows.waiting.length + rows.doing.length + rows.unclaimed.length + rows.done.length;
 
 const Fold = ({ open }: { open: boolean }) => <svg className={styles.foldMark} data-open={open || undefined} width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
   <path d="M4 2.2 8.6 6 4 9.8Z" />
@@ -39,7 +39,7 @@ export function WorkBarLinks({ board, notes }: { board: WorkBoardModel; notes: W
  */
 export function WorkHomeBar({ board, home, notes }: { board: WorkBoardModel; home: WorkHome; notes: WorkBarNotes }) {
   return <div className={styles.homeBar}>
-    <p className={styles.homeStatus} role="status">{words.status(home.waiting.length, home.moving)}</p>
+    <p className={styles.homeStatus} role="status">{words.status(home.waiting.length, home.moving, home.parked)}</p>
     <div className={styles.barRest}>
       <WorkBarLinks board={board} notes={notes} />
       <span className={styles.barEnd}>
@@ -195,6 +195,7 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
         {home.waiting.length ? group('waiting', words.waiting, home.waiting.length, rows(home.waiting, 'waiting'))
           : home.moving ? <p className={styles.quiet} role="status">{words.nothingWaiting}</p> : null}
         {(!!home.doing.length || !!bare) && group('doing', words.doing, home.moving, rows(home.doing, 'doing'), bare)}
+        {!!home.unclaimed.length && group('unclaimed', words.unclaimed, home.parked, rows(home.unclaimed, 'unclaimed'))}
         {!!home.done.length && group('done', words.done, home.done.length, recent(home.done, 'done'))}
       </>;
     }
@@ -211,7 +212,7 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
               : <span id={`work-group-${id}`} className={styles.goalName}>{goal.title}</span>}
             {count && <span className={styles.groupCount}>{count}</span>}
           </h2>
-          {!shut && !!some(under) && <ul className={styles.rows}>{[...rows(under.waiting, id), ...rows(under.doing, id), ...recent(under.done, id)]}</ul>}
+          {!shut && !!some(under) && <ul className={styles.rows}>{[...rows(under.waiting, id), ...rows(under.doing, id), ...rows(under.unclaimed, id), ...recent(under.done, id)]}</ul>}
           {!shut && (!some(under) || add) && <p className={styles.groupFoot}>
             {!some(under) && <span>{under.under ? words.allOver : words.noTask}</span>}
             {add && <button type="button" className={styles.link} onClick={() => onAdd(id)}>{words.add}</button>}
@@ -219,7 +220,7 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
         </section>;
       })}
       {!!some(home.loose) && group('loose', words.loose, workHomeCount(home.loose),
-        [...rows(home.loose.waiting, 'loose'), ...rows(home.loose.doing, 'loose'), ...recent(home.loose.done, 'loose')])}
+        [...rows(home.loose.waiting, 'loose'), ...rows(home.loose.doing, 'loose'), ...rows(home.loose.unclaimed, 'loose'), ...recent(home.loose.done, 'loose')])}
       {!!home.otherGoals && <p className={styles.quiet}>{onGoal
         ? <button type="button" className={styles.link} onClick={() => onGoal('')}>{words.otherGoals(home.otherGoals)}</button>
         : words.otherGoals(home.otherGoals)}</p>}

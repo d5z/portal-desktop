@@ -278,8 +278,7 @@ describe('1.4 派给自己: a run the Being does itself', () => {
     // The system wrote both ends of the run down: neither is the Being's own account of the work (S7b 1.3).
     expect((await eventsOf(id, 'run_started'))).toMatchObject([{ runId: run.task_id, title: '开始执行：Being 自己做', source: 'external_receipt', requestedBy: { kind: 'being' } }]);
     // While the Being is on it nothing else runs it, and the answer says why.
-    expect(await refusal(command('run', { item_id: id, executor: 'self' }))).toEqual({ error: '已有运行尚未结束。', retryable: true,
-      next_action: `这件任务你自己正在做（${run.task_id}）。先用 @task end 交代它的去向，再派给执行器` });
+    expect(await command('run', { item_id: id, executor: 'self' })).toMatchObject({ status: 'started', executor: 'self', task_id: run.task_id, reused: true });
     expect(await refusal(command('run', { item_id: id, executor: 'codex', request_id: 'codex-too' }))).toMatchObject({ error: '已有运行尚未结束。', retryable: true });
     // A run of its own is not something to wait for: no executor will hand anything back.
     await expect(command('end', { item_id: id, outcome: 'waiting', run_id: run.task_id })).rejects.toThrow('是你自己在做的这一次');

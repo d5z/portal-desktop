@@ -397,6 +397,8 @@ describe('§2 @task and @work on goals', () => {
     expect(taskManual.split('\n')[0]).toContain('目标看 @task help goal');
     expect(await network.task('help goal')).toBe(taskGoalManual);
     expect(taskGoalManual).toContain('目标和项目互不依赖');
+    expect(taskGoalManual).toMatch(/"projectId":"proj_…"/);
+    expect(taskGoalManual).toContain('这个目标下新建、没写项目的任务默认用它');
     expect(taskGoalManual).toMatch(/调研类目标的任务可以不要项目，workdir 设 none/);
     expect(taskGoalManual).toContain('关目标要写结论，成了什么或者查明了什么，不写会被拒：');
     // The whole way is in it, in order: a goal, two tasks with no project under it, each judged and ended, the goal closed with what came of it.
@@ -408,7 +410,6 @@ describe('§2 @task and @work on goals', () => {
     expect(taskGoalManual).toContain('人新建、没指定负责人的目标，你可以在对话里问一句要不要接，不要自己开工。');
     expect(JSON.parse(taskGoalManual.split('\n').filter(line => line.startsWith('@task update-goal {'))[1].slice('@task update-goal '.length))).toEqual({ goal_id: 'goal_…', owner: { kind: 'being' } });
     for (const line of taskGoalManual.split('\n').filter(row => row.startsWith('@task note '))) expect(JSON.parse(line.slice('@task note '.length))).toMatchObject({ workdir: 'none', goal_id: 'goal_…' });
-    expect(taskGoalManual).not.toMatch(/projectId|项目目录/);
   });
 
   it('goes the way the page on goals shows, command for command', async () => {
