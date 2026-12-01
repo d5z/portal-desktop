@@ -321,7 +321,7 @@ try {
     check(`第 1 条 · 带 handoff 的那一行，理由句是：${givenLines.join(' ｜ ')}`, givenLines.length === 1 && givenLines[0] === `交出来等人接：${givenReason}。还没有人负责，打开它交给自己或别人`);
     check(`第 1 条 · 不带 handoff 的那一行，理由句没变：${keptLines.join(' ｜ ')}`, keptLines.length === 1 && keptLines[0] === `放回排队：${keptReason}`);
     const words = [flat(await rowOf('核对报名表的导出').innerText()).split(' ')[0], flat(await rowOf('整理上次活动的照片').innerText()).split(' ')[0]];
-    check(`第 1 条 · 两行的状态词都还是「排队中」：${words.join('、')}`, words.every(word => word === '排队中'));
+    check(`第 1 条 · 交出来的那行状态词是「待认领」，只说放回的那行还是「排队中」（UX7 起没人负责就叫待认领）：${words.join('、')}`, words[0] === '待认领' && words[1] === '排队中');
     await view('待认领');
     await page.waitForTimeout(600);
     await shot('13-board-unclaimed', '看板 · 待认领：交出来的那件在这里');
