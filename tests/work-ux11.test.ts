@@ -138,6 +138,7 @@ describe('A2 add-project closes the chooser when the wait expires', () => {
       onDestroy?: () => void;
     }
     let dialogParent: FakeChooser | undefined;
+    const logs: string[] = [];
     const chooser = createProjectChooser({
       BrowserWindow: FakeChooser,
       showOpenDialog: parent => new Promise(resolve => {
@@ -145,7 +146,7 @@ describe('A2 add-project closes the chooser when the wait expires', () => {
         parent.onDestroy = () => resolve({ canceled: true, filePaths: [] });
       }),
       owner: () => owner,
-      log: () => {},
+      log: detail => logs.push(detail),
     });
     network.chooseProject = chooser.chooseProject;
     network.cancelProjectChoice = chooser.cancelProjectChoice;
@@ -158,6 +159,8 @@ describe('A2 add-project closes the chooser when the wait expires', () => {
     expect(reply).toMatchObject({ ok: false, error: 'timeout' });
     expect(reply.message).toContain('已关闭，没有登记');
     await Promise.resolve();
+    const parsed = logs.map(line => JSON.parse(line) as { event: string; result: string | null });
+    expect(parsed.map(row => `${row.event}:${row.result ?? ''}`)).toEqual(['opened:', 'closed:timeout']);
   });
 });
 

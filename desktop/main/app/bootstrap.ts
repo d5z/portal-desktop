@@ -205,10 +205,12 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.log = (context, detail) => errorLog.info(context, detail);
     // What the scheduler says outside a turn goes out the way a gate message does: as a chat send of the proxy.
     workNetwork.chat = (endpoint, sceneId, person) => chat.proxy.clientChat(endpoint, sceneId, person);
-    // showOpenDialog has no close method. The dialog stays parented to a visible window; destroying that window dismisses it.
+    // showOpenDialog has no close method. The sheet is cancelled through the macOS panel, then the
+    // window it was parented to is closed. activate() lets that close finish while another app is in front.
     const projectChooser = createProjectChooser({
       BrowserWindow, showOpenDialog: (parent, options) => dialog.showOpenDialog(parent, options),
       owner: () => lifecycle.window, log: detail => errorLog.info('work-project-dialog', detail),
+      activate: () => app.focus({ steal: true }),
     });
     workNetwork.chooseProject = projectChooser.chooseProject;
     workNetwork.cancelProjectChoice = projectChooser.cancelProjectChoice;

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { writeRuntimeBundle } from './runtime-bundle.mjs';
 import { mkdir, copyFile, access, chmod, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -31,4 +32,5 @@ if (binaryExists) {
   await preparePortalRuntime();
   await writeRuntimeBundle();
 }
+if (process.platform === 'darwin') execFileSync(process.execPath, [path.resolve('scripts/build-mac-panel.mjs')], { stdio: 'inherit' });
 console.log('Prepared local Loom assets (no CDN requests).');
