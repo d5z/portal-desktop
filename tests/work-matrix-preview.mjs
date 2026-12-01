@@ -129,8 +129,8 @@ try {
   });
   await take({
     name: 'home-goals-donegoal', query: 'case=multi', star: true,
-    ready: async () => { await goals(); await button('做完的目标').click(); await page.getByRole('button', { name: /^把客服邮箱迁到新域名/ }).waitFor(); },
-    focus: () => scroll(button('做完的目标')),
+    ready: async () => { await goals(); await button('三月前把新版官网上线').click(); await page.locator('nav[aria-label="目标列表"] summary', { hasText: /^已做完/ }).first().click(); await page.getByRole('button', { name: /^把客服邮箱迁到新域名/ }).waitFor(); },
+    focus: () => scroll(page.locator('nav[aria-label="目标列表"] summary', { hasText: /^已做完/ }).first()),
   });
   await take({
     name: 'home-goals-ungrouped', query: 'case=multi', star: true,
