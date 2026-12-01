@@ -123,7 +123,7 @@ const event = (seq: number, type: WorkEvent['type'], fields: Partial<WorkEvent> 
 const none = { events: [], decisions: [], items: [] };
 
 describe('S7b 1.1 a task given away says so in its reason', () => {
-  it('begins 「交出来等人接：」 when the put-back carried handoff:"any", and 「放回排队：」 when it did not; the state word is 排队中 in both', async () => {
+  it('begins 「交出来等人接：」 when the put-back carried handoff:"any", and 「放回排队：」 when it did not; nobody responsible reads 待认领, and a Being who kept it reads 排队中', async () => {
     const { atTask, board, note, self, person, read, eventsOf } = await liveBoard();
     const given = await note('整理上次活动的照片'), kept = await note('核对报名名单');
     expect(await self(given)).toMatchObject({ ok: true, label: '在做' });
@@ -140,7 +140,12 @@ describe('S7b 1.1 a task given away says so in its reason', () => {
     const html = show(board, 'all');
     expect(reasons(cards(html).get('整理上次活动的照片')!)).toEqual([`交出来等人接：${reason}。还没有人负责，打开它交给自己或别人`]);
     expect(reasons(cards(html).get('核对报名名单')!)).toEqual(['放回排队：先做急的，下午接着做']);
-    expect([...cards(html).values()].map(card => [/data-state="([^"]*)"/.exec(card)![1], /<span class="[^"]*state[^"]*" data-state="queued">.*?<\/svg>([^<]*)</s.exec(card)?.[1]])).toEqual([['queued', '排队中'], ['queued', '排队中']]);
+    const stateWord = (title: string) => {
+      const card = cards(html).get(title)!;
+      return [/data-state="([^"]*)"/.exec(card)![1], /<span class="[^"]*state[^"]*" data-state="queued">.*?<\/svg>([^<]*)</s.exec(card)?.[1]];
+    };
+    expect(stateWord('整理上次活动的照片')).toEqual(['queued', '待认领']);
+    expect(stateWord('核对报名名单')).toEqual(['queued', '排队中']);
     // The record keeps that it was given away as a field of the update, and the item keeps it with where its last turn went.
     expect((await eventsOf(given)).filter(row => row.type === 'turn_ended').map(row => [row.outcome, row.handoff, row.title])).toEqual([['putback', 'any', '先不做了，放回去']]);
     expect((await eventsOf(kept)).filter(row => row.type === 'turn_ended').map(row => [row.outcome, row.handoff, row.title])).toEqual([['putback', undefined, '先不做了，放回去']]);

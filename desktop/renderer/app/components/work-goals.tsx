@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../shared/icons/icon';
 import { workGoalNeedsConclusion, type WorkGoal, type WorkGoalFields, type WorkGoalOwnerDraft } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
-import { workGoalTold, workLookTogether, workOwnerLabel, workToldText, type WorkTaskView } from '../models/work-board';
+import { workGoalTold, workLookTogether, workOwnerLabel, workToldText, workToldWhy, type WorkTaskView } from '../models/work-board';
 import type { WorkEvent } from '../models/work-view';
 import styles from './work.module.scss';
 
@@ -113,6 +113,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
   const look = goal ? workLookTogether(goal.owner) : '';
   const told = goal ? workGoalTold(events, goal) : undefined;
   const toldName = goal?.owner.kind === 'being' ? goal.owner.display?.trim() || undefined : undefined;
+  const toldWhy = told?.error && toldName ? workToldWhy(told.error, toldName, told.retrying) : undefined;
   const actions = <div className={styles.goalActions}>
     {!goal && <>
       <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => { setWho('unclaimed'); begin(); }}>新建目标</button>
@@ -189,6 +190,11 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
                 <button type="submit" className={styles.primaryButton} disabled={busy || who === goal.owner.kind}>交接</button>
               </form>}
             </header>
+            {toldWhy && <details>
+              <summary>{toldWhy.summary}</summary>
+              <p>{toldWhy.text}</p>
+              {toldWhy.action && <p>{toldWhy.action}</p>}
+            </details>}
             {goal.outcome && <p className={styles.itemDescription}>{goal.outcome}</p>}
             {!!goal.acceptanceCriteria.length && <><h3>怎么算达成</h3><ul>{goal.acceptanceCriteria.map((value, index) => <li key={index}>{value}</li>)}</ul></>}
             {goal.history.length > 1 && <details className={styles.planHistory}>

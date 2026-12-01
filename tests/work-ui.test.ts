@@ -424,7 +424,10 @@ describe('Work board', () => {
     for (const state of Object.keys(workUiStates) as WorkUiState[]) {
       const mark = new RegExp(`<span[^>]*data-state="${state}"[^>]*>(<svg.*?</svg>)([^<]+)</span>`, 's').exec(html);
       expect(mark, state).not.toBeNull();
-      expect(mark![2]).toBe(workUiStates[state]);
+      if (state === 'queued') {
+        expect(card(html, '整理上季度的客户反馈')).toMatch(/<span[^>]*data-state="queued"[^>]*>.*?<\/svg>待认领</s);
+        expect(card(html, '写三月版本的发布说明')).toMatch(/<span[^>]*data-state="queued"[^>]*>.*?<\/svg>排队中</s);
+      } else expect(mark![2]).toBe(workUiStates[state]);
       expect(mark![1]).toContain('aria-hidden="true"');
       shapes.add(mark![1]);
     }

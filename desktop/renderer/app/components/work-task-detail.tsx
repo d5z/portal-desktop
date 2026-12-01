@@ -3,6 +3,7 @@ import {
   workAllPassed, workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
+import { workHomeWords } from '../models/work-home';
 import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
 import { WorkChecks } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
@@ -154,7 +155,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       <div className={styles.detailFacts}>
         <WorkStateMark state={task.state} label={task.label} />
         <WorkOwnerButton task={task} always onClick={() => setPanel(panel === 'handoff' ? undefined : 'handoff')} />
-        <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)} · 已经跑了 {task.rounds} 轮</span>
+        <span className={styles.meta}>最后动作 {workClock(task.lastActionAt)}{task.rounds > 0 ? ` · 已经跑了 ${task.rounds} 轮` : ''}</span>
         {/* The goal is the task's own, whatever project it is done in, or none. */}
         {(!!goals.length || host.newGoal) && <button type="button" className={styles.link}
           aria-expanded={panel === 'goal'} onClick={() => setPanel(panel === 'goal' ? undefined : 'goal')}>{task.goal ? '换目标…' : '归到一个目标…'}</button>}
@@ -270,7 +271,7 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
             </> : <p className={styles.empty}>还没写。没有标准，之后就没法逐条检查——在下面加第一条。</p>}
           {!closed && <form className={styles.inline} onSubmit={event => submit(event, criterion, text => board.addCriterion(item.id, text), () => setCriterion(''))}>
             <input aria-label="加一条标准" value={criterion} maxLength={300} disabled={board.busy} placeholder="加一条：做到什么才算完" onChange={event => setCriterion(event.target.value)} />
-            <button type="submit" disabled={board.busy || !criterion.trim()}>加一条</button>
+            <button type="submit" disabled={board.busy || !criterion.trim()}>{workHomeWords.goalDraft.another(item.criteria?.length || 0)}</button>
           </form>}
           {!closed && <p className={styles.hint}>只能加，不能改：改了，之前的检查就对不上了。</p>}
         </dd></div>

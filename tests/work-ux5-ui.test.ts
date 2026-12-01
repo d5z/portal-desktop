@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkBoardView } from '../desktop/renderer/app/components/work-board';
 import { WorkGoalsPanel } from '../desktop/renderer/app/components/work-goals';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { WorkBoardModel, workClock, workLookTogether, workToldText, type WorkBoardData, type WorkTold } from '../desktop/renderer/app/models/work-board';
+import { WorkBoardModel, workClock, workLookTogether, workToldText, workToldWhy, type WorkBoardData, type WorkTold } from '../desktop/renderer/app/models/work-board';
 import { workSampleCases } from '../desktop/renderer/app/models/work-view-fixtures';
 import type { WorkEvent } from '../desktop/shared/work';
 
@@ -61,7 +61,14 @@ describe('SPEC-UX5 2 a receipt names the Being who is responsible', () => {
     expect(workToldText(told())).toBe(`已告诉 Being · ${workClock(NOW)}`);
     expect(workToldText({ retrying: false }, '阿青')).toBe('正在告诉阿青…');
     expect(workToldText({ retrying: false })).toBe('正在告诉 Being…');
-    expect(workToldText({ error: '连不上。', retrying: true }, '阿青')).toBe('还没有告诉到阿青：连不上。过一会儿会自动再试。');
+    expect(workToldText({ error: '连不上。', retrying: true }, '阿青')).toBe('还没有告诉到阿青');
+    expect(workToldWhy('连不上。', '阿青', true)).toEqual({ summary: '为什么没告诉到', text: '连不上。过一会儿会自动再试。', action: undefined });
+    const untold = '不知道该在哪个对话里告诉 Being：这个目标下还没有 Being 在对话里处理过的任务，旁边也没有开着的对话。';
+    expect(workToldWhy(untold, '阿青')).toEqual({
+      summary: '为什么没告诉到',
+      text: '这个目标下还没有阿青在对话里处理过的任务，也没有开着的对话。不知道该在哪个对话里告诉阿青：这个目标下还没有阿青在对话里处理过的任务，旁边也没有开着的对话。',
+      action: '在阿青开着对话时点「改一改」再保存一次，就会告诉到。',
+    });
     expect(workToldText({ error: '连不上。', retrying: true })).toBe('还没有告诉到 Being：连不上。过一会儿会自动再试。');
     expect(workLookTogether({ kind: 'being', display: '阿青' })).toBe('让阿青一起看');
     expect(workLookTogether({ kind: 'human', display: '你' })).toBe('让 Being 一起看');

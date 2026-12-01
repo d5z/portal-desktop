@@ -8,6 +8,7 @@ import { workNamed, type WorkGoal } from './work-view';
  * Every word the home says of its own, in one place (SPEC-UX3 5). What a row says about its task is not here: that is
  * the task contract's sentence, and the row shows it as given.
  */
+const nothingWaiting = '现在没有等你的事';
 export const workHomeWords = {
   lens: { progress: '按进度', goals: '按目标' } satisfies Record<WorkLens, string>,
   lensLabel: '看法',
@@ -16,7 +17,7 @@ export const workHomeWords = {
   done: '刚做完',
   loose: '没归到目标',
   doneGoals: '做完的目标',
-  nothingWaiting: '现在没有等你的事',
+  nothingWaiting,
   noTask: '还没有任务',
   allOver: '下面的事都结束了，写个结论就能标记完成',
   add: '在这件事下加一项',
@@ -35,7 +36,8 @@ export const workHomeWords = {
     outcome: '要做到什么',
     criteria: '验收条件（可选）',
     criterion: (index: number) => `验收条件 ${index}`,
-    another: '再加一条',
+    /** 0 条时「加一条」，已经有一条以后才是「再加一条」（SPEC-UX7 3）. */
+    another: (count: number) => count > 0 ? '再加一条' : '加一条',
     who: '谁来推进',
     mine: '我',
     being: 'Being',
@@ -58,8 +60,11 @@ export const workHomeWords = {
   /** Who the task is with, on the second line of a row, when it is not the reader (SPEC-UX4 6). A Chinese name sits against 交给; a Latin name keeps the space (SPEC-UX6 2). */
   with: (owner: string) => workNamed('交给', owner),
   list: '任务列表',
-  /** What is on the reader, and what is under way, in one sentence. A part that counts nothing is left out. */
-  status: (waiting: number, doing: number) => [waiting && `${waiting} 件在等你`, doing && `${doing} 件在做`].filter(Boolean).join(' · ') || '现在没有在等你或在做的事',
+  /**
+   * What is on the reader, and what is under way, in one sentence. A part that counts nothing is left out.
+   * With both at nothing the title is `nothingWaiting`, so the list under it does not say the same thing again (SPEC-UX7 4).
+   */
+  status: (waiting: number, doing: number) => [waiting && `${waiting} 件在等你`, doing && `${doing} 件在做`].filter(Boolean).join(' · ') || nothingWaiting,
   /** How many tasks a group has. It counts tasks, never rows: a task that is listed under the one it is below is counted too (SPEC-UX4 12b 1). */
   count: (tasks: number) => `${tasks} 件`,
   more: (rows: number) => `还有 ${rows} 件`,

@@ -443,7 +443,7 @@ describe('SPEC-UX3 §5 the way the home is read is the reader\'s, and is kept', 
       nothingWaiting: '现在没有等你的事', noTask: '还没有任务', add: '在这件事下加一项', confirm: '确认完成', all: '全部任务', openDetail: '打开详情',
     });
     expect([workHomeWords.status(3, 2), workHomeWords.status(3, 0), workHomeWords.status(0, 2), workHomeWords.status(0, 0)])
-      .toEqual(['3 件在等你 · 2 件在做', '3 件在等你', '2 件在做', '现在没有在等你或在做的事']);
+      .toEqual(['3 件在等你 · 2 件在做', '3 件在等你', '2 件在做', '现在没有等你的事']);
     expect([workHomeWords.goal(2, 3, 8), workHomeWords.goal(0, 3, 8), workHomeWords.goal(2, 0, 0), workHomeWords.goal(0, 0, 0)]).toEqual(['2 件等你 · 做完 3/8', '做完 3/8', '2 件等你', '']);
     expect([workHomeWords.count(3), workHomeWords.more(6), workHomeWords.below(2), workHomeWords.checks(2, 3), workHomeWords.checks(0, 0)]).toEqual(['3 件', '还有 6 件', '含 2 件子任务', '检查 2/3 通过', '没有检查项']);
     // The component that draws the home writes no word of its own: what it prints is from there, or is the task's.
@@ -558,7 +558,7 @@ describe('SPEC-UX3 §2 the home on the page', () => {
     expect(await status('work_sample_tax')).toBe('1 件在等你');
     expect(await status('work_sample_csv', 'work_sample_sms')).toBe('2 件在做');
     // Only something that was done: neither part counts anything.
-    expect(await status('work_sample_safari')).toBe('现在没有在等你或在做的事');
+    expect(await status('work_sample_safari')).toBe('现在没有等你的事');
   });
 
   it('by progress: 等你 and 正在做 whole, 刚做完 three rows and a line that shows the rest, and only tasks', async () => {
@@ -1208,8 +1208,8 @@ describe('§3 before anything was sent', () => {
     const { board } = await liveBoard({ goals: sample.goals });
     const withGoal = render(board);
     expect(withGoal).not.toContain('这里放你和 Being 手上的事');
-    expect(said(/<p class="[^"]*homeStatus[^"]*" role="status">(.*?)<\/p>/s.exec(withGoal)![1])).toBe('现在没有在等你或在做的事');
-    expect(withGoal).toMatch(/<p class="[^"]*quiet[^"]*" role="status">现在没有等你的事<\/p>/);
+    expect(said(/<p class="[^"]*homeStatus[^"]*" role="status">(.*?)<\/p>/s.exec(withGoal)![1])).toBe('现在没有等你的事');
+    expect(withGoal).not.toMatch(/<p class="[^"]*quiet[^"]*" role="status">现在没有等你的事<\/p>/);
     // A goal with no task is named after 正在做, so that way of reading still shows it (SPEC-UX4 12b 3).
     expect(withGoal).toMatch(/data-group="doing"/);
     expect(withGoal).toContain('还没有任务的目标：');

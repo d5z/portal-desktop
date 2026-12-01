@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { workAgo, workCatchUpLink, type WorkBoardData, type WorkBoardModel, type WorkDispatchDraft, type WorkLens, type WorkPerson } from '../models/work-board';
+import { workAgo, workBeingName, workCatchUpLink, type WorkBoardData, type WorkBoardModel, type WorkDispatchDraft, type WorkLens, type WorkPerson } from '../models/work-board';
 import { workHomeCount, workHomeWords as words, workPeek, workReasonNamesOwner, workRove, workRoveStop, type WorkHome, type WorkHomeRow, type WorkHomeRows } from '../models/work-home';
 import { workFirstSentence } from '../models/work-view';
 import { WorkDispatch, type WorkDispatched } from './work-dispatch';
@@ -195,7 +195,7 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
       </p>;
       return <>
         {home.waiting.length ? group('waiting', words.waiting, home.waiting.length, rows(home.waiting, 'waiting'))
-          : <p className={styles.quiet} role="status">{words.nothingWaiting}</p>}
+          : home.moving ? <p className={styles.quiet} role="status">{words.nothingWaiting}</p> : null}
         {(!!home.doing.length || !!bare) && group('doing', words.doing, home.moving, rows(home.doing, 'doing'), bare)}
         {!!home.done.length && group('done', words.done, home.done.length, recent(home.done, 'done'))}
       </>;
@@ -261,12 +261,12 @@ export function WorkHomeList({ board, home, now, fresh, initial, plain = false, 
   return <div ref={list} className={styles.homeList} role="group" aria-label={words.list} onKeyDown={rove}>{draw(stop, [])}<p className={styles.homeEnd}><button type="button" className={styles.link} onClick={() => board.show('all')}>{words.all}<span aria-hidden="true"> ›</span></button></p></div>;
 }
 
-/** Who a new goal is given to. 「我」 is the reader, 「Being」 the Being of this page, 「先放着」 nobody yet. */
+/** Who a new goal is given to. 「我」 is the reader, the Being of this page by `workBeingName`, 「先放着」 nobody yet. */
 export function workCreateOwner(who: 'human' | 'being' | 'unclaimed', people: readonly WorkPerson[]) {
   if (who === 'human') return { kind: 'human' as const, display: words.goalDraft.reader };
   if (who === 'unclaimed') return { kind: 'unclaimed' as const };
   const being = people.find(person => person.kind === 'being');
-  return { kind: 'being' as const, ...(being?.id ? { id: being.id } : {}), display: being?.display || words.goalDraft.being };
+  return { kind: 'being' as const, ...(being?.id ? { id: being.id } : {}), display: workBeingName(being?.display) };
 }
 
 /**
@@ -328,13 +328,13 @@ function WorkGoalDraft({ board, people, busy, onSaved }: { board: WorkBoardModel
       <legend>{draft.criteria}</legend>
       {criteria.map((value, index) => <input key={index} aria-label={draft.criterion(index + 1)} maxLength={300} value={value} disabled={busy}
         onChange={event => setCriteria(criteria.map((row, at) => at === index ? event.target.value : row))} />)}
-      <button type="button" className={styles.link} disabled={busy} onClick={() => setCriteria([...criteria, ''])}>{draft.another}</button>
+      <button type="button" className={styles.link} disabled={busy} onClick={() => setCriteria([...criteria, ''])}>{draft.another(criteria.length)}</button>
     </fieldset>
     <fieldset className={styles.who}>
       <legend>{draft.who}</legend>
       {(['human', 'being', 'unclaimed'] as const).map(value => <label key={value}>
         <input type="radio" name="work-create-who" checked={who === value} disabled={busy} onChange={() => setWho(value)} />
-        {value === 'human' ? draft.mine : value === 'being' ? draft.being : draft.later}
+        {value === 'human' ? draft.mine : value === 'being' ? workBeingName(people.find(person => person.kind === 'being')?.display) : draft.later}
       </label>)}
     </fieldset>
     <div className={styles.panelActions}>

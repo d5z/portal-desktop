@@ -380,7 +380,12 @@ describe('the page', () => {
     const data = workSample(NOW);
     const tasks = data.items.map(row => workTaskView(data, row));
     expect(new Set(tasks.map(task => task.state))).toEqual(new Set(Object.keys(workUiStates)));
-    for (const task of tasks) expect(task.label).toBe(workUiStates[task.state]);
+    for (const task of tasks) {
+      const unowned = task.state === 'queued' && (!task.item.owner || task.item.owner.kind === 'unclaimed');
+      expect(task.label).toBe(unowned ? '待认领' : workUiStates[task.state]);
+    }
+    expect(tasks.find(task => task.item.title === '整理上季度的客户反馈')!.label).toBe('待认领');
+    expect(tasks.find(task => task.item.title === '写三月版本的发布说明')!.label).toBe('排队中');
     const order = (rows: typeof tasks) => rows.map(task => workUiStateOrder[task.state]);
     const open = workViewTasks(tasks, 'all', { state: 'open', owner: '', project: '', goal: '' });
     expect(order(open)).toEqual([...order(open)].sort((a, b) => a - b));

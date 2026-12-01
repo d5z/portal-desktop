@@ -110,18 +110,47 @@ export function workGoalTold(events: readonly WorkEvent[], goal: Pick<WorkGoal, 
   const wake = goal.owner.kind !== 'being' ? undefined : events.filter(event => event.cause?.kind === 'goal' && event.cause.ref === goal.id && event.wake).at(-1)?.wake;
   return wake && { at: wake.at, error: wake.at ? undefined : wake.error, retrying: !wake.at && wake.retryAt !== undefined };
 }
+/** The Being's display name. With none, the page keeps saying Being (SPEC-UX7 2). */
+export function workBeingName(name?: string) {
+  const who = name?.trim();
+  return who || 'Being';
+}
+/**
+ * The failure that means a goal was not told: nothing under it was handled in a conversation, and none is open.
+ * The task service writes Being here; the page swaps in the display name.
+ */
+const workGoalUntold = /这个目标下还没有\s*Being\s*在对话里处理过的任务，旁边也没有开着的对话/;
 /**
  * The line that says it, under a decision that was answered and under a goal that is a Being's.
  * `name` is the display name of the Being who is responsible. Without one, the line keeps saying Being (SPEC-UX5 2).
+ * With a name and an error, the line is only the short sentence. The error is folded under 「为什么没告诉到」 (SPEC-UX7 1).
  */
 export const workToldText = (told: WorkTold, name?: string) => {
   const who = name?.trim();
   const toldLine = who ? `已告诉${who}` : '已告诉 Being';
   const missed = who ? `还没有告诉到${who}` : '还没有告诉到 Being';
   const telling = who ? `正在告诉${who}…` : '正在告诉 Being…';
-  return told.at ? `${toldLine} · ${workClock(told.at)}`
-    : told.error ? `${missed}：${told.error.replace(/[。.！!\s]+$/, '')}。${told.retrying ? '过一会儿会自动再试。' : ''}` : telling;
+  if (told.at) return `${toldLine} · ${workClock(told.at)}`;
+  if (!told.error) return telling;
+  if (who) return missed;
+  return `${missed}：${told.error.replace(/[。.！!\s]+$/, '')}。${told.retrying ? '过一会儿会自动再试。' : ''}`;
 };
+/**
+ * What is folded under 「为什么没告诉到」 when a named Being was not told (SPEC-UX7 1). The original is kept word for
+ * word, with Being replaced by this Being's name. The plain sentence and the action are only for the failure that
+ * names no conversation. Absent when there is no name: that line still carries the error itself.
+ */
+export function workToldWhy(error: string, name: string, retrying = false): { summary: string; text: string; action?: string } {
+  const who = workBeingName(name);
+  const original = workSitName(error.replace(/[。.！!\s]+$/, '').replace(/Being/g, who), who);
+  const specific = workGoalUntold.test(error);
+  const plain = specific ? workNamed('这个目标下还没有', who, '在对话里处理过的任务，也没有开着的对话。') : '';
+  return {
+    summary: '为什么没告诉到',
+    text: `${plain}${original}。${retrying ? '过一会儿会自动再试。' : ''}`,
+    action: specific ? workNamed('在', who, '开着对话时点「改一改」再保存一次，就会告诉到。') : undefined,
+  };
+}
 /** 「让 … 一起看」: the Being's name when that Being is responsible, and the plain sentence when nobody of that kind is (SPEC-UX5 2). */
 export const workLookTogether = (owner: { kind: string; display?: string } | undefined) => {
   const who = owner?.kind === 'being' ? owner.display?.trim() : '';
@@ -169,6 +198,13 @@ export const workUnclaimedHint = '还没有人负责，打开它交给自己或�
 export const workUnclaimedOnPage = '还没有人负责。点「接手」自己来，或在「更多」里点「交给别人」。';
 /** `why` as the page of the task says it: the line of a task nobody is responsible for names the buttons of that page. */
 export const workWhyOnPage = (why: string) => why.endsWith(workUnclaimedHint) ? why.slice(0, -workUnclaimedHint.length) + workUnclaimedOnPage : why;
+/**
+ * The state word the page shows (SPEC-UX7 5). A queued task nobody owns reads 待认领. One somebody owns and that has
+ * not started keeps the contract word 排队中. Every other state keeps the word the task arrived with.
+ */
+export function workStateWord(state: WorkUiState, label: string, owner: { kind: string } | undefined) {
+  return state === 'queued' && (!owner || owner.kind === 'unclaimed') ? workOwnerKinds.unclaimed : label;
+}
 /** A task nobody was named for reads the same as one that was put back: 待认领. The task service counts both as unclaimed. */
 export const workOwnerLabel = (owner: Pick<WorkOwner, 'kind' | 'id' | 'display'> | undefined) => !owner ? workOwnerKinds.unclaimed
   : owner.display || (owner.kind === 'human' ? '你' : owner.kind === 'unclaimed' ? workOwnerKinds.unclaimed : owner.id || workOwnerKinds[owner.kind]);
@@ -259,7 +295,7 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
   const runs = data.runs.filter(run => item.runIds.includes(run.id)).sort((a, b) => a.createdAt - b.createdAt);
   const criteria = new Set(item.criteria?.map(criterion => criterion.id));
   // The task service derived the state of a real task, and it is shown as given. Only a sample task is derived here, by the same function.
-  const { uiState: state, label, nextActor, stateReason, failure } = 'label' in item ? item
+  const { uiState: state, label: given, nextActor, stateReason, failure } = 'label' in item ? item
     : workItemState(item, { runs, verdicts: data.verdicts.filter(verdict => criteria.has(verdict.criterionId)) });
   const version = item.latestDelivery?.version ?? Math.max(0, ...(item.executions || []).map(execution => execution.deliveryVersion || 0));
   const project = data.projects.find(row => row.id === item.projectId);
@@ -289,7 +325,7 @@ export function workTaskView(data: WorkBoardData, item: WorkBoardItem): WorkTask
     : lead && (error || failure) ? workFailureWords(error, failure) : {};
   const owner = workOwnerLabel(item.owner);
   return {
-    item, state, label, nextActor, version, project, failed, stalled, ...words, closedBy: workClosedBy(item.closed),
+    item, state, label: workStateWord(state, given, item.owner), nextActor, version, project, failed, stalled, ...words, closedBy: workClosedBy(item.closed),
     why: workSitName(stalled ? workNotStartedLead : lead && words.plain ? lead : reason, owner),
     owner,
     active: !!item.activeRun || (!lost && runs.some(active)),
