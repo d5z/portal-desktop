@@ -8,6 +8,8 @@ import { WorkBoardModel, workStateWord, workTaskView } from '../desktop/renderer
 import { workHome, workParked } from '../desktop/renderer/app/models/work-home';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
+import type { BrowserWindowConstructorOptions } from 'electron';
+import { createProjectChooser } from '../desktop/main/app/project-chooser';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
 import { workItemState } from '../desktop/shared/work';
 import { taskGoalManual, taskManual, taskVerbs } from '../desktop/shared/work-task';
@@ -115,6 +117,47 @@ describe('A2 add-project closes the chooser when the wait expires', () => {
     expect(reply.usage).toContain('project.id');
     expect(reply.waiting_for_user).toBeUndefined();
     expect(reply.error).toBeUndefined();
+  });
+
+  it('4. the chooser parent is shown, and the wait destroys it', async () => {
+    const { network } = await opened();
+    const windows: FakeChooser[] = [];
+    const owner = { isDestroyed: () => false, getBounds: () => ({ x: 100, y: 40, width: 1280, height: 800 }) };
+    class FakeChooser {
+      destroyed = false;
+      constructor(public options: BrowserWindowConstructorOptions) { windows.push(this); }
+      isDestroyed() { return this.destroyed; }
+      isVisible() { return this.options.show !== false && !this.destroyed; }
+      show() { this.options.show = true; }
+      focus() {}
+      destroy() {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        this.onDestroy?.();
+      }
+      onDestroy?: () => void;
+    }
+    let dialogParent: FakeChooser | undefined;
+    const chooser = createProjectChooser({
+      BrowserWindow: FakeChooser,
+      showOpenDialog: parent => new Promise(resolve => {
+        dialogParent = parent;
+        parent.onDestroy = () => resolve({ canceled: true, filePaths: [] });
+      }),
+      owner: () => owner,
+      log: () => {},
+    });
+    network.chooseProject = chooser.chooseProject;
+    network.cancelProjectChoice = chooser.cancelProjectChoice;
+    network.projectChoiceWait = 20;
+    const reply = JSON.parse(await network.context('add-project', undefined, scene.scene_id));
+    expect(windows[0].options.show).not.toBe(false);
+    expect(windows[0].options.parent).toBe(owner);
+    expect(dialogParent).toBe(windows[0]);
+    expect(windows[0].destroyed).toBe(true);
+    expect(reply).toMatchObject({ ok: false, error: 'timeout' });
+    expect(reply.message).toContain('已关闭，没有登记');
+    await Promise.resolve();
   });
 });
 

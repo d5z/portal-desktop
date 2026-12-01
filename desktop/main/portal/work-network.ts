@@ -2496,7 +2496,7 @@ export class WorkNetwork {
           new Promise<undefined>(resolve => { timer = setTimeout(() => { expired = true; resolve(undefined); }, this.projectChoiceWait); }),
         ]).finally(() => clearTimeout(timer));
         if (expired) {
-          // Closing is destroying the hidden window the chooser is parented to. Where that is not wired, the window
+          // Closing is destroying the visible window the chooser is parented to. Where that is not wired, the window
           // cannot be closed from here and a late answer is still reported.
           const canClose = !!this.cancelProjectChoice;
           if (canClose) this.cancelProjectChoice!();

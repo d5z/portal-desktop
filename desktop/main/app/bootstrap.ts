@@ -44,6 +44,7 @@ import { configureLocalSession, registerLocalProtocol } from './protocol';
 import { SettingsStore } from './settings';
 import { registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
+import { createProjectChooser } from './project-chooser';
 import { bundledNpmCLI, nativeResource } from './resources';
 import { createApplicationTray, installApplicationMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
@@ -204,27 +205,13 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.log = (context, detail) => errorLog.info(context, detail);
     // What the scheduler says outside a turn goes out the way a gate message does: as a chat send of the proxy.
     workNetwork.chat = (endpoint, sceneId, person) => chat.proxy.clientChat(endpoint, sceneId, person);
-    // showOpenDialog has no close method. A hidden parent is destroyed on timeout, which dismisses the dialog as a cancel.
-    let projectChooser: BrowserWindow | undefined;
-    workNetwork.cancelProjectChoice = () => {
-      const chooser = projectChooser;
-      if (chooser && !chooser.isDestroyed()) chooser.destroy();
-    };
-    workNetwork.chooseProject = async suggestedDirectory => {
-      const openedAt = Date.now();
-      errorLog.info('work-project-dialog', JSON.stringify({ event: 'opened', suggestedDirectory: suggestedDirectory || null, result: null, durationMs: 0 }));
-      const parent = new BrowserWindow({ show: false, parent: lifecycle.window ?? undefined, width: 1, height: 1, skipTaskbar: true, focusable: false });
-      projectChooser = parent;
-      try {
-        const result = await dialog.showOpenDialog(parent, { title: 'Being 请求添加 Work 项目', message: '选择任务将要使用的项目目录。', defaultPath: suggestedDirectory, properties: ['openDirectory', 'createDirectory'] });
-        const directory = result.canceled ? null : result.filePaths[0];
-        errorLog.info('work-project-dialog', JSON.stringify({ event: 'closed', suggestedDirectory: suggestedDirectory || null, result: directory || 'cancelled', durationMs: Date.now() - openedAt }));
-        return directory;
-      } finally {
-        if (projectChooser === parent) projectChooser = undefined;
-        if (!parent.isDestroyed()) parent.destroy();
-      }
-    };
+    // showOpenDialog has no close method. The dialog stays parented to a visible window; destroying that window dismisses it.
+    const projectChooser = createProjectChooser({
+      BrowserWindow, showOpenDialog: (parent, options) => dialog.showOpenDialog(parent, options),
+      owner: () => lifecycle.window, log: detail => errorLog.info('work-project-dialog', detail),
+    });
+    workNetwork.chooseProject = projectChooser.chooseProject;
+    workNetwork.cancelProjectChoice = projectChooser.cancelProjectChoice;
     registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town);
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);
     const commands = await createDesktopCommands({ workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
