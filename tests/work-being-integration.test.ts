@@ -74,7 +74,7 @@ it('lets Being discover projects, launch executors through tasks, cancel and col
     }));
     // A new task is queued, and its answer already says what keeps it from starting.
     expect(planned.map(item => [item.uiState, item.label, item.stateReason, item.executor, item.runIds])).toEqual([
-      ['queued', '排队中', '还没有检查项，不能开工', 'codex', []], ['queued', '排队中', '还没有检查项，不能开工', 'deepseek', []]]);
+      ['queued', '待认领', '还没有检查项，不能开工', 'codex', []], ['queued', '待认领', '还没有检查项，不能开工', 'deepseek', []]]);
     expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: '' });
     const { modelSelection: _selection, ...legacyFields } = planned[0];
     await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id })}`);
@@ -86,7 +86,7 @@ it('lets Being discover projects, launch executors through tasks, cancel and col
     expect(JSON.parse(refused.error!).next_action).toContain(`@task note {"item_id":"${planned[0].id}","checks":["…"]}`);
     expect(starts).toHaveLength(0);
     for (const item of planned) expect(JSON.parse((await command(`criteria ${JSON.stringify({ item_id: item.id, text: '页面能离线打开' })}`)).text!))
-      .toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领' });
+      .toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有人认领' });
     const extraInstruction = '志愿者需要离线查看。完成后请用 Markdown 链接列出交付文件。';
     const receipts = await Promise.all(['codex', 'deepseek'].map((executor, index) => {
       const payload = JSON.stringify({ item_id: planned[index].id, executor, ...(index && { request_id: 'after-prior-run', instruction: extraInstruction }) });
@@ -274,7 +274,7 @@ it('takes a task from the board to a person\'s completion as a Being, and is wok
     expect(board).toMatchObject({ view: 'open', latest: 2 });
     expect(board.items.map((row: { work_id: string }) => row.work_id).sort()).toEqual([id, other].sort());
     expect(board.items.find((row: { work_id: string }) => row.work_id === id)).toEqual({
-      id, work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'queued', label: '排队中', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
+      id, work_id: id, work_url: `beings://work/${id}`, title: '做活动报名页', uiState: 'queued', label: '待认领', nextActor: 'nobody', owner: null, waiting: null, latestDelivery: null,
       verdictSummary: { pass: 0, return: 0, pending: 0, not_run: 0, undeterminable: 0, total: 0 },
       resume: { why: '周五前让人能报名', doneWhen: null, owner: '待认领', waitingOn: null, pickUp: '还没有检查项，不能开工' },
     });

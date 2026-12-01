@@ -11,6 +11,7 @@ import { SplitChatToggle } from './navigation';
 import { WorkAutomation, WorkProjectAutomation } from './work-automation';
 import { WorkBoard } from './work-board';
 import { WorkGoalsPanel, workGoalSections } from './work-goals';
+import { WorkPanelBoundary } from './work-panel-boundary';
 import { WorkImports } from './work-imports';
 import { WorkProblemNote } from './work-notices';
 import { WorkRulesEntry } from './work-rules';
@@ -155,6 +156,13 @@ export function Work({ app }: { app: AppModel }) {
     finally { setDeleteBusy(false); }
   }
   const stale = !!work.snapshot && !!work.syncError;
+  const goHome = () => {
+    setNewGoal(false);
+    work.goalId = '';
+    work.projectId = '';
+    work.openPanel('items');
+    board.show('home');
+  };
 
   return <div className={styles.work}>
     <header className={styles.header}>
@@ -184,6 +192,7 @@ export function Work({ app }: { app: AppModel }) {
                 .find(button => button.getClientRects().length)?.focus();
             }}
             onClick={event => { if ((event.target as HTMLElement).closest('button:not(:disabled)')) event.currentTarget.hidePopover(); }}>
+            <WorkPanelBoundary name="更多" onHome={goHome}>
             {codexThread && <button type="button" onClick={() => void app.run(() => app.api.openCodexThread(codexThread))}>
               <Icon name="chat-external-link" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />在 Codex 打开
             </button>}
@@ -198,6 +207,7 @@ export function Work({ app }: { app: AppModel }) {
             </button>
             <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => void work.openImports()}><Icon name="chat-download" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />导入 / 同步</button>
             <button type="button" onClick={() => app.openWorkAgentSettings()}><Icon name="lucide-sliders-horizontal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />执行器连接</button>
+            </WorkPanelBoundary>
           </div>
         </>}
         {session && <IconButton className={styles.propertiesToggle} label={showProperties ? '收起这次执行的信息' : '展开这次执行的信息'}
@@ -216,28 +226,28 @@ export function Work({ app }: { app: AppModel }) {
     </div>}
     {!endpoint ? <div className={styles.empty}><h2>连接 Being，开始工作</h2><button onClick={() => app.showSettings()}>连接 Being</button></div>
       : <section className={styles.detail} aria-label="Work">
-        {work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} />
+        {work.importing ? <WorkPanelBoundary name="导入" onHome={goHome}>{work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} />
           : <div className={styles.empty}>
             {work.importLoading ? <h2>正在读同步清单…</h2> : <WorkProblemNote problem={{ what: '同步清单读不出来', why: work.importError || '任务服务没有说明原因', next: '点「再试一次」重读，或点「返回」回到任务。' }} />}
             <button onClick={() => void work.openImports()} disabled={work.importLoading}>再试一次</button><button onClick={back}>返回</button>
-          </div>
-          : inSession ? work.creating || session ? <WorkSession app={app} work={work} endpoint={endpoint} sceneId={sceneId} onPlace={openPlace}
+          </div>}</WorkPanelBoundary>
+          : inSession ? <WorkPanelBoundary name="这次执行" onHome={goHome}>{work.creating || session ? <WorkSession app={app} work={work} endpoint={endpoint} sceneId={sceneId} onPlace={openPlace}
             showProperties={showProperties} closeProperties={() => setShowProperties(false)} refreshed={refreshed} />
             : <div className={styles.notice}>{work.loading ? <p role="status">正在读这次执行…</p> : <WorkProblemNote problem={{
               what: '打不开这次执行的对话', why: work.snapshot ? '它不在当前读到的记录里，可能还没同步过来' : work.syncError || '任务服务还没有接通',
-              next: '点左上角的返回回到任务；或在「更多」里点「导入 / 同步」。' }} />}</div>
-          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} creating={newGoal} tasks={board.tasks} events={board.data.events}
+              next: '点左上角的返回回到任务；或在「更多」里点「导入 / 同步」。' }} />}</div>}</WorkPanelBoundary>
+          : goalView ? <WorkPanelBoundary name="目标" onHome={goHome}><WorkGoalsPanel key={work.endpoint} work={work} creating={newGoal} being={board.being} tasks={board.tasks} events={board.data.events}
             openProject={id => { board.showProject(id); work.openPanel('items'); }} openTask={id => work.select(id)}
-            addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={discussGoal} toastError={app.toastError} />
-          : <WorkBoard board={board} host={host} />}
+            addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={discussGoal} toastError={app.toastError} /></WorkPanelBoundary>
+          : <WorkBoard board={board} host={host} onHome={goHome} />}
       </section>}
-    {sharingTask && <WorkStatusShareDialog key={sharingTask.item.id} task={sharingTask} self={app.town.live?.beingId} close={() => setSharing(undefined)}
+    {sharingTask && <WorkPanelBoundary name="分享状态" onHome={goHome}><WorkStatusShareDialog key={sharingTask.item.id} task={sharingTask} self={app.town.live?.beingId} close={() => setSharing(undefined)}
       prepare={(recipient: WorkAssignee, content) => {
         const link = workDraftLink(sharingTask.item.title, sharingTask.item.id, { kind: 'share', value: recipient.townId });
         const body = content.split('\n').map(line => `> ${line}`).join('\n');
         return app.draftWorkMessage(`请私信「${recipient.display || recipient.townId}」，分享 ${link} 的当前状态。\n\n${body}`);
-      }} />}
-    <Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
+      }} /></WorkPanelBoundary>}
+    <WorkPanelBoundary name="删除任务" onHome={goHome}><Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
       aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)} dismissOnBackdrop>
       <h2 id="work-delete-title">删除任务？</h2>
       <p className="utility-subtitle">「{deleting?.title}」会从任务列表里移除。它的执行对话、成果和文件都会留着。</p>
@@ -247,6 +257,6 @@ export function Work({ app }: { app: AppModel }) {
         <button type="button" className={styles.secondaryButton} autoFocus disabled={deleteBusy} onClick={() => setDeleting(undefined)}>不删了</button>
         <button type="button" className={`${styles.secondaryButton} ${styles.deleteTask}`} disabled={deleteBusy} onClick={() => void deleteTask()}>{deleteBusy ? '删除中…' : '确认删除'}</button>
       </div>
-    </Dialog>
+    </Dialog></WorkPanelBoundary>
   </div>;
 }

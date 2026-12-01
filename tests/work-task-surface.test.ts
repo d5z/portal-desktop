@@ -478,9 +478,9 @@ describe('8. a rule that would start a task with no check (REPORT-S4 7.3)', () =
     for (let round = 0; round < 3; round++) await patrol();
     expect(await read(mine)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: '自动开跑停下：这件事还没有检查项' });
     // A task nobody owns waits for nobody. It is not the person's move: it is unclaimed, and says so.
-    expect(await read(nobody)).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '自动开跑停下：这件事还没有检查项；待认领，还没有人负责' });
+    expect(await read(nobody)).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '自动开跑停下：这件事还没有检查项；待认领，还没有人负责' });
     expect((await read(nobody)).owner).toBeUndefined();
-    expect(((await atTask('board', { view: 'unclaimed' })).items as Reply[]).map(entry => [entry.item_id, entry.label, entry.nextActor, entry.owner])).toEqual([[nobody, '排队中', 'nobody', '待认领']]);
+    expect(((await atTask('board', { view: 'unclaimed' })).items as Reply[]).map(entry => [entry.item_id, entry.label, entry.nextActor, entry.owner])).toEqual([[nobody, '待认领', 'nobody', '待认领']]);
     for (const parent of [mine, nobody]) expect((await events()).filter(event => event.workId === parent && event.title === workNoCheckStop)).toHaveLength(1);
     expect(native).toEqual([]);
 
@@ -493,7 +493,7 @@ describe('8. a rule that would start a task with no check (REPORT-S4 7.3)', () =
     expect(native).toHaveLength(1);
     expect(await read(mine)).toMatchObject({ label: '在做', nextActor: 'executor' });
     // The other one still waits for its check, and for someone to take it.
-    expect(await read(nobody)).toMatchObject({ label: '排队中', nextActor: 'nobody', stateReason: `${workNoCheckStop}；待认领，还没有人负责` });
+    expect(await read(nobody)).toMatchObject({ label: '待认领', nextActor: 'nobody', stateReason: `${workNoCheckStop}；待认领，还没有人负责` });
   });
 });
 
@@ -675,7 +675,7 @@ describe('9. what S5a left open (SPEC-S5b 1.6)', () => {
     // The three readings a stopped wake-up has (section 8), now for a handoff.
     expect(await read(own)).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'being', stateReason: workNoCheckStop });
     expect(await read(theirs)).toMatchObject({ uiState: 'waiting_you', label: '等你', nextActor: 'you', stateReason: workNoCheckStop });
-    expect(await read(nobody)).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: `${workNoCheckStop}；待认领，还没有人负责` });
+    expect(await read(nobody)).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: `${workNoCheckStop}；待认领，还没有人负责` });
     expect(native).toEqual([]);
 
     // A check alone does not open the rule again, and the reason says so whatever else it says.

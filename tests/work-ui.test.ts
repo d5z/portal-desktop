@@ -121,8 +121,8 @@ describe('state derivation (SPEC-backend §2)', () => {
     for (const kind of ['human', 'being', 'unclaimed'] as const) expect(workUiState(item({ criteria, owner: { kind, since: 1 } }))).toBe('queued');
     // 在做 takes a round that is going.
     expect(workUiState(item({ criteria, owner: { kind: 'being', since: 1 } }), { runs: [{ status: 'running' }] })).toBe('doing');
-    // The word comes with the state, from the same derivation.
-    expect(workItemState(item())).toEqual({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工' });
+    // The word comes with the state. Nobody owns this one, so the word is 待认领.
+    expect(workItemState(item())).toEqual({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有检查项，不能开工' });
   });
 
   it('shows 等别人, not 等你检查, when a task waits on something external and also has a result', () => {

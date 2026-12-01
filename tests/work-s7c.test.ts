@@ -685,7 +685,7 @@ describe('S7c 6 how to take a task nobody has', () => {
     expect(await self(id)).toMatchObject({ ok: true });
     expect(await atTask('end', { item_id: id, outcome: 'drop', handoff: 'any', reason: '这件我接不了' })).toMatchObject({ ok: true });
     expect(workUnclaimedHint).toBe('还没有人负责，打开它交给自己或别人');
-    expect(await read(id)).toMatchObject({ label: '排队中', owner: { kind: 'unclaimed' } });
+    expect(await read(id)).toMatchObject({ label: '待认领', owner: { kind: 'unclaimed' } });
     await board.load();
     // The list.
     const lists = [show(board, 'unclaimed'), show(board, 'all')];

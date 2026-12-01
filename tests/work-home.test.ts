@@ -1437,6 +1437,14 @@ describe('§3 「＋目标」 on 全部', () => {
     expect(goals(true)).toContain('<h2 id="work-goal-editor-title">新建目标</h2>');
     expect(goals(true)).toMatch(/<label>标题<input[^>]*value=""/);
     expect(goals(false)).not.toContain('<h2 id="work-goal-editor-title">');
+    const named = renderToStaticMarkup(createElement(WorkGoalsPanel, {
+      work, creating: true, being: { id: 't_judy', display: 'Judy' }, tasks: tasksOf(sample), openProject() {}, openTask() {}, addDirectory() {}, discuss() {}, toastError() {},
+    }));
+    expect(named).toContain('/>Judy</label>');
+    expect(named).not.toContain('/>Being</label>');
+    const source = readFileSync('desktop/renderer/app/components/work-goals.tsx', 'utf8');
+    expect(source).toContain('<option value="being">{beingLabel}</option>');
+    expect(source).not.toContain('>Being</option>');
     const page = readFileSync('desktop/renderer/app/components/work.tsx', 'utf8');
     expect(page).toMatch(/board\.mode === 'live' \? \{\s*openGoal: id => work\.openGoals\(id\),\s*newGoal: \(\) => \{ setNewGoal\(true\); work\.openGoals\(\); \},/);
     expect(page).toContain('<WorkGoalsPanel key={work.endpoint} work={work} creating={newGoal}');

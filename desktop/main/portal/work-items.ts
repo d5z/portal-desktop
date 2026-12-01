@@ -448,6 +448,13 @@ export class WorkItems {
         const saved = JSON.parse(text) as WorkData;
         // A file from before owners were only people and Beings: an item an executor owned reads as one nobody owns. The file is not rewritten for it.
         for (const item of saved.items) if ((item.owner?.kind as string) === 'executor') item.owner = { kind: 'unclaimed', since: item.owner!.since, reason: item.owner!.reason };
+        // A file from before a goal said who moves it on (Air, both goals, and every history row): nobody does, from the moment it was made.
+        // The same read fills a history row that has no owner. The file is not rewritten for it.
+        for (const goal of saved.goals || []) {
+          if (!goal.owner?.kind || !Object.hasOwn(workOwnerKinds, goal.owner.kind)) goal.owner = { kind: 'unclaimed', since: goal.createdAt };
+          const owner = { kind: goal.owner.kind, ...(goal.owner.id ? { id: goal.owner.id } : {}), ...(goal.owner.display ? { display: goal.owner.display } : {}) };
+          for (const version of goal.history || []) if (!version.owner?.kind || !Object.hasOwn(workOwnerKinds, version.owner.kind)) version.owner = { ...owner };
+        }
         // A file from before an item named its goal: each item is under the goal its directory had, or under none. The next write saves that, and
         // from then on the directory is not asked again.
         const unnamed = saved.items.filter(item => item.goalId === undefined);

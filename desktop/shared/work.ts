@@ -737,7 +737,10 @@ export interface WorkItemState {
   nextActor: WorkNextActor;
   /** One sentence on why the item is in this state. */
   stateReason: string;
-  /** The state word to show, `workUiStates[uiState]`. Nothing else turns a state into a word. */
+  /**
+   * The state word to show. It is `workUiStates[uiState]`, except a queued item nobody owns: that word is 待认领,
+   * the same one the page shows. `@task board` reads this field and does not invent a second word.
+   */
   label: string;
   /** The item is where it is because of a failure that is known from a field: its last run was lost or its executor is not signed in, or its newest start never got to a run. */
   failure?: WorkFailure;
@@ -821,7 +824,7 @@ export const workNoError = '执行器没有给出错误信息';
  * check and therefore cannot start. One exception: an item with no check that a rule, a wake-up or a handoff, tried to
  * start by itself (`workNoCheckStop`) is 等你 when a person owns it, because the rule stopped and the person has to add a
  * check and open it again. A Being that owns it reads the same reason as 排队中, its own move. An item nobody owns waits
- * for nobody: it is 排队中 and 待认领. Once the item has a check the reason goes on saying that the rule is still
+ * for nobody: the state is queued and the word is 待认领, on the page and in `@task board`. Once the item has a check the reason goes on saying that the rule is still
  * stopped (`workRuleStopped`), until the rule is opened again.
  *
  * Two things `@work end` adds. A wait for a run of the item itself is not a wait for somebody else: the run tells the
@@ -915,9 +918,13 @@ function workStateRead(item: WorkItem, { runs = [], verdicts = [], waiting: give
 }
 
 /** The state, its word, who has to move and why, derived once. The task service puts these on every item it returns. */
+/** The word of a state. A queued item nobody owns reads 待认领; every other state reads its own word. */
+export function workStateLabel(state: WorkUiState, owner?: { kind: string }) {
+  return state === 'queued' && (!owner || owner.kind === 'unclaimed') ? workOwnerKinds.unclaimed : workUiStates[state];
+}
 export function workItemState(item: WorkItem, input?: WorkStateInput): WorkItemState {
   const { state, nextActor, reason, failure } = workState(item, input);
-  return { uiState: state, nextActor, stateReason: reason, label: workUiStates[state], ...(failure ? { failure } : {}) };
+  return { uiState: state, nextActor, stateReason: reason, label: workStateLabel(state, item.owner), ...(failure ? { failure } : {}) };
 }
 export function workUiState(item: WorkItem, input?: WorkStateInput): WorkUiState { return workState(item, input).state; }
 export function workNextActor(item: WorkItem, input?: WorkStateInput): WorkNextActor { return workState(item, input).nextActor; }

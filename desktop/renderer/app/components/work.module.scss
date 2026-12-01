@@ -254,6 +254,29 @@
     background: var(--bg);
   }
 }
+.panelError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--error);
+  border-radius: 8px;
+
+  p {
+    flex: 1 1 200px;
+    margin: 0;
+  }
+  button {
+    min-height: 30px;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+  }
+}
 .displayTrigger {
   anchor-name: --work-display;
 }

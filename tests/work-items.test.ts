@@ -499,7 +499,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect([staged.status, (await staged.json()).error]).toEqual([400, expect.stringContaining('任务没有可以直接设置的阶段（stage）')]);
     const manual = await request('work/items', 'POST', { ...fields, title: '生成 HTML 草稿' });
     expect(manual.status).toBe(201);
-    expect(await manual.json()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', runIds: [] });
+    expect(await manual.json()).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', runIds: [] });
     expect((await request(`work/items/${child.id}`, 'PATCH', { ...fields, parentId: plan.id, stage: 'in_progress' })).status).toBe(400);
     const edited = await request(`work/items/${child.id}`, 'PATCH', { ...fields, title: '检查记录（补充）', parentId: plan.id });
     expect(edited.status).toBe(200);
@@ -652,7 +652,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     // A task is not created in a state: asking for one is refused, and a new task is queued.
     await expect(command('create', { ...fields, title: 'Parent', stage: 'blocked' })).rejects.toThrow('任务没有可以直接设置的阶段（stage）');
     const parent = await command('create', { ...fields, title: 'Parent' });
-    expect(parent).toMatchObject({ uiState: 'queued', label: '排队中' });
+    expect(parent).toMatchObject({ uiState: 'queued', label: '待认领' });
     const child = await command('create', { ...fields, title: 'Child', parentId: parent.id });
     const otherChild = await command('create', { ...fields, title: 'Other child', parentId: parent.id });
     await confirmDone(otherChild.id);
@@ -734,7 +734,7 @@ it('reads a file saved before events, decisions and verdicts existed and adds th
     const listed = (await request('items')).body;
     expect(listed).toMatchObject([
       { ...delivered, uiState: 'waiting_check', label: '等你检查', nextActor: 'you', latestDelivery: { version: 1, resultId: 'sub_old', runId: 'sub_old', at: 5 }, criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 } },
-      { ...untouched, uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 } },
+      { ...untouched, uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', criteriaCount: 0, verdictSummary: { pass: 0, return: 0, pending: 0, total: 0 } },
     ]);
     for (const key of ['owner', 'waiting', 'lastSource', 'criteria']) expect(listed[0]).not.toHaveProperty(key);
     expect(listed[1]).not.toHaveProperty('latestDelivery');
@@ -795,8 +795,8 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
     const id: string = created.body.id;
     const item = async () => (await request(`work/items/${id}`)).body;
     // Creation is never refused for want of a check. The new task is queued, says why it cannot start, and starting it is refused.
-    expect(created.body).toMatchObject({ uiState: 'queued', label: '排队中', stateReason: '还没有检查项，不能开工' });
-    expect(await item()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', lastSource: 'human_confirmed', criteriaCount: 0 });
+    expect(created.body).toMatchObject({ uiState: 'queued', label: '待认领', stateReason: '还没有检查项，不能开工' });
+    expect(await item()).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', lastSource: 'human_confirmed', criteriaCount: 0 });
     expect((await request('work/items')).body[0].stateReason).toBe('还没有检查项，不能开工');
     expect((await request('subagent/tasks')).body.items[0].stateReason).toBe('还没有检查项，不能开工');
     const unchecked = { status: 409, body: { ok: false, error: { code: 'forbidden_boundary', message: '这件事还没有检查项，先用 @task note 加至少一条再开工。' },
@@ -830,7 +830,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
       criteria.push(added.body.data.criterion.id);
     }
     expect(await request(`work/items/${id}/criteria`, 'POST', {})).toMatchObject(refused(400, 'invalid_argument', '缺少 text'));
-    expect(await item()).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领', criteriaCount: 2 });
+    expect(await item()).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有人认领', criteriaCount: 2 });
 
     // A run in flight is "doing" and cannot be closed.
     expect((await request(`work/items/${id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(200);
@@ -868,7 +868,7 @@ it('serves owner, waiting, criteria, verdicts, completion and cancellation, and 
       verdict: { criterionId: criteria[0], deliveryVersion: 1, result: 'pass', judgedBy: 'being', source: 'verified' },
       item: { uiState: 'waiting_check', verdictSummary: { pass: 1, return: 0, pending: 1, total: 2 } } } } });
     expect((await judge(criteria[1], 'return', 'iPhone SE 上表格溢出')).body.data.item).toMatchObject({
-      uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '第 2 条被退回，等重做', lastSource: 'verified', verdictSummary: { pass: 1, return: 1, pending: 0, total: 2 } });
+      uiState: 'queued', label: '待认领', nextActor: 'executor', stateReason: '第 2 条被退回，等重做', lastSource: 'verified', verdictSummary: { pass: 1, return: 1, pending: 0, total: 2 } });
 
     // A Being cannot complete the task whatever source it gives, and a person cannot while a check is returned.
     for (const source of ['self_report', 'verified', 'external_receipt', 'human_confirmed'])
@@ -1158,7 +1158,7 @@ it('starts a new launch when a returned task is run again without request_id, an
     expect(launched).toHaveLength(1);
     expect((await request(`work/items/${id}/verdicts`, 'POST', { criterionId: criterion.id, result: 'return', evidence: '按钮被挡住了', source: 'verified' })).status).toBe(201);
     // Returned and not yet redone: nothing is running, so the task is queued, not doing.
-    expect((await request(`work/items/${id}`)).body).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '第 1 条被退回，等重做' });
+    expect((await request(`work/items/${id}`)).body).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'executor', stateReason: '第 1 条被退回，等重做' });
 
     // The task is to be redone: without a request_id this is a new launch, not the returned launch's old task.
     const redo = await run();

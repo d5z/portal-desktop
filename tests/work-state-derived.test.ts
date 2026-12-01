@@ -35,7 +35,7 @@ describe('the seven state words', () => {
     ['waiting_others', '等别人', 'nobody', '等外部：GitHub，等 CI 跑完', item({ criteria, waiting: waiting('external', 'GitHub', '等 CI 跑完') })],
     ['waiting_check', '等你检查', 'you', '第 1 版成果还有 1 条检查没看', item({ criteria, latestDelivery: delivery })],
     ['doing', '在做', 'executor', '执行器正在做', item({ criteria, owner: judy }), { runs: running }],
-    ['queued', '排队中', 'nobody', '还没有人认领', item({ criteria })],
+    ['queued', '待认领', 'nobody', '还没有人认领', item({ criteria })],
     ['done', '已做完', 'nobody', '已做完', item({ criteria, latestDelivery: delivery, closed: done }), { verdicts: [verdict('pass')] }],
     ['cancelled', '已取消', 'nobody', '任务已取消', item({ criteria, closed: cancelled })],
   ];
@@ -48,7 +48,11 @@ describe('the seven state words', () => {
     expect(cases.map(([state]) => state).sort()).toEqual(Object.keys(workUiStates).sort());
     expect(workUiStates).toEqual({ waiting_you: '等你', waiting_others: '等别人', waiting_check: '等你检查', doing: '在做', queued: '排队中', done: '已做完', cancelled: '已取消' });
     expect(Object.values(workUiStates).some(word => word.includes('失败'))).toBe(false);
-    for (const [uiState, label] of cases) expect(label).toBe(workUiStates[uiState]);
+    // A queued item nobody owns is said as 待认领. Every other case uses the word of its state.
+    for (const [uiState, label, , , fixture] of cases) {
+      const unclaimed = uiState === 'queued' && (!fixture.owner || fixture.owner.kind === 'unclaimed');
+      expect(label).toBe(unclaimed ? '待认领' : workUiStates[uiState]);
+    }
   });
 
   it('are decided in the order 已取消 > 等你 > 等别人 > 等你检查 > 已做完 > 在做 > 排队中', () => {
@@ -59,7 +63,8 @@ describe('the seven state words', () => {
     expect(state({ closed: done, waiting: waiting('human_check', '景明', '看首页') })).toBe('等你检查');
     expect(state({ closed: done })).toBe('已做完');
     expect(state({})).toBe('在做');
-    expect(state({}, [])).toBe('排队中');
+    expect(state({ owner: { kind: 'human', since: 1 } }, [])).toBe('排队中');
+    expect(state({}, [])).toBe('待认领');
   });
 
   it('are listed on a board in the order 等你 > 等别人 > 等你检查 > 在做 > 排队中 > 已做完 > 已取消', () => {
@@ -79,7 +84,7 @@ describe('排队中 and 在做', () => {
 
   it('queues a task that has no check, says it cannot start, and names the owner who can add one', () => {
     const reason = '还没有检查项，不能开工';
-    expect(workItemState(item())).toEqual({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: reason });
+    expect(workItemState(item())).toEqual({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: reason });
     expect(workItemState(item({ criteria: [] }))).toMatchObject({ uiState: 'queued', nextActor: 'nobody', stateReason: reason });
     expect(workItemState(item({ owner: judy }))).toMatchObject({ uiState: 'queued', nextActor: 'being', stateReason: reason });
     expect(workItemState(item({ owner: { kind: 'human', since: 1 } }))).toMatchObject({ uiState: 'queued', nextActor: 'you', stateReason: reason });
@@ -97,7 +102,7 @@ describe('排队中 and 在做', () => {
 
   it('queues a task whose check was returned, since nothing is redoing it yet', () => {
     const returned = item({ criteria, latestDelivery: delivery });
-    expect(workItemState(returned, { verdicts: [verdict('return')] })).toEqual({ uiState: 'queued', label: '排队中', nextActor: 'executor', stateReason: '第 1 条被退回，等重做' });
+    expect(workItemState(returned, { verdicts: [verdict('return')] })).toEqual({ uiState: 'queued', label: '待认领', nextActor: 'executor', stateReason: '第 1 条被退回，等重做' });
     expect(workItemState(returned, { verdicts: [verdict('return')], runs: running }).uiState).toBe('doing');
   });
 
@@ -144,7 +149,7 @@ describe('types', () => {
     const closed: NonNullable<WorkItem['closed']> = { outcome: 'done', at: 1, by: { kind: 'human' }, reason: '看过了' };
     // @ts-expect-error A close has two outcomes, done and cancelled.
     const reopened: NonNullable<WorkItem['closed']> = { ...closed, outcome: 'reopened' };
-    expect([closed.outcome, reopened.outcome, view.label]).toEqual(['done', 'reopened', '排队中']);
+    expect([closed.outcome, reopened.outcome, view.label]).toEqual(['done', 'reopened', '待认领']);
   });
 });
 
@@ -193,12 +198,12 @@ const unchecked = (id: string) => ({ ok: false, error: { code: 'forbidden_bounda
   next_action: `先用 @task note {"item_id":"${id}","checks":["…"]} 给它写检查项；不知道做成了长什么样，就先建一件子任务「弄清楚做成了长什么样」`, retryable: false });
 
 describe('the task service', () => {
-  it('shows a new task that nobody owns and nothing runs as 排队中', async () => {
+  it('shows a new task that nobody owns and nothing runs as 待认领', async () => {
     const { network, create, read, person, command } = await service();
     const bare = await create();
-    expect(bare).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', runIds: [], criteriaCount: 0 });
+    expect(bare).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有检查项，不能开工', runIds: [], criteriaCount: 0 });
     const planned = await create({ title: '整理访谈记录', acceptanceCriteria: '每条结论都有出处' });
-    expect(planned).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领', runIds: [], criteriaCount: 1 });
+    expect(planned).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有人认领', runIds: [], criteriaCount: 1 });
     for (const row of [bare, planned]) {
       expect(row).not.toHaveProperty('owner');
       expect(row).not.toHaveProperty('activeRun');
@@ -206,7 +211,7 @@ describe('the task service', () => {
       expect(row).not.toHaveProperty('stage');
     }
     // The single item, the list, the page's snapshot and the Being's board all carry the same state and the same word.
-    const expected = { uiState: 'queued', label: '排队中', nextActor: 'nobody' };
+    const expected = { uiState: 'queued', label: '待认领', nextActor: 'nobody' };
     expect(await read(planned.id)).toMatchObject(expected);
     expect((await person('items')).body.find((row: WorkItemView) => row.id === planned.id)).toMatchObject(expected);
     expect((await network.snapshot()).items?.find(row => row.id === planned.id)).toMatchObject(expected);
@@ -230,7 +235,7 @@ describe('the task service', () => {
   it('shows a task as 在做 while its run is out, and not before or after', async () => {
     const { tasks, create, read, person, finish } = await service();
     const { id } = await create({ acceptanceCriteria: '每条结论都有出处' });
-    expect(await read(id)).toMatchObject({ uiState: 'queued', label: '排队中' });
+    expect(await read(id)).toMatchObject({ uiState: 'queued', label: '待认领' });
     expect((await person(`items/${id}/runs`, 'POST', { scene_id: 'scene' })).status).toBe(200);
     expect(tasks.map(task => task.status)).toEqual(['running']);
     expect(await read(id)).toMatchObject({ uiState: 'doing', label: '在做', nextActor: 'executor', stateReason: '执行器正在做', activeRun: { taskId: 'sub_run1' } });
@@ -252,11 +257,11 @@ describe('the task service', () => {
     expect(JSON.parse(refusal)).toEqual(unchecked(id));
     // Nothing was sent to an executor and the task is where it was.
     expect(tasks).toEqual([]);
-    expect(await read(id)).toMatchObject({ uiState: 'queued', label: '排队中', stateReason: '还没有检查项，不能开工', runIds: [], criteriaCount: 0 });
+    expect(await read(id)).toMatchObject({ uiState: 'queued', label: '待认领', stateReason: '还没有检查项，不能开工', runIds: [], criteriaCount: 0 });
     expect(await read(id)).not.toHaveProperty('launches');
 
     // One check is enough.
-    expect(await command('criteria', { item_id: id, text: '每条结论都有出处' })).toMatchObject({ uiState: 'queued', label: '排队中', stateReason: '还没有人认领', criterion: { text: '每条结论都有出处', addedBy: 'being' } });
+    expect(await command('criteria', { item_id: id, text: '每条结论都有出处' })).toMatchObject({ uiState: 'queued', label: '待认领', stateReason: '还没有人认领', criterion: { text: '每条结论都有出处', addedBy: 'being' } });
     expect(await command('run', { item_id: id })).toMatchObject({ work_id: id, task_id: 'sub_run1' });
     expect(tasks.map(task => task.id)).toEqual(['sub_run1']);
     expect(await read(id)).toMatchObject({ uiState: 'doing', label: '在做', runIds: ['sub_run1'], criteriaCount: 1 });
@@ -352,8 +357,8 @@ describe('the task service', () => {
     await expect(command('create', { title: '直接建成已完成', stage: 'done' })).rejects.toThrow('任务没有可以直接设置的阶段（stage）');
     for (const route of ['items/batch', 'items/order']) expect(await person(route, 'POST', { id, ids: [id], before: '' })).toEqual({ status: 404, body: null });
     // An edit of the plan still works and changes nothing about where the task stands.
-    expect((await person(`items/${id}`, 'PATCH', { ...fields, title: '写一份竞品调研' })).body).toMatchObject({ title: '写一份竞品调研', uiState: 'queued', label: '排队中' });
-    expect(await read(id)).toMatchObject({ uiState: 'queued', label: '排队中', stateReason: '还没有人认领' });
+    expect((await person(`items/${id}`, 'PATCH', { ...fields, title: '写一份竞品调研' })).body).toMatchObject({ title: '写一份竞品调研', uiState: 'queued', label: '待认领' });
+    expect(await read(id)).toMatchObject({ uiState: 'queued', label: '待认领', stateReason: '还没有人认领' });
     expect(await read(id)).not.toHaveProperty('closed');
   });
 });

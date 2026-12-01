@@ -250,7 +250,7 @@ describe('1.3 an executor is not an owner', () => {
 
     // Every way of reading it: one task, the list, the page's snapshot, the Being's board and 我在哪.
     const unowned = { kind: 'unclaimed', since: 5, reason: '交给 Codex 写' };
-    expect(await get(`items/${checked}`)).toMatchObject({ owner: unowned, uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领' });
+    expect(await get(`items/${checked}`)).toMatchObject({ owner: unowned, uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有人认领' });
     expect(await get(`items/${bare}`)).toMatchObject({ owner: unowned, uiState: 'queued', nextActor: 'nobody', stateReason: '还没有检查项，不能开工' });
     expect((await get('items')).map((row: { owner: object }) => row.owner)).toEqual([unowned, unowned, { kind: 'human', display: '泽平', since: 6 }]);
     expect((await network.snapshot()).items!.map(row => row.owner?.kind)).toEqual(['unclaimed', 'unclaimed', 'human']);

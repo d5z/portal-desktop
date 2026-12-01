@@ -12,6 +12,7 @@ import { WorkBarLinks, WorkCreate, WorkHomeBar, WorkHomeList } from './work-home
 import { WorkCatchUpBanner, WorkProblemNote } from './work-notices';
 import { WorkRulesPanel, type WorkRulesInitial } from './work-rules';
 import { WorkTaskCard } from './work-task-card';
+import { WorkPanelBoundary } from './work-panel-boundary';
 import { WorkTaskDetail, type WorkBoardHost } from './work-task-detail';
 import styles from './work-board.module.scss';
 
@@ -38,7 +39,7 @@ export interface WorkBoardInitial {
 }
 
 /** The Work board, subscribed to its model. */
-export function WorkBoard({ board, host }: { board: WorkBoardModel; host: WorkBoardHost }) {
+export function WorkBoard({ board, host, onHome }: { board: WorkBoardModel; host: WorkBoardHost; onHome?: () => void }) {
   useModel(board);
   useModel(board.work);
   const [now, setNow] = useState(Date.now);
@@ -61,7 +62,7 @@ export function WorkBoard({ board, host }: { board: WorkBoardModel; host: WorkBo
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [board, openId]);
-  return <WorkBoardView board={board} host={host} now={now} />;
+  return <WorkBoardView board={board} host={host} now={now} onHome={onHome} />;
 }
 
 /**
@@ -73,8 +74,8 @@ export function WorkBoard({ board, host }: { board: WorkBoardModel; host: WorkBo
  * filters, reached from one text entry under the list. With no task and no goal yet, the home is one paragraph and the
  * one button that opens that row.
  */
-export function WorkBoardView({ board, host, now, initial }: {
-  board: WorkBoardModel; host: WorkBoardHost; now: number; initial?: WorkBoardInitial;
+export function WorkBoardView({ board, host, now, initial, onHome }: {
+  board: WorkBoardModel; host: WorkBoardHost; now: number; initial?: WorkBoardInitial; onHome?: () => void;
 }) {
   const [panel, setPanel] = useState(initial?.panel);
   const [note, setNote] = useState('');
@@ -144,8 +145,10 @@ export function WorkBoardView({ board, host, now, initial }: {
   return <div className={styles.board} data-mode={board.mode} data-page={board.page}>
     <div className={styles.main} data-testid="work-main">
       {/* The updates not yet read, and the reminders, are a few words on one line. What they open sits under that line, never above it. */}
-      {view && <WorkHomeBar board={board} home={view} notes={notes} />}
-      {!view && (!!board.catchUp || !!notes.count) && <div className={styles.noteBar}><WorkBarLinks board={board} notes={notes} /></div>}
+      <WorkPanelBoundary name="顶栏提醒" onHome={onHome}>
+        {view && <WorkHomeBar board={board} home={view} notes={notes} />}
+        {!view && (!!board.catchUp || !!notes.count) && <div className={styles.noteBar}><WorkBarLinks board={board} notes={notes} /></div>}
+      </WorkPanelBoundary>
       {board.catchUp?.open && <WorkCatchUpBanner catchUp={board.catchUp} titleOf={id => tasks.find(row => row.item.id === id)?.item.title} wordsOf={event => workEventWords(event, data)}
         onToggle={() => board.toggleCatchUp()} onDismiss={() => board.dismissCatchUp()} onRetry={() => void board.sync(true)} onOpen={id => board.open(id)} />}
       {noteOpen && !!reminders.length && <div id="work-notes" className={styles.notes}>
@@ -159,27 +162,27 @@ export function WorkBoardView({ board, host, now, initial }: {
       </div>}
       {board.problem && !board.problemAt && <WorkProblemNote problem={board.problem} />}
       {!board.loaded ? <p className={styles.empty} role="status">正在读任务…</p>
-        : board.rulesOpen ? <WorkRulesPanel board={board} now={now} initial={initial?.rules} />
-        : task ? <WorkTaskDetail key={task.item.id} board={board} task={task} host={host} initialPanel={initial?.detail} />
+        : board.rulesOpen ? <WorkPanelBoundary name="规则与设置" onHome={onHome}><WorkRulesPanel board={board} now={now} initial={initial?.rules} /></WorkPanelBoundary>
+        : task ? <WorkPanelBoundary name="任务详情" onHome={onHome}><WorkTaskDetail key={task.item.id} board={board} task={task} host={host} initialPanel={initial?.detail} /></WorkPanelBoundary>
         : board.openId ? <WorkProblemNote problem={{ what: '打不开这个任务', why: '它不在当前读到的任务里，可能已被删除，或属于另一个 Being', next: '回到任务列表，从那里再找。' }}>
           <button type="button" onClick={() => board.show(board.page)}>回到任务列表</button>
         </WorkProblemNote>
         : <>
-          {home && zero && <div data-screen="home">
+          {home && zero && <WorkPanelBoundary name="首页" onHome={onHome}><div data-screen="home">
             <div className={styles.zero}>
               <p>{workHomeWords.welcome}</p>
               <button type="button" className={creating ? styles.link : styles.primary} aria-expanded={creating} aria-controls="work-create"
                 onClick={() => board.setAdding(board.adding ? undefined : 'task')}>{workHomeWords.create}</button>
               {(!!data.projects.length || !!loose.length) && <button type="button" className={styles.link} onClick={() => board.show('all')}>{workHomeWords.all}<span aria-hidden="true"> ›</span></button>}
             </div>
-            {createRow}
-          </div>}
-          {view && <div data-screen="home">
-            {createRow}
+            {!!createRow && <WorkPanelBoundary name="新建" onHome={onHome}>{createRow}</WorkPanelBoundary>}
+          </div></WorkPanelBoundary>}
+          {view && <WorkPanelBoundary name="首页" onHome={onHome}><div data-screen="home">
+            {!!createRow && <WorkPanelBoundary name="新建" onHome={onHome}>{createRow}</WorkPanelBoundary>}
             <WorkHomeList board={board} home={view} now={now} fresh={fresh} initial={initial} plain={creating} problem={rowProblem}
               onGoal={host.openGoal} onAdd={id => { setUnder(id); board.setAdding('task'); }} />
-          </div>}
-          {!home && <>
+          </div></WorkPanelBoundary>}
+          {!home && <WorkPanelBoundary name="全部任务" onHome={onHome}> <>
             {/* This list leaves out what the filters leave out, and says both numbers when they differ. */}
             <div className={styles.listHead}>
               <h2 className={styles.listTitle}>全部
@@ -220,7 +223,7 @@ export function WorkBoardView({ board, host, now, initial }: {
                 <span className={styles.meta}>{workClock(run.createdAt)} 开始 · {workRunOutcome(run)}</span>
               </li>)}</ul>
             </details>}
-          </>}
+          </></WorkPanelBoundary>}
         </>}
     </div>
   </div>;

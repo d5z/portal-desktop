@@ -327,9 +327,9 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
     const { atTask, id, read, inView, board } = await ownedByBeing('核对报名表的导出');
     const reason = '我读不了后台的导出表，要有后台权限的人来接';
     expect(await atTask('end', { item_id: id, outcome: 'drop', handoff: 'any', reason }))
-      .toMatchObject({ ok: true, label: '排队中', nextActor: 'nobody', stateReason: `交出来等人接：${reason}`, outcome: 'drop' });
+      .toMatchObject({ ok: true, label: '待认领', nextActor: 'nobody', stateReason: `交出来等人接：${reason}`, outcome: 'drop' });
     const item = await read();
-    expect(item).toMatchObject({ owner: { kind: 'unclaimed', reason }, uiState: 'queued', label: '排队中', nextActor: 'nobody' });
+    expect(item).toMatchObject({ owner: { kind: 'unclaimed', reason }, uiState: 'queued', label: '待认领', nextActor: 'nobody' });
     expect(item.ownerHistory?.map(owner => owner.kind).slice(-2)).toEqual(['being', 'unclaimed']);
     expect(await inView('unclaimed')).toEqual([id]);
     expect(await inView('mine')).toEqual([]);
@@ -359,7 +359,7 @@ describe('S7a 1.3 a Being that puts a task back says whether it keeps it', () =>
     expect(await read()).toMatchObject({ owner: { kind: 'being' }, label: '在做' });
     // The page's own route takes the same field.
     expect((await being(`items/${id}/end`, 'POST', { outcome: 'putback', handoff: 'any', reason: '这件要别人来' })).status).toBe(200);
-    expect(await read()).toMatchObject({ owner: { kind: 'unclaimed' }, label: '排队中', nextActor: 'nobody' });
+    expect(await read()).toMatchObject({ owner: { kind: 'unclaimed' }, label: '待认领', nextActor: 'nobody' });
   });
 });
 

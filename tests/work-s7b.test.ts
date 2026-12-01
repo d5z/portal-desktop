@@ -130,7 +130,7 @@ describe('S7b 1.1 a task given away says so in its reason', () => {
     const reason = '这件要懂设计的人来';
     // What the Being reads back when it gives the task away.
     expect(await atTask('end', { item_id: given, outcome: 'drop', handoff: 'any', reason }))
-      .toMatchObject({ ok: true, label: '排队中', nextActor: 'nobody', stateReason: `交出来等人接：${reason}` });
+      .toMatchObject({ ok: true, label: '待认领', nextActor: 'nobody', stateReason: `交出来等人接：${reason}` });
     expect(await self(kept)).toMatchObject({ ok: true, label: '在做' });
     expect(await atTask('end', { item_id: kept, outcome: 'drop', reason: '先做急的，下午接着做' }))
       .toMatchObject({ ok: true, label: '排队中', nextActor: 'being', stateReason: '放回排队：先做急的，下午接着做' });

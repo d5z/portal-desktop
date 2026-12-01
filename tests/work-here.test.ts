@@ -194,8 +194,8 @@ describe('1.2 workHere', () => {
     expect(text.split('\n')).toEqual([
       `目标：「接上确认邮件」（${ids[2]}）——提交后 1 分钟内收到确认邮件`,
       '路径（根在上，手上这件在下）：',
-      '1. 办年会（排队中）',
-      '2. 做活动报名页（排队中）',
+      '1. 办年会（待认领）',
+      '2. 做活动报名页（待认领）',
       '3. 接上确认邮件（排队中）',
       '检查项（还没有成果）：',
       '1. 提交后能收到确认邮件：没判',
@@ -219,7 +219,7 @@ describe('1.2 workHere', () => {
     expect(held!.path.map(row => row.title)).toEqual(titles);
     expect(ids.map(id => items.find(row => row.id === id)!.parentId)).toEqual(['', ...ids.slice(0, 5)]);
     const lines = text.split('\n');
-    expect(lines.slice(1, 6)).toEqual(['路径（根在上，手上这件在下）：', '1. 办年会（排队中）', '…（中间 3 层）', '5. 手机号字段（排队中）', '6. 校验手机号格式（排队中）']);
+    expect(lines.slice(1, 6)).toEqual(['路径（根在上，手上这件在下）：', '1. 办年会（待认领）', '…（中间 3 层）', '5. 手机号字段（待认领）', '6. 校验手机号格式（排队中）']);
     for (const folded of titles.slice(1, 4)) expect(text).not.toContain(folded);
     expect(text.length).toBeLessThanOrEqual(workHereCap);
 

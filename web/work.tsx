@@ -180,6 +180,7 @@ function Preview() {
         <div className={styles.work}>
           <WorkGoalsPanel
             work={work}
+            being={board.data.people.find(person => person.kind === 'being')}
             tasks={board.tasks}
             events={board.data.events}
             openProject={id => {

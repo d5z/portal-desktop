@@ -172,6 +172,25 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       onDecide={choice => void board.decide(decision, choice)} onDefer={(why, reviewAt) => void board.defer(decision, why, reviewAt)} />)}
   </Section>;
 
+  const eventLine = (event: typeof events[number]) => {
+    const mine = event.actor.kind === 'human', read = readAt(event), words = workEventWords(event, data);
+    return <li key={event.id} data-unread={!read || undefined}>
+      <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
+      <div>
+        <p><strong>{words.who}</strong>：{words.title}</p>
+        {words.detail && <p className={styles.eventDetail}>{words.detail}</p>}
+        {words.said && <WorkSaid said={words.said} />}
+        {words.more && <WorkMore text={words.more} />}
+        <p className={styles.eventMeta}>
+          <span className={styles.source}>{workSourceLabels[event.source]}</span>
+          <span className={styles.readMark} aria-hidden="true">{read ? '✓' : '○'}</span>
+          <span>{mine ? (read ? `对方已读 ${workClock(read)}` : '已发出 · 未读') : read ? `你已读 ${workClock(read)}` : '未读'}</span>
+        </p>
+      </div>
+    </li>;
+  };
+  const earlier = events.length > 12 ? events.slice(0, -12) : [];
+  const recentEvents = earlier.length ? events.slice(-12) : events;
   return <article className={styles.detail} aria-labelledby="work-task-title">
     <header className={styles.detailHead} data-screen="task">
       <h2 id="work-task-title" tabIndex={-1}>{item.title}</h2>
@@ -298,23 +317,11 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       <summary>{workDetailWords.process(events.length, task.rounds, unreadByYou.length)}</summary>
     <section className={styles.section} aria-label="动态" data-section="events">
       {events.length ? <ol className={styles.events}>
-        {events.map(event => {
-          const mine = event.actor.kind === 'human', read = readAt(event), words = workEventWords(event, data);
-          return <li key={event.id} data-unread={!read || undefined}>
-            <time dateTime={new Date(event.at).toISOString()}>{workClock(event.at)}</time>
-            <div>
-              <p><strong>{words.who}</strong>：{words.title}</p>
-              {words.detail && <p className={styles.eventDetail}>{words.detail}</p>}
-              {words.said && <WorkSaid said={words.said} />}
-              {words.more && <WorkMore text={words.more} />}
-              <p className={styles.eventMeta}>
-                <span className={styles.source}>{workSourceLabels[event.source]}</span>
-                <span className={styles.readMark} aria-hidden="true">{read ? '✓' : '○'}</span>
-                <span>{mine ? (read ? `对方已读 ${workClock(read)}` : '已发出 · 未读') : read ? `你已读 ${workClock(read)}` : '未读'}</span>
-              </p>
-            </div>
-          </li>;
-        })}
+        {!!earlier.length && <li className={styles.eventEarlier}><details>
+          <summary>更早的 {earlier.length} 条动态</summary>
+          <ol className={styles.events}>{earlier.map(eventLine)}</ol>
+        </details></li>}
+        {recentEvents.map(eventLine)}
       </ol> : <p className={styles.empty}>还没有发生什么。有人动了这个任务，这里会多一行。</p>}
       {!!item.notes.length && !events.length && <details className={styles.checkHistory}>
         <summary>更早的留言（{item.notes.length}，当时没有记来源）</summary>

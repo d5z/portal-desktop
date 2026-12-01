@@ -323,6 +323,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px 12px;
   min-height: 32px;
 }
@@ -1144,9 +1145,11 @@
   gap: 8px;
 
   h2 {
+    min-width: 0;
     font-size: 19px;
     font-weight: 650;
-    line-height: 1.3;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .why {
     padding: 0;
@@ -1568,6 +1571,20 @@
 }
 .events .saidMore {
   padding: 0;
+}
+.events > li.eventEarlier {
+  display: block;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+
+  summary {
+    color: var(--secondary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  > details > .events {
+    margin-top: 4px;
+  }
 }
 .rounds {
   display: grid;

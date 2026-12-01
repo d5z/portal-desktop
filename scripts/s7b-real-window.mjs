@@ -316,7 +316,7 @@ try {
     await step('sheet-go', 'dispatch', { item_id: sheet.item_id, executor: 'self', touches: [], touches_reason: '只读导出的表' });
     const givenReason = '我读不了后台的导出表，要有后台权限的人来接';
     const given = await step('sheet-drop', 'end', { item_id: sheet.item_id, outcome: 'drop', handoff: 'any', reason: givenReason });
-    check(`第 1 条 · Being 带 handoff:"any" 放回，它读到的理由是：${given.stateReason}（状态词「${given.label}」）`, given.ok && given.stateReason === `交出来等人接：${givenReason}` && given.label === '排队中');
+    check(`第 1 条 · Being 带 handoff:"any" 放回，它读到的理由是：${given.stateReason}（状态词「${given.label}」）`, given.ok && given.stateReason === `交出来等人接：${givenReason}` && given.label === '待认领');
     check(`第 1 条 · Being 只说放回，它读到的理由是：${kept.stateReason}（状态词「${kept.label}」）`, kept.ok && kept.stateReason === `放回排队：${keptReason}` && kept.label === '排队中');
     await openWork();
     await view('全部');

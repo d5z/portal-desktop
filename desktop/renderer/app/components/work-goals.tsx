@@ -3,7 +3,7 @@ import { Icon } from '../../shared/icons/icon';
 import { Dialog } from '../../shared/components/dialog';
 import { workGoalNeedsConclusion, type WorkGoal, type WorkGoalFields, type WorkGoalOwnerDraft } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
-import { workGoalTold, workLookTogether, workOwnerLabel, workToldText, workToldWhy, type WorkTaskView } from '../models/work-board';
+import { workBeingName, workGoalTold, workLookTogether, workOwnerLabel, workToldText, workToldWhy, type WorkTaskView } from '../models/work-board';
 import type { WorkEvent } from '../models/work-view';
 import styles from './work.module.scss';
 
@@ -43,10 +43,12 @@ export function workGoalSections(goals: readonly WorkGoal[], tasks: readonly Wor
  *
  * A goal is marked done with one sentence on what came of it, and not without: that sentence is what the goal leaves.
  */
-export function WorkGoalsPanel({ work, creating = false, tasks, events = [], openProject, openTask, addDirectory, discuss, toastError }: {
+export function WorkGoalsPanel({ work, creating = false, being, tasks, events = [], openProject, openTask, addDirectory, discuss, toastError }: {
   work: WorkModel;
   /** Open with a blank goal to fill in: the reader came here to make one. */
   creating?: boolean;
+  /** This page's Being, so the handoff and the new-goal choice say the display name. */
+  being?: { id?: string; display?: string };
   openProject: (id: string) => void;
   openTask: (id: string) => void;
   tasks: readonly WorkTaskView[];
@@ -69,6 +71,8 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
   const [archivedNotice, setArchivedNotice] = useState('');
   const [deleting, setDeleting] = useState<{ goal: WorkGoal; refused?: string }>();
   const asking = !!editor || closing !== undefined;
+  const beingLabel = workBeingName(being?.display);
+  const beingOwner: WorkGoalOwnerDraft = { kind: 'being', ...(being?.id ? { id: being.id } : {}), display: beingLabel };
   useEffect(() => {
     if (asking) dialog.current?.showModal();
     else dialog.current?.close();
@@ -90,7 +94,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (editor) void perform(async () => {
-      const owner: WorkGoalOwnerDraft | undefined = editor.id ? undefined : who === 'being' ? { kind: 'being', display: 'Being' } : who === 'human' ? { kind: 'human', display: '你' } : { kind: 'unclaimed' };
+      const owner: WorkGoalOwnerDraft | undefined = editor.id ? undefined : who === 'being' ? beingOwner : who === 'human' ? { kind: 'human', display: '你' } : { kind: 'unclaimed' };
       await work.saveGoal(editor.id, { ...editor.fields, ...(owner ? { owner } : {}) }, editor.version);
       setEditor(undefined);
     });
@@ -229,7 +233,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
               </p>
               {handing && <form className={styles.goalAttach} aria-label={`交接「${goal.title}」`} onSubmit={event => {
                 event.preventDefault();
-                const owner: WorkGoalOwnerDraft = who === 'being' ? { kind: 'being', display: 'Being' } : who === 'human' ? { kind: 'human', display: '你' } : { kind: 'unclaimed' };
+                const owner: WorkGoalOwnerDraft = who === 'being' ? beingOwner : who === 'human' ? { kind: 'human', display: '你' } : { kind: 'unclaimed' };
                 void perform(async () => {
                   await work.saveGoal(goal.id, { ...said(goal), status: goal.status, ...(goal.conclusion ? { conclusion: goal.conclusion } : {}), owner }, goal.version);
                   setHanding(false);
@@ -238,7 +242,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
                 <label>交给谁
                   <select value={who} disabled={busy} onChange={event => setWho(event.target.value as WorkGoalOwnerDraft['kind'])}>
                     <option value="human">我自己</option>
-                    <option value="being">Being</option>
+                    <option value="being">{beingLabel}</option>
                     <option value="unclaimed">先放着</option>
                   </select>
                 </label>
@@ -312,7 +316,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
           {!editor.id && <fieldset className={styles.who}>
             <legend>谁来推进</legend>
             <label><input type="radio" name="goal-who" checked={who === 'human'} onChange={() => setWho('human')} />我</label>
-            <label><input type="radio" name="goal-who" checked={who === 'being'} onChange={() => setWho('being')} />Being</label>
+            <label><input type="radio" name="goal-who" checked={who === 'being'} onChange={() => setWho('being')} />{beingLabel}</label>
             <label><input type="radio" name="goal-who" checked={who === 'unclaimed'} onChange={() => setWho('unclaimed')} />先放着</label>
           </fieldset>}
           {fields.status === 'done' && <label>结论<textarea rows={3} required value={fields.conclusion || ''} onChange={event => update({ conclusion: event.target.value })} /></label>}
