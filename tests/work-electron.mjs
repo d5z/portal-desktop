@@ -699,7 +699,7 @@ try {
   assert.deepEqual(sentInCodex.request().postDataJSON().input,[{type:'image',url:'data:image/png;base64,'+fixturePng}]);
   await pendingFiles.waitFor({state:'hidden'});
   assert(network.some(r=>r.url==='beings://desktop/api/work/imports'&&r.status===200));
-  // Dispatch for real, then 留言 / 交接 / 现在的成果. Still no item write until 派出去.
+  // Dispatch for real, then 留言 / 交接 / 验收. Still no item write until 派出去.
   await home();
   assert.deepEqual(itemWrites,[]);
   const sending=await openDispatch();
@@ -724,7 +724,7 @@ try {
   const sentWhat=sentDetail.getByRole('region',{name:'要做什么',exact:true});
   // 验：卡上写着这句话说了的和没说的：标准是那一条，工作目录「没有指定。」。
   assert.equal(await sentWhat.getByRole('listitem').filter({hasText:'三条标题都是中文'}).count(),1);
-  assert.equal(await sentWhat.getByText('没有指定。',{exact:true}).count(),1);
+  assert.equal(await sentWhat.getByText('工作目录：没有指定。',{exact:true}).count(),1);
   // 验：原来在确认卡上选的「不需要目录」，现在在卡上「改一改」里选；存下来以后卡上写着「不需要目录。」。
   await sentWhat.getByRole('button',{name:'改一改',exact:true}).click();
   const editWhat=sentDetail.getByRole('form',{name:'改「要做什么」',exact:true});
@@ -732,18 +732,19 @@ try {
   const patched=page.waitForResponse(response=>response.url()===`beings://desktop/api/work/items/${createdItem.id}`&&response.request().method()==='PATCH');
   await editWhat.getByRole('button',{name:'存下来',exact:true}).click();
   assert.equal((await patched).status(),200);
-  await sentWhat.getByText('不需要目录。',{exact:true}).waitFor();
+  const savedWorkdir=sentWhat.getByText('工作目录：不需要目录。',{exact:true});
+  await savedWorkdir.waitFor({state:'attached'});
+  assert.equal(await savedWorkdir.isVisible(),false);
   await showAll();
   await page.getByRole('button',{name:/把导出说明改成中文/}).click();
   await page.getByRole('region',{name:'Work',exact:true}).getByRole('heading',{name:'把导出说明改成中文',exact:true}).waitFor();
-  const resultSection=page.getByRole('region',{name:'现在的成果',exact:true});
-  await resultSection.getByText('还没有交过成果。',{exact:false}).waitFor();
-  const checkSection=page.getByRole('region',{name:'检查',exact:true});
-  assert.equal(await checkSection.getByText('这一版',{exact:false}).count(),0);
-  assert.equal(await checkSection.getByText(/还没有成果，1 条检查都还没有判定/).count(),1);
-  assert.equal(await checkSection.getByText('交了第 1 版再检查',{exact:false}).count(),1);
-  await checkSection.getByText('第 1 条',{exact:true}).waitFor();
-  for(const name of ['通过','退回','待看']) assert.equal(await checkSection.getByRole('button',{name,exact:true}).count(),0);
+  const currentDetail=page.getByRole('article',{name:'把导出说明改成中文',exact:true});
+  const whatSection=currentDetail.getByRole('region',{name:'要做什么',exact:true});
+  assert.equal(await currentDetail.getByRole('region',{name:'验收',exact:true}).count(),0);
+  assert.equal(await whatSection.getByRole('listitem').filter({hasText:'三条标题都是中文'}).count(),1);
+  await whatSection.getByText('第 1 条',{exact:true}).waitFor();
+  for(const name of ['通过','退回','待看','不对']) assert.equal(await currentDetail.getByRole('button',{name,exact:true}).count(),0);
+  await currentDetail.locator('details > summary').filter({hasText:/^过程 ·/}).click();
   const noteBox=page.getByRole('textbox',{name:'留言',exact:true});
   await noteBox.fill('接手时先看导出说明');
   const noted=page.waitForResponse(response=>response.url().endsWith('/notes')&&response.request().method()==='POST');
@@ -799,9 +800,9 @@ try {
   await decisionCard.waitFor();
   // 验：有决定等着的时候，标题下面那一行写的是「有一条决定等你」。
   assert.equal(await taskDetail.getByText('有一条决定等你',{exact:true}).count(),1);
-  const [cardBox,checkBox]=[await decisionCard.boundingBox(),await checkSection.boundingBox()];
-  // 验：决定卡在屏幕上整张排在「检查」区的上面。
-  assert(cardBox.y+cardBox.height<=checkBox.y);
+  const [cardBox,whatBox]=[await decisionCard.boundingBox(),await whatSection.boundingBox()];
+  // 验：决定卡在屏幕上整张排在「要做什么」上面。
+  assert(cardBox.y+cardBox.height<=whatBox.y);
   const decisionOptions=decisionCard.getByRole('listitem');
   // 验：卡上正好是两个选项。
   assert.equal(await decisionOptions.count(),2);
@@ -1031,6 +1032,7 @@ try {
   assert.equal(await rerunSaid.locator('q').textContent(),refusedError);
   await page.screenshot({path:path.join(output,'run-error-detail-light.png')});
   // 验：「这一路做过什么」里点开第 2 轮，引的也是执行器原话的首句，全文折在它自己的「详细」里；第 1 轮的原话只有一句，引着的就是全文，没有「详细」。
+  await rerunDetail.locator('details > summary').filter({hasText:/^过程 ·/}).click();
   const rerunRounds=rerunDetail.locator('section[data-section="history"] details').filter({has:page.locator('summary strong')});
   assert.equal(await rerunRounds.count(),2);
   await rerunRounds.nth(1).locator('summary').first().click();

@@ -1,7 +1,7 @@
 // Review-only entry: the Work board exactly as the desktop client renders it, served by `build:web`.
 // The task service is not reachable from a browser, so the board shows its labelled sample tasks.
 // `?case=empty`, `?case=nogoal` and `?case=multi` show the sample in its other shapes (`workSampleCases`).
-// `?case=refused` and `?case=told` are the multi sample with one field rewritten. `?case=alldone` closes what is still open.
+// `?case=refused`, `?case=returned`, `?case=notrun` and `?case=told` are the multi sample with one field rewritten. `?case=alldone` closes what is still open.
 // `?case=untold` is the told update with the report that never got through.
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,6 +50,28 @@ const refused = (now: number) => {
     events: data.events.map(event => event.workId === "work_sample_backup" && event.type === "run_finished" ? { ...event, detail: error } : event),
   };
 };
+/** The newest home-page delivery with one row returned by the reader. */
+const returned = (now: number) => {
+  const data = workSampleCases.multi(now);
+  return {
+    ...data,
+    verdicts: [...data.verdicts, {
+      id: "verdict_preview_returned", criterionId: "work_sample_hero_c2", deliveryVersion: 2, result: "return" as const,
+      evidence: "主按钮还是跳到 /login，要改成 /signup。", judgedAt: now, judgedBy: "你", source: "human_confirmed" as const,
+    }],
+  };
+};
+/** The same delivery with an executor saying one check could not be run. */
+const notrun = (now: number) => {
+  const data = workSampleCases.multi(now);
+  return {
+    ...data,
+    verdicts: [...data.verdicts, {
+      id: "verdict_preview_not_run", criterionId: "work_sample_hero_c2", deliveryVersion: 2, result: "not_run" as const,
+      evidence: "预览环境打不开注册页，没法点主按钮。", judgedAt: now, judgedBy: "Claude", source: "self_report" as const,
+    }],
+  };
+};
 /** The multi sample, plus the update that told the Being the billing goal is its own. */
 const told = (now: number) => {
   const data = workSampleCases.multi(now);
@@ -96,7 +118,8 @@ const untold = (now: number) => {
     }],
   };
 };
-const sampleOf = sample === "refused" ? refused : sample === "told" ? told : sample === "alldone" ? alldone : sample === "untold" ? untold
+const sampleOf = sample === "refused" ? refused : sample === "returned" ? returned : sample === "notrun" ? notrun
+  : sample === "told" ? told : sample === "alldone" ? alldone : sample === "untold" ? untold
   : Object.hasOwn(workSampleCases, sample) ? workSampleCases[sample as keyof typeof workSampleCases] : undefined;
 const board = new WorkBoardModel(work, Date.now, sampleOf);
 work.board = board;

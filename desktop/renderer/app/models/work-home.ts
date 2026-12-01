@@ -77,6 +77,50 @@ export const workHomeWords = {
   fold: (title: string) => `「${title}」这一组`,
   peek: (title: string) => `「${title}」的预览`,
 };
+
+/**
+ * What the task page says about a delivery the reader is looking at (SPEC-UX8). Long sentences live here, not in the
+ * components. A Being is named Being in the two sentences the spec writes that way; a person is 你.
+ */
+export const workDetailWords = {
+  accept: '验收',
+  noConclusion: '没写结论',
+  versionLine: (version: number, by = '', time = '') => [`第 ${version} 版`, by, time].filter(Boolean).join(' · '),
+  oldVersion: (version: number, latest: number) => `这是第 ${version} 版，只能对最新的第 ${latest} 版下结论`,
+  backTo: (latest: number) => `回到第 ${latest} 版`,
+  wrong: '不对',
+  undo: '撤回',
+  /** Written so a return can be taken back. The row does not show it: the line is 没看 again, and 没看 has no evidence. */
+  undoNote: '撤回了这条退回',
+  whereWrong: '哪里不对？Being 会照这句改',
+  returnThis: '退回这一条',
+  neverMind: '算了',
+  allFine: '都没问题，完成',
+  seen: (version: number) => `看过第 ${version} 版，没问题`,
+  handBack: (count: number) => `退回去改（${count} 条）`,
+  handedBack: (count: number) => `已退回 ${count} 条，Being 会收到`,
+  cautionPart: (index: number, kind: '没跑成' | '判不了') => `第 ${index} 条执行的人说${kind}`,
+  caution: (parts: readonly string[]) => `${parts.join('，')}。点完成就算你看过、认它通过。`,
+  files: (count: number) => `改了哪些文件（${count}）`,
+  earlier: (count: number) => `之前（${count}）`,
+  full: '全文',
+  shorter: '收起',
+  doneBy: '怎么算做完',
+  seeAbove: (count: number) => `${count} 条，见上面的验收`,
+  addCriterion: '加一条标准',
+  criteriaFrozen: '只能加，不能改：改了，之前的检查就对不上了。',
+  more: (parts: readonly string[]) => `更多要求（${parts.join(' · ')}）`,
+  nonGoals: (count: number) => `非目标 ${count} 条`,
+  specification: '补充说明',
+  workdir: '工作目录',
+  process: (events: number, rounds: number, unread: number) =>
+    ['过程', `${events} 条动态`, `${rounds} 轮执行`, unread ? `${unread} 条你还没读` : ''].filter(Boolean).join(' · '),
+  confirmedAt: (time: string) => `你在 ${time} 确认完成`,
+  split: (below: { total: number; open: number; done: number; cancelled: number }) => below.open
+    ? `拆成 ${below.total} 件，还有 ${below.open} 件没完。`
+    : below.cancelled ? `拆成 ${below.total} 件，做完 ${below.done} 件，取消 ${below.cancelled} 件。` : `拆成 ${below.total} 件，全部做完。`,
+  waiting: (kind: string, on?: string, detail?: string) => [kind, [on, detail].filter(Boolean).join('，')].filter(Boolean).join('：'),
+};
 /**
  * Whether the reason already says who has the task (SPEC-UX6 1). It looks for the display name, not for one sentence:
  * 「阿青负责，还没有开始」 names 阿青, and so does a reason that only happens to mention them.

@@ -97,8 +97,11 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
     ]);
     // The task service wrote that sentence itself (S7b 1.2): the record and the page say the same.
     expect(board.data.events.filter(event => event.workId === id).map(event => event.title).at(-1)).toBe('这件事要你点头才能开工');
-    expect(said(section(render(board), 'waiting'))).toContain('等你点头：开工会碰到「会被外面看到的」这种事，要人拍板');
-    expect(said(render(board))).not.toMatch(engineering);
+    const waiting = render(board);
+    expect(waiting).not.toContain('data-section="waiting"');
+    expect(said(waiting)).toContain('有一条决定等你');
+    expect(said(waiting)).toContain('开工会碰到「会被外面看到的」这种事');
+    expect(said(waiting)).not.toMatch(engineering);
 
     // The reader answers 「这一类以后你自己定」.
     await board.decide(board.data.decisions.find(row => row.workId === id)!, 'always');
@@ -121,7 +124,10 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
     await command('deliver', { item_id: id, summary: '版本说明写好了，还没有发' });
     await board.load();
     board.open(id);
-    expect(said(section(render(board), 'result'))).toMatch(/第 1 版 · \S+（做的人自己说的） 交的/);
+    const accept = said(section(render(board), 'accept'));
+    expect(accept).toMatch(/第 1 版 · \S+ · \d/);
+    expect(accept).toContain('结论：版本说明写好了，还没有发');
+    expect(accept).not.toContain('做的人自己说的');
 
     // The next task of the same kind starts without a question, and says what that rests on.
     const next = (await atTask('note', { title: '给合作方发版本说明', checks: ['合作方收到了'] })).item_id as string;
@@ -210,10 +216,10 @@ describe('S7a 1.1 动态 says what happened in a reader\'s words', () => {
     const unread = rows.filter(row => row.unread).length;
     expect(unread).toBeGreaterThan(0);
     expect(rows.length - unread).toBeGreaterThan(0);
-    expect(said(section(html, 'events'))).toContain(`读过的打 ✓，还没被读到的打 ○，现在有 ${unread} 条。`);
-    // With nothing unread the sentence does not count.
+    expect(said(html)).toContain(`过程 · ${rows.length} 条动态 · 2 轮执行 · ${unread} 条你还没读`);
+    // With nothing unread the summary no longer carries the unread count.
     for (const row of board.data.events) row[row.actor.kind === 'human' ? 'beingReadAt' : 'readAt'] ??= NOW;
-    expect(said(section(render(board), 'events'))).toContain('读过的打 ✓，还没被读到的打 ○。');
+    expect(said(render(board))).not.toContain('条你还没读');
   });
 
   it('says a lost execution may still be changing things without the words 进程 and 副作用 (S4c 2.3)', () => {

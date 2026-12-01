@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/components/work-board';
-import { WorkChecks } from '../desktop/renderer/app/components/work-checks';
+import { WorkAccept, workConfirmAll, workUndoReturn } from '../desktop/renderer/app/components/work-checks';
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkDispatch } from '../desktop/renderer/app/components/work-dispatch';
 import { WorkGoalsPanel, workGoalPace } from '../desktop/renderer/app/components/work-goals';
@@ -12,7 +12,7 @@ import { WorkCatchUpBanner, WorkProblemNote } from '../desktop/renderer/app/comp
 import { WorkRulesEntry, type WorkRulesInitial } from '../desktop/renderer/app/components/work-rules';
 import { WorkAutomation, WorkProjectAutomation } from '../desktop/renderer/app/components/work-automation';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { workHomeWords } from '../desktop/renderer/app/models/work-home';
+import { workDetailWords, workHomeWords } from '../desktop/renderer/app/models/work-home';
 import {
   WorkBoardModel, workChecks, workDraftFromSentence, workDraftMissing, workRoundEnd, workRunOutcome, workTaskView, workViewTasks,
   type WorkBoardViewId, type WorkTaskView,
@@ -462,21 +462,22 @@ describe('Work board', () => {
     board.open('work_sample_tax');
     const html = render(board);
     // SPEC-UX5 1: while a decision is open it sits against the header, before 要做什么. The rest of the order is unchanged.
-    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['decision', 'what', 'result', 'check', 'waiting', 'events', 'history']);
+    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['decision', 'what', 'events', 'history']);
     expect(html.indexOf('id="work-task-title"')).toBeLessThan(html.indexOf('data-section="what"'));
     expect(html).toMatch(/最后动作 [^<]+ · 已经跑了 1 轮/);
     expect(html).not.toMatch(/<progress|role="progressbar"/);
-    // 决定 and 在等什么 only appear when there is one.
+    // 决定 only appears when there is one. A task with no delivery has no 验收 card.
     board.open('work_sample_csv');
-    expect([...render(board).matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['what', 'result', 'check', 'events', 'history']);
+    expect([...render(board).matchAll(/data-section="([^"]+)"/g)].map(match => match[1])).toEqual(['what', 'events', 'history']);
   });
 
   it('pairs 验收 with a line that says what it means, and tells sent from read', async () => {
     const board = await sampleBoard();
     board.open('work_sample_hero');
     const html = render(board);
-    expect(html.match(/验收/g)).toHaveLength(1);
-    expect(html).toMatch(/<dt>验收标准<\/dt><dd>\s*<p class="[^"]*">怎么算做完[^<]*<\/p>/);
+    expect(html).toContain('data-section="accept"');
+    expect(html).toContain('3 条，见上面的验收');
+    expect(html).not.toContain('<dt>验收标准</dt>');
     expect(html).toContain('未读');
     expect(html).toMatch(/已读 \d/);
     for (const source of ['做的人自己说的', '核对过的', '人确认的', '系统记下的']) expect(html).toContain(`>${source}</span>`);
@@ -584,7 +585,7 @@ describe('Work board', () => {
     await board.cancel('work_sample_feedback', '不做了');
     await board.dispatch({ ...workDraftFromSentence('让 Claude 重写定价页，做到三档价格都能下单', board.data), workdir: 'none' });
     for (const id of ['work_sample_csv', 'work_sample_tax', 'work_sample_feedback', board.data.items.at(-1)!.id]) { board.open(id); pages.push(render(board)); }
-    board.problem = { what: '第 2 条的检查结果没有记下来', why: '本机的任务服务还没有「检查」这个接口，返回 404', next: '证据还在输入框里，再点一次「记下」。' };
+    board.problem = { what: '第 2 条没有记下来', why: '本机的任务服务还没有「检查」这个接口，返回 404', next: '再点一次「都没问题，完成」。' };
     board.partial = { what: '动态和决定读不到', why: '「动态」返回 500', next: '点「再试一次」重读。' };
     pages.push(render(board));
     for (const [status, text] of Object.entries(workRoundEnd)) pages.push(text, workRunOutcome({ status: status as keyof typeof workRoundEnd }));
@@ -655,10 +656,10 @@ describe('Work board', () => {
     expect(text).toContain('连不上数据库：connect ETIMEDOUT 10.0.3.12:5432');
     // And so are the new panel, what a top-level task hands over, and the card that asks about a dispatch.
     for (const line of ['什么时候先问你', 'Being 自己能跑多远', '你答过「以后你自己定」的事', '有 3 处 Being 改的设置你还没看', '要写一句为什么', '已经在这一类里了',
-      '交给你看', 'Being 交回时没写结论，可以在对话里让它补。', '这一类以后你自己定', '已告诉 Being']) expect(text, line).toContain(line);
+      '验收', '没写结论', '都没问题，完成', '不对', '这一类以后你自己定', '已告诉 Being']) expect(text, line).toContain(line);
     expect(found(wording, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
-    for (const match of text.matchAll(/验收.{0,2}/g)) expect(['验收标准', '验收条件'], match[0]).toContain(match[0]);
+    for (const match of text.matchAll(/验收.{0,2}/g)) expect(['验收', '验收标准', '验收条件'], match[0]).toContain(match[0]);
   });
 
   it('keeps the reason for each way a round can fail clear of both word lists', () => {
@@ -781,104 +782,89 @@ describe('handoff', () => {
 });
 
 describe('checks', () => {
-  it('cannot record 通过 — or any result — without evidence, and cannot complete until every row passed', async () => {
+  const accept = (task: WorkTaskView, checks: ReturnType<typeof workChecks>, props: Partial<Parameters<typeof WorkAccept>[0]> = {}) =>
+    renderToStaticMarkup(createElement(WorkAccept, {
+      task, checks, version: task.version, busy: false, files: [], links: [], versions: [{ version: task.version }], canHandBack: false,
+      onJudge: async () => true, onComplete() {}, onHandBack() {}, onVersion() {}, ...props,
+    }));
+
+  it('writes a human pass for every row in order and then completes from the one main button', async () => {
     const board = await sampleBoard();
     const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
     const checks = workChecks(board.data, task.item, task.version);
-    const list = (evidence?: string, result: 'pass' | 'return' | 'pending' = 'pass') => renderToStaticMarkup(createElement(WorkChecks, {
-      task, checks, version: task.version, busy: false, initialDraft: { criterionId: checks[1].criterion.id, result, evidence },
-      onJudge: async () => true, onComplete() {},
-    }));
-    expect(button(list(), '记下「通过」').disabled).toBe(true);
-    expect(button(list('  '), '记下「通过」').disabled).toBe(true);
-    expect(button(list('点了主按钮，跳到 /signup'), '记下「通过」').disabled).toBe(false);
-    expect(button(list('', 'return'), '记下「退回」').disabled).toBe(true);
-    expect(button(list('', 'pending'), '记下「待看」').disabled).toBe(true);
-    const html = list();
-    expect([...html.matchAll(/<li data-result="([^"]+)"/g)].map(match => match[1])).toEqual(['pass', 'pending', 'pending']);
-    expect(html).toContain('证据：阿青重新截图核对');
-    expect(button(html, '标记完成').disabled).toBe(true);
+    const judged: [string, string][] = [];
+    const complete = vi.fn();
+    expect(await workConfirmAll(checks, 2, async (check, evidence) => { judged.push([check.criterion.id, evidence]); return true; }, complete)).toBe(true);
+    expect(judged).toEqual(checks.map(check => [check.criterion.id, '看过第 2 版，没问题']));
+    expect(complete).toHaveBeenCalledOnce();
+    const html = accept(task, checks);
+    expect(button(html, '都没问题，完成').disabled).toBe(false);
+    expect(readable(html)).not.toContain('证据（必填）');
   });
 
-  it('returns one row without touching the others, and lets only the reader complete once all passed', async () => {
+  it('stops at the first failed pass and does not complete', async () => {
     const board = await sampleBoard();
-    const hero = () => board.tasks.find(row => row.item.id === 'work_sample_hero')!;
-    const rows = () => workChecks(board.data, hero().item, 2);
-    await board.judge('work_sample_hero', rows()[1].criterion, 1, 2, 'return', '还是跳到 /login');
-    expect(rows().map(row => row.verdict?.result)).toEqual(['pass', 'return', undefined]);
-    expect(hero().state).toBe('waiting_check');
-    await board.judge('work_sample_hero', rows()[1].criterion, 1, 2, 'pass', '改好了，跳到 /signup');
-    await board.judge('work_sample_hero', rows()[2].criterion, 2, 2, 'pass', 'Lighthouse 93');
-    // The earlier judgement on the same row is kept, not overwritten.
-    expect(rows()[1].history.map(row => row.evidence)).toContain('还是跳到 /login');
-    const done = renderToStaticMarkup(createElement(WorkChecks, { task: hero(), checks: rows(), version: 2, busy: false, onJudge: async () => true, onComplete() {} }));
-    expect(button(done, '标记完成').disabled).toBe(false);
-    await board.complete(hero());
-    expect(hero().state).toBe('done');
-    expect(board.data.events.at(-1)).toMatchObject({ type: 'work_completed', source: 'human_confirmed' });
+    const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const checks = workChecks(board.data, task.item, 2);
+    const judge = vi.fn(async (check: typeof checks[number]) => check.index === 0);
+    const complete = vi.fn();
+    expect(await workConfirmAll(checks, 2, judge, complete)).toBe(false);
+    expect(judge.mock.calls.map(([check]) => check.index)).toEqual([0, 1]);
+    expect(complete).not.toHaveBeenCalled();
   });
 
-  it('lists the criteria alone when nothing has been delivered yet: one line says why, and no result is offered', () => {
-    const task = { state: 'doing', version: 0 } as WorkTaskView;
-    const checks = ['列出三条建议', '每条建议带一个例子'].map((text, index) => ({ criterion: { id: `c${index}`, text, addedAt: 1, addedBy: '你' }, index, verdict: undefined, history: [] }));
-    const shown = (version: number) => renderToStaticMarkup(createElement(WorkChecks, {
-      task: { ...task, version }, checks, version, busy: false, onJudge: async () => true, onComplete() {},
-    }));
-    const html = shown(0);
-    const text = readable(html);
-    expect(text).not.toContain('这一版');
-    // The sentence is said once for the whole list, never once per row.
-    expect(text.split('还没有成果')).toHaveLength(2);
-    expect(text.split('交了第 1 版再检查')).toHaveLength(2);
-    expect(text).toContain('还没有成果，2 条检查都还没有判定。交了第 1 版再检查。');
-    // Each row is its number and its text. The only button left is 标记完成, and it cannot be pressed.
-    expect([...html.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map(match => match[1].replace(/<span[^>]*aria-hidden="true">[^<]*<\/span>|<[^>]*>/g, '')))
-      .toEqual(['第 1 条 列出三条建议', '第 2 条 每条建议带一个例子']);
-    expect([...html.matchAll(/<button[^>]*>([^<]*)/g)].map(match => match[1])).toEqual(['标记完成']);
-    expect(button(html, '标记完成').disabled).toBe(true);
-    expect(html).not.toContain('role="group"');
-    expect(found(text, forbidden)).toEqual([]);
-    expect(found(text, retired)).toEqual([]);
-    // Once a version is in, every row has its three results again and they can be pressed.
-    const delivered = shown(1);
-    expect([...delivered.matchAll(/role="group" aria-label="([^"]+)"/g)].map(match => match[1])).toEqual(['第 1 条的检查结果', '第 2 条的检查结果']);
-    for (const label of ['通过', '退回', '待看']) expect(button(delivered, label).disabled).toBe(false);
-    expect(readable(delivered)).toContain('这一版还没有人看过这一条。');
-    expect(readable(delivered)).not.toContain('还没有成果');
-  });
-
-  it('shows 没跑成 and 判不了 as results of their own, apart from 退回, and neither lets the task be completed', async () => {
+  it('skips a row the reader already passed and does not write it twice', async () => {
     const board = await sampleBoard();
-    const hero = () => board.tasks.find(row => row.item.id === 'work_sample_hero')!;
-    const rows = () => workChecks(board.data, hero().item, 2);
-    const list = (draft?: { result: 'not_run' | 'undeterminable'; evidence?: string }) => renderToStaticMarkup(createElement(WorkChecks, {
-      task: hero(), checks: rows(), version: 2, busy: false, initialDraft: draft && { criterionId: rows()[1].criterion.id, ...draft }, onJudge: async () => true, onComplete() {},
-    }));
-    // Both can be picked for any row, and both need evidence like every other result.
-    for (const label of ['通过', '退回', '待看', '没跑成', '判不了']) expect(button(list(), label).disabled).toBe(false);
-    expect(button(list({ result: 'not_run' }), '记下「没跑成」').disabled).toBe(true);
-    expect(button(list({ result: 'undeterminable', evidence: '规格没写按钮跳到哪' }), '记下「判不了」').disabled).toBe(false);
+    const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const first = workChecks(board.data, task.item, 2)[0];
+    await board.judge(task.item.id, first.criterion, first.index, 2, 'pass', '看过了');
+    const checks = workChecks(board.data, task.item, 2);
+    const judge = vi.fn(async (_check: typeof checks[number], _evidence: string) => true);
+    const complete = vi.fn();
+    await workConfirmAll(checks, 2, judge, complete);
+    expect(judge.mock.calls.map(([check]) => check.index)).toEqual([1, 2]);
+    expect(complete).toHaveBeenCalledOnce();
+  });
 
-    await board.judge('work_sample_hero', rows()[1].criterion, 1, 2, 'not_run', '预览环境打不开，没法点按钮');
-    await board.judge('work_sample_hero', rows()[2].criterion, 2, 2, 'undeterminable', 'Lighthouse 三次跑出 88、91、86，说不准');
-    expect(rows().map(row => row.verdict?.result)).toEqual(['pass', 'not_run', 'undeterminable']);
-    const html = list();
-    // Each row carries its own result, its own mark and its own word: neither is drawn as a return or as a pass.
-    expect([...html.matchAll(/<li data-result="([^"]+)"/g)].map(match => match[1])).toEqual(['pass', 'not_run', 'undeterminable']);
-    expect([...html.matchAll(/<span[^>]*aria-hidden="true">([^<]*)<\/span>/g)].map(match => match[1])).toEqual(['☑', '⊘', '？']);
-    const words = [...html.matchAll(/<li data-result="[^"]+">.*?<\/p>/gs)].map(match => match[0].replace(/<[^>]*>/g, ''));
-    expect(words[1]).toMatch(/没跑成$/);
-    expect(words[2]).toMatch(/判不了$/);
-    expect(words.join('')).not.toContain('退回');
-    expect(readable(html)).toContain('证据：预览环境打不开，没法点按钮');
-    expect(readable(html)).toContain('没跑成和判不了都不算通过');
-    expect(button(html, '标记完成').disabled).toBe(true);
-    // Neither is a pass, so the task goes back to be done again, and 动态 says which it was.
-    expect(hero()).toMatchObject({ state: 'queued', label: '排队中' });
-    expect(workItemState(hero().item, { verdicts: board.data.verdicts }).stateReason).toBe('第 2 条没跑成，第 3 条判不了，等重做');
-    expect(board.data.events.slice(-2).map(event => event.title)).toEqual(['第 2 条没跑成', '第 3 条判不了']);
-    expect(found(readable(html), forbidden)).toEqual([]);
-    expect(found(readable(html), retired)).toEqual([]);
+  it('requires the only typed words for 不对, records a return, and can withdraw it to 没看', async () => {
+    const board = await sampleBoard();
+    const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const checks = workChecks(board.data, task.item, 2);
+    const shown = (text = '') => accept(task, checks, { initialReturn: { criterionId: checks[1].criterion.id, text } });
+    expect(button(shown(), '退回这一条').disabled).toBe(true);
+    expect(button(shown('   '), '退回这一条').disabled).toBe(true);
+    expect(button(shown('主按钮还是跳到 /login'), '退回这一条').disabled).toBe(false);
+    expect(readable(shown())).toContain('哪里不对？Being 会照这句改');
+    expect(readable(shown())).not.toContain('证据（必填）');
+    const judge = vi.fn(async () => true);
+    await workUndoReturn({ ...checks[1], verdict: { id: 'returned', criterionId: checks[1].criterion.id, deliveryVersion: 2,
+      result: 'return', evidence: '还是跳到 /login', judgedAt: NOW, judgedBy: '你', source: 'human_confirmed' } }, judge);
+    expect(judge).toHaveBeenCalledWith(expect.objectContaining({ index: 1 }), 'pending', workDetailWords.undoNote);
+  });
+
+  it('keeps an older version read-only with only a way back to the latest version', async () => {
+    const board = await sampleBoard();
+    const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const html = accept(task, workChecks(board.data, task.item, 1), { version: 1, versions: [{ version: 1 }, { version: 2 }] });
+    expect(readable(html)).toContain('这是第 1 版，只能对最新的第 2 版下结论');
+    expect(button(html, '回到第 2 版').disabled).toBe(false);
+    expect(html).not.toContain('都没问题，完成');
+    expect(html).not.toContain('>不对</button>');
+    expect(html).not.toContain('>撤回</button>');
+  });
+
+  it('shows an executor’s 没跑成 as a reminder without blocking one-click completion', async () => {
+    const board = await sampleBoard();
+    const task = board.tasks.find(row => row.item.id === 'work_sample_hero')!;
+    const checks = workChecks(board.data, task.item, 2);
+    const warned = checks.map((check, index) => index === 1 ? { ...check, verdict: {
+      id: 'not-run', criterionId: check.criterion.id, deliveryVersion: 2, result: 'not_run' as const,
+      evidence: '预览环境打不开', judgedAt: NOW, judgedBy: 'Claude', source: 'self_report' as const,
+    } } : check);
+    const html = accept(task, warned);
+    expect(readable(html)).toContain('第 2 条执行的人说没跑成。点完成就算你看过、认它通过。');
+    expect(button(html, '都没问题，完成').disabled).toBe(false);
+    expect(html).toContain('aria-label="没跑成">⊘</span>');
   });
 });
 
@@ -928,8 +914,8 @@ describe('a task a Being judged done', () => {
     const text = readable(detail);
     expect(text).toContain('Judy 判定做完：Safari 17 真机截图里登录页正常');
     expect(text).toContain('觉得不对可以重新打开');
-    expect(text).toContain('（Judy 判定做完的那一版）');
-    expect(text).not.toContain('你确认过的那一版');
+    expect(text).toContain('验收');
+    expect(text).toContain('第 1 版 · codex');
     expect(button(detail, '重新打开').disabled).toBe(false);
     expect(found(text, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);
@@ -1308,7 +1294,7 @@ describe('problems', () => {
     const board = new WorkBoardModel(work, () => NOW);
     await board.load();
     expect(await board.judge(sample.items[1].id, sample.items[1].criteria![0], 0, 2, 'pass', '看过了')).toBe(false);
-    expect(board.problem).toEqual({ what: '第 1 条的检查结果没有记下来', why: '这一版已经不是最新的成果（「检查」返回 409）', next: '证据还在输入框里，再点一次「记下」。' });
+    expect(board.problem).toEqual({ what: '第 1 条没有记下来', why: '这一版已经不是最新的成果（「检查」返回 409）', next: '再点一次「都没问题，完成」。' });
     expect(readable(render(board))).not.toMatch(/\/api\/|verdicts/);
   });
 

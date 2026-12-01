@@ -176,6 +176,9 @@ try {
   await take({ ...task('写三月版本的发布说明', 'case=multi&open=work_sample_notes', () => page.getByText('你负责，还没有开始').waitFor()), name: 'task-queued' });
   await take({ ...task('给导出功能补上 CSV 格式', 'case=multi&open=work_sample_csv', () => page.getByText('执行器正在做').waitFor()), name: 'task-running' });
   await take({ ...task('把发票邮件换成中文模板', 'case=multi&open=work_sample_mail', () => button('确认完成').waitFor()), name: 'task-check-allpass' });
+  await take({ ...task('官网首页首屏改版', 'case=multi&open=work_sample_hero', () => button('都没问题，完成').waitFor()), name: 'ux8-waiting-check' });
+  await take({ ...task('官网首页首屏改版', 'case=returned&open=work_sample_hero', () => button('退回去改（1 条）').waitFor()), name: 'ux8-returned' });
+  await take({ ...task('官网首页首屏改版', 'case=notrun&open=work_sample_hero', () => page.getByText('第 2 条执行的人说没跑成。点完成就算你看过、认它通过。').waitFor()), name: 'ux8-not-run' });
   await take({ ...task('把结算页的税费算法换成新规则', 'case=multi&open=work_sample_tax', () => page.getByRole('heading', { level: 4, name: '旧订单要不要按新税率重算？' }).waitFor()), name: 'task-decision' });
   await take({ ...task('给订单库加每晚自动备份', 'case=refused&open=work_sample_backup', () => page.getByText('执行器没在运行').first().waitFor()), name: 'task-failed-refused' });
   await take({ ...task('修复登录页在 Safari 下的白屏', 'case=multi&open=work_sample_safari', () => page.getByText('已做完').first().waitFor()), name: 'task-done' });

@@ -7,14 +7,14 @@ import { WorkBoardView, type WorkBoardInitial } from '../desktop/renderer/app/co
 import { WorkDecisionCard } from '../desktop/renderer/app/components/work-decision-card';
 import { WorkRulesEntry, type WorkRulesInitial } from '../desktop/renderer/app/components/work-rules';
 import { WorkModel } from '../desktop/renderer/app/models/work';
-import { WorkBoardModel, workClock, workHanded, workTold } from '../desktop/renderer/app/models/work-board';
+import { WorkBoardModel, workClock, workTold } from '../desktop/renderer/app/models/work-board';
 import { workSettingRefusals, workSettings, workThresholdOptions, type WorkDecision, type WorkEvent, type WorkSettingsView } from '../desktop/renderer/app/models/work-view';
 import { workSample } from '../desktop/renderer/app/models/work-view-fixtures';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 import { withoutKeywordSlots } from './support/work-keyword-slots';
 import { endpoint, scene, scheduleFixture } from './work-schedule-fixture';
 
-// S6a 1.1–1.6: 「规则与设置」, 「交给你看」 and the decision card whose options are its buttons. The page is drawn the way
+// S6a 1.1–1.6: 「规则与设置」, the acceptance card and the decision card whose options are its buttons. The page is drawn the way
 // work-ui.test.ts draws it, to static markup. Where the task service answers, it is the real one, in a temporary
 // directory: what it refuses with is what the page has to say.
 
@@ -101,7 +101,7 @@ const panel = (board: WorkBoardModel, rules?: WorkRulesInitial) => {
   if (!html) throw new Error('「规则与设置」 is not on the page');
   return html;
 };
-const block = (html: string, id: 'ask' | 'reach' | 'standing' | 'handed' | 'decision') => {
+const block = (html: string, id: 'ask' | 'reach' | 'standing' | 'accept' | 'decision') => {
   const from = html.search(new RegExp(`<section[^>]*data-section="${id}"`));
   if (from < 0) throw new Error(`No block ${id}`);
   const rest = html.slice(from + 1), next = rest.search(/<section[^>]*data-section="/);
@@ -488,56 +488,41 @@ describe('1.3 when the Being asks first', () => {
   });
 });
 
-describe('1.4 what a top-level task hands over', () => {
+describe('1.4 one acceptance card for a delivered version', () => {
   const titled = (board: WorkBoardModel, id: string) => { board.open(id); return render(board); };
 
-  it('opens the detail of a top-level task that waits for the reader\'s check with 交给你看: one conclusion, the evidence of each check, where the result is', async () => {
+  it('puts one compact acceptance card above 要做什么, with the conclusion, checks and one main action', async () => {
     const board = await sampleBoard();
     const html = titled(board, 'work_sample_pricing');
     expect(board.task).toMatchObject({ state: 'waiting_check', label: '等你检查' });
-    // It is the first block of the detail, above 要做什么.
-    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1]).slice(0, 2)).toEqual(['handed', 'what']);
-    const handed = block(html, 'handed');
-    expect(handed).toContain('<h3 id="work-section-handed">交给你看</h3>');
-    const lines = handed.replace(/<\/(?:p|li|h3)>/g, '\n').replace(/<[^>]*>/g, '').split('\n').map(line => line.trim()).filter(Boolean);
-    expect(lines).toEqual([
-      '交给你看',
-      '第 1 版成果等你检查。先看结论，再对一遍每条检查的证据。',
-      `结论：定价页已经换成新版三档价格：九个价格和价目表逐个对过，每一档下面都列了功能。手机上的排版我只在模拟窗口里看过，真机请你看一眼。 · 阿青 写的 · ${workClock(NOW - (4 * 60 + 40) * 60_000)}`,
-      '第 1 条 三档价格和财务给的价目表一致：通过',
-      '证据：node scripts/check-prices.mjs，exit 0：九个价格都和价目表一样。 · 阿青 · 核对过的',
-      '第 2 条 每一档都列出包含的功能：通过',
-      '证据：npm test -- pricing，exit 0：三档下面的功能列表都显示出来了。 · 阿青 · 核对过的',
-      '第 3 条 手机上三档上下排开，不用横向滚动：待看',
-      '证据：我这边没有真机，只在 390 宽的模拟窗口里看过，没有横向滚动条。真机请你看一眼。 · 阿青 · 做的人自己说的',
-      'index.tsxsrc/pages/pricing/index.tsx',
-      'tiers.jsonsrc/pages/pricing/tiers.json',
-      'pricing.module.scsssrc/pages/pricing/pricing.module.scss',
-      'https://staging.example.com/pricing',
-      '拆成 2 件，全部做完。',
-      '看完以后，在下面的「检查」里一条一条记结果；都通过了再点「标记完成」。',
-    ]);
+    expect([...html.matchAll(/data-section="([^"]+)"/g)].map(match => match[1]).slice(0, 2)).toEqual(['accept', 'what']);
+    const accept = block(html, 'accept'), text = said(accept);
+    expect(accept).toContain('<h3 id="work-section-accept">验收</h3>');
+    expect(text).toContain(`第 1 版 · 阿青 · ${workClock(NOW - (4 * 60 + 40) * 60_000)}`);
+    expect(text).toContain('结论：定价页已经换成新版三档价格');
+    for (const line of ['三档价格和财务给的价目表一致', '每一档都列出包含的功能', '手机上三档上下排开，不用横向滚动']) {
+      expect(text.match(new RegExp(line, 'g'))).toHaveLength(1);
+    }
+    expect(text).toContain('阿青：node scripts/check-prices.mjs');
+    expect(text).toContain('阿青：我这边没有真机');
+    expect(button(accept, '都没问题，完成').disabled).toBe(false);
+    expect(text).toContain('改了哪些文件（3）');
+    expect(text).toContain('拆成 2 件，全部做完。');
+    for (const removed of ['交给你看', '这一版还没有人看过这一条', '看完以后，在下面的「检查」']) expect(text).not.toContain(removed);
   });
 
   it('does not lay out the tasks below it: they are one line that counts them', async () => {
     const board = await sampleBoard();
-    const handed = block(titled(board, 'work_sample_pricing'), 'handed');
+    const accept = block(titled(board, 'work_sample_pricing'), 'accept');
     for (const child of board.data.items.filter(row => row.parentId === 'work_sample_pricing')) {
       expect(child.title).toBeTruthy();
-      expect(handed).not.toContain(child.title);
+      expect(accept).not.toContain(child.title);
     }
     expect(board.data.items.filter(row => row.parentId === 'work_sample_pricing')).toHaveLength(2);
-    expect(handed).not.toMatch(/<(?:details|button|a)[\s>]/);
-    expect(tabStops(handed)).toEqual([]);
-    // The count is of the tasks directly below, and says how many are not over yet.
-    const data = workSample(NOW);
-    const task = (items = data.items) => ({ ...board.tasks.find(row => row.item.id === 'work_sample_pricing')!, item: items.find(row => row.id === 'work_sample_pricing')! });
-    expect(workHanded(data, task())!.below).toEqual({ total: 2, open: 0, done: 2, cancelled: 0 });
-    const open = data.items.map(row => row.id === 'work_sample_pricing_page' ? { ...row, closed: undefined } : row);
-    expect(workHanded({ ...data, items: open }, task(open))!.below).toEqual({ total: 2, open: 1, done: 1, cancelled: 0 });
+    expect(said(accept)).toContain('拆成 2 件，全部做完。');
   });
 
-  it('shows on the page 「还有 M 件没完」 when a task below is not over, and is absent from a task that is itself below another', async () => {
+  it('shows 「还有 M 件没完」 and gives a delivered child its own acceptance card', async () => {
     const sample = workSample(NOW);
     // The same sample, with the first-screen task moved under the pricing task: it waits for a check and is not top-level.
     const items = sample.items.map(row => row.id === 'work_sample_hero' ? { ...row, parentId: 'work_sample_pricing' } : row);
@@ -552,39 +537,29 @@ describe('1.4 what a top-level task hands over', () => {
     expect(board.mode).toBe('live');
     const hero = titled(board, 'work_sample_hero');
     expect(board.task).toMatchObject({ state: 'waiting_check' });
-    expect(hero).not.toContain('data-section="handed"');
-    expect(readable(hero)).not.toContain('交给你看');
-    const pricing = block(titled(board, 'work_sample_pricing'), 'handed');
+    expect(hero).toContain('data-section="accept"');
+    const pricing = block(titled(board, 'work_sample_pricing'), 'accept');
     expect(said(pricing)).toContain('拆成 3 件，还有 1 件没完。');
     expect(pricing).not.toContain('官网首页首屏改版');
   });
 
-  it('is on no task that does not wait for the reader\'s check, whatever else it waits for', async () => {
+  it('appears exactly when a task has a delivered version, regardless of its current state', async () => {
     const board = await sampleBoard();
-    const shown = board.data.items.filter(row => { board.open(row.id); return render(board).includes('data-section="handed"'); }).map(row => row.id);
-    expect(shown).toEqual(board.tasks.filter(task => !task.item.parentId && task.state === 'waiting_check').map(task => task.item.id));
-    expect(shown).toEqual(['work_sample_hero', 'work_sample_pricing']);
-    for (const task of board.tasks) expect(!!workHanded(board.data, task), task.item.id).toBe(shown.includes(task.item.id));
+    const shown = board.data.items.filter(row => { board.open(row.id); return render(board).includes('data-section="accept"'); }).map(row => row.id);
+    expect(shown).toEqual(board.tasks.filter(task => task.version > 0).map(task => task.item.id));
   });
 
-  it('says 「Being 没写结论」 when nothing was said about the result, and still shows the evidence', async () => {
+  it('says only 「没写结论」 when nothing was said, omits missing evidence and keeps previous versions folded', async () => {
     const board = await sampleBoard();
-    const handed = block(titled(board, 'work_sample_hero'), 'handed');
-    const text = said(handed);
-    expect(text).toContain('结论：Being 交回时没写结论，可以在对话里让它补。 直接看下面的证据和成果。');
-    expect(handed).toMatch(/<strong>结论<\/strong>：Being 交回时没写结论，可以在对话里让它补。<span[^>]*> 直接看下面的证据和成果。<\/span>/);
-    expect(text).toContain('第 2 版成果等你检查。');
-    expect([...handed.matchAll(/<li><p><strong>第 (\d) 条<\/strong>/g)].map(match => match[1])).toEqual(['1', '2', '3']);
-    // A check somebody judged shows the result and its evidence; one nobody has looked at says so.
-    expect(text).toContain('第 1 条 首屏在 1440 和 390 两个宽度下都不出现横向滚动条：通过证据：阿青重新截图核对：两个宽度都没有横向滚动条。 · 阿青 · 核对过的');
-    expect(text).toContain('第 2 条 首屏主按钮跳到 /signup：还没人看这一版还没有人看过这一条，没有证据。');
-    // No task below it: the line that counts them is not there.
+    const accept = block(titled(board, 'work_sample_hero'), 'accept');
+    const text = said(accept);
+    expect(text).toContain('结论：没写结论');
+    expect(text).not.toContain('Being 交回时');
+    expect([...accept.matchAll(/<li data-result=/g)]).toHaveLength(3);
+    expect(text).toContain('阿青：阿青重新截图核对');
+    expect(text).not.toContain('这一版还没有人看过这一条');
+    expect(text).toContain('之前（1）');
     expect(text).not.toContain('拆成');
-    // A summary of spaces is no conclusion either.
-    const data = workSample(NOW);
-    const pricing = data.items.find(row => row.id === 'work_sample_pricing')!;
-    const blank = { ...pricing, deliveries: pricing.deliveries!.map(row => ({ ...row, summary: '  ' })) };
-    expect(workHanded(data, { item: blank, state: 'waiting_check', version: 1 })!.conclusion).toBeUndefined();
   });
 });
 
@@ -805,7 +780,7 @@ describe('words, and the keyboard', () => {
     expect(scan(`${html}<p>${forbidden.join('，')}</p>`)).toEqual(forbidden);
   });
 
-  it('prints none of them in 交给你看 or on a card that asks about a dispatch, open and answered', async () => {
+  it('prints none of them in 验收 or on a card that asks about a dispatch, open and answered', async () => {
     const board = await sampleBoard();
     const pages: string[] = [];
     for (const id of ['work_sample_pricing', 'work_sample_hero', 'work_sample_publish']) { board.open(id); pages.push(render(board)); }
@@ -822,11 +797,8 @@ describe('words, and the keyboard', () => {
       pages.push(card(decided, { told: { retrying: false } }), card(decided, { told: { error: 'Being 连不上', retrying: true } }), card(decided, { told: { at: NOW, retrying: false } }),
         card(decided, { initialMode: 'change' }));
     }
-    const data = workSample(NOW);
-    const pricing = data.items.find(row => row.id === 'work_sample_pricing')!;
-    expect(workHanded({ ...data, items: [{ ...pricing, criteria: [] }] }, { item: { ...pricing, criteria: [] }, state: 'waiting_check', version: 1 })!.checks).toEqual([]);
     const text = readable(pages.join('\n'));
-    for (const line of ['交给你看', 'Being 交回时没写结论，可以在对话里让它补。', '拆成 2 件，全部做完。', '这一类以后你自己定', '已告诉 Being', '正在告诉 Being…', '还没有告诉到 Being'])
+    for (const line of ['验收', '没写结论', '都没问题，完成', '拆成 2 件，全部做完。', '这一类以后你自己定', '已告诉 Being', '正在告诉 Being…', '还没有告诉到 Being'])
       expect(text, line).toContain(line);
     expect(found(text, forbidden)).toEqual([]);
     expect(found(text, retired)).toEqual([]);

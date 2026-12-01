@@ -132,6 +132,7 @@ const backupError = '连不上数据库：connect ETIMEDOUT 10.0.3.12:5432';
 // ── 客户端 ──
 const debugPort = 9300 + Math.floor(Math.random() * 500);
 let client, browser, page, clientLog = '';
+const { HEART_PORTAL_EXTERNAL_TOOL: _externalTool, ...clientEnv } = process.env;
 const stopClient = async () => {
   await browser?.close().catch(() => {});
   if (client && client.exitCode === null) {
@@ -148,7 +149,7 @@ const leftover = () => {
 let failed;
 try {
   client = spawn('npx', ['electron-forge', 'start', '--', `--remote-debugging-port=${debugPort}`, '--use-mock-keychain'],
-    { env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile, TOWN_CODEX_CLI: codexBinary, S7C_CODEX_DIR: codexDir }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...clientEnv, PORTAL_DESKTOP_USER_DATA: profile, TOWN_CODEX_CLI: codexBinary, S7C_CODEX_DIR: codexDir }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   client.stdout.on('data', chunk => { clientLog += chunk; });
   client.stderr.on('data', chunk => { clientLog += chunk; });
   await until(async () => (await fetch(`http://127.0.0.1:${debugPort}/json/version`).then(reply => reply.ok, () => false)), '客户端窗口起来', 120_000, 300);
@@ -173,6 +174,8 @@ try {
   };
   /** 一块区域的截图，和它上面的字。 */
   const part = async (locator, name, what) => {
+    const folded = locator.locator('xpath=ancestor::details[not(@open)]').first();
+    if (await folded.count()) await folded.locator(':scope > summary').click();
     await locator.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     const file = path.join(output, `${name}.png`);
@@ -235,6 +238,10 @@ try {
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
+  const openProcess = async () => {
+    const summary = page.locator('article[aria-labelledby="work-task-title"] > details > summary').filter({ hasText: /^过程 ·/ }).first();
+    if (await summary.count() && !(await summary.evaluate(node => node.parentElement.open))) await summary.click();
+  };
   const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
   /**
    * 标题下面说原因的那一段。首页行按钮的第二行第一段是它；「全部」的卡上是 li 下面第一段 p。
@@ -260,10 +267,14 @@ try {
   /** 详情页标题下面、按钮上面的那几行字。 */
   const headLines = async () => (await head().locator('p').allInnerTexts()).map(flat);
   /** 动态里的每一条：谁说的什么、下面那句、来源、读没读。 */
-  const updates = async () => page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
+  const updates = async () => {
+    const folded = section('events').locator('xpath=ancestor::details[not(@open)]').first();
+    if (await folded.count()) await folded.locator(':scope > summary').click();
+    return page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
     const lines = [...row.querySelectorAll(':scope > div > p')].map(p => p.innerText.replace(/\s+/g, ' ').trim());
-    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector('details q, details span')?.textContent || '', unread: row.hasAttribute('data-unread') };
-  }));
+    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector(':scope > div details q, :scope > div details span')?.textContent || '', unread: row.hasAttribute('data-unread') };
+    }));
+  };
   /**
    * S7d 第 7 条：动态那一栏不再列两种只是把旁边那条再说一遍的更新（数据没删，Being 照样读得到）。这里照界面的 workTimeline 再写一遍，
    * 用来把页面和 Being 读到的对上：Being 问一句时紧跟在同一个问题的决定卡后面的「先停下，有件事要问你」；放回给别人接时，下一条就是同一个理由的「放回待认领」的那条。
@@ -572,6 +583,7 @@ try {
     const detailButton = page.locator('article[aria-labelledby="work-task-title"]').getByRole('button', { name: '再执行一轮', exact: true });
     check('第 5 条 · 详情上的按钮叫「再执行一轮」', await detailButton.count() === 1);
     // 「这一路做过什么」里点开那一轮，再打开这次执行的对话：会话页。
+    await openProcess();
     const round = section('history').locator('[data-testid="work-rounds"] > details').first();
     await round.locator('> summary').click();
     await page.waitForTimeout(300);

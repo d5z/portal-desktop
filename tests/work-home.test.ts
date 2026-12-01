@@ -1305,7 +1305,8 @@ describe('§3 putting a task under a goal, from the task (SPEC-D1 §3)', () => {
     expect(board.task!.project?.id).toBe('proj_sample_tools');
     expect(render(board)).not.toContain(action);
     expect(render(board)).toContain(change);
-    expect(render(board)).toMatch(/<dt>为什么做<\/dt><dd>把结算服务做稳/);
+    expect(render(board)).not.toContain('<dt>为什么做</dt>');
+    expect(render(board)).toContain('>换目标…</button>');
     // The panel opens on the goal the task is under, with nothing to save until another is chosen.
     const again = panelOf(render(board, { detail: 'goal' }), '给值班表加自动排班');
     expect(again).toMatch(new RegExp(`<option value="${billing}" selected="">`));

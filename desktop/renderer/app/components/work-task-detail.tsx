@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  workAllPassed, workChecks, workClock, workEventWords, workHanded, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
+  workAllPassed, workChecks, workClock, workEventWords, workMayStillRun, workOwnerLabel, workFailureWords, workRunOutcome, workSelfRoundEnd, workSourceLabels, workStartButton, workStartedWith, workTimeline, workTold,
   type WorkBoardModel, type WorkTaskView,
 } from '../models/work-board';
-import { workHomeWords } from '../models/work-home';
-import { workSelfExecutor, workSelfRun, workVerdictResults, workWaitingKinds } from '../models/work-view';
-import { WorkChecks } from './work-checks';
+import { workDetailWords, workHomeWords } from '../models/work-home';
+import { workSelfExecutor, workSelfRun, workWaitingKinds } from '../models/work-view';
+import { WorkAccept } from './work-checks';
 import { WorkDecisionCard } from './work-decision-card';
 import { WorkHandoffPanel } from './work-handoff';
 import { WorkFailureLine, WorkMore, WorkOwnerButton, WorkSaid, WorkStateMark, WorkWhy } from './work-task-card';
@@ -44,12 +44,11 @@ function Section({ id, title, subtitle, action, children }: { id: string; title:
 }
 
 /**
- * The order is fixed: 标题/状态/负责人 → 交给你看（顶层任务等你检查时才显示）→ 要做什么 → 现在的成果 → 决定（有才显示）→ 检查 →
- * 在等什么（有才显示）→ 动态 → 这一路做过什么.
- * While a decision is still open, 决定 moves up to sit against the header, before 要做什么 (SPEC-UX5 1). Nothing else moves.
+ * The order is fixed: 标题/状态/负责人 → 决定（还没定的时候贴着标题）→ 验收（交过成果才有）→ 要做什么 → 决定（已经定了才在这里）→ 过程.
+ * While a decision is still open, 决定 moves up to sit against the header, before 验收 (SPEC-UX5 1).
  *
- * 交给你看 is what a top-level task hands over when it waits for the reader's check: one conclusion, the evidence of
- * each check, where the result is, and one line that counts the tasks below it. The tree under it is not laid out.
+ * 验收 is the one card for a delivery: the conclusion, each criterion, and one button (SPEC-UX8). 动态 and 这一路做过什么
+ * are the two parts of 过程, folded. The tree under a task is still one line that counts it.
  */
 export function WorkTaskDetail({ board, task, host, initialPanel }: {
   board: WorkBoardModel; task: WorkTaskView; host: WorkBoardHost; initialPanel?: 'handoff' | 'claim' | 'cancel' | 'edit' | 'goal';
@@ -60,6 +59,8 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const [viewing, setViewing] = useState<{ id: string; version: number }>();
   const [note, setNote] = useState('');
   const [criterion, setCriterion] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [processOpen, setProcessOpen] = useState(false);
   const [reason, setReason] = useState('');
   // The goals a task can be put under are the open ones. The one it is under is in the list too, also when it is done, so that the list says where the task is.
   const goals = data.goals.filter(goal => goal.status === 'active' || goal.id === item.goalId);
@@ -71,11 +72,19 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const nameOf = (executor: string) => executor === workSelfExecutor ? `${task.owner}自己`
     : data.people.find(person => person.kind === 'executor' && person.id === executor)?.display || executor || '没记是谁';
   // Deliveries made outside a run sit next to the executor's, so every version can be read and judged.
-  const versions = [
+  const knownVersions = [
     ...(item.executions || []).filter(execution => execution.deliveryVersion).map(execution => ({ version: execution.deliveryVersion!, at: execution.at,
       by: nameOf(execution.executor), files: execution.files })),
     ...(item.deliveries || []).map(delivery => ({ version: delivery.version, at: delivery.at,
-      by: `${delivery.registeredBy}（${workSourceLabels[delivery.source === 'human_confirmed' ? 'human_confirmed' : 'self_report']}）`, files: delivery.files })),
+      by: delivery.source === 'human_confirmed' ? '你' : delivery.registeredBy, files: delivery.files, summary: delivery.summary })),
+  ];
+  const latest = item.latestDelivery;
+  const versions = [
+    ...knownVersions,
+    ...(latest && !knownVersions.some(delivery => delivery.version === latest.version) ? [{
+      version: latest.version, at: latest.at, files: latest.files,
+      by: latest.source === 'human_confirmed' ? '你' : latest.registeredBy || nameOf(item.executor),
+    }] : []),
   ].sort((a, b) => a.version - b.version);
   const shown = versions.find(delivery => delivery.version === version);
   const files = shown?.files || (item.latestDelivery?.version === version ? item.latestDelivery.files : undefined) || [];
@@ -90,14 +99,28 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
   const events = workTimeline(data.events.filter(event => event.workId === item.id).sort((a, b) => a.seq - b.seq));
   // What you wrote is read by the Being; what anyone else wrote is read by you.
   const readAt = (event: typeof events[number]) => event.actor.kind === 'human' ? event.beingReadAt : event.readAt;
-  const unread = events.filter(event => !readAt(event)).length;
+  const unreadByYou = events.filter(event => event.actor.kind !== 'human' && !event.readAt);
+  const newestUnread = unreadByYou.at(-1);
+  const unreadLine = newestUnread ? workEventWords(newestUnread, data) : undefined;
   /** The button the person pressed that withdrew a decision. With no update of the withdrawal to read it from, it is named by the executions the task has now. */
   const startedWith = (decisionId: string) => {
     const gone = data.events.find(event => event.type === 'decision_withdrawn' && event.cause?.ref === decisionId);
     return gone ? workStartedWith(data.events, gone) : workStartButton(task.rounds > 1);
   };
-  const handed = workHanded(data, task);
   const closed = task.state === 'done' || task.state === 'cancelled';
+  const children = data.items.filter(row => row.parentId === item.id);
+  const below = children.length ? {
+    total: children.length, open: children.filter(row => !row.closed).length,
+    done: children.filter(row => row.closed?.outcome === 'done').length, cancelled: children.filter(row => row.closed?.outcome === 'cancelled').length,
+  } : undefined;
+  const conclusion = item.deliveries?.find(delivery => delivery.version === version)?.summary;
+  const closedNote = !closed || !item.closed ? '' : task.closedBy
+    ? `${task.closedBy}${item.closed.reason ? `：${item.closed.reason}` : ''} · ${workClock(item.closed.at)} · 觉得不对可以重新打开`
+    : task.state === 'done' ? workDetailWords.confirmedAt(workClock(item.closed.at)) : '';
+  const waitingWho = item.waiting?.on || (item.waiting && (item.waiting.kind === 'human_decision' || item.waiting.kind === 'human_check' || item.waiting.kind === 'authorization') ? '你' : '');
+  const waitingAside = item.waiting && !(waitingWho && task.why.includes(waitingWho))
+    ? workDetailWords.waiting(workWaitingKinds[item.waiting.kind], item.waiting.on, item.waiting.detail) : '';
+  const moreBits = [item.nonGoals?.length ? workDetailWords.nonGoals(item.nonGoals.length) : '', item.specification ? workDetailWords.specification : '', workDetailWords.workdir].filter(Boolean);
   // Every check on the latest version passed and nobody has closed it: confirming is the reader's next step.
   const readyToConfirm = !closed && !!task.version && version === task.version && workAllPassed(workChecks(data, item, task.version));
   /**
@@ -202,27 +225,16 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
       </form>}
     </header>
 
+    {waitingAside && <p className={styles.hint}>{waitingAside}</p>}
+
     {firstOpen && decisionBlock}
 
-    {handed && <section className={styles.handed} aria-labelledby="work-section-handed" data-section="handed">
-      <header><h3 id="work-section-handed">交给你看</h3><p>第 {handed.version} 版成果等你检查。先看结论，再对一遍每条检查的证据。</p></header>
-      <p><strong>结论</strong>：{handed.conclusion ? handed.conclusion.text : 'Being 交回时没写结论，可以在对话里让它补。'}
-        <span className={styles.meta}>{handed.conclusion ? ` · ${handed.conclusion.by} 写的 · ${workClock(handed.conclusion.at)}` : ' 直接看下面的证据和成果。'}</span></p>
-      {handed.checks.length ? <ol className={styles.handedProof} aria-label="每条检查的证据">
-        {handed.checks.map(check => <li key={check.criterion.id}>
-          <p><strong>第 {check.index + 1} 条</strong> {check.criterion.text}：<strong>{check.verdict ? workVerdictResults[check.verdict.result] : '还没人看'}</strong></p>
-          <p className={styles.evidence}>{check.verdict ? <>证据：{check.verdict.evidence}
-            <span className={styles.meta}> · {check.verdict.judgedBy} · {workSourceLabels[check.verdict.source]}</span></> : '这一版还没有人看过这一条，没有证据。'}</p>
-        </li>)}
-      </ol> : <p className={styles.empty}>这个任务没有写检查项，所以没有逐条的证据。在下面「要做什么」里加一条标准。</p>}
-      {handed.files.length || handed.links.length ? <ul className={styles.files} aria-label={`第 ${handed.version} 版成果在哪`}>
-        {handed.files.map(file => <li key={file.source}><strong title={file.name}>{file.name}</strong><span className={styles.meta} title={file.path}>{file.path}</span></li>)}
-        {handed.links.map(value => <li key={value}><span>{value}</span></li>)}
-      </ul> : <p className={styles.evidence}>这一版没有列出文件，也没有附链接。</p>}
-      {!!handed.below.total && <p>{handed.below.open ? `拆成 ${handed.below.total} 件，还有 ${handed.below.open} 件没完。`
-        : handed.below.cancelled ? `拆成 ${handed.below.total} 件，做完 ${handed.below.done} 件，取消 ${handed.below.cancelled} 件。` : `拆成 ${handed.below.total} 件，全部做完。`}</p>}
-      <p className={styles.hint}>看完以后，在下面的「检查」里一条一条记结果；都通过了再点「标记完成」。</p>
-    </section>}
+    {!!task.version && <WorkAccept key={`${item.id}:${version}`} task={task} checks={workChecks(data, item, version)} version={version} busy={board.busy}
+      delivery={shown && { by: shown.by, at: shown.at }} files={files} links={item.artifacts} conclusion={conclusion} below={below}
+      versions={versions} closedNote={closedNote} canHandBack={canStart}
+      onJudge={(check, result, evidence) => board.judge(item.id, check.criterion, check.index, version, result, evidence)}
+      onComplete={() => board.complete(task)} onHandBack={() => void board.start(task)}
+      onVersion={next => setViewing({ id: item.id, version: next })} />}
 
     <Section id="what" title="要做什么" action={!closed && panel !== 'edit' &&
       <button type="button" className={styles.link} onClick={() => setPanel('edit')}>改一改</button>}>
@@ -253,67 +265,38 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         </div>
       </form>}
       <dl className={styles.what}>
-        {task.goal && <div><dt>为什么做</dt><dd>
-          {host.openGoal ? <button type="button" className={styles.link} onClick={() => host.openGoal!(task.goal!.id)}>{task.goal.title}</button> : task.goal.title}
-          {task.goal.outcome && <span className={styles.meta}> · {task.goal.outcome}</span>}
-        </dd></div>}
         {/* An empty field says what it is for and how to fill it, or is not there: what the task is not for needs no line when nobody wrote any (SPEC-UX4 9). */}
         <div><dt>目标</dt><dd>{item.goal || item.description || <span className={styles.unwritten}>没写这件事是为了什么。补一句，Being 判断做到哪算完时会用它。
           {!closed && panel !== 'edit' && <button type="button" className={styles.link} onClick={() => setPanel('edit')}>补一句</button>}</span>}</dd></div>
-        {!!item.nonGoals?.length && <div><dt>非目标</dt><dd><ul>{item.nonGoals.map((value, index) => <li key={index}>{value}</li>)}</ul></dd></div>}
-        {item.specification && <div><dt>补充说明</dt><dd>{item.specification}</dd></div>}
-        <div><dt>验收标准</dt><dd>
-          <p className={styles.hint}>怎么算做完。下面的「检查」就按这几条一条一条对。</p>
-          {item.criteria?.length ? <ol className={styles.criteria}>{item.criteria.map((row, index) => <li key={row.id}><strong>第 {index + 1} 条</strong> {row.text}</li>)}</ol>
+        <div><dt>{workDetailWords.doneBy}</dt><dd>
+          {task.version ? <p>{workDetailWords.seeAbove(item.criteria?.length || 0)}</p>
+            : item.criteria?.length ? <ol className={styles.criteria}>{item.criteria.map((row, index) => <li key={row.id}><strong>第 {index + 1} 条</strong> {row.text}</li>)}</ol>
             : item.acceptanceCriteria?.length ? <>
               <ul>{item.acceptanceCriteria.map((value, index) => <li key={index}>{value}</li>)}</ul>
               <p className={styles.hint}>这几条是旧格式，没有编号，不能逐条检查。把要检查的在下面重新加一遍。</p>
             </> : <p className={styles.empty}>还没写。没有标准，之后就没法逐条检查——在下面加第一条。</p>}
-          {!closed && <form className={styles.inline} onSubmit={event => submit(event, criterion, text => board.addCriterion(item.id, text), () => setCriterion(''))}>
-            <input aria-label="加一条标准" value={criterion} maxLength={300} disabled={board.busy} placeholder="加一条：做到什么才算完" onChange={event => setCriterion(event.target.value)} />
+          {!closed && !adding && <button type="button" className={styles.link} onClick={() => setAdding(true)}>{workDetailWords.addCriterion}</button>}
+          {!closed && adding && <form className={styles.inline} onSubmit={event => submit(event, criterion, text => board.addCriterion(item.id, text), () => { setCriterion(''); setAdding(false); })}>
+            <input aria-label="加一条标准" autoFocus value={criterion} maxLength={300} disabled={board.busy} placeholder="加一条：做到什么才算完" onChange={event => setCriterion(event.target.value)} />
             <button type="submit" disabled={board.busy || !criterion.trim()}>{workHomeWords.goalDraft.another(item.criteria?.length || 0)}</button>
           </form>}
-          {!closed && <p className={styles.hint}>只能加，不能改：改了，之前的检查就对不上了。</p>}
+          {!closed && adding && <p className={styles.hint}>{workDetailWords.criteriaFrozen}</p>}
         </dd></div>
-        <div><dt>工作目录</dt><dd>{item.workdirPolicy === 'none' ? '不需要目录。' : item.workdirPolicy === 'isolated' ? '每次执行单独开一个空目录。'
-          : task.project ? `${task.project.name} · ${task.project.directory}` : '没有指定。'}</dd></div>
       </dl>
-    </Section>
-
-    <Section id="result" title="现在的成果" subtitle={task.version ? `一共交过 ${versions.length || 1} 版，最新是第 ${task.version} 版。` : undefined}>
-      {!task.version ? <p className={styles.empty}>还没有交过成果。等这次执行交了第 1 版，会出现在这里。</p> : <>
-        {versions.length > 1 && <div className={styles.versions} role="group" aria-label="切换成果版本">
-          {versions.map(delivery => <button key={delivery.version} type="button" aria-pressed={delivery.version === version}
-            onClick={() => setViewing({ id: item.id, version: delivery.version })}>第 {delivery.version} 版</button>)}
-        </div>}
-        <p className={styles.resultLead}><strong>第 {version} 版</strong>{version !== item.acceptedDeliveryVersion ? '' : task.closedBy ? `（${task.closedBy}的那一版）` : '（你确认过的那一版）'}
-          <span className={styles.meta}> · {shown ? `${shown.by} 交的 · ${workClock(shown.at)}` : item.latestDelivery ? workClock(item.latestDelivery.at) : ''}</span></p>
-        {files.length ? <ul className={styles.files} aria-label={`第 ${version} 版改了哪些文件`}>
-          {files.map(file => <li key={file.source}><strong title={file.name}>{file.name}</strong><span className={styles.meta} title={file.path}>{file.path}</span></li>)}
-        </ul> : <p className={styles.empty}>这一版没有列出改了哪些文件。打开下面「这一路做过什么」里对应的那次执行，看它实际做了什么。</p>}
-      </>}
-      {!!item.artifacts.length && <ul className={styles.files} aria-label="另外附上的链接和文件">
-        {item.artifacts.map(value => <li key={value}><span>{value}</span></li>)}
-      </ul>}
+      <details className={styles.fold}>
+        <summary>{workDetailWords.more(moreBits)}</summary>
+        {!!item.nonGoals?.length && <div><strong>非目标</strong><ul>{item.nonGoals.map((value, index) => <li key={index}>{value}</li>)}</ul></div>}
+        {item.specification && <p><strong>补充说明</strong>：{item.specification}</p>}
+        <p><strong>工作目录</strong>：{item.workdirPolicy === 'none' ? '不需要目录。' : item.workdirPolicy === 'isolated' ? '每次执行单独开一个空目录。'
+          : task.project ? `${task.project.name} · ${task.project.directory}` : '没有指定。'}</p>
+      </details>
     </Section>
 
     {!firstOpen && decisionBlock}
 
-    <Section id="check" title="检查" subtitle={task.version ? `对照第 ${version} 版成果，一条一条看。每个结果都要写证据。` : '一条一条看，每个结果都要写证据。'}>
-      <WorkChecks key={`${item.id}:${version}`} task={task} checks={workChecks(data, item, version)} version={version} busy={board.busy}
-        onJudge={(check, result, evidence) => board.judge(item.id, check.criterion, check.index, version, result, evidence)}
-        onComplete={() => void board.complete(task)} />
-    </Section>
-
-    {item.waiting && <Section id="waiting" title="在等什么">
-      <dl className={styles.what}>
-        <div><dt>等谁</dt><dd>{item.waiting.on || (item.waiting.kind === 'human_decision' || item.waiting.kind === 'human_check' ? '你' : item.waiting.kind === 'schedule' ? '到时间再接着做' : '没写。')}</dd></div>
-        <div><dt>等什么</dt><dd>{workWaitingKinds[item.waiting.kind]}{item.waiting.detail ? `：${item.waiting.detail}` : '。没写具体在等什么。'}</dd></div>
-        <div><dt>从什么时候开始等</dt><dd><time dateTime={new Date(item.waiting.since).toISOString()}>{workClock(item.waiting.since)}</time></dd></div>
-      </dl>
-    </Section>}
-
-    <Section id="events" title="动态" subtitle={`最新的在最下面。每条都写了是谁说的。读过的打 ✓，还没被读到的打 ○${unread ? `，现在有 ${unread} 条` : ''}。`}>
+    <details className={styles.fold} onToggle={event => setProcessOpen(event.currentTarget.open)}>
+      <summary>{workDetailWords.process(events.length, task.rounds, unreadByYou.length)}</summary>
+    <section className={styles.section} aria-label="动态" data-section="events">
       {events.length ? <ol className={styles.events}>
         {events.map(event => {
           const mine = event.actor.kind === 'human', read = readAt(event), words = workEventWords(event, data);
@@ -341,9 +324,9 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         <input id="work-task-note" aria-label="留言" value={note} maxLength={2000} disabled={board.busy} placeholder="留一句话给接手的人" onChange={event => setNote(event.target.value)} />
         <button type="submit" disabled={board.busy || !note.trim()}>留言</button>
       </form>
-    </Section>
+    </section>
 
-    <Section id="history" title="这一路做过什么" subtitle={`每一行是一次执行，点开看细节。一共 ${task.rounds} 轮。`}>
+    <section className={styles.section} aria-label="这一路做过什么" data-section="history">
       {item.runIds.length ? <div className={styles.rounds} data-testid="work-rounds">
         {item.runIds.map((id, index) => {
           const run = data.runs.find(row => row.id === id);
@@ -378,7 +361,9 @@ export function WorkTaskDetail({ board, task, host, initialPanel }: {
         : item.owner && item.owner.kind !== 'unclaimed' ? `现在由${workOwnerLabel(item.owner)}负责，还没有派给执行器。`
           : '这个任务还在待认领：没有人负责，也没有派给执行器。在上面点「接手」自己来，或在「更多」里点「交给别人」。'}</p>}
       {(item.ownerHistory?.length || 0) > 1 && <p className={styles.meta}>换过 {item.ownerHistory!.length - 1} 次负责人：{item.ownerHistory!.map(owner => workOwnerLabel(owner)).join(' → ')}</p>}
-    </Section>
+    </section>
+    </details>
+    {!processOpen && unreadLine && <p className={styles.hint}>{unreadLine.who}：{unreadLine.title}</p>}
 
     {settings && <details className={styles.settings}><summary>更多设置</summary>{settings}</details>}
   </article>;

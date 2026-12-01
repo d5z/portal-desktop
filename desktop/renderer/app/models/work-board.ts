@@ -558,6 +558,8 @@ export function workHanded(data: Pick<WorkBoardData, 'items' | 'verdicts'>, task
   };
 }
 export const workAllPassed = (checks: readonly WorkCheck[]) => checks.length > 0 && checks.every(check => check.verdict?.result === 'pass');
+/** A pass the reader wrote. An executor's pass is not one: the reader still confirms it in their own words. */
+export const workHumanPassed = (check: WorkCheck) => check.verdict?.result === 'pass' && check.verdict.source === 'human_confirmed';
 
 /** How a sentence says where to work: with no directory, or in an empty one of its own. */
 const noDirectory = /不(?:需要|用)(?:工作)?目录/, ownDirectory = /(?:单独|空|隔离)的?(?:工作)?目录/;
@@ -1056,7 +1058,8 @@ export class WorkBoardModel extends Store {
       });
   }
   judge(id: string, criterion: WorkCriterion, index: number, version: number, result: WorkVerdictResult, evidence: string) {
-    return this.act(`第 ${index + 1} 条的检查结果没有记下来`, '证据还在输入框里，再点一次「记下」。',
+    const again = result === 'return' ? '这句话还在，再点一次「退回这一条」。' : result === 'pending' ? '再点一次「撤回」。' : '再点一次「都没问题，完成」。';
+    return this.act(`第 ${index + 1} 条没有记下来`, again,
       () => this.request(`items/${id}/verdicts`, '检查', 'POST', { criterionId: criterion.id, result, evidence, source: 'human_confirmed' }),
       data => {
         data.verdicts = [...data.verdicts, {

@@ -152,6 +152,7 @@ const stateWords = ['等你', '等别人', '等你检查', '在做', '排队中'
 // ── 客户端 ──
 const debugPort = 9300 + Math.floor(Math.random() * 500);
 let client, browser, page, clientLog = '';
+const { HEART_PORTAL_EXTERNAL_TOOL: _externalTool, ...clientEnv } = process.env;
 const stopClient = async () => {
   await browser?.close().catch(() => {});
   if (client && client.exitCode === null) {
@@ -168,7 +169,7 @@ const leftover = () => {
 let failed;
 try {
   client = spawn('npx', ['electron-forge', 'start', '--', `--remote-debugging-port=${debugPort}`, '--use-mock-keychain'],
-    { env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile, TOWN_CODEX_CLI: codexBinary, S7C_CODEX_DIR: codexDir }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...clientEnv, PORTAL_DESKTOP_USER_DATA: profile, TOWN_CODEX_CLI: codexBinary, S7C_CODEX_DIR: codexDir }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   client.stdout.on('data', chunk => { clientLog += chunk; });
   client.stderr.on('data', chunk => { clientLog += chunk; });
   await until(async () => (await fetch(`http://127.0.0.1:${debugPort}/json/version`).then(reply => reply.ok, () => false)), '客户端窗口起来', 120_000, 300);
@@ -193,6 +194,8 @@ try {
   };
   /** 一块区域的截图，和它上面的字。 */
   const part = async (locator, name, what) => {
+    const folded = locator.locator('xpath=ancestor::details[not(@open)]').first();
+    if (await folded.count()) await folded.locator(':scope > summary').click();
     await locator.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     const file = path.join(output, `${name}.png`);
@@ -266,6 +269,10 @@ try {
     await page.getByRole('textbox', { name: '一句话派任务', exact: true }).waitFor();
   };
   const section = id => page.locator(`section[data-section="${id}"]`);
+  const openProcess = async () => {
+    const summary = page.locator('article[aria-labelledby="work-task-title"] > details > summary').filter({ hasText: /^过程 ·/ }).first();
+    if (await summary.count() && !(await summary.evaluate(node => node.parentElement.open))) await summary.click();
+  };
   const rowOf = title => place.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) }).first();
   /**
    * 标题下面说原因的那一段。首页行按钮的第二行第一段是它；「全部」的卡上是 li 下面第一段 p。
@@ -304,11 +311,15 @@ try {
   /** 详情页标题下面、按钮上面的那几行字。 */
   const headLines = async () => (await head().locator('p').allInnerTexts()).map(flat);
   /** 动态里的每一条：谁说的什么、下面那句、来源、「详细」里折着的话和它是不是引文。 */
-  const updates = async () => page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
+  const updates = async () => {
+    const folded = section('events').locator('xpath=ancestor::details[not(@open)]').first();
+    if (await folded.count()) await folded.locator(':scope > summary').click();
+    return page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
     const lines = [...row.querySelectorAll(':scope > div > p')].map(p => p.innerText.replace(/\s+/g, ' ').trim());
-    const inside = row.querySelector('details q, details span');
+    const inside = row.querySelector(':scope > div details q, :scope > div details span');
     return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: inside?.textContent || '', foldedAs: inside?.tagName.toLowerCase() };
-  }));
+    }));
+  };
   const printUpdates = rows => { for (const row of rows) note(`  · ${row.said}${row.detail ? ` ｜ ${row.detail}` : ''} ｜ ${row.meta}${row.folded ? ` ｜ 详细（折着，${row.foldedAs === 'q' ? '引文' : '不带引号'}）：${row.folded.slice(0, 90)}` : ''}`); };
   /** Being 经 @work events 读回一件任务的动态。回来的是任务服务存着的原样。 */
   const readBack = async workId => {
@@ -427,6 +438,7 @@ try {
     const to = flat(await page.evaluate(() => document.activeElement?.textContent));
     await shot('12-sample-backup-detail-tab', '样例备份任务的详情：从「负责人」按 Tab，经过目标的入口和「详细」，焦点在「再执行一轮」上');
     check(`第 3 条 · 从「${from}」按 Tab，先落在：${between}，再落在：${folded}，再按一下落在：${to}`, /^(?:归到一个目标|换目标)…$/.test(between) && folded === '详细' && to === '再执行一轮');
+    await openProcess();
     await section('history').locator('[data-testid="work-rounds"] > details').first().locator('> summary').click();
     await page.waitForTimeout(300);
     await part(section('history'), '13-sample-backup-round', '样例备份任务：点开第 1 轮，原话一句，没有「详细」');
@@ -591,6 +603,7 @@ try {
   };
   /** 一件任务的详情里，「这一路做过什么」的第 1 轮点开以后的那几行，和里面折着的。 */
   const firstRound = async () => {
+    await openProcess();
     const round = section('history').locator('[data-testid="work-rounds"] > details').first();
     await round.locator('> summary').click();
     await page.waitForTimeout(300);

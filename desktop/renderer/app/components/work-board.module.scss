@@ -1447,9 +1447,15 @@
   font-size: 15px;
   line-height: 1.3;
 }
-.checkText {
+.checkBody {
   flex: 1;
   min-width: 0;
+
+  > p {
+    overflow-wrap: anywhere;
+  }
+}
+.checkText {
   overflow-wrap: anywhere;
 }
 .checkResult {
@@ -1750,8 +1756,8 @@
   font-size: 12px;
 }
 
-// 「交给你看」: the first thing on a top-level task that waits for the reader's check.
-.handed {
+// 「验收」: one card for a delivery, above everything else on the task.
+.accept {
   display: grid;
   gap: 10px;
   padding: 14px;
@@ -1759,29 +1765,37 @@
   border-inline-start: 4px solid var(--text);
   border-radius: 12px;
 
-  > header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
-
-    h3 {
-      font-size: 15px;
-      font-weight: 650;
-    }
-    p {
-      color: var(--secondary);
-      font-size: 12px;
-    }
+  select {
+    margin-inline-start: auto;
   }
 }
-.handedProof {
-  display: grid;
-  gap: 6px;
+.acceptHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
 
-  > li {
-    display: grid;
-    gap: 2px;
+  h3 {
+    font-size: 15px;
+    font-weight: 650;
+  }
+  p {
+    color: var(--secondary);
+    font-size: 12px;
+  }
+}
+.fold {
+  padding-top: 14px;
+  color: var(--secondary);
+
+  > summary {
+    color: var(--text);
+    cursor: pointer;
+  }
+  > .section {
+    padding-top: 8px;
+    border-top: 0;
+    color: var(--text);
   }
 }
 .told {

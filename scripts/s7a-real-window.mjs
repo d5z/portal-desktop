@@ -105,6 +105,7 @@ const shots = [];
 // ── 客户端 ──
 const debugPort = 9300 + Math.floor(Math.random() * 500);
 let client, browser, clientLog = '';
+const { HEART_PORTAL_EXTERNAL_TOOL: _externalTool, ...clientEnv } = process.env;
 const stopClient = async () => {
   await browser?.close().catch(() => {});
   if (client && client.exitCode === null) {
@@ -116,7 +117,7 @@ const stopClient = async () => {
 let failed;
 try {
   client = spawn('npx', ['electron-forge', 'start', '--', `--remote-debugging-port=${debugPort}`, '--use-mock-keychain'],
-    { env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...clientEnv, PORTAL_DESKTOP_USER_DATA: profile }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   client.stdout.on('data', chunk => { clientLog += chunk; });
   client.stderr.on('data', chunk => { clientLog += chunk; });
   await until(async () => (await fetch(`http://127.0.0.1:${debugPort}/json/version`).then(reply => reply.ok, () => false)), '客户端窗口起来', 120_000, 300);
@@ -209,6 +210,8 @@ try {
 
   /** 一块区域的截图，和它上面的字。 */
   const part = async (locator, name, what) => {
+    const folded = locator.locator('xpath=ancestor::details[not(@open)]').first();
+    if (await folded.count()) await folded.locator(':scope > summary').click();
     await locator.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     const file = path.join(output, `${name}.png`);
@@ -236,10 +239,14 @@ try {
   /** 详情页标题下面、按钮上面的那几行字。 */
   const headLines = async () => (await page.locator('article[aria-labelledby="work-task-title"] > header').first().locator('p').allInnerTexts()).map(flat);
   /** 动态里的每一条：谁说的什么、下面那句、来源、读没读。 */
-  const updates = async () => page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
+  const updates = async () => {
+    const folded = section('events').locator('xpath=ancestor::details[not(@open)]').first();
+    if (await folded.count()) await folded.locator(':scope > summary').click();
+    return page.locator('section[data-section="events"] ol > li').evaluateAll(rows => rows.map(row => {
     const lines = [...row.querySelectorAll(':scope > div > p')].map(p => p.innerText.replace(/\s+/g, ' ').trim());
-    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector('details q, details span')?.textContent || '', unread: row.hasAttribute('data-unread') };
-  }));
+    return { said: lines[0], detail: lines.slice(1, -1).join(' / '), meta: lines.at(-1), folded: row.querySelector(':scope > div details q, :scope > div details span')?.textContent || '', unread: row.hasAttribute('data-unread') };
+    }));
+  };
   const printUpdates = rows => { for (const row of rows) note(`  · ${row.said}${row.detail ? ` ｜ ${row.detail}` : ''} ｜ ${row.meta}${row.folded ? ` ｜ 详细（折着）：${row.folded.slice(0, 80)}` : ''}`); };
   /** 界面上不该露出来的工程话。 */
   const jargon = /门槛|交代去向|rule_[0-9a-f]|关键词命中|申报过的条目|等授权|外部系统返回|执行者自述|我方核验|你不在期间|已补齐/;
@@ -495,6 +502,8 @@ try {
     await row.getByRole('button').first().click();
     await page.locator('#work-task-title').waitFor();
     await page.waitForTimeout(1500);
+    const more = section('what').locator('details').first();
+    if (await more.count() && !await more.evaluate(node => node.open)) await more.locator(':scope > summary').click();
     const detail = await shot('44-run-detail', '这件任务的详情');
     const heading = flat(await page.locator('#work-task-title').innerText());
     check(`第 9 条 · 详情的标题是「${heading}」，工作目录那一行写的是单独开空目录`, heading === title && /每次执行单独开一个空目录/.test(detail));
