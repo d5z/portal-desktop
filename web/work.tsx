@@ -1,6 +1,8 @@
 // Review-only entry: the Work board exactly as the desktop client renders it, served by `build:web`.
 // The task service is not reachable from a browser, so the board shows its labelled sample tasks.
 // `?case=empty`, `?case=nogoal` and `?case=multi` show the sample in its other shapes (`workSampleCases`).
+// `?case=refused` and `?case=told` are the multi sample with one field rewritten. `?case=alldone` closes what is still open.
+// `?case=untold` is the told update with the report that never got through.
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../desktop/renderer/app/styles.scss";
@@ -64,7 +66,37 @@ const told = (now: number) => {
     }],
   };
 };
-const sampleOf = sample === "refused" ? refused : sample === "told" ? told
+/** The multi sample after everything open has been closed, so the home can be shot with nothing left to do. */
+const alldone = (now: number) => {
+  const data = workSampleCases.multi(now);
+  const by = { kind: "human" as const, display: "你" };
+  return {
+    ...data,
+    // A wait is read before a close, so an open task has to drop its wait or it still counts as 等你.
+    items: data.items.map(item => item.closed ? item : { ...item, waiting: undefined, closed: { outcome: "done" as const, at: now, by } }),
+    goals: data.goals.map(goal => goal.status === "done" ? goal : { ...goal, status: "done" as const, conclusion: goal.conclusion || "都做完了。" }),
+  };
+};
+/** The billing goal, with the update that tried to tell the Being and did not get through. */
+const untold = (now: number) => {
+  const data = workSampleCases.multi(now);
+  const at = now - 35 * 24 * 60 * 60 * 1000;
+  const seq = Math.max(0, ...data.events.map(event => event.seq)) + 1;
+  return {
+    ...data,
+    events: [...data.events, {
+      seq, id: "event_sample_goal_untold", type: "goal_created" as const, at, workId: "",
+      actor: { kind: "human" as const, display: "你" }, source: "human_confirmed" as const,
+      cause: { kind: "goal" as const, ref: "goal_sample_billing", by: "human" as const, what: "created" as const },
+      title: "新建目标：把结算服务做稳", readAt: now,
+      wake: {
+        class: "needs_you" as const,
+        error: "不知道该在哪个对话里告诉 Being：这个目标下还没有 Being 在对话里处理过的任务，旁边也没有开着的对话。",
+      },
+    }],
+  };
+};
+const sampleOf = sample === "refused" ? refused : sample === "told" ? told : sample === "alldone" ? alldone : sample === "untold" ? untold
   : Object.hasOwn(workSampleCases, sample) ? workSampleCases[sample as keyof typeof workSampleCases] : undefined;
 const board = new WorkBoardModel(work, Date.now, sampleOf);
 work.board = board;
