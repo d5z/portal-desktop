@@ -223,6 +223,7 @@ export class AppModel extends Store {
   formError = "";
   portalNameHelp = "";
   private nameEdited = false;
+  private permissionModeEdited = false;
   private defaultsRevision = 0;
   private initializeRevision = 0;
   private defaultsTimer?: ReturnType<typeof setTimeout>;
@@ -416,6 +417,12 @@ export class AppModel extends Store {
     // only publishes changes, so a scene switch must retain its last status.
     if (!sameBeing || reload) { this.chatSbsOrigin = undefined; this.chatSbsPhase = undefined; }
     this.snapshot = next;
+    if (this.form && this.formBaseline && this.formIdentity === this.connectionIdentity()) {
+      // External permission changes must not be undone by an unrelated draft save.
+      const permissionMode = next.settings.permissionMode ?? 'supervised';
+      if (!this.permissionModeEdited) this.form = { ...this.form, permissionMode };
+      this.formBaseline = { ...this.formBaseline, permissionMode };
+    }
     this.workspace.snapshot(next);
     if (next.settings.hasToken && (!this.chatSource || reload)) {
       this.localHistory.clear();
@@ -845,6 +852,7 @@ export class AppModel extends Store {
     this.formIdentity = this.connectionIdentity();
     this.formBaseline = { ...this.form };
     this.nameEdited = false;
+    this.permissionModeEdited = false;
     this.formError = "";
     this.portalNameHelp = "已有本机 Portal 时默认沿用名称，也可以自行修改。";
     this.changed();
@@ -852,6 +860,7 @@ export class AppModel extends Store {
   }
   closeSettings() {
     this.formBaseline = undefined;
+    this.permissionModeEdited = false;
     this.settingsOpen = false;
     this.settingsRoute = "";
     this.settingsForwardRoute = "";
@@ -864,6 +873,7 @@ export class AppModel extends Store {
     if (!this.form) return;
     this.form = { ...this.form, [key]: value };
     if (key === "portalName") this.nameEdited = true;
+    if (key === "permissionMode") this.permissionModeEdited = true;
     if (key === "connectionLink") {
       ++this.defaultsRevision;
       clearTimeout(this.defaultsTimer);

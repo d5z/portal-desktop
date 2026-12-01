@@ -119,6 +119,7 @@ export interface DesktopAPI {
   answerToolApproval?(id: string, allowed: boolean): Promise<void>;
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
   onWorkBlockersChanged?(callback: () => void): () => void;
+  setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
   onToolApproval?(callback: (value: import('./security').ToolApprovalView | null) => void): () => void;
   checkLocalFiles?(paths: string[]): Promise<boolean[]>;
   revealLocalFile?(path: string): Promise<import('./local-file').LocalFileRevealResult | boolean>;

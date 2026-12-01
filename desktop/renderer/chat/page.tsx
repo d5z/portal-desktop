@@ -1,3 +1,5 @@
+import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
+import { chatConnectorResources } from '../shared/services/connector-resources';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { attachmentProcessing } from './components/attachment-processing';
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from '@dnd-kit/modifiers';
@@ -528,6 +530,7 @@ export function ChatView({
     <ChatTooltipGroup>
     <CodeClipboard.Provider value={bridge.copyText}>
     <WorkTaskTitles.Provider value={bridge.loadWorkTitles}>
+    <ConnectorResourceAction.Provider value={location.protocol === "beings:" && parent !== window ? chatConnectorResources : undefined}>
     <HomeFileAction.Provider value={location.protocol === "beings:" && parent !== window ? requestHomeFilePreview : undefined}>
     <LocalFileAction.Provider value={location.protocol === "beings:" && parent !== window ? requestLocalFilePreview : undefined}>
     <div
@@ -1038,6 +1041,7 @@ export function ChatView({
     </div>
     </LocalFileAction.Provider>
     </HomeFileAction.Provider>
+    </ConnectorResourceAction.Provider>
     </WorkTaskTitles.Provider>
     </CodeClipboard.Provider>
     </ChatTooltipGroup>

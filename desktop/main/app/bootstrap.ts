@@ -59,6 +59,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const { userData, shellURL } = options;
   const connectorNetwork = new ConnectorNetwork(shellURL);
   let closePluginSessions = () => { };
+  let denyPendingApproval = () => { };
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -94,6 +95,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     clientName: options.clientName, shellURL, errorLog, exclusive,
     canCleanup: () => Boolean(portal), cleanup: cleanupForQuit, resumeAfterFailedShutdown,
     cancelPairing: () => cancelTownPairing?.(), closePluginSessions: () => closePluginSessions(),
+    onWindowClose: () => denyPendingApproval(),
     recoverPlugins: () => dshPlugins?.disableAll(), matchesPlugin: pathname => Boolean(dshPlugins?.matches(pathname)),
     finishServices: () => {
       stopBackgroundPoll(); clearInterval(updatePoll); stopResourceMonitor();
@@ -226,12 +228,13 @@ export function createDesktopApplication(options: DesktopOptions) {
       });
       if (proposed) {
         const allowed = await approvalDialogs.request({ title: '登记 Work 项目', message: '允许 Being 将这个目录登记为 Work 项目？',
-          detail: proposed + '\n\n登记后，项目中的任务可以使用这个目录。', signal });
+          detail: proposed + '\n\n登记后，项目中的任务可以使用这个目录。', focusDialog: true, signal });
         return allowed ? proposed : null;
       }
       const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加 Work 项目', message: '选择任务将要使用的项目目录。', defaultPath: suggestedDirectory, properties: ['openDirectory', 'createDirectory'] });
       return result.canceled ? null : result.filePaths[0];
     };
+    denyPendingApproval = () => approvalDialogs.denyForWindowClose();
     for (const adapter of adapters) adapter.confirmApproval = commands.confirmExecutor;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
@@ -250,7 +253,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     home = desktopHome.home;
     homeWeb = (args, signal) => desktopHome.webTools.execute(args, signal);
     registerShellIpc({
-      handle, exclusive, directory, store, localFiles, attachmentDownloads, approvalDialogs,
+      handle, exclusive, directory, store, localFiles, attachmentDownloads, approvalDialogs, errorLog,
       window: () => lifecycle.window, browser: () => lifecycle.browser
     });
     desktopNotifications.registerIpc(handle, exclusive);
@@ -269,7 +272,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerPortalIpc({
       handle, exclusive, controller: portalController, snapshot,
       network: subagentNetwork, isQuitting: () => lifecycle.quitting,
-      beforeSave: () => { cancelTownPairing?.(); approvalDialogs.cancel(); },
+      beforeSave: () => { cancelTownPairing?.(); approvalDialogs.cancel('settings-change'); },
       afterSave: async () => {
         closePluginSessions(); proxy.abortAll();
         await dshPlugins?.whenReady();

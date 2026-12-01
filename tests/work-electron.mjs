@@ -240,7 +240,7 @@ try {
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
       globalThis.beingWorkCommand=command=>network.context(command,undefined,'scene-main').then(JSON.parse);
       const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{permissionMode:'full-access'}},
-        shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{report:(_source,e)=>{throw e}}} as any);
+        shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
       ipcMain.handle('beings:tool-approval-pending',()=>commands.approvalDialogs.current());
       ipcMain.handle('beings:tool-approval-answer',(_event,id,allowed)=>commands.approvalDialogs.answer(id,allowed));
       globalThis.workApproval=title=>commands.confirmExecutor({title,message:'允许执行器写入首页？',detail:'index.html',signal:new AbortController().signal});
