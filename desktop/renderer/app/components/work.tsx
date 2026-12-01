@@ -10,7 +10,7 @@ import { workDraftLink, type PlaceTarget } from '../../shared/lib/navigation';
 import { SplitChatToggle } from './navigation';
 import { WorkAutomation, WorkProjectAutomation } from './work-automation';
 import { WorkBoard } from './work-board';
-import { WorkGoalsPanel } from './work-goals';
+import { WorkGoalsPanel, workGoalSections } from './work-goals';
 import { WorkImports } from './work-imports';
 import { WorkProblemNote } from './work-notices';
 import { WorkRulesEntry } from './work-rules';
@@ -86,7 +86,8 @@ export function Work({ app }: { app: AppModel }) {
   const sessionItem = session && (work.item || work.snapshot?.items?.find(item => item.runIds.includes(session.id)));
   const sessionTitle = session?.tasks[0].brief?.split('\n')[0] || '没有标题的执行';
   const codexThread = session?.tasks[0].executor === 'codex' ? session.tasks[0].nativeId : undefined;
-  const activeGoal = goalView ? work.goal || (!work.goalId ? work.goals[0] : undefined) : undefined;
+  const goalSections = goalView ? workGoalSections(work.goals, board.tasks) : undefined;
+  const activeGoal = goalView ? work.goal || (!work.goalId ? goalSections!.advancing[0] || goalSections!.completed[0] || goalSections!.archived[0] : undefined) : undefined;
   const title = work.importing ? '导入 / 同步' : work.creating ? '直接开一次执行' : work.selectedId ? sessionItem?.title || sessionTitle
     : goalView ? activeGoal?.title || '目标' : onBoard && board.rulesOpen ? '规则与设置' : board.task?.item.title || (board.page === 'all' ? '全部任务' : '任务');
   // 全部 is one step in from the home, like a task is: 返回 leaves it.
@@ -191,15 +192,7 @@ export function Work({ app }: { app: AppModel }) {
               onClick={() => draft(`一起看看 ${workDraftLink(sessionItem?.title || sessionTitle, sessionItem?.id || latest.id)} 做得怎么样。`, latest.sceneId)}>
               <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{workLookTogether(sessionItem?.owner)}
             </button>}
-            {onBoard && <button type="button" onClick={() => draft('/work 帮我创建一个任务：')}>
-              <Icon name="chat-agent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />让 Being 安排一个任务
-            </button>}
-            {!work.creating && <button type="button" onClick={() => work.startNew(board.filter.project && board.filter.project !== 'unassigned' ? board.filter.project : undefined)}>
-              <Icon name="chat-plus" width="16" height="16" />直接开一次执行（不建任务）
-            </button>}
-            {!goalView && <button type="button" onClick={() => work.openGoals()}>
-              <Icon name="rail-goal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" />目标
-            </button>}
+            <div className={styles.displayMenuHeading} data-separated={!!(codexThread || (session && sessionItem) || (session && latest)) || undefined}>设置</div>
             <button type="button" disabled={work.addingProject} onClick={() => void work.addProject(app.api).catch(app.toastError)}>
               <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />添加项目目录
             </button>

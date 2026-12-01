@@ -69,6 +69,13 @@ export class WorkProjects {
       return linked;
     });
   }
+  clearGoal(endpoint: string, goalId: string) {
+    return this.update(endpoint, projects => {
+      let cleared = 0;
+      for (const project of projects) if (project.goalId === goalId) { delete project.goalId; cleared++; }
+      return cleared;
+    });
+  }
   setRules(endpoint: string, id: string, rules: WorkProjectRules) {
     return this.update(endpoint, projects => {
       const project = projects.find(row => row.id === id);
@@ -77,15 +84,15 @@ export class WorkProjects {
       return project;
     });
   }
-  private update(endpoint: string, change: (projects: WorkProject[]) => WorkProject) {
+  private update<T>(endpoint: string, change: (projects: WorkProject[]) => T) {
     const saved = this.writing.then(async () => {
       const projects = await this.list(endpoint);
-      const project = change(projects);
+      const result = change(projects);
       await mkdir(this.directory, { recursive: true });
       const file = this.file(endpoint);
       await writeFile(`${file}.tmp`, JSON.stringify(projects), { mode: 0o600 });
       await rename(`${file}.tmp`, file);
-      return project;
+      return result;
     });
     this.writing = saved.catch(() => {});
     return saved;

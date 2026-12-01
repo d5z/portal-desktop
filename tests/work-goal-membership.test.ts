@@ -402,7 +402,9 @@ describe('§2 @task and @work on goals', () => {
     // The whole way is in it, in order: a goal, two tasks with no project under it, each judged and ended, the goal closed with what came of it.
     const steps = taskGoalManual.split('\n').filter(line => line.startsWith('@task ')).map(line => line.split(' ')[1]);
     // UX4 §1b: after the way through, how a goal a person made and gave to nobody comes into the Being's name: asked for, then written down.
-    expect(steps).toEqual(['create-goal', 'note', 'note', 'dispatch', 'verify', 'end', 'update-goal', 'goal', 'update', 'update-goal', 'goals']);
+    expect(steps).toEqual(['create-goal', 'note', 'note', 'dispatch', 'verify', 'end', 'update-goal', 'goal', 'update', 'update-goal', 'archive', 'goals']);
+    expect(taskGoalManual).toContain('@task unarchive {"goal_id":"goal_…"}');
+    expect(taskGoalManual).toContain('@task delete {"goal_id":"goal_…"}');
     expect(taskGoalManual).toContain('人新建、没指定负责人的目标，你可以在对话里问一句要不要接，不要自己开工。');
     expect(JSON.parse(taskGoalManual.split('\n').filter(line => line.startsWith('@task update-goal {'))[1].slice('@task update-goal '.length))).toEqual({ goal_id: 'goal_…', owner: { kind: 'being' } });
     for (const line of taskGoalManual.split('\n').filter(row => row.startsWith('@task note '))) expect(JSON.parse(line.slice('@task note '.length))).toMatchObject({ workdir: 'none', goal_id: 'goal_…' });
@@ -461,5 +463,67 @@ describe('§2 @task and @work on goals', () => {
     expect((await atTask(`goal ${goal.id}`)).tasks.map((task: Reply) => task.id)).toEqual([tasks[0]]);
     // A goal that is not there says so.
     expect(await atTask('goal goal_nowhere')).toMatchObject({ ok: false });
+  });
+});
+
+describe('UX9 goal archive and delete', () => {
+  it('archives and unarchives without changing completion, and records one event for each action', async () => {
+    const { goal, project, made: makeTask, api, stored } = await service();
+    const target = await goal('把新版官网上线');
+    const where = await project('site-archived', target.id);
+    const archived = await api(`work/goals/${target.id}`, 'PATCH', { archived: true });
+    expect(archived).toMatchObject({ status: 200, body: { id: target.id, status: 'active', archivedAt: expect.any(Number) } });
+    expect(await makeTask('归档后新建的任务', { projectId: where.id })).toMatchObject({ projectId: where.id, goalId: '' });
+    const restored = await api(`work/goals/${target.id}`, 'PATCH', { archived: false });
+    expect(restored).toMatchObject({ status: 200, body: { id: target.id, status: 'active' } });
+    expect(restored.body.archivedAt).toBeUndefined();
+    const events = (await stored()).events!.filter(event => event.cause?.ref === target.id && ['archived', 'unarchived'].includes(event.cause.what || ''));
+    expect(events.map(event => [event.cause?.what, event.source, event.title])).toEqual([
+      ['archived', 'human_confirmed', '归档目标：把新版官网上线'],
+      ['unarchived', 'human_confirmed', '取消归档目标：把新版官网上线'],
+    ]);
+  });
+
+  it('refuses deleting a goal with any task and leaves both unchanged', async () => {
+    const { goal, made, api, stored } = await service();
+    const why = await goal('把结算服务做稳');
+    const task = await made('核对月底账单', { goalId: why.id });
+    const reply = await api(`work/goals/${why.id}`, 'DELETE');
+    const message = '这个目标下面有 1 件任务，删了就看不出它们是为什么做的。可以归档：从列表里收起来，随时能拿回来。';
+    expect(reply).toMatchObject({ status: 409, body: { error: message, next_action: expect.stringContaining('@task archive'), retryable: false } });
+    expect((await stored()).goals).toContainEqual(expect.objectContaining({ id: why.id }));
+    expect((await stored()).items).toContainEqual(expect.objectContaining({ id: task.id, goalId: why.id }));
+    expect((await stored()).events!.filter(event => event.cause?.ref === why.id && event.cause.what === 'deleted')).toEqual([]);
+  });
+
+  it('deletes a goal with no task, clears project defaults, and records the delete event', async () => {
+    const { goal, project, api, stored } = await service();
+    const why = await goal('弄清要不要自建报表');
+    const where = await project('reports-delete', why.id);
+    expect(where.goalId).toBe(why.id);
+    expect(await api(`work/goals/${why.id}`, 'DELETE')).toMatchObject({ status: 200, body: { id: why.id, deleted: true } });
+    expect((await stored()).goals).not.toContainEqual(expect.objectContaining({ id: why.id }));
+    const snapshot = await api('subagent/tasks');
+    expect(snapshot.body.projects.find((row: Reply) => row.id === where.id)?.goalId).toBeUndefined();
+    expect((await stored()).events!.filter(event => event.cause?.ref === why.id && event.cause.what === 'deleted'))
+      .toMatchObject([{ source: 'human_confirmed', title: '删除目标：弄清要不要自建报表' }]);
+  });
+
+  it('answers the Being archive, unarchive and delete actions, including next_action when delete is refused', async () => {
+    const { atTask, made, stored } = await service();
+    const goal = await atTask('create-goal', { title: '整理发布流程', outcome: '发布能照着做', acceptanceCriteria: [], status: 'active' });
+    expect(await atTask('archive', { goal_id: goal.id })).toMatchObject({ ok: true, id: goal.id, archivedAt: expect.any(Number) });
+    expect(await atTask('unarchive', { goal_id: goal.id })).toMatchObject({ ok: true, id: goal.id });
+    expect((await atTask('unarchive', { goal_id: goal.id })).archivedAt).toBeUndefined();
+    const blocked = await atTask('create-goal', { title: '核对发布结果', outcome: '上线无误', acceptanceCriteria: [], status: 'active' });
+    await made('检查线上版本', { goalId: blocked.id });
+    expect(await atTask('delete', { goal_id: blocked.id })).toMatchObject({ ok: false,
+      error: { message: '这个目标下面有 1 件任务，删了就看不出它们是为什么做的。可以归档：从列表里收起来，随时能拿回来。' },
+      next_action: expect.stringContaining('@task archive') });
+    expect(await atTask('delete', { goal_id: goal.id })).toMatchObject({ ok: true, id: goal.id, deleted: true });
+    const events = (await stored()).events!.filter(event => event.cause?.ref === goal.id);
+    expect(events.map(event => [event.title, event.source])).toEqual([
+      ['归档目标：整理发布流程', 'self_report'], ['取消归档目标：整理发布流程', 'self_report'], ['删除目标：整理发布流程', 'self_report'],
+    ]);
   });
 });

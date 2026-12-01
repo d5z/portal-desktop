@@ -400,6 +400,7 @@ export function requireGoal(data: WorkData, goalId: string) {
   if (!goalId) return;
   const goal = data.goals?.find(row => row.id === goalId);
   if (!goal) throw new AgentError(`目标不存在：${goalId}。goalId 要填一个在做的目标的 id，不归任何目标就填空串。`, 400);
+  if (goal.archivedAt) throw new AgentError(`目标「${goal.title}」（${goalId}）已经归档，不能再往它下面放任务。要接着做，先取消归档。`, 400);
   if (goal.status !== 'active') throw new AgentError(`目标「${goal.title}」（${goalId}）已经做完，不能再往它下面放任务。要接着做，先把这个目标重新打开。`, 400);
 }
 
@@ -552,6 +553,40 @@ export class WorkItems {
       goals.push(created);
       account(created, ['created'], () => `${workUpdateWords.goalOwner(owner)}${owner.kind === 'unclaimed' ? `。${workUpdateWords.goalUnclaimed}` : ''}`);
       return created;
+    });
+  }
+  /** Archiving is independent of completion and versions: it only changes where the goal is listed. */
+  setGoalArchived(endpoint: string, id: string, archived: boolean, actor: WorkEventActor) {
+    return this.update(endpoint, data => {
+      const goal = data.goals?.find(row => row.id === id);
+      if (!goal) throw new AgentError('目标不存在。', 404);
+      if (!!goal.archivedAt === archived) return goal;
+      const at = Date.now();
+      if (archived) goal.archivedAt = at;
+      else delete goal.archivedAt;
+      goal.updatedAt = at;
+      const what: WorkHumanChange = archived ? 'archived' : 'unarchived';
+      recordWorkEvent(data, { type: 'goal_updated', actor, source: workActorSource(actor),
+        cause: actor.kind === 'human' ? workHumanCause('goal', goal.id, what) : { kind: 'goal', ref: goal.id },
+        title: workUpdateWords.goalChanged(what, goal.title) });
+      return goal;
+    });
+  }
+  deleteGoal(endpoint: string, id: string, actor: WorkEventActor) {
+    return this.update(endpoint, data => {
+      const index = data.goals?.findIndex(row => row.id === id) ?? -1;
+      if (index < 0) throw new AgentError('目标不存在。', 404);
+      const tasks = data.items.filter(item => item.goalId === id).length;
+      if (tasks) {
+        const message = `这个目标下面有 ${tasks} 件任务，删了就看不出它们是为什么做的。可以归档：从列表里收起来，随时能拿回来。`;
+        throw new AgentError(message, 409, { next_action: `建议改为归档：@task archive {"goal_id":"${id}"}`, retryable: false });
+      }
+      const [goal] = data.goals!.splice(index, 1);
+      const what: WorkHumanChange = 'deleted';
+      recordWorkEvent(data, { type: 'goal_updated', actor, source: workActorSource(actor),
+        cause: actor.kind === 'human' ? workHumanCause('goal', goal.id, what) : { kind: 'goal', ref: goal.id },
+        title: workUpdateWords.goalChanged(what, goal.title) });
+      return goal;
     });
   }
   /** `owner` is given when the creator is responsible for the item from the start: a Being that took it down with `@task note` or `@task plan`. */

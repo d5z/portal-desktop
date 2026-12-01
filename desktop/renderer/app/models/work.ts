@@ -225,6 +225,22 @@ export class WorkModel extends Store {
     await this.refresh();
     if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals(goal.id);
   }
+  async archiveGoal(id: string, archived: boolean) {
+    const endpoint = this.endpoint;
+    const goal = await this.workRequest<WorkGoal>(`goals/${id}`, 'PATCH', { archived });
+    if (endpoint !== this.endpoint) return goal;
+    await this.refresh();
+    if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals(goal.id);
+    return goal;
+  }
+  async deleteGoal(id: string) {
+    const endpoint = this.endpoint;
+    await this.workRequest<{ id: string }>(`goals/${id}`, 'DELETE');
+    if (endpoint !== this.endpoint) return;
+    this.goalId = '';
+    await this.refresh();
+    if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals();
+  }
   /**
    * Sets the goal a directory gives the tasks that are made in it. Its tasks that are under no goal and have not ended
    * come under that goal too; a task under another goal stays there.

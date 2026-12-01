@@ -27,6 +27,8 @@ export interface WorkGoal extends WorkGoalFields {
   version: number;
   createdAt: number;
   updatedAt: number;
+  /** When the goal was put away from the active and done lists. Archiving does not change whether it is done. */
+  archivedAt?: number;
   /** Who moves the goal on. Every goal has one from the moment it is made; nobody is `unclaimed`. */
   owner: WorkOwner;
   /** Every version of the goal: what it said, and who moved it on. A change of owner is a version too. */
@@ -646,10 +648,13 @@ export interface WorkEventWake {
 }
 /** What a person did on the page to a goal or a task, as the update about it names it. */
 export const workHumanChanges = {
-  goal: { created: '新建目标', edited: '改了目标', done: '目标标记完成', reopened: '重新打开目标', owner: '目标换了负责人' },
+  goal: {
+    created: '新建目标', edited: '改了目标', done: '目标标记完成', reopened: '重新打开目标', owner: '目标换了负责人',
+    archived: '归档目标', unarchived: '取消归档目标', deleted: '删除目标',
+  },
   task: { created: '新建任务', cancelled: '取消任务', reopened: '重新打开任务', owner: '任务换了负责人' },
 } as const;
-export type WorkHumanChange = 'created' | 'edited' | 'done' | 'reopened' | 'owner' | 'cancelled';
+export type WorkHumanChange = 'created' | 'edited' | 'done' | 'reopened' | 'owner' | 'cancelled' | 'archived' | 'unarchived' | 'deleted';
 /**
  * `goal` and `task` are what a person did on the page: `ref` is the goal or the task, `by` is `human`, and `what` is the
  * change. Such an update is the record of it, which the Being reads with `@work events`; it wakes the Being only when

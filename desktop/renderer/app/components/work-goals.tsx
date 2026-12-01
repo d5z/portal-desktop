@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../shared/icons/icon';
+import { Dialog } from '../../shared/components/dialog';
 import { workGoalNeedsConclusion, type WorkGoal, type WorkGoalFields, type WorkGoalOwnerDraft } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
 import { workGoalTold, workLookTogether, workOwnerLabel, workToldText, workToldWhy, type WorkTaskView } from '../models/work-board';
@@ -21,6 +22,17 @@ export function workGoalPace(counts: { doing: number; waiting_you: number; waiti
 
 const blank = (): { id: string; fields: WorkGoalFields; version?: number } => ({ id: '', fields: { title: '', outcome: '', acceptanceCriteria: [], status: 'active' } });
 const said = ({ title, outcome, acceptanceCriteria }: WorkGoal) => ({ title, outcome, acceptanceCriteria });
+
+/** The three lists use the latest action on the goal or one of its tasks, newest first. */
+export function workGoalSections(goals: readonly WorkGoal[], tasks: readonly WorkTaskView[]) {
+  const lastAction = (goal: WorkGoal) => Math.max(goal.updatedAt, ...tasks.filter(task => task.goal?.id === goal.id).map(task => task.lastActionAt));
+  const newest = (a: WorkGoal, b: WorkGoal) => lastAction(b) - lastAction(a);
+  return {
+    advancing: goals.filter(goal => goal.status === 'active' && !goal.archivedAt).sort(newest),
+    completed: goals.filter(goal => goal.status === 'done' && !goal.archivedAt).sort(newest),
+    archived: goals.filter(goal => !!goal.archivedAt).sort(newest),
+  };
+}
 
 /**
  * The goals, one at a time: what it is for, what came of it, and the tasks under it.
@@ -44,7 +56,8 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
   discuss: (goal?: WorkGoal) => void;
   toastError: (error: unknown) => void;
 }) {
-  const goal = work.goal || (!work.goalId ? work.goals[0] : undefined);
+  const sections = useMemo(() => workGoalSections(work.goals, tasks), [work.goals, tasks]);
+  const goal = work.goal || (!work.goalId ? sections.advancing[0] || sections.completed[0] || sections.archived[0] : undefined);
   const dialog = useRef<HTMLDialogElement>(null);
   const [editor, setEditor] = useState(creating ? blank : undefined);
   /** The conclusion being written to mark the goal done. */
@@ -53,6 +66,8 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
   const [busy, setBusy] = useState(false);
   const [handing, setHanding] = useState(false);
   const [who, setWho] = useState<WorkGoalOwnerDraft['kind']>('unclaimed');
+  const [archivedNotice, setArchivedNotice] = useState('');
+  const [deleting, setDeleting] = useState<{ goal: WorkGoal; refused?: string }>();
   const asking = !!editor || closing !== undefined;
   useEffect(() => {
     if (asking) dialog.current?.showModal();
@@ -87,6 +102,22 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
       setClosing(undefined);
     });
   };
+  const archive = (row: WorkGoal, archived: boolean) => void perform(async () => {
+    await work.archiveGoal(row.id, archived);
+    setArchivedNotice(archived ? row.id : '');
+    setDeleting(undefined);
+  });
+  const askDelete = (row: WorkGoal) => {
+    if (!tasks.some(task => task.goal?.id === row.id)) { setDeleting({ goal: row }); return; }
+    void perform(async () => {
+      try { await work.deleteGoal(row.id); }
+      catch (error) { setDeleting({ goal: row, refused: (error as Error).message }); }
+    });
+  };
+  const confirmDelete = () => deleting && void perform(async () => {
+    await work.deleteGoal(deleting.goal.id);
+    setDeleting(undefined);
+  });
   const fields = editor?.fields;
   const counts = (goalId: string) => {
     const rows = tasks.filter(task => task.goal?.id === goalId);
@@ -114,43 +145,66 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
   const told = goal ? workGoalTold(events, goal) : undefined;
   const toldName = goal?.owner.kind === 'being' ? goal.owner.display?.trim() || undefined : undefined;
   const toldWhy = told?.error && toldName ? workToldWhy(told.error, toldName, told.retrying) : undefined;
+  const goalMenuId = goal && `work-goal-menu-${goal.id}`;
   const actions = <div className={styles.goalActions}>
     {!goal && <>
       <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => { setWho('unclaimed'); begin(); }}>新建目标</button>
       <button type="button" className={styles.secondaryButton} onClick={() => discuss()}>让 Being 建目标</button>
     </>}
-    {goal?.status === 'active' && <>
-      <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => setClosing('')}>标记完成</button>
+    {goal?.archivedAt && <>
+      <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => archive(goal, false)}>取消归档</button>
       <button type="button" className={styles.textButton} onClick={() => discuss(goal)}>{look}</button>
-      <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>改一改</button>
     </>}
-    {goal?.status === 'done' && <>
+    {goal?.status === 'active' && !goal.archivedAt && <>
+      <button type="button" className={styles.primaryButton} aria-haspopup="dialog" onClick={() => setClosing('')}>标记完成</button>
+      <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>改一改</button>
+      <button type="button" className={styles.textButton} onClick={() => discuss(goal)}>{look}</button>
+    </>}
+    {goal?.status === 'done' && !goal.archivedAt && <>
       <button type="button" className={styles.primaryButton} onClick={() => discuss(goal)}>{look}</button>
       <button type="button" className={styles.textButton} disabled={busy}
         onClick={() => void perform(() => work.saveGoal(goal.id, { ...said(goal), status: 'active' }, goal.version))}>重新打开</button>
       <button type="button" className={styles.textButton} aria-haspopup="dialog" onClick={() => begin(goal)}>改一改</button>
     </>}
+    {goal && !goal.archivedAt && <>
+      <button type="button" className={styles.goalMore} popoverTarget={goalMenuId} aria-haspopup="menu" aria-label="更多目标操作">⋯</button>
+      <div id={goalMenuId} className={styles.goalMenu} popover="auto" role="menu" aria-label="更多目标操作"
+        onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
+        <button type="button" role="menuitem" disabled={busy} onClick={() => archive(goal, true)}>归档</button>
+        <button type="button" role="menuitem" disabled={busy} data-danger onClick={() => askDelete(goal)}>删除</button>
+      </div>
+    </>}
   </div>;
+  const options = (rows: readonly WorkGoal[]) => rows.map(row => <option key={row.id} value={row.id}>{row.title}</option>);
+  const railRows = (rows: readonly WorkGoal[], archived = false) => <ul>{rows.map(row => {
+    const state = archived ? '已归档' : row.status === 'done' ? '已做完' : paceOf(row.id);
+    return <li key={row.id}>
+      <button type="button" className={styles.goalRailRow} aria-current={goal?.id === row.id ? 'page' : undefined}
+        aria-label={`${row.title}，${state}`}
+        onClick={() => { setProjectId(''); setHanding(false); work.openGoals(row.id); }}>
+        <strong>{row.title}</strong>
+        {row.outcome && <small>{row.outcome}</small>}
+        <span className={styles.goalRailCounts} aria-hidden="true">{state}</span>
+      </button>
+    </li>;
+  })}</ul>;
   return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="目标">
     {!!work.goals.length && <label className={styles.goalPicker}>目标
       <select value={goal?.id || ''} aria-label="切换目标" onChange={event => { setProjectId(''); work.openGoals(event.target.value); }}>
-        {work.goals.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
+        {!!sections.advancing.length && <optgroup label="在推进的">{options(sections.advancing)}</optgroup>}
+        {!!sections.completed.length && <optgroup label={`已做完（${sections.completed.length}）`}>{options(sections.completed)}</optgroup>}
+        {!!sections.archived.length && <optgroup label={`已归档（${sections.archived.length}）`}>{options(sections.archived)}</optgroup>}
       </select>
     </label>}
     <div className={styles.goalSplit}>
       {!!work.goals.length && <nav className={styles.goalRail} aria-label="目标列表">
-        <h2>目标</h2>
-        <ul>{work.goals.map(row => {
-          return <li key={row.id}>
-            <button type="button" className={styles.goalRailRow} aria-current={goal?.id === row.id ? 'page' : undefined}
-              aria-label={`${row.title}，${row.status === 'done' ? '已做完，' : ''}${paceOf(row.id)}`}
-              onClick={() => { setProjectId(''); setHanding(false); work.openGoals(row.id); }}>
-              <strong>{row.title}</strong>
-              {row.outcome && <small>{row.outcome}</small>}
-              <span className={styles.goalRailCounts} aria-hidden="true">{row.status === 'done' ? '已做完' : paceOf(row.id)}</span>
-            </button>
-          </li>;
-        })}</ul>
+        {!!sections.advancing.length && <section className={styles.goalRailSection}><h2>在推进的</h2>{railRows(sections.advancing)}</section>}
+        {!!sections.completed.length && <details className={styles.goalRailSection}>
+          <summary>已做完（{sections.completed.length}）</summary>{railRows(sections.completed)}
+        </details>}
+        {!!sections.archived.length && <details className={styles.goalRailSection}>
+          <summary>已归档（{sections.archived.length}）</summary>{railRows(sections.archived, true)}
+        </details>}
       </nav>}
       <div className={styles.goalContent}>
         {!goal && (work.goalId
@@ -158,16 +212,17 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
           : work.goals.length ? null
             : <><p className={styles.hint}>还没有目标。点「新建目标」写第一个；不需要的话，直接回任务列表派任务。</p>{actions}</>)}
         {goal ? <>
+          {archivedNotice === goal.id && <p className={styles.goalArchivedNotice} role="status">已归档。<button type="button" className={styles.textButton} disabled={busy} onClick={() => archive(goal, false)}>撤销</button></p>}
           <section className={styles.goalOverview} aria-label="目标总览">
             {/* What came of it is the first thing a done goal says, in the size of the text and never folded. */}
             {goal.conclusion && <p className={styles.goalConclusion}><strong>结论</strong>{goal.conclusion}</p>}
             <header className={styles.goalToolbar} data-screen="goal">
-              <h2 className={styles.goalHeading}>{goal.title}</h2>
+              <h2 className={styles.goalHeading}>{goal.title}{goal.archivedAt && <small className={styles.goalArchivedTag}>已归档</small>}</h2>
               {!handing && actions}
               <p className={styles.goalFacts}>
-                <span>{goal.status === 'done' ? '已做完' : '在做'}{goal.version > 1 ? `第 ${goal.version} 版` : ''}</span>
+                <span>{goal.status === 'done' ? '已做完' : '在推进'}{goal.version > 1 ? `第 ${goal.version} 版` : ''}</span>
                 {' · '}
-                <span>负责人 {workOwnerLabel(goal.owner)}（<button type="button" className={styles.textButton} aria-expanded={handing} onClick={() => setHanding(open => !open)}>{handing ? '不改了' : '改'}</button>）</span>
+                <span>负责人 {workOwnerLabel(goal.owner)}{!goal.archivedAt && <>（<button type="button" className={styles.textButton} aria-expanded={handing} onClick={() => setHanding(open => !open)}>{handing ? '不改了' : '改'}</button>）</>}</span>
                 {' · '}
                 <span>{paceOf(goal.id)}</span>
                 {told && <>{' · '}<span role="status">{workToldText(told, toldName)}</span></>}
@@ -208,7 +263,7 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
             </details>}
           </section>
           <section className={styles.goalProjects} aria-label="目标下的项目和任务">
-            <header><h2>项目与任务</h2>{goal.status === 'active' && <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
+            <header><h2>项目与任务</h2>{goal.status === 'active' && !goal.archivedAt && <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
               <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
             </button>}</header>
             {places.length || nowhere.length ? <ul className={styles.goalRows}>
@@ -220,9 +275,8 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
                       <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
                     </button>
                     {count(projectTasks) && <span>{count(projectTasks)}</span>}
-                    <button type="button" aria-label={`在 ${project.name} 里直接开一次执行`} onClick={() => work.startNew(project.id)}>直接开一次执行</button>
                   </div>
-                  {project.goalId === goal.id && goal.status === 'active' && <p className={styles.goalDefault}>在这个目录里新建的任务，默认归到这个目标。</p>}
+                  {project.goalId === goal.id && goal.status === 'active' && !goal.archivedAt && <p className={styles.goalDefault}>在这个目录里新建的任务，默认归到这个目标。</p>}
                   {rows(`${project.name} 的任务`, projectTasks)}
                 </li>;
               })}
@@ -230,8 +284,8 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
                 <div className={styles.goalProjectRow}><div className={styles.goalRowTitle}>不在项目目录里做的</div><span>{count(nowhere)}</span></div>
                 {rows('不在项目目录里做的任务', nowhere)}
               </li>}
-            </ul> : <p className={styles.hint}>{goal.status === 'active' ? '还没有任务。在对话里跟 Being 说要做什么，或点『在这件事下加一项』。' : '还没有任务。'}</p>}
-            {goal.status === 'active' && !!available.length && <form className={styles.goalAttach} onSubmit={event => {
+            </ul> : <p className={styles.hint}>{goal.status === 'active' && !goal.archivedAt ? '还没有任务。在对话里跟 Being 说要做什么，或点『在这件事下加一项』。' : '还没有任务。'}</p>}
+            {goal.status === 'active' && !goal.archivedAt && !!available.length && <form className={styles.goalAttach} onSubmit={event => {
               event.preventDefault();
               if (selectedProject) void perform(async () => { await work.linkProject(selectedProject.id, goal.id); setProjectId(''); });
             }}>
@@ -284,5 +338,23 @@ export function WorkGoalsPanel({ work, creating = false, tasks, events = [], ope
         </footer>
       </form>}
     </dialog>
+    <Dialog className={`utility-dialog ${styles.goalDeleteDialog}`} open={!!deleting} busy={busy}
+      aria-labelledby="work-goal-delete-title" onClose={() => setDeleting(undefined)} dismissOnBackdrop>
+      {deleting?.refused ? <>
+        <h2 id="work-goal-delete-title">这个目标不能删除</h2>
+        <p className="utility-subtitle" role="alert">{deleting.refused}</p>
+        <div className={styles.deleteActions}>
+          <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => setDeleting(undefined)}>知道了</button>
+          <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => archive(deleting.goal, true)}>改为归档</button>
+        </div>
+      </> : <>
+        <h2 id="work-goal-delete-title">删掉「{deleting?.goal.title}」？</h2>
+        <p className="utility-subtitle">这个目标没有任务，删了不能恢复。</p>
+        <div className={styles.deleteActions}>
+          <button type="button" className={styles.secondaryButton} autoFocus disabled={busy} onClick={() => setDeleting(undefined)}>先不删</button>
+          <button type="button" className={`${styles.secondaryButton} ${styles.deleteTask}`} disabled={busy} onClick={confirmDelete}>删掉</button>
+        </div>
+      </>}
+    </Dialog>
   </section>;
 }
