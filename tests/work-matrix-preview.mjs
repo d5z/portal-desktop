@@ -157,7 +157,8 @@ try {
   });
   await take({
     name: 'new-goal-owner-being', query: 'case=multi&add=goal',
-    ready: () => owner('Being'),
+    // UX7: the middle choice is the Being's own name (阿青 in the sample), not the word 「Being」.
+    ready: () => owner('阿青'),
     focus: createTop,
   });
   await take({
