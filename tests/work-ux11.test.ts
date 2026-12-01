@@ -38,7 +38,7 @@ describe('A1 a task nobody started is not shown as 在做', () => {
     const tasks = data.items.map(row => workTaskView(data, row));
     const feedback = tasks.find(task => task.item.id === 'work_sample_feedback')!;
     expect(workParked(feedback)).toBe(true);
-    expect(workItemState(feedback.item, { runs: [] })).toMatchObject({ uiState: 'queued', label: '排队中', nextActor: 'nobody', stateReason: '还没有人认领' });
+    expect(workItemState(feedback.item, { runs: [] })).toMatchObject({ uiState: 'queued', label: '待认领', nextActor: 'nobody', stateReason: '还没有人认领' });
     expect(workStateWord('queued', '排队中', feedback.item.owner)).toBe('待认领');
     const home = workHome(tasks, data);
     expect(home.unclaimed.map(row => row.task.item.id)).toEqual(['work_sample_feedback']);
