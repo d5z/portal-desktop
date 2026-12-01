@@ -130,16 +130,17 @@ describe('SPEC-UX4 12b the numbers are the tasks', () => {
       const home = workHome(board.tasks, board.data);
       const html = render(board);
       const status = /<p class="[^"]*homeStatus[^"]*" role="status">([^<]*)<\/p>/.exec(html)![1];
-      expect(status, sampleOf.name).toBe(workHomeWords.status(home.waiting.length, home.moving));
+      expect(status, sampleOf.name).toBe(workHomeWords.status(home.waiting.length, home.moving, home.parked));
       const titles = [...html.matchAll(/<h2[^>]*class="[^"]*groupTitle[^"]*"[^>]*>([^<]*)<span[^>]*>([^<]*)<\/span>/g)]
         .map(match => [match[1], match[2]]);
       const want: [string, string][] = [];
       if (home.waiting.length) want.push([workHomeWords.waiting, workHomeWords.count(home.waiting.length)]);
       if (home.doing.length || home.bare.length) want.push([workHomeWords.doing, workHomeWords.count(home.moving)]);
+      if (home.unclaimed.length) want.push([workHomeWords.unclaimed, workHomeWords.count(home.parked)]);
       if (home.done.length) want.push([workHomeWords.done, workHomeWords.count(home.done.length)]);
       expect(titles, sampleOf.name).toEqual(want);
-      if (home.loose.waiting.length + home.loose.doing.length + home.loose.done.length)
-        expect(workHomeCount(home.loose), sampleOf.name).toBe(home.loose.waiting.length + home.loose.moving + home.loose.done.length);
+      if (home.loose.waiting.length + home.loose.doing.length + home.loose.unclaimed.length + home.loose.done.length)
+        expect(workHomeCount(home.loose), sampleOf.name).toBe(home.loose.waiting.length + home.loose.moving + home.loose.parked + home.loose.done.length);
     }
   });
 });

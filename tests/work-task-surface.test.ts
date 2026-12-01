@@ -253,9 +253,8 @@ describe('4. verify', () => {
   it('judges the same check by its number and by its ID', async () => {
     const { atTask, item, stored } = await service();
     const id: string = (await atTask('note', { title: '做报名页', checks: ['手机上能填完', '提交后收到邮件', '报名名单能导出'] })).item_id;
-    // Nothing to judge yet: the Being has not done anything it could hand in.
-    expect(await atTask('verify', { item_id: id, check: 2, result: 'pass', evidence: 'exit 0' })).toEqual({ ok: false, error: { code: 'version_conflict', message: '这个任务还没有交出成果，不能记录判定。' },
-      next_action: `自己做的：先 @task dispatch {"item_id":"${id}","executor":"self"}，做完再判；派给执行器的：等它交回成果再判`, retryable: false });
+    // Queued, and nobody is running it: judging opens the self run and hands the evidence in. (SPEC-UX11 B4)
+    expect(await atTask('verify', { item_id: id, check: 2, result: 'pass', evidence: 'exit 0' })).toMatchObject({ ok: true, opened_self: true, check: 2, result: 'pass', run_id: expect.stringMatching(/^self_/) });
     await atTask('dispatch', { item_id: id, executor: 'self' });
     const second = (await item(id)).criteria![1];
     const byNumber = await atTask('verify', { item_id: id, check: 2, result: 'return', evidence: '邮件没到' });
@@ -263,7 +262,7 @@ describe('4. verify', () => {
     expect(byNumber).toMatchObject({ ok: true, check: 2, criterionId: second.id, result: 'return', verdictSummary: { pass: 0, return: 1, pending: 2, total: 3 } });
     expect(byId).toMatchObject({ ok: true, check: 2, criterionId: second.id, result: 'pass', verdictSummary: { pass: 1, return: 0, pending: 2, total: 3 } });
     const { verdicts } = await stored();
-    expect(verdicts!.map(row => [row.criterionId, row.result, row.deliveryVersion, row.source])).toEqual([[second.id, 'return', 1, 'verified'], [second.id, 'pass', 1, 'verified']]);
+    expect(verdicts!.map(row => [row.criterionId, row.result, row.deliveryVersion, row.source])).toEqual([[second.id, 'pass', 1, 'verified'], [second.id, 'return', 1, 'verified'], [second.id, 'pass', 1, 'verified']]);
     // What it did itself was handed in once, as its own report, when it judged the first check.
     expect((await item(id)).deliveries).toMatchObject([{ version: 1, source: 'self_report', files: [] }]);
     expect((await atTask('here')).checks.map((row: Reply) => [row.check, row.result])).toEqual([[1, 'pending'], [2, 'pass'], [3, 'pending']]);
@@ -272,7 +271,7 @@ describe('4. verify', () => {
       expect(await atTask('verify', { item_id: id, check, result: 'pass', evidence: 'exit 0' })).toMatchObject({ ok: false, error: { code: 'not_found' },
         next_action: 'check 填 1 到 3 的序号，或那条检查项的编号（@task here 里的 criterionId）', retryable: false });
     expect(await atTask('verify', { item_id: id, check: 1, result: 'pass' })).toMatchObject({ ok: false, error: { code: 'invalid_argument' } });
-    expect((await stored()).verdicts).toHaveLength(2);
+    expect((await stored()).verdicts).toHaveLength(3);
   });
 });
 

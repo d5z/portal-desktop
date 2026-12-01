@@ -14,6 +14,7 @@ export const workHomeWords = {
   lensLabel: '看法',
   waiting: '等你',
   doing: '正在做',
+  unclaimed: '待认领',
   done: '刚做完',
   loose: '没归到目标',
   doneGoals: '做完的目标',
@@ -65,7 +66,7 @@ export const workHomeWords = {
    * What is on the reader, and what is under way, in one sentence. A part that counts nothing is left out.
    * With both at nothing the title is `nothingWaiting`, so the list under it does not say the same thing again (SPEC-UX7 4).
    */
-  status: (waiting: number, doing: number) => [waiting && `${waiting} 件在等你`, doing && `${doing} 件在做`].filter(Boolean).join(' · ') || nothingWaiting,
+  status: (waiting: number, doing: number, unclaimed = 0) => [waiting && `${waiting} 件在等你`, doing && `${doing} 件在做`, unclaimed && `${unclaimed} 件待认领`].filter(Boolean).join(' · ') || nothingWaiting,
   /** How many tasks a group has. It counts tasks, never rows: a task that is listed under the one it is below is counted too (SPEC-UX4 12b 1). */
   count: (tasks: number) => `${tasks} 件`,
   more: (rows: number) => `还有 ${rows} 件`,
@@ -128,8 +129,8 @@ export const workDetailWords = {
  */
 export const workReasonNamesOwner = (reason: string, name: string) => name.length > 0 && reason.includes(name);
 
-/** The colour of the rail of a row: the reader has to move, somebody else does, nobody any more. */
-export type WorkRail = 'waiting' | 'doing' | 'done';
+/** The colour of the rail of a row: the reader has to move, somebody else does, nobody has claimed it, nobody any more. */
+export type WorkRail = 'waiting' | 'doing' | 'unclaimed' | 'done';
 /**
  * One row of the home: a task. `ready` says that the row waits for the reader and that every check of its newest result
  * passed, so that the one thing left is the reader's word. `below` are the tasks under it that were not cancelled,
@@ -142,9 +143,18 @@ export interface WorkHomeRow { task: WorkTaskView; rail: WorkRail; ready: boolea
  * too has no row of its own there, and is a task all the same (SPEC-UX4 12b 1). Every task in `waiting` and in `done`
  * is a row, so those two are counted by their rows.
  */
-export interface WorkHomeRows { waiting: WorkHomeRow[]; doing: WorkHomeRow[]; done: WorkHomeRow[]; moving: number }
+export interface WorkHomeRows { waiting: WorkHomeRow[]; doing: WorkHomeRow[]; unclaimed: WorkHomeRow[]; done: WorkHomeRow[]; moving: number; parked: number }
 /** How many tasks the rows of a group stand for. */
-export const workHomeCount = (rows: WorkHomeRows) => rows.waiting.length + rows.moving + rows.done.length;
+export const workHomeCount = (rows: WorkHomeRows) => rows.waiting.length + rows.moving + rows.parked + rows.done.length;
+
+/**
+ * Not dispatched, nobody claimed it, and nothing was delivered. The state word is 待认领. It is not 在做.
+ * A task somebody owns, a run that is out, a delivery, or a returned check stays where it was.
+ */
+export function workParked(task: WorkTaskView) {
+  const owner = task.item.owner;
+  return task.state === 'queued' && !task.active && !task.version && (!owner || owner.kind === 'unclaimed');
+}
 /**
  * The group of a goal that is being worked on. `finished` of `total` counts every task under the goal but the
  * cancelled ones, also the ones that were done too long ago to be a row, and `under` counts the cancelled ones too.
@@ -172,7 +182,8 @@ export interface WorkHome extends WorkHomeRows {
 
 /**
  * What the home shows. 等你 is every task that waits for the reader, wherever it is kept: under a goal, below another
- * task. 正在做 is what is not over and not in 等你, newest action first; a task below one that is in the same list is not
+ * task. 待认领 is a task nobody took that was never dispatched and has no delivery. 正在做 is what is not over and in neither
+ * of those, newest action first; a task below one that is in the same list is not
  * a row of its own, it is under the row of that one. A cancelled task is no row and has none under it, so a task below
  * one is a row of its own. 刚做完 is the ten tasks that were done last.
  *
@@ -186,25 +197,30 @@ export function workHome(tasks: readonly WorkTaskView[], data: Pick<WorkBoardDat
   const children = new Map<string, WorkTaskView[]>();
   for (const task of kept) children.set(task.item.parentId, [...(children.get(task.item.parentId) || []), task]);
   const under = (id: string): WorkTaskView[] => (children.get(id) || []).flatMap(task => [task, ...under(task.item.id)]);
+  const parkedTask = (task: WorkTaskView) => workParked(task);
   const row = (task: WorkTaskView, below: WorkTaskView[]): WorkHomeRow => {
-    const rail = task.state === 'done' ? 'done' : task.nextActor === 'you' ? 'waiting' : 'doing';
+    const rail = task.state === 'done' ? 'done' : parkedTask(task) ? 'unclaimed' : task.nextActor === 'you' ? 'waiting' : 'doing';
     return { task, rail, below: below.map(child => row(child, [])),
       ready: rail === 'waiting' && !!task.version && workAllPassed(workChecks(data, task.item, task.version)) };
   };
   const top = (task: WorkTaskView) => row(task, under(task.item.id));
   const open = kept.filter(task => task.state !== 'done');
   const waiting = workViewTasks(open, 'mine', { state: 'open', owner: '', project: '', goal: '' });
-  const moving = open.filter(task => task.nextActor !== 'you');
+  const moving = open.filter(task => task.nextActor !== 'you' && !parkedTask(task));
+  const claimable = open.filter(parkedTask);
   const recent = kept.filter(task => task.state === 'done').sort((a, b) => b.item.closed!.at - a.item.closed!.at).slice(0, 10);
   const last = (row: WorkHomeRow) => Math.max(row.task.lastActionAt, ...row.below.map(child => child.task.lastActionAt));
   const rows = (pick: (task: WorkTaskView) => boolean): WorkHomeRows => {
     const doing = new Set(moving.filter(pick));
-    const above = (task: WorkTaskView): boolean => { const up = byId.get(task.item.parentId); return !!up && (doing.has(up) || above(up)); };
+    const claim = new Set(claimable.filter(pick));
+    const above = (task: WorkTaskView, set: Set<WorkTaskView>): boolean => { const up = byId.get(task.item.parentId); return !!up && (set.has(up) || above(up, set)); };
     return {
       waiting: waiting.filter(pick).map(top),
-      doing: [...doing].filter(task => !above(task)).map(top).sort((a, b) => last(b) - last(a)),
+      doing: [...doing].filter(task => !above(task, doing)).map(top).sort((a, b) => last(b) - last(a)),
+      unclaimed: [...claim].filter(task => !above(task, doing) && !above(task, claim)).map(top).sort((a, b) => last(b) - last(a)),
       done: recent.filter(pick).map(top),
       moving: doing.size,
+      parked: claim.size,
     };
   };
   const goals = [...data.goals, ...(data.archivedGoals || [])];

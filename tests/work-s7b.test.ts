@@ -212,7 +212,7 @@ describe('S7b 1.2 an update is in a reader\'s words when it is written', () => {
       // 「这一类以后你自己定」: the wait is over, there is a rule, and the dispatch goes ahead on it.
       ['waiting_cleared', '不用再等你点头了', '决定已下：这一类以后你自己定'],
       ['rule_created', '这个项目里碰到「会被外面看到的」这种事，以后不用先问', '在「规则与设置」里随时可以撤销。'],
-      ['decision_made', `决定已下：${question} → 这一类以后你自己定`, ''],
+      ['decision_made', `决定已下：${question} → 这一类以后你自己定`, expect.stringMatching(/^item_id work_[0-9a-f-]+，run_id self_[0-9a-f-]+。下一步直接 @task verify 再 @task end，不用再 @task dispatch。$/)],
       passed, round[0], ['run_finished', '停下来，到时间再接着做', ''],
       ['turn_ended', '先停下，到时间再接着做', expect.stringMatching(/^到 \d{4}-\d\d-\d\d \d\d:\d\d$/)],
       // The same dispatch again goes ahead on the rule; the turn ends with a question.

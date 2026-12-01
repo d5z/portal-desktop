@@ -20,7 +20,7 @@ import { workHere, type WorkHere } from './work-here';
 import { autoRun, schedule } from './work-next';
 import { keywordChange, settingChange, workSettings, WorkSettings, type WorkSettingKey } from './work-settings';
 import { judgeThreshold, thresholdAsk, touchDeclaration } from './work-threshold';
-import { requireBlockers, requireGoal, setItemGoal, clearWaiting, closedMessage, withdrawThresholdOnStart, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workGoalOfParent, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
+import { alignCriteria, requireBlockers, requireGoal, setItemGoal, clearWaiting, closedMessage, withdrawThresholdOnStart, managedNativeSessions, nativeSourceScenes, nextWorkDeliveryVersion, recordWorkEvent, workActorName, workActorSource, workGoalOfParent, workScene, WorkError, WorkItems, workItemFields, workModelSelection, workOrigin, workPlanVersion, type PendingWorkResult, type WorkData } from './work-items';
 import { archiveRunDirectory, archiveWorkDeliveries, archiveWorkDelivery } from './work-deliveries';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { prepareRunWorkdir, workdirError } from './task-runtime';
@@ -34,7 +34,10 @@ function wakeEnvelope(event: WorkEvent, here: string) {
   return { id: event.id, seq: event.seq, type: event.type, workId: event.workId, runId: event.runId, deliveryVersion: event.deliveryVersion,
     title: event.title, actor: event.actor, source: event.source,
     // What a person did on the page says which goal or task it was done to, and what was done.
-    ...(event.cause?.by === 'human' ? { cause: event.cause } : {}), here };
+    ...(event.cause?.by === 'human' ? { cause: event.cause } : {}),
+    // Only the wake after a person allowed a dispatch that then started a self run. Other envelopes stay as they were.
+    ...(event.type === 'decision_made' && event.runId ? { item_id: event.workId, run_id: event.runId, next_step: '直接 @task verify 再 @task end，不用再派发' } : {}),
+    here };
 }
 
 /** How much of what an executor said when its run failed is kept with the run, in characters: its end, as a result's summary is cut for the Being. */
@@ -262,6 +265,8 @@ export class WorkNetwork {
   readTasks!: () => Promise<SceneTaskSnapshot>;
   readDetails!: (endpoint: string, ids: string[]) => Promise<SubagentTaskDetail[]>;
   chooseProject!: (suggestedDirectory?: string) => Promise<string | null>;
+  /** Closes the folder chooser add-project opened. Absent where there is no window to close. */
+  cancelProjectChoice?: () => void;
   log: (context: string, detail: string) => void = () => {};
   sceneIds: () => string[] = () => [];
   sceneLabel: (id: string) => string = id => id;
@@ -282,7 +287,7 @@ export class WorkNetwork {
    * reads it again. A built-in run has no submission time on record, so it is counted from when this process first saw it out.
    */
   private seen = new Map<string, number>();
-  /** How long add-project waits for the folder chooser before it tells the Being the window is still open. */
+  /** How long add-project waits for the folder chooser before it closes the window and says nothing was registered. */
   projectChoiceWait = TOOL_APPROVAL_TIMEOUT_MS;
   private wakes: Promise<void> = Promise.resolve();
   private lostWakes: Promise<void> = Promise.resolve();
@@ -925,11 +930,17 @@ export class WorkNetwork {
   private async itemFields(input: unknown, created: boolean): Promise<WorkItemDraft> {
     const fields = workItemFields(input);
     const snapshot = await this.snapshot();
-    const project = snapshot.projects.find(row => row.id === fields.projectId);
-    if (fields.projectId && !project) throw new AgentError('请选择可用的 Work 项目。', 400);
-    if (fields.executor && !snapshot.agents?.some(agent => agent.id === fields.executor)) throw new AgentError('请选择执行器。', 400);
-    if (!created || fields.goalId !== undefined || fields.parentId) return fields;
-    return { ...fields, goalId: snapshot.goals?.find(goal => goal.id === project?.goalId && goal.status === 'active' && !goal.archivedAt)?.id ?? '' };
+    let next = fields;
+    // A new task that names a goal and no project takes the goal's project, when that project is one of this Being's.
+    if (created && !next.projectId && next.goalId) {
+      const inherited = snapshot.goals?.find(row => row.id === next.goalId)?.projectId;
+      if (inherited && snapshot.projects.some(row => row.id === inherited)) next = { ...next, projectId: inherited };
+    }
+    const project = snapshot.projects.find(row => row.id === next.projectId);
+    if (next.projectId && !project) throw new AgentError('请选择可用的 Work 项目。', 400);
+    if (next.executor && !snapshot.agents?.some(agent => agent.id === next.executor)) throw new AgentError('请选择执行器。', 400);
+    if (!created || next.goalId !== undefined || next.parentId) return next;
+    return { ...next, goalId: snapshot.goals?.find(goal => goal.id === project?.goalId && goal.status === 'active' && !goal.archivedAt)?.id ?? '' };
   }
 
   private async itemRequest(request: Request, pathname: string, endpoint: string, headers: Record<string, string>): Promise<Response> {
@@ -991,6 +1002,7 @@ export class WorkNetwork {
       // Whoever created or edited an item reads its state in the answer: a new one says 排队中 and why it cannot start yet.
       const view = async (item: WorkItem) => this.itemView(endpoint, item, await this.items.read(endpoint), graceMinutes);
       if (!id) return Response.json(await view(await this.items.create(endpoint, fields, source, origin)), { status: 201, headers });
+      let criteriaChanged: { check: number; from: string | null; to: string | null; voided: boolean }[] = [];
       const updated = await this.items.update(endpoint, current => {
         const item = current.items.find(row => row.id === id);
         if (!item) throw new AgentError('工作不存在。', 404);
@@ -1032,10 +1044,19 @@ export class WorkNetwork {
         // The items below it that have not ended go under the goal with it, in this write.
         if (goalId !== item.goalId) setItemGoal(current, item, goalId);
         Object.assign(item, saved);
+        if (fields.acceptanceCriteria) {
+          const aligned = alignCriteria(item.criteria, fields.acceptanceCriteria, current.verdicts || [], workActorName(actor), at);
+          if (aligned.criteria.length) item.criteria = aligned.criteria;
+          else delete item.criteria;
+          criteriaChanged = aligned.changed;
+          if (aligned.changed.length) recordWorkEvent(current, { type: 'work_updated', workId: item.id, actor, source: workActorSource(actor),
+            title: `检查项改写：${item.title}`,
+            detail: `${aligned.changed.map(row => `第 ${row.check} 条${row.from ? `「${row.from}」` : ''}→${row.to ? `「${row.to}」` : '删了'}${row.voided ? '，旧判定作废' : ''}`).join('；')}。改写过的检查项，原来的判定作废，不再挂到新文本上。` });
+        }
         if (edited) recordWorkEvent(current, { type: 'work_updated', workId: item.id, actor, source: workActorSource(actor), title: `任务更新：${item.title}` });
         return item;
       });
-      return Response.json(await view(updated), { headers });
+      return Response.json({ ...await view(updated), ...(criteriaChanged.length ? { criteriaChanged, criteria_note: '改写过的检查项，原来的判定作废，不再挂到新文本上。' } : {}) }, { headers });
     }
     if (action === 'assignee') {
       if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
@@ -1176,6 +1197,8 @@ export class WorkNetwork {
       if (item.owner?.kind === 'human') throw new WorkError('forbidden_boundary', '这件任务的负责人是人，不能派给自己。', 403,
         { next_action: '要接手，在对话里问人；人把它交给你以后再派给自己', retryable: false });
       const out = this.runOut(item, data, tasks);
+      // A self run that is already out is this same stretch of work. Dispatching self again reuses it instead of refusing.
+      if (out && workSelfRun(out)) return { reused: out };
       if (out) throw runStillOut(id, out);
       if (this.unsettled(endpoint, item, data)) throw new AgentError('任务已在安排或执行中。', 409);
       // The threshold comes last: the run would start now. When a person has to allow it first, the question is saved and nothing starts.
@@ -1198,7 +1221,8 @@ export class WorkNetwork {
       recordWorkEvent(data, { type: 'run_started', workId: id, runId: taskId, actor: { kind: 'system', id: workSelfExecutor }, source: 'external_receipt',
         title: workUpdateWords.started('Being 自己做'), requestedBy: { kind: 'being' } });
     });
-    if (asked) throw asked;
+    if (asked instanceof WorkError) throw asked;
+    if (asked && typeof asked === 'object' && 'reused' in asked) return Response.json({ work_id: id, task_id: asked.reused, status: 'started', executor: workSelfExecutor, reused: true }, { status: 200, headers });
     return Response.json({ work_id: id, task_id: taskId, status: 'started', executor: workSelfExecutor, reused: false }, { status: 201, headers });
   }
 
@@ -1560,7 +1584,8 @@ export class WorkNetwork {
     const goal = await this.items.saveGoal(endpoint, id, input, { actor: this.actor(request), sceneId: this.besideScene(input?.scene_id) });
     // What a person did to a goal of the Being's is told to the Being, the way an answer to a decision is.
     void this.publishWakes(this.runtime());
-    return Response.json({ ...goal, work_url: `beings://work/${goal.id}` }, { status: id ? 200 : 201, headers });
+    const projectHint = !id && !goal.projectId ? '这个目标还没带项目目录。带上已有项目的 projectId，目标下新建、没写项目的任务会默认用它。' : undefined;
+    return Response.json({ ...goal, work_url: `beings://work/${goal.id}`, ...(projectHint ? { project_hint: projectHint } : {}) }, { status: id ? 200 : 201, headers });
   }
 
   /** 我在哪 of this Being, from the store as it stands. */
@@ -1676,6 +1701,7 @@ export class WorkNetwork {
   async wakeDue() {
     const { endpoint } = this.runtime();
     if (!endpoint) return;
+    if ((await this.pollExternal(endpoint)).length) await this.publishWakes(this.runtime());
     const woken = await this.items.wakeDue(endpoint, this.now());
     if (!woken.length) return;
     const data = await this.items.read(endpoint);
@@ -1686,6 +1712,36 @@ export class WorkNetwork {
     this.log('schedule', JSON.stringify({ event: sent ? 'due-message-sent' : 'due-message-not-sent', sceneId, itemId: held.item.id }));
   }
 
+  /**
+   * Codex threads Work was asked to wait for. There is no completion push from Portal or from the Codex kit, so the
+   * same tick that ends a timed wait reads the thread. A read that fails, or a thread still running, changes nothing:
+   * Work does not pretend an executor finished. `cursor:` has no kit here and is never polled; the Being hands that back
+   * with `@task notify-external`.
+   */
+  private async pollExternal(endpoint: string) {
+    if (!this.bridge) return [];
+    const waiting = (await this.items.read(endpoint)).items.filter(item => item.waiting?.handle?.kind === 'external' && item.waiting.handle.ref.startsWith('codex:'));
+    const finished = new Map<string, string>();
+    for (const item of waiting) {
+      const ref = item.waiting!.handle!.ref;
+      if (finished.has(ref)) continue;
+      const nativeId = ref.slice('codex:'.length);
+      if (!nativeId) continue;
+      try {
+        const detail = await this.bridge.read({ executor: 'codex', nativeId, id: `agent_codex_${nativeId}`, sceneId: '', status: 'unknown', createdAt: 0 });
+        const turns = detail.turns ?? [];
+        if (!turns.length) continue;
+        const status = turns.at(-1)!.task.status;
+        if (status === 'running' || status === 'queued' || status === 'unknown') continue;
+        finished.set(ref, `Codex 线程 ${nativeId} 的状态是 ${status}，不再是进行中。`);
+      } catch {
+        // The adapter is not there, or the thread could not be read. Leave the wait.
+      }
+    }
+    const events = [];
+    for (const [ref, why] of finished) events.push(...await this.items.settleExternal(endpoint, ref, why, this.now()));
+    return events;
+  }
   /**
    * The three settings and the last five changes to them, for the page and for `@work config`. With them, what the
    * threshold goes by: the keyword table with its last five changes, and every authorization rule, revoked ones too.
@@ -1740,6 +1796,7 @@ export class WorkNetwork {
     const { itemId, dispatch } = decision.threshold!;
     if (decision.choice === 'no') return;
     let failure: string | undefined;
+    let startedRun: string | undefined;
     try {
       if (dispatch.automatic) await this.dispatchRules(endpoint);
       else {
@@ -1748,10 +1805,21 @@ export class WorkNetwork {
           : await this.startItem(endpoint, itemId, dispatch.sceneId!, AbortSignal.timeout(30_000), {}, undefined,
             { executor: dispatch.executor, instruction: dispatch.instruction, requestedBy: actor, declared: dispatch.declared });
         if (!response.ok) failure = `执行器没有接下这次任务（HTTP ${response.status}）`;
+        else if (dispatch.executor === workSelfExecutor) {
+          const body = await response.json() as { task_id?: string };
+          if (typeof body.task_id === 'string') startedRun = body.task_id;
+        }
       }
     } catch (error) {
       failure = (error as Error).message;
     }
+    if (startedRun) await this.items.update(endpoint, data => {
+      const event = data.events?.filter(row => row.type === 'decision_made' && row.cause?.ref === decision.id).at(-1);
+      if (!event) return;
+      event.runId = startedRun;
+      const step = `item_id ${itemId}，run_id ${startedRun}。下一步直接 @task verify 再 @task end，不用再 @task dispatch。`;
+      event.detail = event.detail ? `${event.detail}。${step}` : step;
+    });
     await this.items.update(endpoint, data => {
       const item = data.items.find(row => row.id === itemId);
       if (!item) return;
@@ -1805,7 +1873,7 @@ export class WorkNetwork {
   /** `@work end` and its HTTP route: where the item goes when the turn ends. A `done` is refused while a run of the item is still out. */
   private async endItem(endpoint: string, itemId: string, input: Record<string, unknown>, actor: WorkEventActor) {
     const { end, decision } = await this.items.endTurn(endpoint, itemId, { outcome: input.outcome, reason: input.reason, handoff: input.handoff, detail: input.detail, run_id: input.run_id,
-      decision_id: input.decision_id, at: input.at, human_check: input.human_check, question: input.question, options: input.options, recommendation: input.recommendation, actor },
+      decision_id: input.decision_id, at: input.at, human_check: input.human_check, external: input.external, question: input.question, options: input.options, recommendation: input.recommendation, actor },
     (item, data) => {
       if (this.unsettled(endpoint, item, data))
         throw new WorkError('forbidden_boundary', '还不能算做完：这个任务还有执行在途。等它结束、读过结果再交代做完；现在想停下来等它，用 outcome: waiting 带 run_id。', 409);
@@ -2200,7 +2268,9 @@ export class WorkNetwork {
       const response = await this.beingRun(endpoint, { item_id: id, executor: input.executor, instruction: input.instruction, touches: input.touches, touches_reason: input.touches_reason }, signal, dispatchScene);
       if (!response.ok) throw await routeFailure(response);
       const { task_id, status, executor, reused } = await response.json();
-      return ok({ ...await view(id), run_id: task_id, status, executor, reused, ...(!sceneId ? { scene_notice: `这一轮不在对话里，按任务原来的对话「${this.sceneLabel(dispatchScene!)}」派出` } : {}), next_step: input.executor === workSelfExecutor ? workSelfReply : workDispatchReply });
+      const next_step = reused ? `已经有一次 self 执行在途（${task_id}）。直接 @task verify 再 @task end，不用再派发。`
+        : input.executor === workSelfExecutor ? workSelfReply : workDispatchReply;
+      return ok({ ...await view(id), run_id: task_id, status, executor, reused, ...(!sceneId ? { scene_notice: `这一轮不在对话里，按任务原来的对话「${this.sceneLabel(dispatchScene!)}」派出` } : {}), next_step });
     }
     if (verb === 'end') {
       const ending = await item(input.item_id), { id } = ending;
@@ -2213,6 +2283,40 @@ export class WorkNetwork {
       const { end, decision } = await this.endItem(endpoint, id, { ...input, outcome: input.outcome === 'drop' ? 'putback' : input.outcome }, actor);
       return ok({ ...await view(id), outcome: input.outcome, handle: end.handle, ...(decision ? { decision_id: decision.id } : {}) });
     }
+    if (verb === 'show') {
+      const target = await item(input.item_id);
+      const data = await this.items.read(endpoint);
+      const project = target.projectId ? (await this.projects.list(endpoint)).find(row => row.id === target.projectId) : undefined;
+      const goal = target.goalId ? data.goals?.find(row => row.id === target.goalId) : undefined;
+      const checks = workCriterionResults(target, data.verdicts || []).map(row => ({
+        check: row.number, text: row.criterion.text, result: row.result, criterionId: row.criterion.id,
+        ...(row.verdict?.evidence ? { evidence: row.verdict.evidence } : {}),
+      }));
+      const decisions = (data.decisions || []).filter(row => (row.workId === target.id || row.threshold?.itemId === target.id) && (row.status === 'open' || row.status === 'deferred'))
+        .map(row => ({ id: row.id, status: row.status, question: row.question }));
+      const history = (data.events || []).filter(event => event.workId === target.id);
+      const recent = history.slice(-10).map(event => ({ seq: event.seq, type: event.type, title: event.title, ...(event.detail ? { detail: event.detail.slice(0, 240) } : {}) }));
+      const more = (note: string) => history.length > 10 || note
+        ? `${note || `这里只有最近 10 条，一共 ${history.length} 条。`}更早的用 @work events {"workId":"${target.id}","since":0}`
+        : `动态一共 ${history.length} 条，都在上面。`;
+      let shown: Record<string, unknown> = { ...await view(target.id), checks, run_id: target.activeRun?.taskId ?? null, decisions,
+        project: project ? { id: project.id, name: project.name, directory: project.directory } : target.projectId ? { id: target.projectId } : null,
+        goal: goal ? { id: goal.id, title: goal.title } : null, events: recent, events_total: history.length, events_more: more('') };
+      const bytes = () => Buffer.byteLength(JSON.stringify({ ok: true, ...shown }));
+      if (bytes() > 8192) shown = { ...shown, checks: checks.map(row => ({ ...row, ...(row.evidence ? { evidence: row.evidence.slice(0, 80) } : {}) })) };
+      if (bytes() > 8192) shown = { ...shown, events: recent.map(event => ({ seq: event.seq, type: event.type, title: event.title.slice(0, 80) })), events_more: more('回包太长，动态只留标题。') };
+      if (bytes() > 8192) shown = { ...shown, events: [], events_more: more('回包太长，动态没有放进这条回包。') };
+      return ok(shown);
+    }
+    if (verb === 'notify-external') {
+      const ref = typeof input.ref === 'string' ? input.ref.trim() : '';
+      if (!/^[a-z][a-z0-9_-]*:\S+$/.test(ref)) throw new WorkError('invalid_argument', 'ref 要写成 执行器:编号，和 @task end 的 external.ref 一样，例如 codex:<线程 id>。', 400,
+        { next_action: '@task notify-external {"ref":"codex:…"}', retryable: false });
+      const woken = await this.items.settleExternal(endpoint, ref, `Being 交回：${ref} 结束了。`, this.now());
+      if (!woken.length) throw new WorkError('not_found', `没有任务在等 ${ref}。`, 404, { next_action: 'ref 要和当时 @task end 的 external.ref 一模一样', retryable: false });
+      await this.publishWakes(this.runtime());
+      return ok({ ref, woken: woken.map(event => ({ item_id: event.workId, scene_id: event.wake?.sceneId ?? null })) });
+    }
     const target = await item(input.item_id);
     const { check } = input;
     const criterion = typeof check === 'number' ? target.criteria?.[check - 1] : target.criteria?.find(row => row.id === check);
@@ -2221,8 +2325,24 @@ export class WorkNetwork {
     // What the Being did itself has no executor to hand it in. The first check it judges hands it in: the evidence of that
     // verdict says what was done and where it can be seen, and is registered as the delivery, the Being's own report.
     const selfReport = !workLatestDelivery(target);
+    let openedSelf: string | undefined;
+    let announcedSelf = false;
+    if (selfReport && !workSelfRun(target.activeRun?.taskId)) {
+      const snapshot = await this.readTasks();
+      const out = this.runOut(target, await this.items.read(endpoint), snapshot.endpoint === endpoint ? snapshot.tasks : []);
+      // A run Work started and has not collected yet is out too, even when the task list has not caught up.
+      const busy = out || (target.activeRun?.taskId && !workSelfRun(target.activeRun.taskId) ? target.activeRun.taskId : undefined);
+      if (busy && !workSelfRun(busy)) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409,
+        { next_action: '等它交回成果再判', retryable: true });
+      // Nothing is running. Open the self run the Being would have had to dispatch, through the same threshold.
+      const response = await this.startSelf(endpoint, target.id, actor, {}, touchDeclaration(input));
+      if (!response.ok) throw await routeFailure(response);
+      const started = await response.json() as { task_id?: string; reused?: boolean };
+      if (typeof started.task_id === 'string') openedSelf = started.task_id;
+      announcedSelf = !started.reused && !!openedSelf;
+    }
     if (selfReport) {
-      if (!workSelfRun(target.activeRun?.taskId)) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409,
+      if (!openedSelf && !workSelfRun(target.activeRun?.taskId)) throw new WorkError('version_conflict', '这个任务还没有交出成果，不能记录判定。', 409,
         { next_action: `自己做的：先 @task dispatch {"item_id":"${target.id}","executor":"self"}，做完再判；派给执行器的：等它交回成果再判`, retryable: false });
       const { evidence } = input;
       if (typeof evidence !== 'string' || !evidence.trim() || Buffer.byteLength(evidence.trim()) > taskSelfEvidenceBytes)
@@ -2232,6 +2352,7 @@ export class WorkNetwork {
     await this.items.addVerdict(endpoint, target.id, { criterionId: criterion.id, result: input.result as never, evidence: input.evidence as string, source: 'verified', judgedBy: workActorName(actor), actor, selfReport });
     const data = await this.items.read(endpoint);
     return ok({ ...await view(target.id), check: target.criteria!.indexOf(criterion) + 1, criterionId: criterion.id, result: input.result,
+      ...(announcedSelf ? { opened_self: true, run_id: openedSelf, note: `这件在排队，没有执行器在跑，已自动开了一次 self 执行 ${openedSelf} 并登记。判定记在这次执行上。` } : {}),
       verdictSummary: workVerdictSummary(data.items.find(row => row.id === target.id)!, data.verdicts) });
   }
 
@@ -2375,10 +2496,16 @@ export class WorkNetwork {
           new Promise<undefined>(resolve => { timer = setTimeout(() => { expired = true; resolve(undefined); }, this.projectChoiceWait); }),
         ]).finally(() => clearTimeout(timer));
         if (expired) {
-          // The native folder chooser cannot be closed from code, so its answer arrives later as an event.
-          void choice.then(chosen => this.completeProjectChoice(endpoint, sceneId, goalId, chosen)).catch(() => undefined);
-          return JSON.stringify({ waiting_for_user: true,
-            message: '选目录窗口还开着，等用户选择。用户选完或取消后，结果会作为事件发到当前对话；不要重复发起 add-project，可以用 @work projects 查看结果。' });
+          // Closing is destroying the hidden window the chooser is parented to. Where that is not wired, the window
+          // cannot be closed from here and a late answer is still reported.
+          const canClose = !!this.cancelProjectChoice;
+          if (canClose) this.cancelProjectChoice!();
+          void choice.then(chosen => {
+            if (chosen || !canClose) void this.completeProjectChoice(endpoint, sceneId, goalId, chosen).catch(() => undefined);
+          }).catch(() => undefined);
+          return JSON.stringify({ ok: false, error: 'timeout', message: canClose
+            ? '选目录窗口已关闭，没有登记。你没有选到目录，项目没有加。若窗口没来得及关上、用户后来选了目录或取消了，结果会作为事件发到当前对话。'
+            : '等选目录超时，没有登记。这里关不掉选目录窗口；用户后来选了或取消了，结果会作为事件发到当前对话。' });
         }
         if (signal?.aborted || this.runtime().endpoint !== endpoint) throw new Error('项目添加已取消或 Being 已切换。');
         if (!first?.chosen) return JSON.stringify({ cancelled: true });

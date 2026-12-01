@@ -248,13 +248,14 @@ describe('Work board', () => {
     expect(html).not.toMatch(/<nav|aria-label="任务视图"|aria-current/);
     // The groups in the order they are read, each a word and the number of its rows.
     expect([...html.matchAll(/<h2[^>]*class="[^"]*groupTitle[^"]*"[^>]*>([^<]+)<span[^>]*>([^<]+)<\/span>/g)].map(match => [match[1], match[2]]))
-      .toEqual([['等你', '7 件'], ['正在做', '3 件'], ['刚做完', '3 件']]); // sample doing has no task listed under another, so the count is the rows
-    const waiting = workGroup(html, 'waiting'), doing = workGroup(html, 'doing');
+      .toEqual([['等你', '7 件'], ['正在做', '2 件'], ['待认领', '1 件'], ['刚做完', '3 件']]); // sample doing has no task listed under another, so the count is the rows
+    const waiting = workGroup(html, 'waiting'), doing = workGroup(html, 'doing'), unclaimed = workGroup(html, 'unclaimed');
     expect(html.indexOf(waiting)).toBeLessThan(html.indexOf(doing));
-    // The one task nobody took is a row of 正在做, and its line says what to press to take it. Who is responsible is a
-    // word on the card in 全部 and on the page of the task; a row of the home has none.
-    expect(doing.match(/还没有人负责，打开它交给自己或别人<\/span>/g)).toHaveLength(1);
-    expect(card(doing, '整理上季度的客户反馈')).toContain('还没有人负责，打开它交给自己或别人</span>');
+    expect(html.indexOf(doing)).toBeLessThan(html.indexOf(unclaimed));
+    // The one task nobody took is a row of 待认领, and its line says what to press to take it. It is not a row of 正在做.
+    expect(doing).not.toContain('整理上季度的客户反馈');
+    expect(unclaimed.match(/还没有人负责，打开它交给自己或别人<\/span>/g)).toHaveLength(1);
+    expect(card(unclaimed, '整理上季度的客户反馈')).toContain('还没有人负责，打开它交给自己或别人</span>');
     expect(html).not.toContain('aria-label="负责人');
     // Ordered by state: what waits on the reader first, then checks, then what is in the reader's hands and not started.
     expect([...waiting.matchAll(/<li[^>]*data-state="([^"]+)"/g)].map(match => match[1])).toEqual(['waiting_you', 'waiting_you', 'waiting_you', 'waiting_you', 'waiting_check', 'waiting_check', 'queued']);
@@ -641,7 +642,7 @@ describe('Work board', () => {
     for (const line of ['这里放你和 Being 手上的事', '4 件等你 · 做完 3/8', '三月前把新版官网上线', '含 2 件子任务', '还有 6 件', '归到一个目标…', '不在目标下的'])
       expect(text, line).toContain(line);
     // SPEC-UX3: every word the home says of its own was read, the two ways to look at it, its groups, and what a preview says.
-    for (const line of ['按进度', '按目标', '等你', '正在做', '刚做完', '没归到目标', '做完的目标', '1 条提醒', '7 件在等你 · 9 件在做',
+    for (const line of ['按进度', '按目标', '等你', '正在做', '待认领', '刚做完', '没归到目标', '做完的目标', '1 条提醒', '7 件在等你 · 8 件在做 · 1 件待认领',
       '确认完成', '全部任务', '打开详情', '还没有执行回报', '检查 2/3 通过'])
       expect(text, line).toContain(line);
     // What the home said before is said nowhere (SPEC-UX3 6).

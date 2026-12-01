@@ -27,6 +27,8 @@ export interface WorkGoal extends WorkGoalFields {
   version: number;
   createdAt: number;
   updatedAt: number;
+  /** The project a new task under this goal takes when the task names none. */
+  projectId?: string;
   /** When the goal was put away from the active and done lists. Archiving does not change whether it is done. */
   archivedAt?: number;
   /** Who moves the goal on. Every goal has one from the moment it is made; nobody is `unclaimed`. */
@@ -357,8 +359,11 @@ export interface WorkClosed { outcome: 'done' | 'cancelled'; at: number; by: Wor
 /** The four places an item can go when a turn on it ends. */
 export const workEndOutcomes = { done: '做完', waiting: '在等', ask: '要问', putback: '放回' } as const;
 export type WorkEndOutcome = keyof typeof workEndOutcomes;
-/** What a wait is checked against: a run that is out, an open decision, a time, or the unjudged checks of a delivery. */
-export interface WorkWaitHandle { kind: 'run' | 'decision' | 'at' | 'check'; ref: string }
+/**
+ * What a wait is checked against: a run that is out, an open decision, a time, the unjudged checks of a delivery,
+ * or an executor outside Work (`external`). `at` on an external handle is only the fallback time.
+ */
+export interface WorkWaitHandle { kind: 'run' | 'decision' | 'at' | 'check' | 'external'; ref: string; at?: number }
 /** `handoff` is on a put-back whose owner gave the item to someone else (`handoff: "any"`): nobody is responsible from then on. */
 export interface WorkLastEnd { outcome: WorkEndOutcome; at: number; by: WorkEventActor; reason?: string; handle?: WorkWaitHandle; handoff?: 'any' }
 /**
@@ -563,7 +568,7 @@ export const workNamed = (before: string, name: string, after = '') =>
 /** Why a person who gave a task to an executor is its owner, as the page writes it when it dispatches. */
 export const workDispatchedTo = (name: string) => workNamed('派给', name, '执行，我负责');
 /** What a turn that ended with a wait is waiting for, by the thing the wait is checked against. `nod` is a card that asks before a dispatch. */
-export const workTurnWaits = { run: '等执行器交回结果', decision: '等你决定', at: '到时间再接着做', check: '等你检查', nod: '等你点头' } as const;
+export const workTurnWaits = { run: '等执行器交回结果', decision: '等你决定', at: '到时间再接着做', check: '等你检查', nod: '等你点头', external: '等外面的执行器结束' } as const;
 /** The waits that are for the reader: their names already say 「等你…」. */
 const workWaitsForYou = (kind: WorkWaitingKind) => kind === 'human_decision' || kind === 'human_check' || kind === 'authorization';
 /** What a wait that is not for the reader waits for, when it names nobody. */

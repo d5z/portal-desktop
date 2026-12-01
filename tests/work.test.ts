@@ -440,10 +440,11 @@ it('keeps the folder chooser answer for a Being whose add-project wait expired',
     expect(added.waiting_for_user).toBeUndefined();
     expect(told).toEqual([]);
 
-    // Past the wait the Being is told the window is still open; the late choice is added and reported as an event.
+    // Past the wait, with no window closer wired, the reply says nothing was registered and that a late choice arrives as an event.
     network.projectChoiceWait = 20;
     const waiting = JSON.parse(await network.context('add-project', undefined, 'scene-late'));
-    expect(waiting.waiting_for_user).toBe(true);
+    expect(waiting.waiting_for_user).toBeUndefined();
+    expect(waiting.message).toContain('没有登记');
     expect(waiting.message).toContain('事件');
     expect(JSON.parse(await network.context('projects')).projects.map((row: { directory: string }) => row.directory)).toEqual([quick]);
     choices[1](late);
@@ -453,7 +454,7 @@ it('keeps the folder chooser answer for a Being whose add-project wait expired',
     expect(told[0].summary).toContain(late);
 
     // A choice cancelled after the wait is reported too, so the Being never has to guess.
-    expect(JSON.parse(await network.context('add-project', undefined, 'scene-late')).waiting_for_user).toBe(true);
+    expect(JSON.parse(await network.context('add-project', undefined, 'scene-late')).message).toContain('没有登记');
     choices[2](null);
     await vi.waitFor(() => expect(told).toHaveLength(2));
     expect(told[1]).toMatchObject({ scene_id: 'scene-late', title: '项目添加已取消' });

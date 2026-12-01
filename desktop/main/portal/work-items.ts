@@ -314,8 +314,11 @@ export interface WorkEndInput {
   handoff?: unknown;
   /** With `waiting`: what exactly is waited for, in words. */
   detail?: unknown;
-  /** `waiting` takes exactly one of these four handles. */
-  run_id?: unknown; decision_id?: unknown; at?: unknown; human_check?: unknown;
+  /**
+   * `waiting` takes exactly one handle: one of the four below, or `external` (an executor outside Work).
+   * `at` beside `external` is only the fallback time, not a second handle.
+   */
+  run_id?: unknown; decision_id?: unknown; at?: unknown; human_check?: unknown; external?: unknown;
   /** `ask` takes a decision: a question and at least two options. */
   question?: unknown; options?: unknown; recommendation?: unknown;
   actor: WorkEventActor;
@@ -347,6 +350,41 @@ export function workModelSelection(input: unknown, executor: string): WorkModelS
         : executor !== 'codex' || selection.provider !== undefined))
     throw new AgentError('请选择此执行器的有效模型。', 400);
   return { model: selection.model, ...(selection.provider !== undefined ? { provider: selection.provider } : {}) };
+}
+
+/**
+ * Rewrites the checks of a task to `texts`. A check whose text is unchanged keeps its id, so a verdict on it still
+ * applies. A rewritten or added check gets a new id: a verdict on the old id does not move onto the new text.
+ */
+export function alignCriteria(previous: readonly WorkCriterion[] | undefined, texts: readonly string[], verdicts: readonly { criterionId: string }[], by: string, at: number) {
+  const before = previous || [];
+  const pool = [...before];
+  const criteria = texts.map(text => {
+    const index = pool.findIndex(row => row.text === text);
+    if (index >= 0) return pool.splice(index, 1)[0];
+    return { id: 'crit_' + randomUUID(), text, addedAt: at, addedBy: by };
+  });
+  const changed: { check: number; from: string | null; to: string | null; voided: boolean }[] = [];
+  for (let i = 0; i < Math.max(before.length, criteria.length); i++) {
+    const from = before[i]?.text ?? null;
+    const to = criteria[i]?.text ?? null;
+    if (from === to) continue;
+    const dropped = !!before[i] && !criteria.some(row => row.id === before[i].id);
+    changed.push({ check: i + 1, from, to, voided: dropped && verdicts.some(row => row.criterionId === before[i].id) });
+  }
+  return { criteria, changed };
+}
+
+/** `external` on `@task end` waiting: an executor Work does not run, named `codex:<id>` or `cursor:<id>`. */
+export function readExternalHandle(value: unknown): { ref: string } | undefined {
+  if (value === undefined || value === null) return undefined;
+  const body = value as { kind?: unknown; ref?: unknown };
+  if (!body || typeof body !== 'object' || Array.isArray(body) || body.kind !== 'external' || typeof body.ref !== 'string' || !body.ref.trim())
+    throw new WorkError('invalid_argument', 'external 是 {"kind":"external","ref":"codex:<线程 id>"} 或 {"kind":"external","ref":"cursor:<任务 id>"}。');
+  const ref = body.ref.trim();
+  if (!/^[a-z][a-z0-9_-]*:\S+$/.test(ref))
+    throw new WorkError('invalid_argument', `external.ref 要写成 执行器:编号，例如 codex:<线程 id>。收到的是 ${ref}。`);
+  return { ref };
 }
 
 /** Acceptance text as one check per line: blank lines go, and so does a leading `-`, `*` or list number (`1.`, `2)`, `3、`, `(4)`). */
@@ -518,6 +556,10 @@ export class WorkItems {
         || (named.id !== undefined && (typeof named.id !== 'string' || named.id.length > 200)) || (named.display !== undefined && (typeof named.display !== 'string' || named.display.length > 100))))
       throw new AgentError(`谁来推进这个目标填错了：owner.kind 只能是 ${Object.keys(workOwnerKinds).join(' / ')}。`, 400);
     if (!id && !named) throw new AgentError(workGoalNeedsOwner, 400);
+    const namedProject = (fields as { projectId?: unknown }).projectId;
+    if (namedProject !== undefined && (typeof namedProject !== 'string' || namedProject.length > 80))
+      throw new AgentError('projectId 是已有项目的 id，一段不超过 80 个字符的文本。', 400);
+    const projectId = typeof namedProject === 'string' ? namedProject.trim() : undefined;
     const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
     const status = fields.status;
     const { actor } = by;
@@ -551,12 +593,17 @@ export class WorkItems {
         if (edited || concluded || handed) goal.history.push({ ...said, owner, version: ++goal.version, at });
         delete goal.conclusion;
         Object.assign(goal, said, { status, updatedAt: at }, handed ? { owner: { ...owner, since: at } } : {});
+        if (projectId !== undefined) {
+          if (projectId) goal.projectId = projectId;
+          else delete goal.projectId;
+        }
         account(goal, [...(edited || (concluded && !closed) ? ['edited' as const] : []), ...(closed ? [status === 'done' ? 'done' as const : 'reopened' as const] : []), ...(handed ? ['owner' as const] : [])],
           what => what === 'done' ? conclusion : what === 'owner' ? workUpdateWords.goalOwner(owner) : undefined);
         return goal;
       }
       const created: WorkGoal = { ...said, status, id: 'goal_' + randomUUID(), version: 1,
-        createdAt: at, updatedAt: at, owner: { ...owner, since: at }, history: [{ ...said, owner, version: 1, at }] };
+        createdAt: at, updatedAt: at, owner: { ...owner, since: at }, history: [{ ...said, owner, version: 1, at }],
+        ...(projectId ? { projectId } : {}) };
       goals.push(created);
       account(created, ['created'], () => `${workUpdateWords.goalOwner(owner)}${owner.kind === 'unclaimed' ? `。${workUpdateWords.goalUnclaimed}` : ''}`);
       return created;
@@ -944,14 +991,21 @@ export class WorkItems {
     const draft = outcome === 'ask' ? decisionDraft(input) : undefined;
     if (input.handoff !== undefined && (outcome !== 'putback' || input.handoff !== 'any'))
       throw new WorkError('invalid_argument', 'handoff 只能是 "any"，并且只跟放回一起用：带上它是把这件任务交给别人接，任务进待认领；不带是自己先停一下，任务还归你。');
+    const external = outcome === 'waiting' ? readExternalHandle(input.external) : undefined;
     const handles = (['run_id', 'decision_id', 'at', 'human_check'] as const).filter(key => input[key] !== undefined && input[key] !== null);
     if (outcome === 'waiting') {
-      if (handles.length !== 1) throw new WorkError('invalid_argument', `在等必须带一个句柄，说清等的是什么：run_id（这个任务在途的执行）、decision_id（这个任务上待定的决定）、at（将来的时间，毫秒时间戳）或 human_check:true（请人看最新成果）。${handles.length ? `这次带了 ${handles.length} 个：${handles.join('、')}。` : '这次一个也没带。'}`);
-      const [key] = handles;
-      if ((key === 'run_id' || key === 'decision_id') && (typeof input[key] !== 'string' || !input[key].trim()))
-        throw new WorkError('invalid_argument', `${key} 必须是编号文本。`);
-      if (key === 'at' && (typeof input.at !== 'number' || !Number.isFinite(input.at))) throw new WorkError('invalid_argument', 'at 必须是毫秒时间戳（数字）。');
-      if (key === 'human_check' && input.human_check !== true) throw new WorkError('invalid_argument', 'human_check 只能是 true。');
+      if (external) {
+        const extra = handles.filter(key => key !== 'at');
+        if (extra.length) throw new WorkError('invalid_argument', `external 是在等 Work 外面的执行器，不能再带 ${extra.join('、')}。兜底时间只加 at。`);
+        if (handles.includes('at') && (typeof input.at !== 'number' || !Number.isFinite(input.at))) throw new WorkError('invalid_argument', 'at 必须是毫秒时间戳（数字）。');
+      } else if (handles.length !== 1) throw new WorkError('invalid_argument', `在等必须带一个句柄，说清等的是什么：run_id（这个任务在途的执行）、decision_id（这个任务上待定的决定）、at（将来的时间，毫秒时间戳）、human_check:true（请人看最新成果）或 external（Work 外面的执行器，{"kind":"external","ref":"codex:<id>"}，可再带 at 作兜底）。${handles.length ? `这次带了 ${handles.length} 个：${handles.join('、')}。` : '这次一个也没带。'}`);
+      else {
+        const [key] = handles;
+        if ((key === 'run_id' || key === 'decision_id') && (typeof input[key] !== 'string' || !input[key].trim()))
+          throw new WorkError('invalid_argument', `${key} 必须是编号文本。`);
+        if (key === 'at' && (typeof input.at !== 'number' || !Number.isFinite(input.at))) throw new WorkError('invalid_argument', 'at 必须是毫秒时间戳（数字）。');
+        if (key === 'human_check' && input.human_check !== true) throw new WorkError('invalid_argument', 'human_check 只能是 true。');
+      }
     }
     return this.update(endpoint, data => {
       const item = workItem(data, itemId);
@@ -991,14 +1045,19 @@ export class WorkItems {
       } else if (outcome === 'waiting') {
         const [key] = handles;
         let waiting: WorkWaiting;
-        if (key === 'run_id') {
+        if (external) {
+          if (typeof input.at === 'number' && input.at <= at) throw new WorkError('invalid_argument', `兜底的 at 必须是将来的时间（毫秒时间戳）。收到的是 ${input.at}，也就是 ${clock(input.at)}，已经过去了。`);
+          handle = { kind: 'external', ref: external.ref, ...(typeof input.at === 'number' ? { at: input.at } : {}) };
+          waiting = { kind: 'external', on: external.ref, detail: detail || `等 ${external.ref} 结束`, since: at, handle };
+        } else if (key === 'run_id') {
           const ref = (input.run_id as string).trim();
           if (workSelfRun(ref)) throw new WorkError('invalid_argument', `${ref} 是你自己在做的这一次，没有执行器会交回结果，不能拿来等。在等别的就带那个句柄（decision_id、at 或 human_check:true）；现在不做了就放回（outcome: drop）。`);
           const out = item.activeRun?.taskId === ref || item.launches?.some(row => (row.id === ref || row.taskId === ref) && (row.status === 'starting' || row.status === 'unconfirmed'));
           if (!out) {
             if (item.runIds.includes(ref) || item.launches?.some(row => row.id === ref || row.taskId === ref))
               throw new WorkError('invalid_argument', `执行 ${ref} 已经结束，不能再等它。先读它的结果（@work results ${item.id}），再交代去向。`);
-            throw new WorkError('not_found', `这个任务没有在途的执行 ${ref}。${item.activeRun ? `在途的是 ${item.activeRun.taskId}。` : '它现在没有在途的执行。'}`, 404);
+            throw new WorkError('not_found', `这个任务没有在途的执行 ${ref}。${item.activeRun ? `在途的是 ${item.activeRun.taskId}。` : '它现在没有在途的执行。'}`, 404,
+              item.activeRun ? undefined : { next_action: `这件没有在跑的执行。要自己做：${taskDispatchSelf(item.id)}。要等 Work 外面的执行器：@task end {"item_id":"${item.id}","outcome":"waiting","external":{"kind":"external","ref":"codex:<id>"}}。要等一个时间，带 at。`, retryable: false });
           }
           handle = { kind: 'run', ref };
           waiting = { kind: 'external', on: '执行器', detail: detail || '等这次执行交回结果', since: at, handle };
@@ -1105,13 +1164,36 @@ export class WorkItems {
    * itself, in the chat, so the event is marked as reported and never goes to Portal.
    */
   async wakeDue(endpoint: string, now: number) {
-    const due = (item: WorkItem) => item.waiting?.handle?.kind === 'at' && Number(item.waiting.handle.ref) <= now;
+    // A pure external handle is not a time. Only its fallback `at`, once that time has come and nobody called back, is.
+    const due = (item: WorkItem) => {
+      const handle = item.waiting?.handle;
+      if (!handle) return false;
+      if (handle.kind === 'at') return Number(handle.ref) <= now;
+      return handle.kind === 'external' && handle.at !== undefined && handle.at <= now;
+    };
     if (!(await this.read(endpoint)).items.some(due)) return [];
     return this.update(endpoint, data => data.items.filter(due).map(item => {
+      const fallback = item.waiting?.handle?.kind === 'external';
+      const ref = item.waiting?.handle?.ref;
       delete item.waiting;
       item.updatedAt = now;
-      return recordWorkEvent(data, { type: 'waiting_cleared', at: now, workId: item.id, actor: scheduler, source: 'external_receipt', title: `到点了：${item.title}`,
+      return recordWorkEvent(data, { type: 'waiting_cleared', at: now, workId: item.id, actor: scheduler, source: 'external_receipt',
+        title: fallback ? `等了够久还没有外部回执：${item.title}` : `到点了：${item.title}`,
+        ...(fallback ? { detail: `句柄 ${ref} 到了兜底时间，还没有结束回调。` } : {}),
         wake: { class: 'needs_you', sceneId: workScene(data, item.id), at: now } });
+    }));
+  }
+  /**
+   * An executor outside Work finished. Every item waiting on this exact ref stops waiting and the Being is woken in the
+   * chat the wait was set from. Nothing is woken when no item is waiting on the ref.
+   */
+  async settleExternal(endpoint: string, ref: string, why: string, now = Date.now()) {
+    return this.update(endpoint, data => data.items.filter(item => item.waiting?.handle?.kind === 'external' && item.waiting.handle.ref === ref).map(item => {
+      delete item.waiting;
+      item.updatedAt = now;
+      return recordWorkEvent(data, { type: 'waiting_cleared', at: now, workId: item.id, actor: { kind: 'system', id: 'external' }, source: 'external_receipt',
+        title: `外部执行器结束了：${item.title}`, detail: why,
+        wake: { class: 'needs_you', sceneId: workScene(data, item.id) } });
     }));
   }
   /** The scheduler handed the Being its next item. `rule` is the line of the order that put it first. */

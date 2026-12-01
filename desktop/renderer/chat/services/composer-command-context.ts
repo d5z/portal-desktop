@@ -91,7 +91,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   );
   // `/work` teaches the seven verbs of `@task` and nothing else: the manual a Being reads with `@task help`, word for word.
   if (commands.includes('work')) context.push(
-    '通过本机 Portal 的 portal_exec 调用 @task：七个动词 note、plan、dispatch、end、verify、here、board，动词后直接放 JSON 对象。只发 /work 时，简短说明能替用户记任务、拆任务、派出去、逐条判检查项和交代去向，并给出自然语言示例。',
+    '通过本机 Portal 的 portal_exec 调用 @task：九个动词 note、plan、dispatch、end、verify、show、notify-external、here、board，动词后直接放 JSON 对象。只发 /work 时，简短说明能替用户记任务、拆任务、派出去、逐条判检查项和交代去向，并给出自然语言示例。',
     taskManual,
     '任务状态是这七个词之一：等你、等别人、等你检查、在做、排队中、已做完、已取消。它由发生过的事推出来，回复时照抄返回的 label，不能直接设置。只在用户要求开工时派发；取消和重新打开由用户本人操作。',
     '任务入口写成 [任务标题](beings://work/<item_id>)。',
