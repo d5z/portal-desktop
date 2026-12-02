@@ -401,6 +401,141 @@
   padding: 0;
 }
 
+#client-settings-dialog .portal-config {
+  container-type: inline-size;
+  border-radius: var(--radius-card);
+  background: var(--utility-surface);
+}
+
+#client-settings-dialog .portal-config-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 56px;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-card);
+  text-align: left;
+}
+
+#client-settings-dialog .portal-config-toggle:focus-visible {
+  outline-offset: -3px;
+}
+
+.portal-config-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+
+  strong {
+    font-size: var(--font-ui);
+    font-weight: 600;
+  }
+
+  small {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: var(--lh-ui);
+  }
+}
+
+.portal-config-toggle > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  color: var(--secondary);
+  transition: transform 180ms ease-out;
+}
+
+.portal-config-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+#client-settings-dialog .portal-config .settings-inline-form {
+  margin: 0 var(--space-lg);
+  border-top: 1px solid var(--line);
+  padding: var(--space-lg) 0;
+}
+
+#client-settings-dialog .portal-config .dialog-body {
+  background: transparent;
+}
+
+.portal-config-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--space-lg);
+
+  .settings-field {
+    padding: 0;
+  }
+
+  input {
+    min-width: 0;
+  }
+}
+
+.portal-config-options {
+  margin-top: var(--space-xl);
+}
+
+#client-settings-dialog .portal-config-options > .settings-item {
+  margin: 0;
+  padding: var(--space-sm) var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+#client-settings-dialog .portal-config-options > .settings-item:has(input:enabled):hover,
+#client-settings-dialog .portal-config-options > .settings-item:focus-within {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .portal-config-options > .settings-item + .settings-item {
+  border-top: 1px solid var(--line);
+}
+
+.portal-config-options > h3,
+.portal-config .permission-section-heading {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-ui);
+  line-height: var(--lh-heading);
+  font-weight: 600;
+}
+
+#client-settings-dialog .portal-config .permission-settings-section {
+  margin: var(--space-lg) 0 0;
+  padding: var(--space-lg) 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.portal-config .permission-note {
+  margin: var(--space-sm) 0 0;
+}
+
+.portal-config #existing-config-note {
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 520px) {
+  .portal-config-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-config-toggle > svg {
+    transition: none;
+  }
+}
+
 #client-settings-dialog .settings-inline-body #diagnostics-dialog {
   padding: 0 0 20px;
   overflow: visible;

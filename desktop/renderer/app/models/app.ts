@@ -686,6 +686,10 @@ export class AppModel extends Store {
     this.changed();
   }
   openConnectionSettings(section: 'being' | 'portal' | 'subagent' = 'being') {
+    if (section === 'portal') {
+      this.openPortalSettings(true);
+      return;
+    }
     this.connectionSettingsSection = section;
     this.beginSettingsRoute("connection");
     this.showSettings(true);
@@ -704,7 +708,18 @@ export class AppModel extends Store {
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
   openAppSettings() { this.beginSettingsRoute("apps"); }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
-  openPortalSettings() {
+  openPortalSettings(configure = false) {
+    if (configure) {
+      this.connectionSettingsSection = 'portal';
+      this.beginSettingsRoute("portal");
+      this.showSettings(true);
+      return;
+    }
+    if (this.settingsRoute === "portal" && this.settingsOpen) {
+      this.settingsOpen = false;
+      ++this.defaultsRevision;
+      clearTimeout(this.defaultsTimer);
+    }
     this.beginSettingsRoute("portal");
   }
   openDiagnostics() {
@@ -1023,7 +1038,7 @@ export class AppModel extends Store {
       }
       this.formBaseline = undefined;
       if (this.form) { this.form.connectionLink = ""; this.form.subagentSetup = undefined; }
-      if (this.settingsRoute === "connection") {
+      if (this.settingsRoute === "connection" || this.settingsRoute === "portal") {
         this.showSettings(true);
         this.toast("连接设置已保存，Portal 正在启动。");
       } else {
