@@ -1,4 +1,14 @@
-# Being Home 云电脑
+# Being Home 接入
+
+## 个人中心
+
+在「设置 → 个人中心」登录 Home 后，可以查看账号、初始化 Being、编辑显示名和简介。配置容量、交付区配额和交付区已用量分别展示，已用量以 Home 最近一次读数为准。
+
+「我的连接」按第三方账号列出 Home 授权和实际关联的 Kit。进入「管理此应用」可以管理单个应用的绑定。撤销账号级授权前会展示相关 Kit、兼容操作和云电脑通道。
+
+「用量」读取 `GET /v1/me/usage`，展示最近 7 天或 30 天由 Home 记录的请求。重传沿用原记录，结果未知单列，各 Kit 的占比以当前窗口的请求总数为分母。未接入的模型和本机来源在页面标明。旧 Home 缺少此接口时，资料和连接仍可独立访问。请求可在 DevTools Network 的 `beings://desktop/api/v1/me` 路径下查看。
+
+## 云电脑
 
 接入依据：[Being Home 客户端对接文档](https://d5.feishu.cn/docx/HXjcdWmProQqFkxlvducqR0Jn4g)，2026-11-03 通过 Lark CLI 读取 revision 51，采用第 14 节「客户端直接接入云电脑画面流（新增方案）」。同时核对当前部署的 `/browser-client.js`、`/live-view.js` 和真实浏览器状态。
 

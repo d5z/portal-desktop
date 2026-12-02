@@ -1,0 +1,17 @@
+.personal-center {
+  display: grid;
+  gap: 1rem;
+  section, article { padding: 1rem; border: 1px solid var(--border, #8885); border-radius: .75rem; }
+  article { margin-top: .75rem; }
+  nav, form { display: flex; gap: .6rem; flex-wrap: wrap; }
+  form { flex-direction: column; align-items: start; }
+  label { display: grid; gap: .35rem; width: 100%; }
+  input, textarea { width: 100%; box-sizing: border-box; }
+  button { padding: .35rem .65rem; }
+  nav button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; text-underline-offset: .3em; }
+  .personal-logout { justify-self: end; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .45rem 1rem; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: start; padding: .4rem; border-bottom: 1px solid var(--border, #8885); overflow-wrap: anywhere; }
+}

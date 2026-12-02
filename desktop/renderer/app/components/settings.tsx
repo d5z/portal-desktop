@@ -16,8 +16,11 @@ import { PluginCard } from '../../plugins/page';
 import { useManagerFocus } from '../../plugins/dsh/use-manager-focus';
 import { useModel } from '../../shared/hooks/use-model';
 import { ConnectorSettings } from './connectors';
+import { PersonalCenter } from './personal-center';
+import type { PersonalAppTarget } from '../../../shared/personal-center';
 import { WorkAgentSettings } from './work-agent-settings';
 const baseSettingsTabs = [
+  { id: "personal", label: "个人中心", group: "connection", icon: "settings-being" as const },
   { id: "being", label: "Being", group: "connection", icon: "settings-being" as const },
   { id: "portal", label: "Portal", group: "connection", icon: "settings-portal" as const },
   { id: "town", label: "Town", group: "connection", icon: "settings-town" as const },
@@ -50,6 +53,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     : settingsTabs;
   const route = app.settingsRoute;
   const [connectorDetail, setConnectorDetail] = useState<SettingsDetail | null>(null);
+  const [personalTarget, setPersonalTarget] = useState<PersonalAppTarget>();
   const [modelDetail, setModelDetail] = useState<SettingsDetail | null>(null);
   const [generalDetail, setGeneralDetail] = useState<'notifications' | null>(null);
   const [modelBusy, setModelBusy] = useState(false);
@@ -145,6 +149,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     if (busy || next === activeTab) return;
     if (route && !await leave()) return;
     setTabQuery('');
+    setPersonalTarget(undefined);
     setConnectorDetail(null);
     setGeneralDetail(null);
     setModelDetail(null);
@@ -234,6 +239,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           <button type="button" disabled={busy} onClick={() => void leave(true, true)}>放弃并关闭</button></div>
         </div>}
         <div className="dialog-body settings-home-body settings-inline-body" ref={body} onScroll={event => pageScroll.current.set(pagePath, event.currentTarget.scrollTop)}>
+        <div id="settings-panel-personal" role="tabpanel" aria-labelledby="settings-tab-personal" hidden={activeTab !== 'personal'}>
+          {open && activeTab === 'personal' && <PersonalCenter home={app.api.home} openApps={target => {
+            setPersonalTarget(target); setTab('apps');
+          }}/>}
+        </div>
         <div id="settings-panel-plugins" role="tabpanel" aria-labelledby="settings-tab-plugins" hidden={activeTab !== 'plugins'}>
           <div className="plugin-library-tabs" hidden={Boolean(detailId)} role="tablist" aria-label="设置中的插件类型" onKeyDown={navigateTabs}>
             {([['town','官方插件'],['dsh','第三方插件']] as const).map(([kind,label]) => <button key={kind} role="tab" id={`settings-plugin-${kind}`} aria-controls={`settings-plugin-content-${kind}`} aria-selected={pluginKind === kind} tabIndex={pluginKind === kind ? 0 : -1} onClick={() => { const change = () => setPluginKind(kind); if (dshRuntime.requestSettingsLeave) dshRuntime.requestSettingsLeave(change); else change(); }}>{label}</button>)}
@@ -430,7 +440,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           aria-labelledby="settings-tab-apps"
           hidden={activeTab !== "apps"}
         >
-          {open && activeTab === 'apps' && <ConnectorSettings model={app} onDetailChange={setConnectorDetail} />}
+          {open && activeTab === 'apps' && <ConnectorSettings model={app} onDetailChange={setConnectorDetail} personalTarget={personalTarget} />}
         </div>
         </div>
         </section>

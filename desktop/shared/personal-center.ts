@@ -1,4 +1,6 @@
 /** Only the trusted settings shell uses these Home resources. */
+export interface PersonalAppTarget { kitId: string; installationId: string; connectionId: string; session: number }
+
 export function personalResourceMethods(path: string): readonly string[] | undefined {
   switch (path) {
     case '/api/v1/me':

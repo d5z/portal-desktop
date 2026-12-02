@@ -48,7 +48,12 @@ function accountInstallation(account: HomeConnectorAccount | undefined, installa
     || current.find(item => item.desired_state === 'enabled') || current[0];
 }
 
-export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; onDetailChange?: (detail: SettingsDetail | null) => void }) {
+export function ConnectorSettings({ model, onDetailChange, personalTarget }: {
+  model: AppModel;
+  onDetailChange?: (detail: SettingsDetail | null) => void;
+  personalTarget?: import('../../../shared/personal-center').PersonalAppTarget;
+}) {
+  const initialTarget = useRef(personalTarget);
   const api = model.api.home?.connectors;
   const resources = useMemo(() => model.api.home?.connectorResources ? homeConnectorResources(model.api.home.connectorResources) : undefined, [model.api.home?.connectorResources]);
   const town = useModel(model.town);
@@ -301,6 +306,18 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       if (refreshedSelected) page.current = refreshedSelected;
       setCatalogEnabled(kits.enabled); setCatalog(kits.items); setInstallations(installed);
       setSelected(current => current && kits.items.find(item => item.release_id === current.release_id) || current);
+      const target = initialTarget.current;
+      if (target) {
+        initialTarget.current = undefined;
+        if (String(target.session) === home.contextVersion?.split(':')[0]) {
+          const install = installed.find(item => item.id === target.installationId && item.kit_id === target.kitId);
+          const kit = install && kits.items.find(item => item.release_id === install.root_release_id);
+          if (kit) {
+            preferredAccounts.current.set(kit.release_id, target.connectionId);
+            void openKit(kit);
+          } else setCatalogError('该安装的应用版本当前不可用，请刷新应用列表。');
+        }
+      }
       return true;
     } catch (e) { if (request === catalogRequest.current) setCatalogError(publicErrorMessage(e, '无法读取应用目录。')); return false; }
     finally { if (request === catalogRequest.current) setCatalogLoading(false); }
