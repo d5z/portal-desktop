@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { SmallMenuDetails } from '../../shared/components/small-menu-details';
 import { WorkspaceDrawer, DrawerPresence } from "../../shared/components/workspace-drawer";
 import { createPortal } from 'react-dom';
@@ -198,7 +199,8 @@ function DshPluginContent({ degraded = false }: { degraded?: boolean }) {
         </> : <div className="dsh-help"><section><h3>兼容范围</h3><p>支持插件安装、配置、主题、面板、命令，以及图片附件。</p><p>完整 Agent / Session、提示词、工具执行、MCP、终端及 Harness 私有桌面接口尚未全部接入。“已启用”表示插件完成加载，不代表所有功能都可用。</p></section><section><h3>安装与数据</h3><p>插件可访问本机宿主与页面。安装脚本默认关闭，可在安装确认中允许构建。卸载保留插件数据；部分全局脚本与样式需要重新加载页面才能移除。</p><p>插件通知遵循 Town 的通知设置。需要模型的能力先检查 Being 当前模型，不适配时再使用现有 subagent 配置。两者均不可用时显示原因。Being 当前接口暂不支持插件独立生成。</p></section><DshSlot name="settings.general.item" /></div>}</section>}
         {selected ? <section className="settings-detail-page" id={`dsh-detail-${selected.id}`} aria-label={`${selected.id} 设置`}>{pluginSettings}</section> : <>
         <div className="dsh-list-toolbar"><input type="search" aria-label="搜索已安装插件" placeholder="搜索已安装插件…" value={query} onChange={event => setQuery(event.target.value)} /><select aria-label="插件状态" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部状态</option><option value="enabled">已启用</option><option value="disabled">已停用</option><option value="issue">需要处理</option></select><span className="dsh-list-count">{runtime.state.plugins.length} 个已安装</span></div>
-        {!runtime.state.plugins.length ? <div className="dsh-empty"><h3>添加你的第一个插件</h3><p>安装第三方插件，为 Town 添加面板、主题和工具。</p><button className="secondary" onClick={() => requestLeave(() => runtime.openManager('install'))}>选择插件来源</button></div> : !visible.length ? <p className="dsh-empty">没有符合条件的插件。<button className="text-button" onClick={() => { setQuery(''); setFilter('all'); }}>清除筛选</button></p> : <div className="dsh-plugin-list">{visible.map(plugin => {
+        {!runtime.state.plugins.length ? <div className="dsh-empty"><h3>添加你的第一个插件</h3><p>安装第三方插件，为 Town 添加面板、主题和工具。</p><button className="secondary" onClick={() => requestLeave(() => runtime.openManager('install'))}>选择插件来源</button></div> : !visible.length ? <EmptyResults title="没有匹配的插件" description="试试其他关键词或状态。"
+          action={{ label: '清除筛选', onClick: () => { setQuery(''); setFilter('all'); } }} /> : <div className="dsh-plugin-list">{visible.map(plugin => {
           const issue = pluginIssue(plugin, runtime.errors[plugin.id]);
           return <article className="dsh-plugin-row" key={plugin.id}>
             <button className="dsh-plugin-select" aria-label={`配置 ${plugin.id}`} disabled={busy || formState.busy} onClick={() => requestLeave(() => runtime.openPlugin(plugin.id))}>

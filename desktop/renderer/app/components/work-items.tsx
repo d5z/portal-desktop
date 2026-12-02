@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { motion, useReducedMotion } from 'motion/react';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
@@ -369,7 +370,9 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
               <ul className={styles.taskList} id={groupId} hidden={!expanded}>{group.map(listRow)}</ul>
             </section>;
           })}
-        </div> : <p className={styles.hint}>{search ? '没有找到匹配的任务。' : '暂无任务。可以让 Being 安排第一项工作。'}</p>}
+        </div> : (search && !topology ? <EmptyResults title="没有匹配的任务" description="试试任务标题、描述或标签。"
+          action={{ label: '清除搜索', onClick: () => { work.query = ''; work.changed(); } }} />
+          : <EmptyResults title="暂无任务" description="可以让 Being 安排第一项工作。" />)}
       </>}
       {item && <motion.div key={item.id} initial={reduceMotion ? false : { opacity: 0.55, x: 10 }}
         animate={{ opacity: 1, x: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} id="work-item-details" className={styles.itemDetail} role="region" aria-label="任务详情">

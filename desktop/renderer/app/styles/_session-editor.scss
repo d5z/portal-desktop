@@ -120,18 +120,9 @@
   background: var(--selected);
 }
 
-.plugin-command-list small,
-.plugin-command-empty {
+.plugin-command-list small {
   color: var(--secondary);
   font-size: var(--font-xs);
-}
-
-.plugin-command-empty:not(:empty) {
-  margin-block: 12px;
-}
-
-.plugin-command-empty:empty {
-  margin: 0;
 }
 
 #plugin-commands {

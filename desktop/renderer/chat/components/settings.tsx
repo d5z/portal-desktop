@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { SettingsItem, type SettingsDetail } from "../../shared/components/settings-surface";
 import { Icon } from '../../shared/icons/icon';
@@ -383,15 +384,12 @@ function LegacyChatSettings({
                   </div>
                 </div>
               ))}
-              {!groups.size && (
-                <p className="model-empty">
-                  {state.configLoading
-                    ? "正在读取可用模型…"
-                    : search
-                      ? "没有匹配的模型，试试其他名称。"
-                      : "暂无其他预设，可添加自定义模型。"}
-                </p>
-              )}
+              {!groups.size && (state.configLoading
+                ? <p className="model-empty" role="status">正在读取可用模型…</p>
+                : search
+                  ? <EmptyResults compact title="没有匹配的模型" description="试试其他模型或服务商名称。"
+                    action={{ label: "清除搜索", onClick: () => setQuery("") }} />
+                  : <p className="model-empty">暂无其他预设，可添加自定义模型。</p>)}
             </div>
           </section>
 

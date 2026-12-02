@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { Icon } from '../../shared/icons/icon';
 import { AnimatePresence } from 'motion/react';
@@ -225,7 +226,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             onClick={close}
           ></button>
         </div>
-        <div className="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation={compact ? "horizontal" : "vertical"} onKeyDown={navigateTabs}>
+        <div className="settings-tabs" role={visibleSettingsTabs.length ? "tablist" : undefined} aria-label={visibleSettingsTabs.length ? "设置分类" : undefined} aria-orientation={compact ? "horizontal" : "vertical"} onKeyDown={navigateTabs}>
           {visibleSettingsTabs.map((item, index) => <div key={item.id} className="settings-tab-wrap">
             {index > 0 && item.group !== visibleSettingsTabs[index - 1]?.group && <span className="settings-tab-separator" aria-hidden="true" />}
             <button id={`settings-tab-${item.id}`} role="tab"
@@ -236,7 +237,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {item.label}
             </button>
           </div>)}
-          {!visibleSettingsTabs.length && <p className="settings-tabs-empty">没有匹配的设置</p>}
+          {!visibleSettingsTabs.length && <EmptyResults compact title="没有匹配的设置" description="试试其他设置名称。" />}
         </div>
         <section className="settings-page">
         <div className="settings-page-heading">

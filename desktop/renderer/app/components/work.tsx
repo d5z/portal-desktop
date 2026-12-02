@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
@@ -310,8 +311,10 @@ export function Work({ app }: { app: AppModel }) {
     const task = thread.tasks.at(-1)!;
     return key === 'active' ? workActive(task) : key === 'done' ? task.status === 'done' : !workActive(task) && task.status !== 'done';
   }) })), [threads]);
+  const sessionQuery = work.query.trim().toLowerCase();
+  const sessionFiltered = Boolean(sessionQuery) || work.filter !== 'all';
   const visible = (work.filter === 'all' ? threads : groups.find(group => group.key === work.filter)?.threads || []).filter(thread =>
-    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(work.query.toLowerCase())));
+    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(sessionQuery)));
   const filterLabel = project?.name || (work.projectId === 'unassigned' ? '未分配项目' : filters.find(([key]) => key === work.filter)?.[1] || '全部工作');
   const headingExecutor = selected ? work.currentExecutor : undefined;
   const title = selectedItem?.title || selected?.tasks[0].brief?.split('\n')[0] || '子智能体工作';
@@ -684,7 +687,11 @@ export function Work({ app }: { app: AppModel }) {
               {filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          {work.loading ? <p className={styles.hint} role="status">正在读取会话…</p> : !visible.length ? <div className={styles.empty}><h3>暂无会话</h3><p>运行记录和导入的会话会显示在这里。</p></div> : groups.map(group => {
+          {work.loading ? <p className={styles.hint} role="status">正在读取会话…</p> : !visible.length ? !work.error && !work.syncError && !navigationError && <EmptyResults
+            title={sessionFiltered ? '没有匹配的会话' : '暂无会话'}
+            description={sessionFiltered ? '换个关键词，或查看所有会话状态。' : '运行记录和导入的会话会显示在这里。'}
+            action={sessionFiltered ? { label: '清除筛选', onClick: () => { work.query = ''; work.filter = 'all'; work.changed(); } } : undefined}
+          /> : groups.map(group => {
             const rows = group.threads.filter(thread => visible.includes(thread));
             return rows.length > 0 && <section className={styles.group} key={group.key} aria-label={`${group.label}工作`}>
               <h3><StatusIcon status={group.key === 'active' ? 'running' : group.key === 'done' ? 'done' : 'failed'} />{group.label}<span>{rows.length}</span></h3>

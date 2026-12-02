@@ -1,3 +1,4 @@
+import { EmptyResults } from '../shared/components/empty-results';
 import { AnimatePresence } from 'motion/react';
 import { DropdownMenuMotion } from '../shared/components/animate-ui/dropdown-menu-motion';
 import { Icon } from '../shared/icons/icon';
@@ -299,9 +300,7 @@ function Firesides({ town }: { town: TownModel }) {
     query = town.ringSearch.trim().toLowerCase();
   if (!entries.length)
     return (
-      <div className="feed-empty">
-        尚未加入围炉。你的 Being 创建或加入围炉后，会显示在这里。
-      </div>
+      <EmptyResults title="尚未加入围炉" description="你的 Being 创建或加入围炉后，会显示在这里。" icon="rail-firesides" />
     );
   const visible = entries.filter((entry) =>
     `${str(entry.name, `围炉 #${str(entry.id)}`)} ${str(entry.description)} ${firesideMembers(entry).join(" ")}`
@@ -356,9 +355,8 @@ function Firesides({ town }: { town: TownModel }) {
               );
             })}
         </div>
-        <p className="empty-inline" hidden={visible.length > 0}>
-          没有匹配的围炉
-        </p>
+        {!visible.length && <EmptyResults compact title="没有匹配的围炉" description="试试围炉名称或成员名称。"
+          action={{ label: "清除搜索", onClick: () => { town.ringSearch = ""; town.changed(); } }} />}
       </aside>
       <section
         className="fireside-thread"
