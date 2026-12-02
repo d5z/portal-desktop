@@ -12,7 +12,7 @@
   background-image: radial-gradient(light-dark(#c9cfcb, #38413e) .75px, transparent .95px);
   background-size: 18px 18px;
   background-attachment: local;
-  &:last-child { border-radius: 0 0 10px 10px; }
+  &:last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
   &:focus-visible { outline-offset: -2px; }
 }
 .graph {

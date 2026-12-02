@@ -329,7 +329,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   // Model settings and the compact options menu preserve the draft.
   await openClientSettings(page);
   await page.getByRole('tab',{name:'模型',exact:true}).click();
-  await page.getByRole('button', { name: 'Being 模型', exact: true }).click();
+  await page.getByRole('tab', { name: 'Being 模型', exact: true }).click();
   const modelPanel = page.locator('#subagent-model-panel #settings-panel');
   await modelPanel.waitFor();
   await modelPanel.getByRole('button', { name: /^Alternate Model/ }).click();

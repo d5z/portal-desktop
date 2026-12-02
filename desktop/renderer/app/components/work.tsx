@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -555,10 +556,9 @@ export function Work({ app }: { app: AppModel }) {
         }}><Icon name="panel-expand" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       {inDetail && <IconButton label="返回工作列表" onClick={() => work.back()}><Icon name="back" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       <div className={styles.breadcrumb}>
-        {endpoint && (rootOverview ? <nav className={styles.viewSwitch} aria-label="目标与任务">
-          <button type="button" aria-pressed={goalView} onClick={() => { if (!goalView) navigateSidebar(() => work.openGoals()); }}>目标</button>
-          <button type="button" aria-pressed={taskOverview} onClick={() => { if (!taskOverview) navigateSidebar(() => work.selectProject('')); }}>任务</button>
-        </nav> : <>
+        {endpoint && (rootOverview ? <SegmentedTabs choice label="目标与任务" value={goalView ? 'goals' : 'tasks'}
+          options={[{ value: 'goals', label: '目标' }, { value: 'tasks', label: '任务' }]}
+          onChange={value => navigateSidebar(() => value === 'goals' ? work.openGoals() : work.selectProject(''))} /> : <>
           <button type="button" className={styles.workspaceLabel} aria-label="返回 Work 目标" onClick={() => navigateSidebar(() => work.openGoals())}>Work</button>
           <Icon className={styles.breadcrumbArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />
           {!!ancestors.length && <nav className={styles.headerPath} aria-label="上级位置">{breadcrumbLinks}</nav>}

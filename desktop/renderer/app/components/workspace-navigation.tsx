@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { shortcutAria, shortcutKeys, shortcutLabel, useShortcutBindings } from '../../shared/shortcuts';
 import { NavigationIcon } from '../../shared/icons/navigation';
 import { Icon } from '../../shared/icons/icon';
@@ -234,18 +235,8 @@ export function BeingInfo({ app }: { app: AppModel }) {
       <h2>{name}</h2>
       <p className="being-status" data-online={app.connection === "online"}><span aria-hidden="true" />{status}</p>
     </div>
-    <div className="being-tabs" role="tablist" aria-label="Being 信息分类">
-      {beingTabs.map(([key,label], index) => <button type="button" key={key} id={`being-${key}-tab`} role="tab" aria-selected={tab === key} aria-controls={`being-${key}-panel`} tabIndex={tab === key ? 0 : -1}
-        onKeyDown={event => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault();
-          const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? beingTabs.length - 1
-            : (index + (event.key === "ArrowRight" ? 1 : -1) + beingTabs.length) % beingTabs.length;
-          const next = beingTabs[nextIndex][0];
-          setTab(next); document.getElementById(`being-${next}-tab`)?.focus();
-        }}
-        onClick={() => setTab(key)}>{label}</button>)}
-    </div>
+    <SegmentedTabs className="being-tabs" label="Being 信息分类" value={tab} onChange={setTab}
+      options={beingTabs.map(([value, label]) => ({ value, label, id: `being-${value}-tab`, controls: `being-${value}-panel` }))} />
     <div ref={content} className="being-info-content" onScroll={event => {
       if (!hidden && !privacyOpen) scrollPositions.current[tab] = event.currentTarget.scrollTop;
     }}>

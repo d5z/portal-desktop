@@ -19,7 +19,7 @@
 #place-panel .feed-controls .feed-summary {
   padding: 0;
   margin-left: auto;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 #place-panel .feed-options {
@@ -62,7 +62,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   right: 4px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--green);
 }
 
@@ -94,7 +94,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 
 #place-panel .fireside-room {
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 #place-panel .fireside-room.selected {
@@ -109,16 +109,13 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 }
 
 #place-panel .fireside-thread-heading h2 {
-  font-size: 18px;
-  line-height: 1.4;
+  font-size: var(--font-lg);
+  line-height: var(--lh-heading);
   letter-spacing: normal;
 }
 
 #place-panel .bonfire-announcements {
   margin-block: 4px 12px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--surface);
 }
 
 @media (max-width: 600px) {
@@ -149,7 +146,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
     justify-content: center;
     min-width: 88px;
     padding: 10px 12px;
-    font-size: 12px;
+    font-size: var(--font-xs);
     white-space: nowrap;
   }
 
@@ -171,7 +168,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   }
 
   .settings-page-title {
-    font-size: 21px;
+    font-size: var(--font-title);
     margin-bottom: 20px;
   }
 
@@ -229,39 +226,46 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   }
 }
 
-@container stage (max-width:570px) {
-  #place-panel .social-view #town-search {
-    flex: 1 1 100px;
-    min-width: 0;
+@container stage (max-width:650px) {
+  #place-panel .town-toolbar-utilities:has(> #town-search:not([hidden]), > .seed-search) {
+    flex-basis: 200px;
   }
 
-  #place-panel .social-view .town-header-actions {
+  #place-panel .town-header-actions {
     gap: 4px;
-    justify-content: flex-end;
   }
 
-  #place-panel .social-view .town-write-button {
+  #place-panel #town-write,
+  #place-panel #town-auth-button {
     width: 34px;
     min-width: 34px;
-    padding: 8px;
+    padding: 0;
   }
 
-  #place-panel .social-view .town-write-label {
+  #place-panel #town-auth-button:not([hidden]) {
+    display: grid;
+    place-items: center;
+  }
+
+  .town-write-label,
+  .town-auth-label {
     display: none;
   }
 
-  #place-panel .social-view #town-auth-button {
-    max-width: 88px;
+  .town-auth-icon {
+    display: block;
   }
+}
 
-  #place-panel .social-view #town-tabs {
-    flex-basis: 100%;
-    width: max-content;
-    flex-grow: 0;
+@container stage (max-width:405px) {
+  #place-panel [data-module='mail'] #town-tabs {
+    flex: 1 0 100%;
   }
+}
 
+@container stage (max-width:570px) {
   #place-panel .feed-controls .feed-summary {
-    font-size: 10px;
+    font-size: var(--font-2xs);
   }
 
   #place-panel .feed-options > summary {
@@ -274,6 +278,6 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   }
 
   #place-panel .feed-reply-toggle {
-    font-size: 10px;
+    font-size: var(--font-2xs);
   }
 }

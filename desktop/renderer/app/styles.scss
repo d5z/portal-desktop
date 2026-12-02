@@ -1,3 +1,4 @@
+@use '../shared/styles/ui-tokens';
 @use '../shared/styles/composer';
 @use '../shared/styles/chat-activity';
 @use '../shared/styles/message-flow';
@@ -35,3 +36,4 @@
 @use './styles/social-message';
 @use './styles/cue-surfaces';
 @use './styles/settings-frame';
+@use '../shared/styles/segmented-tabs';

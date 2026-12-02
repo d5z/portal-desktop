@@ -37,7 +37,7 @@
   }
   code {
     padding: 2px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--chat-message-inset);
     font-size: 0.86em;
   }
@@ -58,7 +58,7 @@
   .code-lang {
     padding: 6px 16px;
     color: var(--chat-secondary);
-    font: 12px/18px var(--chat-reading-font);
+    font: var(--font-xs) / 18px var(--chat-reading-font);
   }
   .markdown-code-toolbar {
     @include chat-message.code-toolbar;
@@ -69,11 +69,11 @@
     align-items: center;
     gap: 4px;
 
-    button {
+    > button {
       min-height: 26px;
       padding: 4px 8px;
       border: 0;
-      border-radius: 6px;
+      border-radius: var(--radius-compact);
       background: transparent;
       color: var(--chat-secondary);
       font: inherit;
@@ -144,7 +144,7 @@
     padding: 4px;
     place-items: center;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: transparent;
     color: var(--chat-secondary);
 
@@ -186,7 +186,7 @@
     margin-block-start: calc((1lh - 14px) / 2);
     border: 1px solid currentcolor;
     border-radius: 3px;
-    font-size: 11px;
+    font-size: var(--font-caption);
     line-height: 1;
 
     &[data-checked='true']::after {
@@ -201,8 +201,8 @@
   flex: none;
   text-align: center;
   color: var(--secondary, var(--text-dim));
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
   margin: 26px 0 18px;
   clear: both;
 }

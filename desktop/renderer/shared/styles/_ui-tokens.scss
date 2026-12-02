@@ -1,0 +1,51 @@
+:root {
+  --radius-xs: 4px;
+  --radius-compact: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-card: 14px;
+  --radius-xl: 16px;
+  --radius-surface: 18px;
+  --radius-dialog: 20px;
+  --radius-bubble: 22px;
+  --radius-large: 24px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  --font-2xs: 10px;
+  --font-caption: 11px;
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-ui: 14px;
+  --font-md: 15px;
+  --font-body: 16px;
+  --font-reading: 17px;
+  --font-lg: 18px;
+  --font-heading: 20px;
+  --font-title: 22px;
+  --font-xl: 24px;
+  --font-display: 30px;
+  --lh-heading: 1.4;
+  --lh-ui: 1.5;
+  --lh-body: 1.6;
+  --lh-reading: 1.7;
+  --lh-relaxed: 1.8;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  --opacity-disabled: 0.45;
+  --opacity-disabled-secondary: 0.6;
+  --opacity-primary-hover: 0.88;
+  --opacity-primary-pressed: 0.75;
+  --overlay-hover-strength: 4%;
+  --scrim-subtle: rgb(0 0 0 / 20%);
+  --scrim-modal: light-dark(rgb(0 0 0 / 28%), rgb(0 0 0 / 40%));
+  --scrim-media: rgb(25 25 27 / 86%);
+  --fade-reading-edge: 20px;
+}

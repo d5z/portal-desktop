@@ -26,7 +26,7 @@
 #client-settings-dialog .dialog-footer > span {
   flex: 1;
   min-width: 140px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -35,8 +35,8 @@
 }
 
 #client-settings-dialog :is(.field-help, .permission-note, .connection-description) {
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
   color: var(--secondary);
 }
 
@@ -105,7 +105,7 @@
 }
 
 #client-settings-dialog #settings-panel .model-name {
-  font-size: 20px;
+  font-size: var(--font-heading);
 }
 
 #client-settings-dialog #settings-panel .btn-apply {
@@ -160,15 +160,15 @@
 }
 
 #client-settings-dialog .portal-card-top h2 {
-  font-size: 16px;
+  font-size: var(--font-body);
   overflow-wrap: anywhere;
   margin: 0;
 }
 
 .portal-card-top > .portal-status {
-  font-size: 12px;
+  font-size: var(--font-xs);
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--bg);
 }
 
@@ -190,12 +190,12 @@
 }
 
 #client-settings-dialog .portal-details small {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
 #client-settings-dialog .portal-details span {
-  font: 13px/1.6 var(--font-sans);
+  font: var(--font-sm) / var(--lh-body) var(--font-sans);
 }
 
 #client-settings-dialog .portal-actions {
@@ -203,7 +203,7 @@
 }
 
 #client-settings-dialog .portal-actions button {
-  font-size: 12px;
+  font-size: var(--font-xs);
   min-height: 36px;
   padding: 8px 12px;
 }
@@ -236,15 +236,15 @@
 }
 
 #client-settings-dialog .capabilities strong {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
 #client-settings-dialog .capabilities small,
 #client-settings-dialog .portal-foot {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
-  line-height: 1.7;
+  line-height: var(--lh-reading);
 }
 
 #client-settings-dialog .log-heading {
@@ -254,8 +254,8 @@
 }
 
 #client-settings-dialog .portal-content summary {
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
   cursor: pointer;
   color: var(--secondary);
 }
@@ -309,7 +309,7 @@
 }
 
 .client-settings-backdrop {
-  background: rgb(0 0 0 / 33%);
+  background: var(--scrim-modal);
   z-index: 1000;
 }
 
@@ -338,9 +338,9 @@
   padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  font-size: 13px;
-  line-height: 1.5;
+  border-radius: var(--radius-lg);
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
 }
 
 #client-settings-dialog .settings-unsaved > div {
@@ -389,7 +389,7 @@
 }
 
 #client-settings-dialog .settings-inline-body :is(button:not(.close, [role='tab']), .toggle-group) {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 #client-settings-dialog .settings-inline-body .embedded-portal-settings {
@@ -476,7 +476,7 @@ html[data-theme='dark'] .town-logo-light {
   width: 32px;
   height: 32px;
   padding: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--secondary);
 }
 
@@ -520,15 +520,15 @@ html[data-theme='dark'] .town-logo-light {
 
 :is(.settings-plugin-link, .settings-page-link) strong {
   display: block;
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 500;
 }
 
 :is(.settings-plugin-link, .settings-page-link) small {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
   color: var(--secondary);
 }
 
@@ -591,7 +591,7 @@ html[data-theme='dark'] .town-logo-light {
 }
 
 #client-settings-dialog .dialog-heading h2 {
-  font-size: 24px;
+  font-size: var(--font-xl);
   letter-spacing: -0.03em;
 }
 
@@ -608,9 +608,9 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .settings-tabs button {
   min-height: 48px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   gap: 12px;
-  font-size: 14px;
+  font-size: var(--font-ui);
   transition:
     background-color 160ms ease,
     color 160ms ease,
@@ -644,7 +644,7 @@ html[data-theme='dark'] .town-logo-light {
 }
 
 #client-settings-dialog .settings-page-title {
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 500;
   letter-spacing: -0.02em;
 }
@@ -653,7 +653,7 @@ html[data-theme='dark'] .town-logo-light {
   width: 38px;
   height: 38px;
   margin-inline-start: -8px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 #client-settings-dialog .settings-page-back:hover:not(:disabled),
@@ -686,13 +686,13 @@ html[data-theme='dark'] .town-logo-light {
   margin: 0 0 10px;
   padding-inline: 4px;
   color: var(--secondary);
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 550;
 }
 
 #client-settings-dialog :is(.settings-item, .settings-page-link, .settings-plugin-link) {
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--settings-card);
   transition:
     background-color 160ms ease,
@@ -728,7 +728,7 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .settings-page-link strong,
 #client-settings-dialog .settings-plugin-link strong {
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
 }
 
@@ -744,7 +744,7 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 38px;
   padding: 8px 14px;
   border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--control);
   box-shadow: 0 1px 4px rgb(20 24 32 / 5%);
   color: var(--text);
@@ -780,7 +780,7 @@ html[data-theme='dark'] .town-logo-light {
   gap: 6px;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
@@ -801,7 +801,7 @@ html[data-theme='dark'] .town-logo-light {
   margin: 0 0 12px;
   padding: 20px;
   border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--settings-card);
   box-shadow: 0 2px 8px rgb(20 24 32 / 4%);
 }
@@ -820,7 +820,7 @@ html[data-theme='dark'] .town-logo-light {
   ) {
   width: 40px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--secondary) 52%, var(--surface));
   box-shadow: inset 0 0 0 1px rgb(20 24 32 / 8%);
   transition:
@@ -877,7 +877,7 @@ html[data-theme='dark'] .town-logo-light {
   margin: 0 0 12px;
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--settings-card);
   box-shadow: 0 2px 8px rgb(20 24 32 / 4%);
 }
@@ -887,7 +887,7 @@ html[data-theme='dark'] .town-logo-light {
   margin: 0;
   padding: 10px 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   box-shadow: none;
 }
 
@@ -898,25 +898,25 @@ html[data-theme='dark'] .town-logo-light {
 }
 
 #client-settings-dialog .settings-unsaved {
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   box-shadow: 0 5px 16px rgb(20 24 32 / 7%);
 }
 
 #client-settings-dialog .settings-unsaved button {
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
 }
 
 #client-settings-dialog .client-settings-content > .dialog-heading #close-client-settings {
   right: 22px;
   top: 22px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 @media (max-width: 720px) {
   #client-settings-dialog {
     width: calc(100vw - 24px);
     height: calc(100dvh - 24px);
-    border-radius: 22px;
+    border-radius: var(--radius-bubble);
   }
 
   #client-settings-dialog .client-settings-content {
@@ -930,7 +930,7 @@ html[data-theme='dark'] .town-logo-light {
   }
 
   #client-settings-dialog .dialog-heading h2 {
-    font-size: 21px;
+    font-size: var(--font-title);
   }
 
   #client-settings-dialog .settings-tabs {
@@ -942,8 +942,8 @@ html[data-theme='dark'] .town-logo-light {
   #client-settings-dialog .settings-tabs button {
     min-height: 42px;
     padding: 10px 12px;
-    border-radius: 12px;
-    font-size: 12px;
+    border-radius: var(--radius-lg);
+    font-size: var(--font-xs);
   }
 
   #client-settings-dialog .settings-page-heading {
@@ -952,7 +952,7 @@ html[data-theme='dark'] .town-logo-light {
   }
 
   #client-settings-dialog .settings-page-title {
-    font-size: 23px;
+    font-size: var(--font-xl);
   }
 
   #client-settings-dialog .dialog-body,
@@ -995,9 +995,9 @@ html[data-theme='dark'] .town-logo-light {
   :is(input:not([type='checkbox'], [type='range']), select) {
   min-height: 40px;
   padding: 9px 12px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 20px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 #client-settings-dialog
@@ -1010,7 +1010,7 @@ html[data-theme='dark'] .town-logo-light {
   :is(.primary, .secondary, .text-button, .download-setting-change, .btn-apply) {
   min-height: 36px;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 20px;
 }
 
@@ -1026,9 +1026,9 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 40px;
   margin-inline: -12px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   list-style: none;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text);
   cursor: pointer;
 }
@@ -1094,7 +1094,7 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .dialog-footer > span {
   min-width: 0;
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 #client-settings-dialog .dialog-footer button,
@@ -1150,7 +1150,7 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 36px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 @media (max-width: 600px) {
@@ -1189,7 +1189,7 @@ html[data-theme='dark'] .town-logo-light {
 }
 
 #client-settings-dialog #settings-panel .field-label {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
@@ -1211,7 +1211,7 @@ html[data-theme='dark'] .town-logo-light {
   margin: 12px 0;
   padding: 12px 16px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
@@ -1250,7 +1250,7 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .plugin-management > span {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 #client-settings-dialog .plugin-actions {
@@ -1302,7 +1302,7 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 58px;
   margin-bottom: 8px;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog .settings-item-copy {
@@ -1310,12 +1310,12 @@ html[data-theme='dark'] .town-logo-light {
 }
 
 #client-settings-dialog .settings-item-label {
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: var(--font-ui);
+  line-height: var(--lh-heading);
 }
 
 #client-settings-dialog .settings-item-copy small {
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 1.45;
 }
 
@@ -1324,18 +1324,18 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 62px;
   margin-bottom: 8px;
   padding: 13px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog .settings-page-link strong,
 #client-settings-dialog .settings-plugin-link strong {
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 #client-settings-dialog .settings-page-link small,
 #client-settings-dialog .settings-plugin-link small {
   margin-top: 3px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 1.45;
 }
 
@@ -1343,7 +1343,7 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .appearance-settings-group > .history-setting {
   margin-bottom: 8px;
   padding: 15px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog .reading-setting-footer {
@@ -1354,14 +1354,14 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .reading-setting-footer button,
 #client-settings-dialog .history-setting-input,
 #client-settings-dialog .history-setting button[type='submit'] {
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 #client-settings-dialog .reading-setting-footer button,
 #client-settings-dialog .history-setting button[type='submit'] {
   min-height: 32px;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 #client-settings-dialog
@@ -1394,14 +1394,14 @@ html[data-theme='dark'] .town-logo-light {
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):disabled {
   cursor: default;
-  opacity: 0.52;
+  opacity: var(--opacity-disabled);
 }
 
 #client-settings-dialog .notification-switches {
   gap: 4px 8px;
   margin-bottom: 8px;
   padding: 8px 10px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog .notification-switches .settings-item {
@@ -1421,42 +1421,10 @@ html[data-theme='dark'] .town-logo-light {
   border-bottom: 1px solid var(--line);
 }
 
-#client-settings-dialog .connector-runtime-filter {
-  gap: 4px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-
-  button {
-    min-width: 56px;
-    min-height: 36px;
-    padding: 8px 12px;
-    border: 0;
-    border-radius: 8px;
-    font-size: 13px;
-
-    &:hover:not(.selected) {
-      background: var(--settings-hover);
-    }
-
-    &.selected {
-      background: var(--utility-surface);
-      color: var(--text);
-      font-weight: 600;
-    }
-  }
-}
-
-#client-settings-dialog .connector-search {
-  flex: 1 1 160px;
-  max-width: 300px;
-  margin-left: auto;
-}
-
 #client-settings-dialog .connector-search input {
   height: 36px;
   min-height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 #client-settings-dialog .connector-group {
@@ -1466,7 +1434,7 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .connector-group h3 {
   margin-bottom: 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
 }
 
@@ -1486,7 +1454,7 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 64px;
   padding: 11px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--settings-page);
   transition:
     background-color 140ms ease,
@@ -1514,9 +1482,9 @@ html[data-theme='dark'] .town-logo-light {
   min-width: 0;
 
   strong {
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 500;
-    line-height: 1.4;
+    line-height: var(--lh-heading);
     overflow-wrap: anywhere;
   }
 
@@ -1526,7 +1494,7 @@ html[data-theme='dark'] .town-logo-light {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
@@ -1546,10 +1514,10 @@ html[data-theme='dark'] .town-logo-light {
   height: 30px;
   padding: 0 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--control);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -1561,7 +1529,7 @@ html[data-theme='dark'] .town-logo-light {
     min-width: 30px;
     padding: 0;
     border-color: transparent;
-    border-radius: 50%;
+    border-radius: var(--radius-circle);
     background: transparent;
   }
 
@@ -1601,7 +1569,7 @@ html[data-theme='dark'] .town-logo-light {
 }
 
 #client-settings-dialog .connector-detail-heading h3 {
-  font-size: 22px;
+  font-size: var(--font-title);
   letter-spacing: -0.025em;
 }
 
@@ -1613,9 +1581,9 @@ html[data-theme='dark'] .town-logo-light {
   min-height: 32px;
   padding: 6px 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--control);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 #client-settings-dialog .connector-detail-actions > button:hover:not(:disabled) {
@@ -1630,31 +1598,31 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .connector-detail-description {
   margin: 0 0 20px;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
 }
 
 #client-settings-dialog .connector-account h4,
 #client-settings-dialog :is(.connector-tools-section, .connector-info-section) > h4 {
   margin-bottom: 7px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 550;
 }
 
 #client-settings-dialog .connector-accounts {
   padding: 5px 10px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog button.connector-account-row {
   min-height: 44px;
-  border-radius: 9px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
 }
 
 #client-settings-dialog .connector-account-add {
   min-height: 38px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #client-settings-dialog .connector-connect-panel,
@@ -1662,14 +1630,14 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .connector-flow {
   margin-top: 14px;
   padding: 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog .connector-option {
   margin: 6px 0;
   padding: 10px 12px;
-  border-radius: 10px;
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-xs);
 }
 
 #client-settings-dialog .connector-preview {
@@ -1684,25 +1652,25 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .connector-preview .connector-field > span,
 #client-settings-dialog .connector-preview .connector-adopt {
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #client-settings-dialog .connector-preview .connector-field small {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--secondary);
 }
 
 #client-settings-dialog .connector-preview input {
   min-height: 36px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 #client-settings-dialog .connector-preview .primary {
   justify-self: start;
   min-height: 34px;
   padding: 7px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 #client-settings-dialog .connector-action-row .primary {
@@ -1731,20 +1699,29 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .connector-tools,
 #client-settings-dialog .connector-info {
+  --connector-card-radius: var(--radius-card);
+
   padding-inline: 12px;
-  border-radius: 14px;
+  border-radius: var(--connector-card-radius);
 }
 
 #client-settings-dialog .connector-tools > button.connector-tools-toggle {
+  --connector-toggle-radius: calc(var(--connector-card-radius) - 1px);
+
   width: calc(100% + 24px);
   min-height: 42px;
   margin-inline: -12px;
   padding-inline: 12px;
-  border-radius: 13px 13px 0 0;
-  font-size: 12px;
+  border-radius: var(--connector-toggle-radius);
+  font-size: var(--font-xs);
 
-  &[aria-expanded='false'] {
-    border-radius: 13px;
+  &[aria-expanded='true'] {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  &:focus-visible {
+    outline-offset: -3px;
   }
 }
 
@@ -1760,7 +1737,7 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .connector-tool {
   min-height: 38px;
   padding: 8px 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #client-settings-dialog .connector-tool > span {
@@ -1779,7 +1756,7 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .connector-app-summary {
   min-height: 58px;
   padding: 11px 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 #client-settings-dialog .connector-skills-section {
@@ -1792,7 +1769,7 @@ html[data-theme='dark'] .town-logo-light {
 
 #client-settings-dialog .connector-info > div {
   padding: 10px 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 @media (max-width: 720px) {
@@ -1849,7 +1826,7 @@ html[data-theme='dark'] .town-logo-light {
   margin-top: 0;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   background: var(--control);
   color: var(--secondary);
   transition:
@@ -1863,7 +1840,7 @@ html[data-theme='dark'] .town-logo-light {
   margin: 0 0 9px;
   padding-inline: 2px;
   color: var(--secondary);
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 550;
 }
 
@@ -1871,7 +1848,7 @@ html[data-theme='dark'] .town-logo-light {
   margin: 0 0 24px;
   padding: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--settings-card);
 }
 
@@ -1952,7 +1929,7 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .settings-section-card .form-error {
   margin: 0;
   padding: 10px 12px 12px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #client-settings-dialog .general-settings-actions {
@@ -1987,7 +1964,7 @@ html[data-theme='dark'] .town-logo-light {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 #client-settings-dialog .settings-nav-search input:focus-visible {
@@ -2008,7 +1985,7 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .settings-tabs-empty {
   margin: 12px 8px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 @media (max-width: 720px) {
@@ -2024,7 +2001,7 @@ html[data-theme='dark'] .town-logo-light {
     overflow: visible;
     clip-path: none;
     white-space: normal;
-    font-size: 17px;
+    font-size: var(--font-reading);
   }
 
   #client-settings-dialog .settings-nav-search {
@@ -2080,13 +2057,13 @@ html[data-theme='dark'] .town-logo-light {
   :is(.settings-item-control > button, .download-setting-change, .theme-options button) {
   min-height: 30px;
   padding: 5px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 #client-settings-dialog .history-setting button[type='submit'] {
   min-height: 28px;
   padding: 4px 9px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
 }
 
 /* The left rail uses a denser navigation rhythm than the content cards. */
@@ -2119,9 +2096,9 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .settings-tabs button {
   min-height: 40px;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 @media (max-width: 720px) {

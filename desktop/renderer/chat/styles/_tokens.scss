@@ -1,3 +1,4 @@
+@use '../../shared/styles/ui-tokens';
 @use '../../shared/styles/neutral-palette';
 
 :root {
@@ -17,31 +18,11 @@
   --purple: #827492;
   --accent-rgb: 63, 120, 174;
   --yellow-rgb: 167, 131, 66;
-  --hover-overlay: color-mix(in srgb, var(--neutral-text) 4%, transparent);
-  --overlay-backdrop: #0004;
+  --hover-overlay: color-mix(in srgb, var(--neutral-text) var(--overlay-hover-strength), transparent);
   --surface-tint: #00000002;
   --accent-tint: #00000004;
   --accent-border: #a9ccee;
   --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
-  --font-2xs: 10px;
-  --font-xs: 12px;
-  --font-sm: 13px;
-  --font-md: 15px;
-  --font-lg: 18px;
-  --font-xl: 24px;
-  --lh-body: 1.6;
-  --lh-reading: 1.7;
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
-  --space-xl: 24px;
-  --space-2xl: 32px;
-  --radius-xs: 4px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
   --shadow-panel: -24px 0 60px rgb(0 0 0 / 25%);
   --shadow-modal: 0 24px 80px rgb(0 0 0 / 35%);
   --transition-fast: color 0.2s, background 0.2s;
@@ -75,7 +56,6 @@
   --surface-tint: #ffffff02;
   --accent-tint: #ffffff08;
   --accent-border: #597b9e;
-  --overlay-backdrop: #0008;
   --chat-reply: var(--neutral-main);
 }
 

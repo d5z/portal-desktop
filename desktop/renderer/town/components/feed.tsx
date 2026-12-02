@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { SmallMenuDetails } from '../../shared/components/small-menu-details';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -89,14 +90,10 @@ export function TownFeed({
       ].sort((a, b) => a[1].localeCompare(b[1], "zh-CN")),
     [messages],
   );
+  const relation = !mail && me && filters.relation === "about" ? "about" : "all";
   const effective = {
     ...filters,
-    relation:
-      mail
-        ? "all"
-        : !me
-        ? "all"
-        : filters.relation,
+    relation,
     author: authors.some(([id]) => id === filters.author) ? filters.author : "",
   };
   const filtered = filterMessages(messages, effective, town.search);
@@ -152,24 +149,9 @@ export function TownFeed({
         {heading}
         <div className="feed-controls">
           {!mail && (
-            <div className="feed-relations" aria-label="消息关系筛选">
-              {[
-                ["all", "全部"],
-                ["about", "关于我"],
-              ].map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  data-relation={value}
-                  disabled={!me && value !== "all"}
-                  className={effective.relation === value ? "selected" : ""}
-                  aria-pressed={effective.relation === value}
-                  onClick={() => setFilters({ ...effective, relation: value })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs choice className="feed-relations" label="消息关系筛选" value={relation}
+              options={[{ value: "all", label: "全部" }, { value: "about", label: "关于我", disabled: !me }]}
+              onChange={relation => setFilters({ ...effective, relation })} />
           )}
           {summary}
           <SmallMenuDetails

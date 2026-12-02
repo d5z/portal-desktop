@@ -25,14 +25,14 @@
 }
 
 .header span {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--text-muted);
 }
 
 .header h2 {
   margin: 3px 0 0;
-  font-size: 17px;
-  line-height: 1.5;
+  font-size: var(--font-reading);
+  line-height: var(--lh-ui);
   font-weight: 550;
 }
 
@@ -43,7 +43,7 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
@@ -62,7 +62,7 @@
 .picker label {
   display: block;
   margin-bottom: 7px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--text-dim);
 }
 
@@ -70,16 +70,16 @@
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--bg-soft);
   color: var(--text);
-  font: 13px/1.5 var(--font-sans, sans-serif);
+  font: var(--font-sm) / var(--lh-ui) var(--font-sans, sans-serif);
 }
 
 .picker p {
   margin: 9px 0 0;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: var(--font-caption);
+  line-height: var(--lh-body);
   color: var(--text-muted);
 }
 
@@ -96,7 +96,7 @@
 
 .content > :global(.intelligent-ui):not(:global(.iui-expanded)) {
   margin: 8px 0 0;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
 }
 
 /* stylelint-enable selector-class-pattern */

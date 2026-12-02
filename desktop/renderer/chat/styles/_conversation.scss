@@ -5,7 +5,7 @@
   --reply-padding-y: 12px;
   --reply-padding-x: 16px;
   --reply-min-width: calc(var(--reply-padding-x) * 2 + 25px);
-  --reply-min-height: calc(var(--reading-size, 16px) * 1.7 + var(--reply-padding-y) * 2);
+  --reply-min-height: calc(var(--reading-size, var(--font-body)) * 1.7 + var(--reply-padding-y) * 2);
 
   padding: calc(26px + var(--chat-top-inset, 0px)) max(24px, calc((100% - 800px) / 2)) 24px;
   scroll-padding-top: calc(20px + var(--chat-top-inset, 0px));
@@ -27,8 +27,8 @@
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
-  line-height: 1.7;
-  font-size: var(--reading-size, 16px);
+  line-height: var(--lh-reading);
+  font-size: var(--reading-size, var(--font-body));
 }
 
 .message.being .content {
@@ -38,7 +38,7 @@
   min-height: var(--reply-min-height);
   max-width: 92%;
   padding: var(--reply-padding-y) var(--reply-padding-x);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   background: var(--chat-reply);
 }
 
@@ -46,14 +46,14 @@
   max-width: 85%;
   padding: 12px 16px;
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   background: var(--chat-sent);
 }
 
 .message .meta,
 .message.user .meta {
   margin: 7px 12px 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
   opacity: 1;
   color: var(--text-dim);
 }
@@ -94,7 +94,7 @@
   min-height: 42px;
   max-height: 180px;
   padding: 9px 0;
-  font-size: 15px;
+  font-size: var(--font-md);
   line-height: 24px;
 }
 
@@ -103,7 +103,7 @@
   grid-row: 1;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
 }
 
 @media (max-width: 680px) {
@@ -212,12 +212,12 @@
   min-height: 44px;
   padding: 10px 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--theme-on-accent, #fff);
   box-shadow: 0 5px 18px #00000010;
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
   line-height: 24px;
   font-variant-numeric: tabular-nums;

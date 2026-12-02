@@ -16,7 +16,7 @@
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   box-shadow:
     0 14px 44px rgb(21 37 27 / 9.41%),
     0 2px 8px rgb(21 37 27 / 3.14%);
@@ -35,11 +35,11 @@
   min-height: 36px;
   padding: 8px 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--secondary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-sm);
   cursor: pointer;
   text-align: left;
   transition:
@@ -58,13 +58,13 @@
 }
 
 .menu button:disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
 .menu kbd {
   font: inherit;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
@@ -85,10 +85,10 @@
   max-width: calc(100vw - 32px);
   padding: 10px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 @media (prefers-reduced-motion: reduce) {

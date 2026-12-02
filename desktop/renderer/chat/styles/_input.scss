@@ -23,10 +23,10 @@
 }
 
 .pending-file {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-dim);
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   display: inline-flex;
   flex: 0 1 auto;
   max-width: 100%;
@@ -54,7 +54,7 @@
   flex: 0 0 36px;
   object-fit: cover;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .pending-file-icon {
@@ -80,11 +80,11 @@
   min-width: 0;
   background: var(--bg-soft);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   padding: 11px 16px;
   color: var(--text);
   font-family: inherit;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   resize: none;
   min-height: 44px;
   max-height: 120px;
@@ -140,7 +140,7 @@
   border: none;
   cursor: pointer;
   color: var(--text-muted);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   align-self: flex-end;
   transition:
     color 0.15s ease,

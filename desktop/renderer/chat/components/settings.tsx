@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { SettingsItem, type SettingsDetail } from "../../shared/components/settings-surface";
 import { Icon } from '../../shared/icons/icon';
 import { BeingModelSettings } from "./being-model-settings";
@@ -274,9 +275,11 @@ function LegacyChatSettings({
       </div>
       }
       <div className="settings-body" aria-busy={disabled}>
-        {onTarget && <div className="toggle-group model-targets" role="group" aria-label="模型配置对象">
-          {(["Heart", "subagent"] as const).map(value => <button key={value} type="button" className={target === value ? "active" : ""} aria-pressed={target === value} disabled={disabled || (staged && value === "Heart")} title={staged && value === "Heart" ? "完成连接后可配置 Being 模型" : undefined} onClick={() => { if (value !== target) onTarget(value); }}>{value === "Heart" ? "Being 模型" : value}</button>)}
-        </div>}
+        {onTarget && <SegmentedTabs choice className="model-targets" label="模型配置对象" value={target}
+        options={[
+            { value: 'Heart', label: 'Being 模型', disabled: disabled || staged, title: staged ? '完成连接后可配置 Being 模型' : undefined },
+            { value: 'subagent', label: 'subagent', disabled },
+          ]} onChange={onTarget} />}
         {subagent && state.config.enabled === false && !(onDetailChange && draft) && <div className="subagent-disabled-notice" role="status">
           <strong>subagent 尚未启用</strong>
           <p>{onEnableSubagent ? '当前模型配置已保留，启动后 Being 即可委派后台任务。' : '可先配置模型。请在连接设置中打开「启用 subagent」并保存，启用后 Being 才能委派后台任务。'}</p>

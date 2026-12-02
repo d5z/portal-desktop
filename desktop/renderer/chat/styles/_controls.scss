@@ -15,7 +15,7 @@
   justify-content: center;
   transition: var(--transition-fast);
   text-decoration: none;
-  font-size: 16px;
+  font-size: var(--font-body);
 }
 
 .btn-icon:hover {
@@ -58,7 +58,7 @@
 }
 
 .btn-primary:disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 

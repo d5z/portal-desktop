@@ -97,7 +97,7 @@ try {
   const recent = page.locator('[role="tabpanel"][id$="-recent"]');
   const recentTab = page.getByRole('tab', { name: '最近', exact: true });
   const workspaceTab = page.getByRole('tab', { name: '工作区', exact: true });
-  const viewControls = page.getByRole('group', { name: '文件显示布局' });
+  const viewControls = page.getByRole('radiogroup', { name: '文件显示布局' });
   const expectAlignedSearch = async () => {
     const search = await page.getByRole('searchbox', { name: '搜索当前文件夹' }).boundingBox();
     const controls = await viewControls.boundingBox();
@@ -175,7 +175,7 @@ try {
   }), [2, 2, 14]);
   assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), rowColor);
   await page.locator('#being-info').screenshot({ animations: 'disabled', path: 'output/playwright/home-library-remove-hover.png' });
-  await page.getByRole('button', { name: '列表视图', exact: true }).click();
+  await page.getByRole('radio', { name: '列表视图', exact: true }).click();
   await row.hover();
   await removeRecent.hover();
   assert.equal(await removeRecent.evaluate(button => {
@@ -184,7 +184,7 @@ try {
   }), 0);
   await row.getByRole('button').first().click({ button: 'right' });
   assert.deepEqual(await fileMenu.getByRole('menuitem').locator('span').allTextContents(), ['打开', '从最近记录移除']);
-  await page.getByRole('button', { name: '网格视图', exact: true }).click();
+  await page.getByRole('radio', { name: '网格视图', exact: true }).click();
   await fileMenu.waitFor({ state: 'hidden' });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await page.screenshot({ animations: 'disabled', path: 'output/playwright/home-library-recent-dark.png' });
@@ -227,7 +227,7 @@ try {
   await html.getByRole('button', { name: '123' }).waitFor();
   assert.equal(await page.locator('iframe[title="云端 HTML 预览"]').getAttribute('sandbox'), 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads');
   await page.screenshot({ animations: 'disabled', path: 'output/playwright/home-library-preview.png' });
-  await dialog.getByRole('button', { name: '源码', exact: true }).click();
+  await dialog.getByRole('radio', { name: '源码', exact: true }).click();
   await dialog.locator('pre').waitFor();
   assert((await dialog.locator('pre').innerText()).includes('<script>'));
   await page.keyboard.press('Escape');
@@ -277,9 +277,9 @@ try {
   await page.locator('#being-info').evaluate(el => { el.style.width = el.style.flexBasis = '240px'; });
   await workspaceTab.click();
   await expectAlignedSearch();
-  await viewControls.getByRole('button', { name: '列表视图' }).click();
+  await viewControls.getByRole('radio', { name: '列表视图' }).click();
   assert.equal(await files.getAttribute('data-layout'), 'list');
-  await viewControls.getByRole('button', { name: '网格视图' }).click();
+  await viewControls.getByRole('radio', { name: '网格视图' }).click();
   await recentTab.click();
   await page.evaluate(() => { window.missingLocal = true; });
   await recent.getByRole('button', { name: '本机笔记.txt 本机', exact: true }).click();

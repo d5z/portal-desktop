@@ -110,7 +110,7 @@ try {
   const headerBounds=await header.boundingBox();
   assert(headerBounds.height<=48,'Preview controls should occupy a single compact row');
   assert(Math.abs((await htmlFrame.boundingBox()).y-headerBounds.y-headerBounds.height)<2,'HTML starts immediately below the toolbar');
-  assert.equal(await header.getByRole('button',{name:'源码',exact:true}).count(),1);
+  assert.equal(await header.getByRole('radio',{name:'源码',exact:true}).count(),1);
   assert.equal(await header.getByRole('button',{name:'下载文件',exact:true}).count(),1);
   assert(await header.evaluate(el=>el.scrollWidth<=el.clientWidth),'Toolbar must fit the narrow viewport');
   await page.screenshot({animations:'disabled',path:'output/playwright/being-files-preview-narrow.png'});

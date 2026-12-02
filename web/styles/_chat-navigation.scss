@@ -7,7 +7,7 @@
   input,
   textarea,
   select {
-    font-size: 16px !important;
+    font-size: var(--font-body) !important;
   }
 
   button {
@@ -16,7 +16,7 @@
 
   #input-area {
     padding: 6px 8px;
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
   }
 
   #chat-index {
@@ -43,7 +43,7 @@
 }
 
 #send-btn {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 #settings-panel {
@@ -53,7 +53,7 @@
 #settings-panel .llm-current {
   background: var(--bg);
   border-color: var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
 }
 
 #settings-panel .btn-apply {
@@ -98,7 +98,7 @@
 
 .message .content {
   font-family: var(--font-sans);
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
 }
 
 .message .meta {

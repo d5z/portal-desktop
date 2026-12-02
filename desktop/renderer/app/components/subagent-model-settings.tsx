@@ -1,6 +1,7 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkspaceDrawer } from '../../shared/components/workspace-drawer';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import { ChatSettings } from '../../chat/components/settings';
 import { ChatState, type ChatRuntime, type ConfigResult, type LlmConfig } from '../../chat/models/chat';
@@ -24,6 +25,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
   const [applying, setApplying] = useState(false);
   const busy = beingBusy || applying;
   const [target, setTarget] = useState<'Heart' | 'subagent'>('Heart');
+  const targetId = useId();
   const [mode, setMode] = useState<'inherit' | 'custom'>('inherit');
   const [status, setStatus] = useState<SubagentStatus | null>(null);
   const [statusError, setStatusError] = useState('');
@@ -147,13 +149,15 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         <p>{error || statusError || status?.message}</p>
         <button type="button" className="text-button" disabled={busy} onClick={() => setTarget('subagent')}>重新配置</button>
       </section>}
-      <div className="toggle-group model-targets" role="group" aria-label="模型配置对象">
-        <button type="button" className={target === 'Heart' ? 'active' : ''} aria-pressed={target === 'Heart'} disabled={busy} onClick={() => setTarget('Heart')}>Being 模型</button>
-        <button type="button" className={target === 'subagent' ? 'active' : ''} aria-pressed={target === 'subagent'} disabled={busy} onClick={() => setTarget('subagent')}>subagent</button>
-      </div>
-      <div hidden={target !== 'Heart'}><ChatSettings state={being.state} runtime={being.runtime} onDetailChange={target === 'Heart' ? onDetailChange : undefined}
+      <SegmentedTabs className="model-targets" label="模型配置对象" value={target}
+        options={([['Heart', 'Being 模型'], ['subagent', 'subagent']] as const)
+          .map(([value, label]) => ({ value, label, disabled: busy, id: `${targetId}-${value}`, controls: `${targetId}-${value}-panel` }))}
+        onChange={setTarget} />
+      <div id={`${targetId}-Heart-panel`} role="tabpanel" aria-labelledby={`${targetId}-Heart`} hidden={target !== 'Heart'}>
+        <ChatSettings state={being.state} runtime={being.runtime} onDetailChange={target === 'Heart' ? onDetailChange : undefined}
         open contentOnly target="Heart" staged={false} pending={false} close={close} onBusy={setBeingBusy} /></div>
-      <form hidden={target !== 'subagent'} className="subagent-custom-editor" aria-label="subagent 配置" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <div id={`${targetId}-subagent-panel`} role="tabpanel" aria-labelledby={`${targetId}-subagent`} hidden={target !== 'subagent'}>
+      <form className="subagent-custom-editor" aria-label="subagent 配置" onSubmit={event => { event.preventDefault(); void save(); }}>
         <label className="field-label" htmlFor="subagent-source">模型来源</label>
         <select id="subagent-source" className="field-input" value={mode} onChange={event => { setMode(event.target.value as typeof mode); setNotice(''); }} disabled={busy}>
           <option value="inherit">自部署模型（默认）</option><option value="custom">自定义 subagent</option>
@@ -184,7 +188,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         <p className="field-help">先验证模型调用，成功后应用并重启 Portal；失败时保留原配置。运行中的任务可能中断。</p>
         <div className="settings-actions"><button type="submit" className="btn-apply" disabled={busy || !status}>{applying ? '正在验证并应用…' : '验证并应用 subagent 配置'}</button></div>
         {notice && !applying && <p role="status">{notice}</p>}
-      </form>
+      </form></div>
     </aside>
   </Panel>;
 }

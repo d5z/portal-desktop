@@ -58,7 +58,7 @@ try {
   await settings.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/retained-draft');
   await settings.getByRole('tab',{name:'模型',exact:true}).click();
-  await settings.getByRole('button',{name:'subagent',exact:true}).click();
+  await settings.getByRole('tab',{name:'subagent',exact:true}).click();
   await settings.locator('#subagent-source').selectOption('custom');
   await settings.locator('#subagent-custom-model').fill('inline-model-draft');
   await mkdir('test-results',{recursive:true});
@@ -67,8 +67,8 @@ try {
   assert.equal(await settings.evaluate(n=>n.scrollWidth>n.clientWidth),false);
   await page.screenshot({path:'test-results/settings-model-subpage-narrow.png'});
   await page.setViewportSize({width:1440,height:960});
-  await settings.getByRole('button',{name:'Being 模型',exact:true}).click();
-  await settings.getByRole('button',{name:'subagent',exact:true}).click();
+  await settings.getByRole('tab',{name:'Being 模型',exact:true}).click();
+  await settings.getByRole('tab',{name:'subagent',exact:true}).click();
   assert.equal(await settings.locator('#subagent-custom-model').inputValue(),'inline-model-draft');
   assert.equal(await page.evaluate(()=>fixtureApp.form.workspace),'/fixture/retained-draft', 'Independent model editing preserves the Portal draft');
   assert.equal(await page.locator('dialog[open]').count(),1);
@@ -190,7 +190,7 @@ try {
     fixtureApp.api.save=async form=>{savedSubagentMode=form.subagentInherit;return fixtureApp.snapshot;};
     fixtureApp.openConnectionSettings('subagent');
   });
-  await settings.getByRole('button',{name:'subagent',exact:true}).click();
+  await settings.getByRole('tab',{name:'subagent',exact:true}).click();
   const source=settings.locator('#subagent-source');
   await page.waitForFunction(()=>document.querySelector('#subagent-source')?.value==='custom');
   for(const mode of ['inherit','custom']) {

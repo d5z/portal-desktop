@@ -217,11 +217,11 @@ else {
     await page
       .getByLabel("API 密钥", { exact: true })
       .fill("custom-fixture-key");
-    await page.getByRole("button", { name: "subagent", exact: true }).click();
+    await page.getByRole("tab", { name: "subagent", exact: true }).click();
     await page
       .getByLabel("模型来源", { exact: true })
       .waitFor();
-    await page.getByRole("button", { name: "Being 模型", exact: true }).click();
+    await page.getByRole("tab", { name: "Being 模型", exact: true }).click();
     assert.equal(
       await page.getByLabel("模型 ID", { exact: true }).inputValue(),
       "exact/model-id",

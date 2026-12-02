@@ -5,9 +5,9 @@
 :root[data-chat-host='desktop'] {
   @include chat-message.tokens;
 
-  --chat-ui-text-size: 13px;
+  --chat-ui-text-size: var(--font-sm);
   --chat-ui-line-height: 20px;
-  --chat-meta-text-size: 12px;
+  --chat-meta-text-size: var(--font-xs);
   --chat-meta-line-height: 18px;
   --chat-icon-compact: 14px;
   --chat-icon-action: 16px;
@@ -58,13 +58,13 @@
     0 4px 80px 8px var(--chat-prompt-shadow-far);
   --chat-prompt-shadow-near: color-mix(in srgb, var(--chat-ink) 4%, transparent);
   --chat-prompt-shadow-far: color-mix(in srgb, var(--chat-ink) 2.4%, transparent);
-  --chat-prompt-radius: 22px;
+  --chat-prompt-radius: var(--radius-bubble);
   --chat-prompt-inset: 8px;
   --chat-prompt-row-gap: var(--space-xs);
   --chat-prompt-control-size: 34px;
   --chat-prompt-control-gap: var(--space-xs);
   --chat-prompt-plus-ink-width: 12px;
-  --chat-prompt-text-size: 14px;
+  --chat-prompt-text-size: var(--font-ui);
   --chat-prompt-line-height: 20px;
   --chat-prompt-inline-text-inset: 2px;
   --chat-prompt-single-text-padding: 7px var(--chat-prompt-inline-text-inset);
@@ -75,7 +75,7 @@
   --chat-prompt-expanded-text-inset: var(--space-xs);
   --chat-prompt-attachment-radius: var(--radius-md);
   --chat-prompt-attachment-inner-padding: 10px;
-  --chat-prompt-attachment-action-radius: 6px;
+  --chat-prompt-attachment-action-radius: var(--radius-compact);
   --chat-prompt-attachment-height: 48px;
   --chat-prompt-file-width: 184px;
   --chat-prompt-photo-width: 64px;

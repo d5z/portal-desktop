@@ -36,7 +36,7 @@
     }
     > span > span {
       color: var(--chat-file-sent-meta, var(--chat-file-meta, light-dark(#595959, #bcbcbc)));
-      font-size: 10px;
+      font-size: var(--font-2xs);
       line-height: 14px;
     }
     svg {

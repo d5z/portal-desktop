@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { isContextMenuShortcut, shortcutAria, shortcuts } from '../../shared/shortcuts';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { ConnectorResourceAction } from '../../shared/components/connector-workspace-file';
@@ -118,32 +119,18 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
   const parts = model.path ? model.path.split('/') : [];
   const workspaceReady = model.loaded && !model.loading;
   const fileFeedback = model.loading ? '正在读取工作区…' : model.busy ? '正在保存文件…' : model.notice;
-  const viewControls = <div className={styles.viewModes} role="group" aria-label="文件显示布局">
-    {viewModes.map(([mode, label, icon]) => <IconButton key={mode} className={styles.iconButton} label={label}
-      aria-pressed={view === mode} onClick={() => {
-        setView(mode);
-        try { localStorage.setItem('beings:home-files-view', mode); } catch { /* Keep the current view. */ }
-      }}>
-      <Icon name={icon} />
-    </IconButton>)}
-  </div>;
+  const viewControls = <SegmentedTabs choice className={styles.viewModes} label="文件显示布局" value={view}
+    options={viewModes.map(([value, label, icon]) => ({ value, label: <Icon name={icon} />, ariaLabel: label, title: label }))}
+    onChange={value => {
+      setView(value);
+      try { localStorage.setItem('beings:home-files-view', value); } catch { /* Keep the current view. */ }
+    }} />;
   return <WarmTooltipGroup delay={300} travel={0} tooltipClassName={styles.fileTooltip}>
     <div ref={library} className={styles.library} data-warm-tooltip-scope>
     <div className={styles.toolbar}>
-    <div className={styles.tabs} role="tablist" aria-label="资料库内容" onKeyDown={event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const next = event.key === 'Home' ? 'recent' : event.key === 'End' ? 'workspace' : tab === 'recent' ? 'workspace' : 'recent';
-      setTab(next);
-      event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
-    }}>
-      {([['recent', '最近'], ['workspace', '工作区']] as const).map(([key, label]) =>
-        <button type="button" role="tab" key={key} id={`${tabId}-${key}-tab`} data-tab={key} aria-selected={tab === key}
-          aria-controls={`${tabId}-${key}`} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>
-          {tab === key && <motion.span className={styles.tabIndicator} layoutId={reduce ? undefined : `${tabId}-indicator`} />}
-          {label}
-        </button>)}
-    </div>
+    <SegmentedTabs className={styles.tabs} label="资料库内容" value={tab} onChange={setTab}
+      options={([['recent', '最近'], ['workspace', '工作区']] as const)
+        .map(([value, label]) => ({ value, label, id: `${tabId}-${value}-tab`, controls: `${tabId}-${value}` }))} />
     {tab === 'workspace' &&
       <IconButton className={styles.iconButton} label="刷新资料库" disabled={model.loading || model.busy} onClick={() => void model.load()}><Icon name="lucide-refresh-cw" /></IconButton>
     }

@@ -32,11 +32,11 @@
 }
 
 #settings-panel[data-mobile-page] .settings-header h2 {
-  font-size: 19px;
+  font-size: var(--font-heading);
 }
 
 #settings-panel[data-mobile-page] .settings-header p {
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 #settings-panel[data-mobile-page] .settings-body {
@@ -55,12 +55,12 @@
 
 #settings-panel[data-mobile-page] .llm-item {
   background: var(--bg-soft);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 15px;
 }
 
 #settings-panel[data-mobile-page] .model-option-name {
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 @media (max-width: 760px), (hover: none) and (pointer: coarse) {

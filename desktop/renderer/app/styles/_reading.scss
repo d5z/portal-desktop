@@ -62,7 +62,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   .social-avatar {
   background: var(--surface);
   color: var(--secondary);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
 }
 
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
@@ -72,22 +72,8 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 }
 
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
-  .feed-relations
-  button.selected {
-  background: var(--feed-tint);
-  color: var(--text);
-  font-weight: 600;
-}
-
-body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   :is(.social-body a, .social-foot button, .expand-label) {
   color: var(--feed-action);
-}
-
-body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .bonfire-announcements {
-  background: var(--control);
-  border-color: var(--line);
-  border-left: 3px solid var(--fire-ink);
 }
 
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .social-author {
@@ -185,14 +171,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .soc
   }
 
   #place-panel .seed-search {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 6px;
-  }
-
-  #place-panel .seed-search > input {
-    min-width: 0;
-    width: 100%;
   }
 
   #place-panel .seed-search .seed-filter-menu > summary {

@@ -16,15 +16,15 @@
 }
 
 .ios-welcome h2 {
-  font-size: 23px;
+  font-size: var(--font-xl);
   font-weight: 500;
   margin-bottom: 14px;
 }
 
 .ios-welcome > p {
   color: var(--ios-secondary);
-  font-size: 14px;
-  line-height: 1.8;
+  font-size: var(--font-ui);
+  line-height: var(--lh-relaxed);
   margin-bottom: 32px;
 }
 
@@ -36,10 +36,10 @@
   color: #fff;
   padding: 12px 24px;
   min-height: 46px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   width: min(240px, 100%);
   margin: 0 auto;
-  font-size: 16px;
+  font-size: var(--font-body);
   font-weight: 500;
 }
 
@@ -55,5 +55,5 @@
   padding: 16px;
   margin-top: 6px;
   color: var(--secondary);
-  font-size: 13px;
+  font-size: var(--font-sm);
 }

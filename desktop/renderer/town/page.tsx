@@ -16,7 +16,7 @@ import {
   type Data,
 } from "./models/town";
 import { useModel } from "../shared/hooks/use-model";
-import { navigateTabs } from "../shared/lib/tab-navigation";
+import { SegmentedTabs } from "../shared/components/segmented-tabs";
 import {
   TownHome,
   Catalog,
@@ -34,6 +34,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
     // The drawer can still be exiting after the model stops its live channel.
     channel = visible && (town.view === 'bonfire' || town.view === 'mail' || town.view === 'firesides') ? town.view : undefined,
     social = Boolean(channel),
+    writeLabel = town.view === "mail" ? "写私信" : "写一句",
     connectionIssue = !["seeds", "announcements", "contacts"].includes(town.view) &&
       Boolean(town.live && ["reconnecting", "auth-error"].includes(town.live.phase)),
     hasUpdates = Boolean(channel && town.unread(channel)),
@@ -65,29 +66,10 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
           </div>
         </div>
         <div className="town-toolbar">
-          <div
-            id="town-tabs"
-            className="segmented"
-            role="tablist"
-            aria-label={definition?.title || "内容分类"}
-            onKeyDown={navigateTabs}
-            hidden={Boolean(town.directId) || !definition?.tabs.length}
-          >
-            {definition?.tabs.filter(([value]) => value !== 'local' || town.supportsLocalKits).map(([value, label]) => (
-              <button
-                key={value}
-                role="tab"
-                id={`town-tab-${value}`}
-                aria-controls="town-body"
-                tabIndex={value === town.tab ? 0 : -1}
-                aria-selected={value === town.tab}
-                className={value === town.tab ? "selected" : ""}
-                onClick={() => town.selectTab(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs id="town-tabs" label={definition?.title || "内容分类"} value={town.tab}
+            hidden={Boolean(town.directId)} onChange={value => town.selectTab(value)}
+            options={definition?.tabs.filter(([value]) => value !== 'local' || town.supportsLocalKits)
+              .map(([value, label]) => ({ value, label, id: `town-tab-${value}`, controls: "town-body" })) || []} />
           <select
             id="scroll-kind"
             aria-label="卷轴类型"
@@ -113,9 +95,18 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
               </option>
             ))}
           </select>
-          {town.view === "kits" && (town.tab === "grove" || town.tab === "local") && <div className="segmented grove-kind-filter" role="tablist" aria-label="Grove 类型" onKeyDown={navigateTabs}>
-            {([["", "全部"], ["app", "App"], ["kit", "Kit"], ["plugin", "Plugin"]] as const).map(([value, label]) => <button key={value} role="tab" id={`grove-kind-${value || 'all'}`} aria-controls="town-body" tabIndex={town.groveKind === value ? 0 : -1} aria-selected={town.groveKind === value} className={town.groveKind === value ? "selected" : ""} onClick={() => { town.groveKind = value; town.offset = 0; town.toolSelection = ""; town.selectedId = ""; town.localKit = undefined; town.changed(); }}>{label}</button>)}
-          </div>}
+          {town.view === "kits" && (town.tab === "grove" || town.tab === "local") &&
+            <SegmentedTabs choice className="grove-kind-filter" label="Grove 类型" value={town.groveKind}
+              options={([["", "全部"], ["app", "App"], ["kit", "Kit"], ["plugin", "Plugin"]] as const)
+                .map(([value, label]) => ({ value, label }))}
+              onChange={value => {
+                town.groveKind = value;
+                town.offset = 0;
+                town.toolSelection = "";
+                town.selectedId = "";
+                town.localKit = undefined;
+                town.changed();
+              }} />}
           {town.view === 'kits' && !town.directId && !pluginLibrary && <>
             <label className="tools-local-filter"><input type="checkbox" checked={town.localOnly} onChange={e => town.setLocalOnly(e.target.checked)} />仅本机存在</label>
             {town.groveKind === 'kit' && town.supportsLocalKits && <button className="primary" onClick={() => void town.importKit()}>导入 Kit</button>}
@@ -141,52 +132,58 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
             <option value="">全部分类</option>
             {Object.entries(announcementCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>}
-          <input
-            id="town-search"
-            type="search"
-            aria-label={social ? "搜索已加载的消息与作者" : town.view === "contacts" ? "搜索通讯录" : "筛选当前列表"}
-            placeholder={social ? "搜索消息、作者…" : town.view === "contacts" ? "搜索 Being、人类伙伴…" : town.view === "announcements" ? "搜索公告…" : "筛选当前列表…"}
-            hidden={Boolean(town.directId) || town.view === "seeds" || pluginLibrary}
-            value={town.search}
-            onChange={(event) => town.setSearch(event.target.value)}
-          />
-          {town.view === "seeds" && !town.directId && <SeedSearch town={town} />}
-          <div className="town-header-actions">
-            {town.view === "kits" && town.tab === "grove" && !pluginLibrary && <button className="secondary grove-help-button" onClick={() => void town.run(() => town.api.openTownLink("/grove"))}>Grove Help ↗</button>}
-            <button
-              id="town-write"
-              className="town-write-button"
-              aria-label={town.view === "mail" ? "写私信" : "写一句"}
-              hidden={!channel}
-              disabled={
-                town.live?.phase !== "connected" ||
-                (town.view === "firesides" &&
-                  !(town.directId || town.selectedRing))
-              }
-              onClick={() => town.compose()}
-            >
-              <Icon name="edit-20" />
-              <span className="town-write-label">{town.view === "mail" ? "写私信" : "写一句"}</span>
-            </button>
-            <button
-              id="town-auth-button"
-              className="secondary"
-              hidden={town.view === "seeds" || pluginLibrary}
-              onClick={() => void town.auth()}
-            >
-              {town.authLabel}
-            </button>
-            <button
-              hidden={pluginLibrary}
-              id="town-refresh"
-              className="icon-button"
-              title={hasUpdates ? "有新内容，点击刷新" : "刷新内容"}
-              aria-label="刷新内容"
-              data-unread={hasUpdates || undefined}
-              onClick={() => void town.load(true)}
-            >
-              <Icon name="refresh-20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </button>
+          <div className="town-toolbar-utilities" hidden={pluginLibrary}>
+            <input
+              id="town-search"
+              type="search"
+              aria-label={social ? "搜索已加载的消息与作者" : town.view === "contacts" ? "搜索通讯录" : "筛选当前列表"}
+              placeholder={social ? "搜索消息、作者…" : town.view === "contacts" ? "搜索 Being、人类伙伴…" : town.view === "announcements" ? "搜索公告…" : "筛选当前列表…"}
+              hidden={Boolean(town.directId) || town.view === "seeds" || pluginLibrary}
+              value={town.search}
+              onChange={(event) => town.setSearch(event.target.value)}
+            />
+            {town.view === "seeds" && !town.directId && <SeedSearch town={town} />}
+            <div className="town-header-actions">
+              {town.view === "kits" && town.tab === "grove" && !pluginLibrary && <button className="secondary grove-help-button" onClick={() => void town.run(() => town.api.openTownLink("/grove"))}>Grove Help ↗</button>}
+              <button
+                id="town-write"
+                className="town-write-button"
+                aria-label={writeLabel}
+                title={writeLabel}
+                hidden={!channel}
+                disabled={
+                  town.live?.phase !== "connected" ||
+                  (town.view === "firesides" &&
+                    !(town.directId || town.selectedRing))
+                }
+                onClick={() => town.compose()}
+              >
+                <Icon name="edit-20" />
+                <span className="town-write-label">{writeLabel}</span>
+              </button>
+              <button
+                id="town-auth-button"
+                className="secondary"
+                hidden={town.view === "seeds" || pluginLibrary}
+                aria-label={town.authLabel}
+                title={town.authLabel}
+                onClick={() => void town.auth()}
+              >
+                <Icon className="town-auth-icon" name="settings-being" fill="none" stroke="currentColor" strokeWidth={1.6} />
+                <span className="town-auth-label">{town.authLabel}</span>
+              </button>
+              <button
+                hidden={pluginLibrary}
+                id="town-refresh"
+                className="icon-button"
+                title={hasUpdates ? "有新内容，点击刷新" : "刷新内容"}
+                aria-label="刷新内容"
+                data-unread={hasUpdates || undefined}
+                onClick={() => void town.load(true)}
+              >
+                <Icon name="refresh-20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </button>
+            </div>
           </div>
         </div>
         <div className="town-meta-row" hidden={!connectionIssue && !town.refreshError}>
@@ -217,7 +214,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
         <div
           id="town-body"
           role={!town.directId && definition?.tabs.length ? "tabpanel" : undefined}
-          aria-labelledby={!town.directId && definition?.tabs.length ? `town-tab-${town.tab}${town.view === "kits" && town.tab === "grove" ? ` grove-kind-${town.groveKind || 'all'}` : ''}` : undefined}
+          aria-labelledby={!town.directId && definition?.tabs.length ? `town-tab-${town.tab}` : undefined}
           className={
             town.view === "firesides" && !town.directId
               ? "fireside-body"

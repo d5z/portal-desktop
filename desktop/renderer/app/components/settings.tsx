@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { Icon } from '../../shared/icons/icon';
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PermissionPicker } from '../../shared/components/permission-picker';
@@ -26,7 +27,7 @@ const baseSettingsTabs = [
   { id: "work-agents", label: "执行器连接", group: "connection", icon: "lucide-sliders-horizontal" as const },
   { id: "models", label: "模型", group: "workspace", icon: "settings-models" as const },
   { id: "appearance", label: "外观与阅读", group: "workspace", icon: "settings-appearance" as const },
-  { id: "shortcuts", label: "键盘快捷键", group: "workspace", icon: "menu-settings" as const },
+  { id: "shortcuts", label: "键盘快捷键", group: "workspace", icon: "keyboard-20" as const },
   { id: "general", label: "通用", group: "workspace", icon: "menu-settings" as const },
   { id: "apps", label: "应用", group: "extensions", icon: "web-grid" as const },
 ];
@@ -256,9 +257,14 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         </div>}
         <div className="dialog-body settings-home-body settings-inline-body" ref={body} onScroll={event => pageScroll.current.set(pagePath, event.currentTarget.scrollTop)}>
         <div id="settings-panel-plugins" role="tabpanel" aria-labelledby="settings-tab-plugins" hidden={activeTab !== 'plugins'}>
-          <div className="plugin-library-tabs" hidden={Boolean(detailId)} role="tablist" aria-label="设置中的插件类型" onKeyDown={navigateTabs}>
-            {([['town','官方插件'],['dsh','第三方插件']] as const).map(([kind,label]) => <button key={kind} role="tab" id={`settings-plugin-${kind}`} aria-controls={`settings-plugin-content-${kind}`} aria-selected={pluginKind === kind} tabIndex={pluginKind === kind ? 0 : -1} onClick={() => { const change = () => setPluginKind(kind); if (dshRuntime.requestSettingsLeave) dshRuntime.requestSettingsLeave(change); else change(); }}>{label}</button>)}
-          </div>
+          <SegmentedTabs className="plugin-library-tabs" hidden={Boolean(detailId)} label="设置中的插件类型" value={pluginKind}
+            options={([['town', '官方插件'], ['dsh', '第三方插件']] as const)
+              .map(([value, label]) => ({ value, label, id: `settings-plugin-${value}`, controls: `settings-plugin-content-${value}` }))}
+            onChange={value => {
+              const change = () => setPluginKind(value);
+              if (dshRuntime.requestSettingsLeave) dshRuntime.requestSettingsLeave(change);
+              else change();
+            }} />
           <div id="settings-plugin-content-town" role="tabpanel" aria-labelledby="settings-plugin-town" hidden={pluginKind !== 'town'}>
             {townPlugin ? <PluginCard embedded key={townPlugin.manifest.id} model={plugins} plugin={townPlugin} beforeOpen={() => leave(true)} /> : <div className="settings-plugin-list">{plugins.library.plugins.map(plugin => <button className="settings-plugin-link" key={plugin.manifest.id} onClick={() => setTownPluginId(plugin.manifest.id)}>
               <span><strong>{plugin.manifest.name}</strong><small>{plugin.manifest.description}</small></span><Icon name="chevron-right-20" />

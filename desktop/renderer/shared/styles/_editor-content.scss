@@ -12,9 +12,9 @@
   vertical-align: baseline;
   padding: 0 2px;
   margin: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
   line-height: inherit;
   user-select: all;
@@ -52,7 +52,7 @@
 .markdown-input h5,
 .markdown-input h6 {
   margin: 0.7em 0 0.35em;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
   font-weight: 650;
 }
 .markdown-input h1 {
@@ -103,14 +103,14 @@
 .markdown-input code {
   font: 0.9em var(--composer-mono);
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--bg-softer, var(--control));
 }
 .markdown-input pre {
   padding: 12px;
   margin: 0.6em 0;
   white-space: pre-wrap;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-softer, var(--control));
 }
 .markdown-input pre code {

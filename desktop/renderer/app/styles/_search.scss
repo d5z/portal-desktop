@@ -29,7 +29,7 @@
 
 #chat-search-input {
   flex: 1;
-  font-size: 17px;
+  font-size: var(--font-reading);
   min-width: 0;
   padding: 8px 0;
   background: transparent;
@@ -50,10 +50,10 @@
   gap: 12px;
   width: 100%;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   text-align: start;
   color: var(--text);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .chat-search-result:hover {
@@ -74,7 +74,7 @@
   width: 44px;
   height: 44px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--surface);
 }
 
@@ -94,13 +94,13 @@
 }
 
 .search-result-copy strong {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 550;
   overflow-wrap: anywhere;
 }
 
 .search-result-copy > span {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--secondary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -110,14 +110,14 @@
 }
 
 .search-result-copy time {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
 #chat-search-status {
   margin: 10px 0 0;
   padding-inline: 8px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 

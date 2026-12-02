@@ -24,7 +24,7 @@
 }
 
 .subagent-switch-actions button:disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
@@ -51,7 +51,7 @@
 
 .plugin-toolbar h2 {
   margin: 0 auto 0 0;
-  font-size: 17px;
+  font-size: var(--font-reading);
 }
 
 .plugin-library {
@@ -64,7 +64,7 @@
   justify-content: space-between;
   gap: 20px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 18px;
   margin: 16px 0;
   flex-wrap: wrap;
@@ -111,7 +111,7 @@
   gap: 2px;
   min-width: 0;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -123,7 +123,7 @@
 .plugin-command-list small,
 .plugin-command-empty {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .plugin-command-empty:not(:empty) {
@@ -187,7 +187,7 @@
   padding: 10px;
   gap: 8px;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .plugin-sidebar .plugin-frame {
@@ -199,7 +199,7 @@
 
 .plugin-resource-menu {
   position: relative;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .plugin-resource-menu summary {
@@ -220,7 +220,7 @@
   padding: 14px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   box-shadow: 0 8px 24px #0002;
 }
 

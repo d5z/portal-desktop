@@ -3,17 +3,17 @@
 }
 
 .web-page-intro h2 {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 500;
   margin: 0 0 7px;
   color: var(--secondary);
 }
 
 .web-page-intro p {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--ios-secondary);
   margin: 0;
-  line-height: 1.7;
+  line-height: var(--lh-reading);
 }
 
 .ios-list-row {
@@ -46,7 +46,7 @@
 
   .ios-preference-row strong,
   .ios-preference-row label {
-    font-size: 14px;
+    font-size: var(--font-ui);
   }
 }
 
@@ -74,16 +74,16 @@
   width: 64px;
   height: 64px;
   border: 1px solid var(--ios-separator);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
 }
 
 .web-install-preview strong {
-  font-size: 17px;
+  font-size: var(--font-reading);
   font-weight: 600;
 }
 
 .web-install-preview p {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--ios-secondary);
   margin: 7px 0 0;
 }
@@ -91,7 +91,7 @@
 .web-install-steps {
   padding-left: 24px;
   margin: 0 0 24px;
-  font-size: 14px;
+  font-size: var(--font-ui);
   line-height: 1.9;
 }
 
@@ -107,8 +107,8 @@
 
 .web-install-notice {
   color: var(--secondary);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
   padding: 0 4px;
   margin: 12px 0;
 }

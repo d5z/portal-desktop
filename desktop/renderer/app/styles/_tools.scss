@@ -4,7 +4,7 @@
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -49,7 +49,7 @@
 .plugin-view-heading {
   margin-bottom: 10px;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .plugin-view-placement + .plugin-view-placement {
@@ -83,7 +83,7 @@
 }
 
 .plugin-management > span {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--secondary);
 }
 
@@ -138,7 +138,7 @@
 
 .plugin-window-topbar span {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .plugin-window-topbar button {
@@ -172,7 +172,7 @@
 .pagination-page {
   min-width: 84px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 400;
   color: var(--secondary);
   font-variant-numeric: tabular-nums;
@@ -185,7 +185,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--secondary);
 }
@@ -206,13 +206,13 @@
 }
 
 :is(#town-pagination, .plugin-library-pagination) .pagination-arrow:disabled {
-  opacity: 0.3;
+  opacity: var(--opacity-disabled);
 }
 
 .pagination-total {
   grid-column: 3;
   justify-self: end;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -226,33 +226,9 @@
 }
 
 .plugin-library-tabs {
-  display: flex;
+  align-self: flex-start;
   flex: none;
-  gap: 24px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-
-/* Keep the same tabs in the library and the settings dialog. */
-:is(#place-panel, #client-settings-dialog) .plugin-library-tabs > button {
-  flex: none;
-  min-height: 40px;
-  padding: 8px 4px;
-  border-radius: 0;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 13px;
-  line-height: 24px;
-}
-
-:is(#place-panel, #client-settings-dialog) .plugin-library-tabs > button:hover {
-  color: var(--text);
-}
-
-:is(#place-panel, #client-settings-dialog) .plugin-library-tabs > button[aria-selected='true'] {
-  color: var(--text);
-  font-weight: 550;
-  box-shadow: inset 0 -2px var(--accent);
+  margin-bottom: 16px;
 }
 
 .plugin-library > [role='tabpanel']:not([hidden]) {
@@ -287,7 +263,7 @@
   flex: 1 0 100%;
   margin: 0;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .town-plugin-toolbar input[type='search'] {
@@ -307,7 +283,7 @@
 .town-plugin-toolbar > button {
   min-height: 36px;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 
@@ -317,7 +293,7 @@
 
 #place-panel .plugin-library .catalog-item {
   padding: 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   gap: 6px;
 }
 
@@ -326,7 +302,7 @@
 }
 
 #place-panel .plugin-library .catalog-title {
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 /* Remote details already sit inside the catalog's scroll pane. */
@@ -341,7 +317,7 @@
 
 .tools-library .kit-detail > .card-meta {
   margin: 0 0 16px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .tools-library .kit-detail > p:not(.card-meta, .field-help) {
@@ -374,17 +350,7 @@
 .plugin-permissions summary {
   cursor: pointer;
   min-height: 36px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 36px;
   color: var(--secondary);
-}
-
-@media (max-width: 600px) {
-  .plugin-library-tabs {
-    gap: 20px;
-  }
-
-  .plugin-library-tabs button {
-    font-size: 13px;
-  }
 }

@@ -2,7 +2,7 @@
 .options-menu {
   width: 224px;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   transform-origin: top right;
   box-shadow:
     0 14px 44px #15251b18,
@@ -12,8 +12,8 @@
 .options-menu button {
   min-height: 36px;
   padding: 8px 12px;
-  border-radius: 9px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
   transition:
     background-color 120ms ease,
     color 120ms ease;
@@ -41,9 +41,9 @@
   width: min(840px, calc(100vw - 32px));
   height: min(660px, calc(100dvh - 48px));
   max-height: calc(100dvh - 48px);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
 
-  --utility-radius: 12px;
+  --utility-radius: var(--radius-lg);
 }
 
 .settings-group {
@@ -60,7 +60,7 @@
   justify-content: space-between;
   gap: 16px;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .desktop-theme-actions {
@@ -73,10 +73,10 @@
 .desktop-theme-actions :is(button, .desktop-theme-file) {
   padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .desktop-theme-actions :is(button, .desktop-theme-file):hover {
@@ -84,7 +84,7 @@
 }
 
 .desktop-theme-actions button:disabled {
-  opacity: 0.55;
+  opacity: var(--opacity-disabled-secondary);
 }
 
 .desktop-theme-toolbar {
@@ -165,7 +165,7 @@
   width: 34px;
   height: 28px;
   padding: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   cursor: pointer;
 }
 
@@ -209,11 +209,11 @@
   align-items: center;
   justify-content: space-between;
   min-height: 28px;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .reading-setting output {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   color: var(--secondary);
 }
@@ -245,7 +245,7 @@
   height: 14px;
   margin-top: -5px;
   border: 2px solid var(--bg);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
@@ -260,16 +260,16 @@
 
 .reading-setting-footer p {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
   color: var(--muted);
 }
 
 .reading-setting-footer button {
   flex-shrink: 0;
   padding: 6px 8px;
-  border-radius: 7px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -291,14 +291,14 @@
   align-items: center;
   gap: 8px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #chat-history-limit {
   width: 96px;
   height: 36px;
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -314,7 +314,7 @@
 
 .history-setting button[type='submit']:disabled {
   color: var(--muted);
-  opacity: 0.65;
+  opacity: var(--opacity-disabled-secondary);
 }
 
 .general-settings-group {
@@ -329,7 +329,7 @@
   gap: 16px;
   min-height: 40px;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   cursor: pointer;
 }
 
@@ -344,13 +344,13 @@
 .download-setting-info {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .download-setting-info p {
   margin: 6px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -362,16 +362,16 @@
   min-width: 60px;
   padding: 7px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--font-xs);
+  line-height: var(--lh-heading);
 }
 
 .general-setting-help {
   margin: 0 12px 12px;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
   color: var(--muted);
 }
 
@@ -382,7 +382,7 @@
   margin: 0 12px 8px;
   padding: 12px;
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .general-settings-actions {
@@ -391,11 +391,11 @@
 
 .general-settings-group > button {
   margin: 4px 12px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .settings-group h3 {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
   color: var(--muted);
   margin: 0 10px 8px;
@@ -408,9 +408,9 @@
   width: 100%;
   min-height: 40px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text);
 }
 
@@ -424,7 +424,7 @@
 }
 
 .social-avatar {
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: color-mix(in srgb, var(--selected) 65%, var(--control));
 }
 
@@ -443,7 +443,7 @@
 .social-foot .scene-select {
   margin: 0;
   padding: 4px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .social-foot .scene-select:first-of-type {
@@ -463,15 +463,15 @@
   padding: 4px;
   margin: 0 28px 8px;
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .settings-tabs button {
   flex: 1;
   min-height: 34px;
   padding: 6px 8px;
-  border-radius: 9px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
   color: var(--secondary);
   white-space: nowrap;
 }
@@ -502,9 +502,17 @@
   margin-bottom: 20px;
 }
 
+.connector-toolbar-utilities {
+  display: flex;
+  align-items: center;
+  flex: 1 1 200px;
+  min-width: 0;
+  gap: 8px;
+}
+
 .connector-search {
   flex: 1;
-  min-width: 160px;
+  min-width: 0;
 }
 
 .connector-search input {
@@ -512,40 +520,17 @@
   min-height: 38px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
 .connector-runtime-filter {
-  display: inline-flex;
   flex-shrink: 0;
-  align-items: stretch;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--surface);
 }
 
-.connector-runtime-filter button {
-  border: 0;
-  border-right: 1px solid var(--line);
-  padding: 8px 12px;
-  background: transparent;
-  color: var(--secondary);
-}
-
-.connector-runtime-filter button:last-child {
-  border-right: 0;
-}
-
-.connector-runtime-filter button.selected {
-  background: var(--selected);
-  color: var(--text);
-}
-
-.connector-toolbar > button {
+.connector-toolbar-utilities > button {
   padding: 8px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--secondary);
 }
@@ -557,7 +542,7 @@
 .connector-group h3,
 .connector-detail h4 {
   margin: 0 0 12px;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 .connector-grid {
@@ -573,7 +558,7 @@
   width: 42px;
   height: 42px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
   background: var(--control);
   color: var(--accent);
   font-weight: 700;
@@ -590,16 +575,16 @@
 .connector-flow > button {
   flex: 0 0 auto;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .connector-connect-panel {
   margin-top: 18px;
   padding: 20px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--control);
 }
 
@@ -627,7 +612,7 @@
   height: 16px;
   border: 2px solid var(--line);
   border-top-color: var(--accent);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   animation: connector-spin 700ms linear infinite;
 }
 
@@ -646,10 +631,10 @@
 
 .connector-action-row button {
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .connector-empty {
@@ -665,7 +650,7 @@
   max-width: 360px;
   margin: 0 auto 18px;
   color: var(--muted);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .connector-detail {
@@ -681,13 +666,13 @@
 
 .connector-detail-heading h3 {
   margin: 0 0 4px;
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 .connector-detail-heading p {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .connector-account {
@@ -697,7 +682,7 @@
 .connector-account h4 {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 500;
 }
 
@@ -708,7 +693,7 @@
   min-height: 56px;
   padding: 0 16px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
@@ -725,7 +710,7 @@
   margin: 8px 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   text-align: left;
 }
@@ -746,7 +731,7 @@
   margin-top: 20px;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -754,8 +739,8 @@
 .connector-preview ul {
   margin: 8px 0;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
 }
 
 .connector-preview ul {
@@ -766,14 +751,14 @@
   display: grid;
   gap: 5px;
   margin: 14px 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .connector-field input {
   min-height: 36px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 
@@ -786,7 +771,7 @@
   align-items: center;
   gap: 8px;
   margin: 14px 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .connector-preview .primary {
@@ -820,17 +805,17 @@
 }
 
 .connector-tools-heading strong {
-  font-size: 16px;
+  font-size: var(--font-body);
 }
 
 .connector-tools-heading span,
 .connector-tools-chevron {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .connector-tools-chevron {
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 .connector-tool-list {
@@ -878,7 +863,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   color: var(--secondary);
 }
 
@@ -897,7 +882,7 @@
 }
 
 .topbar-icon-button:disabled {
-  opacity: 0.35;
+  opacity: var(--opacity-disabled);
 }
 
 .topbar-icon-button:focus-visible {
@@ -919,7 +904,7 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--accent);
   color: var(--button-text);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 20%, transparent);
@@ -950,7 +935,7 @@
 }
 
 .client-update-install {
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 550;
   line-height: 1;
   white-space: nowrap;
@@ -968,7 +953,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: conic-gradient(currentcolor var(--update-angle, 0deg), color-mix(in srgb, currentcolor 30%, transparent) 0);
 }
 
@@ -976,7 +961,7 @@
   content: '';
   position: absolute;
   inset: 3px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--accent);
 }
 
@@ -1024,9 +1009,9 @@
 .connector-weixin-permissions {
   margin-top: 16px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--control);
-  font-size: 12px;
+  font-size: var(--font-xs);
   overflow-wrap: anywhere;
 }
 
@@ -1089,9 +1074,9 @@
   gap: 9px;
   padding-inline: 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   color: var(--secondary);
-  background: var(--control);
+  background: var(--hover);
 }
 
 .shortcut-settings-toolbar > label svg {
@@ -1101,19 +1086,28 @@
 }
 
 #client-settings-dialog .shortcut-settings-toolbar input {
+  flex: 1;
   min-width: 0;
   padding-inline: 0;
   border: 0;
   background: transparent;
 }
 
-#client-settings-dialog .shortcut-settings-toolbar input:focus-visible {
+#client-settings-dialog .shortcut-settings-toolbar input:focus {
   outline: none;
+  box-shadow: none;
 }
 
-.shortcut-settings-toolbar > label:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.shortcut-settings-toolbar > label:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+@media (forced-colors: active) {
+  .shortcut-settings-toolbar > label:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .shortcut-settings-row {
@@ -1140,7 +1134,7 @@
 .shortcut-settings button {
   min-height: 30px;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   transition: background-color var(--ui-motion-fast) ease, color var(--ui-motion-fast) ease;
 }
 
@@ -1156,7 +1150,7 @@
 .shortcut-settings-detail,
 .shortcut-settings-notice {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .shortcut-settings-detail {
@@ -1177,7 +1171,7 @@
 
 .shortcut-settings kbd {
   padding: 2px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-compact);
   background: var(--selected);
   white-space: nowrap;
 }

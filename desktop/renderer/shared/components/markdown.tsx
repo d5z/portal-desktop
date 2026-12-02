@@ -1,3 +1,4 @@
+import { SegmentedTabs } from './segmented-tabs';
 import { CopyFeedbackIcon } from './copy-feedback';
 import { ChatActionTooltip } from './chat-action-tooltip';
 import { CopyMessage } from './copy-message';
@@ -685,27 +686,16 @@ function MarkdownCodeBlock({ text, language, streaming }: { text: string; langua
     <div className="code-block markdown-code-block">
       <div className="code-lang markdown-code-toolbar">
         <span>{language}</span>
-        <div className="markdown-code-modes" role="group" aria-label="Markdown 显示模式">
-          <button
-            type="button"
-            aria-pressed={mode === "preview"}
-            aria-controls={panelId}
-            onClick={() => setMode("preview")}
-          >
-            预览
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === "source"}
-            aria-controls={panelId}
-            onClick={() => setMode("source")}
-          >
-            源码
-          </button>
+        <div className="markdown-code-modes">
+          <SegmentedTabs label="Markdown 显示模式" value={mode} onChange={setMode}
+            options={[
+              { value: "preview", label: "预览", id: `${panelId}-preview`, controls: panelId },
+              { value: "source", label: "源码", id: `${panelId}-source`, controls: panelId },
+            ]} />
           <CopyCode text={text} />
         </div>
       </div>
-      <div id={panelId} role="region" aria-label={mode === "preview" ? "Markdown 预览" : "Markdown 源码"}>
+      <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${mode}`}>
         {mode === "preview" ? (
           // Code samples inside the document stay as source rather than opening nested previews.
           <ChatMessageMarkdown content={text} streaming={streaming} className="markdown-preview" previewMarkdownCode={false} />

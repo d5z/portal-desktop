@@ -10,10 +10,10 @@
   background: var(--bg);
   color: var(--text);
   padding: 12px 18px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   box-shadow: 0 10px 35px #0003;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
   pointer-events: none;
   -webkit-app-region: no-drag;

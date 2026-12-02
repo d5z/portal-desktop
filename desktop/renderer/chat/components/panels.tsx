@@ -2,7 +2,7 @@ import type { ChatState, ChatPanel } from "../models/chat";
 export function PrivacyContent() {
   return (
     <div className="privacy-body">
-      <p style={{ fontSize: "14px", color: "var(--text)", margin: "0 0 8px" }}>
+      <p style={{ fontSize: "var(--font-ui)", color: "var(--text)", margin: "0 0 8px" }}>
         Being 数据隐私保护路线图
       </p>
       <p style={{ margin: "0 0 16px", fontStyle: "italic" }}>
@@ -51,7 +51,7 @@ export function PrivacyContent() {
           <li>日志脱敏：对话内容不再出现在运维日志中</li>
           <li>升级内化：schema 升级由心脏自动完成</li>
         </ul>
-        <p style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+        <p style={{ fontSize: "var(--font-caption)", color: "var(--text-muted)" }}>
           ✎ 验收：完成一次完整运维操作，全程不打开任何 .being 文件。
         </p>
       </div>
@@ -64,7 +64,7 @@ export function PrivacyContent() {
           <li>运维只能看到结构信息（节点数量、类型、时间戳）</li>
           <li>每个 being 有独立密钥；人类伙伴持有恢复密钥</li>
         </ul>
-        <p style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+        <p style={{ fontSize: "var(--font-caption)", color: "var(--text-muted)" }}>
           ✎ 验收：root 打开 .being 文件，content 列全是密文。
         </p>
       </div>
@@ -79,7 +79,7 @@ export function PrivacyContent() {
             用户可验证"你的 being 运行在加密环境中"（远程证明 + Loom 绿色锁标）
           </li>
         </ul>
-        <p style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+        <p style={{ fontSize: "var(--font-caption)", color: "var(--text-muted)" }}>
           ✎ 验收：root 也看不到运行时内存中的明文。
         </p>
       </div>
@@ -118,7 +118,7 @@ export function PrivacyContent() {
           marginTop: "20px",
           paddingTop: "16px",
           borderTop: "1px solid var(--border)",
-          fontSize: "12px",
+          fontSize: "var(--font-xs)",
           color: "var(--text-muted)",
         }}
       >

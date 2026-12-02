@@ -349,9 +349,9 @@ workTest: try {
     await page.getByRole('dialog',{name:'更多工作操作',exact:true}).getByRole('button',{name,exact:true}).click();
   };
   const openWork=()=>page.getByRole('button',{name:'Work · 工作',exact:true}).click();
-  const workViews=header.getByRole('navigation',{name:'目标与任务',exact:true});
-  const tasksView=workViews.getByRole('button',{name:'任务',exact:true});
-  const goalsView=workViews.getByRole('button',{name:'目标',exact:true});
+  const workViews=header.getByRole('radiogroup',{name:'目标与任务',exact:true});
+  const tasksView=workViews.getByRole('radio',{name:'任务',exact:true});
+  const goalsView=workViews.getByRole('radio',{name:'目标',exact:true});
   const openAllTasks=async()=>{
     if (await tasksView.isVisible()) await tasksView.click();
     else {
@@ -371,10 +371,10 @@ workTest: try {
   assert.equal(await sidebar.isVisible(),false);
   await page.screenshot({path:path.join(output,'goals-empty-wide.png')});
   await page.setViewportSize({width:460,height:720});
-  assert.equal(await goalsView.getAttribute('aria-pressed'),'true');
+  assert.equal(await goalsView.getAttribute('aria-checked'),'true');
   await tasksView.click();
   await page.getByRole('searchbox',{name:'搜索任务',exact:true}).waitFor();
-  assert.equal(await tasksView.getAttribute('aria-pressed'),'true');
+  assert.equal(await tasksView.getAttribute('aria-checked'),'true');
   await goalsView.click();
   await emptyGoals.waitFor();
   await page.screenshot({path:path.join(output,'goals-empty-narrow.png')});
@@ -542,7 +542,7 @@ workTest: try {
   assert.equal(await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).inputValue(),'交付可离线打开的 D5 官网原型');
   await orchestration.getByRole('textbox',{name:'执行指令',exact:true}).fill('');
   await page.setViewportSize({width:1280,height:1000});
-  await orchestration.getByRole('button',{name:'自定义任务',exact:true}).click();
+  await orchestration.getByRole('radio',{name:'自定义任务',exact:true}).click();
   const canvas=orchestration.getByRole('region',{name:'Being 工作计划'});
   await canvas.getByLabel('计划标题').fill('搭建 D5 渲染器官网');
   await canvas.getByRole('button',{name:'添加步骤'}).click();
@@ -559,7 +559,7 @@ workTest: try {
   await stepEditor.getByRole('button',{name:'保存'}).click();
   await canvas.getByRole('button',{name:'编排画布'}).click();
   await canvas.screenshot({path:path.join(output,'d5-work-plan.png')});
-  await orchestration.getByRole('button',{name:'项目规则',exact:true}).click();
+  await orchestration.getByRole('radio',{name:'项目规则',exact:true}).click();
   await workflowReviewer.selectOption('');
   await workflowExecutor.selectOption('');
   assert.deepEqual(await saveWorkflow(),{executor:'',portalCallback:false});

@@ -10,10 +10,11 @@
   /* Keep programmatic focus jumps above the floating composer and its Muse-like gap. */
   scroll-padding-bottom: max(160px, calc(var(--chat-composer-height, 99px) + 60px));
   /* Fade the transcript above the composer and keep its entire bottom area clear. */
+  --transcript-clear-edge: calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom));
   mask-image: linear-gradient(
     to top,
-    transparent calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom)),
-    #000 calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom) + 20px)
+    transparent var(--transcript-clear-edge),
+    #000 calc(var(--transcript-clear-edge) + var(--fade-reading-edge))
   );
 }
 
@@ -32,7 +33,7 @@
 .message.being .content,
 .message.user .content {
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   box-shadow: none;
 }
 

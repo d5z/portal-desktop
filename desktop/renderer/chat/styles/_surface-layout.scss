@@ -26,12 +26,12 @@
   z-index: 1000;
   padding: 8px 13px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-soft);
   color: var(--text);
   font-family: inherit;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
   box-shadow: 0 4px 18px #0002;
   cursor: pointer;
 }
@@ -55,13 +55,13 @@
 
 /* The conversation belongs to the same shared place as the reading surfaces. */
 .message.user .content {
-  border-radius: 15px 15px 4px;
+  border-radius: var(--radius-xl) var(--radius-xl) var(--radius-xs);
   background: var(--bg-softer);
 }
 
 #input-area {
   background: var(--bg-soft);
-  border-radius: 12px 12px 4px;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs);
 }
 
 /* A writing surface, with the town just a small gesture away. */
@@ -87,11 +87,11 @@
 
 .message.user .meta {
   margin: 7px 14px 0 0;
-  font-size: 10px;
+  font-size: var(--font-2xs);
 }
 
 .message .meta {
-  font-size: 10px;
+  font-size: var(--font-2xs);
   opacity: 0.65;
 }
 
@@ -166,7 +166,7 @@
   flex-wrap: wrap;
   gap: 6px 12px;
   margin: 8px 0 16px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 
   button {
     max-width: 100%;
@@ -220,7 +220,7 @@
   min-width: 32px;
   min-height: 32px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 0;
   line-height: 1;
   color: var(--text-dim);
@@ -270,11 +270,11 @@ button:focus-visible {
   margin: 0 0 3px;
   padding: 3px 5px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--text-muted);
   text-align: left;
-  font: 13px/1.6 var(--font-sans);
+  font: var(--font-sm) / var(--lh-body) var(--font-sans);
   cursor: pointer;
 }
 

@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { WeixinPairing } from './weixin-pairing';
 import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
@@ -749,11 +750,13 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
 
   return <section className="connector-settings" aria-label="应用">
     {!selected && <div className="connector-toolbar">
-      <div className="connector-runtime-filter" role="tablist" aria-label="Kit 运行环境">
-        {([['all', '全部'], ['local', '本地'], ['cloud', '云端']] as const).map(([value, label]) => <button key={value} role="tab" type="button" aria-selected={runtimeFilter === value} className={runtimeFilter === value ? 'selected' : ''} onClick={() => setRuntimeFilter(value)}>{label}</button>)}
+      <SegmentedTabs choice className="connector-runtime-filter" label="Kit 运行环境" value={runtimeFilter}
+        options={([['all', '全部'], ['local', '本地'], ['cloud', '云端']] as const).map(([value, label]) => ({ value, label }))}
+        onChange={setRuntimeFilter} />
+      <div className="connector-toolbar-utilities">
+        <label className="connector-search"><Icon className="connector-line-icon" name="search-20" aria-hidden="true" /><input aria-label="搜索应用" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void load(); }} placeholder="搜索应用" /></label>
+        <button className="connector-refresh" type="button" aria-label="刷新" title="刷新应用" onClick={() => { void load(); }} disabled={catalogLoading} aria-busy={catalogLoading}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button>
       </div>
-      <label className="connector-search"><Icon className="connector-line-icon" name="search-20" aria-hidden="true" /><input aria-label="搜索应用" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void load(); }} placeholder="搜索应用" /></label>
-      <button className="connector-refresh" type="button" aria-label="刷新" title="刷新应用" onClick={() => { void load(); }} disabled={catalogLoading} aria-busy={catalogLoading}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button>
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {catalogError && <p className="form-error" role="alert">{catalogError}</p>}

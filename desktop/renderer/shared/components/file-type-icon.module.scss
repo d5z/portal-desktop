@@ -4,7 +4,7 @@
   flex: none;
   width: 40px;
   height: 44px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, currentcolor 10%, transparent);
 }
 

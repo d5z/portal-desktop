@@ -37,7 +37,8 @@ export function ShortcutSettings() {
 
   return <section className="shortcut-settings" aria-label="键盘快捷键设置">
     <div className="shortcut-settings-toolbar">
-      <label><Icon name="search-20" aria-hidden="true" /><input ref={searchInput} aria-label="搜索快捷键" placeholder="搜索快捷键" value={query}
+      <label><Icon name="search-20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden="true" />
+        <input ref={searchInput} type="search" aria-label="搜索快捷键" placeholder="搜索快捷键" value={query}
         onChange={event => { setQuery(event.target.value); setRecording(undefined); }} /></label>
       <button type="button" disabled={!Object.keys(bindings).length}
         onClick={() => update(() => { resetShortcuts(); searchInput.current?.focus(); }, '已恢复全部默认快捷键。')}>恢复全部默认</button>

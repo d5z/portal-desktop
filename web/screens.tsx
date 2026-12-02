@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-tabs';
 import { Icon, type IconName } from "../desktop/renderer/shared/icons/web";
 import { InstallApp } from "./install-app";
 import type { InstallController } from "./install";
@@ -301,22 +302,11 @@ export function SettingsPage({
             <Icon name="sun" />
           </span>
           <strong>外观</strong>
-          <div className="ios-segment" role="group" aria-label="外观主题">
-            <button
-              aria-pressed={theme === "light"}
-              onClick={() => setTheme("light")}
-            >
-              <Icon name="sun" size={16} />
-              浅色
-            </button>
-            <button
-              aria-pressed={theme === "dark"}
-              onClick={() => setTheme("dark")}
-            >
-              <Icon name="moon" size={16} />
-              深色
-            </button>
-          </div>
+          <SegmentedTabs choice label="外观主题" value={theme} onChange={setTheme}
+            options={[
+              { value: "light", label: <><Icon name="sun" size={16} />浅色</> },
+              { value: "dark", label: <><Icon name="moon" size={16} />深色</> },
+            ]} />
         </div>
         <div className="ios-preference-row">
           <span className="ios-icon-tile orange">

@@ -14,11 +14,11 @@
   background: var(--chat-menu-surface, var(--bg));
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--chat-menu-shadow, 0 5px 14px #0002);
   font-family: inherit;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
 
   &[data-extra-actions] {
     width: min(248px, calc(100vw - 16px));
@@ -32,7 +32,7 @@
 }
 
 .info time {
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 :global(:root[data-chat-host='desktop']) .menu {
@@ -101,11 +101,11 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 1001;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 8px 14px;
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 4px 20px #0002;
-  font-size: 12px;
+  font-size: var(--font-xs);
   pointer-events: none;
 }

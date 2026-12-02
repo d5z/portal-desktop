@@ -1,6 +1,5 @@
 /* Shared selected treatments: raised segments and clearly marked list rows. */
-#place-panel .segmented button.selected,
-:is(.settings-tabs, .being-tabs, .model-targets) button[aria-selected='true'],
+.settings-tabs button[aria-selected='true'],
 :is(.theme-options, .chat-session-scope) button[aria-pressed='true'] {
   background: var(--selection-face);
   color: var(--text);
@@ -18,20 +17,10 @@
     inset 0 0 0 1px var(--selection-edge);
 }
 
-body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
-  #place-panel
-  .feed-relations
-  button.selected {
-  background: var(--selection-row);
-  color: var(--text);
-  font-weight: 550;
-  box-shadow: inset 0 0 0 1px var(--selection-edge);
-}
-
 /* Shared feed selection never changes the message geometry or hugs its text. */
 #place-panel .social-message:is(.scene-selected, :focus-visible) {
   background: var(--feed-tint, var(--selection-row));
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   box-shadow: inset 3px 0 0 var(--feed-action, var(--selection-mark));
   border-bottom-color: transparent;
 }
@@ -49,9 +38,9 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 #place-panel .social-foot .scene-select {
   min-height: 30px;
   padding: 5px 11px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   border-color: var(--line);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 #place-panel .social-foot .scene-select:hover {
@@ -79,7 +68,7 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   background: var(--bg);
   color: var(--text);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   box-shadow: var(--popover-shadow);
 }
 
@@ -93,12 +82,12 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 }
 
 .rail-more-panel header strong {
-  font-size: 15px;
+  font-size: var(--font-md);
 }
 
 .rail-more-panel header p {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -109,7 +98,7 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   width: 28px;
   height: 28px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   color: var(--secondary);
 }
 
@@ -134,7 +123,7 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   flex: 1;
   min-width: 0;
   padding: 11px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   text-align: left;
   color: var(--text);
 }
@@ -171,7 +160,7 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   width: 6px;
   height: 6px;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--accent, #329260);
 }
 
@@ -181,7 +170,7 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--secondary);
   transition:
     background-color var(--ui-motion-fast) ease,

@@ -44,7 +44,7 @@
 .iui-design-surface-outline,
 .iui-design-surface-accent {
   padding: 20px;
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
 }
 
 .iui-design-surface-soft {
@@ -134,16 +134,16 @@
 }
 
 .iui-design-size-small > .iui-text {
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .iui-design-size-large > .iui-text {
-  font-size: 20px;
+  font-size: var(--font-heading);
   line-height: 1.55;
 }
 
 .iui-design-size-small > .iui-metric output {
-  font-size: 24px;
+  font-size: var(--font-xl);
 }
 
 .iui-design-size-large > .iui-metric output {
@@ -155,9 +155,9 @@
   display: inline-flex;
   max-width: 100%;
   padding: 5px 10px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, currentcolor 6%, transparent);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 600;
 }
 
@@ -177,19 +177,19 @@
   width: 100%;
   height: 8px;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--bg-softer);
 }
 
 .iui-progress progress::-webkit-progress-bar {
   background: var(--bg-softer);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
 }
 
 .iui-progress progress::-webkit-progress-value {
   background: var(--accent, #427db0);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
 }
 
 .iui-choice {
@@ -212,7 +212,7 @@
   gap: 12px;
   padding: 15px 16px;
   border: 1px solid color-mix(in srgb, currentcolor 13%, transparent);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   cursor: pointer;
 }
 
@@ -234,7 +234,7 @@
 .iui-choice small {
   margin-top: 4px;
   opacity: 0.7;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .iui-choice > label:focus-within {
@@ -299,7 +299,7 @@
 
 .iui-hero > small {
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: var(--font-caption);
   letter-spacing: 0.06em;
 }
 
@@ -312,14 +312,14 @@
 
 .iui-hero > p {
   color: var(--text-dim);
-  font-size: 14px;
+  font-size: var(--font-ui);
   line-height: 1.65;
 }
 
 .iui-metric output small {
   display: block;
   margin-top: 3px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-dim);
@@ -327,9 +327,9 @@
 
 .iui-metric > p {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-dim);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .iui-stepper-range {
@@ -352,12 +352,12 @@
 .intelligent-ui .iui-stepper-range button {
   width: 30px;
   height: 30px;
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 .iui-stepper-range output {
   min-width: 26px;
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 .iui-segments-quiet {
@@ -372,7 +372,7 @@
   background: transparent;
   color: var(--text-dim);
   padding: 10px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .intelligent-ui .iui-segments-quiet > button[aria-pressed='true'] {
@@ -391,8 +391,8 @@
 }
 
 .iui-checklist-heading > button {
-  border-radius: 99px;
-  font-size: 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-xs);
   padding: 5px 10px;
 }
 
@@ -404,7 +404,7 @@
 
 .iui-task-group > h5 {
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
   margin: 18px 0 4px;
 }
@@ -429,7 +429,7 @@
 .iui-task-value {
   margin-left: auto;
   align-self: center;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -460,24 +460,24 @@
 .iui-timeline-number {
   flex: 0 0 22px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 22px;
 }
 
 .iui-callout {
   padding: 16px 18px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--bg-soft);
 }
 
 .iui-callout > strong {
   display: block;
-  font-size: 13px;
+  font-size: var(--font-sm);
   margin-bottom: 6px;
 }
 
 .iui-callout > p {
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 1.65;
   color: var(--text-dim);
 }
@@ -487,11 +487,11 @@
   justify-self: stretch;
   padding: 12px 18px;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--text);
   color: var(--bg);
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 .intelligent-ui .iui-button-primary:hover:not(:disabled) {
@@ -501,7 +501,7 @@
 }
 
 .intelligent-ui .iui-button-primary:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-disabled);
 }
 
 .intelligent-ui .iui-button-quiet {
@@ -532,15 +532,15 @@
 
   .iui-summary-grid > .iui-composition {
     padding: 12px 10px;
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
   }
 
   .iui-summary-grid .iui-metric > span {
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
 
   .iui-summary-grid .iui-metric output {
-    font-size: 22px;
+    font-size: var(--font-title);
   }
 
   .iui-checklist-heading > div {
@@ -563,12 +563,12 @@
   margin: 0;
   border: 0;
   padding: 10px 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--text, #242424);
   color: var(--bg, #fff);
   box-shadow: 0 4px 20px #0002;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
   text-align: center;
   pointer-events: none;
   overflow-wrap: anywhere;
@@ -608,7 +608,7 @@
   height: 52px;
   margin: 0 auto 17px;
   border: 1px solid var(--accent-border);
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   background: var(--accent-tint);
   color: var(--accent);
 }
@@ -623,9 +623,9 @@
 }
 
 .scene-loading-heading h2 {
-  font-size: 17px;
+  font-size: var(--font-reading);
   font-weight: 550;
-  line-height: 1.6;
+  line-height: var(--lh-body);
   letter-spacing: 0.03em;
   color: var(--text);
 }
@@ -636,8 +636,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
   color: var(--text-dim);
 }
 
@@ -669,7 +669,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 17px 20px;
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   border: 1px solid var(--border);
   background: var(--bg-soft);
 }
@@ -677,18 +677,18 @@
 .scene-loading-sent .scene-loading-bubble {
   border-color: transparent;
   background: var(--accent-tint);
-  border-bottom-right-radius: 6px;
+  border-bottom-right-radius: var(--radius-compact);
 }
 
 .scene-loading-reply .scene-loading-bubble {
-  border-bottom-left-radius: 6px;
+  border-bottom-left-radius: var(--radius-compact);
 }
 
 .scene-loading-bubble i,
 .scene-loading-author {
   display: block;
   height: 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: currentcolor;
   color: var(--text-ghost);
   opacity: 0.65;
@@ -752,7 +752,7 @@
   .scene-loading-mark {
     width: 42px;
     height: 42px;
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     margin-bottom: 12px;
   }
 
@@ -783,11 +783,11 @@
   align-self: flex-start;
   padding: 9px 14px;
   border: 1px solid var(--border);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text-dim);
   box-shadow: 0 3px 14px #0000000d;
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 20px;
 }
 
@@ -796,7 +796,7 @@
   height: 13px;
   border: 2px solid var(--border);
   border-top-color: var(--text-dim);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   animation: chat-refresh-spin 0.8s linear infinite;
 }
 
@@ -819,10 +819,10 @@
   margin: 0 12px 8px;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--text);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .iui-context-target > span {
@@ -836,11 +836,11 @@
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 :root[data-chat-host='desktop'] {
@@ -852,12 +852,12 @@
 
   .scene-loading-bubble {
     border: 0;
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
     background: var(--chat-being-bubble);
   }
 
   .scene-loading-sent .scene-loading-bubble {
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
     background: color-mix(in srgb, var(--chat-action) 12%, var(--chat-being-bubble));
 
     i {
@@ -867,7 +867,7 @@
   }
 
   .scene-loading-reply .scene-loading-bubble {
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
   }
 
   .chat-refresh-status {
@@ -875,6 +875,6 @@
     border-color: var(--chat-edge);
     background: var(--chat-menu-surface);
     box-shadow: var(--chat-menu-shadow);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
