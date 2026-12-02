@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { useEffect, useState } from 'react';
 import { TownModel, str } from '../models/town';
 import { CatalogDetail, LocalKitDetail, Pagination } from './catalog';
@@ -33,7 +34,10 @@ function PluginLibrary({ town }: { town: TownModel }) {
 
 function ToolCatalog({ town }: { town: TownModel }) {
   const { items: visible } = toolPage(town);
-  const filtered = town.search || town.groveStatus || town.localOnly || ['app', 'kit'].includes(town.groveKind);
+  const search = town.search.trim();
+  const plugin = town.groveKind === 'plugin';
+  const stage = !plugin && !town.localOnly && Boolean(town.groveStatus);
+  const filtered = stage || town.localOnly || (!plugin && Boolean(town.groveKind));
   const selected = town.toolSelection;
   const entry = visible.find(item => item.key === selected) || (town.localKit ? visible.find(item => item.kit?.name === town.localKit?.name) : undefined) || visible[0];
   const remoteId = entry?.remote && !entry.kit && !entry.plugin ? str(entry.remote.id) : undefined;
@@ -61,10 +65,20 @@ function ToolCatalog({ town }: { town: TownModel }) {
         </button>)}
         {!visible.length && (town.loading && !town.localOnly
           ? <p className="empty-inline" role="status">正在读取 Grove…</p>
-          : <div className="feed-empty">
-            <strong>{filtered ? '没有符合筛选条件的工具。' : '工具库暂无内容'}</strong>
-            <p>{filtered ? '试试其他关键词或筛选条件。' : '刷新后再查看 Grove 工具。'}</p>
-          </div>)}
+          : !town.error || town.localOnly ? <EmptyResults
+            title={search || filtered ? (plugin ? '没有匹配的插件' : '没有匹配的工具') : plugin ? '暂无官方插件' : '工具库暂无内容'}
+            description={search || filtered ? '试试其他关键词或筛选条件。' : '有可用内容时，会显示在这里。'}
+            icon={search || filtered ? undefined : 'rail-kits'}
+            action={search || filtered ? {
+              label: filtered ? (search ? '清除搜索与筛选' : '清除筛选') : '清除搜索',
+              onClick: () => {
+                if (!plugin) { town.groveKind = ''; town.groveStatus = ''; }
+                town.setSearch('');
+                if (town.localOnly) town.setLocalOnly(false);
+                else if (stage) void town.load();
+              },
+            } : undefined}
+          /> : null)}
       </div>
       <div className="catalog-detail">
         {entry?.plugin && town.plugins ? <PluginCard model={town.plugins} plugin={entry.plugin} /> : entry?.kit ? <LocalKitDetail town={town} kit={entry.kit} /> : entry?.remote ? <CatalogDetail key={remoteId} town={town} expectedId={remoteId} /> : entry?.app ? <><h2>{entry.name}</h2><p>{entry.description}</p><code className="local-path">{entry.app.path}</code></> : <p className="detail-placeholder">选择工具，查看详情与可用操作。</p>}

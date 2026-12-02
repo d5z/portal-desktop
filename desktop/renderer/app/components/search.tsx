@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { Icon } from '../../shared/icons/icon';
 import { useEffect, useRef } from "react";
 import type { AppModel } from "../models/app";
@@ -121,10 +122,13 @@ export function ChatSearch({ model }: { model: AppModel }) {
           </div>
         ))}
       </div>
-      <p id="chat-search-status" role="status">
-        {!query ? '搜索你与 Being 的对话内容' : app.searchError || (app.searchLoading ? `正在搜索全部历史… 已找到 ${matches.length} 条` : matches.length ? `${matches.length === 200 ? '最近 200' : matches.length} 条匹配消息` : '没有匹配的对话内容')}
+      {query && !app.searchLoading && !app.searchError && !matches.length
+        ? <EmptyResults compact title="没有匹配的对话内容" description="试试消息正文中的其他关键词。"
+          action={{ label: '清除搜索', onClick: () => { app.search = ''; app.changed(); input.current?.focus(); } }} />
+        : <p id="chat-search-status" role="status">
+        {!query ? '搜索你与 Being 的对话内容' : app.searchError || (app.searchLoading ? `正在搜索全部历史… 已找到 ${matches.length} 条` : `${matches.length === 200 ? '最近 200' : matches.length} 条匹配消息`)}
         {app.searchError && <button className="text-button" onClick={()=>app.post({type:'beings:search-request',query:app.search})}>重试</button>}
-      </p>
+      </p>}
     </Dialog>
   );
 }

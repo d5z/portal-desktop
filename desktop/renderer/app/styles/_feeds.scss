@@ -201,25 +201,6 @@
   margin-top: 6px;
 }
 
-.feed-empty {
-  text-align: center;
-  padding: clamp(24px, 7vh, 56px) 16px;
-  color: var(--secondary);
-  font-size: var(--font-sm);
-}
-
-.feed-empty strong {
-  font-size: var(--font-md);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.feed-empty p {
-  font-size: var(--font-sm);
-  line-height: var(--lh-body);
-  margin: 6px 0 0;
-}
-
 .fireside-layout {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
@@ -1672,10 +1653,6 @@ html[data-theme='dark'] .mentions-me .social-avatar {
 
 #place-panel .seed-catalog .seed-intro {
   flex-shrink: 0;
-}
-
-#place-panel .seed-catalog .feed-empty {
-  margin: auto;
 }
 
 .seed-search {

@@ -1,3 +1,4 @@
+import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
 import { useEffect, useRef, useState } from "react";
 import { installWebViewport } from "./viewport";
 import { Town } from "../desktop/renderer/town/page";
@@ -363,6 +364,8 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const activeTab = primaryTab(route.view);
   const home = tabs.some((tab) => tab.view === route.view);
   const themedLogo = theme === "dark" ? logoWhite : logo;
+  const searchTerm = search.trim().toLocaleLowerCase();
+  const searchMatches = entries.filter(entry => entry.text.toLocaleLowerCase().includes(searchTerm));
   return (
     <div
       className="web-app"
@@ -654,13 +657,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
             选择结果可查看原对话。
           </p>
           <div className="web-search-results">
-            {entries
-              .filter((entry) =>
-                entry.text
-                  .toLocaleLowerCase()
-                  .includes(search.toLocaleLowerCase()),
-              )
-              .map((entry) => (
+            {searchMatches.map((entry) => (
                 <button
                   key={entry.id}
                   onClick={() => {
@@ -674,11 +671,10 @@ export function WebApp({ installation }: { installation: InstallController }) {
                   {entry.text}
                 </button>
               ))}
-            {!entries.some((entry) =>
-              entry.text
-                .toLocaleLowerCase()
-                .includes(search.toLocaleLowerCase()),
-            ) && <p className="field-help">没有找到匹配的对话。</p>}
+            {!searchMatches.length && (searchTerm
+              ? <EmptyResults compact title="没有匹配的对话内容" description="试试消息正文中的其他关键词。"
+                action={{ label: "清除搜索", onClick: () => setSearch("") }} />
+              : <EmptyResults compact title="搜索对话内容" description="输入关键词，查找你与 Being 的消息。" />)}
           </div>
         </div>
       </Dialog>

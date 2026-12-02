@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { isContextMenuShortcut, shortcutAria, shortcuts } from '../../shared/shortcuts';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
@@ -156,7 +157,12 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
       {viewControls}
     </div>
     <section role="tabpanel" id={`${tabId}-recent`} aria-labelledby={`${tabId}-recent-tab`} hidden={tab !== 'recent'}>
-      {!recentEntries.length && <p className={styles.recentEmpty}>{recentSearch ? '没有匹配的文件。' : '打开本机或云电脑中的文件后，会显示在这里。'}</p>}
+      {!recentEntries.length && <EmptyResults
+        title={recentSearch ? '没有匹配的文件' : '暂无最近文件'}
+        description={recentSearch ? '试试文件名的其他部分。' : '打开本机或云电脑中的文件后，会显示在这里。'}
+        icon={recentSearch ? undefined : 'chat-file'}
+        action={recentSearch ? { label: '清除搜索', onClick: () => { setRecentQuery(''); fileSearch.current?.focus(); } } : undefined}
+      />}
       <ul className={styles.fileGrid} data-layout={view} aria-label="最近的文件">{recentEntries.map(entry => <motion.li {...tileMotion} className={styles.tile} key={`${entry.source}:${entry.path}`}
         {...menuTrigger(entry.name, [
           entry.source === 'local' ? !!openLocal && { label: '打开', icon: 'chat-file', run: () => openLocal(entry.path) }
@@ -186,13 +192,12 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
       </div>
       {active && tab === 'workspace' && <ConnectorWorkspaceImports />}
     {model.error && <div className={styles.feedback} role="alert"><p>{model.error}</p><div><button type="button" disabled={model.loading || model.busy} onClick={() => void model.load()}>重试</button><button type="button" onClick={onConnect}>前往电脑栏</button></div></div>}
-    {workspaceReady && !entries.length && <motion.div className={styles.empty}
-      initial={workspaceSearch || reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.12 }}>
-      <Icon name="lucide-folder" />
-      <strong>{workspaceSearch ? '没有匹配的文件' : '这个文件夹还是空的'}</strong>
-      <p>{workspaceSearch ? '试试其他名称，或清除搜索。' : 'Being 生成的文件会出现在这里。'}</p>
-      {workspaceSearch && <button type="button" onClick={() => { setWorkspaceQuery(''); fileSearch.current?.focus(); }}>清除搜索</button>}
-    </motion.div>}
+    {workspaceReady && !model.error && !entries.length && <EmptyResults
+      title={workspaceSearch ? '没有匹配的文件' : '这个文件夹还是空的'}
+      description={workspaceSearch ? '试试当前文件夹中文件名的其他部分。' : 'Being 生成的文件会出现在这里。'}
+      icon={workspaceSearch ? undefined : 'lucide-folder'}
+      action={workspaceSearch ? { label: '清除搜索', onClick: () => { setWorkspaceQuery(''); fileSearch.current?.focus(); } } : undefined}
+    />}
     <ul className={styles.fileGrid} data-layout={view} aria-label="工作区文件" aria-busy={model.loading}>{entries.map(entry => (
       <motion.li {...tileMotion} className={`${styles.tile} ${entry.type === 'directory' ? styles.folderTile : ''}`} key={entry.path}
         {...menuTrigger(entry.name, model.busy ? [] : entry.type === 'directory'

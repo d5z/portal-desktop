@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { Icon } from '../../shared/icons/icon';
 import { catalogPage } from '../models/pagination';
 import { useEffect, useRef, useState } from "react";
@@ -115,6 +116,8 @@ export function Announcements({ town, data }: { town: TownModel; data: Data }) {
   const selected = useRef<HTMLButtonElement>(null);
   useEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }); }, [town.selectedId]);
   const entries = catalogPage(town, data).items;
+  const searching = Boolean(town.search.trim());
+  const category = Boolean(town.announcementCategory);
   return <div className="catalog-split announcement-board">
     <div className="catalog-list" aria-label="公告列表">
       {entries.map(entry => <button key={str(entry.id)}
@@ -127,7 +130,19 @@ export function Announcements({ town, data }: { town: TownModel; data: Data }) {
         <span className="card-meta">{name(entry)} · {date(entry.created_at)}</span>
         <p className="announcement-excerpt">{markdownText(str(entry.content)).slice(0, 140)}</p>
       </button>)}
-      {!entries.length && <p className="empty-inline">{town.search ? "没有符合搜索的公告。" : "暂无符合条件的公告。"}</p>}
+      {!entries.length && <EmptyResults
+        title={searching || category ? "没有匹配的公告" : town.tab === "history" ? "暂无历史公告" : "暂无当前公告"}
+        description={searching || category ? "换个关键词，或查看全部分类。" : "有公告时，会显示在这里。"}
+        icon={searching || category ? undefined : "rail-announcements"}
+        action={searching || category ? {
+          label: category ? (searching ? "清除搜索与筛选" : "清除筛选") : "清除搜索",
+          onClick: () => {
+            if (category) town.announcementCategory = "";
+            town.setSearch("");
+            if (category) void town.load();
+          },
+        } : undefined}
+      />}
     </div>
     <AnnouncementDetail town={town} />
   </div>;
@@ -196,7 +211,10 @@ export function Contacts({ town, data }: { town: TownModel; data: Data }) {
           </div>
         </article>;
       })}
-      {!entries.length && <p className="empty-inline">{town.search ? "没有找到匹配的 Being 或人类伙伴。" : "还没有公开的通讯录登记。"}</p>}
+      {!entries.length && (town.search.trim()
+        ? <EmptyResults title="没有匹配的联系人" description="试试 Being 名称、人类伙伴名称或 Town ID。"
+          action={{ label: "清除搜索", onClick: () => town.setSearch("") }} />
+        : <EmptyResults title="暂无公开的通讯录登记" description="公开登记的 Being 和人类伙伴会显示在这里。" icon="rail-contacts" />)}
     </div>
     {declaration && <ContactDeclaration town={town} identity={declaration} close={() => setDeclaration(null)} />}
   </div>;

@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import type { SettingsDetail } from "../../shared/components/settings-surface";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChatRuntime, ChatState, ConfigResult } from "../models/chat";
@@ -834,10 +835,11 @@ export function BeingModelSettings({
                       正在读取模型…
                     </p>
                   ) : !matches.length ? (
-                    <div className="model-empty">
-                      {tokens.length && list.models.length
-                        ? "没有匹配的模型，试试其他名称。"
-                        : "这条线路没有返回模型。"}
+                    tokens.length && list.models.length
+                      ? <EmptyResults compact title="没有匹配的模型" description="试试其他模型名称或 ID。"
+                        action={{ label: "清除搜索", onClick: () => { setQuery(""); searchInput.current?.focus(); } }} />
+                      : <div className="model-empty">
+                      这条线路没有返回模型。
                       <button
                         type="button"
                         className="llm-custom-link"

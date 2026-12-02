@@ -380,53 +380,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.recentEmpty,
-.empty {
-  border-radius: var(--utility-radius);
-  background: var(--neutral-card);
-}
-
-.empty {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  align-items: start;
-  gap: 5px 12px;
-  padding: 20px 12px;
-  text-align: left;
-
-  > svg {
-    grid-row: 1 / 3;
-    width: 27px;
-    height: 27px;
-    margin-top: 2px;
-    color: var(--secondary);
-  }
-
-  strong {
-    font-size: var(--font-sm);
-    font-weight: 500;
-    line-height: var(--lh-body);
-  }
-
-  p {
-    grid-column: 2;
-    margin: 0;
-    font-size: var(--font-xs);
-    line-height: var(--lh-reading);
-    color: var(--secondary);
-  }
-
-  button {
-    grid-column: 2;
-    justify-self: start;
-    margin-top: 5px;
-    padding: 5px 8px;
-    border-radius: var(--radius-compact);
-    background: var(--surface);
-    font-size: var(--font-xs);
-  }
-}
-
 .previewFeedback {
   margin: 0;
   padding: 12px 20px;
@@ -515,14 +468,6 @@
     gap: 6px;
     margin-bottom: 9px;
   }
-}
-
-.recentEmpty {
-  margin: 12px 0;
-  padding: 16px 12px;
-  color: var(--secondary);
-  font-size: var(--font-xs);
-  line-height: var(--lh-reading);
 }
 
 .fileSource {

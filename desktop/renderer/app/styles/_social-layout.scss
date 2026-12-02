@@ -216,11 +216,6 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
     padding: 8px 12px;
   }
 
-  #place-panel .fireside-rooms .empty-inline {
-    grid-column: 1/-1;
-    padding: 8px;
-  }
-
   #place-panel.central-place .town-content {
     padding: 8px 18px 20px;
   }

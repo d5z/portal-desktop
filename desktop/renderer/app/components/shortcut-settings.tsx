@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { useRef, useState } from 'react';
 import { Icon } from '../../shared/icons/icon';
 import {
@@ -97,6 +98,7 @@ export function ShortcutSettings() {
         <div className="shortcut-settings-actions">{row.keys.map(key => <kbd key={key}>{shortcutLabel(key)}</kbd>)}</div>
       </div>)}
     </div></section>}
-    {!rows.length && !pluginRows.length && <p className="shortcut-settings-detail">未找到匹配的快捷键。</p>}
+    {!rows.length && !pluginRows.length && <EmptyResults title="没有匹配的快捷键" description="试试按操作名称或键位搜索。"
+      action={{ label: '清除搜索', onClick: () => setQuery('') }} />}
   </section>;
 }

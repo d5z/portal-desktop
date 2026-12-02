@@ -2117,12 +2117,6 @@ html[data-theme='dark'] .town-logo-light {
   padding-top: 16px;
 }
 
-#client-settings-dialog .settings-tabs-empty {
-  margin: 12px 8px;
-  color: var(--secondary);
-  font-size: var(--font-xs);
-}
-
 @media (max-width: 720px) {
   #client-settings-dialog .client-settings-content > .dialog-heading {
     display: flex;
