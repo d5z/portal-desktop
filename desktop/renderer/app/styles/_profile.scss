@@ -224,44 +224,6 @@
   font-weight: 550;
 }
 
-:root[data-theme='dark']
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ) {
-  background: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-:root[data-theme='dark']
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):not(:checked)::before {
-  background: var(--text);
-}
-
-:root[data-theme='dark']
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):checked {
-  background: var(--theme-accent, #609c76);
-}
-
-:root[data-theme='dark'] .being-wake-track {
-  background: var(--muted);
-}
-
-:root[data-theme='dark'] .being-wake-switch[aria-checked='true'] .being-wake-track {
-  background: var(--theme-accent, #609c76);
-}
-
-:root[data-theme='dark']
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
-}
-
 /* Profile and detail pages share one rail, with a separate scroll gutter. */
 .being-info {
   padding: 0;

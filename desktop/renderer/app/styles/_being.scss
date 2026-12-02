@@ -20,7 +20,7 @@
   width: 32px;
   height: 20px;
   border-radius: var(--radius-dialog);
-  background: var(--line);
+  background: var(--switch-track-off);
   padding: 3px;
   flex-shrink: 0;
   transition: background 0.18s;
@@ -32,17 +32,16 @@
   width: 14px;
   height: 14px;
   border-radius: var(--radius-circle);
-  background: white;
-  box-shadow: 0 1px 3px #0002;
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
   transition: transform 0.18s;
 }
 
 .being-wake-switch[aria-checked='true'] .being-wake-track {
-  background: var(--theme-accent, var(--green));
+  background: var(--switch-track-on);
 }
 
 .being-wake-switch[aria-checked='true'] .being-wake-track::after {
-  background: var(--theme-on-accent, white);
   transform: translateX(12px);
 }
 

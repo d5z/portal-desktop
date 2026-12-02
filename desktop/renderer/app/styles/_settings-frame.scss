@@ -953,57 +953,15 @@ html[data-theme='dark'] .town-logo-light {
   input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ) {
-  width: 40px;
-  height: 24px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--secondary) 52%, var(--surface));
-  box-shadow: inset 0 0 0 1px rgb(20 24 32 / 8%);
-  transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-#client-settings-dialog
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  )::before {
-  width: 18px;
-  height: 18px;
-  top: 3px;
-  left: 3px;
-  background: var(--control);
-  box-shadow: 0 1px 3px rgb(20 24 32 / 20%);
-  transition: transform 160ms ease;
-}
-
-#client-settings-dialog
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):checked {
-  background: var(--theme-accent, #2f86f6);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
-}
-
-#client-settings-dialog
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):checked::before {
-  background: var(--theme-on-accent, var(--control));
-  transform: translateX(16px);
-}
-
-#client-settings-dialog
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):hover:not(:disabled) {
-  filter: brightness(0.94);
+  transition: background-color 160ms ease;
 }
 
 #client-settings-dialog
   input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):focus-visible {
-  outline: 2px solid var(--theme-accent, #2f86f6);
+  outline: 2px solid var(--switch-track-on);
   outline-offset: 2px;
 }
 
