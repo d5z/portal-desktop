@@ -34,6 +34,7 @@ export interface SaveSettings {
   subagentEnabled?: boolean;
   subagentSetup?: SubagentSetup;
   subagentInherit?: boolean;
+  subagentDefaultThinking?: import('./subagent-model').DefaultThinking;
   connectionLink?: string;
   workspace: string;
   portalBinary: string;
@@ -86,6 +87,7 @@ export interface SubagentStep {
 export interface SubagentTaskDetail { records?: unknown[]; taskId: string; steps: SubagentStep[]; turns?: { task: SceneTask; steps: SubagentStep[] }[] }
 export interface SubagentConfig extends Omit<SubagentSetup, 'api_key'> {
   inherit_model: boolean;
+  default_thinking?: import('./subagent-model').DefaultThinking;
   validated_at?: number;
   api_key_configured: boolean;
 }

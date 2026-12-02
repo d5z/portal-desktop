@@ -325,7 +325,7 @@ export class HomeWebTools {
     const context = this.context;
     if (!context) throw new Error('Being Home 网页工具会话已失效，请启动新任务。');
     if (command.type === 'catalog') {
-      // A slow cold lookup can finish warming this connection after Portal starts its local task.
+      // Concurrent tasks share discovery for the current Home connection.
       let catalog = context.catalog;
       if (!catalog || Date.now() >= catalog.expiresAt) {
         if (!context.discovery) {

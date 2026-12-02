@@ -1,3 +1,4 @@
+import { needsNamedMedium } from '../shared/subagent-model';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopAPI, PortalState, TownLiveState } from '../shared/types';
 import { resolveHomeResource, CONNECTOR_NETWORK_METHODS, connectorNetworkPath, homeKitBundlePath } from '../shared/home';
@@ -217,14 +218,20 @@ const api: DesktopAPI = {
   snapshot: () => ipcRenderer.invoke('beings:snapshot'),
   save: async input => {
     if (input.subagentInherit === undefined && !input.subagentSetup) return ipcRenderer.invoke('beings:save', input);
-    const { key, url, body } = await ipcRenderer.invoke('beings:subagent-network-prepare', input);
-    const response = await fetch(url, {
-      method: 'POST', credentials: 'omit', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-Subagent-Access': key },
-      body,
-    });
+    const submit = async (namedMedium = false) => {
+      const { key, url, body } = await ipcRenderer.invoke('beings:subagent-network-prepare', input, namedMedium);
+      const response = await fetch(url, {
+        method: 'POST', credentials: 'omit', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Subagent-Access': key }, body,
+      });
+      return { key, response, body };
+    };
+    let { key, response, body } = await submit();
+    if (response.status === 400 && needsNamedMedium(body, await response.clone().text())) {
+      ({ key, response } = await submit(true));
+    }
     // DevTools retains the original response; the form displays the safe summary.
-    if (!response.ok && response.headers.has('X-Subagent-Error')) {
+    if (response.headers.has('X-Subagent-Error')) {
       await response.arrayBuffer();
       throw new Error(decodeURIComponent(response.headers.get('X-Subagent-Error')!));
     }

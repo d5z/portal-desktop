@@ -8,6 +8,9 @@ import { errorText } from '../../shared/models/store';
 import type { SubagentSetup, SubagentStatus } from '../../../shared/types';
 import type { AppModel } from '../models/app';
 import { beingModelRequest } from '../services/being-model-network';
+import { defaultThinkingLevels, type DefaultThinking } from '../../../shared/subagent-model';
+
+const thinkingLabels: Record<string, string> = { off: '关闭', low: '低', medium: '中等', high: '高' };
 
 export function SubagentModelSettings({ app, embedded = false, onBusyChange, onDetailChange, detailOpen: _detailOpen = false }: {
   app: AppModel;
@@ -22,6 +25,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<'Heart' | 'subagent'>('Heart');
   const [mode, setMode] = useState<'inherit' | 'custom'>('inherit');
+  const [defaultThinking, setDefaultThinking] = useState<DefaultThinking>('medium');
   const [status, setStatus] = useState<SubagentStatus | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -40,6 +44,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
     void Promise.all([app.api.subagentConfig(), refreshStatus()]).then(([config, next]) => {
       if (!active) return;
       setMode(next.inheritModel ? 'inherit' : 'custom');
+      setDefaultThinking(config.default_thinking ?? 'medium');
       setCustom({ ...config, provider: config.provider || 'portal-custom', api: config.api || 'openai-completions', api_key: '' });
     }).catch(error => { if (active) setError(errorText(error)); });
     const refresh = () => { void refreshStatus().catch(error => { if (active) setError(errorText(error)); }); };
@@ -106,7 +111,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
     setBusy(true); setError(''); setNotice('');
     try {
       const next = await app.api.save({ ...app.snapshot.settings,
-        ...(mode === 'custom' ? { subagentSetup: custom, subagentInherit: false } : { subagentInherit: true }) });
+        ...(mode === 'custom' ? { subagentSetup: custom, subagentInherit: false } : { subagentInherit: true, subagentDefaultThinking: defaultThinking }) });
       app.applySnapshot(next, true);
       setCustom(current => ({ ...current, api_key: '' }));
       await refreshStatus();
@@ -157,11 +162,12 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
           </>}
           <label className="field-label" htmlFor="subagent-custom-key">API 密钥</label>
           <input id="subagent-custom-key" className="field-input" type="password" autoComplete="off" placeholder="输入新密钥；留空沿用同接口凭据" value={custom.api_key} onChange={event => updateCustom({ api_key: event.target.value })} disabled={busy} />
-          <label className="field-label" htmlFor="subagent-custom-thinking">思考强度</label>
-          <select id="subagent-custom-thinking" className="field-input" value={custom.thinking} onChange={event => updateCustom({ thinking: event.target.value })} disabled={busy}>
-            {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => <option key={value}>{value}</option>)}
-          </select>
         </>}
+        <label className="field-label" htmlFor="subagent-custom-thinking">思考强度</label>
+        <select id="subagent-custom-thinking" className="field-input" value={mode === 'inherit' ? defaultThinking : custom.thinking}
+          onChange={event => { if (mode === 'inherit') setDefaultThinking(event.target.value as DefaultThinking); else updateCustom({ thinking: event.target.value }); setNotice(''); }} disabled={busy}>
+          {(mode === 'inherit' ? defaultThinkingLevels : ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).map(value => <option key={value} value={value}>{mode === 'inherit' ? thinkingLabels[value] : value}</option>)}
+        </select>
         <p className="field-help">先验证模型调用，成功后应用并重启 Portal；失败时保留原配置。运行中的任务可能中断。</p>
         <div className="settings-actions"><button type="submit" className="btn-apply" disabled={busy || !status}>{busy ? '正在验证并应用…' : '验证并应用 subagent 配置'}</button></div>
         {notice && <p role="status">{notice}</p>}

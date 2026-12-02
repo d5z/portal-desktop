@@ -7,12 +7,37 @@ import { WorkProjects, directoryProject } from '../desktop/main/portal/work-proj
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { WorkItems } from '../desktop/main/portal/work-items';
 import { publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
-import { WorkModel, workThreads } from '../desktop/renderer/app/models/work';
+import { WorkModel, workTaskList, workThreads } from '../desktop/renderer/app/models/work';
 import type { SceneTask } from '../desktop/shared/types';
 
 const rootTask: SceneTask = { id: 'sub_root', sceneId: 'scene-main', createdAt: 1, status: 'done', brief: 'Original work', session: 'default' };
 const childTask: SceneTask = { ...rootTask, id: 'sub_child', parentTaskId: 'sub_root', userMessage: 'Follow up', createdAt: 3 };
 afterEach(() => vi.unstubAllGlobals());
+
+it('refreshes a saved failure reason without duplicating the receipt or reopening a dismissed blocker', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-failure-reason-'));
+  const endpoint = 'one';
+  const work = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+  const readLedger = () => new WorkItems(path.join(directory, 'work-projects', 'items')).read(endpoint);
+  const task: SceneTask = { ...rootTask, status: 'failed', endedAt: Date.now() + 1000, error: '历史通用提示' };
+  work.readTasks = async () => ({ endpoint, tasks: [task] });
+  try {
+    await work.collectResults();
+    const [original] = (await readLedger()).blockers!;
+    task.error = '模型服务拒绝了过大的请求（HTTP 413）。';
+    await work.collectResults();
+    const updated = await readLedger();
+    expect(updated.results.map(result => result.summary)).toEqual([task.error]);
+    expect(updated.blockers).toEqual([{ ...original, reason: task.error }]);
+    const response = await work.handle(new Request('beings://desktop/api/work/blockers', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: original.id, action: 'ignore' }),
+    }));
+    expect(response.ok).toBe(true);
+    await work.collectResults();
+    expect((await readLedger()).blockers).toEqual([]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 it('collects a receipt for a completed native turn while a later turn is running', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-native-receipt-'));
@@ -227,6 +252,27 @@ it('does not reuse an in-flight running history after its task completes', async
 it('groups only related follow-ups, preserving unrelated tasks in the same runtime session', () => {
   const groups = workThreads([childTask, rootTask, { ...rootTask, id: 'sub_other', createdAt: 2 }]);
   expect(groups.map(group => group.tasks.map(task => task.id))).toEqual([['sub_root', 'sub_child'], ['sub_other']]);
+});
+
+it('lists chat dispatches under unassigned once using the latest turn, while respecting Work ownership and visibility', () => {
+  const work = new WorkModel();
+  const root = { ...rootTask, status: 'failed' as const };
+  const copy = (id: string) => ({ ...root, id });
+  const tasks = [childTask, root, copy('sub_hidden'), copy('sub_removed'), copy('sub_owned'),
+    { ...copy('sub_starting'), session: 'work-5df29495-b934-416e-93f6-59fd86a0cd04' },
+    { ...copy('agent_codex_native'), executor: 'codex' }];
+  work.snapshot = { endpoint: 'one', tasks, hiddenProjectSessionIds: ['sub_hidden'], removedItemRunIds: ['sub_removed'] };
+  const [direct] = workTaskList(work.snapshot, work.threads).filter(row => row.id === root.id);
+  expect(direct).toMatchObject({ id: root.id, title: 'Original work', stage: 'done', projectId: '', runIds: [root.id] });
+  const owned = { ...direct, id: 'work_owned', projectId: 'project', runIds: ['sub_owned'] };
+  work.snapshot = { ...work.snapshot, items: [owned] };
+  expect(workTaskList(work.snapshot, work.threads).map(row => row.id)).toEqual([owned.id, root.id]);
+  vi.spyOn(work, 'loadDetails').mockResolvedValue();
+  work.select(root.id);
+  expect(work.projectId).toBe('unassigned');
+  expect(work.selected?.tasks.map(task => task.id)).toEqual([root.id, childTask.id]);
+  work.select('sub_owned');
+  expect(work.itemId).toBe(owned.id);
 });
 
 it('retains a failed follow-up draft and ignores old connection responses', async () => {

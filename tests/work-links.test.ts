@@ -33,6 +33,8 @@ describe('Work conversation references', () => {
     expect(render(source, false)).not.toContain('data-work-task');
   });
   it('uses a named title link without nesting clickable ID references inside it or external URLs', () => {
+    expect(render(`[冬日市集复盘](beings://subagent/${ids[0]})`)).toContain(`data-work-task="${ids[0]}"`);
+    expect(placeFromURL(`beings://subagent/${ids[0]}/retry`)).toBeNull();
     const html = render(`[整理反馈](beings://work/${ids[0]}) 与 [${ids[1]}](https://example.com/readme)`);
     expect(html.match(/data-work-task=/g)).toHaveLength(1);
     expect(html).toContain('>整理反馈</button>');

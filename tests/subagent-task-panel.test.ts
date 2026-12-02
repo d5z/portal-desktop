@@ -1,6 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { ChatMessageMarkdown } from '../desktop/renderer/shared/components/markdown';
+import { HistoricalSubagentActivity } from '../desktop/renderer/chat/components/messages';
 import { SubagentTaskPanel } from '../desktop/renderer/app/components/subagent-tasks';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 
@@ -42,4 +44,22 @@ it('keeps the result visible while grouping tool input and output in the collaps
   expect(html).toContain('执行结果');
   expect(html).toContain('<strong>最终结论</strong>');
   expect(html).not.toContain('正在执行');
+});
+
+it('keeps a history-only task behind a closed execution disclosure', () => {
+  const html = renderToStaticMarkup(createElement(HistoricalSubagentActivity, {
+    tasks: [{ ...task, status: 'done', callback: 'sent', resultPreview: '文件已核对' }], onOpen() {},
+  }));
+  expect(html).toContain('执行过程</span>');
+  expect(html).toMatch(/<details[^>]*>[\s\S]*<\/summary>[\s\S]*查看子智能体执行详情[\s\S]*<\/details>/);
+  expect(html).not.toMatch(/<details[^>]*\bopen[= >]|文件已核对|Heart 已接收/);
+});
+
+it('renders the legacy name in reply prose while preserving authored input and code', () => {
+  const content = '内置 Pi 已完成。Raspberry Pi 和 `Pi Subagent` 是原文。';
+  const reply = renderToStaticMarkup(createElement(ChatMessageMarkdown, { content }));
+  expect(reply).toContain('内置子代理已完成');
+  expect(reply).toContain('Raspberry Pi');
+  expect(reply).toContain('<code>Pi Subagent</code>');
+  expect(renderToStaticMarkup(createElement(ChatMessageMarkdown, { content, sent: true }))).toContain('内置 Pi 已完成');
 });

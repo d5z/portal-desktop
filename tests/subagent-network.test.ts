@@ -4,7 +4,7 @@ import { SubagentModelNetwork } from '../desktop/main/portal/subagent-network';
 import { probeSubagentModel } from '../desktop/main/portal/subagent-probe';
 
 const endpoint = 'beings://desktop/llm/alice/v1/chat/completions';
-const model = { provider: 'portal-custom', model: 'glm5.3flash', api: 'openai-completions', base_url: 'https://101.132.86.87/llm/alice/v1', api_key: 'private-token' };
+const model = { provider: 'portal-custom', model: 'glm5.3flash', thinking: 'medium', api: 'openai-completions', base_url: 'https://101.132.86.87/llm/alice/v1', api_key: 'private-token' };
 const sse = 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
 const input: SaveSettings = { workspace: '/workspace', portalBinary: '/portal', portalName: 'desktop', autoStart: false, allowExec: true, kitsEnabled: true, subagentInherit: true };
 const snapshot: Snapshot = { settings: { ...input, endpoint: 'https://example.org/alice', being: 'alice', hasToken: true }, portal: { phase: 'connected', message: '已连接', logs: [] } };
@@ -25,7 +25,7 @@ function fixture(shell = 'beings://desktop/') {
 it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual model body and response from %s', async shell => {
   const { network, upstream, save, request, prepared } = fixture(shell);
   expect(prepared.url).toBe(endpoint);
-  expect(JSON.parse(prepared.body)).toMatchObject({ model: 'glm5.3flash', stream: true, tool_choice: 'none' });
+  expect(JSON.parse(prepared.body)).toMatchObject({ model: 'glm5.3flash', stream: true, tool_choice: 'none', reasoning_effort: 50 });
   expect(prepared.body).not.toMatch(/workspace|allowExec|portalBinary|private-token/);
   const response = await network.handle(request());
   expect(response.status).toBe(200);
@@ -42,6 +42,8 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual mode
 });
 
 it.each([
+  [200, 'application/json', '{"error":{"message":"quota exceeded private-token"}}'],
+  [200, 'text/event-stream', 'data: {"error":{"message":"quota exceeded private-token"}}\n\n'],
   [500, 'text/html', '<html><body>500 Internal Server Error — openresty</body></html>'],
   [401, 'application/json', '{"error":{"message":"Invalid Loom token","code":"LOOM_AUTH_REQUIRED"}}'],
   [429, 'application/json', '{"error":{"code":"rate_limit"}}'],
@@ -53,6 +55,11 @@ it.each([
   expect(response.headers.get('Content-Type')).toBe(contentType);
   expect(response.headers.get('X-Upstream-URL')).toBe(model.base_url + '/chat/completions');
   expect(decodeURIComponent(response.headers.get('X-Subagent-Error')!)).toContain(`HTTP ${status}`);
+  if (status === 200) {
+    const summary = decodeURIComponent(response.headers.get('X-Subagent-Error')!);
+    expect(summary).toContain('quota exceeded [redacted]');
+    expect(summary).not.toContain('private-token');
+  }
   expect(await response.text()).toBe(body);
   expect(report).not.toHaveBeenCalled();
   expect(() => network.result(prepared.key)).toThrow('尚未成功');
@@ -61,7 +68,10 @@ it.each([
 it('rejects an incomplete response instead of publishing an applied snapshot', async () => {
   const { network, upstream, request, prepared } = fixture();
   upstream.mockResolvedValueOnce(new Response('data: {"choices":[]}\n\n'));
-  expect((await network.handle(request())).status).toBe(502);
+  const response = await network.handle(request());
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe('data: {"choices":[]}\n\n');
+  expect(decodeURIComponent(response.headers.get('X-Subagent-Error')!)).toContain('未收到完整流式生成结果');
   expect(() => network.result(prepared.key)).toThrow('尚未成功');
 });
 

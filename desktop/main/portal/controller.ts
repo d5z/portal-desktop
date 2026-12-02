@@ -185,7 +185,7 @@ export async function createPortalController(options: {
         modelBackup = { path: file, contents };
       }
       if (input.subagentSetup || input.subagentInherit === true) {
-        const configPath = await saveSubagentPreferences(directory, store.settings, input.subagentSetup, store.connection!, modelRequest);
+        const configPath = await saveSubagentPreferences(directory, store.settings, input.subagentSetup, store.connection!, modelRequest, input.subagentDefaultThinking);
         modelWritten = true;
         await store.save({ ...store.settings, portalConfigPath: configPath }, false);
       }
@@ -428,6 +428,7 @@ export async function createPortalController(options: {
     return () => clearInterval(backgroundPoll);
   };
   return {
+    subagentConfig: () => readSubagentConfig(directory, store.settings),
     save, connectionDefaults, start: requestPortalStart, forceStart, stop, restoreStartup, shutdown, startPolling,
     get notice() { return [startupNotice, startupConnectionNotice?.message].filter(Boolean).join('\n') || undefined; },
     get recoveryBlocked() { return recoveryBlocked; },
