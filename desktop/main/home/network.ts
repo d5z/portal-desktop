@@ -1,4 +1,5 @@
 import { connectorResourceMethods } from '../../shared/connector-resources';
+import { personalResourceMethods } from '../../shared/personal-center';
 import { randomUUID } from 'node:crypto';
 import { CONNECTOR_NETWORK_METHODS, CONNECTOR_NETWORK_ROUTES } from '../../shared/home';
 import { publicErrorMessage } from '../../shared/errors';
@@ -16,7 +17,7 @@ export class ConnectorNetwork {
     const origin = `${shell.protocol}//${shell.host}`;
     const headers = { 'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Connector-Error' };
     const url = new URL(request.url);
-    const resourceMethods = connectorResourceMethods(url.pathname);
+    const resourceMethods = personalResourceMethods(url.pathname) ?? connectorResourceMethods(url.pathname);
     if (resourceMethods) {
       if (request.headers.has('Origin') && request.headers.get('Origin') !== origin) return new Response(null, { status: 403 });
       const resourceHeaders = { ...headers, 'Access-Control-Allow-Methods': resourceMethods.join(', '),

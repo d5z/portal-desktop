@@ -1,4 +1,5 @@
 import { connectorResourceMethods } from '../../shared/connector-resources';
+import { personalResourceMethods } from '../../shared/personal-center';
 import { HomeSessionExpired, type HomeClient } from './client';
 import type { HomeService } from './service';
 import { HomeError } from './protocol';
@@ -23,8 +24,11 @@ export class HomeConnectorResources {
   }
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const methods = connectorResourceMethods(url.pathname);
-    if (!methods?.includes(request.method) || url.search) return new Response(null, { status: 405 });
+    const personal = personalResourceMethods(url.pathname);
+    const methods = personal ?? connectorResourceMethods(url.pathname);
+    if (!methods?.includes(request.method)) return new Response(null, { status: 405 });
+    if (url.search && url.pathname !== '/api/v1/me/usage') return new Response(null, { status: 405 });
+    const upstreamPath = personal ? url.pathname.slice('/api'.length) + url.search : url.pathname;
     const session = request.headers.get('X-Home-Session');
     const endpoint = request.headers.get('X-Home-Endpoint');
     const current = () => {
@@ -50,7 +54,7 @@ export class HomeConnectorResources {
       const qrMatch = /^(.*\/weixin-qr)(?:\/(advance|verify))?$/.exec(url.pathname);
       const qrPath = qrMatch?.[1];
       if (qrPath && !qrMatch?.[2] && request.method === 'POST') this.activeQR.set(qrPath, this.client.sessionVersion);
-      const response = await this.client.request<Response>(url.pathname, init, async upstream => new Response(await upstream.arrayBuffer(), {
+      const response = await this.client.request<Response>(upstreamPath, init, async upstream => new Response(await upstream.arrayBuffer(), {
         status: upstream.status, headers: upstream.headers.has('Content-Type') ? { 'Content-Type': upstream.headers.get('Content-Type')! } : {},
       }), url.pathname.endsWith('/weixin-qr/advance') ? 60_000 : 20_000);
       current(); check();

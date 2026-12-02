@@ -38,6 +38,7 @@ try {
     import { HomeClient } from './desktop/main/home/client';
     import { HomeConnectors } from './desktop/main/home/connectors';
     import { ConnectorNetwork } from './desktop/main/home/network';
+    import { HomeConnectorResources } from './desktop/main/home/connector-resources';
     import { registerHomeIpc } from './desktop/main/home/ipc';
     import { KitInstaller } from './desktop/main/kits/install';
     import { registerKitsIpc } from './desktop/main/kits/ipc';
@@ -55,6 +56,11 @@ try {
         const target = new URL(String(url));
         const pathname = target.pathname;
         requests.push({pathname, method:init.method || 'GET', body:init.body, authorization:new Headers(init.headers).get('Authorization')});
+        if (pathname === '/v1/me') return Response.json({username:'alice', being:null});
+        if (pathname === '/v1/me/usage') return Response.json({period:target.searchParams.get('period')});
+        if (pathname === '/v1/me/being') return new Response('{"error":"invalid_profile"}', {
+          status:422, headers:{'Content-Type':'application/problem+json'},
+        });
         if (pathname.startsWith('/v1/local-kit-bundles/')) {
           if (mode === 'download-404' || mode === 'download-503') return new Response('{"error":"local_kit_bundle_not_found"}', {status:Number(mode.slice(9)),headers:{'Content-Type':'application/json; charset=utf-8'}});
           const bytes = mode === 'tampered' ? Buffer.from(bundle).fill(0,0,1) : bundle;
@@ -90,6 +96,9 @@ try {
         return callback(...args);
       });
       const connectors = new HomeConnectors(client, async()=>{});
+      const resources = new HomeConnectorResources(client, {}, () => '');
+      network.resource = request => resources.handle(request);
+      handle('beings:home-connector-context', () => resources.context());
       registerHomeIpc(handle, {}, {}, {}, connectors, network);
       const kitInstaller = new KitInstaller(async () => {throw Error('Settings must never call Town');});
       registerKitsIpc({handle, exclusive: operation => operation(), window:()=>window, kitInstaller, homeConnectors:connectors,
@@ -117,6 +126,19 @@ try {
   for (const url of ['beings://desktop/', devURL]) {
     if (url !== page.url()) await app.evaluate(async (_electron, url) => globalThis.fixture.navigate(url), url);
     assert.equal(await page.evaluate(() => typeof require), 'undefined');
+    const personal = await page.evaluate(async () => {
+      const api = window.beings.home.connectorResources;
+      const {session, endpoint} = await api.context();
+      const headers = {'X-Connector-Access': await api.access(), 'X-Home-Session': String(session), 'X-Home-Endpoint':endpoint};
+      const me = await fetch('beings://desktop/api/v1/me', {headers});
+      const usage = await fetch('beings://desktop/api/v1/me/usage?period=30d', {headers});
+      const badMethod = await fetch('beings://desktop/api/v1/me/usage', {method:'DELETE',headers});
+      const patch = await fetch('beings://desktop/api/v1/me/being', {
+        method:'PATCH', headers:{...headers,'Content-Type':'application/json'}, body:JSON.stringify({bio:'test bio'}),
+      });
+      return [await me.json(), await usage.json(), badMethod.status, patch.status, patch.headers.get('Content-Type'), await patch.text()];
+    });
+    assert.deepEqual(personal, [{username:'alice',being:null},{period:'30d'},405,422,'application/problem+json','{"error":"invalid_profile"}']);
     assert.equal((await page.evaluate(() => window.beings.home.connectors.catalog({q:'gmail'}))).items[0].name, 'Gmail');
     for (const status of [404, 405]) {
       const catalog = await page.evaluate(status => window.beings.home.connectors.catalog({q:'legacy-' + status}), status);
@@ -179,6 +201,9 @@ try {
     {source_id:'original-id',version:'1.0'},
   ]);
   assert(upstream.filter(request => !request.pathname.startsWith('/v1/local-kit-bundles/')).every(request => request.authorization === 'Bearer private-access'));
+  const profileWrites = upstream.filter(request => request.pathname === '/v1/me/being');
+  assert.equal(profileWrites.length, 2);
+  assert(profileWrites.every(request => request.method === 'PATCH' && request.body === '{"bio":"test bio"}'));
   assert(upstream.filter(request => request.pathname.startsWith('/v1/local-kit-bundles/')).every(request => request.authorization === null));
   assert(!upstream.some(request => request.pathname.includes('/api/grove/') || request.pathname.endsWith('/connector')), 'Settings details and delivery never use old Kit APIs');
   for (const status of [404,503]) assert(bundleBodies.some(item => item.status === status && item.body === '{"error":"local_kit_bundle_not_found"}' && new Headers(item.headers).get('Content-Type') === 'application/json; charset=utf-8'));

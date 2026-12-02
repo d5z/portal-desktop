@@ -66,7 +66,7 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
       }
     }
     if (url.hostname === 'desktop' && subagent?.matches(url.pathname)) return subagent.handle(request);
-    if (url.hostname === 'desktop' && (url.pathname.startsWith('/api/v1/me/') || url.pathname.startsWith('/api/v1/local-kit-bundles/') || connectorResourceMethods(url.pathname)) && connectors) return connectors.handle(request);
+    if (url.hostname === 'desktop' && (url.pathname === '/api/v1/me' || url.pathname.startsWith('/api/v1/me/') || url.pathname.startsWith('/api/v1/local-kit-bundles/') || connectorResourceMethods(url.pathname)) && connectors) return connectors.handle(request);
     if (url.hostname === 'desktop' && dshPlugins?.matches(url.pathname)) return dshPlugins.resource(request);
     if (url.hostname === 'chat' && url.pathname === '/api/remote-image') return remoteImage(request);
     if (url.hostname === 'preview' && url.pathname === '/runtime.html' && request.method === 'GET') return new Response(HTML_PREVIEW_RUNTIME, { headers: {
