@@ -278,7 +278,7 @@ input[type='checkbox']:where(
   width: 30px;
   height: 18px;
   border-radius: var(--radius-md);
-  background: var(--muted);
+  background: var(--switch-track-off);
   position: relative;
   flex-shrink: 0;
   cursor: pointer;
@@ -294,21 +294,28 @@ input[type='checkbox']:where(
   left: 3px;
   top: 3px;
   border-radius: var(--radius-circle);
-  background: var(--bg);
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
   transition: transform 0.15s;
 }
 
 input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):checked {
-  background: var(--accent);
+  background: var(--switch-track-on);
 }
 
 input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):checked::before {
-  background: var(--theme-on-accent, var(--bg));
   transform: translateX(12px);
+}
+
+input[type='checkbox']:where(
+    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
+  ):disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
 }
 
 .form-error {

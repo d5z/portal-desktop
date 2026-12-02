@@ -259,7 +259,7 @@
   margin: 0;
   border: 0;
   border-radius: var(--radius-lg);
-  background: var(--secondary, #888);
+  background: var(--switch-track-off);
   cursor: pointer;
 }
 
@@ -271,16 +271,16 @@
   width: 14px;
   height: 14px;
   border-radius: var(--radius-circle);
-  background: #fff;
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
   transition: transform 0.15s;
 }
 
 .option > input:checked {
-  background: var(--theme-accent, var(--green, #559b70));
+  background: var(--switch-track-on);
 }
 
 .option > input:checked::before {
-  background: var(--theme-on-accent, #fff);
   transform: translateX(12px);
 }
 

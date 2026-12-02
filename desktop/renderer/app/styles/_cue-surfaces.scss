@@ -307,12 +307,11 @@
   &::after {
     width: 12px;
     height: 12px;
-    box-shadow: none;
   }
 }
 
-#being-info .being-wake-switch[aria-checked='false'] .being-wake-track {
-  background: #888;
+#being-info .being-wake-switch[aria-checked='true'] .being-wake-track::after {
+  transform: translateX(13px);
 }
 
 #being-info .being-action-row {
@@ -919,31 +918,18 @@
   border-top: 0;
 }
 
-#client-settings-dialog .connector-tool input[type='checkbox'] {
+#client-settings-dialog .connector-tool input[role='switch'] {
   width: 48px;
   height: 28px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--secondary) 70%, var(--settings-page));
-}
 
-#client-settings-dialog .connector-tool input[type='checkbox']:not(:checked):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--secondary) 90%, var(--settings-page));
-}
+  &::before {
+    width: 22px;
+    height: 22px;
+  }
 
-#client-settings-dialog .connector-tool input[type='checkbox']::after {
-  top: 3px;
-  left: 3px;
-  width: 22px;
-  height: 22px;
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox']:checked {
-  background: var(--theme-accent, #1683f4);
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox']:checked::after {
-  background: var(--theme-on-accent, #fff);
-  transform: translateX(20px);
+  &:checked::before {
+    transform: translateX(20px);
+  }
 }
 
 #client-settings-dialog .connector-tool span {

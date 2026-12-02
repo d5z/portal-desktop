@@ -428,37 +428,11 @@ body[data-town-dsh-theme] dialog {
   background: var(--control);
 }
 
-/* Wallpaper plugins can make --bg transparent; settings and switch thumbs
-   must retain their own opaque surface in both themes. */
+/* Keep settings readable when a wallpaper plugin makes the base transparent. */
 body[data-town-dsh] :is(#client-settings-dialog, #third-party-plugins) {
   --bg: var(--control);
 
   background: var(--control);
-}
-
-body[data-town-dsh]
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  )::before {
-  background: var(--control);
-}
-
-body[data-town-dsh-theme]
-  :is(
-    input[type='checkbox']:where(
-        :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-      ),
-    .being-wake-track
-  ) {
-  background: var(--selected);
-}
-
-body[data-town-dsh-theme]
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):checked,
-body[data-town-dsh-theme] .being-wake-switch[aria-checked='true'] .being-wake-track {
-  background: var(--accent);
 }
 
 body[data-town-dsh-theme] .settings-tabs [aria-selected='true'],

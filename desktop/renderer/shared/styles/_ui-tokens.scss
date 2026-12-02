@@ -44,6 +44,10 @@
   --opacity-primary-hover: 0.88;
   --opacity-primary-pressed: 0.75;
   --overlay-hover-strength: 4%;
+  --switch-track-off: light-dark(#767676, #626262);
+  --switch-track-on: var(--theme-accent, #2f86f6);
+  --switch-thumb: #fafafa;
+  --switch-thumb-shadow: 0 0 0 1px rgb(0 0 0 / 55%), 0 1px 2px rgb(0 0 0 / 24%);
   --scrim-subtle: rgb(0 0 0 / 20%);
   --scrim-modal: light-dark(rgb(0 0 0 / 28%), rgb(0 0 0 / 40%));
   --scrim-media: rgb(25 25 27 / 86%);
