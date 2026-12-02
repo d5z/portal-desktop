@@ -1561,18 +1561,31 @@ html[data-theme='dark'] .mentions-me .social-avatar {
   box-sizing: border-box;
 }
 
+.seed-catalog .town-toolbar {
+  border-bottom: 0;
+}
+
 .seed-intro {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 0 0 18px;
+  gap: var(--space-lg);
+  padding: 0 0 var(--space-md);
 }
 
 .seed-intro p {
   font-size: var(--font-sm);
+  line-height: var(--lh-ui);
   color: var(--secondary);
+  overflow-wrap: anywhere;
   margin: 0;
+}
+
+.seed-intro .card-meta {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .seed-tags {
@@ -1641,8 +1654,7 @@ html[data-theme='dark'] .mentions-me .social-avatar {
   }
 
   .seed-intro {
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--space-sm);
   }
 }
 
