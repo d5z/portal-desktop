@@ -3,9 +3,9 @@
 - Model settings self-hosted preset support: aligned with [d5z/loom-local](https://github.com/d5z/loom-local/blob/a18812c35d2e2322f745f841d1d94fdec6015893/loom.html), `main` at `a18812c35d2e2322f745f841d1d94fdec6015893` (checked 2026-09-16). Presets come from the connected Being's `/api/llm/config`; `self-hosted` models appear first and switch directly without an API key form. The PATCH preserves the full model ID and uses the upstream canonical base URL `http://115.190.110.33:7860/v1`. The desktop uses the server's returned config, including rollback, to confirm the current model. This does not start or deploy a local model server.
 
 - Client: https://github.com/baiye0/loom-local, original base commit `5d347107326fd754fafea1c1dc373a42986ff49f`.
-- Heart Portal personal integration fork: https://github.com/maggie0231/heart-portal. The submodule at `heart-portal/` tracks its `heart-portal_zq` branch for explicit source updates.
+- Heart Portal integration fork: https://github.com/d5z/heart-portal. The submodule at `heart-portal/` tracks its `main` branch for explicit source updates.
 - Upstream Heart Portal: https://github.com/baiye0/heart-portal.
-- Upstream compatibility base `6a0d4b2087484151c437ddffb31de96b82fea673` adds resumable Pi tasks and scoped result delivery to the desktop Home web tools and live approval policy inherited from the [`heart-portal_zq` fork](https://github.com/maggie0231/heart-portal/commit/19bc109584a6f3e8ce219c3aec43cf87f646b4ff).
+- Compatibility base `6a0d4b2087484151c437ddffb31de96b82fea673` adds resumable Pi tasks and scoped result delivery to the desktop Home web tools and live approval policy inherited from the [`heart-portal_zq` fork](https://github.com/maggie0231/heart-portal/commit/19bc109584a6f3e8ce219c3aec43cf87f646b4ff).
 - Upstream Portal base: `70191f5` (0.8.2), merged with the existing client compatibility changes. The parent repository's gitlink is the authoritative build revision.
 
 The compatibility branch is based on upstream main. It keeps client-managed
