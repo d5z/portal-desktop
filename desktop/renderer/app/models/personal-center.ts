@@ -14,13 +14,6 @@ export interface Impact {
   kits: { installation_id: string; kit_id: string; installation_status: string; being_enabled: boolean }[];
   legacy_action_count: number; legacy_computer_access: boolean; disconnect_blocks_new_calls: boolean; upstream_oauth_revoked: boolean;
 }
-export interface Usage {
-  window: { period: '7d' | '30d'; from: string; to: string };
-  kit_requests: { total: number; failed: number; kits: { kit_id: string | null; total: number; failed: number; unknown: number }[] };
-  user_requests: number | null; model_calls: number | null;
-  tokens: { total: number | null; input: number | null; output: number | null; missing_calls: number } | null;
-  coverage: { source: string; metric: string; status: string }[];
-}
 
 export class PersonalClient {
   constructor(private access: ConnectorAccess, private context: ConnectorContext, private lifetime: AbortSignal) {}

@@ -12,6 +12,4 @@
   .personal-logout { justify-self: end; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: .45rem 1rem; }
   dd { margin: 0; overflow-wrap: anywhere; }
-  table { width: 100%; border-collapse: collapse; }
-  td, th { text-align: start; padding: .4rem; border-bottom: 1px solid var(--border, #8885); overflow-wrap: anywhere; }
 }

@@ -1,17 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { HomeAPI, HomeState } from '../../../shared/home';
 import type { PersonalAppTarget } from '../../../shared/personal-center';
-import { PersonalClient, usePersonalRead, type Connection, type Impact, type Me, type Profile, type Usage } from '../models/personal-center';
+import { PersonalClient, usePersonalRead, type Connection, type Impact, type Me, type Profile } from '../models/personal-center';
 import './personal-center.scss';
 
 type OpenApps = (target?: PersonalAppTarget) => void;
-type Section = '概览与资料' | '我的连接' | '用量';
+type Section = '概览与资料' | '我的连接';
 const label: Record<string, string> = {
   active: '有效', revoked: '已撤销', pending: '待完成', reauth_required: '需要重新授权', expired: '已过期',
   failed: '失败', unknown: '未知', ready: '就绪', removed: '已移除', disabled: '已停用', none: '未授权',
 };
 const statusLabel = (value: string) => label[value] ?? value;
-const number = (value: number | null) => value == null ? '尚无读数' : value.toLocaleString();
 const bytes = (value: number) => {
   const unit = value >= 1024 ** 3 ? 3 : value >= 1024 ** 2 ? 2 : value >= 1024 ? 1 : 0;
   return `${Number((value / 1024 ** unit).toFixed(2))} ${['B','KiB','MiB','GiB'][unit]}`;
@@ -50,7 +49,7 @@ export function PersonalCenter({ home, openApps }: { home?: HomeAPI; openApps: O
   return <div className="personal-center">
     {error && <p role="alert">{error} <button onClick={() => {setError(''); setRevision(n => n + 1);}}>重试</button></p>}
     {loggingOut ? <p>正在退出…</p> : !state ? <p>正在读取登录状态…</p> :
-      !state.authenticated || state.authenticating ? <section><h3>Home 账号</h3><p>{state.authenticating ? '请在浏览器完成登录。' : '登录后可以管理你的 Being、连接和用量。'}</p>
+      !state.authenticated || state.authenticating ? <section><h3>Home 账号</h3><p>{state.authenticating ? '请在浏览器完成登录。' : '登录后可以管理你的 Being 资料和连接。'}</p>
         <button onClick={() => void action(state.authenticating ? 'cancel-login' : 'login')}>{state.authenticating ? '取消登录' : '登录 Being Home'}</button></section>
       : <><button className="personal-logout" onClick={() => void action('logout')}>退出 Home 账号</button>
         <PersonalSession key={state.contextVersion} home={home} state={state} openApps={openApps}/></>}
@@ -74,11 +73,10 @@ function PersonalSession({ home, state, openApps }: { home: HomeAPI; state: Home
     return () => lifetime.abort();
   }, [home, session, revision]);
   if (!client) return <Notice error={error} retry={() => {setError(undefined); setRevision(n => n+1);}}/>;
-  return <><nav aria-label="个人中心栏目">{(['概览与资料','我的连接','用量'] as const).map(item =>
+  return <><nav aria-label="个人中心栏目">{(['概览与资料','我的连接'] as const).map(item =>
     <button key={item} aria-pressed={section === item} onClick={() => setSection(item)}>{item}</button>)}</nav>
     {section === '概览与资料' && <Overview client={client} binding={state.binding}/>}
     {section === '我的连接' && <Connections client={client} openApps={openApps} session={Number(session)}/>}
-    {section === '用量' && <UsagePanel client={client}/>}
   </>;
 }
 
@@ -162,22 +160,4 @@ function ConnectionImpact({client, account, onSaved, openApps, session}: {client
       <button disabled={busy} onClick={() => void save()}>确认{revoke ? '撤销' : '授权'}</button><button disabled={busy} onClick={() => setConfirm(false)}>取消</button></div>
       : (revoke || data.management === 'legacy') && <button onClick={() => setConfirm(true)}>{revoke ? '撤销账号级授权' : '恢复兼容授权'}</button>}
     {failure && <p role="alert">{failure}</p>}</div>;
-}
-
-function UsagePanel({ client }: { client: PersonalClient }) {
-  const [period,setPeriod] = useState<'7d'|'30d'>('7d');
-  const {data,error,reload} = usePersonalRead<Usage>(client,'/usage?period='+period);
-  return <section><h3>个人用量</h3><nav aria-label="统计周期">{(['7d','30d'] as const).map(p =>
-    <button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>最近 {p.slice(0,-1)} 天</button>)}</nav>
-    {error?.status === 404 ? <p role="status">当前 Home 版本尚未提供用量接口。 <button onClick={reload}>重试</button></p> :
-      !data ? <Notice error={error} retry={reload}/> : <>
-        <p>{new Date(data.window.from).toLocaleString()} 至 {new Date(data.window.to).toLocaleString()}</p>
-        <dl><dt>Home Kit 请求</dt><dd>{number(data.kit_requests.total)}</dd><dt>失败请求</dt><dd>{number(data.kit_requests.failed)}</dd>
-          <dt>用户请求</dt><dd>{data.user_requests == null ? '未接入' : number(data.user_requests)}</dd><dt>模型调用</dt><dd>{data.model_calls == null ? '未接入' : number(data.model_calls)}</dd>
-          <dt>Token 消耗</dt><dd>{data.tokens == null ? '未接入' : number(data.tokens.total)}</dd></dl>
-        <h4>按 Kit 的请求分布</h4>{data.kit_requests.kits.length ? <table><thead><tr>{['根 Kit','请求','占比','失败','结果未知'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-          <tbody>{data.kit_requests.kits.map(row => <tr key={row.kit_id ?? ''}><td>{row.kit_id ?? '来源未知'}</td><td>{number(row.total)}</td>
-            <td>{(row.total / data.kit_requests.total * 100).toFixed(1)}%</td><td>{number(row.failed)}</td><td>{number(row.unknown)}</td></tr>)}</tbody></table> : <p>此周期内没有 Home 已记录的 Kit 请求。</p>}
-        <p>请求来源为 Home 调用记录。纯本机 Kit、Heart 和子代理的模型用量尚未接入。</p>
-      </>}</section>;
 }
