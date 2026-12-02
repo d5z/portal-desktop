@@ -8,7 +8,10 @@ import { probeSubagentModel } from './subagent-probe';
 import { windowsEnvironment, windowsExecutable } from './windows';
 import { parse, stringify, type TomlTable } from 'smol-toml';
 
+import { defaultSubagentModel, defaultThinkingLevels, needsNamedMedium, type DefaultThinking } from '../../shared/subagent-model';
+
 type PrivateSubagent = {
+  default_thinking?: DefaultThinking;
   enabled?: boolean; inherit_model?: boolean; model_source?: string; inherited_from?: string; validated_at?: number;
   model?: { provider?: string; model?: string; base_url?: string; api?: string; thinking?: string; api_key?: string };
 };
@@ -29,6 +32,7 @@ function privateSubagent(document: TomlTable): PrivateSubagent {
   if (document.subagent !== undefined && sub !== document.subagent || sub.model !== undefined && model !== sub.model ||
       ['enabled', 'inherit_model'].some(key => sub[key] !== undefined && typeof sub[key] !== 'boolean') ||
       ['model_source', 'inherited_from'].some(key => sub[key] !== undefined && typeof sub[key] !== 'string') ||
+      sub.default_thinking !== undefined && !defaultThinkingLevels.includes(sub.default_thinking as DefaultThinking) ||
       sub.validated_at !== undefined && (typeof sub.validated_at !== 'number' || !Number.isFinite(sub.validated_at)) ||
       ['provider', 'model', 'base_url', 'api', 'thinking', 'api_key'].some(key => model[key] !== undefined && typeof model[key] !== 'string'))
     throw new Error('无法读取 subagent 配置，请检查本机 Portal 配置文件。');
@@ -62,6 +66,7 @@ export async function readSubagentConfig(directory: string, settings: Settings):
       enabled: subagent?.enabled !== false,
       inherit_model: subagent?.model_source !== 'custom' && subagent?.inherit_model !== false,
       provider: string('provider'), model: string('model'), thinking: string('thinking') || 'medium',
+      ...(subagent.default_thinking ? { default_thinking: subagent.default_thinking } : {}),
       api_key_configured: Boolean(string('api_key')),
       ...(subagent?.validated_at ? { validated_at: subagent.validated_at } : {}),
       ...(string('base_url') ? { base_url: string('base_url'), api: string('api') } : {}),
@@ -73,11 +78,11 @@ export async function readSubagentConfig(directory: string, settings: Settings):
 }
 
 /** Desktop owns both modes; the engine reloads the selected model before each task. */
-export async function saveSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch): Promise<string> {
-  return (await writeSubagentPreferences(directory, settings, custom, connection, request)).configPath;
+export async function saveSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, defaultThinking?: DefaultThinking): Promise<string> {
+  return (await writeSubagentPreferences(directory, settings, custom, connection, request, false, defaultThinking)).configPath;
 }
 
-async function writeSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, onlyIfChanged = false) {
+async function writeSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, onlyIfChanged = false, defaultThinking?: DefaultThinking) {
   const config = defaultConfigPath(directory, settings);
   let contents: string;
   try { contents = await readFile(config, 'utf8'); }
@@ -93,10 +98,7 @@ async function writeSubagentPreferences(directory: string, settings: Settings, c
   const model = custom ? {
     provider: custom.provider, model: custom.model.trim(), thinking: custom.thinking,
     ...(custom.provider === 'portal-custom' ? { base_url: custom.base_url!.trim(), api: custom.api! } : {}),
-  } : {
-    provider: 'portal-custom', model: 'glm5.3flash', thinking: 'off',
-    base_url: `https://101.132.86.87/llm/${connection!.being}/v1`, api: 'openai-completions',
-  };
+  } : defaultSubagentModel(connection!.being, defaultThinking ?? previous.default_thinking);
   const savedKey = modelKey(document, previous, settings, model, custom?.api_key.trim());
   const key = custom ? savedKey : connection!.token;
   const selected = { ...model, ...(key ? { api_key: key } : {}) };
@@ -105,6 +107,7 @@ async function writeSubagentPreferences(directory: string, settings: Settings, c
   await probeSubagentModel(selected, request);
   document.subagent = {
     ...previous,
+    ...(defaultThinking ? { default_thinking: defaultThinking } : {}),
     validated_at: Date.now(),
     enabled: true,
     auto_install: true,
@@ -149,7 +152,11 @@ export async function syncSubagentModel(directory: string, settings: Settings, c
     await setSubagentEnabled(directory, { ...settings, portalConfigPath: settings.portalConfigPath || path.join(directory, 'desktop-portal.toml') }, true);
     return true;
   }
-  return (await writeSubagentPreferences(directory, settings, undefined, connection, request, true)).changed;
+  return (await writeSubagentPreferences(directory, settings, undefined, connection, async (url, init) => {
+    const response = await request(url, init);
+    if (response.status !== 400 || typeof init?.body !== 'string' || !needsNamedMedium(init.body, await response.clone().text())) return response;
+    return request(url, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), reasoning_effort: 'medium' }) });
+  }, true)).changed;
 }
 
 /** Accept input validated by portal/ipc. Secrets travel only through stdin. */

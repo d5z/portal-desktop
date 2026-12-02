@@ -75,8 +75,8 @@ function WorkDeliveryRow({ run, review, open }: { run: WorkExecutionVersion; rev
   </>;
 }
 
-export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, onPlace, sendResult, taskMenuProps }: {
-  work: WorkModel; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
+export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, onPlace, sendResult, taskMenuProps }: {
+  work: WorkModel; listedTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
   shareStatus: (item: WorkItem) => void;
   plan: (item: WorkItem) => void;
   openCanvas: () => void;
@@ -197,7 +197,7 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
   const projects = new Map(work.projects.map(value => [value.id, value]));
   const titles = new Map(items.map(row => [row.id, row.title]));
   const search = query.trim().toLowerCase();
-  const rows = !item && work.panel === 'items' ? items.filter(row =>
+  const rows = !item && work.panel === 'items' ? listedTasks.filter(row =>
     (!project || (row.projectId || 'unassigned') === project) &&
     (topology || [row.title, row.description, ...row.labels].some(value => value.toLowerCase().includes(search)))
   ) : [];
@@ -337,7 +337,7 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
         <div className={styles.taskListToolbar}>
           <select aria-label="筛选项目" value={project} onChange={event => work.selectProject(event.target.value)}>
             <option value="">全部项目</option>
-            {[...new Set([...projects.keys(), ...items.map(row => row.projectId || 'unassigned')])].map(id =>
+            {[...new Set([...projects.keys(), ...listedTasks.map(row => row.projectId || 'unassigned')])].map(id =>
               <option key={id} value={id}>{projectLabel(id)}</option>)}
           </select>
           {!topology && <label className={styles.searchField}>

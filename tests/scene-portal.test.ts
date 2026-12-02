@@ -61,6 +61,10 @@ describe('scene Portal identity', () => {
     };
     const first = await send();
     expect(first).toContain('场景 ID：desktop-a；本机 Portal：laptop；状态：已连接');
+    expect(first).toContain('派发内置子代理时');
+    expect(first).toContain('收到各项启动回执后立即结束本轮');
+    expect(first).toContain('在原对话汇总交付');
+    expect(first).not.toMatch(/\bpi\b/i);
     expect(stripClientMessageContext(first)).toBe('继续');
     expect(await send()).toBe('继续');
     // A restart/reconnect can finish between sends with the same name/status.

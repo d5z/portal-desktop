@@ -4,7 +4,7 @@ import type { AppModel } from '../models/app';
 import type { SceneTask, SubagentStep } from '../../../shared/types';
 import { workStages, type WorkAssignee, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
 import { workImageAccept } from '../../../shared/work-attachments';
-import { workActive, workStatus, workTurnRequest } from '../models/work';
+import { workTaskList, workActive, workStatus, workTurnRequest } from '../models/work';
 import { useModel } from '../../shared/hooks/use-model';
 import { useMenuDismiss } from '../../shared/hooks/use-menu-dismiss';
 import { Icon, type IconName } from '../../shared/icons/icon';
@@ -168,6 +168,8 @@ export function Work({ app }: { app: AppModel }) {
   const [sharing, setSharing] = useState<{ itemId: string; endpoint: string }>();
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
   const sharingItem = sharing?.endpoint === work.endpoint ? work.snapshot?.items?.find(item => item.id === sharing.itemId) : undefined;
+  const allThreads = work.threads;
+  const listedTasks = useMemo(() => workTaskList(work.snapshot, allThreads), [work.snapshot, allThreads]);
   const selected = work.selected;
   const selectedItem = work.item;
   const selectedProjectId = selectedItem ? selectedItem.projectId || 'unassigned' : selected ? selected.tasks[0].projectId || 'unassigned' : '';
@@ -277,12 +279,11 @@ export function Work({ app }: { app: AppModel }) {
     void work.refresh();
     return work.watch(app.api);
   }, [work, app.api, endpoint]);
-  const allThreads = work.threads;
   const threads = useMemo(() => allThreads.filter(thread => !work.projectId || (work.projectId === 'unassigned' ? !thread.tasks[0].projectId : thread.tasks[0].projectId === work.projectId)), [allThreads, work.projectId]);
   const project = work.project;
   const navigationError = work.snapshot && !work.loading && work.selectedId && !selected ? '此 Work 会话不存在或未同步，请通过「导入 / 同步」检查。' : '';
   const projectGroups = useMemo(() => {
-    const items = work.snapshot?.items || [];
+    const items = listedTasks;
     const projects = [...work.projects];
     if (items.some(item => !item.projectId)) {
       projects.push({ id: 'unassigned', name: '未分配项目', directory: '', createdAt: 0 });
@@ -295,7 +296,7 @@ export function Work({ app }: { app: AppModel }) {
         total: projectItems.length,
       };
     });
-  }, [work.projects, work.snapshot?.items]);
+  }, [work.projects, listedTasks]);
   const latest = selected?.tasks.at(-1);
   const groups = useMemo(() => filters.slice(1).map(([key, label]) => ({ key, label, threads: threads.filter(thread => {
     const task = thread.tasks.at(-1)!;
@@ -396,7 +397,7 @@ export function Work({ app }: { app: AppModel }) {
     selectedItem && `${selectedItem.title}，状态 ${workStages[selectedItem.stage]}`,
   ].filter(Boolean).join('；');
   const contextCount = taskOverview
-    ? (projectGroups.find(row => row.id === work.projectId)?.total ?? work.snapshot?.items?.length ?? 0)
+    ? (projectGroups.find(row => row.id === work.projectId)?.total ?? listedTasks.length)
     : goalView ? (work.goalId ? projectGroups.reduce((sum, row) => sum + (row.goalId === work.goalId ? row.total : 0), 0) : work.goals.length)
     : threads.length;
   useEffect(() => {
@@ -639,7 +640,7 @@ export function Work({ app }: { app: AppModel }) {
               <span>工作结果</span>{unread > 0 && <small className={styles.unreadCount}>{unread}</small>}
             </IconButton>
           </nav>
-          <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id}
+          <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id || selected?.id}
             adding={work.addingProject} add={() => void work.addProject(app.api).catch(app.toastError)}
             selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
         </div>
@@ -660,9 +661,9 @@ export function Work({ app }: { app: AppModel }) {
             openSource={(taskId, resultId) => work.select(taskId, resultId)} />
           : managing ? <div className={styles.sessionLayout}>
           {managedChat && sessionChat}
-          <WorkItemsPanel key={work.endpoint} work={work} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
+          <WorkItemsPanel key={work.endpoint} work={work} listedTasks={listedTasks} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
             beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
-            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={taskMenuProps}
+            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={row => row.id.startsWith('sub_') ? sessionMenuProps(row.id, row.title) : taskMenuProps(row)}
             shareStatus={item => setSharing({ itemId: item.id, endpoint })}
             inConversation={managedChat} showDetails={showTaskDetails} closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />
         </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>

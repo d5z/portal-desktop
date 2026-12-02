@@ -37,7 +37,7 @@ import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRun
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { workDraftLink } from '../shared/lib/navigation';
-import { ScheduledMessage, SubagentReceipt } from './components/scheduling';
+import { ScheduledMessage } from './components/scheduling';
 import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
 import {
   Component,
@@ -75,7 +75,7 @@ import { appendComposerDraft, canUseComposerCommand, parseComposerCommands } fro
 import {useMessageMenu} from '../shared/components/message-menu';
 import {startsTimeGroup,messageTimeLabel,fullMessageTime} from '../shared/lib/message-time';
 import { CopyMessage } from '../shared/components/copy-message';
-import { TemperatureGlow, ChatActivity } from "./components/messages";
+import { TemperatureGlow, ChatActivity, HistoricalSubagentActivity } from "./components/messages";
 import { ChatStatusRow, SystemStatusRow } from './components/status-row';
 import { SceneLoading } from './components/scene-loading';
 import { ChatSettings } from "./components/settings";
@@ -648,6 +648,8 @@ export function ChatView({
             {historyWindow.loading && <div className="history-page-loading" role="status"><span aria-hidden="true" />正在加载更早的消息…</div>}
           </div>
           </>;
+          const openSubagents = parent !== window && location.protocol === 'beings:'
+            ? (taskIds: string[], selectedId?: string) => bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId }) : undefined;
           const renderItem = (item: ChatItem, index: number) => {
             const previous = visibleItems[index - 1];
             if (item.kind === 'separator' && item.stopMarker) return (
@@ -670,7 +672,7 @@ export function ChatView({
                 superseded={!item.autonomousOrigin && latestRunByScene.get(item.sceneId) !== item.id}
                 errorAlreadyShown={previous?.kind === "message" && previous.role === "system" &&
                   previous.sceneId === item.sceneId && previous.text.startsWith("⚠")}
-                onOpenSubagents={parent !== window && location.protocol === 'beings:' ? (taskIds, selectedId) => bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId }) : undefined}
+                onOpenSubagents={openSubagents}
                 sceneLabel={state.historyScope === "all" ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
               />
             );
@@ -719,6 +721,8 @@ export function ChatView({
                 }, null, 2);
               } : undefined,
             };
+            const historicalActivity = item.subagentReceipts?.length
+              ? <HistoricalSubagentActivity tasks={item.subagentReceipts} onOpen={openSubagents} /> : null;
             const instant = info.time === undefined ? undefined : new Date(info.time);
             const dateTime = instant && Number.isFinite(instant.getTime()) ? instant.toISOString() : undefined;
             const exactTime = fullMessageTime(info.time, info.fallbackTime);
@@ -726,6 +730,7 @@ export function ChatView({
             return (
               <Fragment key={item.id}>
               {timeGroups.has(item.id)&&item.createdAt!==undefined&&<time className="message-time-divider" dateTime={new Date(item.createdAt).toISOString()}>{messageTimeLabel(item.createdAt)}</time>}
+              {item.role === 'being' && historicalActivity}
               <div
                 ref={(el) => {
                   for (const id of item.sourceMessageIds || [item.id]) {
@@ -813,10 +818,7 @@ export function ChatView({
                 </MessageHoverRow>
                 </>}
               </div>
-              {item.subagentReceipts?.map(task => <SubagentReceipt key={task.id} task={task}
-                hasLaterReply={item.role === 'being' && (item.createdAt ?? 0) >= (task.endedAt ?? Infinity) && !item.text.includes(task.id)}
-                onOpen={parent !== window && location.protocol === 'beings:' ? () =>
-                  bridge.send({ type: 'beings:subagent-tasks-open', taskIds: [task.id], selectedId: task.id }) : undefined} />)}
+              {item.role === 'user' && historicalActivity}
               </Fragment>
             );
           };
