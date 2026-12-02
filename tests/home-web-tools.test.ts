@@ -12,6 +12,7 @@ import { HomeService } from '../desktop/main/home/service';
 import { HomeWebTools } from '../desktop/main/home/web-tools';
 
 const fixture = vi.hoisted(() => ({ socket: '', url: '' }));
+const obsoleteDevice = '67adb99c-5c7b-4ec5-abd2-ed623eadd954';
 vi.mock('ws', async importOriginal => {
   const actual = await importOriginal<typeof import('ws')>();
   return { ...actual, default: class extends actual.default {
@@ -26,6 +27,7 @@ it('discovers Home schemas and calls them over the authenticated native channel'
   const directory = await mkdtemp(path.join(os.tmpdir(), 'home-web-tools-'));
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   const frames: Record<string, unknown>[] = [];
+  let obsoleteRegistrations = 0;
   const registrations: Record<string, unknown>[] = [];
   const search = { name: 'web_search', description: 'Search', inputSchema: { type: 'object', required: ['query'] } };
   const read = { name: 'web_read', description: 'Read', inputSchema: { type: 'object', required: ['urls'] } };
@@ -71,7 +73,12 @@ it('discovers Home schemas and calls them over the authenticated native channel'
     if (target.pathname === '/v1/me/heart') return Response.json({ configured: true, heart_being_id: 'canopy', origin: 'https://heart.example' });
     if (target.pathname === '/v1/me/kit-hosts/registrations') {
       expect(init?.method).toBe('POST');
-      registrations.push(JSON.parse(String(init?.body)));
+      const registration = JSON.parse(String(init?.body));
+      if (registration.device_id === obsoleteDevice) {
+        obsoleteRegistrations++;
+        return Response.json({ error: 'kit_installation_plan_changed' }, { status: 409 });
+      }
+      registrations.push(registration);
       return Response.json({ target_id: 'native-fixture', generation: 1 });
     }
     throw new Error(`Unexpected Home route ${target.pathname}`);
@@ -89,23 +96,29 @@ it('discovers Home schemas and calls them over the authenticated native channel'
     const { port, token } = JSON.parse(await readFile(key, 'utf8'));
     const command = (args: object) => fetch(`http://127.0.0.1:${port}/command`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ endpoint: connection.endpoint, verb: 'home-web', args: JSON.stringify({ ...args, sessionId: 'sub_fixture' }) }),
+      body: JSON.stringify({ endpoint: connection.endpoint, verb: 'home-web', args: JSON.stringify({ sessionId: 'sub_fixture', ...args }) }),
     }).then(response => response.json());
     const catalog = async () => JSON.parse((await command({ type: 'catalog' })).text);
     const call = (scope: string, name: string, args: object) => command({ type: 'call', name, scope, arguments: args });
-    expect(await catalog()).toEqual({ scope: '', tools: [] });
+    expect(await catalog()).toEqual({ scope: '', tools: [], loginRequired: true });
     expect(fetcher).not.toHaveBeenCalled();
     const tokens = { access: 'home-token', refresh: 'refresh-token', expires: Date.now() + 3600_000, subject: 'owner' };
+    const deviceFile = path.join(directory, 'home-kit-device-id');
+    await writeFile(deviceFile, obsoleteDevice);
     await writeFile(path.join(directory, 'home-session.json'), JSON.stringify({ credential: Buffer.from(JSON.stringify({ version: 1, tokens })).toString('base64') }));
     await client.load();
 
-    expect(await catalog()).toEqual({ scope: 'channel-1', tools: [search, read] });
+    const toolDefinitions = [search, read, expect.objectContaining({ name: 'web_read_page' })];
+    expect(await catalog()).toEqual({ scope: 'channel-1', tools: toolDefinitions });
     expect(fixture.url).toBe('wss://home.beings.town/v1/me/kit-hosts/channel');
     expect(socketHeaders[0]).toMatchObject({ authorization: 'Bearer home-token' });
     expect(socketHeaders[0]).not.toHaveProperty('origin');
     expect(socketHeaders[0]).not.toHaveProperty('cookie');
     expect(registrations[0]).toMatchObject({ request_id: expect.any(String), device_id: expect.any(String),
       incarnation_id: expect.any(String), capabilities: { runtime: 'local', preserve_tool_errors: true, result_types: ['text'] } });
+    expect(obsoleteRegistrations).toBe(1);
+    expect(registrations[0].device_id).not.toBe(obsoleteDevice);
+    expect(await readFile(deviceFile, 'utf8')).toBe(registrations[0].device_id);
     const heartId = createHash('sha256').update('{"being_id":"canopy","domain":"home-kit-heart-v1","origin":"https://heart.example"}').digest('hex');
     expect(frames[0]).toEqual({ type: 'hello', hello: { protocol: 'kit-home-host-v1', owner_id: 'owner', profile_id: 'profile',
       heart_origin: 'https://heart.example', heart_slug: 'canopy', heart_id: `heart_${heartId}`,
@@ -128,12 +141,21 @@ it('discovers Home schemas and calls them over the authenticated native channel'
     expect(await call('channel-1', search.name, searchArgs)).toHaveProperty('error');
     expect(frames.filter(frame => frame.type === 'call')).toHaveLength(4);
     expect(opened).toBe(1);
+    disconnectOnCall = false;
 
     failHandshake = true;
     expect(await command({ type: 'catalog' })).toHaveProperty('error');
     failHandshake = false;
-    expect(await catalog()).toEqual({ scope: 'channel-3', tools: [search, read] });
+    expect(await catalog()).toEqual({ scope: 'channel-3', tools: toolDefinitions });
     expect(registrations[2]).toMatchObject({ device_id: registrations[0].device_id, incarnation_id: registrations[0].incarnation_id });
+    const frameCount = frames.length;
+    const sessionId = 'sub_next';
+    expect(JSON.parse((await command({ type: 'catalog', sessionId })).text)).toEqual({ scope: 'channel-3', tools: toolDefinitions });
+    expect(frames).toHaveLength(frameCount);
+    expect(await command({ type: 'call', sessionId, name: read.name, scope: 'channel-3', arguments: readArgs })).toEqual({ text: JSON.stringify(readResult) });
+    expect(frames.slice(frameCount).map(frame => [frame.type, frame.session_id])).toEqual([
+      ['catalog', sessionId], ['catalog', sessionId], ['call', sessionId],
+    ]);
     const closing = once([...server.clients][0], 'close');
     connection = parseConnection('https://heart.example/other/?token=fixture');
     home.contextChanged();
@@ -141,7 +163,8 @@ it('discovers Home schemas and calls them over the authenticated native channel'
     expect(await command({ type: 'catalog' })).toHaveProperty('error');
     expect(opened).toBe(3);
     await home.action('logout');
-    expect(await catalog()).toEqual({ scope: '', tools: [] });
+    expect(await catalog()).toEqual({ scope: '', tools: [], loginRequired: true });
+    expect(await call('channel-3', search.name, searchArgs)).toEqual({ error: expect.stringContaining('点击「连接 Being Home」') });
   } finally {
     home.dispose();
     await commands.close();

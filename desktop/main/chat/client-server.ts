@@ -1,4 +1,5 @@
 import type { ChatScene } from '../../shared/types';
+import { workCommands } from '../portal/work-commands';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -43,7 +44,8 @@ export class ClientCommandServer {
         const endpoint = this.currentEndpoint();
         if (!endpoint || data.endpoint !== endpoint) { reply(409, { error: 'Being connection changed' }); return; }
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const waitsForUser = data.verb === 'security-approve' || (data.verb === 'work' && /^add-project(?:\s|$)/.test(data.args));
+        const workCommand = data.verb === 'work' ? data.args.trimStart().split(/\s+/, 1)[0] : '';
+        const waitsForUser = data.verb === 'security-approve' || ['add-project', 'start-with-files', 'send-with-files', 'steer-with-files'].includes(workCommand) || (Object.hasOwn(workCommands, workCommand) && !!workCommands[workCommand].confirm);
         const timeout = waitsForUser ? TOOL_APPROVAL_TIMEOUT_MS + 5000 : data.verb === 'home-web' ? 35_000 : 8000;
         const controller = new AbortController();
         this.pending.add(controller);

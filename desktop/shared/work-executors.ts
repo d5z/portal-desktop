@@ -1,10 +1,10 @@
-import { codexWorkSandbox } from '../../../shared/work-executor';
-import { workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from '../../../shared/work';
-import { deepseekUploadPath, workImageMime } from '../../../shared/work-attachments';
+import { codexWorkSandbox } from './work-executor';
+import { workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './work';
+import { deepseekUploadPath, workImageMime } from './work-attachments';
 
 export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };
 
-/** Adapter UI transports preserve each native API's method, resource path and request body. */
+/** Executor transports preserve each native API's method, resource path and request body. */
 export interface WorkExecutorTransport {
   models(signal: AbortSignal): Promise<WorkModelGroup[]>;
   start(directory: string, message: string, modelSelection?: WorkModelSelection, files?: readonly File[]): Promise<string>;
@@ -21,15 +21,15 @@ function attachmentDataURL(file: File) {
     reader.readAsDataURL(file);
   });
 }
-export function workPromptImages(files: readonly File[]) {
+export function workPromptImages(files: readonly File[], dataURL = attachmentDataURL) {
   return Promise.all(files.map(async file => ({
-    name: file.name, mediaType: file.type, data: (await attachmentDataURL(file)).split(',', 2)[1],
+    name: file.name, mediaType: file.type, data: (await dataURL(file)).split(',', 2)[1],
   })));
 }
-export function workExecutors(endpoint: string, sceneId?: string): Record<string, WorkExecutorTransport> {
+export function workExecutors(endpoint: string, sceneId?: string, transport: typeof fetch = fetch, dataURL = attachmentDataURL): Record<string, WorkExecutorTransport> {
   const call = async (agent: string, method: string, body: object, signal?: AbortSignal, planVersion?: string) => {
     const upload = body instanceof Blob;
-    const response = await fetch(`beings://${agent}/${agent === 'deepseek' ? 'api/' : ''}${method}`, {
+    const response = await transport(`beings://${agent}/${agent === 'deepseek' ? 'api/' : ''}${method}`, {
       method: 'POST',
       headers: { 'Content-Type': upload ? 'application/octet-stream' : 'application/json', 'X-Being-Endpoint': endpoint, ...(sceneId ? { 'X-Work-Scene': sceneId } : {}),
         ...(planVersion ? { [workPlanVersionHeader]: planVersion } : {}) },
@@ -56,7 +56,7 @@ export function workExecutors(endpoint: string, sceneId?: string): Record<string
   };
   const codexInput = async (message: string, files: readonly File[]) => [
     ...(message ? [{ type: 'text', text: message }] : []),
-    ...await Promise.all(files.map(async file => ({ type: 'image' as const, url: await attachmentDataURL(file) }))),
+    ...await Promise.all(files.map(async file => ({ type: 'image' as const, url: await dataURL(file) }))),
   ];
   const codexSend = async (id: string, input: Awaited<ReturnType<typeof codexInput>>, planVersion?: string) => {
     await codex('turn/start', { threadId: id, input, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox }, undefined, planVersion);

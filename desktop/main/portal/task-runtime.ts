@@ -1,6 +1,9 @@
-import { access, cp, mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, cp, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+
+const runtimeInstalls = new Map<string, Promise<string>>();
 
 /** Standalone engines may omit the sidecar; client packages always carry it. */
 export async function portalRuntimeId(binary: string): Promise<string | undefined> {
@@ -20,8 +23,11 @@ async function runtimeManifestId(root: string) {
       !document.python?.path || !document.node?.path ||
       !document.python.path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..') ||
       !document.node.path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')) return undefined;
-  await access(path.join(root, document.python.path));
-  await access(path.join(root, document.node.path));
+  for (const relative of [document.python.path, document.node.path]) {
+    const executable = path.join(root, relative);
+    if (!(await stat(executable)).isFile()) return undefined;
+    await access(executable, process.platform === 'win32' ? constants.R_OK : constants.X_OK);
+  }
   return document.id;
 }
 
@@ -30,16 +36,27 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
   const id = runtimeId ?? await portalRuntimeId(binary);
   if (id === undefined) return undefined;
   const source = path.join(path.dirname(binary), 'portal-runtime');
-  const sourceId = await runtimeManifestId(source);
-  if (sourceId !== id) throw new Error('Portal 内置运行时清单与版本不一致。');
   const root = path.join(directory, 'portal-runtimes', id);
-  if (await runtimeManifestId(root).catch(() => undefined) === id) return root;
-  await mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
-  const temporary = `${root}.${randomUUID()}.tmp`;
+  const installing = runtimeInstalls.get(root);
+  if (installing) return installing;
+  const install = (async () => {
+    if (await runtimeManifestId(root).catch(() => undefined) === id) return root;
+    if (await runtimeManifestId(source).catch(() => undefined) !== id) {
+      throw new Error('Portal 内置 Python/Node 运行时损坏或版本不一致，请修复或重新安装客户端。');
+    }
+    await mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
+    const temporary = `${root}.${randomUUID()}.tmp`;
+    try {
+      await cp(source, temporary, { recursive: true, verbatimSymlinks: true });
+      await rm(root, { recursive: true, force: true });
+      await rename(temporary, root);
+    } finally { await rm(temporary, { recursive: true, force: true }); }
+    return root;
+  })();
+  runtimeInstalls.set(root, install);
   try {
-    await cp(source, temporary, { recursive: true, verbatimSymlinks: true });
-    await rm(root, { recursive: true, force: true });
-    await rename(temporary, root);
-  } finally { await rm(temporary, { recursive: true, force: true }); }
-  return root;
+    return await install;
+  } finally {
+    runtimeInstalls.delete(root);
+  }
 }

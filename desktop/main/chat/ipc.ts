@@ -48,7 +48,8 @@ export function registerChatIpc(options: {
   const sceneTasks = new SceneTaskObserver(() => {
     publishPluginEvent('tasks.changed');
     publishTasks();
-  }, () => new Set((chatSessions?.list(store.connection?.endpoint) || []).map(scene => scene.scene_id)));
+  }, () => new Set((chatSessions?.list(store.connection?.endpoint) || []).map(scene => scene.scene_id)),
+  () => [store.connection?.token || '', store.connection?.relaySecret || '']);
   // The existing runtime observer also sees installation completing while the
   // connection phase stays unchanged and no task ledger exists yet.
   portal.on('state', publishTasks);

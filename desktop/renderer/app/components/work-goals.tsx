@@ -2,9 +2,10 @@ import { WorkStateText } from '../../shared/components/work-state-text';
 import { WorkSplit } from '../../shared/components/work-split';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../shared/icons/icon';
-import { workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
-import type { WorkProject } from '../../../shared/types';
+import { type WorkAttentionEntry, workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
+import type { DesktopAPI, WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
+import { beingMonogram } from '../lib/being-monogram';
 import { WorkTopology } from './work-topology';
 import { WorkCriteria } from './work-criteria';
 import { WorkDescription } from './work-description';
@@ -13,17 +14,45 @@ import { WorkStageMark } from './work-stage-mark';
 import { WorkViewSwitch } from './work-view-switch';
 import styles from './work.module.scss';
 
-export function WorkGoalsPanel({ work, projects, addDirectory, discuss, plan, openCanvas, delegate, toastError }: {
+export function WorkGoalsPanel({ work, api, beingName, beingId, discussDecision, projects, addDirectory, discuss, discussDecisions, plan, openCanvas, delegate, toastError }: {
   work: WorkModel;
+  api: DesktopAPI;
+  beingName: string;
+  beingId: string;
+  discussDecision: (item: WorkAttentionEntry) => void;
   projects: Array<WorkProject & { total: number; items: WorkItem[] }>;
   addDirectory: (goalId: string) => void;
   discuss: (goal?: WorkGoal, stage?: WorkStage) => void;
+  discussDecisions: () => void;
   plan: (goal: WorkGoal) => void;
   openCanvas: () => void;
   delegate: (project: WorkProject) => void;
   toastError: (error: unknown) => void;
 }) {
   const goal = work.goal;
+  const [allDecisions, setAllDecisions] = useState(false);
+  const [decisions, setDecisions] = useState<WorkAttentionEntry[]>();
+  const [queryError, setQueryError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const home = !work.goalId;
+  const endpoint = work.endpoint;
+  const avatar = beingMonogram(beingName, beingId);
+  useEffect(() => {
+    if (!home || !endpoint) return;
+    let revision = 0;
+    const load = async () => {
+      const request = ++revision;
+      try {
+        const entries = await work.workRequest<WorkAttentionEntry[]>('attention');
+        if (request === revision) { setDecisions(entries); setQueryError(''); }
+      } catch (error) {
+        if (request === revision) setQueryError((error as Error).message);
+      }
+    };
+    const unsubscribe = api.onWorkChanged?.(changed => { if (changed === endpoint) void load(); });
+    void load();
+    return () => { revision++; unsubscribe?.(); };
+  }, [api, work, endpoint, home, retry]);
   const goalProjects = goal ? projects.filter(project => project.goalId === goal.id) : [];
   const [topology, setTopology] = useState(false);
   const [stage, setStage] = useState<WorkStage>();
@@ -66,8 +95,36 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, plan, op
   const available = work.projects.filter(project => !project.goalId);
   const selectedProject = available.find(project => project.id === projectId);
   const fields = editor?.fields;
-  return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="Work 目标" data-empty={!goal && !work.goalId && !work.goals.length}>
-    <div className={styles.goalContent}>
+  return <section className={`${styles.itemsPanel} ${styles.goalPanel}`} aria-label="Work 目标">
+    <div className={styles.goalContent} data-home={home || undefined}>
+      {home && <>
+        <header className={styles.workHomeHeader}>
+          <span className={`being-avatar ${styles.homeAvatar}`} data-palette={avatar.palette} aria-hidden="true">{avatar.initial}</span>
+          <h2>{beingName} 的工作台</h2>
+          <button type="button" className={styles.primaryButton} onClick={() => discuss()}>
+            <Icon name="rail-chat" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{work.goals.length ? '让 Being 创建目标' : '去主对话创建'}
+          </button>
+        </header>
+        <section className={styles.decisionQueue} aria-label="跨项目待处理">
+          <header className={styles.collectionHeading}><h2>待处理 {decisions && <small>{decisions.length} 项</small>}</h2>
+            {!!decisions?.length && <button type="button" onClick={discussDecisions}>与 Being 一起看</button>}
+          </header>
+          {queryError ? <p role="alert">{queryError} <button type="button" onClick={() => setRetry(value => value + 1)}>重试</button></p>
+            : !decisions?.length ? <p className={styles.hint}>{decisions ? '当前没有待审核或已阻塞的任务。' : '正在读取待处理任务…'}</p>
+            : <ul className={styles.attentionList}>{(allDecisions ? decisions : decisions.slice(0, 5)).map(item =>
+              <li key={item.id}>
+                <button type="button" data-work-item={item.id} onClick={() => work.select(item.id)}>
+                  <strong>{item.title}</strong>
+                  <small className={styles.attentionMeta}><WorkStageMark stage={item.stage} />{workStages[item.stage]} · {item.project || (item.projectId ? '未同步项目' : '未分配项目')}</small>
+                  {item.reason && <small className={styles.attentionReason} title={item.reason}>{item.reason}</small>}
+                </button>
+                <button type="button" aria-label={`${item.stage === 'review' ? '让 Being 核对' : '让 Being 排查'}「${item.title}」`}
+                  onClick={() => discussDecision(item)}>{item.stage === 'review' ? '请 Being 核对' : '请 Being 排查'}</button>
+              </li>)}</ul>}
+          {!!decisions && decisions.length > 5 && <button type="button" className={styles.factLink} aria-expanded={allDecisions}
+            onClick={() => setAllDecisions(value => !value)}>{allDecisions ? '收起' : `查看全部 ${decisions.length} 项`}</button>}
+        </section>
+      </>}
       {goal ? <>
         <section className={styles.goalOverview} aria-label="目标总览">
           <header className={styles.goalIdentity}>
@@ -144,9 +201,8 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, plan, op
         {work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id)).map(record =>
           <WorkSplit key={record.id} record={record} open={id => id.startsWith('goal_') ? work.openGoals(id) : work.select(id)} />)}
       </> : work.goalId ? <p role="alert" className={styles.itemError}>找不到这个 Work 目标。</p>
-        : work.goals.length ? <>
+        : !work.snapshot && work.loading ? <p role="status" className={styles.hint}>正在读取目标…</p> : work.goals.length ? <section className={styles.homeGoals} aria-label="全部目标">
           <header className={styles.collectionHeading}><h2>全部目标 <small>{work.goals.length} 项</small></h2>
-            <button type="button" className={styles.primaryButton} onClick={() => discuss()}>让 Being 创建目标</button>
           </header>
           <ul className={styles.goalIndex}>{work.goals.map(row => {
             const linked = projects.filter(project => project.goalId === row.id);
@@ -172,13 +228,10 @@ export function WorkGoalsPanel({ work, projects, addDirectory, discuss, plan, op
               </button>
             </li>;
           })}</ul>
-        </> : <div className={styles.goalEmpty}>
+        </section> : <div className={styles.goalEmpty}>
           <Icon name="rail-goal" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" />
           <h2>先定一个目标</h2>
           <p>和 Being 说说你想达成的结果、怎样才算完成，再一起整理要做的任务。</p>
-          <button type="button" className={styles.primaryButton} onClick={() => discuss()}>
-            <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />去主对话创建
-          </button>
         </div>}
     </div>
     <dialog ref={dialog} className={styles.itemDialog} aria-labelledby="work-goal-editor-title"

@@ -80,17 +80,22 @@ export function workItemFields(input: unknown): WorkItemFields {
     dueDate: body.dueDate, parentId: body.parentId };
 }
 
-export interface WorkSplitSource { id: string; sceneId: string | null }
+export interface WorkSplitSource { id: string; sceneId: string | null; quote?: unknown }
 
 export function linkWorkSplit(data: WorkData, source: WorkSplitSource | undefined, targetId: string) {
   if (!source) return;
   const record = data.splits?.find(row => row.id === source.id && row.sceneId === source.sceneId);
   if (!record) throw new AgentError('找不到本次对话确认的拆分记录。', 400);
+  const { quote } = source;
+  if (quote !== undefined && (typeof quote !== 'string' || !quote.trim() || quote.length > 2000 || !record.body.includes(quote)))
+    throw new AgentError('请从本次确认方案正文中逐字引用本任务的要求，最多 2000 字。', 400);
   if (!record.targetIds.includes(targetId)) record.targetIds.push(targetId);
+  if (typeof quote === 'string') return { splitId: record.id, text: quote };
 }
 
 export function workPlanVersion(fields: WorkItemFields, version: number, at: number, source: WorkPlanVersion['source']): WorkPlanVersion {
   return { version, at, source, title: fields.title, description: fields.description,
+    ...(fields.confirmedExcerpt && { confirmedExcerpt: fields.confirmedExcerpt }),
     goal: fields.goal || '', specification: fields.specification || '', acceptanceCriteria: fields.acceptanceCriteria || [] };
 }
 
@@ -156,25 +161,26 @@ export class WorkItems {
     });
   }
   saveGoal(endpoint: string, id: string | undefined, input: unknown, source?: WorkSplitSource, sceneId?: string) {
-    const fields = input as Partial<WorkGoalFields> & { expectedVersion?: number } | null;
-    if (!fields || typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
-      throw new AgentError('请填写目标标题，最多 200 个字符。', 400);
-    if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
-      throw new AgentError('预期结果须为文本，最多 2500 个 UTF-8 字节。', 400);
-    if (!Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12)
-      throw new AgentError('请按列表提交验收条件，最多 12 条。', 400);
-    const invalidCriterion = fields.acceptanceCriteria.findIndex(value => typeof value !== 'string' || Buffer.byteLength(value) > 400);
-    if (invalidCriterion >= 0)
-      throw new AgentError(`第 ${invalidCriterion + 1} 条验收条件须为文本，最多 400 个 UTF-8 字节。可将详细说明写入任务规格。`, 400);
-    if (fields.status !== 'active' && fields.status !== 'done') throw new AgentError('目标状态须为 active 或 done。', 400);
-    const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
-    const status = fields.status;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AgentError('请提交目标属性。', 400);
     return this.update(endpoint, data => {
       const goals = data.goals ??= [];
       const goal = goals.find(row => row.id === id);
+      if (id && !goal) throw new AgentError('目标不存在。', 404);
+      const fields = { ...goal, ...input } as Partial<WorkGoalFields> & { expectedVersion?: number };
+      if (typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
+        throw new AgentError('请填写目标标题，最多 200 个字符。', 400);
+      if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
+        throw new AgentError('预期结果须为文本，最多 2500 个 UTF-8 字节。', 400);
+      if (!Array.isArray(fields.acceptanceCriteria) || fields.acceptanceCriteria.length > 12)
+        throw new AgentError('请按列表提交验收条件，最多 12 条。', 400);
+      const invalidCriterion = fields.acceptanceCriteria.findIndex(value => typeof value !== 'string' || Buffer.byteLength(value) > 400);
+      if (invalidCriterion >= 0)
+        throw new AgentError(`第 ${invalidCriterion + 1} 条验收条件须为文本，最多 400 个 UTF-8 字节。可将详细说明写入任务规格。`, 400);
+      if (fields.status !== 'active' && fields.status !== 'done') throw new AgentError('目标状态须为 active 或 done。', 400);
+      const criteria = { title: fields.title.trim(), outcome: fields.outcome.trim(), acceptanceCriteria: fields.acceptanceCriteria.map(value => value.trim()).filter(Boolean) };
+      const status = fields.status;
       const at = Date.now();
-      if (id) {
-        if (!goal) throw new AgentError('目标不存在。', 404);
+      if (goal) {
         if (fields.expectedVersion !== undefined && fields.expectedVersion !== goal.version) throw new AgentError('目标已更新，请重新打开目标再编辑。', 409);
         if (goal.title !== criteria.title || goal.outcome !== criteria.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria))
           goal.history.push({ ...criteria, version: ++goal.version, at });
@@ -194,9 +200,11 @@ export class WorkItems {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
       const now = Date.now();
-      const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), id: 'work_' + randomUUID(), createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
+      const id = 'work_' + randomUUID();
+      const excerpt = linkWorkSplit(data, split, id);
+      if (excerpt) fields = { ...fields, confirmedExcerpt: excerpt };
+      const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), id, createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
         planHistory: [workPlanVersion(fields, 1, now, source)] };
-      linkWorkSplit(data, split, item.id);
       data.items.push(item);
       return item;
     });

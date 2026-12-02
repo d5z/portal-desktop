@@ -37,9 +37,13 @@ const dispatchStatus = (item: WorkItem) => item.launches?.at(-1)?.status === 'st
 type TaskMenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
 
 function WorkPlanContent({ plan }: { plan: WorkPlanFields }) {
-  if (!plan.goal && !plan.specification && !plan.acceptanceCriteria?.length)
+  if (!plan.confirmedExcerpt && !plan.goal && !plan.specification && !plan.acceptanceCriteria?.length)
     return <p className={styles.hint}>尚未填写规格和验收标准。</p>;
   return <>
+    {plan.confirmedExcerpt && <blockquote className={styles.confirmedExcerpt}>
+      <strong>确认方案原文</strong>
+      <WorkDescription text={plan.confirmedExcerpt.text} label="查看完整方案摘录" />
+    </blockquote>}
     {(plan.goal || plan.specification) && <dl className={styles.planContent}>
       {plan.goal && <div><dt>任务目标</dt><dd>{plan.goal}</dd></div>}
       {plan.specification && <div><dt>规格</dt><dd>{plan.specification.length > 220 ? <details className={styles.fullSpec}><summary>查看完整规格</summary>{plan.specification}</details> : plan.specification}</dd></div>}
@@ -157,7 +161,7 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
   const reviewStatus = checkpoints?.[1].status;
   const workerFailed = !!workerStatus && !['queued', 'running', 'unknown', 'done'].includes(workerStatus);
   const showCallback = !!(workerFailed || workflow?.callback || workflow?.reviewError || (reviewStatus && !['queued', 'running', 'unknown'].includes(reviewStatus)));
-  const showPlan = !!(item?.goal || item?.specification || item?.acceptanceCriteria?.length || (item?.planHistory?.length || 0) > 1);
+  const showPlan = !!(item?.confirmedExcerpt || item?.goal || item?.specification || item?.acceptanceCriteria?.length || (item?.planHistory?.length || 0) > 1);
   const [earlierResults, setEarlierResults] = useState<WorkResultPage>();
   const [expandedResult, setExpandedResult] = useState('');
   const resultPage = work.snapshot?.results;
@@ -166,7 +170,6 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
   const latestSummary = latestResult && cleanContent(latestResult.summary).trim();
   const moreResults = earlierResults ? earlierResults.next : resultPage?.next;
   const itemProject = item && work.projects.find(project => project.id === item.projectId);
-  const executor = currentRun?.executor || item?.executor || item?.wakeup?.executor || itemProject?.rules?.executor;
   const reviewer = item?.handoff?.executor || (!item?.projectHandoffDisabled && itemProject?.rules?.handoff?.executor);
   const wakeup = item?.wakeup;
   const dependency = wakeup?.kind === 'task_done' ? items.find(row => row.id === wakeup.itemId) : undefined;
@@ -178,6 +181,7 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
   const launchExecutor = assignedExecutor || availableExecutors.find(agent => launchChoice?.itemId === item?.id && agent.id === launchChoice?.executor)?.id || availableExecutors[0]?.id;
   const ready = work.canExecute(launchExecutor);
   const showDirectStart = item && (item.stage === 'todo' || item.stage === 'blocked' || (item.stage === 'in_progress' && !item.runIds.length));
+  const executor = showDirectStart ? assignedExecutor : currentRun?.executor || assignedExecutor;
   const waitingForDependency = showDirectStart && !item.runIds.length && workDependencyWait(item, items);
   const canStart = showDirectStart && !waitingForDependency && !busy && !arranging(item) && item.launches?.at(-1)?.status !== 'unconfirmed' &&
     sceneId && itemProject && !runs?.some(row => row.task && workActive(row.task));
@@ -246,7 +250,10 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
     event.preventDefault();
     if (!editor || !editing) return;
     void perform(async () => {
-      const saved = await work.saveItem(editor.id, editing, editor.expectedVersion);
+      const original = editor.original;
+      const changes = original ? Object.fromEntries(Object.entries(editing).filter(([key, value]) =>
+        value !== original[key as keyof WorkItemFields])) : editing;
+      const saved = await work.saveItem(editor.id, changes, editor.expectedVersion);
       if (!editor.id) setCreated(saved);
     });
   };
@@ -375,8 +382,11 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
           <header className={styles.itemDetailHeader}>
             <h2 title={item.title}>{item.title}</h2>
             <div className={styles.itemHeaderActions}>
+              <IconButton className={styles.shareStatus} label="分享状态给其他 Being" onClick={() => shareStatus(item)}>
+                <Icon name="rail-mail" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>分享状态</span>
+              </IconButton>
               <IconButton label="编辑任务" disabled={busy} onClick={() => {
-                setError(''); work.itemEditor = { id: item.id, fields: item, expectedVersion: item.planHistory?.at(-1)?.version || 1 }; work.changed();
+                setError(''); work.itemEditor = { id: item.id, fields: item, original: item, expectedVersion: item.planHistory?.at(-1)?.version || 1 }; work.changed();
               }}><Icon name="chat-edit" width="16" height="16" strokeWidth="1.5" /></IconButton>
               {inConversation && <IconButton label="关闭任务详情" onClick={() => { closeDetails(); setError(''); }}><Icon name="chat-close" width="16" height="16" /></IconButton>}
             </div>
@@ -403,9 +413,6 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
                 <Icon name={item.runIds.length ? 'lucide-refresh-cw' : 'play-20'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
                 {item.runIds.length ? '重新执行' : '开始执行'}
               </button>}
-              <IconButton className={styles.shareStatus} label="分享状态给其他 Being" onClick={() => shareStatus(item)}>
-                <Icon name="rail-mail" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>分享状态</span>
-              </IconButton>
             </div>
           </div>
         </div>
@@ -420,26 +427,6 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
           {launchCheck?.itemId === item.id && <p role="status">{launchCheck.text}</p>}
         </div>}
         <div className={styles.itemDetailLayout}>
-          <section className={styles.itemPlan} aria-label="执行编排">
-            <header><h3 className={styles.detailSectionTitle}>执行编排</h3>
-              <div className={styles.planActions}><button type="button" onClick={() => plan(item)}>让 Being 编排</button>
-                {itemProject && <button type="button" onClick={openCanvas}>编排画布</button>}
-              </div>
-            </header>
-            <dl className={styles.routeFacts}>
-              <div><dt>执行</dt><dd>{showDirectStart && !assignedExecutor && availableExecutors.length
-                ? <select aria-label="本次执行器" value={launchExecutor} disabled={!canStart} onChange={e => setLaunchChoice({ itemId: item.id, executor: e.target.value })}>
-                  {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                </select> : executor ? <WorkExecutorMark executor={executor} showName /> : '由 Being 选择'}{currentRun && <small>{workStatus[currentRun.status]}</small>}</dd></div>
-              {item.isolated && <div><dt>工作树</dt><dd><span className={styles.branchName} title={item.workspace?.directory}>{item.workspace?.branch || '首次执行时创建'}</span>
-                {item.workspace && <button type="button" onClick={() => copyDirectory(item.workspace!.directory)}>复制目录</button>}</dd></div>}
-              <div><dt>审核</dt><dd>{reviewer ? <><WorkExecutorMark executor={reviewer} showName />{reviewer === 'being' && item.stage === 'review' && <small>{item.handoff?.callback?.delivered && item.handoff.callback.resultId === latestDelivery?.resultId ? ' · 已送审' : item.handoff?.callback?.error || ' · 等待送审'}</small>}</> : '人工验收'} <button type="button" onClick={e => editRule(e.currentTarget, 'handoff')}>设置审核</button></dd></div>
-              {wakeup && <div><dt>触发条件</dt><dd>{dependency
-                ? <button type="button" onClick={() => openItem(dependency)}>{dependency.title} · {workStages[dependency.stage]}</button>
-                : wakeup.kind === 'at' ? date(wakeup.at) : wakeup.kind === 'children_done' ? '全部子任务完成' : '前置任务已移除'}
-                <small>{workRuleStatus[wakeup.status]}</small>{wakeup.status === 'paused' && <button type="button" onClick={e => editRule(e.currentTarget, 'wakeup')}>设置自动接续</button>}</dd></div>}
-            </dl>
-          </section>
           {showPlan && <section className={styles.itemPlan} aria-label="任务总览">
             <header><h3 className={styles.detailSectionTitle}><Icon name="rail-work" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />任务总览</h3><span>要求 v{item.planHistory?.at(-1)?.version || 1}</span></header>
             <WorkPlanContent plan={item} />
@@ -453,10 +440,30 @@ export function WorkItemsPanel({ work, sceneId, openArtifact, copyDirectory, sha
               </details>)}
             </details>}
           </section>}
+          <section className={styles.itemPlan} aria-label="执行编排">
+            <header><h3 className={styles.detailSectionTitle}>执行编排</h3>
+              <div className={styles.planActions}><button type="button" onClick={() => plan(item)}>让 Being 编排</button>
+                {itemProject && <button type="button" onClick={openCanvas}>编排画布</button>}
+              </div>
+            </header>
+            <dl className={styles.routeFacts}>
+              <div><dt>{showDirectStart ? '本次执行' : currentRun ? '最近运行' : '执行'}</dt><dd>{showDirectStart && !assignedExecutor && availableExecutors.length
+                ? <select aria-label="本次执行器" value={launchExecutor} disabled={!canStart} onChange={e => setLaunchChoice({ itemId: item.id, executor: e.target.value })}>
+                  {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                </select> : executor ? <WorkExecutorMark executor={executor} showName /> : '由 Being 选择'}{!showDirectStart && currentRun && <small>{workStatus[currentRun.status]}</small>}</dd></div>
+              {item.isolated && <div><dt>工作树</dt><dd><span className={styles.branchName} title={item.workspace?.directory}>{item.workspace?.branch || '首次执行时创建'}</span>
+                {item.workspace && <button type="button" onClick={() => copyDirectory(item.workspace!.directory)}>复制目录</button>}</dd></div>}
+              <div><dt>审核</dt><dd>{reviewer ? <><WorkExecutorMark executor={reviewer} showName />{reviewer === 'being' && item.stage === 'review' && <small>{item.handoff?.callback?.delivered && item.handoff.callback.resultId === latestDelivery?.resultId ? ' · 已送审' : item.handoff?.callback?.error || ' · 等待送审'}</small>}</> : '人工验收'} <button type="button" onClick={e => editRule(e.currentTarget, 'handoff')}>设置审核</button></dd></div>
+              {wakeup && <div><dt>触发条件</dt><dd>{dependency
+                ? <button type="button" onClick={() => openItem(dependency)}>{dependency.title} · {workStages[dependency.stage]}</button>
+                : wakeup.kind === 'at' ? date(wakeup.at) : wakeup.kind === 'children_done' ? '全部子任务完成' : '前置任务已移除'}
+                <small>{workRuleStatus[wakeup.status]}</small>{wakeup.status === 'paused' && <button type="button" onClick={e => editRule(e.currentTarget, 'wakeup')}>设置自动接续</button>}</dd></div>}
+            </dl>
+          </section>
         {work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === item.id)).map(record =>
           <WorkSplit key={record.id} record={record} open={id => id.startsWith('goal_') ? work.openGoals(id) : work.select(id)} />)}
           {(latestDelivery || workflow) && <section className={styles.itemPlan} aria-label="执行与交付版本">
-            <header><h3 className={styles.detailSectionTitle}><Icon name="settings-models" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />执行与交付版本</h3>{item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><Icon name="chat-check" width="13" height="13" strokeWidth="1.7" />已验收 v{item.acceptedDeliveryVersion}</span>}</header>
+            <header><h3 className={styles.detailSectionTitle}><Icon name="settings-models" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />执行与交付版本</h3>{item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><Icon name="chat-check" width="13" height="13" strokeWidth="1.7" />{item.stage === 'done' ? '已验收' : '上次验收'} v{item.acceptedDeliveryVersion}</span>}</header>
             {workflow && checkpoints && <ol className={styles.runCheckpoints} role="list" aria-label="执行检查点">
               {checkpoints.map(({ id, label, executor, status, canOpen, resultId }, index) => <li key={label}
                 aria-current={!showCallback && (workerStatus === 'done' ? index === 1 : index === 0) ? 'step' : undefined}>

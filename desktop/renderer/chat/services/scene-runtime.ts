@@ -5,8 +5,7 @@ import { SceneQueueStore } from "./scene-queue";
 import type { SavedSceneSend } from "./scene-queue";
 import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition } from "../models/scenes";
 import type { ChatRuntime, ChatState, RuntimeOptions, Message } from "../models/chat";
-
-const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+import { workLaunchSession } from '../models/scheduling';
 
 /** One Being coordinator; scene-local state is not a separate agent or breath. */
 export function createSceneRuntime(state: ChatState, options: RuntimeOptions, createRuntime: any): ChatRuntime {
@@ -426,7 +425,10 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
     const repliedAt = Math.max(session.runtime?.replyCompletedAt?.() || 0, finalReply?.createdAt || 0);
     if (currentTasks.some(task => ['failed','interrupted','budget_exhausted','timeout'].includes(task.status) &&
         (!task.endedAt || task.endedAt > repliedAt))) return 'task-failed';
-    if (submittedAt && currentTasks.some(task => task.status === 'done' && (task.endedAt ?? 0) > repliedAt)) return 'waiting';
+    const completed = currentTasks.filter(task => task.status === 'done' && (task.endedAt ?? 0) > repliedAt);
+    if (completed.some(task => task.callback === 'failed' || task.callback === 'unconfirmed')) return 'callback-failed';
+    if (completed.some(task => !task.callback || task.callback === 'pending')) return 'waiting';
+    if (completed.some(task => task.callback === 'sent')) return 'result-ready';
     return queued ? "queued" : failed ? "send-failed" : status;
   };
   function publish() {

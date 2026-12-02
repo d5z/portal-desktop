@@ -149,6 +149,8 @@ const WorkTurn = memo(function WorkTurn({ task, steps, request, detail, endpoint
 
 export function Work({ app }: { app: AppModel }) {
   const work = useModel(app.work);
+  const town = useModel(app.town);
+  const beingId = app.snapshot?.settings.being || '';
   const openPlace = useCallback(({ view, id }: PlaceTarget) => {
     if (view === 'work') app.openWork(id);
     else app.navigate(view, id);
@@ -381,10 +383,11 @@ export function Work({ app }: { app: AppModel }) {
     return app.draftWorkMessage(`请私信「${recipient.display || recipient.townId}」，分享 ${link} 的当前状态。\n\n${body}`);
   };
   const steering = latest?.status === 'running';
-  const archiving = !work.creating && hasStructuredPlan && selectedItem?.stage === 'in_progress' && latest && !workActive(latest);
+  const syncing = !work.creating && latest?.status === 'unknown';
+  const archiving = !work.creating && !syncing && hasStructuredPlan && selectedItem?.stage === 'in_progress' && latest && !workActive(latest);
   const canSubmit = !work.sending && !archiving && (!!draft.trim() || draftAttachments.length > 0) &&
     (!draftAttachments.length || !!work.attachmentMode) && (!steering || work.currentAgent?.capabilities?.steer !== false) &&
-    work.ready && (work.creating ? !!currentProject && !!sceneId : latest?.status !== 'queued');
+    work.ready && (work.creating ? !!currentProject && !!sceneId : !syncing && latest?.status !== 'queued');
   const workScope = [
     'Work；通过 portal_exec 的 @work 命令读取目标、项目、任务和执行记录',
     goalContext && `当前目标 ${goalContext.title}，用 @work goal ${goalContext.id} 读取`,
@@ -423,16 +426,16 @@ export function Work({ app }: { app: AppModel }) {
   const discussItem = (item: WorkItem) => {
     const { stage } = item;
     const { draft } = beingTaskActions[stage];
-    if (stage === 'todo') {
-      const previous = item.runIds.at(-1);
-      const requestId = previous ? 'after-' + previous.slice(-70).replace(/[^a-zA-Z0-9-]/g, '-') : 'initial';
-      return app.draftWorkMessage(draft(workDraftLink(item.title, item.id, { kind: 'run', value: requestId })));
-    }
     const execution = stage === 'done' && item.acceptedDeliveryVersion
       ? item.executions?.find(row => row.deliveryVersion === item.acceptedDeliveryVersion) : item.executions?.at(-1);
     const runId = (stage === 'in_progress' ? item.activeRun?.taskId : undefined) || execution?.taskId || item.runIds.at(-1);
     const origin = work.snapshot?.tasks.find(task => task.id === runId)?.sceneId
-      || work.snapshot?.results?.entries.find(result => result.id === execution?.resultId)?.sceneId || item.launches?.at(-1)?.sceneId;
+      || work.snapshot?.results?.entries.find(result => result.id === execution?.resultId)?.sceneId || item.launches?.at(-1)?.sceneId || item.sourceSceneId;
+    if (stage === 'todo') {
+      const previous = item.runIds.at(-1);
+      const requestId = previous ? 'after-' + previous.slice(-70).replace(/[^a-zA-Z0-9-]/g, '-') : 'initial';
+      return app.draftWorkMessage(draft(workDraftLink(item.title, item.id, { kind: 'run', value: requestId })), origin);
+    }
     return app.draftWorkMessage(draft(workDraftLink(item.title, item.id, { kind: 'stage', value: stage })), origin);
   };
   const discussGoal = (goal?: WorkGoal, stage?: WorkStage) => (goal
@@ -471,6 +474,7 @@ export function Work({ app }: { app: AppModel }) {
           {work.creating && work.draftProjects.length > 0 ? <select aria-label="会话项目" value={currentProject?.id || ''} disabled={work.sending} onChange={event => work.selectDraftProject(event.target.value)}>
             {!currentProject && <option value="" disabled>选择项目</option>}{work.draftProjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             : <span title={currentProject?.directory || latest?.workdir}>{currentProject?.name || (work.creating ? '尚未选择项目' : '未分配项目')}</span>}
+          {!work.creating && latest && <span className={styles.sessionState} role="status" aria-label="运行状态"><StatusIcon status={latest.status} />{workStatus[latest.status]}</span>}
           {work.creating && <IconButton label="添加项目目录" disabled={work.addingProject || work.sending} onClick={() => void work.addProject(app.api).catch(app.toastError)}><Icon name="chat-plus" width="15" height="15" /></IconButton>}
         </div>
         <form className={styles.composer} onPasteCapture={event => {
@@ -519,6 +523,7 @@ export function Work({ app }: { app: AppModel }) {
       </div>
       {work.creating && work.sending && <p role="status" className={styles.hint}>正在发送…</p>}
       {archiving && <p role="status" className={styles.hint}>正在收集上一轮交付，完成后可继续。</p>}
+      {syncing && <p role="status" className={styles.hint}>正在同步运行状态，草稿可继续编辑。</p>}
       {!work.ready && <p className={styles.hint}>{work.currentAgent?.message || '执行器尚未就绪。'}{work.currentExecutor === 'internal' && <button type="button" onClick={() => app.openSubagentSettings()}>查看配置</button>}{work.currentAgent?.capabilities?.connect && !work.currentAgent.available && <button type="button" onClick={() => void work.connectAgent(work.currentExecutor)}>连接 {work.currentAgent.name}</button>}</p>}
       {work.connectionNotice && <p role="status" className={styles.hint}>{work.connectionNotice}</p>}
     </div>
@@ -643,8 +648,12 @@ export function Work({ app }: { app: AppModel }) {
       </WorkspaceDrawer>
       {compact && sidebarOpen && <button className={styles.sidebarBackdrop} tabIndex={-1} aria-hidden="true" onClick={dismissSidebar} />}
       <section className={styles.detail} aria-label="工作对话" inert={compact && sidebarOpen}>
-        {work.loading && !work.snapshot ? <div className={styles.empty}><p role="status">正在读取 Work…</p></div>
+        {work.loading && !work.snapshot && (!goalView || work.goalId) ? <div className={styles.empty}><p role="status">正在读取 Work…</p></div>
           : goalView ? <WorkGoalsPanel key={work.endpoint + work.goalId} work={work} projects={projectGroups}
+            api={app.api} beingId={beingId} beingName={town.displayName?.trim() || beingId || 'Being'}
+            discussDecision={item => void app.run(() => app.draftWorkMessage(
+              beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
+            discussDecisions={() => void app.run(() => app.draftWorkMessage('/work 帮我看看各项目待审核和已阻塞的任务，哪些需要我决定？'))}
             addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
             delegate={project => void delegate(project)} toastError={app.toastError} />
           : artifactsView && !work.importing ? <WorkArtifactsPanel artifacts={artifacts} tasks={work.snapshot?.tasks || []}

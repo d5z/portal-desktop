@@ -286,8 +286,8 @@ it.each(['darwin', 'win32'] as const)('stages the bundled Python/Node tree with 
   await mkdir(path.join(runtime, 'node'), { recursive: true });
   const id = 'c'.repeat(64);
   await writeFile(path.join(runtime, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { version: '3', path: 'python/interpreter' }, node: { version: '24', path: 'node/interpreter' } }));
-  await writeFile(path.join(runtime, 'python/interpreter'), 'bundled-interpreter');
-  await writeFile(path.join(runtime, 'node/interpreter'), 'bundled-node');
+  await writeFile(path.join(runtime, 'python/interpreter'), 'bundled-interpreter', { mode: 0o755 });
+  await writeFile(path.join(runtime, 'node/interpreter'), 'bundled-node', { mode: 0o755 });
   const result = await f.updater().sync(f.binary, { ...f.bundle, taskRuntimeId: id }, f.settings, f.connection);
   expect(result.phase).toBe('updated');
   expect(await readFile(path.join(f.profile, 'portal-runtimes', id, 'python/interpreter'), 'utf8')).toBe('bundled-interpreter');

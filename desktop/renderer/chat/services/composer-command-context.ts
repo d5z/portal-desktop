@@ -14,12 +14,13 @@ const workLaunchInstructions = `${workDispatchReply}收到 starting 就回复「
 const workResultInstructions = [
   '在同一 Being 对话按标题或派发记录定位任务，用 @work results <work_id> [<work_id> ...] 读取最新状态和回执。用户说「这几项」时，只查刚才开工回执中的对应任务。用户要查全部或对话里没有可定位的任务时，再用 @work results。',
   '用 @work progress 读取本对话中创建和编排的目标、各项任务状态、待处理决定和交付摘要，单项详情再查任务和回执。',
+  '用户询问各项目有哪些待审核或已阻塞的任务时，用 @work attention 查询当前 Being 的跨项目待处理列表，按需读取具体任务，给出带任务链接的建议。',
   '每项结果都带可点击的任务标题。只把回执中的 files[].path 作为本轮交付链接，路径含空格或括号时用 Markdown 尖括号包裹。目录里提前出现的文件可能仍在修改，用户明确想看草稿时再单独提供。续聊进行中时，历史回执只作参考。',
   'pendingDecisions 与客户端待决策提示来自同一记录。有记录时说明对应执行器和原因；checkOnly 表示先核对原运行，避免重复派发。',
   '有需要时从 goalRevision、planVersion 和 deliveryVersion 核对版本。',
 ].join(' ');
 const workReplyInstructions = '请用日常中文直接回答用户，只说任务现在怎么样、做出了什么、哪里需要用户决定。状态用面板里的中文名称，引用用可点击的任务标题和简短文件名。用户只要开工通知或简单结果时，每项用一两句话回答。命令、内部字段、任务 ID、运行编号、原始日志、校验码和长路径留在工具里，除非用户明确想看技术细节。';
-const workCloseInstructions = '执行成功进入待审核。派发和执行均结束后才可结案。用户确认结案后，用 @work artifact {item_id,value} 登记交付物（填 files 中的 source 或项目原路径）。通过 @work <work_id> 读回任务字段，用 @work update 提交原字段和 item_id，只将 stage 改为 done（已完成），expectedVersion 取最新要求版本。';
+const workCloseInstructions = '执行成功进入待审核。派发和执行均结束后才可结案。用户确认结案后，用 @work artifact {item_id,value} 登记交付物（填 files 中的 source 或项目原路径）。通过 @work <work_id> 读回任务字段，有交付回执时用 @work accept 提交 item_id、已核对的 resultId 和 expectedVersion，读回验收结果。没有执行回执的手动任务用 @work update 提交 item_id 和 stage:"done"。';
 const workStageInstructions = {
   backlog: () => '根据当前任务说明梳理目标、规格和可验证的验收标准。列出需要我确认的空白，并给出建议。保持原任务内容和状态，等我确认后再修改。',
   todo: () => '查看待办信息，指出开工前需要补齐的字段。等我明确要求开工后再派发。',
@@ -65,7 +66,7 @@ function scopedWorkInstructions(text: string) {
         break;
       }
       case 'accept':
-        instructions.push(`用户已验收任务 ${id} 的交付回执 ${reference.value}。用 @work results ${id} 和 @work ${id} 核对最新回执、待审核状态及验收要求。状态或交付版本已变化就说明变化，保留原状态。仍为这次交付才用 @work update 提交原字段、item_id 与 expectedStage:"review"、expectedResultId:${JSON.stringify(reference.value)}、expectedVersion，将 stage 改为 done，读回结果再报告。`);
+        instructions.push(`用户已验收任务 ${id} 的交付回执 ${reference.value}。用 @work results ${id} 和 @work ${id} 核对最新回执、待审核状态及验收要求。状态或交付版本已变化就说明变化，保留原状态。仍为这次交付才用 @work accept 提交 item_id、resultId:${JSON.stringify(reference.value)} 和核对时的 expectedVersion，读回结果再报告。`);
         break;
       case 'continue':
         instructions.push(id.startsWith('goal_') ? `用户在目标小窗补充已有目标。先用 @work goal ${id} 查询目标及其任务。用户明确补充或修改要求时，用 @work update-goal 提交原目标字段、goal_id 和 expectedVersion，读回后报告具体变化。验收条件最多 12 条，每条不超过 400 个 UTF-8 字节；较长的操作说明写入对应任务规格。保留已有任务与交付，询问当前进度时只读。` : `用户在任务小窗继续处理原任务。先用 @work ${id}、@work results ${id} 核对最新状态、审核与交付。按用户本轮补充推进这个任务，询问进度或检查交付时只读。用户要求修改时沿用原任务和执行会话；需要重新派发先核对 @work status ${id}，避免重复开工。需要人工审批的操作继续由用户确认。`);
@@ -123,7 +124,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   if (commands.includes('work')) context.push(
     '通过本机 Portal 的 portal_exec 调用 @work。直接在命令名后放 JSON 对象。只发 /work 时，简短说明用法并给出自然语言示例。',
     '用户想直接在项目开工时，选择或添加项目即可，goal_id 可省略。用户要按目标管理时，用 @work goals 查找已有目标，或用 @work create-goal {"title":"标题","outcome":"预期结果","acceptanceCriteria":["目标验收条件"],"status":"active"} 新建。用 @work link-project {"project_id":"项目 ID","goal_id":"目标 ID"} 关联已有项目，或添加目录时传入 goal_id。',
-    '1. 建待办。用 @work projects 找项目，用 @work project <project_id> 找已有任务。新建用 @work create {"title":"标题","description":"背景","specification":"规格","acceptanceCriteria":["本次交付的验收条件"],"projectId":"项目 ID"}。新任务默认待办，省略未指定的属性。用户指定执行器时加 executor，子任务用 parentId 指向同项目父任务。只在用户要求开工时派发。',
+    '1. 建待办。用 @work projects 找项目，用 @work project <project_id> 找已有任务。新建用 @work create {"title":"标题","description":"背景","specification":"规格","acceptanceCriteria":["本次交付的验收条件"],"projectId":"项目 ID"}。新任务默认待办，省略未指定的属性。修改已有任务用 @work update，仅提交 item_id、要改的字段及核对时的 expectedVersion。用户指定执行器时加 executor，子任务用 parentId 指向同项目父任务。只在用户要求开工时派发。',
     '用户明确指定状态时，按 Work 状态保存：待规划 backlog、待办 todo、进行中 in_progress、待审核 review、已阻塞 blocked、已完成 done、已取消 cancelled。真正开工后由执行回执更新状态。',
     '2. 选执行器。用 @work agents 读取当前项目可用的执行器。保留用户指定的执行器；未指定时选择 available 且 canExecute 的执行器，优先项目默认。',
     `3. 派发。用 @work run {"item_id":"work_…","executor":"执行器 ID"} 启动原任务，独立任务可并行。${workLaunchInstructions}`,

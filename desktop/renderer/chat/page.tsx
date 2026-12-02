@@ -37,7 +37,7 @@ import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRun
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { workDraftLink } from '../shared/lib/navigation';
-import { ScheduledMessage } from './components/scheduling';
+import { ScheduledMessage, SubagentReceipt } from './components/scheduling';
 import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
 import {
   Component,
@@ -813,6 +813,10 @@ export function ChatView({
                 </MessageHoverRow>
                 </>}
               </div>
+              {item.subagentReceipts?.map(task => <SubagentReceipt key={task.id} task={task}
+                hasLaterReply={item.role === 'being' && (item.createdAt ?? 0) >= (task.endedAt ?? Infinity) && !item.text.includes(task.id)}
+                onOpen={parent !== window && location.protocol === 'beings:' ? () =>
+                  bridge.send({ type: 'beings:subagent-tasks-open', taskIds: [task.id], selectedId: task.id }) : undefined} />)}
               </Fragment>
             );
           };

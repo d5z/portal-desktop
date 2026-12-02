@@ -4,7 +4,7 @@ import { rasterPreviewExtension } from '../../../shared/local-file';
 import { ImageViewer } from '../../shared/components/image-viewer';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
-import { workExecutors } from '../models/work-executors';
+import { workExecutors } from '../../../shared/work-executors';
 import styles from './work.module.scss';
 
 export const WorkAttachmentTile = memo(function WorkAttachmentTile({ source, endpoint, executor, sessionId, remove, disabled, inline }: {

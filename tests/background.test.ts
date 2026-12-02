@@ -284,8 +284,8 @@ it('refreshes a service when only its bundled interpreters change and reuses the
   for (const id of ['a'.repeat(64), 'b'.repeat(64)]) {
     await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { version: '3', path: 'python/interpreter' }, node: { version: '24', path: 'node/interpreter' } }));
     await writeFile(path.join(source, 'interpreter'), id);
-    await writeFile(path.join(source, 'python/interpreter'), id);
-    await writeFile(path.join(source, 'node/interpreter'), id);
+    await writeFile(path.join(source, 'python/interpreter'), id, { mode: 0o755 });
+    await writeFile(path.join(source, 'node/interpreter'), id, { mode: 0o755 });
     const previous = f.service.installedService?.root;
     await f.service.enable(f.settings, f.connection);
     const current = f.service.installedService!.root;

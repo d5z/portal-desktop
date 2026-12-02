@@ -35,6 +35,33 @@ it('keeps a run with its preceding scene message when its timer predates the ser
   expect(output.find(item=>item.id==='current-run').scheduling.tasks).toEqual([current]);
   expect(output.map(item=>item.id)).toEqual(input.map(item=>item.id));
 });
+it('restores a redacted Pi receipt beside the dispatch reply after reload', () => {
+  const ended = { task_id: 'sub_a', scene_id: 'a', status: 'done', callback: 'sent', created_ms: 15,
+    ended_ms: 35, result_head: 'Receipt 012345. api_key=private-token',
+    brief_head: '检查 private-token 的连接', user_message: '重试 api_key=private-token' };
+  const tasks = publicSceneTasks({ tasks: [ended, { ...ended, task_id: 'sub_b', scene_id: 'b' },
+    { ...ended, task_id: 'orphan', scene_id: null }] }, new Set(['a']), ['private-token']);
+  expect(tasks.map(t => t.id)).toEqual(['sub_a', 'orphan']);
+  expect(tasks[1].resultPreview).toBeUndefined();
+  expect(tasks[0]).toMatchObject({ resultPreview: 'Receipt 012345. api_key=[redacted]',
+    brief: '检查 [redacted] 的连接', userMessage: '重试 api_key=[redacted]' });
+  const history: any[] = [
+    { kind: 'message', role: 'user', sceneId: 'a', id: 'ask', createdAt: 10, text: '启动后台' },
+    { kind: 'message', role: 'being', sceneId: 'a', id: 'dispatch', createdAt: 20, text: '已派发 sub_a' },
+    { kind: 'message', role: 'user', sceneId: 'a', id: 'next', createdAt: 24, text: '另一件事' },
+  ];
+  const result: any[] = withScheduling(history, tasks);
+  expect(result.map(message => message.subagentReceipts?.map((task: any) => task.id))).toEqual([undefined, ['sub_a'], undefined]);
+  expect(history[1].subagentReceipts).toBeUndefined();
+  const legacy = [{ ...tasks[1], id: 'sub_a' }];
+  const oldResult: any[] = withScheduling(history, legacy);
+  expect(oldResult[1].subagentReceipts).toEqual(legacy);
+  expect(withScheduling([history[0], history[2]], legacy)).toEqual([history[0], history[2]]);
+  const followup = { ...history[1], id: 'final', createdAt: 40, text: tasks[0].resultPreview };
+  expect(withScheduling([...history.slice(0, 2), followup], tasks)).toEqual([...history.slice(0, 2), followup]);
+  expect(withScheduling(history, [{ ...tasks[0], callback: 'suppressed' }])).toEqual(history);
+  expect(withScheduling(history, [{ ...tasks[0], session: 'work-245f816b-d981-449a-abcb-8262aec7fa06' }])).toEqual(history);
+});
 it('observes atomic ledger replacement without polling and stops on dispose', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(),'scene-task-watch-'));
   const listener = vi.fn(); const observer = new SceneTaskObserver(listener,()=>new Set(['a']));
@@ -179,6 +206,10 @@ it('waits for every delegated result even when tasks finish out of creation orde
       {id:'fast',sceneId:'a',createdAt:at+1,status:'done',endedAt:at+20},
     ]);
     expect(activity.mock.lastCall?.[0].a).toBe('waiting');
+    for (const [callback, expected] of [['failed','callback-failed'], ['unconfirmed','callback-failed'], ['sent','result-ready'], ['pending','waiting']]) {
+      runtime.updateSceneTasks(state.sceneTasks.map((task: any) => ({ ...task, callback })));
+      expect(activity.mock.lastCall?.[0].a).toBe(expected);
+    }
     await runtime.selectScene({sceneId:'b'}); await runtime.send('B 新任务');
     expect(messages[1]).toBe('B 新任务');
     expect(state.sceneTasks.map((task:any) => task.id)).toEqual(['slow', 'fast']);

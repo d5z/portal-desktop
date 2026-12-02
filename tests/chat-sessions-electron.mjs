@@ -147,7 +147,7 @@ review: try {
           }
           if(content.includes('#accept=layout%3Aresult') && content.includes('我已核对这次交付')) {
             const task=globalThis.fixture.splitTask;
-            await work.context('update '+JSON.stringify({...task,item_id:task.id,stage:'done',expectedStage:'review',expectedResultId:'layout:result'}),undefined,body.scene_id);
+            await work.context('accept '+JSON.stringify({item_id:task.id,resultId:'layout:result',expectedVersion:task.planHistory.at(-1).version}),undefined,body.scene_id);
             reply='已完成布局检查。';
           }
           history.push({...row,seq:history.length+1,role:'being',content:reply});
@@ -449,6 +449,16 @@ review: try {
     return {status:res.status,body:await res.text()};
   },checkId);
   assert.equal(obsolete.status,409); assert.match(obsolete.body,/交付结果已变化/);
+  const staleAcceptance=await page.evaluate(async id=>{
+    const response=await fetch(`beings://desktop/api/work/items/${id}/acceptance`,{
+      method:'POST',headers:{'X-Being-Endpoint':'https://fixture.test/being','Content-Type':'application/json'},
+      body:JSON.stringify({resultId:'obsolete',expectedVersion:1}),
+    });
+    return {status:response.status,contentType:response.headers.get('Content-Type'),body:await response.json()};
+  },checkId);
+  assert.equal(staleAcceptance.status,409);
+  assert.match(staleAcceptance.contentType,/application\/json/);
+  assert.deepEqual(staleAcceptance.body,{error:'交付结果已变化，请查看最新结果再验收。'});
   await peek.getByText('D5 官网 / 制作首页').waitFor();
   await peek.screenshot({path:'test-results/work/d5-chat-task-window.png'});
   await peek.getByLabel('给 Being 的补充').fill('把移动端检查结果补到原任务');
@@ -464,7 +474,7 @@ review: try {
   await dock.getByRole('button',{name:'审核交付'}).click();
   const accept=page.waitForRequest(request=>request.url().endsWith('/api/chat/stream')&&request.postData()?.includes('#accept=layout%3Aresult'));
   await peek.getByRole('button',{name:'验收通过',exact:true}).click();
-  assert((await accept).postDataJSON().message.includes('expectedResultId:"layout:result"'));
+  assert((await accept).postDataJSON().message.includes('resultId:"layout:result"'));
   await peek.waitFor({state:'hidden'});
   await dock.getByRole('status').filter({hasText:'已完成'}).waitFor();
   await layoutLink.click();

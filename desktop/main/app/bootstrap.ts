@@ -5,6 +5,7 @@ import { CodexAdapter } from '../agent-bridge/codex';
 import { DeepSeekAdapter } from '../agent-bridge/deepseek';
 import { app, dialog, net, protocol, shell } from 'electron';
 import path from 'node:path';
+import { openAsBlob } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import { createDesktopChat } from '../chat/desktop';
@@ -43,7 +44,7 @@ import { MutationQueue } from './mutations';
 import { DesktopNotifications } from './notifications';
 import { configureLocalSession, registerLocalProtocol } from './protocol';
 import { SettingsStore } from './settings';
-import { registerShellIpc } from './shell-ipc';
+import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
 import { bundledNpmCLI, nativeResource } from './resources';
 import { createApplicationTray, installApplicationMenu } from './tray';
@@ -191,6 +192,9 @@ export function createDesktopApplication(options: DesktopOptions) {
       });
     }
     const workNetwork = new WorkNetwork(shellURL, () => ({ directory: portal.state.runtimePath || directory, pid: portal.state.pid, endpoint: store.connection?.endpoint || '' }), (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
+    workNetwork.contactDirectory = signal => town.contactDirectory(signal);
+    workNetwork.openCodexThread = openCodexThread;
+    workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
     workNetwork.onChanged = endpoint => {
       if (endpoint === store.connection?.endpoint) lifecycle.window?.webContents.send('beings:work-changed', endpoint);
@@ -220,6 +224,19 @@ export function createDesktopApplication(options: DesktopOptions) {
       directory, store, plugins, chatSessions, errorLog, shellURL, window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
+    workNetwork.chooseFiles = async (mode, title) => {
+      showWindow();
+      const images: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+      const result = await dialog.showOpenDialog(lifecycle.window!, { title: '选择发送给执行器的附件', message: title,
+        filters: mode === 'image' ? [{ name: '图片', extensions: Object.keys(images) }] : undefined, properties: ['openFile', 'multiSelections'] });
+      if (result.canceled) return [];
+      return Promise.all(result.filePaths.map(async file => new File([await openAsBlob(file)], path.basename(file),
+        { type: images[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream' })));
+    };
+    workNetwork.confirmCommand = (title, detail, signal) => {
+      showWindow();
+      return approvalDialogs.request({ title, message: '允许 Being 执行此 Work 操作？', detail, focusDialog: true, signal });
+    };
     workNetwork.chooseProject = async (suggestedDirectory, signal) => {
       showWindow();
       const proposed = suggestedDirectory && await realpath(suggestedDirectory).catch((error: NodeJS.ErrnoException) => {

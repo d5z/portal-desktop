@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WorkModelSelection } from '../../../shared/work';
-import { workExecutors, type WorkModelGroup } from '../models/work-executors';
+import { workExecutors, type WorkModelGroup } from '../../../shared/work-executors';
 
 const optionKey = ({ provider, model }: WorkModelSelection) => JSON.stringify([provider || '', model]);
 

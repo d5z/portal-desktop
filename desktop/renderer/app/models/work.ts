@@ -1,9 +1,8 @@
-import { workExecutors, workPromptImages } from './work-executors';
+import { workExecutors, workPromptImages } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
-import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from '../../../shared/attachment-limits';
-import { workImageMime } from '../../../shared/work-attachments';
+import { checkWorkFiles } from '../../../shared/work-attachments';
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
 export const workSessionStages: Record<SceneTask['status'], WorkStage> = {
@@ -57,7 +56,7 @@ export class WorkModel extends Store {
   private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
   goalId = '';
   itemId = '';
-  itemEditor?: { id: string; fields: WorkItemFields; expectedVersion?: number };
+  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number };
   filter = 'all';
   query = '';
   projectId = '';
@@ -112,12 +111,7 @@ export class WorkModel extends Store {
   addDraftAttachments(files: File[]) {
     if (!this.attachmentMode) throw new Error('此会话的执行器未接入附件发送。');
     const attachments = [...this.draftAttachments, ...files];
-    if (this.attachmentMode === 'image') {
-      if (files.some(file => !workImageMime.test(file.type))) throw new Error('支持 PNG、JPEG、WebP 和 GIF 图片。');
-      if (attachments.reduce((size, file) => size + file.size, 0) > LEGACY_WEB_ATTACHMENT_BYTES) throw new Error('每条消息的图片合计不能超过 10 MB。');
-    } else if (files.some(file => file.size > MAX_ATTACHMENT_BYTES)) {
-      throw new Error('单个附件不能超过 128 MB。');
-    }
+    checkWorkFiles(this.attachmentMode, attachments);
     this.attachmentDrafts[this.attachmentKey] = attachments;
     this.changed();
   }
@@ -214,7 +208,12 @@ export class WorkModel extends Store {
     const endpoint = this.endpoint;
     this.importSaving = true; this.importError = ''; this.changed();
     try {
-      await this.request('', selection, 'imports');
+      const original = this.importCatalog!;
+      const difference = (left: WorkImportSelection, right: WorkImportSelection) => ({
+        projectIds: left.projectIds.filter(id => !right.projectIds.includes(id)),
+        taskIds: left.taskIds.filter(id => !right.taskIds.includes(id)),
+      });
+      await this.workRequest('imports', 'PATCH', { add: difference(selection, original), remove: difference(original, selection) });
       if (endpoint !== this.endpoint) return;
       this.importing = false;
       await this.refresh();
@@ -331,7 +330,7 @@ export class WorkModel extends Store {
     }
     return value;
   }
-  async saveItem(id: string, fields: WorkItemFields, expectedVersion?: number) {
+  async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
@@ -358,7 +357,15 @@ export class WorkModel extends Store {
   }
   async moveItems(ids: string[], stage: WorkStage) {
     const endpoint = this.endpoint;
-    await this.workRequest('items/batch', 'POST', { ids, stage });
+    const item = stage === 'done' && ids.length === 1 ? this.snapshot?.items?.find(row => row.id === ids[0]) : undefined;
+    const latest = item?.executions?.at(-1);
+    if (item?.stage === 'review' && latest) {
+      await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
+        resultId: latest.resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
+      });
+    } else {
+      await this.workRequest('items/batch', 'POST', { ids, stage });
+    }
     if (endpoint === this.endpoint) await this.refresh();
   }
   startNew(projectId = this.project?.id) {
@@ -467,7 +474,7 @@ export class WorkModel extends Store {
     const draft = submittedDraft.trim();
     const files = this.draftAttachments;
     const steering = !cancel && task.status === 'running';
-    if (!cancel && ((!draft && !files.length) || task.status === 'queued')) return;
+    if (!cancel && ((!draft && !files.length) || task.status === 'queued' || task.status === 'unknown')) return;
     if (!cancel && files.length && !this.attachmentMode) throw new Error('此会话暂时无法发送附件，草稿已保留。');
     const item = !cancel && !steering ? this.item : undefined;
     const goal = this.goalForProject(item?.projectId);

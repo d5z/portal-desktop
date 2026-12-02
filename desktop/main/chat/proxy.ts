@@ -165,7 +165,7 @@ export class ChatProxy {
               refs.push(`${split.title} → ${ref}`);
             }
             const hint = `本轮确认的拆分记录（按方案顺序）：${refs.join('；')}。单项任务确认按交付要求创建或更新一项任务；目标确认按预期和验收条件创建或更新目标，并落实已选任务及依赖。显式自定义的任务步骤沿用确认的编排。对本方案执行 @work create、create-goal、update、update-goal 时在 JSON 加入对应的 splitRef，复用已有任务时用 update 关联原记录。`;
-            message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () => '\n' + hint + '\n[/客户端斜杠功能上下文]');
+            message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () => '\n' + hint + ' 任务的 quote 字段逐字引用确认方案正文中对应本任务的交付要求，最多 2000 字；你的补充写入 description 或 specification。\n[/客户端斜杠功能上下文]');
           }
         }
         if (this.notifyScenePortal && scene && typeof message.message === 'string') {

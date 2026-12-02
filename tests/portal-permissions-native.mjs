@@ -146,6 +146,22 @@ try {
   assert.match(JSON.stringify(npmLocal),/LOCAL_NPM_OK/);
   assert.match(JSON.stringify(npmLocal),/LOCAL_NPX_OK/);
   ok(await call('portal_exec',{...shellArgs('portal-fixture'),workdir:'project'}));
+  await mkdir(path.join(workspace,'node_modules/.bin'),{recursive:true});
+  await writeFile(path.join(workspace,'project/check-path.cjs'), `const assert=require('node:assert/strict');
+const path=require('node:path');
+const paths=process.env.PATH.split(path.delimiter).map(entry=>path.normalize(entry));
+const venv=process.platform==='win32'?'.venv/Scripts':'.venv/bin';
+assert.deepEqual(paths.slice(0,2),[path.resolve(venv),path.resolve('node_modules/.bin')]);
+assert.ok(!paths.includes(path.resolve('../node_modules/.bin')),'nested project inherited a root shim path');
+assert.match(process.execPath,/portal-runtime/);
+const python=require('node:child_process').execFileSync('python',[
+  '-c','import sys; assert sys.prefix != sys.base_prefix; print("中文", 6*7)'
+],{encoding:'utf8'}).trim();
+assert.equal(python,'中文 42');
+console.log('PROJECT_PATH_OK');`);
+  const projectPath = {...shellArgs('node check-path.cjs'),workdir:'project'};
+  const restrictedPath = await call('portal_exec',projectPath);ok(restrictedPath);
+  assert.match(JSON.stringify(restrictedPath),/PROJECT_PATH_OK/);
   await writeFile(path.join(workspace,'project/test_fixture.py'), `import concurrent.futures,ssl,unittest,fixture_pkg,tempfile,pathlib,socket\nclass Fixture(unittest.TestCase):\n def test_runtime(self):\n  self.assertEqual(fixture_pkg.VALUE,'LOCAL_WHEEL_OK')\n  self.assertTrue(ssl.create_default_context())\n  with concurrent.futures.ThreadPoolExecutor(2) as pool: self.assertEqual(list(pool.map(abs,[-1,-2])),[1,2])\n  with tempfile.TemporaryDirectory() as directory:\n   target=pathlib.Path(directory)/'private.txt'; target.write_text('private'); self.assertEqual(target.read_text(),'private')\n  with self.assertRaises(PermissionError): pathlib.Path(${JSON.stringify(outside)}).read_text()\n  with self.assertRaises(OSError): socket.create_connection(('127.0.0.1',${port}),timeout=2)\n`);
   const pythonTests=await call('portal_exec',{...shellArgs(process.platform === 'win32' ? `${venvPython} -I -m unittest discover -v` : '. .venv/bin/activate && python -I -m unittest discover -v'),workdir:'project'});ok(pythonTests);
   assert.match(JSON.stringify(pythonTests),/test_runtime/);
@@ -259,6 +275,8 @@ try {
   await start('full-access');
   const beforeFull = approvals.length;
   ok(await call('portal_exec',shellArgs(chain(`${python} --version`,'node --version','npm --version'))));
+  const fullAccessPath = await call('portal_exec',projectPath);ok(fullAccessPath);
+  assert.match(JSON.stringify(fullAccessPath),/PROJECT_PATH_OK/);
   if (process.platform === 'win32') {
     ok(await call('portal_exec',shellArgs(`$env:HEART_PORTAL_SANDBOX='1'; ${python} -I -c "import inspect,os; assert inspect.isbuiltin(os.mkdir)"`)));
   }
@@ -289,7 +307,14 @@ try {
   await writeFile(path.join(damagedDirectory,'portal-runtime/runtime.json'),beforeRuntime);
   const missingInterpreter=await call('portal_exec',shellArgs('node --version'));failed(missingInterpreter);
   assert.match(JSON.stringify(missingInterpreter),/Bundled interpreter is missing/);
-  console.log('Install states: missing sidecar, wrong platform and missing interpreter report repair without host fallback.');
+  if (process.platform !== 'win32') {
+    const brokenPython=path.join(damagedDirectory,'portal-runtime',damagedManifest.python.path);
+    await mkdir(path.dirname(brokenPython),{recursive:true});
+    await writeFile(brokenPython,'not executable',{mode:0o644});
+    const nonExecutable=await call('portal_exec',shellArgs('python3 --version'));failed(nonExecutable);
+    assert.match(JSON.stringify(nonExecutable),/Bundled interpreter is not executable/);
+  }
+  console.log('Runtime PATH and damaged installation checks passed.');
   console.log('Portal native permissions: bundled Python/Node, automatic foreground/background environment, immutable runtime, per-call sandbox consent, exact external file grants, explicit host execution, denial, no grant reuse, MCP startup gate and full access passed.');
 } finally {
   await stop(); for (const entry of pending.values()) clearTimeout(entry.timer);

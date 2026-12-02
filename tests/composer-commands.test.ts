@@ -115,7 +115,7 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(request).toContain('只查刚才开工回执中的对应任务');
   expect(request).toContain('只把回执中的 files[].path 作为本轮交付链接');
   expect(request).toContain('用户确认结案后');
-  expect(request).toContain('stage 改为 done');
+  expect(request).toContain('@work accept');
   expect(request).toContain('[任务标题](beings://work/<work_id>)');
   for (const operation of ['@work create', '@work run', '@work add-project', '@work artifact', '@work update', '@work automate', '@work steer', '@work retry', 'children_done', 'task_done']) expect(request).toContain(operation);
   expect(withComposerCommandContext(request, false)).toBe(request);

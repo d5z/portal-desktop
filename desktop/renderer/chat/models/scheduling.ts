@@ -5,6 +5,8 @@ import type { ChatItem, Message, Run } from './chat';
 import type { SceneTask } from '../../../shared/types';
 import type { MessageScene } from './scenes';
 
+export const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /** Keep the wire text intact for history matching; separate Desktop metadata only for presentation. */
 export function splitSchedulingHint(text: string) {
   const marker = '\n\n[Desktop 场景调度提示]\n';
@@ -15,9 +17,8 @@ export function splitSchedulingHint(text: string) {
   return { text: text.slice(0, start), hint };
 }
 
-/** Attach process metadata only to an existing run in its originating scene/turn.
- * Reloaded history without transient reasoning stays free of process rows.
- * Do not change wire messages or runtime state.
+/** Attach live progress to its run and durable Pi receipts to their originating turn.
+ * Rebuild both views from the ledger without changing wire messages or chat history.
  */
 export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentScene?: MessageScene): ChatItem[] {
   const users = items.filter((item): item is Message => item.kind === 'message' && item.role === 'user');
@@ -27,15 +28,31 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
   const owner = (sceneId: string | undefined, at: number) => users
     .filter(user => (sceneId ? user.sceneId === sceneId : currentScene?.sceneId ? user.sceneId === currentScene.sceneId : true) && user.createdAt != null && user.createdAt <= at)
     .sort((a, b) => b.createdAt! - a.createdAt!)[0];
-  const groups = new Map<string, { user: Message; hint: string; tasks: SceneTask[]; run?: Run }>();
-  for (const user of users) groups.set(user.id, { user, hint: splitSchedulingHint(user.text).hint, tasks: [] });
+  const groups = new Map<string, { user: Message; hint: string; tasks: SceneTask[]; run?: Run; replies: Message[] }>();
+  for (const user of users) groups.set(user.id, { user, hint: splitSchedulingHint(user.text).hint, tasks: [], replies: [] });
   for (const task of tasks) {
     const user = owner(task.sceneId, task.createdAt);
     if (user) groups.get(user.id)!.tasks.push(task);
   }
+  const replacements = new Map<string, Message | Run>();
+  const unscoped = new Map(tasks.filter(task => !task.sceneId && task.endedAt).map(task => [task.id, task]));
   const precedingUsers = new Map<string | undefined, Message>();
   for (const item of items) {
     if (item.kind === 'message' && item.role === 'user') precedingUsers.set(item.sceneId, item);
+    if (item.kind === 'message' && item.role === 'being' && !item.streaming && !item.interim) {
+      const user = precedingUsers.get(item.sceneId);
+      if (user) groups.get(user.id)!.replies.push(item);
+      // Older launches can lack a scene. Only offer details for exact IDs in a reply.
+      if (item.sceneId && unscoped.size && item.text.includes('sub_')) {
+        const named = (item.text.match(/\bsub_[\w-]+\b/g) || []).flatMap(id => {
+          const task = unscoped.get(id);
+          if (!task) return [];
+          unscoped.delete(id);
+          return [task];
+        });
+        if (named.length) replacements.set(item.id, { ...item, subagentReceipts: named });
+      }
+    }
     if (item.kind !== 'run') continue;
     // Run timers can start before the server timestamps the user message.
     // The transcript's scene/turn order keeps that run with its actual bubble.
@@ -43,8 +60,16 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
     const group = user && groups.get(user.id);
     if (group && !group.run) group.run = item;
   }
-  const replacements = new Map<string, Run>();
   for (const group of groups.values()) {
+    const receipts = group.tasks.filter(task => task.sceneId && task.endedAt && task.callback &&
+      task.callback !== 'suppressed' && !workLaunchSession.test(task.session || '') &&
+      !(task.callback === 'sent' && group.replies.some(reply => task.resultPreview &&
+        (reply.createdAt ?? 0) >= task.endedAt! && reply.text.includes(task.resultPreview))));
+    if (receipts.length) {
+      const anchor = group.replies[0] || group.user;
+      const prior = replacements.get(anchor.id);
+      replacements.set(anchor.id, { ...anchor, subagentReceipts: [...(prior?.kind === 'message' ? prior.subagentReceipts || [] : []), ...receipts] });
+    }
     if (!group.run || (!group.hint && !group.tasks.length)) continue;
     // The task ledger describes child work, not the parent stream lifecycle.
     // Keep completion, waiting and timing owned by the chat runtime.

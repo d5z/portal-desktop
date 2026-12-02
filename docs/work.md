@@ -4,6 +4,10 @@ Work 在 Town 中管理长期目标、本机项目、任务和执行会话。内
 
 打开 Work 时，左侧保留 Being 主对话，右侧默认显示「目标」。顶部可以直接切换「目标」和「任务」。还没有目标时，点「去主对话创建」，在 Being 主对话补充需求并发送。已有目标可以查看预期结果、验收条件以及各项目的任务进度。
 
+工作台顶部显示当前 Being。宽屏并排展示待处理事项和目标，窄屏先展示待处理事项。每项可直接请 Being 核对或排查，草稿带上任务引用。
+
+「待处理」列出当前 Being 所有待审核和已阻塞的任务，包括未关联目标的任务。点任务可核对交付或查看阻塞原因。点「与 Being 一起看」会在主对话中准备草稿，发送后 Being 可用 `@work attention` 查询同一份跨项目列表。
+
 在 Being 主对话输入 `/work 搭建 D5 渲染器官网`。需要澄清时，Being 会给出带选项的计划卡。可以逐题回答、补充说明和修改验收标准，也可以直接打开「编排画布」。选择步骤可编辑名称、指令、执行器和前置任务。「准备创建」将确认后的方案放入草稿，发送后由 Being 创建。勾选「创建后开工」并发送，Being 会派发独立步骤，后续步骤等待其前置任务验收完成。
 
 发送确认方案后，目标和任务详情的「查看拆分详情与选择」会保留当时的选项、自定义答案、跳过的问题、纳入与排除的步骤，以及各步执行器和前置依赖。对话中的编排动态按实际创建、状态变化和执行回执的时间展示。点其中的任务名可以在小窗查看审核要求、阻塞原因和最新交付，直接给 Being 补充要求，或进入 Work 详情。待审核且已有成功交付时，可以在小窗点「验收通过」。验收绑定所看的交付回执，交付发生变化时需要重新查看。Being 用 `@work progress` 读取当前对话的进度，面板和主对话共用 Work 台账。
@@ -72,6 +76,10 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 
 ## Being 与任务上下文
 
+确认编排方案后，Being 可以在 `@work create` 或 `@work update` 中同时提交 `splitRef` 和 `quote`，摘录本任务的交付要求。Work 在保存时逐字核对当前对话的方案正文，任务详情和要求版本会保留这段「确认方案原文」。Being 补充的执行说明写入任务规格。
+
+通过 Work 重新派发时，新执行会话读取当前任务的要求和方案原文。剩余指令空间用于本任务的上轮回执摘要、最近交付的文件路径、最近三条备注和五个登记产物。更换执行器后仍使用同一任务和交付记录。自动审核及依赖唤醒继续使用对应交付和触发记录。
+
 - `/work` 使用现有斜杠指令机制：编辑器显示指令标签，仅在发送时展开客户端能力说明；底层复用 `portal_exec` 的 `@work` 命令。
 - 在主对话说 `/work 请在 Project-A 生成一份可筛选的活动议程 HTML，建好任务后直接开始`。Being 安排执行器，拿到启动回执就回复派发状态和任务标题链接，Work 在后台继续执行。随后在同一主对话问「刚才的议程页做好了吗？把文件发给我」，即可查询结果。点任务标题可打开详情，也可从执行记录继续修改，再回到同一主对话问「把最新版发给我」。这些追问可直接用自然语言。
 - 派发回合只确认启动。若执行器仍在启动，Being 报告当前状态。若启动确认超时，Being 可通过 `@work status <work_id>` 核对原派发。查询回合通过 `@work results <work_id> [<work_id> ...]` 一次读取这些任务在当前场景的最新回执和任务状态。直接调用 `@work results` 则获取当前场景的近期回执。
@@ -86,6 +94,23 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 每轮关联 `parent_task_id` 与 `user_message`，在启动任务时与 ledger 一起写入，不根据相同 session 名称把无关任务合并。
 - 对于无持久会话的运行模式，显式携带任务说明与各轮最后回复，历史预算为 44000 字节，较早内容可能截断。工具明细仍可在 Work 查看，文件继续保留在原工作目录。完成通知继续走原 Heart callback。
 
+## Being 主对话的 Work 操作
+
+主对话通过 `portal_exec` 调用 `@work help` 查看命令、参数和对应的资源路径。列表里的 `:item_id` 等路径参数放在命令后的 JSON 对象里。任务、目标、附件和执行记录都使用当前 Being 的数据。页面从 `beings://desktop` 请求业务资源，主对话通过桌面命令通道调用同一处理函数。
+
+| 目的 | 主对话命令 |
+| --- | --- |
+| 计划、目标与项目 | `plan`、`goals`、`goal`、`create-goal`、`update-goal`、`projects`、`project`、`add-project`、`link-project`、`project-rules` |
+| 管理任务和看板 | `items`、`item`、`create`、`update`、`assign`、`move`、`order`、`delete`、`note`、`contacts`、`share` |
+| 编排和执行 | `agents`、`connections`、`models`、`connect-agent`、`set-agent`、`automate`、`dispatch`、`run`、`status`、`decline`、`start`、`send`、`steer`、`retry`、`cancel` |
+| 跟进、审核与交付 | `progress`、`attention`、`blockers`、`resolve-blocker`、`result`、`results`、`result-page`、`mark-read`、`accept`、`artifact`、`recent-artifacts`、`file-diff`、`file-copy`、`delivery-file`、`reveal-file` |
+| 执行会话与同步范围 | `sessions`、`<task_id>`、`open-codex`、`session-visibility`、`imports`、`change-imports`、`set-imports` |
+| 向执行器提供附件 | `start-with-files`、`send-with-files`、`steer-with-files` 打开文件选择器，使用当前执行器支持的附件类型和发送方式 |
+
+例如，`@work update-goal {"goal_id":"…","status":"done"}` 只改变目标状态。`@work change-imports {"add":{"projectIds":[],"taskIds":["agent_codex_…"]}}` 将指定会话加入现有选择。`@work share {"item_id":"work_…"}` 返回与页面相同的状态摘要和链接，主对话可按用户要求准备 Town 私信。验收有交付记录的任务用 `accept`，提交核对过的回执和任务要求版本。
+
+删除任务、更改执行器连接或导入范围、查看本机可导入记录，以及处理需要用户决定的阻塞，会在客户端显示操作和对象供确认。取消后返回 `{"cancelled":true}`。选择附件时由用户选定实际文件。
+
 ## 网络与运行时
 
 页面业务请求使用以下可在 DevTools Network 查看路径：
@@ -94,6 +119,10 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 | --- | --- | --- |
 | GET | `beings://desktop/api/work/imports` | 外部项目/会话候选清单、执行器连接状态及当前导入选择 |
 | POST | `beings://desktop/api/work/imports` | 正文 `{ "projectIds": [], "taskIds": [] }`，保存当前 Being 的导入选择；不会改写或删除原生历史 |
+| PATCH | `beings://desktop/api/work/imports` | 在同一写事务内添加或移除指定的项目与会话，正文包含 `add` 或 `remove`，每组使用 `projectIds` 和 `taskIds` |
+| GET | `beings://desktop/api/work/attention` | 当前 Being 的跨项目待处理清单；主对话通过 `@work attention` 读取同一资源 |
+| PATCH | `beings://desktop/api/work/items/{item_id}` | 仅提交需要修改的任务字段，可带 `expectedVersion`。主进程在写事务内合并最新记录 |
+| POST | `beings://desktop/api/work/items/{item_id}/acceptance` | 正文为 `{ "resultId": "回执 ID", "expectedVersion": 2 }`。Being 使用 `@work accept` 并加上 `item_id`。成功返回验收回执，版本、状态或交付冲突返回 409 |
 | GET / POST | `beings://desktop/api/work/goals` | 查询或创建当前 Being 的 Work 目标 |
 | GET / PATCH | `beings://desktop/api/work/goals/{goal_id}` | 读取目标及关联项目，或更新目标要求和状态 |
 | GET | `beings://desktop/api/contacts` | 读取 Town 公共通讯录供指派选择 |

@@ -3,6 +3,13 @@ import path from 'node:path';
 import type { SubagentStep, SubagentTaskDetail } from '../../shared/types';
 import { redact } from '../chat/connection';
 
+export function redactSubagentText(value: string, secrets: string[]) {
+  return redact(value, secrets)
+    .replace(/((?:authorization|x-relay-secret)\s*[":=]+\s*["']?)(?:bearer\s+)?[^\s,"'}]+/gi, '$1[redacted]')
+    .replace(/(["']?(?:token|secret|password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi, '$1[redacted]')
+    .replace(/\bsk-[a-zA-Z0-9_-]+/g, '[redacted]');
+}
+
 /** Read task-owned records only; callers resolve the selected engine and authorize IDs. */
 export async function readSubagentActivity(directory: string, taskId: string, secrets: string[] = []): Promise<SubagentTaskDetail> {
   const text = await readFile(path.join(directory, `task-${taskId}.jsonl`), 'utf8').catch(error => {
@@ -10,10 +17,7 @@ export async function readSubagentActivity(directory: string, taskId: string, se
     throw error;
   });
   if (text === null) return { taskId, steps: [] };
-  const clean = (value: string) => redact(value, secrets)
-    .replace(/((?:authorization|x-relay-secret)\s*[":=]+\s*["']?)(?:bearer\s+)?[^\s,"'}]+/gi, '$1[redacted]')
-    .replace(/(["']?(?:token|secret|password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi, '$1[redacted]')
-    .replace(/\bsk-[a-zA-Z0-9_-]+/g, '[redacted]');
+  const clean = (value: string) => redactSubagentText(value, secrets);
   const steps: SubagentStep[] = [];
   let streaming: SubagentStep | undefined;
   let streamingParts: string[] = [];

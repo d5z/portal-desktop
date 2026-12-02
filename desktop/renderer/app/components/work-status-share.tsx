@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { workStages, type WorkAssignee, type WorkItem } from '../../../shared/work';
+import { workStatusSummary, type WorkAssignee, type WorkItem } from '../../../shared/work';
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import { Dialog } from '../../shared/components/dialog';
 import styles from './work.module.scss';
@@ -16,12 +16,7 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
   const [contacts, setContacts] = useState<WorkAssignee[]>([]);
   const [directoryStatus, setDirectoryStatus] = useState('正在查找通讯录…');
   const [editedContent, setEditedContent] = useState<string>();
-  const acceptedVersion = item.stage === 'done' ? item.acceptedDeliveryVersion : undefined;
-  const deliveryVersion = acceptedVersion || item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
-  const content = editedContent ?? [
-    `任务：${item.title}`, `当前状态：${workStages[item.stage]}`,
-    deliveryVersion && `${acceptedVersion ? '已验收交付' : '最近交付'}：v${deliveryVersion}`,
-  ].filter(Boolean).join('\n');
+  const content = editedContent ?? workStatusSummary(item);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {

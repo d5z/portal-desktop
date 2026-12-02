@@ -33,6 +33,7 @@ export interface Message extends MessageScene {
   replyId?: string;
   /** Original message IDs represented by a combined display bubble. */
   sourceMessageIds?: string[];
+  subagentReceipts?: import("../../../shared/types").SceneTask[];
   role: "user" | "being" | "system";
   text: string;
   streaming: boolean;

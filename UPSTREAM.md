@@ -5,7 +5,7 @@
 - Client: https://github.com/baiye0/loom-local, original base commit `5d347107326fd754fafea1c1dc373a42986ff49f`.
 - Heart Portal integration fork: https://github.com/d5z/heart-portal. The submodule at `heart-portal/` tracks its `main` branch for explicit source updates.
 - Upstream Heart Portal: https://github.com/baiye0/heart-portal.
-- Pinned compatibility revision `4c3e8eb0d5ef4cdd456b9f9ac60ced430e68e3db` combines desktop Home web tools with the live approval policy from the [`heart-portal_zq` fork](https://github.com/maggie0231/heart-portal/commit/19bc109584a6f3e8ce219c3aec43cf87f646b4ff).
+- Pinned compatibility revision `6a0d4b2087484151c437ddffb31de96b82fea673` adds resumable Pi tasks and scoped result delivery to the desktop Home web tools and live approval policy inherited from the [`heart-portal_zq` fork](https://github.com/maggie0231/heart-portal/commit/19bc109584a6f3e8ce219c3aec43cf87f646b4ff).
 - Upstream Portal base: `70191f5` (0.8.2), merged with the existing client compatibility changes. The parent repository's gitlink is the authoritative build revision.
 
 The compatibility branch is based on upstream main. It keeps client-managed

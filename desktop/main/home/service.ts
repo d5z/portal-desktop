@@ -32,7 +32,7 @@ export class HomeService {
     this.publish(this.state); return this.state;
   }
   contextChanged() {
-    const key = this.connection()?.endpoint || '';
+    const key = this.connection()?.link || '';
     if (this.context === key) return;
     this.context = key; this.generation++; this.closeWebTools?.(); this.client.cancelRequests(); this.me = undefined; this.refreshFlight = undefined;
     this.viewer.close(); this.state = { authenticated: this.client.authenticated, authenticating: this.client.authenticating, viewer: 'closed' };

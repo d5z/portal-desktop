@@ -12,7 +12,7 @@ import { JsonRpcProcess } from '../desktop/main/agent-bridge/json-rpc';
 import { ApprovalDialogs } from '../desktop/main/chat/approval-dialogs';
 import { DeepSeekAdapter, deepseekDetail } from '../desktop/main/agent-bridge/deepseek';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
-import { workExecutors } from '../desktop/renderer/app/models/work-executors';
+import { workExecutors } from '../desktop/shared/work-executors';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
     start: vi.fn(async () => 'native-1'), send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), read: vi.fn(async () => ({ taskId: `agent_${id}_native-1`, steps: [] })), close: vi.fn() };

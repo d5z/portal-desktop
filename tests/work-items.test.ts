@@ -167,6 +167,9 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     await network.context(`send ${JSON.stringify({ task_id: root, message: '增加标题搜索' })}`, undefined, 'scene');
     expect(followUp).toBe('增加标题搜索');
     expect((await request('work/items/batch', 'POST', { ids: [item.id], stage: 'done' })).status).toBe(409);
+    const prematureCancel = await request('work/items/batch', 'POST', { ids: [item.id], stage: 'cancelled' });
+    expect(prematureCancel.status).toBe(409);
+    expect(await prematureCancel.text()).toContain('停止运行');
     await finish('<h1>新版议程</h1><input type="search">', true);
     const delivered: WorkItem = await (await request(`work/items/${item.id}`)).json();
     expect(delivered.planHistory?.map(row => row.version)).toEqual([1, 2]);
@@ -189,7 +192,36 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(await readFile(html, 'utf8')).toContain('type="search"');
     const historical = JSON.parse(await network.context(`result ${delivered.executions![0].resultId}`, undefined, 'scene'));
     expect(historical).toMatchObject({ deliveryVersion: 1, files: delivered.executions![0].files });
-    expect(await (await request(`work/items/${item.id}`, 'PATCH', { ...changed, stage: 'done', expectedVersion: 2 })).json()).toMatchObject({ acceptedDeliveryVersion: 2 });
+    const itemPath = `work/items/${item.id}`;
+    await Promise.all([
+      network.context('update ' + JSON.stringify({ item_id: item.id, priority: 'high' }), undefined, 'scene'),
+      request(itemPath, 'PATCH', { labels: ['验收'] }),
+    ]);
+    expect(await (await request(itemPath)).json()).toMatchObject({ title: plan.title, priority: 'high', labels: ['验收'], stage: 'review' });
+    const acceptance = `${itemPath}/acceptance`;
+    const accept = { resultId: v2.resultId, expectedVersion: 2 };
+    expect((await request(acceptance, 'GET')).status).toBe(405);
+    expect((await request(acceptance, 'POST', { resultId: v2.resultId })).status).toBe(400);
+    expect((await request(acceptance, 'POST', accept, { 'X-Being-Endpoint': 'other' })).status).toBe(409);
+    expect((await request(acceptance, 'POST', { ...accept, resultId: v1.resultId })).status).toBe(409);
+    expect((await request(acceptance, 'POST', { ...accept, expectedVersion: 1 })).status).toBe(409);
+    const attention = await request('work/attention');
+    expect(attention.status).toBe(200);
+    expect((await request('work/attention', 'POST', {})).status).toBe(405);
+    expect((await request('work/attention', 'GET', undefined, { 'X-Being-Endpoint': 'other' })).status).toBe(409);
+    expect(await attention.json()).toEqual(JSON.parse(await network.context('attention')));
+    expect((await (await request(`work/items/${item.id}`)).json()).stage).toBe('review');
+    const [accepted, repeat] = await Promise.all([
+      request(acceptance, 'POST', accept),
+      network.context('accept ' + JSON.stringify({ item_id: item.id, ...accept }), undefined, 'scene').then(JSON.parse),
+    ]);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toEqual(repeat);
+    expect(repeat).toMatchObject({ id: item.id, resultId: v2.resultId, stage: 'done', acceptedDeliveryVersion: 2 });
+    expect(await (await request('work/attention')).json()).toEqual([]);
+    const closed = await (await request(`work/items/${item.id}`)).json() as WorkItem;
+    expect(closed.planHistory).toEqual(delivered.planHistory);
+    expect(closed.stageHistory?.filter(event => event.to === 'done')).toHaveLength(1);
     expect(JSON.parse(await network.context(`goal ${goal.id}`))).toMatchObject({ version: 2, projects: [{ id: project.id, tasks: [{ id: item.id, stage: 'done', acceptedDeliveryVersion: 2 }] }] });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -485,7 +517,9 @@ it('keeps plans separate from runs, collects native results once and restores re
       .toEqual([{ executor: 'codex', reason: offline.reason, checkOnly: true }]);
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'another-scene'))[0].pendingDecisions).toEqual([]);
     expect((await request('work/blockers', 'POST', { id: offline.id, action: 'retry' })).status).toBe(409);
-    expect((await request('work/blockers', 'POST', { id: offline.id, action: 'ignore' })).ok).toBe(true);
+    network.confirmCommand = vi.fn(async () => true);
+    await network.context('resolve-blocker ' + JSON.stringify({ id: offline.id, action: 'ignore' }), undefined, 'scene');
+    expect(network.confirmCommand).toHaveBeenCalledOnce();
     await network.collectResults();
     expect((await (await request('work/blockers')).json()).some((row: { itemId: string }) => row.itemId === plan.id)).toBe(false);
     nativeOnline = true;
@@ -683,7 +717,9 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       executor: 'codex', stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' };
     execFileSync('git', ['-C', root, 'init', '-q']);
     execFileSync('git', ['-C', root, '-c', 'user.name=Work', '-c', 'user.email=work@localhost', 'commit', '--allow-empty', '-qm', 'D5 baseline']);
-    const primary = await command('create', { ...fields, isolated: true });
+    const quote = '交付一个可以离线打开的首页。';
+    const splitRef = await network.saveSplit(endpoint, 'scene', { title: '官网', body: quote + '\n另一项任务负责案例页。' });
+    const primary = JSON.parse(await network.context('create ' + JSON.stringify({ ...fields, isolated: true, splitRef, quote }), undefined, 'scene'));
     expect(primary.next_step).toContain('@work automate');
     const parent = await command('create', { ...fields, title: 'Parent', stage: 'blocked' });
     const child = await command('create', { ...fields, title: 'Child', parentId: parent.id });
@@ -706,6 +742,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await command('run', { item_id: primary.id, scene_id: 'scene' });
     await network.collectResults();
     expect(submitted).toHaveLength(1);
+    expect(submitted[0].brief).toContain(quote);
+    expect(submitted[0].brief).not.toContain('另一项任务');
     const assetNames = ['index.html', 'cases.html', 'cases.json', 'copy.md', 'site.css', 'site.js', 'release.zip'];
     for (const name of assetNames) await writeFile(path.join(submitted[0].workdir!, name), name);
     verdicts.set(submitted[0].id, 'first result ' + assetNames.map(name => '[' + name + '](' + name + ')').join(' '));
@@ -858,6 +896,14 @@ it('hands off review and wakes on a dependency, all children, or time only once'
         expect((await retry.snapshot()).items?.find(row => row.id === task.id)?.stage).toBe('in_progress');
       }
     }
+    await reviewCommand('note', { item_id: primary.id, value: '保留已有交付的样式' });
+    await reviewCommand('note', { item_id: child.id, value: '仅限其他任务的记录' });
+    await reviewCommand('update', { ...fields, item_id: primary.id, stage: 'todo', executor: 'deepseek' });
+    await reviewCommand('run', { item_id: primary.id, request_id: 'new-executor' });
+    const resumed = submitted.at(-1)!;
+    expect(resumed).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
+    for (const fact of [quote, 'Reviewer evidence only', '保留已有交付的样式', archivedZip!.source]) expect(resumed.brief).toContain(fact);
+    expect(resumed.brief).not.toContain('仅限其他任务的记录');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -941,16 +987,20 @@ it('restores independent chat split choices and task progress after restart, inc
     const refs = await Promise.all(splits.map(split => original.saveSplit(endpoint, 'main', split)));
     expect(await original.saveSplit(endpoint, 'main', splits[0])).toBe(refs[0]);
     expect(refs[1]).not.toBe(refs[0]);
-    const create = (scene: string, splitRef: string) => original.context('create ' + JSON.stringify({ title: '首页', splitRef }), undefined, scene);
+    const create = (scene: string, splitRef: string, quote = '先做产品首页') => original.context('create ' + JSON.stringify({ title: '首页', splitRef, quote }), undefined, scene);
     const item = JSON.parse(await create('main', refs[0]));
     await expect(create('another', refs[0])).rejects.toThrow('找不到本次对话');
+    await expect(create('main', refs[1])).rejects.toThrow('逐字引用');
+    await expect(create('main', refs[0], '提前上线')).rejects.toThrow('逐字引用');
     const restored = open();
     expect(JSON.parse(await restored.context('progress', undefined, 'another'))).toEqual({ records: [], targets: [] });
     const main = JSON.parse(await restored.context('progress', undefined, 'main'));
     expect(main.records).toHaveLength(2);
     expect(main.records.find((r: { id: string }) => r.id === refs[0])).toMatchObject({ body, targets: [{ id: item.id, stage: 'todo' }] });
     expect(main.records.find((r: { id: string }) => r.id === refs[1]).targets).toEqual([]);
-    expect((await restored.snapshot()).items).toHaveLength(1);
+    expect((await restored.snapshot()).items).toMatchObject([{ confirmedExcerpt: { splitId: refs[0], text: '先做产品首页' } }]);
+    const revised = JSON.parse(await restored.context('update ' + JSON.stringify({ ...item, item_id: item.id, splitRef: refs[1], quote: '交付首页' }), undefined, 'main'));
+    expect(revised.planHistory.map((plan: WorkItem) => plan.confirmedExcerpt?.text)).toEqual(['先做产品首页', '交付首页']);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

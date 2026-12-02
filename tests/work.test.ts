@@ -134,6 +134,14 @@ it('persists only chosen imports per Being, keeps native history independent of 
     restored.readTasks = network.readTasks;
     expect((await (await restored.handle(new Request('beings://desktop/api/work/imports', { headers: { 'X-Being-Endpoint': endpoint } }))).json()).taskIds).toEqual(['agent_codex_a']);
     expect((await restored.snapshot()).tasks.map(task => [task.id, task.projectId])).toEqual([['sub_root', undefined], ['agent_codex_a', 'native-project']]);
+    network.confirmCommand = vi.fn(async () => true);
+    await Promise.all([
+      network.context('change-imports ' + JSON.stringify({ add: { projectIds: [], taskIds: ['agent_codex_b'] } })),
+      network.context('change-imports ' + JSON.stringify({ remove: { projectIds: ['native-project'], taskIds: [] } })),
+    ]);
+    const saved = await (await request('work/imports')).json();
+    expect(saved.projectIds).toEqual([]);
+    expect(saved.taskIds).toEqual(['agent_codex_a', 'agent_codex_b']);
     endpoint = 'two';
     expect((await network.snapshot()).tasks.map(task => task.id)).toEqual(['sub_root']);
   } finally { await rm(directory, { recursive: true, force: true }); }

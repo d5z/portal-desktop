@@ -10,11 +10,20 @@ export const workStages = {
   cancelled: '已取消',
 } as const;
 export type WorkStage = keyof typeof workStages;
+export function workStatusSummary(item: WorkItem) {
+  const accepted = item.stage === 'done' && item.acceptedDeliveryVersion;
+  const version = accepted || item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
+  return [`任务：${item.title}`, `当前状态：${workStages[item.stage]}`,
+    version && `${accepted ? '已验收交付' : '最近交付'}：v${version}`].filter(Boolean).join('\n');
+}
+
 export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>) {
   const total = items.length;
   const completed = items.filter(item => item.stage === 'done').length;
   const cancelled = items.filter(item => item.stage === 'cancelled').length;
-  const label = total ? `${completed} / ${total} 项已完成` + (cancelled ? ` · ${cancelled} 项已取消` : '') : '暂无任务';
+  if (!total) return { total, completed, label: '暂无任务' };
+  const finished = cancelled && completed + cancelled === total ? String(completed) : `${completed} / ${total}`;
+  const label = `${finished} 项已完成` + (cancelled ? ` · ${cancelled} 项已取消` : '');
   return { total, completed, label };
 }
 
@@ -48,6 +57,7 @@ export function workGoalRevision(goal?: WorkGoal): WorkGoalRevision | undefined 
 }
 
 export interface WorkPlanFields {
+  confirmedExcerpt?: { splitId: string; text: string };
   goal?: string;
   specification?: string;
   acceptanceCriteria?: string[];
@@ -117,6 +127,7 @@ export interface WorkItem extends WorkItemFields {
   runPlans?: Record<string, number>;
   runGoals?: Record<string, WorkGoalRevision>;
   executions?: WorkExecutionVersion[];
+  acceptedResultId?: string;
   acceptedDeliveryVersion?: number;
   dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
   launches?: WorkLaunch[];
@@ -126,6 +137,22 @@ export interface WorkItem extends WorkItemFields {
   workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
     callback?: { delivered: boolean; error?: string; retryAt?: number } };
   wakeup?: WorkRule & WorkWakeupTrigger;
+}
+
+export interface WorkAttentionEntry {
+  id: string;
+  title: string;
+  stage: 'review' | 'blocked';
+  projectId: string;
+  project?: string;
+  sourceSceneId?: string;
+  reason?: string;
+  latestResultId?: string;
+}
+
+export function workAttentionItems(items: WorkItem[]) {
+  return items.filter((item): item is WorkItem & Pick<WorkAttentionEntry, 'stage'> => item.stage === 'review' || item.stage === 'blocked')
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | undefined {
@@ -220,7 +247,8 @@ export const workDeliveryInstruction = '在最终回复中，用 Markdown 文件
 export const workContinuationContext = '\n\n当前任务要求（仅作本轮工作背景）\n';
 
 export function workTaskRequirements(item: WorkPlanFields) {
-  return [item.goal && `任务目标：${item.goal}`, item.specification && `规格：${item.specification}`,
+  return [item.confirmedExcerpt && `用户确认的方案原文：\n${item.confirmedExcerpt.text}`,
+    item.goal && `任务目标：${item.goal}`, item.specification && `规格：${item.specification}`,
     item.acceptanceCriteria?.length && `验收标准：\n${item.acceptanceCriteria.map(value => `- ${value}`).join('\n')}`].filter(Boolean).join('\n\n');
 }
 
