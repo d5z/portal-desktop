@@ -39,6 +39,35 @@ try {
   }
   await page.evaluate(() => { fixtureApp.startup = 'ready'; fixtureApp.changed(); });
   await page.locator('#options-trigger').waitFor({ state: 'visible' });
+  await page.evaluate(() => fixtureApp.closeClientSettings());
+  await page.locator('.client-settings-backdrop').waitFor({state: 'detached'});
+  for (const [button, route] of [['Being 连接', 'connection'], ['检查本机连接', 'portal'], ['管理应用连接', 'apps']]) {
+    await page.locator('#options-trigger').click();
+    await page.locator('#options-help').click();
+    await page.locator('#open-getting-started').click();
+    const guide = page.getByRole('dialog', {name: '连接与使用指南'});
+    await guide.waitFor();
+    assert.equal(await page.locator('dialog[open]').count(), 1);
+    if (route === 'connection') {
+      await mkdir('test-results', {recursive: true});
+      await page.screenshot({path: 'test-results/getting-started-wide.png'});
+      await page.setViewportSize({width: 435, height: 746});
+      assert.equal(await guide.evaluate(node => node.scrollWidth > node.clientWidth), false);
+      await guide.getByRole('button', {name: '连接诊断', exact: true}).scrollIntoViewIfNeeded();
+      const action = await guide.getByRole('button', {name: '连接诊断', exact: true}).boundingBox();
+      assert.ok(action.y >= 0 && action.y + action.height <= 746, 'Last guide action stays reachable on a small screen');
+      await page.screenshot({path: 'test-results/getting-started-narrow.png'});
+      await page.setViewportSize({width: 1440, height: 960});
+    }
+    await guide.getByRole('button', {name: button, exact: true}).click();
+    await guide.waitFor({state: 'detached'});
+    await settings.waitFor();
+    assert.equal(await page.evaluate(() => fixtureApp.settingsRoute), route);
+    assert.equal(await page.locator('dialog[open]').count(), 1, 'Guide closes before opening settings');
+    await page.keyboard.press('Escape');
+    await settings.waitFor({state: 'hidden'});
+    await page.locator('.client-settings-backdrop').waitFor({state: 'detached'});
+  }
   await page.evaluate(()=>fixtureApp.openConnectionSettings('portal'));
   // Finish the dialog's initial focus/layout effects before testing manual Tab navigation.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

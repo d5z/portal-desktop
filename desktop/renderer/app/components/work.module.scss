@@ -3262,7 +3262,7 @@ details[open] > .detailDisclosure > svg:last-child { transform: rotate(90deg); }
   min-width: 0;
 }
 .artifactFile > span,
-.work .artifactFile > button[data-local-file] {
+.work .artifactFile > button[class~='chat-local-file-link'] {
   display: flex;
   width: 100%;
   min-width: 0;
@@ -3274,7 +3274,7 @@ details[open] > .detailDisclosure > svg:last-child { transform: rotate(90deg); }
   text-align: start;
   text-decoration: none;
 }
-.work .artifactFile > button[data-local-file] {
+.work .artifactFile > button[class~='chat-local-file-link'] {
   &:hover {
     background: var(--hover);
     opacity: 1;
@@ -3417,7 +3417,7 @@ details[open] > .detailDisclosure > svg:last-child { transform: rotate(90deg); }
   .sidebar button,
   .goalRows button,
   .itemsPanel button,
-  .work .artifactFile > button[data-local-file] {
+  .work .artifactFile > button[class~='chat-local-file-link'] {
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
   }
 }

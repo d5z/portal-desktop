@@ -214,7 +214,9 @@
   white-space: nowrap;
 }
 
-button.chat-local-file-link[data-local-file] {
+// Preserve specificity against the task preview's generic button styles.
+button.chat-local-file-link[data-local-file],
+button.chat-local-file-link:not([data-local-file]) {
   display: inline;
   border: 0;
   padding: 0;

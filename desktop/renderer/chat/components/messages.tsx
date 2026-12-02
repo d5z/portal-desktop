@@ -56,18 +56,20 @@ function SubagentActivity({ tasks, onOpen }: { tasks?: SceneTask[]; onOpen?: (ta
   const queued = tasks.filter(task => task.status === 'queued').length;
   const failed = tasks.filter(task => ['failed', 'budget_exhausted', 'timeout'].includes(task.status));
   const stopped = tasks.filter(task => task.status === 'cancelled' || task.status === 'interrupted').length;
+  const unknown = tasks.filter(task => task.status === 'unknown').length;
   const status = running ? 'running' : queued ? 'queued'
     : failed.length ? (failed.every(task => task.status === failed[0].status) ? failed[0].status : 'failed')
-    : stopped ? 'stopped' : 'done';
-  const label = running ? `${running} 项运行中${queued ? ` · ${queued} 项排队` : ''}`
-    : queued ? `${queued} 项排队中`
-    : failed.length ? `${failed.length} 项${status === 'timeout' ? '超时' : status === 'budget_exhausted' ? '预算用尽' : '失败'}`
-    : stopped ? `${stopped} 项已停止` : '全部完成';
+    : stopped ? 'stopped' : unknown ? 'unknown' : 'done';
+  const label = [
+    running && `${running} 项运行中`, queued && `${queued} 项排队中`,
+    failed.length && `${failed.length} 项${failed.every(task => task.status === 'timeout') ? '超时' : failed.every(task => task.status === 'budget_exhausted') ? '预算用尽' : '失败'}`,
+    stopped && `${stopped} 项已停止`, unknown && `${unknown} 项状态待确认`,
+  ].filter(Boolean).join(' · ') || '全部完成';
   return <button type="button" className="run-subagent-activity" data-status={status}
     aria-label="查看子智能体执行详情" onClick={() => onOpen(tasks.map(task => task.id), tasks.length === 1 ? tasks[0].id : undefined)}>
     <span className="run-subagent-mark" aria-hidden="true">
       {status === 'running' ? <StatusMark status="running" size={14} color="currentColor" fillOpacity={0} />
-        : <Icon name={status === 'queued' ? 'chat-clock' : status === 'stopped' ? 'chat-stop' : status === 'done' ? 'chat-check' : 'chat-error'} />}
+        : <Icon name={status === 'queued' || status === 'unknown' ? 'chat-clock' : status === 'stopped' ? 'chat-stop' : status === 'done' ? 'chat-check' : 'chat-error'} />}
     </span>
     <span>子智能体 · {tasks.length} 项</span>
     <span className="run-subagent-status">{label}</span>

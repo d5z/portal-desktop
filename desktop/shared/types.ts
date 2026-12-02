@@ -123,7 +123,7 @@ export interface DesktopAPI {
   onWorkBlockersChanged?(callback: () => void): () => void;
   setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
   onToolApproval?(callback: (value: import('./security').ToolApprovalView | null) => void): () => void;
-  checkLocalFiles?(paths: string[]): Promise<boolean[]>;
+  checkLocalFiles?(paths: string[]): Promise<import('./local-file').LocalFileCheckResult[]>;
   revealLocalFile?(path: string): Promise<import('./local-file').LocalFileRevealResult | boolean>;
   previewLocalFile?(path: string): Promise<import('./local-file').LocalFilePreview>;
   releaseLocalFilePreview?(id: string): Promise<void>;

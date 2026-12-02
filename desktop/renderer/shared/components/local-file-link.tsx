@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { FileCard } from './file-card';
 import { localFileReference } from '../../../shared/local-file';
 import { checkLocalFile } from '../services/local-file-availability';
+import { localFileUnavailableMessage, readLocalFileAvailability, type LocalFileAvailability } from '../services/local-file-check';
 import { postFilePreview } from '../services/file-preview-bridge';
 
 export const LocalFileAction = createContext<((path: string) => void) | undefined>(undefined);
@@ -11,7 +12,7 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
   const preview = useContext(LocalFileAction);
   const directory = useContext(LocalFileDirectory);
   const path = directory && !/^(?:[\\/]|[a-z]:[\\/]|~\/)/i.test(reference) ? `${directory.replace(/[\\/]$/, '')}/${reference}` : reference;
-  const [availability, setAvailability] = useState<{path:string;ready:boolean|null}>({ path: '', ready: null });
+  const [availability, setAvailability] = useState<{path:string;ready:LocalFileAvailability}>({ path: '', ready: null });
   const [check, setCheck] = useState(0);
   const version = useRef(0);
   const opening = useRef<{path:string}|null>(null);
@@ -27,7 +28,7 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
     const invalidate = (event:MessageEvent) => {
       if(event.source===window.parent && event.data?.type==='beings:local-files-ready' && event.data.revision===new URLSearchParams(location.search).get('revision')){verify();return;}
       if(event.source!==window.parent || event.data?.type!=='beings:local-file-unavailable' || event.data.path!==path || event.data.revision!==new URLSearchParams(location.search).get('revision'))return;
-      version.current++;setAvailability({path,ready:false});
+      version.current++;setAvailability({path,ready:readLocalFileAvailability(event.data.availability)});
     };
     verify();
     window.addEventListener('focus', verify);
@@ -35,8 +36,12 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
     return () => { active = false; version.current++;window.removeEventListener('focus', verify);window.removeEventListener('message', invalidate); };
   }, [path, preview, check]);
   const name = path.split(/[\\/]/).pop() || path;
-  if (!preview || availability.path !== path || !availability.ready) {
+  if (!preview || availability.path !== path || availability.ready !== true) {
     const value = inlineCode ? children : card ? name : children;
+    const reason = !inlineCode && preview && availability.path === path && availability.ready !== null ? localFileUnavailableMessage(availability.ready) : '';
+    if (reason) return <button type="button" onPointerEnter={() => setCheck(value => value + 1)}
+      className="chat-local-file-link" title={reason} aria-label={`查看文件问题：${name}`}
+      onClick={() => preview?.(path)}>{value}</button>;
     return <span onPointerEnter={() => setCheck(value => value + 1)}>{value}</span>;
   }
   const open = async () => {
@@ -47,7 +52,7 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
       const ready = await checkLocalFile(path, true);
       if(ticket!==version.current)return;
       setAvailability({ path, ready });
-      if (ready===true) preview(path);
+      preview(path);
     } finally { if(opening.current===operation)opening.current=null; }
   };
   if (card) return <FileCard path={path} name={name} localPath={path} className="chat-local-file-card"

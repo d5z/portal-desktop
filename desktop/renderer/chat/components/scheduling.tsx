@@ -58,7 +58,8 @@ export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: str
   const active = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
   const failed = tasks.filter(t => ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'timeout'].includes(t.status)).length;
   const completed = tasks.filter(t => t.status === 'done').length;
-  const summary = active ? `${active} 项进行中` : failed ? `${failed} 项未完成` : tasks.length ? `${completed}/${tasks.length} 项完成` : '等待状态同步';
+  const unknown = tasks.filter(t => t.status === 'unknown').length;
+  const summary = [active && `${active} 项进行中`, failed && `${failed} 项未完成`, unknown && `${unknown} 项状态待确认`, completed && `${completed}/${tasks.length} 项完成`].filter(Boolean).join(' · ') || '等待状态同步';
   return <section className="scene-scheduling scene-task-list" aria-label="场景调度">
     <header className="scene-task-header">
       <h4><span className={active ? 'scene-task-spinner' : ''} aria-hidden="true" />后台任务</h4>

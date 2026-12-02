@@ -3,6 +3,24 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { readPortalSample, readPortalReady, portalSampleState } from '../desktop/main/portal/status';
+import { portalStatus, portalDisplayName } from '../desktop/renderer/portal/status';
+import type { Snapshot } from '../desktop/shared/types';
+
+it('uses the matching running identity and distinguishes unknown identity from saved configuration', () => {
+  const snapshot = {settings: {endpoint: 'https://being/a', portalName: 'configured'}, portal: {phase: 'connected', beingEndpoint: 'https://being/a', portalName: 'running'}} as Snapshot;
+  expect(portalDisplayName(snapshot)).toBe('running');
+  expect(portalDisplayName({...snapshot, portal: {...snapshot.portal, phase: 'error'}})).toBe('running');
+  expect(portalDisplayName({...snapshot, portal: {...snapshot.portal, beingEndpoint: 'https://being/b'}})).toContain('名称待确认');
+  expect(portalDisplayName({...snapshot, portal: {...snapshot.portal, portalName: undefined}})).toContain('名称待确认');
+  expect(portalDisplayName({...snapshot, portal: {...snapshot.portal, phase: 'stopped'}})).toBe('configured');
+});
+
+it('does not present local readiness as a confirmed cloud connection', () => {
+  const local = {...portalSampleState(null, true), logs: []};
+  expect(portalStatus(local)).toEqual({label: '云端连接未确认', tone: 'pending'});
+  expect(portalStatus({...local, phase: 'connected'})).toEqual({label: '已连接', tone: 'healthy'});
+  expect(portalStatus({...local, phase: 'error', message: '连接凭据已失效'})).toEqual({label: '运行异常', tone: 'error'});
+});
 
 it('rejects stale, oversized and unrelated runtime status', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-status-'));

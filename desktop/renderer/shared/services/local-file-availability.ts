@@ -1,4 +1,4 @@
-import { checkLocalFiles, type LocalFileAvailability as Availability } from './local-file-check';
+import { checkLocalFiles, readLocalFileAvailability, type LocalFileAvailability as Availability } from './local-file-check';
 
 // Coalesce a rendered message's paths into bounded metadata-only requests.
 const pending = new Map<string, Promise<Availability>>();
@@ -37,8 +37,8 @@ function flush() {
       id=''; // Ignore duplicate/late replies from this attempt, including during backoff.
       batch=batch.filter(([path,resolve],index)=>{
         const value=values[index];
-        if(typeof value!=='boolean' && attempts<3)return true;
-        pending.delete(path);resolve(typeof value==='boolean'?value:null);return false;
+        if(value == null && attempts<3)return true;
+        pending.delete(path);resolve(value ?? null);return false;
       });
       if(batch.length){timeout=setTimeout(send,250);return;}
       window.removeEventListener('message', receive);
@@ -46,7 +46,7 @@ function flush() {
     const receive = (event: MessageEvent) => {
       const data = event.data;
       if (!id || event.source !== window.parent || data?.type !== 'beings:local-files-checked' || data.id !== id || data.revision !== revision) return;
-      finish(Array.isArray(data.available) ? data.available : []);
+      finish(Array.isArray(data.available) ? data.available.map(readLocalFileAvailability) : []);
     };
     if (!shell) window.addEventListener('message', receive);
     send();

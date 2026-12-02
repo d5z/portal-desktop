@@ -2,6 +2,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.resetModules();});
 describe('local file check transport',()=>{
+  it('passes a specific failure through the frame bridge without retrying it as unknown', async () => {
+    vi.useFakeTimers();
+    const host = new EventTarget();
+    const parent = {postMessage: vi.fn(request => host.dispatchEvent(Object.assign(new Event('message'), {
+      source: parent, data: {type: 'beings:local-files-checked', id: request.id, revision: request.revision, available: ['unsupported']},
+    })))};
+    vi.stubGlobal('window', Object.assign(host, {parent}));
+    vi.stubGlobal('location', new URL('beings://chat/?revision=fixture'));
+    const {checkLocalFile} = await import('../desktop/renderer/shared/services/local-file-availability');
+    const result = checkLocalFile('/tmp/archive.zip');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await result).toBe('unsupported');
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('retries only unknown paths and ignores late replies from earlier attempts',async()=>{
     vi.useFakeTimers();
     const host=new EventTarget();

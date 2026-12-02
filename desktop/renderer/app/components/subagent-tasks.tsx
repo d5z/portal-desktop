@@ -53,7 +53,8 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
   const active = tasks.filter(task => activeStatuses.has(task.status)).length;
   const failed = tasks.filter(task => ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'timeout'].includes(task.status)).length;
   const completed = tasks.filter(task => task.status === 'done').length;
-  const overviewStatus = active ? `${active} 个执行中` : failed ? `${failed} 个未完成` : tasks.length ? `${completed} 个已完成` : '等待状态同步';
+  const unknown = tasks.filter(task => task.status === 'unknown').length;
+  const overviewStatus = [active && `${active} 个执行中`, failed && `${failed} 个未完成`, unknown && `${unknown} 个状态待确认`, completed && `${completed} 个已完成`].filter(Boolean).join(' · ') || '等待状态同步';
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -69,7 +70,7 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
   const selected = tasks.find(task => task.id === selectedId);
   const detail = details.find(item => item.taskId === selectedId);
   const steps = detail?.steps || [];
-  const resultStep = !selected || activeStatuses.has(selected.status) ? undefined : steps.filter(step => step.kind === 'message').at(-1);
+  const resultStep = !selected || activeStatuses.has(selected.status) || selected.status === 'unknown' ? undefined : steps.filter(step => step.kind === 'message').at(-1);
   const execution = steps.filter((step, index) => ['tool', 'tool-result', 'message', 'thinking'].includes(step.kind) && step !== resultStep && !(step.kind === 'tool-result' && steps.some(call => call.kind === 'tool' && call.callId === step.callId)) && !(step.kind === 'thinking' && steps[index - 1]?.kind === 'thinking'));
   const ordered = [...tasks].sort((a, b) => Number(activeStatuses.has(b.status)) - Number(activeStatuses.has(a.status)) || b.createdAt - a.createdAt);
   function elapsed(task: SceneTask) {

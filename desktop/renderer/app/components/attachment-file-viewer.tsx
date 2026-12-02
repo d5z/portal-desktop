@@ -5,7 +5,7 @@ import { homeRecentFiles } from '../models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { localFileReference } from '../../../shared/local-file';
-import { checkLocalFiles } from '../../shared/services/local-file-check';
+import { checkLocalFiles, localFileUnavailableMessage } from '../../shared/services/local-file-check';
 import { revealLocalFile } from '../services/local-file-reveal';
 import { FilePreviewPanel, FilePreviewModes } from './file-preview-panel';
 import {attachmentPreviewRequest} from '../services/attachment-preview-request';
@@ -23,17 +23,20 @@ export function AttachmentFileViewer({frame,children,scope}:{frame:RefObject<HTM
   const [localPath,setLocalPath]=useState<string|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[source,setSource]=useState(false);
   const [localOpenerPort,setLocalOpenerPort]=useState<MessagePort>();
   const [revealError,setRevealError]=useState('');
+  const [revealable,setRevealable]=useState(false);
   const sequence=useRef(0);
   const localOpener=useRef<HTMLElement|null>(null);
   const loadLocal=useCallback(async(path:string, openerPort?: MessagePort)=>{
     const ticket=++sequence.current;
+    setRevealError('');setRevealable(false);
     const available=await checkLocalFiles(window.beings,[path]);
     if(ticket!==sequence.current)return;
     setLocalOpenerPort(openerPort);
+    setRevealable(available[0] === true || available[0] === 'unsupported' || available[0] === 'too-large');
     if(available?.[0]!==true){
-      setFile(null);setLocalPath(path);setBusy(false);setError('文件已不存在或无法读取。');
+      setFile(null);setLocalPath(path);setBusy(false);setError(localFileUnavailableMessage(available[0]));
       const target=frame.current;
-      if(available[0]===false && target?.src)target.contentWindow?.postMessage({type:'beings:local-file-unavailable',path,revision:new URL(target.src).searchParams.get('revision')},'beings://chat');
+      if(available[0]!=null && target?.src)target.contentWindow?.postMessage({type:'beings:local-file-unavailable',path,availability:available[0],revision:new URL(target.src).searchParams.get('revision')},'beings://chat');
       return;
     }
     setLocalPath(path);setFile(null);setError('');setBusy(true);setSource(false);
@@ -93,7 +96,7 @@ export function AttachmentFileViewer({frame,children,scope}:{frame:RefObject<HTM
     actions={localPath ? <>
       {html && <FilePreviewModes source={source} onChange={setSource} />}
       <IconButton className="file-preview-icon" label="刷新" disabled={busy} onClick={()=>void loadLocal(localPath,localOpenerPort)}><Icon name="refresh-library" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>
-      {file && <IconButton className="file-preview-icon" label="打开所在文件夹" onClick={()=>void reveal()}><Icon name="directory" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
+      {revealable && <IconButton className="file-preview-icon" label="打开所在文件夹" onClick={()=>void reveal()}><Icon name="directory" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
     </> : undefined}>
     {file && !localPath && <div className="client-file-actions"><span>{file.segments?'内容预览 · 不保留原版排版':'原文件预览'}</span><AttachmentDownload key={JSON.stringify([file.endpoint,file.id])} request={request} endpoint={file.endpoint} id={file.id} name={file.name}>下载原件</AttachmentDownload></div>}
     {localPath && revealError && <ErrorIndicator description={revealError} retry={{ label: '重新打开所在文件夹', run: () => void reveal() }} />}

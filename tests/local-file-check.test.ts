@@ -21,4 +21,8 @@ describe('local file check compatibility', () => {
     expect(await checkLocalFiles({},[path])).toEqual([null]);
     expect(await checkLocalFiles({checkLocalFiles:async()=>{throw new Error('not ready');},previewLocalFile:async()=>{throw new Error('No handler registered');},releaseLocalFilePreview:async()=>{}},[path])).toEqual([null]);
   });
+  it('preserves specific metadata failures instead of reducing them to missing', async () => {
+    const reasons = ['missing', 'unsupported', 'too-large', 'permission', 'invalid-path', 'unavailable'] as const;
+    expect(await checkLocalFiles({checkLocalFiles: async () => [...reasons]}, reasons.map(reason => `${reason}.txt`))).toEqual(reasons);
+  });
 });
