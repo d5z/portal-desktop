@@ -1,16 +1,18 @@
+import { shortcutAria, shortcutLabel } from '../../shared/shortcuts';
 import { AnimatePresence } from 'motion/react';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 
-export function ComposerSend({ label, action, stopping, disabled, alternate, mobileWeb, onSubmit }: {
+export function ComposerSend({ label, action, stopping, disabled, alternate, keys, mobileWeb, onSubmit }: {
   label: string;
   action: 'send' | 'stop' | 'steer' | 'queue';
   stopping: boolean;
   disabled: boolean;
   mobileWeb: boolean;
-  alternate?: { label: string; shortcut: string; key: string; run(): void };
+  keys: readonly string[];
+  alternate?: { label: string; keys: readonly string[]; run(): void };
   onSubmit(): void;
 }) {
   const [openedBy, setOpenedBy] = useState<'mouse' | 'keyboard' | 'touch'>();
@@ -67,7 +69,7 @@ export function ComposerSend({ label, action, stopping, disabled, alternate, mob
     }}
     onFocus={() => clearTimeout(closeTimer.current)}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpenedBy(undefined); }}>
-    <ChatActionTooltip content={label} shortcut={!disabled && action !== 'stop' ? '↵' : undefined} disabled={hasChoices || stopping}>
+    <ChatActionTooltip content={label} shortcut={!disabled && action !== 'stop' && keys[0] ? shortcutLabel(keys[0]) : undefined} disabled={hasChoices || stopping}>
       <button ref={trigger} className={`btn-icon${action === 'stop' ? ' stop' : ''}`} id="send-btn" type="button"
         data-action={action}
         aria-label={label} aria-busy={stopping} disabled={disabled}
@@ -99,11 +101,11 @@ export function ComposerSend({ label, action, stopping, disabled, alternate, mob
     </ChatActionTooltip>
     <AnimatePresence>{visible && alternate && <DropdownMenuMotion className="composer-queue-tip" id={popupId} role="group" aria-label="发送选项">
       <div className="composer-queue-tip-surface">
-        <button type="button" aria-label={label} aria-keyshortcuts="Enter"
-          onClick={() => act(onSubmit)}>{label}<kbd aria-hidden="true">↵</kbd></button>
-        <button type="button" aria-label={alternate.label} aria-keyshortcuts={alternate.key}
+        <button type="button" aria-label={label} aria-keyshortcuts={shortcutAria(keys)}
+          onClick={() => act(onSubmit)}>{label}{keys[0] && <kbd aria-hidden="true">{shortcutLabel(keys[0])}</kbd>}</button>
+        <button type="button" aria-label={alternate.label} aria-keyshortcuts={shortcutAria(alternate.keys)}
           onClick={() => act(alternate.run)}>
-          {alternate.label}<kbd aria-hidden="true">{alternate.shortcut}</kbd>
+          {alternate.label}{alternate.keys[0] && <kbd aria-hidden="true">{shortcutLabel(alternate.keys[0])}</kbd>}
         </button>
       </div>
     </DropdownMenuMotion>}</AnimatePresence>

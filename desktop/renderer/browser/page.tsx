@@ -59,9 +59,12 @@ export function Browser({ model: app }: { model: AppModel }) {
   useEffect(() => {
     if (!app.api) return;
     let active = true,
-      received = false;
+      received = false,
+      wasOpen = false;
     const render = (next: BrowserState) => {
       if (!active) return;
+      if (wasOpen && !next.open && app.beingInfoOpen) app.refreshBeingModel();
+      wasOpen = next.open;
       setState(next);
       if (document.activeElement !== input.current) setAddress(next.address);
     };

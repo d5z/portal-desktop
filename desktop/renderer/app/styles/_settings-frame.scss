@@ -309,11 +309,8 @@
 }
 
 .client-settings-backdrop {
-  position: fixed;
-  inset: 0;
   background: rgb(0 0 0 / 33%);
   z-index: 1000;
-  -webkit-app-region: no-drag;
 }
 
 #client-settings-dialog {
@@ -561,11 +558,11 @@ html[data-theme='dark'] .town-logo-light {
 
 /* Settings uses the same quiet panel language as the rest of the client. */
 #client-settings-dialog {
-  --settings-page: light-dark(#fefefe, #151515);
-  --settings-sidebar: light-dark(#f7f7f7, #1f1f1f);
+  --settings-page: var(--theme-surface, light-dark(#fefefe, #151515));
+  --settings-sidebar: var(--theme-settings-sidebar, light-dark(#f7f7f7, #1f1f1f));
   --settings-card: var(--neutral-card);
   --settings-hover: var(--hover);
-  --settings-active: light-dark(#e9f1fb, #28374a);
+  --settings-active: var(--theme-pressed-overlay, color-mix(in srgb, var(--neutral-text) 13%, transparent));
 
   width: min(1120px, calc(100vw - 48px));
   height: min(820px, calc(100dvh - 48px));
@@ -848,7 +845,7 @@ html[data-theme='dark'] .town-logo-light {
   input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):checked {
-  background: #2f86f6;
+  background: var(--theme-accent, #2f86f6);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
@@ -856,6 +853,7 @@ html[data-theme='dark'] .town-logo-light {
   input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):checked::before {
+  background: var(--theme-on-accent, var(--control));
   transform: translateX(16px);
 }
 
@@ -870,7 +868,7 @@ html[data-theme='dark'] .town-logo-light {
   input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):focus-visible {
-  outline: 2px solid #2f86f6;
+  outline: 2px solid var(--theme-accent, #2f86f6);
   outline-offset: 2px;
 }
 
@@ -1776,22 +1774,6 @@ html[data-theme='dark'] .town-logo-light {
   color: var(--secondary);
   line-height: 1.35;
   overflow-wrap: anywhere;
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox'] {
-  width: 36px;
-  height: 22px;
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox']::after {
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox']:checked::after {
-  transform: translateX(14px);
 }
 
 #client-settings-dialog .connector-app-summary {

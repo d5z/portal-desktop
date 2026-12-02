@@ -1,3 +1,4 @@
+import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AppModel } from '../models/app';
@@ -148,6 +149,13 @@ const WorkTurn = memo(function WorkTurn({ task, steps, request, detail, endpoint
 }, (previous, next) => previous.steps === next.steps && previous.request === next.request && previous.detail === next.detail && previous.endpoint === next.endpoint && previous.onPlace === next.onPlace && JSON.stringify(previous.task) === JSON.stringify(next.task));
 
 export function Work({ app }: { app: AppModel }) {
+  const workSendKeys = shortcutKeys('sendWork', useShortcutBindings());
+  useKeyboard(event => {
+    const input = event.target;
+    if (!(input instanceof HTMLElement) || !input.matches('#work-message:is(textarea:not(:disabled), [contenteditable="true"])') ||
+        document.querySelector('dialog[open]')) return;
+    dispatchShortcuts(event, { sendWork: () => { input.closest('form')?.requestSubmit(); } });
+  });
   const work = useModel(app.work);
   const town = useModel(app.town);
   const beingId = app.snapshot?.settings.being || '';
@@ -233,9 +241,9 @@ export function Work({ app }: { app: AppModel }) {
       const bounds = opener.getBoundingClientRect();
       setContextMenu({ label, title, actions: actions(), opener, x: 'clientX' in event ? event.clientX : bounds.left, y: 'clientY' in event ? event.clientY : bounds.bottom });
     };
-    return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': 'Shift+F10', onContextMenu: open,
+    return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': shortcutAria(shortcuts.context.keys), onContextMenu: open,
       onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event);
+        if (isContextMenuShortcut(event.nativeEvent)) open(event);
       } };
   };
   const copy = (value: string, label: string) => void app.run(async () => {
@@ -496,7 +504,7 @@ export function Work({ app }: { app: AppModel }) {
             {draftAttachments.map((source, index) => <WorkAttachmentTile key={index} source={source} endpoint={endpoint} disabled={work.sending}
               remove={() => work.removeDraftAttachment(index)} />)}
           </div>}
-          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.closest('form')?.requestSubmit(); } }} />
+          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} aria-keyshortcuts={shortcutAria(workSendKeys)} />
           <div className={styles.composerActions}>{work.creating ? <div className={styles.composerSelectors}>
             <select aria-label="执行器" value={work.currentExecutor} disabled={work.sending} onChange={event => { work.executor = event.target.value; work.newModel = null; work.changed(); }}>
               {!work.currentExecutor && <option value="" disabled hidden>选择可用执行器</option>}
@@ -743,7 +751,7 @@ export function Work({ app }: { app: AppModel }) {
       }}><Icon name={action.icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{action.label}</button>)}
     </div>, document.body)}
     <Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
-      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)} dismissOnBackdrop>
+      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)}>
       <h2 id="work-delete-title">删除任务？</h2>
       <p className="utility-subtitle">「{deleting?.item.title}」将从项目和任务列表移除。关联的执行会话、回执和文件会保留。</p>
       {deleting && work.snapshot?.items?.some(row => row.parentId === deleting.item.id) && <p className="utility-subtitle">子任务将移到上一级。</p>}

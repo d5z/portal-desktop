@@ -205,16 +205,16 @@ select option {
   cursor: pointer;
 }
 
-select option:checked {
-  background: var(--selected);
-  color: var(--text);
-  font-weight: 550;
-}
-
 select option:hover,
 select option:focus-visible {
   background: var(--hover);
   outline: none;
+}
+
+select option:checked {
+  background: var(--theme-selected, var(--selected));
+  color: var(--theme-on-accent, var(--text));
+  font-weight: 550;
 }
 
 select option::checkmark {
@@ -307,6 +307,7 @@ input[type='checkbox']:where(
 input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):checked::before {
+  background: var(--theme-on-accent, var(--bg));
   transform: translateX(12px);
 }
 

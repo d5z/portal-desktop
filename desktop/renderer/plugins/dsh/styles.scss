@@ -1,11 +1,8 @@
 @use './tokens';
 
 .dsh-manager-backdrop {
-  position: fixed;
-  inset: 0;
   background: #0005;
   z-index: 1000;
-  -webkit-app-region: no-drag;
 }
 
 #third-party-plugins {

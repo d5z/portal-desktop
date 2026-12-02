@@ -5,6 +5,7 @@ import type { SaveSettings } from '../../shared/types';
 import { BackgroundPoll } from '../app/background-poll';
 import { ClientErrorLog } from '../app/error-log';
 import type { MutationQueue } from '../app/mutations';
+import { isPackagedClient } from '../app/resources';
 import { SettingsStore } from '../app/settings';
 import { ChatProxy } from '../chat/proxy';
 import { verifyBeingConnection } from '../chat/ready';
@@ -80,7 +81,7 @@ export async function createPortalController(options: {
       // Import only external configs, not an older generated foreground TOML.
       if (!force) await store.reusePortalConfig(targets.filter(item => !item.orphan).map(item => item.service?.configPath || path.join(item.root, 'portal.toml')));
       await store.save(store.settings);
-      if (app.isPackaged) await loadRuntimeBundle(process.resourcesPath);
+      if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
       else await access(binary);
     },
     stop: async (target, force) => {
@@ -100,7 +101,7 @@ export async function createPortalController(options: {
       await portal.stop();
       if (background.state.enabled) await background.disable();
     }
-    if (app.isPackaged) await loadRuntimeBundle(process.resourcesPath);
+    if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
     if (replacing) await portal.stop();
     await store.save(store.settings);
     // Default inference uses the current Loom identity, independently of the Being's main model.
@@ -237,7 +238,7 @@ export async function createPortalController(options: {
     if (process.platform !== 'win32') throw new Error('强制接管目前仅支持 Windows。');
     if (!store.connection) throw new Error('请先连接 Being。');
     await verifyConnection();
-    if (app.isPackaged) await loadRuntimeBundle(process.resourcesPath);
+    if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
     else await access(binary);
     await takeover.run(store.connection, 'manual', async () => {
       // Force recovery always selects the bundled engine, preserves user settings,
@@ -355,7 +356,7 @@ export async function createPortalController(options: {
       }
       await takeover.run(connection, intent, async replacing => {
         if (replacing) { await startClientPortal(true); if (installIntent) await finishClientInstall(); return; }
-        if (app.isPackaged) {
+        if (isPackagedClient()) {
           const { bundle, binary: bundledBinary } = await loadRuntimeBundle(process.resourcesPath);
           try { runtimeUpdate = await updater.sync(bundledBinary, bundle, store.settings, connection, installIntent); }
           catch (error) {

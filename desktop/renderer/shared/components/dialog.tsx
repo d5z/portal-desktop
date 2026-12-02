@@ -10,16 +10,18 @@ export function Dialog({
   open,
   onClose,
   busy = false,
-  dismissOnBackdrop = false,
+  dismissOnBackdrop = true,
   modal = true,
+  backdropClassName,
   children,
   ...props
-}: Omit<ComponentProps<"dialog">, "open" | "onClose"> & {
+}: Omit<ComponentProps<"dialog">, "open" | "onClose" | "closedby"> & {
   open: boolean;
   onClose: () => void;
   busy?: boolean;
   dismissOnBackdrop?: boolean;
   modal?: boolean;
+  backdropClassName?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -33,39 +35,31 @@ export function Dialog({
       if (dialog.open) dialog.close();
     };
   }, [open, modal]);
-  return (
+  return <>
+    {open && !modal && <div data-ui-dialog-backdrop className={backdropClassName}
+      aria-hidden="true" onClick={dismissOnBackdrop && !busy ? onClose : undefined} />}
     <dialog
       {...props}
       ref={ref}
       data-ui-dialog
+      closedby={modal ? (dismissOnBackdrop && !busy ? 'any' : 'closerequest') : 'none'}
       aria-busy={busy || undefined}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (!busy) onClose();
       }}
-      onClose={() => {
+      onClose={(event) => {
         const dialog = ref.current;
-        if (!open || !dialog || dialog.open) return;
+        if (event.target !== event.currentTarget || !open || !dialog || dialog.open) return;
         // Chromium may force a native close after repeated Escape requests.
         // Keep the controlled dialog visible until the owner accepts dismissal
         // (for example after resolving an unsaved draft or an in-flight save).
         if (modal) dialog.showModal(); else dialog.show();
         if (!busy) onClose();
       }}
-      onClick={(event) => {
-        if (!dismissOnBackdrop || busy || event.target !== event.currentTarget)
-          return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (
-          event.clientX < bounds.left ||
-          event.clientX > bounds.right ||
-          event.clientY < bounds.top ||
-          event.clientY > bounds.bottom
-        )
-          onClose();
-      }}
     >
       {children}
     </dialog>
-  );
+  </>;
 }

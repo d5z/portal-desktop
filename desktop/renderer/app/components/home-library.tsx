@@ -1,3 +1,4 @@
+import { isContextMenuShortcut, shortcutAria, shortcuts } from '../../shared/shortcuts';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { ConnectorResourceAction } from '../../shared/components/connector-workspace-file';
 import { ConnectorWorkspaceImports } from '../../shared/components/connector-workspace-imports';
@@ -59,6 +60,7 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
   const list = view === 'list';
   const tabId = useId();
   const library = useRef<HTMLDivElement>(null);
+  const fileSearch = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<FileMenu>();
   const [workspaceQuery, setWorkspaceQuery] = useState('');
@@ -90,7 +92,7 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
       setMenu({ name, opener, actions: available, x: pointer ? event.clientX : bounds.left, y: pointer ? event.clientY : bounds.bottom });
     };
     return { onContextMenu: open, onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
-      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event);
+      if (isContextMenuShortcut(event.nativeEvent)) open(event);
     } };
   };
   useEffect(() => {
@@ -114,6 +116,8 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
   const entries = workspaceSearch ? model.entries.filter(entry => entry.name.toLocaleLowerCase().includes(workspaceSearch)) : model.entries;
   const recentEntries = recentSearch ? recent.entries.filter(entry => entry.name.toLocaleLowerCase().includes(recentSearch)) : recent.entries;
   const parts = model.path ? model.path.split('/') : [];
+  const workspaceReady = model.loaded && !model.loading;
+  const fileFeedback = model.loading ? '正在读取工作区…' : model.busy ? '正在保存文件…' : model.notice;
   const viewControls = <div className={styles.viewModes} role="group" aria-label="文件显示布局">
     {viewModes.map(([mode, label, icon]) => <IconButton key={mode} className={styles.iconButton} label={label}
       aria-pressed={view === mode} onClick={() => {
@@ -140,15 +144,25 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
           {label}
         </button>)}
     </div>
-    {tab === 'workspace' && <>
-      {model.loaded && entries.length > 0 && <span className={styles.count}>{entries.length} 项</span>}
+    {tab === 'workspace' &&
       <IconButton className={styles.iconButton} label="刷新资料库" disabled={model.loading || model.busy} onClick={() => void model.load()}><Icon name="lucide-refresh-cw" /></IconButton>
-    </>}
+    }
     </div>
+    {tab === 'workspace' && <nav className={styles.breadcrumbs} aria-label="工作区路径">
+      {parts.length
+        ? <button type="button" onClick={() => navigate('')}><Icon name="lucide-folder" />工作区</button>
+        : <span className={styles.pathRoot} aria-current="location"><Icon name="lucide-folder" />工作区</span>}
+      {parts.map((part, index) => <span key={index}>
+        <span aria-hidden="true">/</span>
+        {index === parts.length - 1
+          ? <span className={styles.pathName} title={part} aria-current="location">{part}</span>
+          : <button type="button" title={part} onClick={() => navigate(parts.slice(0, index + 1).join('/'))}><span className={styles.pathName}>{part}</span></button>}
+      </span>)}
+    </nav>}
     <div className={styles.searchRow}>
       <label className={styles.searchField}>
         <Icon name="lucide-search" />
-        <input className={styles.search} type="search" aria-label={tab === 'recent' ? '搜索最近文件' : '搜索当前文件夹'} placeholder="搜索文件"
+        <input ref={fileSearch} className={styles.search} type="search" aria-label={tab === 'recent' ? '搜索最近文件' : '搜索当前文件夹'} placeholder="搜索文件"
           value={tab === 'recent' ? recentQuery : workspaceQuery}
           onChange={event => (tab === 'recent' ? setRecentQuery : setWorkspaceQuery)(event.target.value)} />
       </label>
@@ -167,7 +181,7 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
             ? <HomeFileThumbnail file={entry} api={active && tab === 'recent' ? api.files : undefined}
                 onOpen={model.busy ? undefined : () => void model.open(entry)} />
             : <span className={styles.thumbnail}><FileTypeIcon path={entry.path} className={styles.fileTypeIcon} glyph="chat-file" /></span>}
-        <button className={styles.tileButton} type="button" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" disabled={entry.source === 'local' ? !openLocal : model.busy}
+        <button className={styles.tileButton} type="button" aria-haspopup="menu" aria-keyshortcuts={shortcutAria(shortcuts.context.keys)} disabled={entry.source === 'local' ? !openLocal : model.busy}
           data-warm-tooltip={`${entry.name}\n最近打开 · ${new Date(entry.openedAt).toLocaleString('zh-CN', recentFileTime)}`}
           onClick={() => { if (entry.source === 'local') openLocal?.(entry.path); else void model.open(entry); }}>
           <span className={styles.fileName}>{entry.name}</span><span className={styles.fileSource}>{entry.source === 'local' ? '本机' : '云电脑'}</span>
@@ -179,21 +193,18 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
       </motion.li>)}</ul>
     </section>
     <section role="tabpanel" id={`${tabId}-workspace`} aria-labelledby={`${tabId}-workspace-tab`} hidden={tab !== 'workspace'}>
+      <div className={styles.status} role="status">
+        {workspaceReady && <span>{entries.length} 项{workspaceSearch ? '匹配结果' : ''}</span>}
+        {fileFeedback && <span>{fileFeedback}</span>}
+      </div>
       {active && tab === 'workspace' && <ConnectorWorkspaceImports />}
-    {parts.length > 0 && <div className={styles.heading}>
-      <nav className={styles.breadcrumbs} aria-label="工作区路径">
-        <button type="button" aria-label="工作区" aria-current={!parts.length ? 'location' : undefined} onClick={() => navigate('')}><Icon name="lucide-folder" /><span>工作区</span></button>
-        {parts.map((part, index) => <span key={index}><span aria-hidden="true">/</span><button type="button" title={part} aria-current={index === parts.length - 1 ? 'location' : undefined} onClick={() => navigate(parts.slice(0, index + 1).join('/'))}>{part}</button></span>)}
-      </nav>
-    </div>}
     {model.error && <div className={styles.feedback} role="alert"><p>{model.error}</p><div><button type="button" disabled={model.loading || model.busy} onClick={() => void model.load()}>重试</button><button type="button" onClick={onConnect}>前往电脑栏</button></div></div>}
-    <p className={styles.status} role="status" hidden={!model.busy && !model.loading && !model.notice}>{model.busy ? '正在保存文件…' : model.loading ? '正在读取工作区…' : model.notice || (model.loaded ? `${entries.length} 项${workspaceSearch ? '匹配结果' : ''}` : '')}</p>
-    {model.loaded && !entries.length && <motion.div className={styles.empty}
+    {workspaceReady && !entries.length && <motion.div className={styles.empty}
       initial={workspaceSearch || reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.12 }}>
       <Icon name="lucide-folder" />
       <strong>{workspaceSearch ? '没有匹配的文件' : '这个文件夹还是空的'}</strong>
       <p>{workspaceSearch ? '试试其他名称，或清除搜索。' : 'Being 生成的文件会出现在这里。'}</p>
-      {workspaceSearch && <button type="button" onClick={() => setWorkspaceQuery('')}>清除搜索</button>}
+      {workspaceSearch && <button type="button" onClick={() => { setWorkspaceQuery(''); fileSearch.current?.focus(); }}>清除搜索</button>}
     </motion.div>}
     <ul className={styles.fileGrid} data-layout={view} aria-label="工作区文件" aria-busy={model.loading}>{entries.map(entry => (
       <motion.li {...tileMotion} className={`${styles.tile} ${entry.type === 'directory' ? styles.folderTile : ''}`} key={entry.path}
@@ -206,14 +217,14 @@ function Library({ api, onConnect, active }: { api: HomeAPI; onConnect: () => vo
             : <Folder items={folderPapers} size={0.42} theme={document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}
               openOn="hover" compactOpen openPaperInset={14} tilt={0.15} bounce={0} intro={false}
               draggable={false} zoomOnClick={false} onItemClick={() => { if (!model.busy) navigate(entry.path); }} />}
-          <button className={styles.folderName} type="button" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" data-warm-tooltip={entry.name} disabled={model.busy} onClick={() => navigate(entry.path)}>
+          <button className={styles.folderName} type="button" aria-haspopup="menu" aria-keyshortcuts={shortcutAria(shortcuts.context.keys)} data-warm-tooltip={entry.name} disabled={model.busy} onClick={() => navigate(entry.path)}>
             <span className={styles.fileName}>{entry.name}</span>
           </button>
         </> : <>
           {list ? <LibraryListIcon name={entry.name} />
             : <HomeFileThumbnail file={entry} api={active && tab === 'workspace' ? api.files : undefined}
               onOpen={model.busy ? undefined : () => void model.open(entry)} />}
-          <button className={styles.tileButton} type="button" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" data-warm-tooltip={entry.name} disabled={model.busy} onClick={() => void model.open(entry)}>
+          <button className={styles.tileButton} type="button" aria-haspopup="menu" aria-keyshortcuts={shortcutAria(shortcuts.context.keys)} data-warm-tooltip={entry.name} disabled={model.busy} onClick={() => void model.open(entry)}>
             <span className={styles.fileName}>{entry.name}</span>
             <small className={styles.fileSize}>{formatBytes(entry.size)}</small>
           </button>

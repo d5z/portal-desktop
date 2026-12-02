@@ -27,7 +27,7 @@ const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',snapshot:{se
   },
   beingModelCatalog:async input=>{
    window.catalogCalls.push(input.kind+':'+(input.route||''));
-   if(input.kind==='routes')return {status:200,data:{routes}};
+   if(input.kind==='routes')return {status:200,data:{routes,current:{provider:config.provider,model:config.model}}};
    if(input.kind==='keys'){window.keySaves.push(input);routes.find(r=>r.id===input.route).has_key=true;return {status:200,data:{ok:true}};}
    if(input.route==='slow')await new Promise(resolve=>setTimeout(resolve,400));
    return {status:200,data:{models: input.route==='router' ? [
@@ -102,9 +102,10 @@ else {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("http://127.0.0.1:" + server.address().port);
     await page
-      .getByRole("heading", { name: "vendor/original", exact: true })
+      .getByRole("heading", { name: "当前模型", exact: true })
       .waitFor();
     assert.equal(await page.getByRole("searchbox").count(), 0);
+    assert.equal(await page.evaluate(() => window.catalogCalls.filter((call) => call === "models:router").length), 1);
     assert.equal(
       await page.getByText("回答随机性", { exact: true }).count(),
       0,
@@ -138,7 +139,6 @@ else {
     await page.getByRole("button", { name: "试连并切换", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "上没有" }).waitFor();
     await page.getByRole("button", { name: "vendor/new", exact: true }).click();
-    await page.getByRole("button", { name: "试连并切换", exact: true }).click();
     await page
       .getByRole("heading", { name: "新版模型", exact: true })
       .waitFor();

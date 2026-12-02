@@ -392,7 +392,7 @@ label.chat-scope-switch {
 
 label.chat-scope-switch input {
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--theme-accent, var(--accent));
 }
 
 .message-hover-actions {

@@ -458,8 +458,7 @@
 #client-settings-dialog {
   --settings-sidebar: var(--surface);
   --settings-page: var(--bg);
-  --settings-hover: color-mix(in srgb, var(--selected) 58%, transparent);
-  --settings-active: color-mix(in srgb, var(--selected) 82%, var(--control));
+  --settings-hover: var(--theme-hover-overlay, color-mix(in srgb, var(--selected) 58%, transparent));
   --settings-radius: 14px;
 
   width: min(960px, calc(100vw - 48px));
@@ -992,10 +991,11 @@
 }
 
 #client-settings-dialog .connector-tool input[type='checkbox']:checked {
-  background: #1683f4;
+  background: var(--theme-accent, #1683f4);
 }
 
 #client-settings-dialog .connector-tool input[type='checkbox']:checked::after {
+  background: var(--theme-on-accent, #fff);
   transform: translateX(20px);
 }
 

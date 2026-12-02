@@ -6,7 +6,7 @@ import type { LocalFilePreviews } from './local-file-preview';
 import {AttachmentDownloads} from '../chat/downloads';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatProxy } from '../chat/proxy';
+import { modelRoutes, type ChatProxy } from '../chat/proxy';
 import type { PluginRegistry } from '../plugins/registry';
 import { remoteImage } from '../chat/remote-image';
 import { HTML_PREVIEW_RUNTIME, htmlPreviewPolicy } from './html-preview';
@@ -33,14 +33,15 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
   proxy.onAttachmentUploaded = (token,endpoint,id,checksum) => downloads.bindSource(token,endpoint,id,checksum);
   protocol.handle('beings', async request => {
     const url = new URL(request.url);
-    if (url.hostname === 'chat' && ['/api/llm/config', '/api/llm/routes', '/api/llm/models', '/api/llm/keys'].includes(url.pathname)) {
+    const modelMethods = modelRoutes.get(url.pathname);
+    if (url.hostname === 'chat' && modelMethods) {
       const shell = new URL(shellURL());
       const origin = `${shell.protocol}//${shell.host}`;
       const source = request.headers.get('Origin');
       if (source && source !== origin && source !== 'beings://chat') return new Response(null, { status: 403 });
       const headers = { 'Access-Control-Allow-Origin': source || origin, Vary: 'Origin' };
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
-        ...headers, 'Access-Control-Allow-Methods': 'GET, PATCH, POST', 'Access-Control-Allow-Headers': 'Content-Type, X-Portal-Being-Endpoint',
+        ...headers, 'Access-Control-Allow-Methods': modelMethods.join(', '), 'Access-Control-Allow-Headers': 'Content-Type, X-Portal-Being-Endpoint',
       } });
       const response = await proxy.handle(request);
       const resultHeaders = new Headers(response.headers);

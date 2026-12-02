@@ -34,7 +34,7 @@ export function PluginIconEditor({ model, id, view, title, overridden }: { model
   return <>
     <button className={clsx('secondary', styles.edit)} aria-label={`${title}导航图标`} title="自定义导航图标" disabled={model.busy || !model.api?.setIcon}
       onClick={() => { setDraft(icon || ''); setError(''); setOpen(true); }}><PluginIcon icon={icon} /><span>图标</span></button>
-    <Dialog id={dialogId} className={styles.dialog} open={open} busy={reading || model.busy} onClose={() => setOpen(false)} aria-label={`${title}导航图标`} dismissOnBackdrop>
+    <Dialog id={dialogId} className={styles.dialog} open={open} busy={reading || model.busy} onClose={() => setOpen(false)} aria-label={`${title}导航图标`}>
       <h2>{title} · 导航图标</h2>
       <div className={styles.preview} data-slot="plugin-icon-preview"><PluginIcon icon={draft || undefined} /></div>
       <label>Emoji 或短文字<input aria-label="Emoji 或短文字" value={draft.startsWith('data:') ? '' : draft} placeholder="例如：🌟" disabled={model.busy || reading} onChange={event => setDraft(event.target.value)} /></label>

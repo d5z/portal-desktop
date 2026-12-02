@@ -27,18 +27,6 @@
   }
 }
 
-.heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.library .heading h3 {
-  margin: 0;
-}
-
 .iconButton {
   display: inline-flex;
   align-items: center;
@@ -64,34 +52,40 @@
 
 .breadcrumbs {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  min-width: 0;
-  gap: 2px;
+  gap: 2px 6px;
+  margin-block: 0 8px;
   color: var(--secondary);
+  font-size: 12px;
 
   > span {
     display: inline-flex;
     align-items: center;
     min-width: 0;
     max-width: 100%;
+    gap: 6px;
   }
 
-  button {
+  button,
+  .pathRoot {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     padding: 4px 2px;
+    min-width: 0;
+    border-radius: 4px;
+  }
+
+  .pathName {
+    display: block;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    min-width: 0;
-    border-radius: 4px;
-    font-size: 12px;
   }
 
-  button[aria-current] {
+  [aria-current] {
     color: var(--text);
     font-weight: 550;
   }
@@ -99,16 +93,9 @@
   svg {
     width: 17px;
     height: 17px;
+    flex: none;
     color: var(--secondary);
   }
-}
-
-.count {
-  flex: none;
-  color: var(--secondary);
-  font-size: 11px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 .searchRow {
@@ -164,10 +151,21 @@
 }
 
 .status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
   min-height: 20px;
-  margin: 12px 0 8px;
+  margin: 0 0 8px;
   color: var(--secondary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  &:empty {
+    min-height: 0;
+    margin: 0;
+  }
 }
 
 .feedback {

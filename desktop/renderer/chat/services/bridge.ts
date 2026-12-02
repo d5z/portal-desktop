@@ -1,3 +1,4 @@
+import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from "../models/chat";
 import type { HistoryScope } from "../models/scenes";
 import type { ChatEditCommand } from "../../../shared/types";
@@ -6,6 +7,8 @@ import { HistoryCache } from './history-cache';
 import { localActivityHistory } from './activity-history';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
+import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
+import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
 import { appendComposerDraft } from '../models/composer-commands';
 
@@ -260,8 +263,12 @@ export function createChatBridge(state: ChatState) {
           if (data.theme === 'light' || data.theme === 'dark') ui.theme(data.theme);
           return;
         }
+        case "beings:shortcut-bindings":
+          receiveShortcutBindings(data.bindings);
+          return;
         case "beings:appearance":
           if (data.toastHost === true) { state.toastHosted = true; state.changed(); }
+          if ('palette' in data) applyDesktopTheme(normalizeDesktopTheme(data.palette));
           if (data.theme === "light" || data.theme === "dark")
             ui.theme(data.theme);
           return;

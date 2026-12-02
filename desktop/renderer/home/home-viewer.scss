@@ -1,3 +1,5 @@
+@use '../shared/styles/neutral-palette';
+
 :root {
   --bg: #fff;
   --text: #202322;
@@ -15,6 +17,13 @@
 
   color-scheme: dark;
 }
+
+:root[data-custom-theme] {
+  --bg: var(--theme-surface);
+  --text: var(--theme-foreground);
+  --secondary: var(--neutral-secondary);
+  --focus: var(--theme-accent);
+}
 * {
   box-sizing: border-box;
 }
@@ -26,9 +35,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font:
-    13px/1.5 system-ui,
-    sans-serif;
+  font: 13px/1.5 var(--theme-font-ui, system-ui, sans-serif);
 }
 body {
   display: flex;

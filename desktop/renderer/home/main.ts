@@ -2,6 +2,7 @@ import './home-viewer.scss';
 import RFB from '@novnc/novnc/lib/rfb.js';
 import type { BrowserState, BrowserInput, ViewerAPI, ViewerEvent } from '../../shared/home-viewer';
 import { framePoint, keyModifiers } from './input';
+import { applyDesktopTheme } from '../shared/desktop-theme';
 const api = (window as unknown as { homeViewer: ViewerAPI }).homeViewer;
 const screen = document.querySelector<HTMLDivElement>('#screen')!;
 const viewport = document.querySelector<HTMLDivElement>('#viewport')!;
@@ -159,6 +160,7 @@ api.subscribe(event => {
   preview = event.preview; visible = event.visible;
   document.body.classList.toggle('preview', preview);
   document.documentElement.dataset.theme = event.dark ? 'dark' : 'light';
+  applyDesktopTheme(event.palette);
   if (rfb) rfb.background = background();
   fitViewport();
   if (changed) { clearInput(); if (state) state.can_control = false; void poll(); }

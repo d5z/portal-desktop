@@ -6,24 +6,24 @@
 .attachment-audio-card .attachment-audio {
   border: 0;
   border-radius: 30px;
-  background: #171717;
-  color: #fff;
+  background: var(--bg-softer);
+  color: var(--text);
 }
 
 .attachment-audio-card .attachment-audio > button {
   width: 34px;
   height: 34px;
-  background: #383838;
-  color: #fff;
+  background: var(--bg-soft);
+  color: var(--text);
   flex-shrink: 0;
 }
 
 .attachment-audio-card .attachment-audio > input {
-  accent-color: #eee;
+  accent-color: var(--accent);
 }
 
 .attachment-audio-card .attachment-audio > span {
-  color: #c9c9c9;
+  color: var(--text-dim);
 }
 
 .attachment-audio-card .attachment-download {
@@ -37,8 +37,8 @@
   height: 30px;
   padding: 0;
   border-radius: 50%;
-  color: #fff;
-  background: #383838;
+  color: var(--text);
+  background: var(--bg-soft);
 }
 
 :is(.audio-menu > div, .audio-floating-menu) {
@@ -117,7 +117,6 @@
 }
 
 .attachment-audio-card .attachment-audio {
-  background: #050505;
   padding: 10px 12px;
   gap: 10px;
   flex-wrap: nowrap;
@@ -128,7 +127,6 @@
   font-weight: 600;
   min-width: 30px;
   text-align: right;
-  color: #999;
 }
 
 .audio-waveform {
@@ -166,7 +164,7 @@
 }
 
 .audio-waveform:focus-within {
-  outline: 2px solid #aaa;
+  outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: 4px;
 }
@@ -174,7 +172,7 @@
 .audio-menu > summary {
   width: 26px;
   height: 26px;
-  background: #454545;
+  background: var(--bg-soft);
   font-size: 16px;
 }
 
@@ -225,7 +223,7 @@
   height: 8px;
   border-radius: 8px;
   border: 0;
-  background: linear-gradient(to right, #0869d6 var(--volume), #ddd var(--volume));
+  background: linear-gradient(to right, var(--accent) var(--volume), var(--border) var(--volume));
 }
 
 .audio-volume input::-webkit-slider-thumb {
@@ -233,8 +231,8 @@
   width: 24px;
   height: 17px;
   border-radius: 12px;
-  background: white;
-  border: 1px solid #e4e4e4;
+  background: var(--bg);
+  border: 1px solid var(--border);
   box-shadow: 0 1px 3px #0002;
 }
 
@@ -418,8 +416,8 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: #fff;
-  background: #454545;
+  color: var(--text);
+  background: var(--bg-soft);
   font-size: 16px;
   line-height: 1;
 }
@@ -450,10 +448,6 @@
   border: 0;
   outline: 0;
   font-size: 14px;
-}
-
-.audio-floating-menu .audio-speed-options button[aria-pressed='true'] {
-  color: #0879ed;
 }
 
 .audio-floating-menu button:hover {
@@ -502,6 +496,7 @@
 }
 
 .audio-floating-menu .audio-settings .audio-speed-options button[aria-pressed='true'] {
-  color: #0879ed;
+  color: var(--text);
+  background: var(--theme-pressed-overlay, var(--bg-softer));
   font-weight: 500;
 }

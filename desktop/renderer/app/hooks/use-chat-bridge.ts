@@ -1,3 +1,5 @@
+import { runGlobalShortcut } from '../services/global-shortcuts';
+import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/shortcuts';
 import { useEffect, useLayoutEffect, type RefObject } from "react";
 import type { AppModel } from "../models/app";
 import { validPlaceTarget } from "../../shared/lib/navigation";
@@ -91,6 +93,9 @@ export function useChatBridge(
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
     return () => { sequence++; stop?.(); };
   }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
+  useEffect(() => subscribeShortcutBindings(() => {
+    app.post({ type: 'beings:shortcut-bindings', bindings: getShortcutBindings() });
+  }), [app]);
   useEffect(() => {
     let enablingSubagent = false;
     let connectionNotice = '';
@@ -140,6 +145,7 @@ export function useChatBridge(
       }
       if (message.type === 'beings:appearance-request') {
         app.postAppearance();
+        app.post({ type: 'beings:shortcut-bindings', bindings: getShortcutBindings() });
         return;
       }
       if (app.localHistory.receive(message)) return;
@@ -241,12 +247,8 @@ export function useChatBridge(
         app.changed();
         return;
       }
-      if (
-        message.type === "beings:open-settings" &&
-        app.startup === 'ready' &&
-        !document.querySelector("dialog[open]")
-      ) {
-        void app.openClientSettings();
+      if (message.type === "beings:open-settings") {
+        runGlobalShortcut(app, 'settings');
         return;
       }
       if (message.type === "beings:model-settings") {
@@ -277,12 +279,16 @@ export function useChatBridge(
           bottom: bounds.top + Math.max(0, Math.min(bounds.height, rect.bottom)) });
         return;
       }
+      if (message.type === "beings:home-chat") {
+        runGlobalShortcut(app, 'chat');
+        return;
+      }
       if (message.type === "beings:chat-search") {
-        app.openSearch();
+        runGlobalShortcut(app, 'search');
         return;
       }
       if (message.type === "beings:plugin-commands") {
-        app.plugins.showCommands(true);
+        runGlobalShortcut(app, 'commands');
         return;
       }
       if (message.type === "beings:return-settings" && app.settingsRoute === "model") {

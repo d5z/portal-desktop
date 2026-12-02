@@ -98,7 +98,7 @@
 }
 
 #input:hover {
-  border-color: #2d333b;
+  border-color: var(--text-muted);
 }
 
 #input:focus {

@@ -143,7 +143,7 @@ export function WeixinPairing({ resources, releaseId, initialPreview, onReady, o
   };
   const close = () => { cancel(); onClose(); };
   const requiresConfirmation = preview?.requires_adoption && !started.current && !qr;
-  return createPortal(<Dialog open className="connector-weixin-dialog" aria-labelledby="connector-weixin-title" onClose={close} dismissOnBackdrop>
+  return createPortal(<Dialog open className="connector-weixin-dialog" aria-labelledby="connector-weixin-title" onClose={close}>
     <div className="dialog-heading">
       <h2 id="connector-weixin-title">扫码连接微信</h2>
       <button className="icon-button" type="button" aria-label="关闭扫码弹窗" onClick={close}><Icon name="chat-close" /></button>

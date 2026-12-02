@@ -63,7 +63,7 @@ export const IntelligentUI = memo(function IntelligentUI({ source, streaming = f
       document.removeEventListener('scroll', dismiss, true);
     };
   }, [menuOpen]);
-  return <dialog ref={dialog} onPointerDownCapture={actions.onActivate} onFocusCapture={actions.onActivate}
+  return <dialog ref={dialog} closedby="any" onPointerDownCapture={actions.onActivate} onFocusCapture={actions.onActivate}
     role={expanded ? 'dialog' : 'region'} className={`intelligent-ui${expanded ? ' iui-expanded' : ''}`}
     aria-label={expanded ? doc?.title || '交互界面' : 'Intelligent UI'} onClose={event => {
       if (event.target === event.currentTarget) setExpanded(false);

@@ -322,47 +322,6 @@ body[data-view='chat'].has-topic .scene-ribbon {
   padding-top: 11px;
 }
 
-#chat-search-panel {
-  width: min(500px, calc(100vw - 32px));
-  border-radius: 14px;
-}
-
-.chat-search-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-#chat-search-input {
-  background: transparent;
-  border: 0;
-  font-size: 14px;
-}
-
-#chat-search-results {
-  max-height: 50vh;
-  overflow: auto;
-  padding-top: 8px;
-}
-
-.chat-search-result {
-  display: block;
-  width: 100%;
-  padding: 10px;
-  border-radius: 7px;
-  font-size: 12px;
-  text-align: left;
-  color: var(--secondary);
-  line-height: 1.7;
-}
-
-#chat-search-status {
-  font-size: 12px;
-  color: var(--muted);
-  padding: 0 10px;
-  margin: 10px 0 0;
-}
-
 @media (max-width: 640px) {
   .topbar {
     padding: 0 12px;

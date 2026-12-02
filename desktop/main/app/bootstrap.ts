@@ -265,7 +265,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
       recoveryBlocked: () => portalController.recoveryBlocked, errorLog
     });
-    const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, window: () => lifecycle.window, handle, network: connectorNetwork,
+    const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, window: () => lifecycle.window, handle, network: connectorNetwork, palette: () => appearance.palette,
       log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })) });
     home = desktopHome.home;
     homeWeb = (args, signal) => desktopHome.webTools.execute(args, signal);
@@ -296,7 +296,10 @@ export function createDesktopApplication(options: DesktopOptions) {
         await dshPlugins?.refreshModelCompatibility();
       }
     });
-    appearance.registerIpc(handle, exclusive, theme => desktopPlugins.windows.updateTheme(theme));
+    appearance.registerIpc(handle, exclusive, theme => {
+      desktopPlugins.windows.updateTheme(theme);
+      desktopHome.refreshAppearance();
+    });
     cancelTownPairing = registerTownIpc({
       handle, exclusive, town, townLive, townCredentials, store, secretStorage,
       fetcher: net.fetch.bind(net) as typeof fetch,

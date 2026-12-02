@@ -276,10 +276,11 @@
 }
 
 .option > input:checked {
-  background: var(--green, #559b70);
+  background: var(--theme-accent, var(--green, #559b70));
 }
 
 .option > input:checked::before {
+  background: var(--theme-on-accent, #fff);
   transform: translateX(12px);
 }
 

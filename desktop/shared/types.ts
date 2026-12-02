@@ -159,6 +159,8 @@ export interface DesktopAPI {
   updateState(): Promise<UpdateState>;
   onUpdate(callback: (state: UpdateState) => void): () => void;
   appearance(theme?: 'light' | 'dark'): Promise<'light' | 'dark'>;
+  desktopTheme?(change?: import('./desktop-theme').ThemeChange): Promise<import('./desktop-theme').ThemeState>;
+  exportDesktopTheme?(variant: import('./desktop-theme').ThemeVariant, palette: import('./desktop-theme').DesktopTheme): Promise<boolean>;
   town(query: TownQuery): Promise<TownResult>;
   townLive(): Promise<TownLiveState>;
   reconnectTown(): Promise<void>;

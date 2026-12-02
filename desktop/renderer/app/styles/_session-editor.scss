@@ -94,12 +94,44 @@
 }
 
 .plugin-command-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 16px 0;
-  max-height: 50vh;
-  overflow: auto;
+  display: grid;
+  gap: 4px;
+  margin-block: 12px;
+  max-height: 50dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.plugin-command-list[hidden] {
+  display: none;
+}
+
+.plugin-command-list > button {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.plugin-command-list > button[aria-selected='true'] {
+  background: var(--selected);
+}
+
+.plugin-command-list small,
+.plugin-command-empty {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.plugin-command-empty:not(:empty) {
+  margin-block: 12px;
+}
+
+.plugin-command-empty:empty {
+  margin: 0;
 }
 
 #plugin-commands {

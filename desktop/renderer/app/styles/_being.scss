@@ -38,10 +38,11 @@
 }
 
 .being-wake-switch[aria-checked='true'] .being-wake-track {
-  background: var(--green);
+  background: var(--theme-accent, var(--green));
 }
 
 .being-wake-switch[aria-checked='true'] .being-wake-track::after {
+  background: var(--theme-on-accent, white);
   transform: translateX(12px);
 }
 

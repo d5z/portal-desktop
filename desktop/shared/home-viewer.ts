@@ -10,7 +10,7 @@ export type BrowserInput = { action: 'native_click' | 'click'; x: number; y: num
   | { action: 'native_scroll' | 'scroll'; x?: number; y?: number; delta_y: number }
   | { action: 'native_key' | 'key'; key: string; modifiers: number }
   | { action: 'native_type' | 'type'; text: string };
-export type ViewerEvent = { type: 'presentation'; preview: boolean; visible: boolean; dark: boolean }
+export type ViewerEvent = { type: 'presentation'; preview: boolean; visible: boolean; dark: boolean; palette?: import('./desktop-theme').DesktopTheme }
   | { type: 'stream'; id: number; kind: 'open' | 'close' | 'data'; data?: Uint8Array; sequence?: number; code?: number };
 export interface ViewerAPI {
   request(operation: 'state' | 'frame' | 'control' | 'input' | 'connect' | 'disconnect' | 'ready' | 'expand' | 'painted' | 'failed', value?: unknown): Promise<any>;

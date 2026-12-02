@@ -36,10 +36,12 @@ export function ChatSearch({ model }: { model: AppModel }) {
   return (
     <Dialog
       id="chat-search-panel"
+      data-ui-dialog-motion="none"
       aria-label="查找对话"
       open={app.searchOpen}
       onClose={close}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") {
           event.preventDefault();
           close();

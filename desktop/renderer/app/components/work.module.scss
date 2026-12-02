@@ -9,10 +9,12 @@
   --work-control-radius: 7px;
   --work-panel-radius: 11px;
   --work-elevation: 0 1px 2px light-dark(#1819250b, #0003);
-  --work-canvas: light-dark(#f9f9fb, #1a1b1e);
+  --work-canvas: var(--theme-surface, light-dark(#f9f9fb, #1a1b1e));
   --work-reading-width: 760px;
   --work-divider: color-mix(in srgb, var(--line) 76%, var(--bg));
-  --work-subtle-surface: light-dark(var(--neutral-25), var(--neutral-900));
+  --work-board-card: var(--theme-card, light-dark(var(--neutral-0), var(--neutral-850)));
+  --work-focus-edge: color-mix(in srgb, var(--text) 27%, var(--line));
+  --work-subtle-surface: var(--theme-card, light-dark(var(--neutral-25), var(--neutral-900)));
   --work-running: light-dark(#8f610f, #e9b66b);
   --work-review: light-dark(#515ca3, #b1b9f2);
   --text-dim: var(--secondary);
@@ -221,7 +223,7 @@
   overflow: clip;
 }
 .sidebar {
-  --work-sidebar-surface: light-dark(#f3f3f5, var(--neutral-850));
+  --work-sidebar-surface: var(--theme-card, light-dark(#f3f3f5, var(--neutral-850)));
 
   position: relative;
   display: flex;
@@ -979,9 +981,9 @@
 .userMessage {
   @include chat-file-card.sent-colors;
 
-  --local-file-link-color: var(--neutral-0);
+  --local-file-link-color: var(--theme-on-accent, var(--neutral-0));
   --chat-message-surface: var(--chat-sent);
-  --chat-message-foreground: var(--neutral-0);
+  --chat-message-foreground: var(--theme-on-accent, var(--neutral-0));
   --chat-message-inset: var(--chat-blue-inset);
 
   display: flex;

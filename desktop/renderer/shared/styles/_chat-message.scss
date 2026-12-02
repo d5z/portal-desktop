@@ -1,5 +1,5 @@
 @mixin tokens {
-  --chat-reading-font: system-ui, 'PingFang SC', 'Being Noto Sans SC', sans-serif;
+  --chat-reading-font: var(--theme-font-content, system-ui, 'PingFang SC', 'Being Noto Sans SC', sans-serif);
   --chat-message-line-height: 1.5;
   --chat-reading-line-height: var(--lh-body, 1.6);
   --chat-bubble-padding-inline: 16px;

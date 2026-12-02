@@ -9,6 +9,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent
 import {createPortal,flushSync} from 'react-dom';
 import {messageTimeLabel,fullMessageTime} from '../lib/message-time';
 import { positionActionMenu } from '../lib/action-menu-position';
+import { isContextMenuShortcut } from '../shortcuts';
 
 export type MessageInfo = {text:string; time?:number; fallbackTime?:string; hasExtraActions?: boolean; conversationJSON?: () => string};
 export function useMessageMenu(copy:(text:string)=>Promise<void>,scope:string) {
@@ -51,7 +52,7 @@ export function useMessageMenu(copy:(text:string)=>Promise<void>,scope:string) {
     return true;
   },[close]);
   const openMenu=useCallback((event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,info:MessageInfo)=>{
-    if ('key' in event && !(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey)) return;
+    if ('key' in event && !isContextMenuShortcut(event.nativeEvent)) return;
     if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('input,textarea,button,a,summary,select,[role=button],[data-local-file],[contenteditable=true]'))) return;
     if (showMenu(event.currentTarget, info, { point: 'clientX' in event ? {x:event.clientX,y:event.clientY} : undefined })) {
       event.preventDefault();event.stopPropagation();

@@ -25,7 +25,10 @@ function fixture(shell = 'beings://desktop/') {
 it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual model body and response from %s', async shell => {
   const { network, upstream, save, request, prepared } = fixture(shell);
   expect(prepared.url).toBe(endpoint);
-  expect(JSON.parse(prepared.body)).toMatchObject({ model: 'glm5.3flash', stream: true, tool_choice: 'none' });
+  const body = JSON.parse(prepared.body);
+  expect(body).toMatchObject({ model: 'glm5.3flash', stream: true });
+  expect(body).not.toHaveProperty('tools');
+  expect(body).not.toHaveProperty('tool_choice');
   expect(prepared.body).not.toMatch(/workspace|allowExec|portalBinary|private-token/);
   const response = await network.handle(request());
   expect(response.status).toBe(200);

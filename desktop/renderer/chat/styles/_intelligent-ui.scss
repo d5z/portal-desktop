@@ -118,7 +118,7 @@
   display: grid;
   gap: 4px;
   padding: 18px;
-  background: rgb(128 160 150 / 8%);
+  background: var(--bg-soft);
   border-radius: 10px;
 }
 
@@ -151,7 +151,7 @@
 }
 
 .iui-bar-track {
-  background: rgb(128 160 150 / 12%);
+  background: var(--bg-softer);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -971,8 +971,8 @@ dialog.intelligent-ui {
   width: 24px;
   height: 24px;
   margin-top: 2px;
-  background: #fff;
-  border: 1px solid #00000012;
+  background: var(--accent);
+  border: 1px solid var(--border);
   border-radius: 50%;
   box-shadow: 0 1px 3px #0000001c;
 }
@@ -987,8 +987,8 @@ dialog.intelligent-ui {
 .intelligent-ui input[type='range']::-moz-range-thumb {
   width: 24px;
   height: 24px;
-  background: #fff;
-  border: 1px solid #00000012;
+  background: var(--accent);
+  border: 1px solid var(--border);
   border-radius: 50%;
   box-shadow: 0 1px 3px #0000001c;
 }

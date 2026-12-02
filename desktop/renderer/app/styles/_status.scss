@@ -87,8 +87,13 @@
   color: var(--text);
 }
 
-.rail-settings-menu #options-trigger:hover {
-  background: var(--surface);
+.rail-settings-menu #options-trigger:hover,
+#conversation-options.rail-settings-menu[open] > #options-trigger {
+  background: var(--theme-hover-overlay, var(--hover));
+}
+
+#conversation-options.rail-settings-menu > #options-trigger:active {
+  background: var(--theme-pressed-overlay, var(--pressed));
 }
 
 .rail-settings-menu #options-trigger svg {

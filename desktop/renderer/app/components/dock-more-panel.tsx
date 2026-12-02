@@ -1,15 +1,26 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react';
+import { useIsPresent } from 'motion/react';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
+import { useOutsideDismiss } from '../../shared/hooks/use-menu-dismiss';
+import { useKeyboard } from '../../shared/shortcuts';
 
-export function DockMorePanel({ panel, children }: {
+export function DockMorePanel({ panel, onClose, children }: {
   panel: RefObject<HTMLDivElement | null>;
+  onClose(restoreFocus?: boolean): void;
   children: ReactNode;
 }) {
+  const present = useIsPresent();
+  const anchor = document.getElementById('rail-more-trigger') ?? undefined;
+  useOutsideDismiss(present, panel, () => onClose(), anchor);
+  useKeyboard(event => {
+    if (present && event.key === 'Escape' && !event.isComposing && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      onClose(true);
+    }
+  });
   useLayoutEffect(() => {
-    const anchor = document.getElementById('rail-more-trigger');
     const surface = panel.current;
-    if (!surface) return;
-    if (!anchor) return;
+    if (!surface || !anchor) return;
     const positionOrigin = () => {
       const { top, height } = anchor.getBoundingClientRect();
       // Use the panel's layout position even while its visual bounds are moving.
@@ -17,9 +28,10 @@ export function DockMorePanel({ panel, children }: {
       surface.style.transformOrigin = `left ${y}px`;
     };
     positionOrigin();
+    surface.querySelector<HTMLButtonElement>('button')?.focus();
     window.addEventListener('resize', positionOrigin);
     return () => window.removeEventListener('resize', positionOrigin);
-  }, [panel]);
+  }, [anchor, panel]);
 
   return <DropdownMenuMotion ref={panel} className="rail-more-panel" role="dialog" aria-label="更多功能">
     {children}

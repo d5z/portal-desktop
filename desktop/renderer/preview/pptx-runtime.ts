@@ -12,7 +12,12 @@ async function show(value:number){
   thumbs.querySelectorAll('button').forEach((button,i)=>button.setAttribute('aria-current',String(i===index)));
 }
 previous.onclick=()=>void show(index-1);next.onclick=()=>void show(index+1);
-document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')void show(index+1);if(e.key==='ArrowLeft')void show(index-1);});
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+  event.preventDefault();
+  void show(index + (event.key === 'ArrowRight' ? 1 : -1));
+});
 document.addEventListener('click',e=>{if((e.target as Element).closest('a'))e.preventDefault();},true);
 window.addEventListener('message',async e=>{
   if(e.source!==parent||e.data?.type!=='pptx:open'||!(e.data.blob instanceof Blob)||e.data.blob.size>128*1024*1024)return;

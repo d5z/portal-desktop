@@ -23,6 +23,12 @@
   outline-offset: 3px;
 }
 
+[data-ui-dialog-backdrop] {
+  position: fixed;
+  inset: 0;
+  -webkit-app-region: no-drag;
+}
+
 /* Closing releases the top layer immediately; only entry is animated. */
 [data-ui-dialog] {
   opacity: 0;
@@ -32,6 +38,9 @@
 [data-ui-dialog][open] {
   opacity: 1;
   transform: none;
+}
+
+[data-ui-dialog]:not([data-ui-dialog-motion='none'])[open] {
   transition:
     opacity var(--ui-motion-surface) ease,
     transform var(--ui-motion-surface) var(--ui-ease);
@@ -48,6 +57,9 @@
 
 [data-ui-dialog][open]::backdrop {
   opacity: 1;
+}
+
+[data-ui-dialog]:not([data-ui-dialog-motion='none'])[open]::backdrop {
   transition: opacity var(--ui-motion-surface) ease;
 }
 
@@ -57,12 +69,12 @@
 }
 
 @starting-style {
-  [data-ui-dialog][open] {
+  [data-ui-dialog]:not([data-ui-dialog-motion='none'])[open] {
     opacity: 0;
     transform: translateY(4px);
   }
 
-  [data-ui-dialog][open]::backdrop {
+  [data-ui-dialog]:not([data-ui-dialog-motion='none'])[open]::backdrop {
     opacity: 0;
   }
 }

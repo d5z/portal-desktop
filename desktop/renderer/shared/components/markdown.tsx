@@ -669,7 +669,7 @@ function MarkdownTableScroll({ children, text }: { children: ReactNode; text: st
       </ChatActionTooltip>}
     </div>
     {scroller}
-    {open && <Dialog className="markdown-table-preview" open onClose={closePreview} aria-label="表格预览" dismissOnBackdrop>
+    {open && <Dialog className="markdown-table-preview" open onClose={closePreview} aria-label="表格预览">
       <header><strong>表格预览</strong>
         <button type="button" aria-label="关闭表格预览" onClick={closePreview}><Icon name="chat-close" /></button>
       </header>

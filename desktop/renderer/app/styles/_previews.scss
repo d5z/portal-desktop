@@ -359,7 +359,7 @@ body > .client-file-viewer {
 }
 
 .client-file-viewer .xlsx-tabs button[aria-selected='true'] {
-  border-color: #1672df;
+  border-color: var(--accent);
   color: var(--text);
   font-weight: 600;
 }

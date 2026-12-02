@@ -77,6 +77,9 @@ export function Example() {
   partial 不通过 JS 重复导入；避免 Sass `@import`、`@extend` 和深层嵌套。
 - 嵌套最多 3 层，状态优先用 `:hover`、`:focus-visible`、`aria-*` 和 `data-*`。
 - 菜单动画使用 `mixins.menu-enter`；各模块隔离动画名，并遵循减少动态效果设置。
+- 弹窗复用共享 `Dialog`。点击窗体外默认走 `onClose`，与关闭按钮共用业务确认；
+  保存等操作期间传入 `busy`。关闭会直接提交审批或处理结果的弹窗可显式关闭外部点击。
+  自定义浮层使用 `useOutsideDismiss`，把触发按钮作为浮层的一部分处理。
 - 相同的公共规则只有一个来源，例如焦点行为在 `interaction.scss`，消息时间行在
   `message-flow.scss`。不同主题、媒体条件或状态的覆盖可以重复选择器，不能复制整个规则块。
 

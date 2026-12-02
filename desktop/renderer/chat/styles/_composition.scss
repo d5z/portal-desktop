@@ -179,11 +179,11 @@
   border: 0;
   border-radius: 99px;
   overflow: hidden;
-  background: #ededed;
+  background: var(--bg-softer);
 }
 
 .iui-progress progress::-webkit-progress-bar {
-  background: #ededed;
+  background: var(--bg-softer);
   border-radius: 99px;
 }
 
@@ -218,7 +218,7 @@
 
 .iui-choice > label.selected {
   border-color: var(--accent, #427db0);
-  background: color-mix(in srgb, var(--accent, #427db0) 6%, transparent);
+  background: var(--theme-pressed-overlay, var(--bg-softer));
 }
 
 .iui-choice input {

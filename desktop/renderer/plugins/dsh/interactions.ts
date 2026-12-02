@@ -1,3 +1,4 @@
+import { builtinShortcutForKey, canonicalShortcut, publishPluginShortcuts, shortcutKey, shortcuts as builtinShortcuts, subscribeKeyboard, subscribeShortcutBindings } from '../../shared/shortcuts';
 import { Service, type Context } from '@deepseek-ai/cordis';
 import type { DshClientRuntime } from './runtime';
 import type { DshCommand } from '../../../shared/dsh-plugins';
@@ -50,15 +51,19 @@ export function installInteractions(ctx: Context, runtime: DshClientRuntime) {
   const mac = /Mac/.test(navigator.platform);
   const profile = 'desktop:' + (mac ? 'macos' : /Win/.test(navigator.platform) ? 'windows' : 'linux');
   let catalog: { id: string; label: string; keys: string[]; conflicts: string[] }[] = [];
-  const signature = (binding: { code: string; modifiers: string[] }) => [binding.code, ...binding.modifiers.map(m => m === 'primary' ? mac ? 'meta' : 'control' : m).sort()].join('+');
-  const reserved = new Map([[signature({code:'KeyP',modifiers:['primary','shift']}), 'Town 命令面板']]);
+  const signature = (binding: { code: string; modifiers: string[] }) => canonicalShortcut(binding.code, binding.modifiers.map(mod => mod === 'primary' ? mod : mod.slice(0, 1).toUpperCase() + mod.slice(1)));
   const publish = () => {
-    catalog = [...shortcuts.values()].map(shortcut => {
+    const rows = [...shortcuts.values()].map(shortcut => {
       const binding = shortcut.defaults[profile];
       const key = binding && signature(binding);
-      const conflicts = key ? [...(reserved.has(key) ? [reserved.get(key)!] : []), ...[...shortcuts.values()].filter(other => other !== shortcut && other.defaults[profile] && signature(other.defaults[profile]) === key).map(other => other.id)] : [];
-      return { id: shortcut.id, label: shortcut.label(), conflicts,
-        keys: binding && !conflicts.length ? [...binding.modifiers.map(m => m === 'primary' ? mac ? 'Cmd+' : 'Ctrl+' : m + '+'), binding.code.replace(/^Key/, '')] : [] };
+      const builtin = key && builtinShortcutForKey(key);
+      const conflicts = key ? [...(builtin ? [builtinShortcuts[builtin].label] : []), ...[...shortcuts.values()].filter(other => other !== shortcut && other.defaults[profile] && signature(other.defaults[profile]) === key).map(other => other.id)] : [];
+      return { id: shortcut.id, label: shortcut.label(), conflicts, keys: key ? [key] : [] };
+    });
+    publishPluginShortcuts(rows);
+    catalog = rows.map(row => {
+      const binding = shortcuts.get(row.id)?.defaults[profile];
+      return { ...row, keys: binding && !row.conflicts.length ? [...binding.modifiers.map(m => m === 'primary' ? mac ? 'Cmd+' : 'Ctrl+' : m + '+'), binding.code.replace(/^Key/, '')] : [] };
     });
     runtime.shortcutConflicts = catalog.filter(row => row.conflicts.length).map(row => `${row.label}：与 ${row.conflicts.join('、')} 冲突，快捷键未启用`);
     runtime.changed(); listeners.forEach(fn => fn());
@@ -80,15 +85,16 @@ export function installInteractions(ctx: Context, runtime: DshClientRuntime) {
     const modal = document.querySelector('dialog[open]')?.id || null;
     for (const shortcut of shortcuts.values()) {
       const binding = shortcut.defaults[profile];
-      if (!binding || binding.code !== event.code || catalog.find(row => row.id === shortcut.id)?.conflicts.length) continue;
+      if (!binding || signature(binding) !== shortcutKey(event, true) || catalog.find(row => row.id === shortcut.id)?.conflicts.length) continue;
       if (shortcut.regions && !shortcut.regions.includes(region)) continue;
       if (modal && !shortcut.modals?.includes(modal)) continue;
-      const mods = new Set(binding.modifiers.map(m => m === 'primary' ? mac ? 'meta' : 'control' : m));
-      if (event.metaKey !== mods.has('meta') || event.ctrlKey !== mods.has('control') || event.shiftKey !== mods.has('shift') || event.altKey !== mods.has('alt')) continue;
       const result = shortcut.resolve({ source: 'keyboard', region, modal, target });
       if (result.status === 'handled') { event.preventDefault(); result.run?.(); break; }
     }
   };
-  ctx.effect(() => { window.addEventListener('keydown', keydown); return () => window.removeEventListener('keydown', keydown); });
+  ctx.effect(() => {
+    const stopKeyboard = subscribeKeyboard(keydown), stopBindings = subscribeShortcutBindings(publish);
+    return () => { stopKeyboard(); stopBindings(); publishPluginShortcuts([]); };
+  });
   return commandUi;
 }

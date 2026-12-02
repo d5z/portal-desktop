@@ -1,3 +1,5 @@
+import { dispatchShortcuts, useKeyboard } from '../shared/shortcuts';
+import { runGlobalShortcut } from './services/global-shortcuts';
 import { Work } from './components/work';
 import { WorkspaceDrawer, DrawerPresence } from "../shared/components/workspace-drawer";
 import { HomeFileViewer } from './components/home-file-viewer';
@@ -12,6 +14,7 @@ import type { AppModel } from "./models/app";
 import { useModel } from "../shared/hooks/use-model";
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
+import { applyDesktopTheme } from '../shared/desktop-theme';
 import { useChatBridge } from "./hooks/use-chat-bridge";
 import { WorkspaceNavigation, BeingInfo } from "./components/workspace-navigation";
 import { PanelResizeHandle, usePanelWidth } from "../shared/components/panel-resize";
@@ -53,9 +56,11 @@ export function App({ model }: { model: AppModel }) {
     else if (previousStartupNotice.current && app.toastMessage === previousStartupNotice.current) app.toast('');
     previousStartupNotice.current = notice;
   }, [app, app.snapshot?.notice]);
+  const palette = app.desktopPalette;
   useLayoutEffect(() => {
     presentColorScheme(renderedColorScheme(app.theme));
-  }, [app.theme]);
+    applyDesktopTheme(palette);
+  }, [app.theme, palette]);
   useEffect(() => {
     const changed = () => { app.postAppearance(); app.changed(); };
     window.addEventListener('town:appearance-changed', changed);
@@ -69,36 +74,16 @@ export function App({ model }: { model: AppModel }) {
     );
     document.body.dataset.view = app.view;
   }, [app.view, app.readingSize, app.api]);
-  useEffect(() => {
-    const keyboard = (event: KeyboardEvent) => {
-      if (app.startup !== "ready") return;
-      const dialog = document.querySelector("dialog[open]");
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'p' && !dialog) {
-        event.preventDefault(); app.plugins.showCommands(true); return;
-      }
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === "f" &&
-        !dialog
-      ) {
-        event.preventDefault();
-        app.openSearch();
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key === "1" && !dialog) {
-        event.preventDefault();
-        void app.returnToMainChat();
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key === "," && !dialog) {
-        event.preventDefault();
-        void app.openClientSettings();
-      }
-      if (event.key === "Escape" && !dialog && app.workspace.open)
-        app.workspace.toggle(false);
-    };
-    // Capture before focused controls can consume app-level shortcuts.
-    document.addEventListener("keydown", keyboard, true);
-    return () => document.removeEventListener("keydown", keyboard, true);
-  }, [app]);
+  useKeyboard(event => {
+    if (app.startup !== 'ready') return;
+    dispatchShortcuts(event, {
+      commands: () => runGlobalShortcut(app, 'commands'),
+      search: () => runGlobalShortcut(app, 'search'),
+      chat: () => runGlobalShortcut(app, 'chat'),
+      settings: () => runGlobalShortcut(app, 'settings'),
+    });
+    if (event.key === 'Escape' && !event.isComposing && !document.querySelector('dialog[open]') && app.workspace.open) app.workspace.toggle(false);
+  });
   return (
     <HomeFileViewer api={app.api.home} frame={frame} scope={app.chatSource} onNotice={app.toast}>
       <CodeClipboard.Provider value={app.api.copyText}>

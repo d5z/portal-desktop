@@ -1,5 +1,5 @@
 import { Icon } from '../../shared/icons/icon';
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PermissionPicker } from '../../shared/components/permission-picker';
 import type { AppModel } from "../models/app";
 import { Dialog } from "../../shared/components/dialog";
@@ -17,6 +17,8 @@ import { useManagerFocus } from '../../plugins/dsh/use-manager-focus';
 import { useModel } from '../../shared/hooks/use-model';
 import { ConnectorSettings } from './connectors';
 import { WorkAgentSettings } from './work-agent-settings';
+import { AppearanceTheme } from './appearance-theme';
+import { ShortcutSettings } from './shortcut-settings';
 const baseSettingsTabs = [
   { id: "being", label: "Being", group: "connection", icon: "settings-being" as const },
   { id: "portal", label: "Portal", group: "connection", icon: "settings-portal" as const },
@@ -24,6 +26,7 @@ const baseSettingsTabs = [
   { id: "work-agents", label: "执行器连接", group: "connection", icon: "lucide-sliders-horizontal" as const },
   { id: "models", label: "模型", group: "workspace", icon: "settings-models" as const },
   { id: "appearance", label: "外观与阅读", group: "workspace", icon: "settings-appearance" as const },
+  { id: "shortcuts", label: "键盘快捷键", group: "workspace", icon: "menu-settings" as const },
   { id: "general", label: "通用", group: "workspace", icon: "menu-settings" as const },
   { id: "apps", label: "应用", group: "extensions", icon: "web-grid" as const },
 ];
@@ -55,6 +58,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const [modelBusy, setModelBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const afterClose = useRef<(() => void) | undefined>(undefined);
   const pluginBusy = useSyncExternalStore(dshRuntime.subscribe, () => Boolean(dshRuntime.settingsHost && dshRuntime.settingsBusy));
   const busy = pluginBusy || app.saving || modelBusy || leaving || (route === "town" && app.town.authBusy && !app.town.autoPairId);
   const leave = async (close = false, discard = false) => {
@@ -158,20 +162,36 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
       app.openConnectionSettings('subagent');
     }
   };
-  const close = () => {
-    const action = () => void leave(true);
+  const closeAndContinue = async (discard = false) => {
+    if (!await leave(true, discard)) return;
+    const next = afterClose.current;
+    afterClose.current = undefined;
+    next?.();
+  };
+  const requestClose = (next?: () => void) => {
+    if (busy) {
+      if (next) app.toast('设置正在处理，请稍后重试快捷键。');
+      return;
+    }
+    const action = () => { afterClose.current = next; void closeAndContinue(); };
     if (dshRuntime.settingsHost && dshRuntime.requestSettingsLeave) dshRuntime.requestSettingsLeave(action);
     else action();
   };
+  const closeForShortcut = useEffectEvent((next: () => void) => requestClose(next));
+  useLayoutEffect(() => {
+    if (!open) return;
+    app.leaveClientSettingsForShortcut = closeForShortcut;
+    return () => { app.leaveClientSettingsForShortcut = undefined; };
+  }, [app, open]);
+  const close = () => requestClose();
   // Community settings open editors/previews in document.body. Keep the frame
   // out of Chromium's top layer, with the same background and focus isolation.
   useManagerFocus(open, close, 'client-settings-dialog');
   return (
-    <>
-    {open && <div className="client-settings-backdrop" />}
     <Dialog
       open={open}
       modal={false}
+      backdropClassName="client-settings-backdrop"
       aria-modal="true"
       busy={busy}
       onClose={close}
@@ -225,13 +245,14 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         {confirmClose && <div className="settings-unsaved" role="alert">
           <span>配置尚未保存。关闭会放弃本次修改。</span>
           <div><button ref={continueEditing} type="button" disabled={busy} onClick={async () => {
+            afterClose.current = undefined;
             if (route !== "connection") {
               if (!await leave()) return;
               app.openConnectionSettings(app.connectionSettingsSection);
             } else setConfirmClose(false);
             heading.current?.focus();
           }}>继续编辑</button>
-          <button type="button" disabled={busy} onClick={() => void leave(true, true)}>放弃并关闭</button></div>
+          <button type="button" disabled={busy} onClick={() => void closeAndContinue(true)}>放弃并关闭</button></div>
         </div>}
         <div className="dialog-body settings-home-body settings-inline-body" ref={body} onScroll={event => pageScroll.current.set(pagePath, event.currentTarget.scrollTop)}>
         <div id="settings-panel-plugins" role="tabpanel" aria-labelledby="settings-tab-plugins" hidden={activeTab !== 'plugins'}>
@@ -274,6 +295,9 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             <button className="settings-page-link" onClick={() => app.openConnectionSettings('portal')}><span><strong>本机配置</strong><small>名称、工作目录、后台常驻与工具权限</small></span><Icon name="chevron-right-20" /></button>
           } />)}
         </div>
+        <div id="settings-panel-shortcuts" role="tabpanel" aria-labelledby="settings-tab-shortcuts" hidden={activeTab !== 'shortcuts'}>
+          {open && activeTab === 'shortcuts' && <ShortcutSettings />}
+        </div>
         <div
           id="settings-panel-appearance"
           role="tabpanel"
@@ -285,19 +309,8 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             aria-labelledby="settings-appearance"
           >
             <h3 id="settings-appearance">外观</h3>
+            {open && activeTab === 'appearance' && <AppearanceTheme app={app} />}
             <div className="settings-section-card">
-              <SettingsItem label="主题配色">
-                <div id="theme-toggle" className="theme-options" role="group" aria-label="主题配色">
-                  {(["light", "dark"] as const).map(theme => (
-                    <button key={theme} id={`theme-${theme}`} type="button"
-                      aria-pressed={app.colorScheme === theme}
-                      onClick={() => void app.setTheme(theme)}>
-                      <Icon name={theme === 'light' ? 'sun-20' : 'moon-20'}  />
-                      {theme === "light" ? "浅色" : "深色"}
-                    </button>
-                  ))}
-                </div>
-              </SettingsItem>
               <div className="reading-setting">
                 <label htmlFor="reading-size">
                   阅读字号{" "}
@@ -317,7 +330,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   onChange={(event) => app.setReadingSize(Number(event.target.value))}
                 />
                 <div className="reading-sample" aria-label="阅读字号预览">
-                  <span>预览</span><p style={{fontSize:app.readingSize}}>今天，从一个小想法开始。</p>
+                  <span>预览</span><p style={{fontSize:app.readingSize, fontFamily: 'var(--theme-font-content, var(--font-sans))'}}>今天，从一个小想法开始。</p>
                 </div>
                 <div className="reading-setting-footer">
                   <p id="reading-size-help">应用于对话与 Town 正文</p>
@@ -436,7 +449,6 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         </section>
       </div>
     </Dialog>
-    </>
   );
 });
 

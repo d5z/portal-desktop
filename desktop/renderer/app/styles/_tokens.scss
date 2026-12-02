@@ -58,3 +58,24 @@
   --selection-mark: var(--neutral-secondary);
   --utility-surface: var(--neutral-inset);
 }
+
+:root[data-custom-theme] {
+  --bg: var(--theme-surface);
+  --workspace-frame: var(--neutral-workspace);
+  --workspace-frame-border: var(--neutral-border);
+  --accent: var(--theme-accent);
+  --button-text: var(--theme-on-accent);
+  --theme-selected: var(--theme-accent);
+  --theme-settings-sidebar: var(--neutral-workspace);
+  --selected: var(--neutral-inset);
+  --selection-row: var(--theme-pressed-overlay);
+  --selection-mark: var(--theme-accent);
+  --hover: var(--theme-hover-overlay);
+  --pressed: var(--theme-pressed-overlay);
+  --green: var(--theme-diff-added, light-dark(#36935c, #7fc797));
+  --error: var(--theme-diff-removed, light-dark(#c83242, #ff858d));
+}
+
+:root[data-opaque-theme] {
+  background-color: var(--theme-surface);
+}

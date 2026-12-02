@@ -78,3 +78,11 @@
   --overlay-backdrop: #0008;
   --chat-reply: var(--neutral-main);
 }
+
+:root[data-custom-theme] {
+  --hover-overlay: var(--theme-hover-overlay);
+  --pressed-overlay: var(--theme-pressed-overlay);
+  --accent: var(--theme-accent);
+  --accent-rgb: var(--theme-accent-rgb);
+  --accent-border: var(--theme-accent);
+}

@@ -213,7 +213,7 @@ function DshPluginContent({ degraded = false }: { degraded?: boolean }) {
       </div>
     </>;
   return <>
-    {createPortal(<Dialog id="dsh-install-dialog" open={runtime.managerPage === 'install' && Boolean(runtime.managerHost || runtime.managerOpen)} busy={busy} onClose={() => { setError(''); runtime.openManager(); }} aria-labelledby="dsh-install-title" dismissOnBackdrop>
+    {createPortal(<Dialog id="dsh-install-dialog" open={runtime.managerPage === 'install' && Boolean(runtime.managerHost || runtime.managerOpen)} busy={busy} onClose={() => { setError(''); runtime.openManager(); }} aria-labelledby="dsh-install-title">
       <div className="dialog-heading"><h2 id="dsh-install-title">安装插件</h2><button className="close" aria-label="关闭安装插件" disabled={busy} onClick={() => { setError(''); runtime.openManager(); }} /></div>
       <form className="dialog-form" onSubmit={async event => {
         event.preventDefault();
@@ -233,7 +233,7 @@ function DshPluginContent({ degraded = false }: { degraded?: boolean }) {
         <div className="dialog-footer"><button className="secondary" type="button" disabled={busy} onClick={() => { setError(''); runtime.openManager(); }}>取消</button><button className="primary" type="submit" disabled={busy || !source.trim() || !canActivate}>{busy ? '正在安装…' : '安装'}</button></div>
       </form>
     </Dialog>, document.body)}
-    {runtime.managerHost ? createPortal(<section id="third-party-plugins" className="dsh-manager-embedded" aria-label="第三方插件" aria-busy={busy || formState.busy || undefined}>{manager}</section>, runtime.managerHost) : runtime.managerOpen && !runtime.settingsNavigate && <><div className="dsh-manager-backdrop" onClick={close} /><Dialog id="third-party-plugins" modal={false} busy={busy || formState.busy} open onClose={close} aria-labelledby="dsh-manager-title" tabIndex={-1} dismissOnBackdrop>{manager}</Dialog></>}
+    {runtime.managerHost ? createPortal(<section id="third-party-plugins" className="dsh-manager-embedded" aria-label="第三方插件" aria-busy={busy || formState.busy || undefined}>{manager}</section>, runtime.managerHost) : runtime.managerOpen && !runtime.settingsNavigate && <Dialog id="third-party-plugins" modal={false} backdropClassName="dsh-manager-backdrop" busy={busy || formState.busy} open onClose={close} aria-labelledby="dsh-manager-title" tabIndex={-1}>{manager}</Dialog>}
     <DshNavigation boundary={PluginBoundary} openOnboarding={id => setExplicitStep(id)} />
     {runtime.mainPanel && <section className="dsh-main-panel"><header><button className="secondary" onClick={() => { runtime.selectPanel(null); }}>返回 Town</button></header><PluginBoundary key={runtime.mainPanel} resetKey={runtime.lifecycleVersion}><DshSlot name="main" options={{ entryKey: runtime.mainPanel }} /></PluginBoundary></section>}
     {drawerHost && createPortal(<DrawerPresence open={runtime.rightbar.open}>{runtime.rightbar.open && <WorkspaceDrawer className={`dsh-rightbar ${runtime.rightbar.fullscreen ? 'fullscreen' : ''}`} aria-label="插件操作面板">

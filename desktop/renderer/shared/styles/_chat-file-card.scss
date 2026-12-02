@@ -1,8 +1,8 @@
 @mixin sent-colors {
-  --chat-file-sent-surface: light-dark(#e9f4ff, #17304b);
-  --chat-file-sent-text: light-dark(#16273c, #ecf5ff);
-  --chat-file-sent-meta: light-dark(#466787, #b4cde6);
-  --chat-file-sent-icon: light-dark(#086bc6, #87bfff);
+  --chat-file-sent-surface: color-mix(in srgb, var(--chat-action), var(--chat-reply-surface) 88%);
+  --chat-file-sent-text: var(--chat-ink);
+  --chat-file-sent-meta: var(--chat-secondary);
+  --chat-file-sent-icon: var(--chat-action);
 }
 
 @mixin surface {

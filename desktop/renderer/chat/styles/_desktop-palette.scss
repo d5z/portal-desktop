@@ -351,7 +351,7 @@
   }
 
   .attachment-image-upload progress[value] {
-    --progress-track: rgb(255 255 255 / 28%);
+    --progress-track: color-mix(in srgb, var(--chat-sent-foreground) 28%, transparent);
     --progress-fill: var(--chat-sent-foreground);
   }
 
@@ -460,7 +460,7 @@
     height: 28px;
     border-radius: 8px;
     background: var(--chat-audio-play);
-    color: #fff;
+    color: var(--chat-sent-foreground);
 
     > svg {
       display: block;
@@ -785,7 +785,7 @@
 :root[data-chat-host='desktop'] {
   --chat-error-icon: #d33145;
   --chat-placeholder: var(--neutral-tertiary);
-  --chat-sent-foreground: var(--neutral-0);
+  --chat-sent-foreground: var(--theme-on-accent, var(--neutral-0));
   --chat-attachment-surface: var(--chat-subtle-surface);
   --chat-attachment-secondary: var(--chat-secondary);
   &[data-theme='dark'] {
@@ -807,7 +807,7 @@
     --accent-border: var(--chat-link);
     --accent-tint: var(--chat-subtle-surface);
     --red: var(--chat-on-error);
-    --font-sans: var(--chat-reading-font);
+    --font-sans: var(--theme-font-ui, var(--chat-reading-font));
 
     font-family: var(--font-sans);
   }
@@ -815,6 +815,10 @@
   .message-bubble-body
     :is(.content:not(.attachment-message, .attachment-deferred), .attachment-message-copy) {
     @include chat-message.text;
+  }
+
+  &[data-custom-theme] #messages .message-bubble-body :is(.content, .attachment-message-copy, .attachment-original-text) {
+    font-family: var(--theme-font-content);
   }
 
   #messages .message-bubble-body .content {
@@ -914,12 +918,19 @@
     --syntax-text: var(--chat-ink);
   }
 
+  &[data-custom-theme] .message.being .content {
+    --syntax-keyword: var(--theme-skill, var(--theme-accent));
+    --syntax-string: var(--theme-diff-added, var(--chat-ink));
+    --syntax-attribute: var(--theme-accent);
+    --syntax-value: color-mix(in srgb, var(--theme-accent) 65%, var(--chat-ink));
+  }
+
   .message.user .content .code-block {
     .code-lang {
       color: var(--chat-sent-foreground);
     }
     .markdown-code-modes {
-      background: rgb(255 255 255 / 10%);
+      background: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
     }
     .markdown-code-modes button {
       color: var(--chat-sent-foreground);
@@ -1330,7 +1341,7 @@
   }
 
   #input-area #input-row #input.markdown-input {
-    font-family: var(--chat-reading-font);
+    font-family: var(--theme-font-ui, var(--chat-reading-font));
     font-size: var(--chat-prompt-text-size);
   }
 
@@ -1352,7 +1363,7 @@
 
   #input-area #input-row #input::selection,
   #input-area #input-row #input *::selection {
-    background: color-mix(in srgb, var(--chat-link) 24%, transparent);
+    background: color-mix(in srgb, var(--chat-ink) 24%, transparent);
   }
 
   #input-area .markdown-input input[type='checkbox'] {

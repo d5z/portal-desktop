@@ -8,6 +8,7 @@ import { errorText } from '../../shared/models/store';
 import type { SubagentSetup, SubagentStatus } from '../../../shared/types';
 import type { AppModel } from '../models/app';
 import { beingModelRequest } from '../services/being-model-network';
+import { readLlmResponse } from '../../chat/services/llm-response';
 
 export function SubagentModelSettings({ app, embedded = false, onBusyChange, onDetailChange, detailOpen: _detailOpen = false }: {
   app: AppModel;
@@ -19,10 +20,14 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [width, setWidth] = usePanelWidth('being', 320);
-  const [busy, setBusy] = useState(false);
+  const [beingBusy, setBeingBusy] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const busy = beingBusy || applying;
   const [target, setTarget] = useState<'Heart' | 'subagent'>('Heart');
   const [mode, setMode] = useState<'inherit' | 'custom'>('inherit');
   const [status, setStatus] = useState<SubagentStatus | null>(null);
+  const [statusError, setStatusError] = useState('');
+  const statusRevision = useRef(0);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [custom, setCustom] = useState<SubagentSetup>({ provider: 'portal-custom', model: '', base_url: '', api: 'openai-completions', api_key: '', thinking: 'medium' });
@@ -30,36 +35,38 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
   useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const refreshStatus = useCallback(async () => {
-    if (!app.api.subagentStatus) throw new Error('状态接口尚未加载，请重启客户端以加载更新。');
-    const next = await app.api.subagentStatus();
-    setStatus(next);
-    return next;
+    const revision = ++statusRevision.current;
+    try {
+      if (!app.api.subagentStatus) throw new Error('状态接口尚未加载，请重启客户端以加载更新。');
+      const next = await app.api.subagentStatus();
+      if (revision === statusRevision.current) {
+        setStatus(next);
+        setStatusError('');
+      }
+    } catch (error) {
+      if (revision === statusRevision.current) setStatusError(errorText(error));
+    }
   }, [app]);
   useEffect(() => {
     let active = true;
-    void Promise.all([app.api.subagentConfig(), refreshStatus()]).then(([config, next]) => {
+    void Promise.all([app.api.subagentConfig(), refreshStatus()]).then(([config]) => {
       if (!active) return;
-      setMode(next.inheritModel ? 'inherit' : 'custom');
+      setMode(config.inherit_model ? 'inherit' : 'custom');
       setCustom({ ...config, provider: config.provider || 'portal-custom', api: config.api || 'openai-completions', api_key: '' });
     }).catch(error => { if (active) setError(errorText(error)); });
-    const refresh = () => { void refreshStatus().catch(error => { if (active) setError(errorText(error)); }); };
+    const refresh = () => { void refreshStatus(); };
     const unsubscribeTasks = app.api.onSceneTasks?.(refresh);
     const unsubscribePortal = app.api.onPortal?.(refresh);
-    return () => { active = false; unsubscribeTasks?.(); unsubscribePortal?.(); };
+    return () => { active = false; ++statusRevision.current; unsubscribeTasks?.(); unsubscribePortal?.(); };
   }, [app, refreshStatus]);
 
   const endpoint = app.snapshot?.settings.endpoint;
+  const beingModel = app.beingModel;
   const being = useMemo(() => {
-    const state = new ChatState();
+    const state = new ChatState(beingModel);
     let revision = 0;
     const runtime: Pick<ChatRuntime, 'loadLlmConfig' | 'applyConfigChange'> & Partial<Pick<ChatRuntime, 'request'>> = {
-      request: async (path: string, init?: RequestInit) => {
-        const url = new URL(path, 'https://local.invalid');
-        const kind = url.pathname.split('/').pop() as 'routes' | 'models' | 'keys';
-        if (!['routes', 'models', 'keys'].includes(kind)) throw new Error('不支持的模型接口。');
-        const query = kind === 'models' && url.searchParams.get('route') ? `?route=${encodeURIComponent(url.searchParams.get('route')!)}` : '';
-        return beingModelRequest(endpoint, `/api/llm/${kind}${query}`, { ...init, method: kind === 'keys' ? 'POST' : 'GET' });
-      },
+      request: (path, init) => beingModelRequest(endpoint, path, init),
       async loadLlmConfig() {
         const request = ++revision;
         state.configLoading = true;
@@ -68,9 +75,12 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         try {
           if (!app.snapshot?.settings.hasToken) throw new Error('请先保存 Being 连接。');
           const response = await beingModelRequest(endpoint, '/api/llm/config');
-          const config = await response.json().catch(() => ({}));
+          const config = await readLlmResponse<LlmConfig>(response);
           if (!response.ok) throw new Error(config.error || '无法读取 Being 模型配置。');
-          if (request === revision) state.config = config as LlmConfig;
+          if (request === revision) {
+            state.config = config;
+            if (state.beingModel.current === undefined) state.beingModel.setCurrent(config);
+          }
         } catch (error) {
           if (request === revision) { state.configStatus = errorText(error); state.configStatusClass = 'error'; }
         } finally {
@@ -78,14 +88,19 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         }
       },
       async applyConfigChange(patch) {
+        ++revision;
+        state.configLoading = false;
         try {
           if (!app.snapshot?.settings.hasToken) throw new Error('请先保存 Being 连接。');
           const response = await beingModelRequest(endpoint, '/api/llm/config', {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
           });
-          const data = await response.json().catch(() => ({}));
-          const result = { ...data, ...(!response.ok ? { ok: false, http_status: data.http_status || response.status } : {}) } as ConfigResult;
-          if (result.config) state.config = result.config;
+          const data = await readLlmResponse<ConfigResult>(response);
+          const result = { ...data, ok: response.ok && data.ok && !data.needs_key, http_status: data.http_status || response.status };
+          if ((result.ok || result.rolled_back) && result.config) {
+            state.config = result.config;
+            if (typeof patch.model === 'string') state.beingModel.confirm(result.config);
+          }
           state.configStatus = result.ok ? (result.rolled_back ? '已恢复上次可用配置' : 'Being 模型已更新') : result.error || '设置未能保存';
           state.configStatusClass = result.ok ? 'success' : 'error';
           return result;
@@ -97,22 +112,24 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
       },
     };
     return { state, runtime, dispose: () => { ++revision; } };
-  }, [app, endpoint]);
+  }, [app, endpoint, beingModel]);
 
   useEffect(() => () => being.dispose(), [being]);
   const close = () => { if (!busy) app.closeSubagentSettings(); };
   const save = async () => {
     if (busy || !app.snapshot) return;
-    setBusy(true); setError(''); setNotice('');
+    setApplying(true); setError(''); setNotice('');
     try {
       const next = await app.api.save({ ...app.snapshot.settings,
         ...(mode === 'custom' ? { subagentSetup: custom, subagentInherit: false } : { subagentInherit: true }) });
       app.applySnapshot(next, true);
       setCustom(current => ({ ...current, api_key: '' }));
-      await refreshStatus();
       setNotice('模型验证成功，已应用并重启 Portal。');
     } catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
+    finally {
+      await refreshStatus();
+      setApplying(false);
+    }
   };
   const updateCustom = (patch: Partial<SubagentSetup>) => setCustom(current => ({ ...current, ...patch }));
   const Panel = embedded ? 'div' : WorkspaceDrawer;
@@ -123,9 +140,11 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         <div><div className="settings-title-line"><h2>模型设置</h2></div><p>Being 与 subagent 模型</p></div>
         <button ref={closeButton} type="button" className="btn-close" aria-label="关闭模型设置" disabled={busy} onClick={close}>✕</button>
       </div>
-      {(error || status && status.health !== 'ok') && <section className="subagent-health-status error" aria-label="subagent 状态" role="alert">
-        <strong>{error ? 'subagent 配置未应用' : 'subagent 配置出错'}</strong>
-        <p>{error || status?.message}</p>
+      {!applying && (error || statusError || status && status.health !== 'ok') && <section
+        className={error || statusError || status?.health === 'error' ? 'subagent-health-status error' : 'subagent-health-status'}
+        aria-label="subagent 状态" role="alert">
+        <strong>{error ? 'subagent 配置未应用' : statusError ? '无法读取 subagent 状态' : status?.health === 'warning' ? 'subagent 尚未就绪' : 'subagent 配置出错'}</strong>
+        <p>{error || statusError || status?.message}</p>
         <button type="button" className="text-button" disabled={busy} onClick={() => setTarget('subagent')}>重新配置</button>
       </section>}
       <div className="toggle-group model-targets" role="group" aria-label="模型配置对象">
@@ -133,7 +152,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         <button type="button" className={target === 'subagent' ? 'active' : ''} aria-pressed={target === 'subagent'} disabled={busy} onClick={() => setTarget('subagent')}>subagent</button>
       </div>
       <div hidden={target !== 'Heart'}><ChatSettings state={being.state} runtime={being.runtime} onDetailChange={target === 'Heart' ? onDetailChange : undefined}
-        open contentOnly target="Heart" staged={false} pending={false} close={close} onBusy={setBusy} /></div>
+        open contentOnly target="Heart" staged={false} pending={false} close={close} onBusy={setBeingBusy} /></div>
       <form hidden={target !== 'subagent'} className="subagent-custom-editor" aria-label="subagent 配置" onSubmit={event => { event.preventDefault(); void save(); }}>
         <label className="field-label" htmlFor="subagent-source">模型来源</label>
         <select id="subagent-source" className="field-input" value={mode} onChange={event => { setMode(event.target.value as typeof mode); setNotice(''); }} disabled={busy}>
@@ -163,8 +182,8 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
           </select>
         </>}
         <p className="field-help">先验证模型调用，成功后应用并重启 Portal；失败时保留原配置。运行中的任务可能中断。</p>
-        <div className="settings-actions"><button type="submit" className="btn-apply" disabled={busy || !status}>{busy ? '正在验证并应用…' : '验证并应用 subagent 配置'}</button></div>
-        {notice && <p role="status">{notice}</p>}
+        <div className="settings-actions"><button type="submit" className="btn-apply" disabled={busy || !status}>{applying ? '正在验证并应用…' : '验证并应用 subagent 配置'}</button></div>
+        {notice && !applying && <p role="status">{notice}</p>}
       </form>
     </aside>
   </Panel>;

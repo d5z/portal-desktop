@@ -72,3 +72,14 @@
     --chat-action-pressed: #005fbe;
   }
 }
+
+:root[data-custom-theme] {
+  --chat-canvas: var(--theme-surface);
+  --chat-action: var(--theme-accent);
+  --chat-action-hover: color-mix(in srgb, var(--theme-accent), var(--theme-foreground) 12%);
+  --chat-action-pressed: color-mix(in srgb, var(--theme-accent), var(--theme-foreground) 20%);
+  --chat-sent: var(--theme-accent);
+  --chat-sent-file-surface: color-mix(in srgb, var(--theme-accent), var(--theme-foreground) 16%);
+  --chat-link-rgb: var(--theme-accent-rgb);
+  --chat-on-error: var(--theme-diff-removed, light-dark(#a43543, #ff9da7));
+}
