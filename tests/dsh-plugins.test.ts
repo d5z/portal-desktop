@@ -237,14 +237,21 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    expect(manager.state().plugins.find(p=>p.id==='healthy-peer')).toMatchObject({status:'active',enabled:true});
    await manager.disableAll();expect(manager.state().plugins[0]).toMatchObject({enabled:false,status:'disabled'});
  },10000);
- it('installs an unmodified local npm package without executing lifecycle scripts',async()=>{
-   const {home,manager,make}=await fixture();
-   const marker=path.join(home,'should-not-exist');
-   const entry=await make('local-plugin',`export function apply(){}`,{scripts:{postinstall:`node -e "require('fs').writeFileSync(${JSON.stringify(marker)},'bad')"`}});
-   const prepared=await manager.prepare(entry.root);
-   expect(prepared.entry.plugin.id).toBe('local-plugin');
-   await expect(readFile(marker)).rejects.toThrow();
-   await manager.install(prepared.entry);expect(manager.state().plugins[0].status).toBe('active');
+ it('installs a local npm plugin without running scripts, then builds with the private Node launcher after approval',async()=>{
+   const {manager,make}=await fixture();
+   const entry=await make('local-plugin',`export function apply(){}`,{scripts:{postinstall:'node build.cjs'}});
+   await writeFile(path.join(entry.root,'build.cjs'),`require('fs').writeFileSync('built.txt',process.execPath)`);
+   vi.stubEnv('PATH', process.platform === 'win32' ? path.join(process.env.SystemRoot!, 'System32') : '/usr/bin:/bin');
+   try {
+     const prepared=await manager.prepare(entry.root);
+     expect(prepared.entry.plugin.id).toBe('local-plugin');
+     await manager.install(prepared.entry);
+     expect(manager.state().plugins[0].status).toBe('active');
+     const marker=path.join(prepared.entry.root,'built.txt');
+     await expect(readFile(marker)).rejects.toMatchObject({code:'ENOENT'});
+     await prepared.build();
+     expect(await readFile(marker,'utf8')).toBe(process.execPath);
+   } finally { vi.unstubAllEnvs(); }
  },60000);
  it('rejects unsupported bundle operations, engine ranges and path escapes before execution',async()=>{
    const {home,make}=await fixture();
@@ -310,18 +317,6 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    expect((await rpc('describe')).value.namespaces[0].value).toEqual({color:'blue'});
  });
 
- it('executes authorized build scripts with the private Node launcher on a restricted PATH',async()=>{
-   const {manager,make}=await fixture();
-   const entry=await make('buildable',`export function apply(){}`,{scripts:{postinstall:'node build.cjs'}});
-   await writeFile(path.join(entry.root,'build.cjs'),`require('fs').writeFileSync('built.txt',process.execPath)`);
-   vi.stubEnv('PATH', process.platform === 'win32' ? path.join(process.env.SystemRoot!, 'System32') : '/usr/bin:/bin');
-   try {
-     const prepared=await manager.prepare(entry.root);
-     await expect(readFile(path.join(prepared.entry.root,'built.txt'))).rejects.toThrow();
-     await prepared.build();
-     expect(await readFile(path.join(prepared.entry.root,'built.txt'),'utf8')).toBe(process.execPath);
-   } finally { vi.unstubAllEnvs(); }
- },20000);
  it('executes nested HTML scripts and preserves module type and inert JSON',async()=>{
    const {manager,make}=await fixture();
    await manager.install(await make('nested-script',`export function apply(ctx){ctx.on('webserver/index-inject',rows=>rows.push({kind:'html',placement:'body',html:'<div id="mount"><script type="module">import \"/helper.js\";</script><script type="application/json" id="data">{"x":1}</script></div>'}));}`));
