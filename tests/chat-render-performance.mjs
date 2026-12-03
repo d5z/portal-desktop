@@ -88,6 +88,13 @@ try {
   await page.locator('#messages').hover();
   await page.mouse.wheel(0, -800);
   await page.getByRole('button', {name:'回到底部',exact:true}).click();
+  // Use the same instrumentation for idle and streamed frames. Starting the
+  // profiler inside the measured stream counts browser setup as a chat stall.
+  const performanceSession = await page.context().newCDPSession(page);
+  const traceEvents = [];
+  performanceSession.on('Tracing.dataCollected', data => traceEvents.push(...data.value));
+  await performanceSession.send('Tracing.start', {categories:'devtools.timeline,disabled-by-default-devtools.timeline', transferMode:'ReportEvents'});
+  await performanceSession.send('Performance.enable');
   // Hosted browsers can present at 10 Hz even when their main thread is idle.
   // Measure that cadence on this page before streaming, so compositor scheduling
   // is not mistaken for application work. Long tasks still have an absolute cap.
@@ -108,11 +115,6 @@ try {
     new PerformanceObserver(list=>{if(window.measuring)window.longTasks.push(...list.getEntries().map(entry=>entry.duration));}).observe({type:'longtask',buffered:false});
     let last=performance.now();function tick(now){if(!window.measuring)return;window.samples.push(now-last);last=now;requestAnimationFrame(tick);}requestAnimationFrame(tick);
   });
-  const performanceSession = await page.context().newCDPSession(page);
-  const traceEvents = [];
-  performanceSession.on('Tracing.dataCollected', data => traceEvents.push(...data.value));
-  await performanceSession.send('Tracing.start', {categories:'devtools.timeline,disabled-by-default-devtools.timeline', transferMode:'ReportEvents'});
-  await performanceSession.send('Performance.enable');
   const cpuBefore = (await performanceSession.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'TaskDuration').value;
   answer='';
   for(let i=0;i<paragraphs;i++){const text=`流式段落 ${i}。\n\n`;answer+=text;emit('content_block_delta',{delta:{text}});await new Promise(resolve=>setTimeout(resolve,interval));}
@@ -135,14 +137,15 @@ try {
   const traceComplete = new Promise(resolve => performanceSession.once('Tracing.tracingComplete', resolve));
   await performanceSession.send('Tracing.end');
   await traceComplete;
-  if (metrics.maxLongTaskMs >= 100) await writeFile('test-results/chat-render-performance-trace.json', JSON.stringify({traceEvents}));
+  const withinFrameBudget = Math.round(metrics.p95FrameMs) <= Math.round(metrics.frameBudgetMs);
+  if (!withinFrameBudget || metrics.maxLongTaskMs >= 100) await writeFile('test-results/chat-render-performance-trace.json', JSON.stringify({traceEvents}));
   console.log('Rendering metrics: '+JSON.stringify(metrics));
   assert.ok(metrics.frames>=20,'Stream must paint incrementally');
   assert.ok(metrics.messageLayoutReads <= 20, 'Following the tail must not measure historical bubbles on every frame');
   assert.equal(tokenLogs, 0, 'Ordinary text deltas must not serialize and send console messages');
   // Frame timestamps are quantized; ignore floating-point subtraction noise
   // at the inclusive budget boundary, while retaining millisecond precision.
-  assert.ok(Math.round(metrics.p95FrameMs)<=Math.round(metrics.frameBudgetMs),'Streaming must not repeatedly stall beyond the idle frame cadence');
+  assert.ok(withinFrameBudget,'Streaming must not repeatedly stall beyond the idle frame cadence');
   assert.ok(metrics.maxLongTaskMs<100,'Streaming must not block the main thread for 100ms');
   history.push({seq:1001,role:'user',scene_id:'perf',content:'性能验证',at:new Date().toISOString()},{seq:1002,role:'being',scene_id:'perf',content:answer,at:new Date().toISOString()});
   await page.evaluate(()=>postMessage({type:'beings:chat-refresh',id:'verify',revision:'perf'},location.origin));
