@@ -114,7 +114,7 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     expect(JSON.parse(first).task_id).toBe('agent_codex_being-one');
     expect(JSON.parse(second).task_id).toBe('agent_codex_being-two');
     expect(ui.status).toBe(200);
-    expect(selection.status).toBe(200);
+    expect(selection.status, await selection.clone().text()).toBe(200);
     const restarted = open();
     const managed = ['agent_codex_linked', 'agent_codex_being-one', 'agent_codex_being-two', 'agent_codex_work-ui'];
     expect((await restarted.snapshot()).tasks.map(task => task.id)).toEqual(expect.arrayContaining(managed));

@@ -88,7 +88,13 @@ export class CodexAdapter implements AgentAdapter {
   private starting = new Set<string>();
   private binary = '';
   private summaries = new Map<string, { updatedAt: number; status: SceneTask['status']; turnId?: string }>();
-  constructor(private candidates = [process.env.TOWN_CODEX_CLI, '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex', ...((process.env.PATH || '').split(path.delimiter).map(dir => path.join(dir, process.platform === 'win32' ? 'codex.exe' : 'codex')))].filter((x): x is string => !!x)) {
+  constructor(private candidates = [
+    process.env.TOWN_CODEX_CLI,
+    ...(process.platform === 'darwin' ? ['/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'] : []),
+    ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).flatMap(dir => process.platform === 'win32'
+      ? [path.join(dir, 'codex.exe'), path.join(dir, 'codex.cmd')]
+      : [path.join(dir, 'codex')]),
+  ].filter((candidate): candidate is string => !!candidate)) {
     const fileChanges = new Map<string, unknown>();
     const pending = new Map<string | number, { turn: string; controller: AbortController }>();
     this.rpc.closed = () => {
@@ -138,7 +144,24 @@ export class CodexAdapter implements AgentAdapter {
   }
   async status() {
     if (!this.binary) for (const candidate of this.candidates) {
-      if (await access(candidate).then(() => true, () => false)) { this.binary = candidate; break; }
+      if (!await access(candidate).then(() => true, () => false)) continue;
+      if (process.platform === 'win32' && path.extname(candidate).toLowerCase() === '.cmd') {
+        // The npm shim sits next to node_modules. Launch its native app-server directly so stdio and process ownership stay with Work.
+        const npmModules = path.join(path.dirname(candidate), 'node_modules');
+        const launcher = path.join(npmModules, '@openai', 'codex');
+        const platformPackage = `codex-win32-${process.arch}`;
+        const target = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+        for (const packageRoot of [
+          path.join(launcher, 'node_modules', '@openai', platformPackage),
+          path.join(npmModules, '@openai', platformPackage),
+          launcher,
+        ]) {
+          const binary = path.join(packageRoot, 'vendor', target, 'codex', 'codex.exe');
+          if (await access(binary).then(() => true, () => false)) { this.binary = binary; break; }
+        }
+        if (!this.binary) continue;
+      } else this.binary = candidate;
+      break;
     }
     return { id: this.id, name: this.name, available: !!this.binary, canExecute: this.allowExec() && this.permissionMode() === 'full-access',
       capabilities: { attachments: 'image' as const, models: true, steer: true, steerAttachments: true },

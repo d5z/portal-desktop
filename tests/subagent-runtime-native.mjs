@@ -47,7 +47,9 @@ const pending=new Map(), requests=[],callbacks=[],approvals=[],webRequests=[],he
 const report={kind:'real Portal/Pi with local model fixture',cases:[],requests};
 const longUrl='https://doc.rust-lang.org/book/ch17-00-async-await.html';
 const longContent='甲'.repeat(20_000)+'乙'.repeat(280_000);
-const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
+const quote=s=>"'"+s.replaceAll("'",windows?"''":"'\\''")+"'";
+const script=(command,options={})=>({command,shell:windows?'powershell':'default',...options});
+const chain=windows?'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ':' && ';
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':12,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(12)'); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
@@ -62,22 +64,23 @@ const steps={
  ],
  capture:[['portal_screenshot',{region:'0,0,8,8',path:'corner.png'}]],
  processActions:[['portal_exec',{command:`node -e "process.stdin.on('data', d => process.stdout.write(d))"`,background:true}]],
- python:[['portal_exec',{command:`python3 -c ${quote(python)}`}]],
- node:[['portal_exec',{command:`node -e ${quote(node)}`}]],
+ python:[['portal_exec',script(`python3 -c ${quote(python)}`)]],
+ node:[['portal_exec',script(`node -e ${quote(node)}`)]],
  readImage:[['portal_file_read',{path:'wide.png'}]],
  imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
  files:[['portal_file_write',{path:'edit.txt',content:'before 你好'}],['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],['portal_file_read',{path:'edit.txt'}]],
  denied:[['portal_file_write',{path:'denied.txt',content:'must not be written'}]],
  allowed:[['portal_file_write',{path:'allowed.txt',content:'approved'}]],
  budget:[['portal_file_write',{path:'budget.txt',content:'first turn'}],['portal_file_edit',{path:'budget.txt',edits:[{old_text:'first turn',new_text:'second turn'}]}]],
- output:[['portal_exec',{command:`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`}]],
- commandFailure:[['portal_exec',{command:'portal-test-missing-executable'}]],
+ output:[['portal_exec',script(`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`)]],
+ // An explicit CMD exit preserves the missing command's errorlevel (9009).
+ commandFailure:[['portal_exec',{command:windows?'portal-test-missing-executable & exit /b':'portal-test-missing-executable'}]],
  parallelA:[['portal_file_write',{path:'a.txt',content:'A'}]],
  parallelB:[['portal_file_write',{path:'b.txt',content:'B'}]],
  approvalPeer:[['portal_file_read',{path:'edit.txt'}]],
  approvalHeld:[['portal_file_write',{path:'held-approval.txt',content:'never commit without approval'}]],
  historySeed:[['portal_file_write',{path:'moss.txt',content:'moss-verified-tool-result'}],['portal_file_read',{path:'moss.txt'}]],
- custom:[['portal_exec',{command:`python3 -c ${quote("import pathlib,sys,json; assert 'portal-runtime' in sys.executable; pathlib.Path('custom-result.json').write_text(json.dumps({'ok':True,'text':'自定义子任务'},ensure_ascii=False),encoding='utf-8')")} && node -e ${quote("const fs=require('node:fs'); if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE'); const d=JSON.parse(fs.readFileSync('custom-result.json','utf8')); if(!d.ok)throw Error('BAD_DATA'); console.log('CUSTOM_RUNTIME_OK', d.text)")}`}]],
+ custom:[['portal_exec',script(`python3 -c ${quote("import pathlib,sys,json; assert 'portal-runtime' in sys.executable; pathlib.Path('custom-result.json').write_text(json.dumps({'ok':True,'text':'自定义子任务'},ensure_ascii=False),encoding='utf-8')")}${chain}node -e ${quote("const fs=require('node:fs'); if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE'); const d=JSON.parse(fs.readFileSync('custom-result.json','utf8')); if(!d.ok)throw Error('BAD_DATA'); console.log('CUSTOM_RUNTIME_OK', d.text)")}`)]],
  webQuota:[['web_read',{urls:['https://doc.rust-lang.org/quota-fixture']}]],
  webSearch:[['web_search',{query:'Rust 官方异步编程文档',limit:2}]],
  webRead:[['web_read',{urls:['https://doc.rust-lang.org/book/']}]],
@@ -367,7 +370,7 @@ const server=createServer(async(req,res)=>{
     step=['portal_exec',{command:'python -m venv --without-pip .venv',workdir:complexProject}];
    }else if(index===10){
     const aggregate="import glob,json,pathlib,sys; assert sys.prefix!=sys.base_prefix; products=[json.loads(pathlib.Path(p).read_text()) for p in sorted(glob.glob('complex-input-*.json'))]; pathlib.Path('complex-summary.json').write_text(json.dumps({'items':len(products),'total':sum(p['units'] for p in products)})); print('AGGREGATE_READY')";
-    step=['portal_exec',{command:`python -c ${quote(aggregate)}`,workdir:complexProject,background:true}];
+    step=['portal_exec',script(`python -c ${quote(aggregate)}`,{workdir:complexProject,background:true})];
    }else {
     const processId=JSON.parse(results[10].content).session_id;
     assert.equal(typeof processId,'string');
@@ -376,7 +379,7 @@ const server=createServer(async(req,res)=>{
     if(previous?.status?.kind==='exited'){
      assert.equal(previous.status.code,0);
      const verify="const fs=require('node:fs');const summary=JSON.parse(fs.readFileSync('complex-summary.json','utf8'));if(summary.items!==8||summary.total!==36)throw Error('Invalid summary');fs.writeFileSync('complex-report.json',JSON.stringify({...summary,verified:true}));console.log('COMPLEX_OK')";
-     step=['portal_exec',{command:`node -e ${quote(verify)}`,workdir:complexProject}];
+     step=['portal_exec',script(`node -e ${quote(verify)}`,{workdir:complexProject})];
     }else if(previous===null){
      step=['portal_file_read',{path:`${complexProject}/complex-report.json`}];
     }else if(previous.verified===true){

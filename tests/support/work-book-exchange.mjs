@@ -158,7 +158,7 @@ export async function runBookExchange({
     const window = new BrowserWindow({
       width: 390,
       height: 844,
-      show: false,
+      show: process.platform === 'win32',
       webPreferences: { sandbox: true, partition: 'book-preview' },
     });
     return window.loadURL('about:blank');
@@ -174,7 +174,7 @@ export async function runBookExchange({
     const check = preview.getByRole('checkbox', { name: '检查书况' });
     await check.check();
     assert(await check.isChecked());
-    assert(await preview.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+    assert(await preview.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
     await preview.screenshot({ path: path.join(folder, capture) });
     return file;
   };

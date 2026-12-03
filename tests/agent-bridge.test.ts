@@ -17,6 +17,31 @@ function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
     start: vi.fn(async () => 'native-1'), send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), read: vi.fn(async () => ({ taskId: `agent_${id}_native-1`, steps: [] })), close: vi.fn() };
 }
+it.skipIf(process.platform !== 'win32')('opens the native app-server from a Windows npm Codex install', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-npm-codex-'));
+  const shim = path.join(directory, 'codex.cmd');
+  const target = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+  const binary = path.join(directory, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', `codex-win32-${process.arch}`, 'vendor', target, 'codex', 'codex.exe');
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(() => {});
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockResolvedValue({});
+  vi.stubEnv('PATH', directory);
+  vi.stubEnv('TOWN_CODEX_CLI', undefined);
+  try {
+    await mkdir(path.dirname(binary), { recursive: true });
+    await writeFile(shim, '@echo off\r\nexit /b 1');
+    await writeFile(binary, 'native app-server fixture');
+    for (const codex of [new CodexAdapter(), new CodexAdapter([shim])]) {
+      await codex.probe();
+      expect(start).toHaveBeenLastCalledWith(binary, ['app-server']);
+      codex.close();
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    request.mockRestore();
+    start.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 it('routes independent executors and starts them concurrently without nesting', async () => {
   const a = adapter('codex'), b = adapter('deepseek');
   let finish!: () => void;

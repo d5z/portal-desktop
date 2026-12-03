@@ -74,7 +74,7 @@ describe('local preview capabilities', () => {
     await mkdir(path.join(workspace,'folder.html'));
     await writeFile(path.join(workspace,'.portal-connection.url'),'not-previewable');
     await writeFile(path.join(workspace,'large.txt'),'a'.repeat(2*1024*1024+1));
-    await symlink(path.join(workspace,'missing.html'),path.join(workspace,'broken.html'));
+    await symlink(path.join(workspace,'missing.html'),path.join(workspace,'broken.html'),process.platform === 'win32' ? 'junction' : 'file');
     expect(await previews.available(['exists.html','missing.html','folder.html','.portal-connection.url','large.txt','broken.html','https://example.com/file.html'])).toEqual([true,'missing','invalid-path','unsupported','too-large','missing','invalid-path']);
     await rm(path.join(workspace,'exists.html'));
     expect(await previews.available(['exists.html'])).toEqual(['missing']);
@@ -100,11 +100,13 @@ describe('local preview capabilities', () => {
     await writeFile(path.join(workspace, 'index.html'), '<h1>Preview</h1>');
     await writeFile(path.join(workspace, 'style.css'), 'body{color:red}');
     await writeFile(path.join(workspace, 'private.json'), '{"secret":true}');
-    await writeFile(path.join(root, 'outside.html'), 'outside');
-    await symlink(path.join(root, 'outside.html'), path.join(workspace, 'escape.html'));
+    const outside = path.join(root, 'outside');
+    await mkdir(outside);
+    await writeFile(path.join(outside, 'outside.html'), 'outside');
+    await symlink(outside, path.join(workspace, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
     const file = await previews.preview('index.html'); const base = file.url!.slice(0, file.url!.lastIndexOf('/') + 1);
     expect((await previews.resource(new Request(base + 'style.css'))).status).toBe(200);
-    for (const name of ['..%2Foutside.html', 'escape.html', 'private.json']) expect((await previews.resource(new Request(base + name))).status).toBe(403);
+    for (const name of ['..%2Foutside/outside.html', 'escape/outside.html', 'private.json']) expect((await previews.resource(new Request(base + name))).status).toBe(403);
     expect((await previews.resource(new Request(base + 'index.html', { method: 'POST' }))).status).toBe(405);
     expect((await previews.resource(new Request('beings://preview/unknown/index.html'))).status).toBe(404);
   });

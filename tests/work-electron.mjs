@@ -1549,7 +1549,7 @@ workTest: try {
   await resultSummary.click();
   await deliveryArea.getByText('已交付可按分类筛选的开放日议程。',{exact:true}).waitFor();
   assert.equal(await deliveryArea.getByText('打开开放日议程',{exact:true}).getAttribute('href'),null);
-  assert.match(await deliveryArea.getByRole('button',{name:'agenda.html',exact:true}).getAttribute('data-local-file'),/deliveries\/[^/]+\/agenda\.html$/);
+  assert.match(await deliveryArea.getByRole('button',{name:'agenda.html',exact:true}).getAttribute('data-local-file'),/deliveries[\\/][^\\/]+[\\/]agenda\.html$/);
   assert.equal(await managedComposer.count(),0);
   await page.screenshot({path:path.join(output,'task-result-summary.png')});
   await resultSummary.click();
@@ -1782,7 +1782,7 @@ workTest: try {
   const agenda=artifactList.getByRole('row').filter({has:page.getByRole('button',{name:'agenda.html',exact:true})});
   const agendaFile=agenda.getByRole('button',{name:/^agenda\.html/});
   await agendaFile.waitFor();
-  assert.match(await agendaFile.getAttribute('data-local-file'),/deliveries\/[^/]+\/agenda\.html$/);
+  assert.match(await agendaFile.getAttribute('data-local-file'),/deliveries[\\/][^\\/]+[\\/]agenda\.html$/);
   assert(await artifactList.evaluate(element=>element.scrollWidth===element.clientWidth));
   await page.screenshot({path:path.join(output,'recent-artifacts-narrow.png')});
   await page.setViewportSize({width:320,height:680});

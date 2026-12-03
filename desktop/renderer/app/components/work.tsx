@@ -293,7 +293,7 @@ export function Work({ app }: { app: AppModel }) {
   const project = work.project;
   const navigationError = work.snapshot && !work.loading && work.selectedId && !selected ? '此 Work 会话不存在或未同步，请通过「导入 / 同步」检查。' : '';
   const projectGroups = useMemo(() => {
-    const items = listedTasks;
+    const items = goalView ? work.snapshot?.items || [] : listedTasks;
     const projects = [...work.projects];
     if (items.some(item => !item.projectId)) {
       projects.push({ id: 'unassigned', name: '未分配项目', directory: '', createdAt: 0 });
@@ -306,7 +306,7 @@ export function Work({ app }: { app: AppModel }) {
         total: projectItems.length,
       };
     });
-  }, [work.projects, listedTasks]);
+  }, [goalView, work.projects, work.snapshot, listedTasks]);
   const latest = selected?.tasks.at(-1);
   const groups = useMemo(() => filters.slice(1).map(([key, label]) => ({ key, label, threads: threads.filter(thread => {
     const task = thread.tasks.at(-1)!;
