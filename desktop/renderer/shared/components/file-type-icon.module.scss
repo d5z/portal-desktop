@@ -34,8 +34,12 @@
   height: 18px;
   background: transparent;
 }
-.web { color: light-dark(#b84625, #f49a77); }
-.media { color: light-dark(#6754a2, #c8b7f1); }
+.web {
+  color: light-dark(#b84625, #f49a77);
+}
+.media {
+  color: light-dark(#6754a2, #c8b7f1);
+}
 
 :global(:root[data-theme='dark']) {
   .slides {

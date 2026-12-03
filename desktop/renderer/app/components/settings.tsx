@@ -481,7 +481,7 @@ export const ConnectionSettings = memo(function ConnectionSettings({ model, embe
         </div>}
         <fieldset className="dialog-body settings-fields" disabled={saving}>
           {section === 'being' && <>
-          <SettingsField label="Being 完整连接地址" htmlFor="connection-link" descriptionId="connection-help" description="粘贴包含 token 的完整 Loom 地址，Being 由地址确定。凭据加密保存在系统密钥库支持的本地配置中。">
+          <SettingsField label="Being 完整连接地址" htmlFor="connection-link" descriptionId="connection-help" description="从创建 Being 的页面或管理员处取得包含 token 的完整 Loom 地址；普通聊天网址或 Being 名称不能代替。凭据加密保存在本机，请勿公开分享。">
           <input
             id="connection-link"
             type="password"

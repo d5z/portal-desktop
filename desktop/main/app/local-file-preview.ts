@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { htmlPreviewPolicy, previewLinkScript } from './html-preview';
-import { localFileReference, type LocalFilePreview, type LocalFileRevealResult } from '../../shared/local-file';
+import { localFileReference, type LocalFilePreview, type LocalFileRevealResult, type LocalFileCheckResult } from '../../shared/local-file';
 
 const textTypes = new Set(['html', 'htm', 'txt', 'md', 'markdown', 'csv', 'json', 'js', 'jsx', 'ts', 'tsx', 'css', 'py', 'yaml', 'yml', 'xml', 'log', 'sh', 'sql']);
 const binaryTypes: Record<string, string> = {
@@ -72,16 +72,25 @@ export class LocalFilePreviews {
   async resolvePreviewFile(reference: unknown): Promise<{ file: string; extension: string }> {
     const { file, info } = await this.resolveFile(reference);
     const extension = path.extname(file).slice(1).toLowerCase();
-    if (!textTypes.has(extension) && !binaryTypes[extension]) throw new Error('暂不支持此文件格式的客户端预览。');
-    if (info.size > (textTypes.has(extension) ? 2 : 128) * 1024 * 1024) throw new Error('文件过大，超过预览大小限制。');
+    if (!textTypes.has(extension) && !binaryTypes[extension]) throw Object.assign(new Error('暂不支持此文件格式的客户端预览。'), { code: 'UNSUPPORTED' });
+    if (info.size > (textTypes.has(extension) ? 2 : 128) * 1024 * 1024) throw Object.assign(new Error('文件过大，超过预览大小限制。'), { code: 'TOO_LARGE' });
     await access(file, constants.R_OK);
     return { file, extension };
   }
 
-  async available(references: unknown): Promise<boolean[]> {
+  async available(references: unknown): Promise<LocalFileCheckResult[]> {
     if (!Array.isArray(references) || references.length > 64) throw new Error('无效的文件检查请求。');
     // Only metadata is read: checking links does not read or execute file contents.
-    return Promise.all(references.map(reference => this.resolvePreviewFile(reference).then(() => true, () => false)));
+    return Promise.all(references.map(reference => this.resolvePreviewFile(reference).then(() => true, (error): LocalFileCheckResult => {
+      switch ((error as NodeJS.ErrnoException).code) {
+        case 'ENOENT': case 'ENOTDIR': return 'missing';
+        case 'EACCES': case 'EPERM': return 'permission';
+        case 'INVALID_PATH': return 'invalid-path';
+        case 'UNSUPPORTED': return 'unsupported';
+        case 'TOO_LARGE': return 'too-large';
+        default: return 'unavailable';
+      }
+    })));
   }
 
   async preview(reference: unknown): Promise<LocalFilePreview> {

@@ -249,7 +249,9 @@
 #messages .message.user .message-bubble-body:has(> [data-work-confirmation]) {
   width: 24rem;
   max-width: 100%;
-  > [data-work-confirmation] { width: 100%; }
+  > [data-work-confirmation] {
+    width: 100%;
+  }
 }
 
 .message.being .message-bubble-body:has(> .intelligent-answer .intelligent-ui) {

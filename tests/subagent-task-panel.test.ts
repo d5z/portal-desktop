@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { ChatMessageMarkdown } from '../desktop/renderer/shared/components/markdown';
 import { HistoricalSubagentActivity } from '../desktop/renderer/chat/components/messages';
 import { SubagentTaskPanel } from '../desktop/renderer/app/components/subagent-tasks';
+import { SceneScheduling } from '../desktop/renderer/chat/components/scheduling';
 import type { SceneTask, SubagentStep } from '../desktop/shared/types';
 
 const task: SceneTask = { id: 'sub_live', sceneId: 'scene', status: 'running', createdAt: 1, brief: '文件校验\n完整任务说明' };
@@ -17,6 +18,25 @@ const render = (value: SceneTask, activity: SubagentStep[], selected = true) => 
   tasks: [value], details: [{ taskId: value.id, steps: activity }], initialSelectedId: selected ? value.id : undefined,
   error: '', onRetry() {}, onClose() {},
 }));
+
+it.each([
+  ['done', 'unknown', '1 个状态待确认', '1 项状态待确认'],
+  ['running', 'failed', '1 个未完成', '1 项未完成'],
+  ['unknown', 'unknown', '2 个状态待确认', '2 项状态待确认'],
+] as const)('keeps mixed %s/%s states visible in both summaries', (first, second, panelSummary, sceneSummary) => {
+  const tasks = [{...task, status: first}, {...task, id: 'other', status: second}];
+  const panel = renderToStaticMarkup(createElement(SubagentTaskPanel, {tasks, details: [], error: '', onRetry() {}, onClose() {}}));
+  const scene = renderToStaticMarkup(createElement(SceneScheduling, {tasks, hint: ''}));
+  expect(panel).toContain(panelSummary);
+  expect(scene).toContain(sceneSummary);
+  if (first === 'running') { expect(panel).toContain('1 个执行中'); expect(scene).toContain('1 项进行中'); }
+});
+
+it('keeps an unknown task message in its process instead of presenting a final result', () => {
+  const html = render({...task, status: 'unknown'}, [{kind: 'message', at: 2, output: '仍在处理文件'}]);
+  expect(html).not.toContain('<h3>执行结果</h3>');
+  expect(html).toContain('仍在处理文件');
+});
 
 it('keeps an outstanding parallel tool running after another tool returns, in list and detail', () => {
   expect(render(task, steps, false)).toContain('正在运行 python');

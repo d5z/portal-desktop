@@ -602,6 +602,17 @@ describe("React desktop state lifecycle", () => {
     });
     expect(app.chatSource).toBe("");
   });
+  it.each([['connected', '已连接'], ['starting', '启动中'], ['running', '云端连接未确认'], ['reconnecting', '重连中'], ['error', '运行异常']] as const)('reports the returned %s phase after saving connection settings', async (phase, label) => {
+    const next = state(); next.portal.phase = phase; next.portal.beingEndpoint = next.settings.endpoint;
+    const app = new AppModel(api({save: async () => next}).value);
+    app.applySnapshot(state());
+    app.openConnectionSettings('portal');
+    app.editForm('portalName', 'new-name');
+    const toast = vi.spyOn(app, 'toast');
+    await app.saveSettings();
+    expect(toast).toHaveBeenCalledWith(`连接设置已保存，Portal ${label}。`);
+    app.closeSettings();
+  });
   it("does not overwrite an edited Portal name with late defaults", async () => {
     const pending = deferred<{ portalName: string; source: string }>();
     const app = new AppModel(

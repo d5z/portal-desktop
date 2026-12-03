@@ -1,4 +1,5 @@
 import { WorkModel } from './work';
+import { portalStatus } from '../../portal/status';
 import type {
   DesktopAPI,
   Snapshot,
@@ -926,7 +927,7 @@ export class AppModel extends Store {
       if (this.form) { this.form.connectionLink = ""; this.form.subagentSetup = undefined; }
       if (this.settingsRoute === "connection") {
         this.showSettings(true);
-        this.toast("连接设置已保存，Portal 正在启动。");
+        this.toast(`连接设置已保存，Portal ${portalStatus(next).label}。`);
       } else {
         this.closeSettings();
         this.navigate("chat");
