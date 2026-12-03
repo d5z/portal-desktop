@@ -26,7 +26,7 @@ const server=createServer((req,res)=>{
   if(assets.has(url.pathname)){res.setHeader('Content-Type',url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(assets.get(url.pathname));return;}
   res.setHeader('Content-Type','text/html; charset=utf-8');
   const bootstrap=url.searchParams.has('bootstrap') ? `<script>addEventListener('message',event=>{if(event.data?.type==='beings:scene-tasks-request')event.source.postMessage({type:'beings:session-select',revision:'fixture',scene:{scene_id:'a',scene_meta:{scene_label:'日常灵感'}},scope:'current'},location.origin);});</script>` : '';
-  res.end(url.pathname==='/seed'?'<title>Cache fixture</title>':bootstrap+'<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/loom.html?revision=fixture&scene_id=a&scene_label=%E6%97%A5%E5%B8%B8%E7%81%B5%E6%84%9F&scene_strict=1"></iframe>');
+  res.end(url.pathname==='/seed'?'<title>Cache fixture</title>':bootstrap+'<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/loom.html?revision=fixture&main_scene_id=a&scene_id=a&scene_label=%E6%97%A5%E5%B8%B8%E7%81%B5%E6%84%9F&scene_strict=1"></iframe>');
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 const nextRequest=async()=>{
@@ -48,6 +48,7 @@ try{
   await page.goto(origin);
   const frame=page.frameLocator('#chat'),loading=frame.getByRole('status',{name:'正在加载对话'});
   await loading.waitFor();
+  assert.equal(await loading.locator('.scene-loading-heading p').textContent(),'日常灵感');
   const first=await nextRequest();
   await page.waitForTimeout(150); // cached scene has time to restore while network remains held
   assert.equal(await frame.locator('.message').count(),0,'Cached fragments must not flash before initial sync');

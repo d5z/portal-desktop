@@ -24,6 +24,8 @@
   --hover: color-mix(in srgb, var(--neutral-text) var(--overlay-hover-strength), transparent);
   --pressed: color-mix(in srgb, var(--neutral-text) 8%, transparent);
   --selected: var(--neutral-inset);
+  --navigation-hover: color-mix(in srgb, var(--text) var(--overlay-hover-strength), transparent);
+  --navigation-selected: color-mix(in srgb, var(--text) 7%, transparent);
   --control: var(--neutral-main);
   --button-text: var(--neutral-0);
   --code: var(--neutral-inset);
@@ -31,7 +33,6 @@
   --error: #c83242;
   --selection-face: var(--neutral-main);
   --selection-edge: var(--neutral-border);
-  --selection-shadow: 0 1px 4px #00000012;
   --selection-row: var(--neutral-inset);
   --selection-mark: var(--neutral-tertiary);
   --utility-surface: var(--neutral-workspace);
@@ -54,7 +55,6 @@
   --green: #7fc797;
   --error: #ff858d;
   --selection-face: var(--neutral-raised);
-  --selection-shadow: 0 1px 4px #00000038;
   --selection-mark: var(--neutral-secondary);
   --utility-surface: var(--neutral-inset);
 }
@@ -78,4 +78,11 @@
 
 :root[data-opaque-theme] {
   background-color: var(--theme-surface);
+}
+
+#client-settings-dialog,
+#being-info,
+#place-panel {
+  --utility-group: color-mix(in srgb, var(--text) 4%, transparent);
+  --utility-divider: color-mix(in srgb, var(--text) 10%, transparent);
 }

@@ -282,7 +282,7 @@ export function ChatView({
   })));
   const surfaceContext = useMemo(() => ({ blocks: surfaceBlocks }), [surfaceBlocks]);
   const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, workContext?.id, ...(workContext?.stepIds?.slice(0, 1) || [])]);
-  const currentSceneName = state.mainSceneId === state.currentScene.sceneId ? "主对话" : sceneName(state.currentScene, state.currentScene);
+  const currentSceneName = sceneName(state.currentScene, state.currentScene, state.sceneNames);
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
   const pendingList = useRef<HTMLDivElement>(null);
   const queueTooltipRoot = useRef<HTMLDivElement>(null);

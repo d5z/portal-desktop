@@ -12,8 +12,6 @@
   --work-canvas: var(--theme-surface, light-dark(#f9f9fb, #1a1b1e));
   --work-reading-width: 760px;
   --work-divider: color-mix(in srgb, var(--line) 76%, var(--bg));
-  --work-board-card: var(--theme-card, light-dark(var(--neutral-0), var(--neutral-850)));
-  --work-focus-edge: color-mix(in srgb, var(--text) 27%, var(--line));
   --work-subtle-surface: var(--theme-card, light-dark(var(--neutral-25), var(--neutral-900)));
   --work-running: light-dark(#8f610f, #e9b66b);
   --work-review: light-dark(#515ca3, #b1b9f2);
@@ -1066,6 +1064,7 @@
 }
 .draftAttachments .attachmentTile {
   width: 152px;
+  background: var(--utility-group, var(--surface));
 }
 .draftAttachments .attachmentTile[data-image='true'] {
   width: 96px;
@@ -1219,14 +1218,13 @@
 .composerFrame {
   max-width: var(--work-reading-width);
   margin-inline: auto;
-  border: 1px solid var(--line);
+  border: 1px solid var(--chat-edge);
   border-radius: var(--work-panel-radius);
-  background: var(--work-board-card);
-  box-shadow: var(--panel-shadow);
+  background: var(--chat-reply-surface);
+}
 
-  &:focus-within {
-    border-color: var(--work-focus-edge);
-  }
+:root:not([data-pointer-focus]) .composerFrame:has(:global(#work-message):focus-visible) {
+  border-color: color-mix(in srgb, var(--chat-link) 65%, var(--chat-edge));
 }
 .composerContext {
   display: flex;
@@ -1235,8 +1233,6 @@
   min-height: 32px;
   padding: 2px 12px;
   border-block-end: 1px solid var(--work-divider);
-  border-radius: calc(var(--work-panel-radius) - 1px) calc(var(--work-panel-radius) - 1px) 0 0;
-  background: color-mix(in srgb, var(--selected) 40%, var(--work-board-card));
   color: var(--secondary);
   font-size: var(--font-xs);
 
@@ -1359,8 +1355,8 @@
   border-radius: var(--radius-circle);
 }
 .work .composerActions .send:disabled {
-  background: var(--selected);
-  color: var(--secondary);
+  background: var(--chat-subtle-surface);
+  color: var(--neutral-disabled);
   opacity: 1;
 }
 .empty {

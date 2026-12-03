@@ -258,7 +258,7 @@
 .blockReason {
   padding: 12px 14px;
   border-radius: var(--radius-sm);
-  background: var(--code);
+  background: color-mix(in srgb, var(--bg), var(--text) var(--overlay-hover-strength));
   strong {
     color: var(--secondary);
     font-size: var(--font-xs);

@@ -937,6 +937,7 @@
       --segment-muted: var(--chat-sent-foreground);
       --segment-track: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
       --segment-selected: color-mix(in srgb, var(--chat-sent-foreground) 20%, transparent);
+      --segment-shadow: none;
 
       border-color: var(--segment-selected);
     }

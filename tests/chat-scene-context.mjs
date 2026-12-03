@@ -29,7 +29,7 @@ try {
   assert.equal(await page.locator('#fresh select').count(), 0);
   await picker.selectOption({ label: '日常交流' });
   assert.equal(await picker.inputValue(), 'scene-1');
-  await picker.selectOption({ label: '主对话' });
+  await picker.selectOption({ label: '方案讨论' });
   assert.equal(await picker.inputValue(), 'scene-0');
   console.log('PASS: local history picker for existing conversations only');
 } finally { await browser.close(); }
