@@ -704,10 +704,21 @@ try {
   assert.equal(await frame.locator('.run-activity').last().getAttribute('data-outcome'), 'error');
   await pasteDraft('');
   const workRequestCount = requests.length;
+  // Capture the first committed Work draft, before the bridge's next-frame focus.
+  await input.evaluate(el => {
+    const observer = new MutationObserver(() => {
+      if (!el.querySelector('[data-command="work"]')) return;
+      const { doc, selection } = el.editor.state;
+      window.workDraftCaretAtEnd = selection.eq(selection.constructor.atEnd(doc));
+      observer.disconnect();
+    });
+    observer.observe(el, { childList: true, subtree: true });
+  });
   await post({ type: 'beings:scene-draft', id: 'work-draft', sceneId: 'desktop-fixture',
     reference: false, text: '/work 帮我创建一个任务：', expiresAt: Date.now() + 10000 });
   await frame.locator('#input [data-command="work"]').waitFor();
   await frame.locator('#input').getByText('帮我创建一个任务：', { exact: false }).waitFor();
+  assert.equal(await child().evaluate(() => window.workDraftCaretAtEnd), true, 'The new Work draft is ready for the first keystroke');
   await child().waitForFunction(() => document.activeElement?.id === 'input');
   await page.keyboard.insertText('生成一份可筛选的议程 HTML');
   await frame.locator('#input').getByText('帮我创建一个任务：生成一份可筛选的议程 HTML', { exact: false }).waitFor();

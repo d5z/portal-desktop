@@ -149,8 +149,9 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
     lastValue.current = value;
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
     editor.view.dom.dataset.empty = String(isBlankParagraph(editor));
-    // External draft replacement (including send/scene changes) starts fresh undo history.
-    editor.view.updateState(EditorState.create({ schema: editor.schema, doc: editor.state.doc, plugins: editor.state.plugins }));
+    // External drafts start fresh undo history with the caret ready to append.
+    const { doc, plugins } = editor.state;
+    editor.view.updateState(EditorState.create({ doc, plugins, selection: Selection.atEnd(doc) }));
   }, [editor, value]);
   useLayoutEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
   useLayoutEffect(() => {
