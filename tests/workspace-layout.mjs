@@ -16,7 +16,7 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   import './desktop/renderer/app/styles.scss';
   const app = new AppModel({platform:'darwin',appearance:async theme=>theme || 'light',notifications:async()=>({supported:true,message:'',preferences:{enabled:false,mail:true,firesides:true,bonfire:false}}),clientStartup:async()=>({supported:true,enabled:false,message:''}),browserBounds:async()=>{},browserState:async()=>({open:false,address:'',tabs:[]}),onBrowser:listener=>{window.fixtureBrowserState=listener;return()=>{delete window.fixtureBrowserState;};}});
   app.start = () => () => {};
-  app.startup = 'ready';
+  app.startup = new URLSearchParams(location.search).get('startup') === 'loading' ? 'loading' : 'ready';
   app.snapshot = {settings:{hasToken:false,being:'Willow'},portal:{phase:'stopped',logs:[]},kits:[]};
   const showTown = app.town.show.bind(app.town);
   app.town.show = view => {app.town.view = view;app.town.visible = view !== 'chat';app.town.changed();};
