@@ -24,10 +24,10 @@
 .format button {
   max-width: 100%;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--text-dim, var(--muted));
-  font: 12px/1.5 var(--font-sans, sans-serif);
+  font: var(--font-xs) / var(--lh-ui) var(--font-sans, sans-serif);
   padding: 3px 4px;
   cursor: pointer;
   height: 26px;
@@ -63,7 +63,7 @@
   border: 0;
   border-radius: 0;
   padding: 9px 0;
-  font: 15px/24px var(--font-sans, sans-serif);
+  font: var(--font-md) / 24px var(--font-sans, sans-serif);
   letter-spacing: normal;
   tab-size: 2;
   white-space: pre-wrap;
@@ -148,7 +148,7 @@
   overflow-wrap: anywhere;
   word-break: normal;
   color: var(--text);
-  font: 15px/1.7 var(--font-sans, sans-serif);
+  font: var(--font-md) / var(--lh-reading) var(--font-sans, sans-serif);
   text-align: left;
 }
 
@@ -162,8 +162,8 @@
   min-height: 44px;
   max-height: min(320px, 40vh);
   padding: 6px 4px 8px;
-  font-size: 15px;
-  line-height: 1.7;
+  font-size: var(--font-md);
+  line-height: var(--lh-reading);
   scrollbar-width: thin;
 }
 
@@ -181,7 +181,7 @@
 
 :global(#town-send-dialog) .root {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 10px 14px;
   background: var(--control);
 }

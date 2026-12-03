@@ -1,6 +1,7 @@
 import { UISnapshotStore } from '../../shared/intelligent-ui/snapshots';
 import { readIntelligentUIPreference, saveIntelligentUIPreference } from "../../shared/intelligent-ui/context";
 import { Store } from "../../shared/models/store";
+import { BeingModel } from "./being-model";
 import { messageScene, type HistoryScope, type MessageScene } from "./scenes";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 
@@ -161,6 +162,9 @@ export interface ConfigResult {
   config?: LlmConfig;
   rolled_back?: boolean;
   http_status?: number;
+  route?: string;
+  model?: string;
+  base_url?: string;
   candidates?: string[];
 }
 export interface Soul {
@@ -172,6 +176,8 @@ export interface Soul {
   [key: string]: unknown;
 }
 export class ChatState extends Store {
+  constructor(readonly beingModel = new BeingModel()) { super(); }
+
   historyLoading = true;
   historyRefreshing = false;
   historyLoadFailed = false;

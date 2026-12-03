@@ -4,12 +4,12 @@
   height: min(760px, calc(100dvh - 48px));
   max-height: calc(100dvh - 48px);
   border: 1px solid var(--line);
-  border-radius: 24px;
+  border-radius: var(--radius-large);
   box-shadow:
     0 24px 90px rgb(20 24 32 / 18%),
     0 4px 16px rgb(20 24 32 / 8%);
 
-  --utility-radius: 18px;
+  --utility-radius: var(--radius-surface);
 }
 
 #client-settings-dialog .client-settings-content {
@@ -29,7 +29,7 @@
 }
 
 #client-settings-dialog .dialog-heading h2 {
-  font-size: 22px;
+  font-size: var(--font-title);
   letter-spacing: -0.02em;
 }
 
@@ -54,8 +54,8 @@
 #client-settings-dialog .settings-tabs button {
   min-height: 44px;
   padding: 11px 12px;
-  border-radius: 11px;
-  font-size: 13px;
+  border-radius: var(--radius-lg);
+  font-size: var(--font-sm);
 }
 
 #client-settings-dialog .settings-tabs button[aria-selected='true'] {
@@ -69,7 +69,7 @@
 }
 
 #client-settings-dialog .settings-page-title {
-  font-size: 23px;
+  font-size: var(--font-xl);
   letter-spacing: -0.025em;
 }
 
@@ -89,7 +89,7 @@
 #client-settings-dialog .settings-item-list > .settings-item,
 #client-settings-dialog .permission-settings-section {
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   background: var(--control);
 }
 
@@ -118,7 +118,7 @@
 }
 
 #client-settings-dialog .settings-inline-body :is(.portal-card, .settings-page-link, .llm-current) {
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
 }
 
 #client-settings-dialog .settings-page-link {
@@ -127,7 +127,7 @@
   padding: 16px 12px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 #being-info .being-overview {
@@ -140,7 +140,7 @@
   align-items: center;
   height: 36px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
 }
 
@@ -187,19 +187,19 @@
   width: 62px;
   height: 62px;
   margin-bottom: 12px;
-  font: 500 27px/33px var(--font-sans);
+  font: 500 27px / 33px var(--font-sans);
 }
 
 #being-info .being-profile h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--font-heading);
   line-height: 26px;
 }
 
 #being-info .being-status {
   gap: 5px;
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: var(--font-caption);
   line-height: 18px;
 
   > span {
@@ -208,60 +208,9 @@
   }
 }
 
-/* Keep the existing selection glide on the underline. */
 #being-info .being-tabs {
-  --being-tab-index: 0;
-
-  position: relative;
-  isolation: isolate;
-  gap: 0;
-  width: min(224px, 100%);
-  height: 42px;
-  padding: 0;
-  margin: 0;
-  background: transparent;
-
-  &:has(> button:nth-of-type(2)[aria-selected='true']) {
-    --being-tab-index: 1;
-  }
-
-  &:has(> button:nth-of-type(3)[aria-selected='true']) {
-    --being-tab-index: 2;
-  }
-
-  &::before {
-    position: absolute;
-    z-index: -1;
-    bottom: 6px;
-    inset-inline-start: 0;
-    width: calc(100% / 3);
-    height: 2px;
-    background: linear-gradient(var(--text), var(--text)) center / 24px 2px no-repeat;
-    transform: translateX(calc(var(--being-tab-index) * 100%));
-    transition: transform var(--ui-motion-surface) var(--ui-ease);
-    content: '';
-    pointer-events: none;
-  }
-
-  > button {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 42px;
-    padding: 0 4px 6px;
-    border-radius: 8px;
-    color: var(--secondary);
-    transform: none;
-  }
-
-  > button:is(:hover, :focus-visible, [aria-selected='true']) {
-    background: transparent;
-    color: var(--text);
-    box-shadow: none;
-  }
-
-  > button[aria-selected='true'] {
-    font-weight: 500;
-  }
+  align-self: center;
+  width: min(240px, 100%);
 }
 
 #being-info .being-info-content {
@@ -281,7 +230,7 @@
 #being-info #being-profile-panel h3 {
   margin: 0 0 12px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
   line-height: 20px;
 }
@@ -313,14 +262,14 @@
   align-items: center;
   gap: 12px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 18px;
 }
 
 #being-info .being-details dd {
   min-width: 0;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 20px;
   overflow-wrap: anywhere;
 }
@@ -358,20 +307,19 @@
   &::after {
     width: 12px;
     height: 12px;
-    box-shadow: none;
   }
 }
 
-#being-info .being-wake-switch[aria-checked='false'] .being-wake-track {
-  background: #888;
+#being-info .being-wake-switch[aria-checked='true'] .being-wake-track::after {
+  transform: translateX(13px);
 }
 
 #being-info .being-action-row {
   gap: 12px;
   border-radius: var(--utility-radius);
   background: transparent;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
 }
 
 #being-info .being-config-actions {
@@ -404,7 +352,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #being-info .being-tabs::before,
   /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
   #being-info .being-config-actions > .glide-select__pill {
     transition: none;
@@ -426,7 +373,7 @@
   max-width: 50%;
   overflow: hidden;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -458,9 +405,11 @@
 #client-settings-dialog {
   --settings-sidebar: var(--surface);
   --settings-page: var(--bg);
-  --settings-hover: color-mix(in srgb, var(--selected) 58%, transparent);
-  --settings-active: color-mix(in srgb, var(--selected) 82%, var(--control));
-  --settings-radius: 14px;
+  --settings-hover: var(
+    --theme-hover-overlay,
+    color-mix(in srgb, var(--selected) 58%, transparent)
+  );
+  --settings-radius: var(--radius-card);
 
   width: min(960px, calc(100vw - 48px));
   height: min(760px, calc(100dvh - 48px));
@@ -504,7 +453,7 @@
 }
 
 #client-settings-dialog .settings-page-title {
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 500;
 }
 
@@ -557,7 +506,7 @@
 
 #client-settings-dialog .settings-page-link,
 #client-settings-dialog .settings-plugin-link {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   transition:
     background-color 140ms ease,
     color 140ms ease;
@@ -611,7 +560,7 @@
   height: 40px;
   min-height: 40px;
   padding: 8px 14px 8px 40px;
-  border-radius: 24px;
+  border-radius: var(--radius-large);
   background: var(--control);
   transition:
     border-color 140ms ease,
@@ -628,16 +577,16 @@
   outline: none;
 }
 
-#client-settings-dialog .connector-toolbar > button,
+#client-settings-dialog .connector-toolbar-utilities > button,
 #client-settings-dialog .connector-action-row button,
 #client-settings-dialog .connector-flow > button {
   min-height: 36px;
   padding: 8px 13px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--control);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
   transition:
     background-color 140ms ease,
@@ -646,7 +595,7 @@
 
 #client-settings-dialog
   :is(
-    .connector-toolbar > button,
+    .connector-toolbar-utilities > button,
     .connector-action-row button,
     .connector-flow > button
   ):hover:not(:disabled) {
@@ -656,7 +605,7 @@
 
 #client-settings-dialog
   :is(
-    .connector-toolbar > button,
+    .connector-toolbar-utilities > button,
     .connector-action-row button,
     .connector-flow > button
   ):active:not(:disabled) {
@@ -670,7 +619,7 @@
 #client-settings-dialog .connector-group h3 {
   margin-bottom: 10px;
   color: var(--secondary);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 400;
 }
 
@@ -691,7 +640,7 @@
   height: 40px;
   flex-basis: 40px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--settings-page);
   color: var(--text);
 }
@@ -709,7 +658,7 @@
   height: 24px;
 }
 
-#client-settings-dialog .connector-toolbar > button.connector-refresh {
+#client-settings-dialog .connector-toolbar-utilities > button.connector-refresh {
   position: static;
   display: grid;
   flex: 0 0 32px;
@@ -718,7 +667,7 @@
   min-height: 32px;
   padding: 6px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: transparent;
   color: var(--secondary);
 }
@@ -766,7 +715,7 @@
 }
 
 #client-settings-dialog .connector-detail-heading h3 {
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 600;
 }
 
@@ -811,7 +760,7 @@
   height: 40px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--control);
   opacity: 1;
 }
@@ -876,8 +825,8 @@
 #client-settings-dialog .connector-detail-description {
   margin: 0 0 12px;
   color: var(--secondary);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: var(--font-ui);
+  line-height: var(--lh-body);
 }
 
 #client-settings-dialog .connector-runtime-tabs {
@@ -890,9 +839,9 @@
 #client-settings-dialog .connector-runtime-tab {
   padding: 3px 9px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 1.3;
 }
 
@@ -908,7 +857,7 @@
   min-height: 36px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 24px;
+  border-radius: var(--radius-large);
   background: var(--control);
   color: var(--text);
 }
@@ -934,7 +883,7 @@
 #client-settings-dialog :is(.connector-tools-section, .connector-info-section) > h4 {
   margin: 0 0 10px;
   color: var(--secondary);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 400;
 }
 
@@ -943,7 +892,7 @@
   margin: 0;
   padding: 0 16px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--settings-page);
 }
 
@@ -951,9 +900,8 @@
   min-height: 48px;
   margin: 0 -16px;
   padding: 0 16px;
-  border-radius: 14px 14px 0 0;
   background: var(--utility-surface);
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 #client-settings-dialog .connector-tools-toggle svg {
@@ -973,30 +921,18 @@
   border-top: 0;
 }
 
-#client-settings-dialog .connector-tool input[type='checkbox'] {
+#client-settings-dialog .connector-tool input[role='switch'] {
   width: 48px;
   height: 28px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--secondary) 70%, var(--settings-page));
-}
 
-#client-settings-dialog .connector-tool input[type='checkbox']:not(:checked):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--secondary) 90%, var(--settings-page));
-}
+  &::before {
+    width: 22px;
+    height: 22px;
+  }
 
-#client-settings-dialog .connector-tool input[type='checkbox']::after {
-  top: 3px;
-  left: 3px;
-  width: 22px;
-  height: 22px;
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox']:checked {
-  background: #1683f4;
-}
-
-#client-settings-dialog .connector-tool input[type='checkbox']:checked::after {
-  transform: translateX(20px);
+  &:checked::before {
+    transform: translateX(20px);
+  }
 }
 
 #client-settings-dialog .connector-tool span {
@@ -1029,7 +965,7 @@
   #client-settings-dialog {
     width: calc(100vw - 24px);
     height: calc(100dvh - 24px);
-    border-radius: 20px;
+    border-radius: var(--radius-dialog);
   }
 
   #client-settings-dialog .client-settings-content {
@@ -1084,7 +1020,7 @@
   #client-settings-dialog .settings-page-link,
   #client-settings-dialog .settings-plugin-link,
   #client-settings-dialog .connector-search input,
-  #client-settings-dialog .connector-toolbar > button,
+  #client-settings-dialog .connector-toolbar-utilities > button,
   #client-settings-dialog .connector-option {
     transition: none;
   }
@@ -1095,7 +1031,7 @@
   gap: 0;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--settings-page);
 }
 
@@ -1104,7 +1040,7 @@
   min-height: 58px;
   padding: 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
 }
@@ -1131,7 +1067,7 @@
     flex-shrink: 0;
     min-height: 32px;
     padding: 4px 12px;
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
   }
 }
 
@@ -1178,7 +1114,7 @@
   min-height: 80px;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--settings-page);
 }
 
@@ -1225,7 +1161,7 @@
 #client-settings-dialog .connector-skills-section > h4 {
   margin: 0 0 10px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 500;
 }
 
@@ -1237,7 +1173,7 @@
 #client-settings-dialog .connector-skill-list {
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--settings-page);
 }
 
@@ -1267,14 +1203,14 @@
 
 #client-settings-dialog .connector-skill-copy h5 {
   margin: 0 0 4px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
 #client-settings-dialog .connector-skill-copy p {
   margin: 0;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 1.45;
 }
 
@@ -1286,7 +1222,7 @@
   background: transparent;
   color: var(--secondary);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--font-sm);
   text-align: right;
 }
 

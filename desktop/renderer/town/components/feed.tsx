@@ -1,3 +1,5 @@
+import { EmptyResults } from '../../shared/components/empty-results';
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { SmallMenuDetails } from '../../shared/components/small-menu-details';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -89,16 +91,14 @@ export function TownFeed({
       ].sort((a, b) => a[1].localeCompare(b[1], "zh-CN")),
     [messages],
   );
+  const relation = !mail && me && filters.relation === "about" ? "about" : "all";
   const effective = {
     ...filters,
-    relation:
-      mail
-        ? "all"
-        : !me
-        ? "all"
-        : filters.relation,
+    relation,
     author: authors.some(([id]) => id === filters.author) ? filters.author : "",
   };
+  const query = town.search.trim();
+  const hasFilters = effective.relation !== "all" || effective.days !== "all" || Boolean(effective.author);
   const filtered = filterMessages(messages, effective, town.search);
   const countLabel = filtered.length === messages.length ? `已加载 ${messages.length} 条` : `匹配 ${filtered.length} 条 · 已加载 ${messages.length} 条`;
   const serialized = JSON.stringify({ ...effective, search: town.search });
@@ -152,24 +152,9 @@ export function TownFeed({
         {heading}
         <div className="feed-controls">
           {!mail && (
-            <div className="feed-relations" aria-label="消息关系筛选">
-              {[
-                ["all", "全部"],
-                ["about", "关于我"],
-              ].map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  data-relation={value}
-                  disabled={!me && value !== "all"}
-                  className={effective.relation === value ? "selected" : ""}
-                  aria-pressed={effective.relation === value}
-                  onClick={() => setFilters({ ...effective, relation: value })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs choice className="feed-relations" label="消息关系筛选" value={relation}
+              options={[{ value: "all", label: "全部" }, { value: "about", label: "关于我", disabled: !me }]}
+              onChange={relation => setFilters({ ...effective, relation })} />
           )}
           {summary}
           <SmallMenuDetails
@@ -231,24 +216,18 @@ export function TownFeed({
           );
         })}
         {!filtered.length && (
-          <div className="feed-empty">
-            <strong>
-              {messages.length ? "没有符合条件的消息" : "暂无消息"}
-            </strong>
-            <p>
-              {messages.length
-                ? "试试其他筛选条件，或清空搜索关键词。"
-                : "刷新后，新消息会显示在这里。"}
-            </p>
-            {messages.length > 0 && (
-              <button
-                className="secondary"
-                onClick={() => { setFilters(newFeedFilters()); town.setSearch(""); }}
-              >
-                清空搜索与筛选
-              </button>
-            )}
-          </div>
+          <EmptyResults
+            title={query || hasFilters ? "没有匹配的消息" : mail === "inbox" ? "收件箱暂无私信" : mail === "sent" ? "还没有发送私信" : "暂无消息"}
+            description={query || hasFilters ? "结果仅来自已加载的消息。可以换个关键词或放宽筛选。" : "有新消息时，会显示在这里。"}
+            icon={query || hasFilters ? undefined : mail ? "rail-mail" : town.view === "firesides" ? "rail-firesides" : "rail-bonfire"}
+            action={query || hasFilters ? {
+              label: hasFilters ? (query ? "清除搜索与筛选" : "清除筛选") : "清除搜索",
+              onClick: () => {
+                if (hasFilters) setFilters({ ...newFeedFilters(), order: effective.order });
+                if (query) town.setSearch("");
+              },
+            } : undefined}
+          />
         )}
       </div>
       {messageMenu.menu}

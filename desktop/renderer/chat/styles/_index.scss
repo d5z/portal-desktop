@@ -78,13 +78,13 @@
   width: min(340px, calc(100vw - 76px));
   padding: 13px 15px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-softer);
   box-shadow: 0 8px 30px #0002;
   pointer-events: none;
   text-align: left;
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
 }
 
 #chat-index-preview strong {

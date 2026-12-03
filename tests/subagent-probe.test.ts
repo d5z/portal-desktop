@@ -10,7 +10,10 @@ it('verifies real generation using Bearer auth and the complete gateway path', a
   expect(init?.headers).toMatchObject({ authorization: 'Bearer private-test-token' });
   expect(Buffer.byteLength(String(init?.body))).toBeLessThan(4096);
   expect(init?.redirect).toBe('error');
-  expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'glm5.3flash', stream: true, tool_choice: 'none' });
+  const body = JSON.parse(String(init?.body));
+  expect(body).toMatchObject({ model: 'glm5.3flash', stream: true });
+  expect(body).not.toHaveProperty('tools');
+  expect(body).not.toHaveProperty('tool_choice');
 });
 it.each([401, 403, 429, 500, 502, 503, 504])('rejects HTTP %s without retries or leaking response credentials', async status => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('private-test-token', { status }));

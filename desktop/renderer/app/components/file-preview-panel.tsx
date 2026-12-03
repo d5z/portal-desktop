@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkspaceDrawer } from "../../shared/components/workspace-drawer";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -55,8 +56,7 @@ export function FilePreviewPanel({ name, path, onClose, actions, children, porta
 
 
 export function FilePreviewModes({ source, onChange }: { source: boolean; onChange: (source: boolean) => void }) {
-  return <div className="file-preview-modes" role="group" aria-label="文件显示方式">
-    <button type="button" aria-pressed={!source} onClick={() => onChange(false)}>预览</button>
-    <button type="button" aria-pressed={source} onClick={() => onChange(true)}>源码</button>
-  </div>;
+  return <SegmentedTabs choice className="file-preview-modes" label="文件显示方式" value={source ? "source" : "preview"}
+    options={[{ value: "preview", label: "预览" }, { value: "source", label: "源码" }]}
+    onChange={value => onChange(value === "source")} />;
 }

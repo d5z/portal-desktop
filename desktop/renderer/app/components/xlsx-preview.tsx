@@ -1,5 +1,5 @@
 import {useEffect,useState,useId} from 'react';
-import {navigateTabs} from '../../shared/lib/tab-navigation';
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import type {SheetPreview} from '../lib/xlsx-data';
 // Keep the workbook parser in a worker; importing types must not load it in the shell.
 function columnName(index:number){let name='';for(let n=index+1;n>0;n=Math.floor((n-1)/26))name=String.fromCharCode(65+(n-1)%26)+name;return name;}
@@ -21,6 +21,8 @@ export function XlsxPreview({blob}:{blob:Blob}) {
     {selected&&cell&&<div className="xlsx-cell-value"><strong>{columnName(selected.column)}{selected.row+1}</strong><span>{cell.formula?`=${cell.formula} · `:''}{cell.text}</span></div>}
     <div className="xlsx-grid" key={active} role="tabpanel" id={`${panelId}-panel`} aria-labelledby={`${panelId}-tab-${active}`} tabIndex={0}><table aria-label={sheet.name}><colgroup><col style={{width:42}}/>{sheet.widths.map((width,i)=><col key={i} style={{width}}/>)}</colgroup><thead><tr><th aria-label="行号"/>{sheet.widths.map((_,i)=><th scope="col" key={i}>{columnName(i)}</th>)}</tr></thead><tbody>{sheet.rows.map((row,r)=><tr key={r}><th scope="row">{r+1}</th>{row.map((value,c)=><td key={c}><button title={value.text} aria-label={`${columnName(c)}${r+1}: ${value.text}`} onClick={()=>setSelected({row:r,column:c})}>{value.text}</button></td>)}</tr>)}</tbody></table></div>
     {sheet.truncated&&<p className="xlsx-limit">仅预览部分行列，完整内容请打开原文件。</p>}
-    <nav className="xlsx-tabs" role="tablist" aria-label="工作表" onKeyDown={navigateTabs}>{sheets.map((s,i)=><button role="tab" id={`${panelId}-tab-${i}`} aria-controls={`${panelId}-panel`} tabIndex={i===active?0:-1} aria-selected={i===active} key={i} onClick={()=>{setActive(i);setSelected(null);}}>{s.name}</button>)}</nav>
+    <SegmentedTabs className="xlsx-tabs" label="工作表" value={active}
+      options={sheets.map((sheet, value) => ({ value, label: sheet.name, id: `${panelId}-tab-${value}`, controls: `${panelId}-panel` }))}
+      onChange={value => { setActive(value); setSelected(null); }} />
   </>}</div>;
 }

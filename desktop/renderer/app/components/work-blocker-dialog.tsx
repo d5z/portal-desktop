@@ -51,7 +51,7 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
   const executor = app.work.agents.find(row => row.id === request.executor)?.name || ({ internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek' } as Record<string, string>)[request.executor] || request.executor || '执行器';
-  return <Dialog open busy={busy} className={styles.dialog} aria-labelledby="work-blocker-title" onClose={() => void answer('ignore')}>
+  return <Dialog open busy={busy} dismissOnBackdrop={false} className={styles.dialog} aria-labelledby="work-blocker-title" onClose={() => void answer('ignore')}>
     <header className={styles.header}><div><h2 id="work-blocker-title" ref={title} tabIndex={-1}>{request.title}</h2><p>{executor} · 任务执行受阻</p></div></header>
     <div className={styles.body}>
       <div className={styles.blockReason}><strong>受阻原因</strong><p>{request.reason}</p></div>

@@ -1,3 +1,4 @@
+import { shortcutAria, shortcutKeys, shortcutLabel, useShortcutBindings } from '../../shared/shortcuts';
 import { ChatHistoryPicker } from '../../shared/components/chat-history-picker';
 import { AnimatePresence } from "motion/react";
 import { DropdownMenuMotion } from "../../shared/components/animate-ui/dropdown-menu-motion";
@@ -20,6 +21,7 @@ export function Topbar({ model }: { model: AppModel }) {
   return app.startup === 'ready' ? <ReadyTopbar model={app} /> : null;
 }
 function ReadyTopbar({ model: app }: { model: AppModel }) {
+  const settingsKeys = shortcutKeys('settings', useShortcutBindings());
   const town = useModel(app.town);
   const [expanded, setExpanded] = useState(false),
     [help, setHelp] = useState(false);
@@ -196,10 +198,10 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                 <Icon name="chevron-right-20" className="options-portal-chevron" />
               </button>
               <button
-                id="client-settings-button"
+                id="client-settings-button" aria-keyshortcuts={shortcutAria(settingsKeys)}
                 onClick={() => void app.openClientSettings()}
               >
-                <Icon name="menu-settings" className="options-icon" /><span>设置</span><small>⌘ ,</small>
+                <Icon name="menu-settings" className="options-icon" /><span>设置</span>{settingsKeys[0] && <small>{shortcutLabel(settingsKeys[0])}</small>}
               </button>
               <button
                 id="options-help"

@@ -1,5 +1,3 @@
-import { AnimatePresence } from 'motion/react';
-import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { RichComposer, type RichComposerProps } from '../../shared/components/rich-composer';
 import { useModel } from '../../shared/hooks/use-model';
@@ -97,7 +95,7 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
   return <div ref={root} className="chat-composer" onFocus={() => setFocused(true)} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
   }}>
-    <AnimatePresence>{open && <DropdownMenuMotion ref={menu} className="composer-slash-menu" role="listbox" aria-label={mentioning ? 'Work 任务' : '斜杠功能'} id={id}>
+    {open && <div ref={menu} className="composer-slash-menu" role="listbox" aria-label={mentioning ? 'Work 任务' : '斜杠功能'} id={id}>
       {mentioning ? mentions.map(([taskId, title], index) =>
         <button key={taskId} className="composer-command-main" type="button" role="option" id={`${id}-${index}`} aria-selected={active === index}
           tabIndex={-1} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setSelected(index)} onClick={() => selectMention(index)}>
@@ -111,7 +109,7 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
         <span className="composer-menu-copy"><strong>{command.label}</strong></span>
       </button>{command.id === 'ui' && onExamples && <ComposerExamples onSelect={() => select('example')} option={{ id: `${id}-${index + 1}`, selected: active === index + 1, onHover: () => setSelected(index + 1) }}/>}</div>;
       })}
-    </DropdownMenuMotion>}</AnimatePresence>
+    </div>}
     <RichComposer {...props} editorExtensions={composerEditorExtensions} aria-controls={open ? id : undefined} aria-autocomplete="list" aria-activedescendant={open ? `${id}-${active}` : undefined}
       value={queueEdit?.text ?? state.draft} onCompositionStart={event => { setComposing(true); props.onCompositionStart?.(event); }}
       onCompositionEnd={event => { setComposing(false); compositionEndedAt.current = Date.now(); props.onCompositionEnd?.(event); }}

@@ -1,3 +1,4 @@
+import { readLlmResponse } from "./llm-response";
 import { cleanContent } from '../../shared/lib/clean-content';
 import { workTaskReferences } from '../../shared/lib/navigation';
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/types';
@@ -13,7 +14,7 @@ import { createSceneRuntime } from "./scene-runtime";
 import { HistoryCache, normalizeHistoryRows } from "./history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
 import { inCurrentScene, messageScene, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
-import type { ActivityEntry, ChatItem, ChatRuntime, ChatState, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
+import type { ActivityEntry, ChatItem, ChatRuntime, ChatState, ConfigResult, LlmConfig, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
 /**
  * Loom's streaming, replay and history protocol, independent of rendering.
@@ -119,16 +120,15 @@ function createStreamRuntime(state: any, options: any): any {
       new URL(input, location.href).pathname === "/api/chat/stream"
         ? await options.beforeSend?.(JSON.parse(init.body).message || "")
         : undefined;
-    // Keep a queued send bound to this frame's Being if settings change before
-    // it reaches the main-process proxy (including diagnostic sends).
-    if (location.protocol === "beings:" && init.method === "POST" && params.get("history_scope")) {
+    // Keep sends and model settings bound to this frame's Being during a connection change.
+    const path = new URL(input, location.href).pathname;
+    if (location.protocol === "beings:" && (init.method === "POST" || path.startsWith("/api/llm/")) && params.get("history_scope")) {
       const headers = new Headers(init.headers);
       headers.set("X-Portal-Being-Endpoint", params.get("history_scope")!);
-      if (new URL(input, location.href).pathname === "/api/chat/stream" && requestScene)
+      if (path === "/api/chat/stream" && requestScene)
         headers.set("X-Portal-Scene-Id", requestScene);
       init = { ...init, headers };
     }
-    const path = new URL(input, location.href).pathname;
     const chatSend = path.endsWith('/api/chat/stream') && init.method === 'POST';
     const traced = chatSend || path.endsWith('/api/stream/active') || path.endsWith('/api/stop');
     const startedAt = Date.now();
@@ -163,14 +163,6 @@ function createStreamRuntime(state: any, options: any): any {
       ...(RELAY_SECRET ? { "X-Relay-Secret": RELAY_SECRET } : {}),
     };
   }
-  async function readJsonResponse(res: any) {
-    const text = await res.text();
-    try {
-      return text ? JSON.parse(text) : {};
-    } catch {
-      return { error: text };
-    }
-  }
   let configStatusTimer: any = null,
     configReadRevision = 0;
   function setConfigStatus(text: any, className = "") {
@@ -186,7 +178,7 @@ function createStreamRuntime(state: any, options: any): any {
     changed();
     try {
       const res = await fetch(apiUrl("/api/llm/config"), { cache: "no-store" });
-      const cfg = await readJsonResponse(res);
+      const cfg = await readLlmResponse<LlmConfig>(res);
       if (!res.ok) throw new Error(cfg.error || "无法读取模型设置，请检查 Being 连接。");
       if (revision !== configReadRevision) return;
       state.config = cfg;
@@ -215,16 +207,23 @@ function createStreamRuntime(state: any, options: any): any {
         headers: configHeaders(),
         body: JSON.stringify(patch),
       });
-      const data = await readJsonResponse(res);
+      const data = await readLlmResponse<ConfigResult>(res);
       if (data.needs_key) {
         setConfigStatus(data.error || "请填写该服务商的 API 密钥。", "error");
-        return data;
+        return { ...data, ok: false, http_status: data.http_status || res.status };
       }
       if (!res.ok || !data.ok) {
+        if (data.rolled_back && data.config) {
+          state.config = data.config;
+          if (typeof patch.model === "string") state.beingModel.confirm(data.config);
+        }
         setConfigStatus(data.error || "设置未能保存，请稍后重试。", "error");
         return { ...data, ok: false, http_status: data.http_status || res.status };
       }
-      if (data.config) state.config = data.config;
+      if (data.config) {
+        state.config = data.config;
+        if (typeof patch.model === "string") state.beingModel.confirm(data.config);
+      }
       setConfigStatus(
         data.rolled_back ? "已恢复上次可用配置" : "设置已更新",
         "success",
@@ -541,7 +540,7 @@ function createStreamRuntime(state: any, options: any): any {
           cache: "no-store",
         });
         if (!res.ok) return;
-        const cfg = await readJsonResponse(res);
+        const cfg = await readLlmResponse<LlmConfig>(res);
         if (revision !== sbsConfigRevision) return sbsEnabled;
         if (typeof cfg.sbs_enabled !== "boolean") return;
         setSbsEnabled(cfg.sbs_enabled, false);

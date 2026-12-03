@@ -5,13 +5,13 @@ dialog {
   overflow: hidden;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   color: var(--text);
   box-shadow: 0 24px 100px #0003;
 }
 
 dialog::backdrop {
-  background: #0004;
+  background: var(--scrim-modal);
 }
 
 /* Constrain the flex form so only its body scrolls, with actions always reachable. */
@@ -57,7 +57,7 @@ dialog[open]:has(
 }
 
 .dialog-heading h2 {
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -94,7 +94,7 @@ form label:where(:not(.dsh-plugin-content *)),
 .dialog-body > label,
 .dialog-body .field-row label {
   display: block;
-  font-size: 12px;
+  font-size: var(--font-xs);
   margin: 18px 0 7px;
   color: var(--secondary);
 }
@@ -104,15 +104,15 @@ input:not([type='checkbox']):where(:not(.dsh-plugin-content *)) {
   border: 1px solid var(--line);
   color: var(--text);
   background: var(--control);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 10px 11px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   min-width: 0;
 }
 
 input::placeholder {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 /* Shared native select: the picker stays above dialogs and scroll containers. */
@@ -131,11 +131,11 @@ select {
   min-height: 34px;
   padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 18px;
   cursor: pointer;
 }
@@ -152,7 +152,7 @@ select:focus-visible {
 }
 
 select:disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
@@ -182,14 +182,14 @@ select::picker(select) {
   overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--control);
   color: var(--text);
   box-shadow:
     0 12px 36px #15251b24,
     0 2px 8px #15251b12;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 select option {
@@ -198,17 +198,11 @@ select option {
   gap: 12px;
   min-height: 34px;
   padding: 7px 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   line-height: 20px;
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
-}
-
-select option:checked {
-  background: var(--selected);
-  color: var(--text);
-  font-weight: 550;
 }
 
 select option:hover,
@@ -217,14 +211,20 @@ select option:focus-visible {
   outline: none;
 }
 
+select option:checked {
+  background: var(--theme-selected, var(--selected));
+  color: var(--theme-on-accent, var(--text));
+  font-weight: 550;
+}
+
 select option::checkmark {
   display: none;
 }
 
 .field-help {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
   margin: 7px 0;
 }
 
@@ -235,8 +235,8 @@ select option::checkmark {
 
 .picker button {
   border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
   white-space: nowrap;
   padding: 0 14px;
 }
@@ -262,12 +262,12 @@ select option::checkmark {
 }
 
 .switch-list strong {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
 }
 
 .switch-list small {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
@@ -277,8 +277,8 @@ input[type='checkbox']:where(
   appearance: none;
   width: 30px;
   height: 18px;
-  border-radius: 10px;
-  background: var(--muted);
+  border-radius: var(--radius-md);
+  background: var(--switch-track-off);
   position: relative;
   flex-shrink: 0;
   cursor: pointer;
@@ -293,15 +293,16 @@ input[type='checkbox']:where(
   position: absolute;
   left: 3px;
   top: 3px;
-  border-radius: 50%;
-  background: var(--bg);
+  border-radius: var(--radius-circle);
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
   transition: transform 0.15s;
 }
 
 input[type='checkbox']:where(
     :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
   ):checked {
-  background: var(--accent);
+  background: var(--switch-track-on);
 }
 
 input[type='checkbox']:where(
@@ -310,9 +311,16 @@ input[type='checkbox']:where(
   transform: translateX(12px);
 }
 
+input[type='checkbox']:where(
+    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
+  ):disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
 .form-error {
   color: var(--error);
-  font-size: 12px;
+  font-size: var(--font-xs);
   min-height: 16px;
   white-space: pre-wrap;
 }
@@ -330,12 +338,12 @@ input[type='checkbox']:where(
 }
 
 .dialog-footer > span {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
 .eyebrow {
-  font-size: 10px;
+  font-size: var(--font-2xs);
   letter-spacing: 1px;
   color: var(--muted);
 }
@@ -353,7 +361,7 @@ input[type='checkbox']:where(
   background: color-mix(in srgb, var(--secondary) 45%, transparent);
   border: 2px solid transparent;
   background-clip: padding-box;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {

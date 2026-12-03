@@ -6,13 +6,15 @@
   --work-sidebar-width: 232px;
   --work-inset: clamp(16px, 2.4vw, 32px);
   --work-control-height: 30px;
-  --work-control-radius: 7px;
-  --work-panel-radius: 11px;
+  --work-control-radius: var(--radius-sm);
+  --work-panel-radius: var(--radius-lg);
   --work-elevation: 0 1px 2px light-dark(#1819250b, #0003);
-  --work-canvas: light-dark(#f9f9fb, #1a1b1e);
+  --work-canvas: var(--theme-surface, light-dark(#f9f9fb, #1a1b1e));
   --work-reading-width: 760px;
   --work-divider: color-mix(in srgb, var(--line) 76%, var(--bg));
-  --work-subtle-surface: light-dark(var(--neutral-25), var(--neutral-900));
+  --work-board-card: var(--theme-card, light-dark(var(--neutral-0), var(--neutral-850)));
+  --work-focus-edge: color-mix(in srgb, var(--text) 27%, var(--line));
+  --work-subtle-surface: var(--theme-card, light-dark(var(--neutral-25), var(--neutral-900)));
   --work-running: light-dark(#8f610f, #e9b66b);
   --work-review: light-dark(#515ca3, #b1b9f2);
   --text-dim: var(--secondary);
@@ -29,7 +31,7 @@
   min-height: 0;
   flex-direction: column;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
   container: work / inline-size;
 
   :where(button, input, textarea) {
@@ -125,25 +127,7 @@
   padding: 0 4px;
 }
 .viewSwitch {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--work-control-radius);
-  background: var(--surface);
-}
-.header .viewSwitch button,
-.orchestrationDialog .viewSwitch button {
-  height: 28px;
-  padding-inline: 10px;
-  color: var(--secondary);
-  white-space: nowrap;
-
-  &[aria-pressed='true'] {
-    background: var(--selected);
-    color: var(--text);
-    font-weight: 600;
-  }
+  flex: none;
 }
 .header .workspaceLabel {
   min-width: 0;
@@ -189,9 +173,9 @@
   overflow: hidden;
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -235,7 +219,7 @@
   overflow: clip;
 }
 .sidebar {
-  --work-sidebar-surface: light-dark(#f3f3f5, var(--neutral-850));
+  --work-sidebar-surface: var(--theme-card, light-dark(#f3f3f5, var(--neutral-850)));
 
   position: relative;
   display: flex;
@@ -272,7 +256,7 @@
 }
 .work .sidebarBackdrop,
 .work .sidebarBackdrop:hover:not(:disabled) {
-  background: color-mix(in srgb, #000 18%, transparent);
+  background: var(--scrim-subtle);
 }
 .sidebarContent {
   display: flex;
@@ -297,7 +281,7 @@
   margin: 0;
   padding: 2px 8px 6px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 550;
 }
 .filters {
@@ -321,12 +305,12 @@
 .filters small {
   margin-left: auto;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 }
 .filters .unreadCount {
   padding: 1px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--selected);
   color: var(--text);
 }
@@ -394,7 +378,7 @@
   gap: 8px;
   margin: 0 0 12px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   overflow-wrap: anywhere;
 
   svg {
@@ -499,7 +483,7 @@
   margin: 6px 0 0;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--text);
   box-shadow: var(--popover-shadow);
@@ -514,9 +498,9 @@
     gap: 8px;
     padding: 6px 8px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
   small {
     margin-inline-start: auto;
@@ -551,7 +535,7 @@
   overflow: hidden;
   border-bottom: 1px solid var(--line);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -610,7 +594,7 @@
     border-radius: 0;
     background: transparent;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
   &:focus-within {
     outline: 2px solid var(--accent);
@@ -625,9 +609,9 @@
   margin: 0 auto 24px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .work .showMore {
   margin-inline-start: 8px;
@@ -639,7 +623,7 @@
   margin: 0;
   padding: 8px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .importPanel {
   display: flex;
@@ -660,13 +644,13 @@
 
   h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--font-lg);
     font-weight: 600;
   }
   p {
     margin: 6px 0 18px;
     color: var(--secondary);
-    line-height: 1.6;
+    line-height: var(--lh-body);
   }
 }
 .importToolbar {
@@ -685,7 +669,7 @@
   gap: 8px;
   margin-bottom: 12px;
   color: var(--secondary);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 
   strong {
@@ -715,7 +699,7 @@
   button {
     padding: 6px 8px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .work .importPanel input[type='checkbox'] {
@@ -757,7 +741,7 @@
   gap: 10px;
   min-height: 40px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 
   &:hover {
@@ -786,12 +770,12 @@
   small {
     margin-top: 4px;
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
   > span:last-child {
     flex: 0 0 auto;
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
   svg {
     flex-shrink: 0;
@@ -803,7 +787,7 @@
 
   time {
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
     font-variant-numeric: tabular-nums;
   }
 }
@@ -819,7 +803,7 @@
 
   span {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   button {
     min-height: var(--work-control-height);
@@ -840,7 +824,7 @@
   padding: 7px 10px;
   border-radius: var(--work-control-radius);
   background: var(--surface);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
 }
 .group h3 span {
@@ -849,15 +833,23 @@
   font-variant-numeric: tabular-nums;
 }
 .work .overviewRow {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-height: 40px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--work-control-radius);
   text-align: left;
+
+  &::after {
+    position: absolute;
+    inset: auto 10px 0;
+    border-bottom: 1px solid var(--line);
+    content: '';
+    pointer-events: none;
+  }
 
   &:focus-visible {
     outline-offset: -2px;
@@ -868,14 +860,14 @@
   flex: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 400;
 }
 .overviewRow > span,
 .overviewRow time {
   flex-shrink: 0;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 .overviewState {
   display: inline-flex;
@@ -945,7 +937,7 @@
   h2,
   h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 600;
   }
   header button {
@@ -967,11 +959,11 @@
     align-items: baseline;
     gap: 6px;
     padding-block: 5px;
-    line-height: 1.5;
+    line-height: var(--lh-ui);
   }
   dt {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   dd {
     min-width: 0;
@@ -982,8 +974,8 @@
   code {
     margin: 0;
     color: var(--secondary);
-    font-size: 11px;
-    line-height: 1.6;
+    font-size: var(--font-caption);
+    line-height: var(--lh-body);
     overflow-wrap: anywhere;
   }
 }
@@ -1032,9 +1024,9 @@
 .userMessage {
   @include chat-file-card.sent-colors;
 
-  --local-file-link-color: var(--neutral-0);
+  --local-file-link-color: var(--theme-on-accent, var(--neutral-0));
   --chat-message-surface: var(--chat-sent);
-  --chat-message-foreground: var(--neutral-0);
+  --chat-message-foreground: var(--theme-on-accent, var(--neutral-0));
   --chat-message-inset: var(--chat-blue-inset);
 
   display: flex;
@@ -1065,7 +1057,7 @@
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text);
 }
@@ -1118,7 +1110,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 9px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 
   svg {
     flex-shrink: 0;
@@ -1164,7 +1156,7 @@
   }
 }
 .bubble {
-  --chat-reading-text-size: var(--reading-size, 16px);
+  --chat-reading-text-size: var(--reading-size, var(--font-body));
   --chat-message-text-size: calc(var(--chat-reading-text-size) - 1px);
 
   @include chat-message.text(var(--chat-message-foreground, var(--chat-ink)));
@@ -1222,7 +1214,7 @@
   gap: 8px;
   padding: 12px 4px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .composerFrame {
   max-width: var(--work-reading-width);
@@ -1246,7 +1238,7 @@
   border-radius: calc(var(--work-panel-radius) - 1px) calc(var(--work-panel-radius) - 1px) 0 0;
   background: color-mix(in srgb, var(--selected) 40%, var(--work-board-card));
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 
   > span {
     overflow: hidden;
@@ -1297,7 +1289,7 @@
   outline: none;
   background: transparent;
   color: var(--text);
-  font: 15px/1.7 var(--font-sans, sans-serif);
+  font: var(--font-md) / var(--lh-reading) var(--font-sans, sans-serif);
   resize: none;
 }
 .composer :global(.tiptap) p {
@@ -1345,16 +1337,16 @@
   background: transparent;
   color: var(--secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .composerActions > span {
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 .composerActions button {
   min-height: 32px;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 .work .composerActions .send {
@@ -1364,7 +1356,7 @@
   align-items: center;
   justify-content: center;
   padding: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
 }
 .work .composerActions .send:disabled {
   background: var(--selected);
@@ -1383,27 +1375,27 @@
 .empty h2,
 .empty h3 {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 .empty p {
   max-width: 34ch;
   margin: 0;
   color: var(--secondary);
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
 }
 .empty button {
   margin-top: 12px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 .hint {
   margin: 0;
   padding: 8px 0;
   color: var(--secondary);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
 }
 .projects .hint {
   padding: 8px;
@@ -1412,8 +1404,8 @@
   margin: 0;
   padding-block: 8px;
   color: var(--error);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 .work > .error {
@@ -1422,7 +1414,7 @@
 .error button {
   margin-left: 10px;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1465,7 +1457,7 @@
     .pathButton {
       min-height: 25px;
       padding-inline: 3px;
-      font-size: 12px;
+      font-size: var(--font-xs);
     }
     .pathStep:last-child .pathArrow {
       display: none;
@@ -1509,19 +1501,19 @@
 
   h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--font-lg);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
   h2 small {
     margin-left: 8px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 400;
   }
   h3 {
     margin: 20px 0 8px;
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 600;
   }
   :where(button:not(.resultBody *), input:not([type='checkbox']), select, textarea) {
@@ -1578,7 +1570,7 @@
   border-inline-start: 2px solid var(--work-review);
   strong {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .workHomeHeader {
@@ -1595,7 +1587,7 @@
     width: 42px;
     height: 42px;
     margin: 0;
-    font-size: 20px;
+    font-size: var(--font-heading);
   }
   h2 {
     flex: 1 1 12ch;
@@ -1669,7 +1661,7 @@
   }
   p {
     margin: 0;
-    line-height: 1.6;
+    line-height: var(--lh-body);
   }
 }
 .goalActions,
@@ -1706,7 +1698,7 @@
   align-items: center;
   gap: 8px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .goalOverview,
 .taskSummary {
@@ -1744,15 +1736,15 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   color: var(--work-review);
   background: color-mix(in srgb, var(--work-review) 9%, var(--bg));
 }
 .goalPill {
   align-self: start;
   padding: 3px 7px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--radius-compact);
+  font-size: var(--font-xs);
   white-space: nowrap;
   background: var(--work-subtle-surface);
 }
@@ -1783,11 +1775,11 @@
     width: fit-content;
     cursor: pointer;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .work :is(.goalActions, .itemDetailActions, .itemStageControl) :is(button, select) {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .work .goalActions > .viewSwitch button {
   padding-inline: 9px;
@@ -1822,7 +1814,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -1845,7 +1837,7 @@
 }
 .work .criteriaHeading {
   padding: 8px 2px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
   small {
     color: var(--secondary);
@@ -1866,13 +1858,13 @@
 }
 .work .criterionRow {
   min-height: 38px;
-  line-height: 1.5;
-  font-size: 13px;
+  line-height: var(--lh-ui);
+  font-size: var(--font-sm);
 }
 .criterionId,
 .criterionLevel {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 500;
   color: var(--secondary);
 }
@@ -1889,7 +1881,7 @@
 .criterionLevel {
   padding: 1px 5px;
   background: var(--work-subtle-surface);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .criterionBody {
   margin: 0 12px 10px calc(3ch + 15px);
@@ -1897,7 +1889,7 @@
   border-inline-start: 2px solid var(--work-divider);
   max-width: 68ch;
   color: var(--secondary);
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 1.65;
   overflow-wrap: anywhere;
   small {
@@ -1939,7 +1931,7 @@
   > .goalProjectRow {
     padding: 8px;
     border: 1px solid var(--work-divider);
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: var(--bg);
     box-shadow: var(--work-elevation);
   }
@@ -1981,12 +1973,12 @@
   gap: 4px;
   overflow-wrap: anywhere;
   small {
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .goalListName {
   strong {
-    font-size: 15px;
+    font-size: var(--font-md);
   }
   small {
     overflow: hidden;
@@ -2003,7 +1995,7 @@
 .goalListProgress {
   align-self: center;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   progress {
     width: 100%;
@@ -2029,14 +2021,14 @@
   margin-bottom: 12px;
   h2 {
     margin: 0;
-    font-size: 19px;
+    font-size: var(--font-heading);
     line-height: 1.45;
     font-weight: 600;
   }
   h2 small {
     margin-inline-start: 6px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 400;
   }
 }
@@ -2054,7 +2046,7 @@
 
   > span {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .goalPanel .goalRowTitle {
@@ -2112,7 +2104,7 @@
 .editorGoal {
   margin: 0;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   overflow-wrap: anywhere;
 }
 .itemReceipt {
@@ -2213,7 +2205,7 @@
 
   h2 {
     margin: 0;
-    font-size: 21px;
+    font-size: var(--font-title);
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
@@ -2290,7 +2282,7 @@
   background: color-mix(in srgb, var(--surface) 34%, var(--bg));
 
   .itemDetailHeader h2 {
-    font-size: 16px;
+    font-size: var(--font-body);
   }
   .itemDetailLayout {
     gap: 12px;
@@ -2308,7 +2300,7 @@
   }
   .itemDetailToolbar :is(button, select) {
     min-height: 30px;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .taskSummary {
@@ -2410,11 +2402,11 @@
 
     h3 {
       margin: 0;
-      font-size: 14px;
+      font-size: var(--font-ui);
     }
     span {
       color: var(--secondary);
-      font-size: 12px;
+      font-size: var(--font-xs);
     }
   }
 }
@@ -2432,7 +2424,7 @@
 
   dt {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   dd {
@@ -2462,7 +2454,7 @@
 .planHistory {
   margin-top: 12px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 
   details {
     margin-top: 6px;
@@ -2479,9 +2471,9 @@
   align-items: center;
   gap: 7px;
   padding: 3px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-compact);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   list-style: none;
   cursor: pointer;
 
@@ -2522,8 +2514,8 @@ details[open] > .detailDisclosure > svg:last-child {
     align-items: center;
     gap: 6px;
     padding: 2px 5px;
-    border-radius: 6px;
-    font-size: 12px;
+    border-radius: var(--radius-compact);
+    font-size: var(--font-xs);
   }
   li + li::before {
     position: absolute;
@@ -2590,7 +2582,7 @@ details[open] > .detailDisclosure > svg:last-child {
   margin-top: 7px;
   padding: 8px;
   border: 1px solid var(--work-divider);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 .deliverySummary {
@@ -2639,8 +2631,8 @@ details[open] > .detailDisclosure > svg:last-child {
   flex-wrap: wrap;
   gap: 0 3px;
   color: var(--secondary);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: var(--font-caption);
+  line-height: var(--lh-heading);
 
   > * {
     white-space: nowrap;
@@ -2751,7 +2743,7 @@ details[open] > .detailDisclosure > svg:last-child {
 .itemDescription {
   max-width: 68ch;
   margin: 4px 0 0;
-  line-height: 1.6;
+  line-height: var(--lh-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2786,7 +2778,7 @@ details[open] > .detailDisclosure > svg:last-child {
   time {
     padding-top: 3px;
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -2808,7 +2800,7 @@ details[open] > .detailDisclosure > svg:last-child {
   width: 22px;
   height: 22px;
   border: 1px solid var(--work-divider);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--bg);
   color: var(--secondary);
   place-items: center;
@@ -2857,7 +2849,7 @@ details[open] > .detailDisclosure > svg:last-child {
   span {
     flex: none;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .taskListToolbar {
@@ -2904,7 +2896,7 @@ details[open] > .detailDisclosure > svg:last-child {
   padding: 4px 8px;
   border: 0;
   background: var(--work-subtle-surface);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
   text-align: start;
 
@@ -2925,7 +2917,7 @@ details[open] > .detailDisclosure > svg:last-child {
   }
   small {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
@@ -2971,7 +2963,7 @@ details[open] > .detailDisclosure > svg:last-child {
   display: grid;
   min-width: 0;
   gap: 2px;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
 
   strong {
     overflow-wrap: anywhere;
@@ -2987,7 +2979,7 @@ details[open] > .detailDisclosure > svg:last-child {
   align-items: center;
   gap: 5px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 .goalProjectRow > .taskList {
@@ -3000,7 +2992,7 @@ details[open] > .detailDisclosure > svg:last-child {
   align-items: center;
   gap: 4px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 @container (max-width: 440px) {
@@ -3039,7 +3031,7 @@ details[open] > .detailDisclosure > svg:last-child {
   }
   span {
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .resultInbox {
@@ -3071,7 +3063,7 @@ details[open] > .detailDisclosure > svg:last-child {
   min-height: 52px;
   padding: 8px var(--result-panel-inset);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
 
@@ -3091,7 +3083,7 @@ details[open] > .detailDisclosure > svg:last-child {
       inset-inline-end: 0;
       width: 6px;
       height: 6px;
-      border-radius: 50%;
+      border-radius: var(--radius-circle);
       background: var(--chat-action);
       content: '';
     }
@@ -3105,7 +3097,7 @@ details[open] > .detailDisclosure > svg:last-child {
 .resultText {
   position: relative;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3119,7 +3111,7 @@ details[open] > .detailDisclosure > svg:last-child {
   align-items: center;
   gap: 3px 10px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .resultPreview {
   padding: 0 var(--result-panel-inset) 16px;
@@ -3137,7 +3129,7 @@ details[open] > .detailDisclosure > svg:last-child {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .itemsPanel .moreResults {
@@ -3146,7 +3138,7 @@ details[open] > .detailDisclosure > svg:last-child {
 .resultBody {
   @include chat-message.tokens;
 
-  --chat-reading-text-size: var(--reading-size, 16px);
+  --chat-reading-text-size: var(--reading-size, var(--font-body));
   --local-file-link-color: var(--chat-link);
   --chat-message-inset: var(--chat-code-surface);
 
@@ -3199,7 +3191,7 @@ details[open] > .detailDisclosure > svg:last-child {
 }
 @container (max-width: 600px) {
   .itemDetailHeader h2 {
-    font-size: 18px;
+    font-size: var(--font-lg);
   }
   .itemDetailActions {
     display: contents;
@@ -3217,7 +3209,7 @@ details[open] > .detailDisclosure > svg:last-child {
   summary span {
     margin-inline-start: 8px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   form {
     display: grid;
@@ -3280,7 +3272,7 @@ details[open] > .detailDisclosure > svg:last-child {
   h3 {
     margin: 0;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 600;
   }
 }
@@ -3292,7 +3284,7 @@ details[open] > .detailDisclosure > svg:last-child {
 }
 .orchestrationStatus {
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
   line-height: 1.35;
   text-align: end;
 }
@@ -3300,7 +3292,7 @@ details[open] > .detailDisclosure > svg:last-child {
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--secondary);
 
   &:hover {
@@ -3337,10 +3329,10 @@ details[open] > .detailDisclosure > svg:last-child {
   gap: 8px;
   padding: 7px 9px;
   border: 1px solid var(--work-divider);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: var(--font-sm);
+  line-height: var(--lh-heading);
   overflow-wrap: anywhere;
 
   strong {
@@ -3350,7 +3342,7 @@ details[open] > .detailDisclosure > svg:last-child {
     display: block;
     margin-top: 1px;
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
     line-height: 1.35;
   }
 
@@ -3387,9 +3379,9 @@ details[open] > .detailDisclosure > svg:last-child {
     align-items: center;
     gap: 6px;
     padding: 2px 5px;
-    border-radius: 5px;
+    border-radius: var(--radius-compact);
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
     transition:
       background-color 180ms ease,
       color 180ms ease;
@@ -3416,7 +3408,7 @@ details[open] > .detailDisclosure > svg:last-child {
   display: grid;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: color-mix(in srgb, var(--flow-ink) 9%, var(--bg));
   color: var(--flow-ink);
   place-items: center;
@@ -3456,7 +3448,7 @@ details[open] > .detailDisclosure > svg:last-child {
   position: absolute;
   inset: -3px;
   border: 1px solid var(--flow-ink);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   pointer-events: none;
   content: '';
   animation: work-flow-return 680ms ease-out both;
@@ -3671,7 +3663,7 @@ details[open] > .detailDisclosure > svg:last-child {
     height: 36px;
     background: var(--bg);
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 500;
   }
   th:first-child {
@@ -3708,7 +3700,7 @@ details[open] > .detailDisclosure > svg:last-child {
 .artifactVersion,
 .artifactTime {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -3764,7 +3756,7 @@ details[open] > .detailDisclosure > svg:last-child {
   }
   .artifactTable tbody .artifactSource {
     padding-inline-start: 34px;
-    font-size: 12px;
+    font-size: var(--font-xs);
 
     button {
       min-height: 28px;
@@ -3881,7 +3873,7 @@ button.orchestrationLabel {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 10px 20px;
   margin: 10px 0 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
 
   > div {
     min-width: 0;
@@ -3932,7 +3924,7 @@ button.orchestrationLabel {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
   svg {
     color: var(--secondary);
@@ -3963,7 +3955,7 @@ button.orchestrationLabel {
   min-width: 0;
   padding: 10px 12px 8px;
   border: 1px solid var(--work-divider);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   text-align: start;
   strong {
@@ -3972,7 +3964,7 @@ button.orchestrationLabel {
     overflow: hidden;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
-    font-size: 13px;
+    font-size: var(--font-sm);
     line-height: 1.35;
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -3984,7 +3976,7 @@ button.orchestrationLabel {
   width: 27px;
   height: 27px;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--stage-color) 11%, var(--bg));
 }
 .nodeDescription,
@@ -3994,7 +3986,7 @@ button.orchestrationLabel {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 .nodeDescription {
   grid-area: description;
@@ -4003,10 +3995,10 @@ button.orchestrationLabel {
   grid-area: stage;
   justify-self: start;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--stage-color) 8%, var(--bg));
   color: var(--stage-color);
-  font-size: 10px;
+  font-size: var(--font-2xs);
   white-space: nowrap;
 }
 .nodeOwner {
@@ -4026,7 +4018,7 @@ button.orchestrationLabel {
   border-top: 1px solid var(--work-divider);
   h4 {
     margin: 0 0 4px;
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 550;
     small {
       margin-left: 4px;
@@ -4043,12 +4035,12 @@ button.orchestrationLabel {
   width: 100%;
   padding: 7px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   strong {
     order: -1;
     flex: 1;
     min-width: 0;
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
   .nodeGlyph,
   .nodeDescription {
@@ -4065,14 +4057,14 @@ button.orchestrationLabel {
   padding-block: 9px;
   border-block: 1px solid var(--line);
   summary {
-    font-size: 14px;
+    font-size: var(--font-ui);
     font-weight: 600;
     cursor: pointer;
   }
   small {
     margin-inline-start: 6px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 400;
   }
   label {
@@ -4081,14 +4073,14 @@ button.orchestrationLabel {
     gap: 3px;
     margin-top: 10px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   select {
     min-width: 0;
     max-width: 100%;
     padding: 4px 8px;
     border: 1px solid var(--line);
-    border-radius: 5px;
+    border-radius: var(--radius-compact);
     background: var(--bg);
     color: var(--text);
   }
@@ -4118,15 +4110,15 @@ button.orchestrationLabel {
   p {
     margin-block: 6px;
     color: var(--secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   pre {
     max-height: 320px;
     overflow: auto;
     padding: 8px 0;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    font: 12px / 1.6 var(--mono);
+    border-radius: var(--radius-compact);
+    font: var(--font-xs) / var(--lh-body) var(--mono);
     tab-size: 4;
     span {
       display: block;
@@ -4157,7 +4149,7 @@ button.orchestrationLabel {
   min-height: 34px;
   gap: 2px;
   padding-inline-end: 6px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   &:hover {
     background: var(--hover);
   }
@@ -4200,7 +4192,7 @@ button.orchestrationLabel {
   }
   > small {
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
     font-variant-numeric: tabular-nums;
   }
 }
@@ -4216,8 +4208,8 @@ button.orchestrationLabel {
   gap: 2px;
   min-height: 24px;
   padding: 0 5px;
-  border-radius: 5px;
-  font-size: 11px;
+  border-radius: var(--radius-compact);
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
   color: var(--secondary);
   &[data-attention] {
@@ -4240,7 +4232,7 @@ button.orchestrationLabel {
     align-items: center;
     gap: 7px;
     padding: 6px;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     text-align: start;
   }
   button[aria-current='page'] {
@@ -4259,12 +4251,12 @@ button.orchestrationLabel {
     text-overflow: ellipsis;
   }
   strong {
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 500;
   }
   small {
     color: var(--secondary);
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
 }
 .itemsPanel .projectTaskGroup h3 button {
@@ -4278,7 +4270,7 @@ button.orchestrationLabel {
 .projectTaskGroup {
   padding: 5px;
   border: 1px solid var(--work-divider);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: var(--work-elevation);
   .taskList {
@@ -4293,11 +4285,11 @@ button.orchestrationLabel {
 }
 .itemsPanel .projectTaskGroup .taskList button {
   min-height: 42px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 .branchName {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-caption);
   overflow-wrap: anywhere;
 }
 
@@ -4308,7 +4300,7 @@ button.orchestrationLabel {
 .projectEmpty {
   margin: 8px;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .projectTreeHeader button[aria-expanded='true'] svg {
   transform: rotate(90deg);
@@ -4318,46 +4310,6 @@ button.orchestrationLabel {
 }
 .projectDisclosure {
   overflow: clip;
-}
-.itemsPanel .viewSwitch {
-  position: relative;
-  display: inline-grid;
-  isolation: isolate;
-  grid-template-columns: repeat(2, minmax(48px, 1fr));
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--work-subtle-surface);
-  border: 1px solid var(--work-divider);
-  &::before {
-    position: absolute;
-    z-index: -1;
-    inset: 3px auto 3px 3px;
-    width: calc(50% - 3px);
-    border-radius: 999px;
-    background: var(--bg);
-    box-shadow: 0 1px 3px rgb(0 0 0 / 11%);
-    content: '';
-  }
-  &[data-topology='true']::before {
-    transform: translateX(100%);
-  }
-  button {
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    gap: 4px;
-    min-height: 26px;
-    padding: 3px 9px;
-    border: 0;
-    border-radius: 999px;
-    color: var(--secondary);
-    background: transparent;
-    font-size: 12px;
-  }
-  button[data-state='checked'] {
-    color: var(--text);
-    font-weight: 600;
-  }
 }
 .taskListHeading {
   align-items: center;
@@ -4376,8 +4328,7 @@ button.orchestrationLabel {
   .projectDisclosure[data-state='closed'] {
     animation: conceal-project 120ms ease-in;
   }
-  .projectTreeHeader button[aria-expanded] svg,
-  .itemsPanel .viewSwitch::before {
+  .projectTreeHeader button[aria-expanded] svg {
     transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 }

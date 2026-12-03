@@ -19,14 +19,14 @@ html[data-platform='darwin'] .topbar {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text);
   letter-spacing: 0.2px;
 }
 
 body[data-view] #conversation-name {
   display: inline;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text);
   max-width: 240px;
 }
@@ -34,7 +34,7 @@ body[data-view] #conversation-name {
 .connection-light {
   width: 4px;
   height: 4px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--muted);
   -webkit-app-region: no-drag;
 }
@@ -65,7 +65,7 @@ body[data-view] #conversation-name {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   cursor: pointer;
   color: var(--secondary);
 }
@@ -99,7 +99,7 @@ body[data-view] #conversation-name {
   background: var(--control);
   padding: 7px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 10px 38px #00000014;
 }
 
@@ -109,9 +109,9 @@ body[data-view] #conversation-name {
   align-items: center;
   width: 100%;
   padding: 8px 11px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   text-align: left;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -120,7 +120,7 @@ body[data-view] #conversation-name {
 }
 
 .options-menu small {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--muted);
 }
 
@@ -133,7 +133,7 @@ body[data-view] #conversation-name {
 .options-menu #client-version {
   display: block;
   padding: 9px 11px 4px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .scene-ribbon {
@@ -157,14 +157,14 @@ body[data-view='chat'].has-topic .scene-ribbon {
 
 .scene-place #scene-location {
   font-family: inherit !important;
-  font-size: 12px !important;
-  line-height: 1.6 !important;
+  font-size: var(--font-xs) !important;
+  line-height: var(--lh-body) !important;
   color: var(--secondary);
   max-width: 400px !important;
 }
 
 #toggle-companion {
-  font-size: 11px;
+  font-size: var(--font-caption);
   white-space: nowrap;
 }
 
@@ -215,7 +215,7 @@ body[data-view='chat'].has-topic .scene-ribbon {
 #place-panel #view-title {
   display: block;
   font:
-    500 20px/28px 'Being Noto Sans SC',
+    500 var(--font-heading) / 28px 'Being Noto Sans SC',
     var(--font-sans);
   letter-spacing: -0.3px;
   margin: 0;
@@ -289,18 +289,18 @@ body[data-view='chat'].has-topic .scene-ribbon {
 }
 
 .companion-heading h2 {
-  font-size: 18px;
+  font-size: var(--font-lg);
   margin: 0;
 }
 
 .shared-object h3 {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
 #scene-object-text {
   max-height: 155px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   padding: 9px 12px;
   background: var(--bg);
 }
@@ -322,47 +322,6 @@ body[data-view='chat'].has-topic .scene-ribbon {
   padding-top: 11px;
 }
 
-#chat-search-panel {
-  width: min(500px, calc(100vw - 32px));
-  border-radius: 14px;
-}
-
-.chat-search-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-#chat-search-input {
-  background: transparent;
-  border: 0;
-  font-size: 14px;
-}
-
-#chat-search-results {
-  max-height: 50vh;
-  overflow: auto;
-  padding-top: 8px;
-}
-
-.chat-search-result {
-  display: block;
-  width: 100%;
-  padding: 10px;
-  border-radius: 7px;
-  font-size: 12px;
-  text-align: left;
-  color: var(--secondary);
-  line-height: 1.7;
-}
-
-#chat-search-status {
-  font-size: 12px;
-  color: var(--muted);
-  padding: 0 10px;
-  margin: 10px 0 0;
-}
-
 @media (max-width: 640px) {
   .topbar {
     padding: 0 12px;
@@ -374,11 +333,11 @@ body[data-view='chat'].has-topic .scene-ribbon {
   .pair-name {
     justify-content: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   body[data-view] #conversation-name {
-    font-size: 12px;
+    font-size: var(--font-xs);
     max-width: 180px;
   }
 
@@ -414,7 +373,7 @@ body[data-view='chat'].has-topic .scene-ribbon {
   min-height: 26px;
   margin: 4px 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-caption);
   flex-wrap: wrap;
 }
 
@@ -458,7 +417,7 @@ body[data-view='chat'].has-topic .scene-ribbon {
 #town-updates {
   margin-left: auto;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #town-send-form {
@@ -471,12 +430,12 @@ body[data-view='chat'].has-topic .scene-ribbon {
   min-height: 150px;
   max-height: 40vh;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 14px;
   background: var(--control);
   color: var(--text);
   font: inherit;
-  line-height: 1.7;
+  line-height: var(--lh-reading);
 }
 
 #town-send-content:focus-visible {

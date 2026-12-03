@@ -41,14 +41,14 @@ try {
   });
   const settings = page.locator('#client-settings-dialog');
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
-  await settings.getByRole('tab', { name: '云端', exact: true }).click();
+  await settings.getByRole('radio', { name: '云端', exact: true }).click();
   await settings.getByRole('button', { name: '查看 Mixed Runtime 详情', exact: true }).click();
   assert(await settings.getByRole('button', { name: '连接', exact: true }).isVisible(), 'Dual-runtime kits keep their cloud connector details');
   assert((await page.evaluate(() => localKitFixture.detailReads)) > 0);
   assert.equal(await settings.getByRole('button', { name: '安装', exact: true }).count(), 0, 'A cloud connector cannot be sent to the local installer');
   assert.deepEqual(await page.evaluate(() => localKitFixture.prepared), []);
   await settings.getByRole('button', { name: '返回应用', exact: true }).click();
-  await settings.getByRole('tab', { name: '本地', exact: true }).click();
+  await settings.getByRole('radio', { name: '本地', exact: true }).click();
   assert.equal(await settings.getByRole('button', { name: '查看 Mixed Runtime 详情', exact: true }).count(), 0);
   console.log('PASS: cloud connector runtime labels do not route it through the local installer.');
   await page.close();

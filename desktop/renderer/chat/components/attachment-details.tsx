@@ -43,7 +43,7 @@ export function AttachmentDetails({part, endpoint, dismissMenu}: {part: Attachme
       if (!loaded) void load();
     }}>查看解析内容</button>
     {open && createPortal(<Dialog className="attachment-details attachment-details-dialog" open onClose={close}
-      aria-label="解析内容" dismissOnBackdrop>
+      aria-label="解析内容">
       <header>
         <div><strong>解析内容</strong><small title={part.name}>{part.name}</small></div>
         <button type="button" aria-label="关闭解析内容" onClick={close}><Icon name="chat-close" width="16" height="16" /></button>

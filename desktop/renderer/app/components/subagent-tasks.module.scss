@@ -1,6 +1,6 @@
 .panel {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 .body {
   flex: 1;
@@ -18,11 +18,11 @@
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .overview strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
 }
 .overviewError {
@@ -41,7 +41,7 @@
   padding: 12px 8px;
   margin-bottom: 4px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   text-align: left;
   transition:
@@ -65,7 +65,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
 }
 .taskIcon {
@@ -79,7 +79,7 @@
 .status,
 .task small {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .task small {
   padding-top: 3px;
@@ -102,8 +102,8 @@
 }
 .taskTitle {
   margin: 0 0 8px;
-  font-size: 16px;
-  line-height: 1.5;
+  font-size: var(--font-body);
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
 }
 .detailStatus {
@@ -113,7 +113,7 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 .phase {
@@ -151,12 +151,12 @@
 }
 .panel h3 {
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
 }
 .panel h4 {
   margin: 12px 0 6px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 500;
   color: var(--secondary);
 }
@@ -164,17 +164,17 @@
   margin: 0;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-soft);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 12px/1.7 var(--font-mono, monospace);
+  font: var(--font-xs) / var(--lh-reading) var(--font-mono, monospace);
 }
 .result {
   margin-top: 24px;
 }
 .markdown {
-  line-height: 1.7;
+  line-height: var(--lh-reading);
   overflow-wrap: anywhere;
 }
 .markdown > :first-child {
@@ -211,17 +211,17 @@
   gap: 8px;
   min-width: 0;
   color: var(--secondary);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 .stepHeading strong {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 .stepHeading time {
   margin-left: auto;
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -244,7 +244,7 @@
 }
 .stepContent > small {
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 .stepContent > .markdown {
   margin-top: 8px;
@@ -268,7 +268,7 @@
   list-style: none;
   color: var(--secondary);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 .panel summary::-webkit-details-marker {
   display: none;
@@ -293,7 +293,7 @@
 .panel summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .processSummary > span {
   min-width: 0;
@@ -301,7 +301,7 @@
 }
 .processSummary > small {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 }
 .steps {
@@ -326,7 +326,7 @@
 .panel .markdown h2,
 .panel .markdown h3 {
   margin: 20px 0 8px;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 @media (prefers-reduced-motion: reduce) {
   .panel summary > svg:last-child {

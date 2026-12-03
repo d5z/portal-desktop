@@ -1,3 +1,4 @@
+import { EmptyResults } from '../shared/components/empty-results';
 import { SmallMenuDetails } from '../shared/components/small-menu-details';
 import { WorkspaceDrawer, DrawerPresence } from "../shared/components/workspace-drawer";
 import iconStyles from './icon.module.scss';
@@ -87,13 +88,53 @@ export function PluginCard({ model, plugin, embedded = false, beforeOpen }: { mo
 
 export function PluginCommands({ model }: { model: PluginsModel }) {
   const plugins = useModel(model), [query, setQuery] = useState('');
+  const [activeKey, setActiveKey] = useState<string>();
+  const list = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const commands = plugins.library.plugins.filter(p => p.enabled).flatMap(p => (p.manifest.contributes.commands || []).map(command => ({ ...command, plugin: p.manifest })));
-  useEffect(() => { if (plugins.commandsOpen) setQuery(''); }, [plugins.commandsOpen]);
-  return <Dialog id="plugin-commands" open={plugins.commandsOpen} onClose={() => plugins.showCommands(false)} aria-label="插件命令" dismissOnBackdrop>
-    <h2>插件命令</h2><input autoFocus type="search" aria-label="搜索插件命令" placeholder="搜索插件命令…" value={query} onChange={e => setQuery(e.target.value)} />
-    <div className="plugin-command-list">{commands.filter(c => `${c.plugin.name} ${c.title}`.toLowerCase().includes(query.toLowerCase())).map(c =>
-      <button className="secondary" key={`${c.plugin.id}:${c.id}`} onClick={() => plugins.open(c.plugin.id, c.view, c.id)}>{c.plugin.name} · {c.title}</button>)}</div>
-    {!commands.length && <p>启用带有命令的插件后，命令会显示在这里。</p>}
+  const term = query.trim().toLocaleLowerCase();
+  const matches = commands
+    .filter(command => `${command.plugin.name} ${command.title}`.toLocaleLowerCase().includes(term))
+    .map(command => ({ ...command, key: `${command.plugin.id}:${command.id}` }));
+  const active = matches.findIndex(command => command.key === activeKey);
+  useEffect(() => {
+    if (!plugins.commandsOpen) {
+      setQuery('');
+      setActiveKey(undefined);
+    }
+  }, [plugins.commandsOpen]);
+  return <Dialog id="plugin-commands" data-ui-dialog-motion="none" open={plugins.commandsOpen} onClose={() => plugins.showCommands(false)} aria-label="插件命令">
+    <h2>插件命令</h2>
+    <input ref={searchInput} autoFocus type="search" role="combobox" aria-label="搜索插件命令" placeholder="搜索插件命令…"
+      aria-autocomplete="list" aria-expanded={plugins.commandsOpen && matches.length > 0} aria-controls="plugin-command-options"
+      aria-activedescendant={active >= 0 ? `plugin-command-option-${active}` : undefined} value={query}
+      onChange={event => { setQuery(event.target.value); setActiveKey(undefined); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !matches.length) return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          if (event.repeat) return;
+          const command = matches[active < 0 ? 0 : active];
+          plugins.open(command.plugin.id, command.view, command.id);
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const next = event.key === 'ArrowDown' ? Math.min(active + 1, matches.length - 1)
+            : active < 0 ? matches.length - 1 : Math.max(active - 1, 0);
+          setActiveKey(matches[next].key);
+          list.current?.children.item(next)?.scrollIntoView({ block: 'nearest' });
+        }
+      }} />
+    <div ref={list} id="plugin-command-options" className="plugin-command-list" role="listbox" aria-label="匹配的插件命令" hidden={!matches.length}>
+      {matches.map((command, index) => (
+        <button type="button" role="option" id={`plugin-command-option-${index}`} aria-selected={index === active} tabIndex={-1}
+          key={command.key} onClick={() => plugins.open(command.plugin.id, command.view, command.id)}>
+          <span>{command.title}</span><small>{command.plugin.name}</small>
+        </button>
+      ))}
+    </div>
+    {!commands.length ? <EmptyResults compact title="暂无插件命令" description="启用带有命令的插件后，命令会显示在这里。" />
+      : !matches.length && <EmptyResults compact title="没有匹配的命令" description="试试命令或插件名称。"
+        action={{ label: '清除搜索', onClick: () => { setQuery(''); setActiveKey(undefined); searchInput.current?.focus(); } }} />}
     <button className="secondary" onClick={() => plugins.showCommands(false)}>关闭</button>
   </Dialog>;
 }

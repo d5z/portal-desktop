@@ -4,7 +4,7 @@
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: var(--overlay-backdrop);
+  background: var(--scrim-modal);
   align-items: center;
   justify-content: center;
 }
@@ -45,13 +45,13 @@
 }
 
 #soul-name {
-  font-size: 24px;
+  font-size: var(--font-xl);
   font-weight: 600;
   margin-bottom: 4px;
 }
 
 #soul-role {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-dim);
   text-transform: uppercase;
   letter-spacing: 2px;
@@ -61,9 +61,9 @@
 #soul-quote {
   font-style: italic;
   color: var(--text-dim);
-  font-size: 14px;
+  font-size: var(--font-ui);
   margin-bottom: 18px;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 #soul-stats {
@@ -81,7 +81,7 @@
   min-width: 0;
   padding: 8px 6px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface-tint);
 }
 
@@ -90,25 +90,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-family: var(--mono);
 }
 
 .soul-stat .label {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: var(--font-2xs);
   text-transform: uppercase;
   letter-spacing: 1px;
 }
 
 #soul-born {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
   font-family: var(--mono);
 }
 
 #soul-status {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--green);
   margin-top: 4px;
 }
@@ -138,7 +138,7 @@
 #status-dot {
   width: 9px;
   height: 9px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--text-muted);
   flex-shrink: 0;
   transition: background 0.3s;
@@ -193,11 +193,11 @@
   height: 28px;
   padding: 0 9px 0 7px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-dim);
   cursor: pointer;
-  font: 600 10px/1 var(--mono);
+  font: 600 var(--font-2xs) / 1 var(--mono);
   letter-spacing: 1px;
   transition: var(--transition-fast);
 }
@@ -278,7 +278,7 @@
    became the SBS switch. Keeping a pointer cursor / hover accent here would
    promise a click that does nothing. */
 #being-name {
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
   color: var(--text);
   transition: var(--transition-fast);
@@ -287,5 +287,5 @@
   align-items: center;
   padding: 0 10px;
   margin-left: -10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }

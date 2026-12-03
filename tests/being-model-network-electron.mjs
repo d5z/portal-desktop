@@ -83,14 +83,14 @@ try {
   const cdp=await page.context().newCDPSession(page); await cdp.send('Network.enable');
   cdp.on('Network.responseReceived', ({response})=>{if(response.url.startsWith('beings://'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.reload();
-  await page.getByRole('heading',{name:'being-only',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Being only',exact:true}).waitFor();
   const raw = await page.evaluate(async(endpoint)=>{
     const response=await fetch('beings://chat/api/llm/keys',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json','X-Portal-Being-Endpoint':endpoint},body:JSON.stringify({route:'openai',api_key:'fixture-key'})});
     return {status:response.status,type:response.headers.get('content-type'),body:await response.text()};
   }, endpoint);
   assert.deepEqual(raw,{status:429,type:'text/plain',body:'fixture raw key rejection'});
   assert.equal(await page.evaluate(()=>typeof window.beings.beingModelConfig),'undefined');
-  await page.getByRole('button',{name:'subagent',exact:true}).click();
+  await page.getByRole('tab',{name:'subagent',exact:true}).click();
   assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
   const checkedDefault=page.waitForRequest(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.method()==='POST');
   const verifiedDefault=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.status()===200);
@@ -101,11 +101,11 @@ try {
   const configFile=path.join(root,'desktop-portal.toml');
   const defaultConfig=await readFile(configFile,'utf8');
   assert.match(defaultConfig,/glm5.3flash/);
-  await page.getByRole('button',{name:'Being 模型',exact:true}).click();
+  await page.getByRole('tab',{name:'Being 模型',exact:true}).click();
   await page.getByRole('button',{name:'高',exact:true}).click();
   await page.getByText('Being 模型已更新',{exact:true}).waitFor();
   assert.equal(await readFile(configFile,'utf8'),defaultConfig,'Being changes must not modify the default subagent');
-  await page.getByRole('button',{name:'subagent',exact:true}).click();
+  await page.getByRole('tab',{name:'subagent',exact:true}).click();
   await page.getByLabel('模型来源',{exact:true}).selectOption('custom');
   await page.getByLabel('接口地址',{exact:true}).fill('https://custom.example/v1');
   await page.getByLabel('模型名称',{exact:true}).fill('custom-model');

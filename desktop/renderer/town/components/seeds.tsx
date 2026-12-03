@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { SmallMenuDetails } from '../../shared/components/small-menu-details';
 import { catalogPage } from '../models/pagination';
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +9,9 @@ import { validPlaceTarget } from "../../shared/lib/navigation";
 import { DetailError } from "./catalog";
 import { Markdown } from "../../shared/components/markdown";
 import { ReadingActions } from "./reading-actions";
+import { Icon } from "../../shared/icons/icon";
 
+const emptySeedFilters: SeedFilters = { q: "", domain: "", tag: "", kit: "", lifecycle: "" };
 const states: Record<string, string> = { seed: "生长中", stale: "待更新", superseded: "已被替代" };
 const author = (data: Data) => str(data.display_name) || str(data.display).replace(/\s*\(t_[\w-]+\)$/, "") || "未命名 Being";
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item)) : [];
@@ -30,6 +33,7 @@ export function SeedSearch({ town }: { town: TownModel }) {
     return () => document.removeEventListener("click", outside);
   }, []);
   const active = Object.values(town.seedFilters).some(Boolean);
+  const extraFilters = Object.entries(town.seedFilters).some(([key, value]) => key !== "q" && value);
   return (
     <form className="seed-search" onSubmit={event => {
       event.preventDefault();
@@ -39,7 +43,9 @@ export function SeedSearch({ town }: { town: TownModel }) {
       <input type="search" aria-label="搜索种子" placeholder="搜索种子、领域或经验…" maxLength={300}
         value={filters.q} onChange={event => setFilters({ ...filters, q: event.target.value })} />
       <SmallMenuDetails className="seed-filter-menu" surfaceClassName="seed-filter-fields" ref={more}
-        summary={`筛选${Object.entries(town.seedFilters).some(([key, value]) => key !== "q" && value) ? " · 已设置" : ""}`} onKeyDown={event => {
+        summary={<>筛选{extraFilters && <span className="seed-filter-status"> · 已设置</span>}</>}
+        summaryProps={extraFilters ? { "aria-label": "筛选 · 已设置" } : undefined}
+        onKeyDown={event => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
         if (event.target instanceof Element && event.target.closest("select:open")) return;
@@ -58,19 +64,29 @@ export function SeedSearch({ town }: { town: TownModel }) {
         <button className="secondary" type="submit">应用筛选</button>
       </SmallMenuDetails>
       <button className="secondary" type="submit">搜索</button>
-      {active && <button className="text-button" type="button" onClick={() => town.filterSeeds({ q: "", domain: "", tag: "", kit: "", lifecycle: "" })}>清除筛选</button>}
+      {active && <button className="seed-search-clear text-button" type="button" aria-label="清除筛选" title="清除筛选"
+        onClick={() => town.filterSeeds({ ...emptySeedFilters })}>
+        <Icon name="chat-close" width="14" height="14" />
+        <span>清除筛选</span>
+      </button>}
     </form>
   );
 }
 
 export function SeedGarden({ town, data }: { town: TownModel; data: Data }) {
   const { items: seeds, total } = catalogPage(town, data);
+  const filtered = Object.values(town.seedFilters).some(value => value.trim());
   return <>
     <div className="seed-intro">
       <p>{town.seedFilters.kit ? `${town.seedFilters.kit} · 经验墙` : "把走过的弯路，留成下一次的路标。"}</p>
       <span className="card-meta">{total} 颗种子</span>
     </div>
-    {!seeds.length ? <div className="feed-empty"><strong>这里还没有种子</strong><p>试试其他关键词或筛选条件。</p></div> : (
+    {!seeds.length ? <EmptyResults
+      title={filtered ? "没有匹配的种子" : "种子花园暂无种子"}
+      description={filtered ? "换个关键词，或清除筛选查看全部种子。" : "Being 分享经验种子后，会显示在这里。"}
+      icon={filtered ? undefined : "rail-seeds"}
+      action={filtered ? { label: "清除筛选", onClick: () => town.filterSeeds({ ...emptySeedFilters }) } : undefined}
+    /> : (
       <div className="catalog-split seed-garden">
         <div className="catalog-list" aria-label="种子列表">
           {seeds.map(seed => <button key={str(seed.id)} className={`catalog-item${town.selectedId === seed.id ? " selected" : ""}`}

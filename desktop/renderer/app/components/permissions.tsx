@@ -154,7 +154,7 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
     event.preventDefault();
   }
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
-  return <Dialog key={id} id="tool-approval-dialog" open={Boolean(id)} busy={busy} onClose={() => void answer('dismiss')} onKeyDownCapture={guardActivation} className={styles.dialog} aria-labelledby="tool-approval-title">
+  return <Dialog key={id} id="tool-approval-dialog" open={Boolean(id)} busy={busy} dismissOnBackdrop={false} onClose={() => void answer('dismiss')} onKeyDownCapture={guardActivation} className={styles.dialog} aria-labelledby="tool-approval-title">
     <header className={styles.header}>
       <span className={styles.headerIcon}><PermissionIcon/></span><div><h2 id="tool-approval-title">此操作需要你的允许</h2><p>{request?.title} · {request?.scope === 'turn' ? '授权有效期为当前执行轮次' : '仅对当前这一次调用生效'}</p></div>
       <button type="button" aria-label="关闭" aria-disabled={busy} data-approval-action="close" onClick={event => void answer('close', event)}>×</button>

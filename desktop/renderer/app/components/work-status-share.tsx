@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { workStatusSummary, type WorkAssignee, type WorkItem } from '../../../shared/work';
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
+import { EmptyResults } from '../../shared/components/empty-results';
 import { Dialog } from '../../shared/components/dialog';
 import styles from './work.module.scss';
 
@@ -66,6 +67,8 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
           {townId && townId === self ? <p className={styles.hint}>请选择其他 Being。</p>
             : exact?.display ? <p className={styles.hint}>{exact.display}</p>
               : directoryStatus && <p role="status" className={styles.hint}>{directoryStatus}</p>}
+          {term && townId !== self && !eligible && !directoryStatus && !matches.length &&
+            <EmptyResults compact title="没有匹配的收件人" description="换个显示名，或输入完整的 Town ID。" />}
           {!!matches.length && <ul className={styles.shareMatches} aria-label="通讯录匹配项">
             {matches.map(contact => <li key={contact.townId}><button type="button" disabled={busy} onClick={() => setQuery(contact.townId)}>
               <span>{contact.display || contact.townId}</span>{contact.display && <small>{contact.townId}</small>}

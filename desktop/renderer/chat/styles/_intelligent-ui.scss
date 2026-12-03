@@ -4,7 +4,7 @@
 .intelligent-ui {
   margin: 12px 0;
   border: 1px solid var(--border, #38404a);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   overflow: hidden;
   text-align: left;
   min-width: 0;
@@ -17,7 +17,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 16px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   flex-wrap: wrap;
 }
 
@@ -34,7 +34,7 @@
   color: inherit;
   background: transparent;
   border: 1px solid var(--border, #38404a);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font: inherit;
 }
@@ -52,11 +52,11 @@
 }
 
 .iui-body h3 {
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 .iui-text {
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .iui-stack {
@@ -96,7 +96,7 @@
   color: inherit;
   background: var(--bg, #15191f);
   border: 1px solid var(--border, #38404a);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .iui-field input[type='range'] {
@@ -118,8 +118,8 @@
   display: grid;
   gap: 4px;
   padding: 18px;
-  background: rgb(128 160 150 / 8%);
-  border-radius: 10px;
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
 }
 
 .iui-metric output {
@@ -143,7 +143,7 @@
   grid-template-columns: minmax(50px, 1fr) minmax(40px, 3fr) minmax(35px, auto);
   gap: 12px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .iui-bar-row span {
@@ -151,15 +151,15 @@
 }
 
 .iui-bar-track {
-  background: rgb(128 160 150 / 12%);
-  border-radius: 4px;
+  background: var(--bg-softer);
+  border-radius: var(--radius-xs);
   overflow: hidden;
 }
 
 .iui-bar {
   height: 12px;
   background: var(--accent, #7cbfa6);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .iui-table {
@@ -185,13 +185,13 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .iui-notice {
   padding: 10px 16px;
   opacity: 0.75;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .intelligent-ui :focus-visible {
@@ -202,8 +202,8 @@
 .iui-beta-description {
   padding: 0 16px 12px;
   margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--font-sm);
+  line-height: var(--lh-body);
   color: var(--text-dim);
 }
 
@@ -265,10 +265,10 @@
   margin: 12px 0 20px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   overflow: visible;
   box-shadow: 0 4px 18px #00000004;
-  font: 14px/1.5 var(--font-sans);
+  font: var(--font-ui) / var(--lh-ui) var(--font-sans);
   white-space: normal;
 }
 
@@ -283,16 +283,16 @@
 }
 
 .intelligent-ui h3 {
-  font-size: 22px;
+  font-size: var(--font-title);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.4px;
 }
 
 .intelligent-ui h4 {
-  font-size: 16px;
+  font-size: var(--font-body);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
 }
 
 .intelligent-ui p {
@@ -302,8 +302,8 @@
 .intelligent-ui button {
   min-height: 32px;
   padding: 5px 10px;
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
   background: var(--bg);
 }
 
@@ -314,7 +314,7 @@
 
 .intelligent-ui button:disabled {
   cursor: default;
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
 }
 
 .iui-toolbar {
@@ -328,13 +328,13 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .iui-status-dot {
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--accent);
 }
 
@@ -392,7 +392,7 @@
 
 .iui-field label,
 .iui-toggle {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
@@ -418,17 +418,17 @@
   padding: 18px 20px;
   border: 1px solid var(--border);
   background: var(--accent-tint);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .iui-metric > span {
-  font-size: 12px;
+  font-size: var(--font-xs);
   opacity: 1;
   color: var(--text-dim);
 }
 
 .iui-metric output {
-  font-size: 30px;
+  font-size: var(--font-display);
   letter-spacing: -1px;
   font-variant-numeric: tabular-nums;
 }
@@ -438,7 +438,7 @@
 }
 
 .iui-chart figcaption {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
 }
 
@@ -461,7 +461,7 @@
 
 .iui-table {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 
@@ -472,7 +472,7 @@
 }
 
 .iui-table :is(th, td) {
-  font-size: 13px;
+  font-size: var(--font-sm);
   padding: 10px 12px;
   white-space: normal;
 }
@@ -501,7 +501,7 @@
   justify-content: flex-end;
   gap: 8px;
   padding-top: 10px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
 }
 
@@ -551,7 +551,7 @@
 .iui-diagram-stage {
   min-width: 0;
   background: var(--bg-soft);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 12px;
 }
 
@@ -580,12 +580,12 @@
 
 .iui-part-description p {
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .iui-eyebrow {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .iui-zoom {
@@ -619,14 +619,14 @@
 
 .iui-timeline p {
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--font-sm);
   margin-top: 4px;
 }
 
 .iui-source {
   font-family: var(--mono);
   background: var(--bg-soft);
-  border-radius: 0 0 18px 18px;
+  border-radius: 0 0 var(--radius-surface) var(--radius-surface);
 }
 
 /* The inline card and dialog share one mounted UI runtime. */
@@ -652,7 +652,7 @@ dialog.intelligent-ui {
 }
 
 .iui-expanded::backdrop {
-  background: #0006;
+  background: var(--scrim-modal);
 }
 
 .iui-expanded .iui-toolbar {
@@ -683,7 +683,7 @@ dialog.intelligent-ui {
   }
 
   .intelligent-ui h3 {
-    font-size: 19px;
+    font-size: var(--font-heading);
   }
 
   .iui-diagram-layout {
@@ -718,20 +718,20 @@ dialog.intelligent-ui {
 }
 
 .intelligent-ui .iui-text {
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
 }
 
 .iui-card {
   display: grid;
   gap: 18px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   padding: 24px;
   min-width: 0;
 }
 
 .intelligent-ui .iui-card > h4 {
-  font-size: 20px;
+  font-size: var(--font-heading);
   line-height: 1.35;
   margin: 0;
   font-weight: 600;
@@ -740,12 +740,12 @@ dialog.intelligent-ui {
 .iui-card > p {
   margin: 0;
   color: var(--text-dim);
-  line-height: 1.7;
+  line-height: var(--lh-reading);
 }
 
 .iui-card .iui-text strong {
   display: block;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--text-muted);
   margin-bottom: 5px;
   letter-spacing: 0.06em;
@@ -767,7 +767,7 @@ dialog.intelligent-ui {
 
 .iui-diagram-stage {
   padding: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
 }
 
 .iui-diagram-stage svg {
@@ -779,7 +779,7 @@ dialog.intelligent-ui {
   align-items: center;
   gap: 14px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--font-caption);
   white-space: nowrap;
 }
 
@@ -796,7 +796,7 @@ dialog.intelligent-ui {
 
 .iui-diagram .iui-segments button {
   padding: 7px 15px;
-  border-radius: 24px;
+  border-radius: var(--radius-large);
 }
 
 .iui-diagram .iui-segments button[aria-pressed='true'] {
@@ -812,12 +812,12 @@ dialog.intelligent-ui {
 
 .intelligent-ui .iui-part-description h4 {
   margin: 0;
-  font-size: 19px;
+  font-size: var(--font-heading);
 }
 
 .iui-part-description p {
-  line-height: 1.8;
-  font-size: 14px;
+  line-height: var(--lh-relaxed);
+  font-size: var(--font-ui);
 }
 
 @media (max-width: 600px) {
@@ -861,12 +861,12 @@ dialog.intelligent-ui {
   width: 100%;
   max-height: 440px;
   object-fit: cover;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
 }
 
 .iui-image figcaption {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
   margin-top: 8px;
 }
 
@@ -876,7 +876,7 @@ dialog.intelligent-ui {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   box-shadow: none;
   background: transparent;
   color: var(--text-dim);
@@ -901,7 +901,7 @@ dialog.intelligent-ui {
   top: 3px;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--green);
   box-shadow: 0 0 0 2px var(--bg);
 }
@@ -917,7 +917,7 @@ dialog.intelligent-ui {
   padding: 10px 12px;
   min-height: 40px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
   cursor: pointer;
 }
 
@@ -940,7 +940,7 @@ dialog.intelligent-ui {
 
 .iui-beta-description {
   padding: 0 12px 16px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 1.75;
   max-width: 440px;
 }
@@ -964,7 +964,7 @@ dialog.intelligent-ui {
   height: 28px;
   background: var(--bg-soft);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .intelligent-ui input[type='range']::-webkit-slider-thumb {
@@ -973,9 +973,9 @@ dialog.intelligent-ui {
   width: 24px;
   height: 24px;
   margin-top: 2px;
-  background: #fff;
-  border: 1px solid #00000012;
-  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-circle);
   box-shadow: 0 1px 3px #0000001c;
 }
 
@@ -983,22 +983,22 @@ dialog.intelligent-ui {
   height: 28px;
   background: var(--bg-soft);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .intelligent-ui input[type='range']::-moz-range-thumb {
   width: 24px;
   height: 24px;
-  background: #fff;
-  border: 1px solid #00000012;
-  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-circle);
   box-shadow: 0 1px 3px #0000001c;
 }
 
 .intelligent-ui input[type='range']:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .intelligent-ui input[type='range']:active::-webkit-slider-thumb {
@@ -1013,14 +1013,14 @@ dialog.intelligent-ui {
 .intelligent-ui .iui-range-field label {
   align-items: baseline;
   color: var(--text-dim);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 500;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .intelligent-ui .iui-range-field output {
   color: var(--text);
-  font-size: 19px;
+  font-size: var(--font-heading);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1029,8 +1029,8 @@ dialog.intelligent-ui {
   display: flex;
   justify-content: space-between;
   color: var(--text);
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: var(--font-caption);
+  line-height: var(--lh-ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1063,16 +1063,16 @@ dialog.intelligent-ui {
   min-height: 28px;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   background: var(--bg);
   color: var(--text-dim);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-xs);
   cursor: pointer;
 }
 
 .iui-message-option button small {
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--text-muted);
 }
 

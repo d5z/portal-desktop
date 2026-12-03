@@ -11,16 +11,17 @@ import { HomeViewer } from './viewer';
 import { HomeConnectors } from './connectors';
 import type { ConnectorNetwork } from './network';
 import type { HomeViewerLog } from './transport';
+import type { DesktopTheme } from '../../shared/desktop-theme';
 import { HomeWebTools } from './web-tools';
 export async function createDesktopHome(options: {
   directory: string; assets: string; secretStorage: SecretStorage; store: SettingsStore;
   window(): BrowserWindow | null; handle: RegisterHandler; network: ConnectorNetwork;
-  log: HomeViewerLog;
+  log: HomeViewerLog; palette?(): DesktopTheme | undefined;
 }) {
   const { directory, secretStorage, store, window: getWindow, handle } = options;
   const homeClient = new HomeClient(directory, secretStorage, url => shell.openExternal(url));
   const webTools = new HomeWebTools(directory, homeClient, () => store.connection);
-  const homeViewer = new HomeViewer(getWindow, viewer => home?.update({ viewer }), options.assets, options.log);
+  const homeViewer = new HomeViewer(getWindow, viewer => home?.update({ viewer }), options.assets, options.log, options.palette);
   const home = new HomeService(homeClient, homeViewer, () => store.connection, state => {
     const window = getWindow();
     if (window && !window.isDestroyed()) window.webContents.send('beings:home-state', state);
@@ -42,5 +43,5 @@ export async function createDesktopHome(options: {
   options.network.resource = request => resources.handle(request);
   handle('beings:home-connector-context', () => resources.context());
   registerHomeIpc(handle, home, homeViewer, homeFiles, connectors, options.network);
-  return { home, connectors, webTools };
+  return { home, connectors, webTools, refreshAppearance: () => homeViewer.refreshAppearance() };
 }

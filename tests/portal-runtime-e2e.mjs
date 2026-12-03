@@ -216,6 +216,8 @@ try {
   await frame.locator('#input').fill('');
   await frame.locator('#pending-files .pending-file').hover();
   await frame.getByRole('button', { name: '移除 draft.txt', exact: true }).click();
+  await page.locator('#companion-panel').waitFor({ state: 'hidden' });
+  await page.locator('#toggle-companion').click();
   await page.locator('#scene-compose').click();
   await page.locator('#companion-panel').waitFor({ state: 'hidden' });
   const quote = await frame.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown());
@@ -242,7 +244,7 @@ try {
   await until(async () => (await state()).phase === 'connected');
   for (const enabled of [true, false]) {
     await openPortal();
-    await page.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+    await page.getByRole('button',{name:'本机配置',exact:true}).click();
     assert.equal(await page.locator('#screenshot-input').count(), 0);
     assert.equal(await page.locator('#exec-input').isEnabled(), true);
     assert.equal(await page.locator('#kits-input').isEnabled(), true);

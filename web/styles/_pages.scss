@@ -1,7 +1,7 @@
 .ios-header h1 {
-  font-size: 24px;
+  font-size: var(--font-xl);
   letter-spacing: -0.5px;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
   font-weight: 600;
   margin: 0;
 }
@@ -17,7 +17,7 @@
   place-items: center;
   background: var(--ios-card);
   border: 1px solid var(--ios-separator);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .web-chat-refresh {
@@ -63,7 +63,7 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   color: var(--ios-label);
   background: transparent;
 }
@@ -96,9 +96,9 @@
   gap: 14px;
   align-items: center;
   padding: 18px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   text-align: left;
-  font-size: 16px;
+  font-size: var(--font-body);
 }
 
 .ios-action-list button + button {
@@ -128,7 +128,7 @@
 }
 
 .ios-section-heading h2 {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--ios-secondary);
   font-weight: 400;
 }
@@ -136,7 +136,7 @@
 .ios-group {
   background: var(--ios-card);
   border: 1px solid var(--ios-separator);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
 }
 
@@ -168,15 +168,15 @@
 
 .ios-row-copy strong {
   display: block;
-  font-size: 16px;
+  font-size: var(--font-body);
   font-weight: 500;
   margin-bottom: 5px;
 }
 
 .ios-row-copy small {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--ios-secondary);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .ios-list-row > svg:last-child {
@@ -185,7 +185,7 @@
 }
 
 .ios-row-value {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--ios-secondary);
   white-space: nowrap;
 }
@@ -195,7 +195,7 @@
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 13px;
+  border-radius: var(--radius-lg);
   background: var(--ios-bg);
   flex-shrink: 0;
   color: var(--ios-blue);
@@ -210,7 +210,7 @@
   padding: 18px 20px;
   margin-top: 20px;
   border: 1px solid var(--ios-separator);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   text-align: left;
   color: var(--ios-label);
 }
@@ -221,14 +221,14 @@
 
 .ios-pair-card strong {
   display: block;
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 500;
   margin-bottom: 5px;
 }
 
 .ios-pair-card small {
   color: var(--ios-secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .ios-pair-icon {
@@ -246,5 +246,5 @@
   width: 100%;
   padding: 24px 10px;
   color: var(--ios-secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }

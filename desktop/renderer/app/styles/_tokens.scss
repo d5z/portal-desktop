@@ -10,8 +10,8 @@
   --workspace-rail-width: 76px;
   --workspace-chat-min-width: 300px;
   --workspace-content-min-width: 320px;
-  --panel-gap: 8px;
-  --panel-radius: 16px;
+  --panel-gap: var(--space-sm);
+  --panel-radius: var(--radius-xl);
   --panel-border: var(--neutral-border);
   --panel-shadow: 0 2px 6px #1c24300a, 0 1px 2px #1c243006;
   --popover-shadow: 0 8px 28px #1c243018, 0 2px 6px #1c24300a;
@@ -21,7 +21,7 @@
   --muted: var(--neutral-tertiary);
   --line: var(--neutral-border);
   --accent: var(--neutral-text);
-  --hover: color-mix(in srgb, var(--neutral-text) 4%, transparent);
+  --hover: color-mix(in srgb, var(--neutral-text) var(--overlay-hover-strength), transparent);
   --pressed: color-mix(in srgb, var(--neutral-text) 8%, transparent);
   --selected: var(--neutral-inset);
   --control: var(--neutral-main);
@@ -36,7 +36,7 @@
   --selection-mark: var(--neutral-tertiary);
   --utility-surface: var(--neutral-workspace);
   --message-surface: var(--neutral-inset);
-  --utility-radius: 12px;
+  --utility-radius: var(--radius-lg);
 }
 
 :root[data-theme='dark'] {
@@ -57,4 +57,25 @@
   --selection-shadow: 0 1px 4px #00000038;
   --selection-mark: var(--neutral-secondary);
   --utility-surface: var(--neutral-inset);
+}
+
+:root[data-custom-theme] {
+  --bg: var(--theme-surface);
+  --workspace-frame: var(--neutral-workspace);
+  --workspace-frame-border: var(--neutral-border);
+  --accent: var(--theme-accent);
+  --button-text: var(--theme-on-accent);
+  --theme-selected: var(--theme-accent);
+  --theme-settings-sidebar: var(--neutral-workspace);
+  --selected: var(--neutral-inset);
+  --selection-row: var(--theme-pressed-overlay);
+  --selection-mark: var(--theme-accent);
+  --hover: var(--theme-hover-overlay);
+  --pressed: var(--theme-pressed-overlay);
+  --green: var(--theme-diff-added, light-dark(#36935c, #7fc797));
+  --error: var(--theme-diff-removed, light-dark(#c83242, #ff858d));
+}
+
+:root[data-opaque-theme] {
+  background-color: var(--theme-surface);
 }

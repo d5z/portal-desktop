@@ -31,9 +31,9 @@ describe("chat code blocks", () => {
     expect(html).toContain('<h1>客户端 Markdown 验证</h1>');
     expect(html).toContain('<table>');
     expect(html).toContain('<strong>完整显示</strong>');
-    expect(html).toContain('aria-label="Markdown 预览"');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>预览<\/button>/);
-    expect(html).toMatch(/aria-pressed="false"[^>]*>源码<\/button>/);
+    expect(html).toContain('aria-label="Markdown 显示模式"');
+    expect(html).toMatch(/aria-selected="true"[^>]*>预览<\/button>/);
+    expect(html).toMatch(/aria-selected="false"[^>]*>源码<\/button>/);
     expect(html).not.toContain('<script>');
     expectCompleteCode(html, 'const message = "<script>never()</script>";\nconsole.log(message);');
   });

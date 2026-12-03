@@ -1,4 +1,5 @@
 import { useDisclosurePresence } from "../../shared/hooks/use-disclosure-presence";
+import { useOutsideDismiss } from "../../shared/hooks/use-menu-dismiss";
 import { useEffect, useRef } from "react";
 import { PanelResizeHandle, usePanelWidth } from "../../shared/components/panel-resize";
 import { useModel } from "../../shared/hooks/use-model";
@@ -58,6 +59,8 @@ export function Companion({ model }: { model: WorkspaceModel }) {
   const panel = useRef<HTMLElement>(null);
   const [width, setWidth] = usePanelWidth("companion", 340);
   const present = useDisclosurePresence(workspace.open, 250);
+  useOutsideDismiss(workspace.open, panel, () => workspace.toggle(false),
+    document.getElementById("toggle-companion") ?? undefined);
   useEffect(() => {
     if (!workspace.open && panel.current?.contains(document.activeElement))
       document

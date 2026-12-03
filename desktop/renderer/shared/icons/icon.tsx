@@ -122,6 +122,10 @@ const glyphs = {
   'edit': { viewBox: '0 0 24 24', content: (<><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14l-1 7Z" /></>) },
   'chevron-down-20': { viewBox: '0 0 20 20', content: (<><path d="m5 7 5 5 5-5" /></>) },
   'search-20': { viewBox: '0 0 20 20', content: (<><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></>) },
+  'keyboard-20': { viewBox: '0 0 20 20', content: (<>
+    <rect x="2" y="4.5" width="16" height="11" rx="2" />
+    <path d="M5.5 8h.01m3 0h.01m3 0h.01m3 0h.01m-9 3.5h.01m3 0h6" />
+  </>) },
   'split-panel': { viewBox: '0 0 24 24', content: (<><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></>) },
   'chat-history': { viewBox: '0 0 24 24', content: (<><path d="M20 11.5a8 8 0 0 1-8 8H4l1.7-3.4A8 8 0 1 1 20 11.5Z"/><path d="M8 9h8M8 13h5"/></>) },
   'search-wide': { viewBox: '0 0 24 24', content: (<><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></>) },

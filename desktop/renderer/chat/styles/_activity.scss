@@ -1,7 +1,7 @@
 /* ═══ TUI Activity Bar ═══ */
 #tui-bar {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
   padding: 0 16px;
   min-height: 0;
@@ -48,7 +48,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 @keyframes tui-fade-in {
@@ -89,7 +89,7 @@
 
 #tui-bar .tui-elapsed {
   color: var(--text-ghost);
-  font-size: 11px;
+  font-size: var(--font-caption);
   margin-left: 4px;
 }
 
@@ -105,7 +105,7 @@
   transform: translateY(-50%);
   background: none;
   border: 1px solid var(--red);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   cursor: pointer;
   color: var(--red);
   font-size: 0;
@@ -134,8 +134,8 @@
 /* Stall hint (P1-7): 转圈的点不该承担全部沟通责任 */
 #tui-bar .tui-hint {
   color: var(--yellow);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: var(--font-caption);
+  line-height: var(--lh-heading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -146,8 +146,8 @@
 /* Two-line TUI (action + thinking preview) */
 #tui-bar .tui-preview {
   color: var(--text-ghost);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: var(--font-caption);
+  line-height: var(--lh-heading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -176,13 +176,13 @@
   background: var(--bg-soft);
   border: 1px solid var(--border);
   border-bottom: none;
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   transition:
     max-height 0.25s ease,
     opacity 0.2s ease,
     padding 0.2s ease;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-caption);
   padding: 0 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
@@ -213,7 +213,7 @@
 
 .act-item {
   padding: 3px 0;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -227,8 +227,8 @@
 .act-preview {
   padding-left: 16px;
   color: var(--text-ghost);
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: var(--font-2xs);
+  line-height: var(--lh-heading);
   max-height: 1.4em;
   overflow: hidden;
   text-overflow: ellipsis;

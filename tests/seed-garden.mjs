@@ -169,8 +169,8 @@ try {
   assert.equal(queries.at(-1).domain, '连接诊断');
   await page.getByRole('searchbox', { name: '搜索种子' }).fill('没有这样的种子');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
-  await page.getByText('这里还没有种子', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '清除筛选' }).click();
+  await page.getByText('没有匹配的种子', { exact: true }).waitFor();
+  await page.locator('[data-empty-results]').getByRole('button', { name: '清除筛选' }).click();
   await page.getByText('26 颗种子', { exact: true }).waitFor();
 
   const nav = page.getByRole('navigation', { name: '主导航' });

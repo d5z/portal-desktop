@@ -13,7 +13,7 @@
   background-size: 18px 18px;
   background-attachment: local;
   &:last-child {
-    border-radius: 0 0 10px 10px;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
   }
   &:focus-visible {
     outline-offset: -2px;

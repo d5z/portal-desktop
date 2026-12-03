@@ -4,11 +4,11 @@
   gap: 6px;
   padding: 14px 16px;
   border: 1px solid var(--border, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--text);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--font-ui);
+  line-height: var(--lh-ui);
   white-space: normal;
 
   h3,
@@ -16,7 +16,7 @@
     margin: 0;
   }
   > h3 {
-    font-size: 17px;
+    font-size: var(--font-reading);
   }
   small,
   p {
@@ -31,7 +31,7 @@
   button {
     padding: 5px 9px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: transparent;
     color: inherit;
     cursor: pointer;
@@ -41,7 +41,7 @@
     background: var(--hover-overlay, var(--hover));
   }
   button:disabled {
-    opacity: 0.5;
+    opacity: var(--opacity-disabled);
     cursor: default;
   }
   :is(button, summary, input, select, textarea):focus-visible {
@@ -78,12 +78,12 @@
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border, var(--line));
-  border-radius: 13px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 8px 36px #0002;
   &::backdrop {
-    background: #0003;
+    background: var(--scrim-subtle);
   }
   form {
     display: flex;
@@ -97,9 +97,9 @@
   justify-content: space-between;
   padding: 9px 16px;
   border-bottom: 1px solid var(--border, var(--line));
-  font-size: 15px;
+  font-size: var(--font-md);
   button {
-    font-size: 20px;
+    font-size: var(--font-heading);
     line-height: 1;
   }
 }
@@ -116,7 +116,7 @@
     display: grid;
     gap: 4px;
     color: var(--text-muted, var(--secondary));
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   input:not([type='checkbox']),
   select,
@@ -126,16 +126,16 @@
     min-width: 0;
     padding: 7px 9px;
     border: 1px solid var(--border, var(--line));
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: var(--bg);
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-ui);
   }
   textarea {
     resize: vertical;
   }
   .planTitle input {
-    font-size: 18px;
+    font-size: var(--font-lg);
     font-weight: 600;
   }
   section {
@@ -150,11 +150,11 @@
   }
   h3 {
     margin-right: auto;
-    font-size: 14px;
+    font-size: var(--font-ui);
   }
   section header button,
   summary {
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
   summary {
     cursor: pointer;
@@ -175,7 +175,7 @@
     align-items: center;
     gap: 3px;
     padding: 2px;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     background: var(--bg-soft, var(--surface));
   }
   nav button {
@@ -186,7 +186,7 @@
     min-width: 36px;
     padding: 3px 7px;
     color: var(--text-muted, var(--secondary));
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 550;
   }
   nav button[aria-pressed='true'] {
@@ -199,13 +199,13 @@
   padding-top: 5px;
   h4 {
     margin: 0;
-    font-size: 15px;
-    line-height: 1.5;
+    font-size: var(--font-md);
+    line-height: var(--lh-ui);
     overflow-wrap: anywhere;
   }
   p {
     margin-top: 4px;
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -237,9 +237,9 @@
     box-sizing: border-box;
     padding: 6px 11px;
     border: 1px solid var(--border, var(--line));
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     text-align: start;
-    line-height: 1.4;
+    line-height: var(--lh-heading);
     overflow-wrap: anywhere;
   }
   button:hover:enabled {
@@ -258,7 +258,7 @@
     width: 15px;
     height: 15px;
     border: 1px solid var(--text-muted, var(--secondary));
-    border-radius: 50%;
+    border-radius: var(--radius-circle);
   }
   button[aria-pressed='true'] .choiceMark {
     border-color: var(--text);
@@ -284,8 +284,8 @@
   width: 100%;
   align-items: center;
   gap: 8px;
-  padding: 8px 0;
-  border-radius: 0;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
   text-align: start;
   small {
     margin-inline-start: auto;
@@ -305,7 +305,7 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 }
 .answerList {
@@ -323,7 +323,7 @@
     gap: 6px;
     align-items: baseline;
     background: var(--bg-soft);
-    font-size: 13px;
+    font-size: var(--font-sm);
     text-align: start;
     overflow-wrap: anywhere;
   }
@@ -333,14 +333,14 @@
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  font-size: 13px;
+  font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
 .planRows {
   padding: 0;
   margin: 0;
   border: 1px solid var(--border, var(--line));
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   list-style: none;
   > li {
     display: flex;
@@ -376,12 +376,14 @@
   }
 }
 .plan[data-inline='true'] {
+  --inline-plan-radius: var(--radius-lg);
+
   width: 100%;
   box-sizing: border-box;
   container-type: inline-size;
   margin-block: 16px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--inline-plan-radius);
   padding: 16px clamp(12px, 2.5%, 20px) 0;
   background: var(--bg);
 
@@ -427,7 +429,8 @@
   > footer {
     margin-inline: calc(-1 * clamp(12px, 2.5%, 20px));
     padding-inline: clamp(12px, 2.5%, 20px);
-    border-radius: 0 0 12px 12px;
+    border-end-start-radius: calc(var(--inline-plan-radius) - 1px);
+    border-end-end-radius: calc(var(--inline-plan-radius) - 1px);
     background: var(--bg-soft, var(--surface));
   }
   .planRows {
@@ -462,7 +465,7 @@
     align-items: center;
     gap: 6px;
     margin-inline-end: auto;
-    font-size: 16px;
+    font-size: var(--font-body);
     font-weight: 600;
   }
   svg,
@@ -470,7 +473,7 @@
     color: var(--text-muted);
   }
   span {
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .skeleton {
@@ -480,7 +483,7 @@
   span {
     display: block;
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: color-mix(in srgb, var(--text) 9%, var(--bg));
   }
 }
@@ -541,14 +544,14 @@
   button {
     flex: none;
     color: var(--text-muted, var(--secondary));
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .overviewTitle {
   min-width: 0;
   h3 {
     margin: 0;
-    font-size: 19px;
+    font-size: var(--font-heading);
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
@@ -559,7 +562,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--bg-soft, var(--surface));
 }
 .planBody label.reviewSetting {
@@ -586,7 +589,7 @@
   }
   button {
     padding-inline: 0;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 .inlineEditor {
@@ -624,7 +627,7 @@
 .plan .nodes {
   overflow: hidden;
   border: 1px solid var(--border, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   > div {
     border: 0;
   }
@@ -635,14 +638,14 @@
     gap: 5px;
     padding: 10px 12px 8px;
     border: 1px solid var(--border, var(--line));
-    border-radius: 9px;
+    border-radius: var(--radius-sm);
     background: var(--bg);
     text-align: start;
   }
   small {
     justify-self: start;
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     color: var(--secondary);
     background: var(--surface);
   }
@@ -663,7 +666,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 4px;
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--text-muted, var(--secondary));
   }
 }
@@ -681,7 +684,7 @@
   align-items: center;
   gap: 5px;
   color: var(--text-muted, var(--secondary));
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 .confirmation {
   box-sizing: border-box;
@@ -692,12 +695,12 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   h3 {
     margin: 4px 0;
-    font-size: 16px;
-    line-height: 1.4;
+    font-size: var(--font-body);
+    line-height: var(--lh-heading);
   }
   p,
   dd {
@@ -707,7 +710,7 @@
   details {
     margin-block-start: 10px;
     border-top: 1px solid color-mix(in srgb, currentcolor 25%, transparent);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
   summary {
     padding-block-start: 8px;
@@ -733,7 +736,7 @@
   gap: 8px;
   min-width: 0;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-soft, var(--surface));
   color: var(--text);
   text-align: left;
@@ -747,14 +750,14 @@
   }
   h3 {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--font-ui);
     overflow-wrap: anywhere;
   }
   small,
   summary,
   dt {
     color: var(--text-muted, var(--secondary));
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   p,
   dd {
@@ -794,17 +797,17 @@
   }
   strong {
     overflow-wrap: anywhere;
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 550;
   }
   summary,
   time {
     color: var(--text-muted, var(--secondary));
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   ol {
     padding-left: 18px;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
   details {
     margin-left: 4em;
@@ -815,12 +818,12 @@
   flex: none;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   &::before {
     width: 6px;
     height: 6px;
     border: 1px solid currentcolor;
-    border-radius: 50%;
+    border-radius: var(--radius-circle);
     content: '';
   }
   &[data-stage='done']::before {
@@ -845,7 +848,7 @@
   margin: auto;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--bg);
   color: var(--text);
   text-align: left;
@@ -853,7 +856,7 @@
   line-height: 1.55;
   box-shadow: 0 12px 40px #0002;
   &::backdrop {
-    background: #0003;
+    background: var(--scrim-subtle);
   }
   header,
   footer {
@@ -864,12 +867,12 @@
   }
   h2 {
     margin: 4px 0 8px;
-    font-size: 19px;
+    font-size: var(--font-heading);
     overflow-wrap: anywhere;
   }
   h3,
   label {
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 600;
   }
   h3 {
@@ -905,7 +908,7 @@
     margin: 6px 0;
     padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: var(--bg);
     color: var(--text);
     font: inherit;
@@ -915,7 +918,7 @@
   button {
     padding: 6px 9px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: var(--bg-soft);
     color: var(--text);
     cursor: pointer;
@@ -927,7 +930,7 @@
   .previewReview {
     margin-top: 16px;
     padding: 12px 14px;
-    border-radius: 9px;
+    border-radius: var(--radius-sm);
     background: var(--bg-soft);
     h3 {
       margin: 0 0 6px;

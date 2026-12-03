@@ -43,15 +43,13 @@ export function subagentModelRequest(model: Pick<SubagentSetup, 'provider' | 'mo
       body = { model: model.model, input: prompt, max_output_tokens: 2048, store: false };
       break;
     default:
-      // Validation checks connectivity, authentication and one complete
-      // generation. It must not add an artificial large context that rejects
-      // otherwise usable gateways before the configuration can be applied.
+      // Ask for text only: some gateways return tool calls whenever tools are
+      // advertised, even with tool_choice set to 'none'.
       body = { model: model.model, messages: [{ role: 'user', content: prompt }],
-        tools: [{ type: 'function', function: { name: 'connection_check', description: 'Return a test marker; no side effects.', parameters: { type: 'object', properties: { marker: { type: 'string' } }, required: ['marker'] } } }],
         ...(/^https:\/\/101\.132\.86\.87\/llm\/[\w-]+\/v1\/?$/.test(base) && model.model === 'glm5.3flash' && model.thinking
           ? { reasoning_effort: gatewayEffort[model.thinking] ?? model.thinking, max_tokens: 2048 }
           : { max_tokens: 64 }),
-        tool_choice: 'none', stream: true, stream_options: { include_usage: true } };
+        stream: true, stream_options: { include_usage: true } };
   }
   return { api, url: base.replace(/\/+$/, '') + route, body: JSON.stringify(body) };
 }

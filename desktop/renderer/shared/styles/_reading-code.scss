@@ -1,7 +1,7 @@
 .reading-text .rich-code-block,
 .reading-text .markdown-code-block {
   border: 1px solid var(--line, var(--border));
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   margin: 12px 0;
   background: var(--code, var(--bg-soft));
@@ -14,24 +14,24 @@
   flex-wrap: wrap;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line, var(--border));
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary, var(--text-dim));
 }
 .reading-text .markdown-code-modes {
   display: flex;
   gap: 4px;
 }
-.reading-text .markdown-code-modes button {
+.reading-text .markdown-code-modes > button {
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: inherit;
   cursor: pointer;
   font: inherit;
   padding: 3px 8px;
 }
-.reading-text .markdown-code-modes button:hover,
-.reading-text .markdown-code-modes button[aria-pressed='true'] {
+.reading-text .markdown-code-modes > button:hover,
+.reading-text .markdown-code-modes > button[aria-pressed='true'] {
   background: var(--control, var(--bg-softer));
   color: var(--text);
 }

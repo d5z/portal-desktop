@@ -1,3 +1,6 @@
+import { EmptyResults } from '../../shared/components/empty-results';
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
+import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AppModel } from '../models/app';
@@ -148,6 +151,13 @@ const WorkTurn = memo(function WorkTurn({ task, steps, request, detail, endpoint
 }, (previous, next) => previous.steps === next.steps && previous.request === next.request && previous.detail === next.detail && previous.endpoint === next.endpoint && previous.onPlace === next.onPlace && JSON.stringify(previous.task) === JSON.stringify(next.task));
 
 export function Work({ app }: { app: AppModel }) {
+  const workSendKeys = shortcutKeys('sendWork', useShortcutBindings());
+  useKeyboard(event => {
+    const input = event.target;
+    if (!(input instanceof HTMLElement) || !input.matches('#work-message:is(textarea:not(:disabled), [contenteditable="true"])') ||
+        document.querySelector('dialog[open]')) return;
+    dispatchShortcuts(event, { sendWork: () => { input.closest('form')?.requestSubmit(); } });
+  });
   const work = useModel(app.work);
   const town = useModel(app.town);
   const beingId = app.snapshot?.settings.being || '';
@@ -235,9 +245,9 @@ export function Work({ app }: { app: AppModel }) {
       const bounds = opener.getBoundingClientRect();
       setContextMenu({ label, title, actions: actions(), opener, x: 'clientX' in event ? event.clientX : bounds.left, y: 'clientY' in event ? event.clientY : bounds.bottom });
     };
-    return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': 'Shift+F10', onContextMenu: open,
+    return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': shortcutAria(shortcuts.context.keys), onContextMenu: open,
       onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event);
+        if (isContextMenuShortcut(event.nativeEvent)) open(event);
       } };
   };
   const copy = (value: string, label: string) => void app.run(async () => {
@@ -302,8 +312,10 @@ export function Work({ app }: { app: AppModel }) {
     const task = thread.tasks.at(-1)!;
     return key === 'active' ? workActive(task) : key === 'done' ? task.status === 'done' : !workActive(task) && task.status !== 'done';
   }) })), [threads]);
+  const sessionQuery = work.query.trim().toLowerCase();
+  const sessionFiltered = Boolean(sessionQuery) || work.filter !== 'all';
   const visible = (work.filter === 'all' ? threads : groups.find(group => group.key === work.filter)?.threads || []).filter(thread =>
-    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(work.query.toLowerCase())));
+    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(sessionQuery)));
   const filterLabel = project?.name || (work.projectId === 'unassigned' ? '未分配项目' : filters.find(([key]) => key === work.filter)?.[1] || '全部工作');
   const headingExecutor = selected ? work.currentExecutor : undefined;
   const title = selectedItem?.title || selected?.tasks[0].brief?.split('\n')[0] || '子智能体工作';
@@ -497,7 +509,7 @@ export function Work({ app }: { app: AppModel }) {
             {draftAttachments.map((source, index) => <WorkAttachmentTile key={index} source={source} endpoint={endpoint} disabled={work.sending}
               remove={() => work.removeDraftAttachment(index)} />)}
           </div>}
-          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.closest('form')?.requestSubmit(); } }} />
+          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} aria-keyshortcuts={shortcutAria(workSendKeys)} />
           <div className={styles.composerActions}>{work.creating ? <div className={styles.composerSelectors}>
             <select aria-label="执行器" value={work.currentExecutor} disabled={work.sending} onChange={event => { work.executor = event.target.value; work.newModel = null; work.changed(); }}>
               {!work.currentExecutor && <option value="" disabled hidden>选择可用执行器</option>}
@@ -548,10 +560,9 @@ export function Work({ app }: { app: AppModel }) {
         }}><Icon name="panel-expand" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       {inDetail && <IconButton label="返回工作列表" onClick={() => work.back()}><Icon name="back" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       <div className={styles.breadcrumb}>
-        {endpoint && (rootOverview ? <nav className={styles.viewSwitch} aria-label="目标与任务">
-          <button type="button" aria-pressed={goalView} onClick={() => { if (!goalView) navigateSidebar(() => work.openGoals()); }}>目标</button>
-          <button type="button" aria-pressed={taskOverview} onClick={() => { if (!taskOverview) navigateSidebar(() => work.selectProject('')); }}>任务</button>
-        </nav> : <>
+        {endpoint && (rootOverview ? <SegmentedTabs choice label="目标与任务" value={goalView ? 'goals' : 'tasks'}
+          options={[{ value: 'goals', label: '目标' }, { value: 'tasks', label: '任务' }]}
+          onChange={value => navigateSidebar(() => value === 'goals' ? work.openGoals() : work.selectProject(''))} /> : <>
           <button type="button" className={styles.workspaceLabel} aria-label="返回 Work 目标" onClick={() => navigateSidebar(() => work.openGoals())}>Work</button>
           <Icon className={styles.breadcrumbArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />
           {!!ancestors.length && <nav className={styles.headerPath} aria-label="上级位置">{breadcrumbLinks}</nav>}
@@ -677,7 +688,11 @@ export function Work({ app }: { app: AppModel }) {
               {filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          {work.loading ? <p className={styles.hint} role="status">正在读取会话…</p> : !visible.length ? <div className={styles.empty}><h3>暂无会话</h3><p>运行记录和导入的会话会显示在这里。</p></div> : groups.map(group => {
+          {work.loading ? <p className={styles.hint} role="status">正在读取会话…</p> : !visible.length ? !work.error && !work.syncError && !navigationError && <EmptyResults
+            title={sessionFiltered ? '没有匹配的会话' : '暂无会话'}
+            description={sessionFiltered ? '换个关键词，或查看所有会话状态。' : '运行记录和导入的会话会显示在这里。'}
+            action={sessionFiltered ? { label: '清除筛选', onClick: () => { work.query = ''; work.filter = 'all'; work.changed(); } } : undefined}
+          /> : groups.map(group => {
             const rows = group.threads.filter(thread => visible.includes(thread));
             return rows.length > 0 && <section className={styles.group} key={group.key} aria-label={`${group.label}工作`}>
               <h3><StatusIcon status={group.key === 'active' ? 'running' : group.key === 'done' ? 'done' : 'failed'} />{group.label}<span>{rows.length}</span></h3>
@@ -744,7 +759,7 @@ export function Work({ app }: { app: AppModel }) {
       }}><Icon name={action.icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{action.label}</button>)}
     </div>, document.body)}
     <Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
-      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)} dismissOnBackdrop>
+      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)}>
       <h2 id="work-delete-title">删除任务？</h2>
       <p className="utility-subtitle">「{deleting?.item.title}」将从项目和任务列表移除。关联的执行会话、回执和文件会保留。</p>
       {deleting && work.snapshot?.items?.some(row => row.parentId === deleting.item.id) && <p className="utility-subtitle">子任务将移到上一级。</p>}

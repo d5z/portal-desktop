@@ -1,7 +1,7 @@
 // Floating controls at the edges of the desktop conversation.
 @mixin surface {
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--neutral-raised);
   color: var(--neutral-secondary);
   box-shadow: var(--ui-floating-control-shadow);

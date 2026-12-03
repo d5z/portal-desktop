@@ -18,7 +18,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
   color: var(--text);
 }
@@ -33,7 +33,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -48,7 +48,7 @@
 .image-generation-completion i {
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--border);
   transition: background 0.25s;
 }
@@ -82,7 +82,7 @@
   position: relative;
   overflow: hidden;
   aspect-ratio: var(--chat-generation-preview-ratio, 4 / 3);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--chat-subtle-surface, var(--bg-soft));
 }
 
@@ -174,7 +174,7 @@
   align-items: center;
   gap: 5px;
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--font-caption);
 
   i {
     width: 11px;
@@ -197,17 +197,17 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 400;
-  line-height: 1.6;
+  line-height: var(--lh-body);
   color: var(--text-dim);
   overflow-wrap: anywhere;
 }
 
 .image-generation-notice {
   margin: 8px 2px 0;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
   color: var(--text-dim);
 }
@@ -221,11 +221,11 @@
 
 .image-generation-actions button {
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-dim);
   border: 0;
   background: var(--bg-soft);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   padding: 6px 10px;
   cursor: pointer;
 }
@@ -245,7 +245,7 @@
   overflow-wrap: anywhere;
   max-height: 250px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -261,7 +261,7 @@
   min-width: 0;
   width: min(92%, 758px);
   padding: 16px 19px;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   background: var(--chat-reply);
   color: var(--text);
 }

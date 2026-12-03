@@ -28,7 +28,7 @@ export function WorkTaskPreview({ task, close, openWork, send }: {
       if (ok) close(); else setError(true);
     }, acceptResult);
   };
-  return <Dialog open busy={sending} onClose={close} dismissOnBackdrop className={styles.preview} aria-label={isGoal ? '目标小窗' : '任务小窗'}>
+  return <Dialog open busy={sending} onClose={close} className={styles.preview} aria-label={isGoal ? '目标小窗' : '任务小窗'}>
     <header><span className={styles.state} data-stage={task.stage}>{workStages[task.stage]}</span>
       <button type="button" aria-label={isGoal ? '关闭目标小窗' : '关闭任务小窗'} disabled={sending} onClick={close}><Icon name="chat-close" width="16" height="16" /></button></header>
     {(task.project || task.parent) && <small>{[task.project, task.parent].filter(Boolean).join(' / ')}</small>}

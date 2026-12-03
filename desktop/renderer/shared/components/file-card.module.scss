@@ -6,7 +6,7 @@
   overflow: hidden;
   margin-block: var(--file-card-margin, 8px);
   border: 1px solid var(--line, var(--border));
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface, var(--bg-soft));
   transition: background-color 150ms ease;
 
@@ -54,7 +54,7 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--secondary, var(--text-muted));
   cursor: pointer;
@@ -92,16 +92,16 @@
     -webkit-line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
-    font-size: 14px;
+    font-size: var(--font-ui);
     font-weight: 550;
-    line-height: 1.5;
+    line-height: var(--lh-ui);
   }
 }
 
 .metadata {
   color: var(--secondary, var(--text-muted));
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

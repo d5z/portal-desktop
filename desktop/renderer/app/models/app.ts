@@ -1,4 +1,6 @@
 import { WorkModel } from './work';
+import { BeingModel } from '../../chat/models/being-model';
+import { beingModelRequest } from '../services/being-model-network';
 import { portalStatus } from '../../portal/status';
 import type {
   DesktopAPI,
@@ -13,6 +15,7 @@ import type {
 } from "../../../shared/types";
 import { Store, errorText } from "../../shared/models/store";
 import { renderedColorScheme, selectColorScheme, type ColorScheme } from '../../shared/color-scheme';
+import { activeDesktopTheme, type DesktopTheme, type ThemeChange, type ThemePreferences, type ThemeState, type ThemeVariant } from '../../../shared/desktop-theme';
 import { PluginsModel } from '../../plugins/model';
 import { hostPluginContext } from '../../plugins/context';
 import { WorkspaceModel } from "./workspace";
@@ -30,7 +33,26 @@ export class AppModel extends Store {
   openPermissionSettings = (anchor?: { left: number; top: number; bottom: number }) => { this.permissionAnchor = anchor; this.permissionSettingsOpen = true; this.changed(); };
   closePermissionSettings = () => { this.permissionSettingsOpen = false; this.changed(); };
   snapshot?: Snapshot;
+  private beingModelScope = { key: '', state: new BeingModel() };
+  get beingModel() {
+    const { endpoint, being, hasToken } = this.snapshot?.settings ?? {};
+    const key = hasToken ? JSON.stringify([endpoint, being]) : '';
+    if (key !== this.beingModelScope.key) this.beingModelScope = { key, state: new BeingModel() };
+    return this.beingModelScope.state;
+  }
+  refreshBeingModel = () => {
+    const settings = this.snapshot?.settings;
+    if (settings?.hasToken) {
+      void this.beingModel.refresh((path, init) => beingModelRequest(settings.endpoint, path, init));
+    }
+  };
+
   theme: "light" | "dark" = "light";
+  themePreferences: ThemePreferences = { mode: 'light', themes: {} };
+  themeSaving = false;
+  private readonly themeDrafts = new Map<ThemeVariant, DesktopTheme>();
+  private readonly pendingThemeEdits = new Map<ThemeVariant, DesktopTheme>();
+  private themeWrites?: Promise<void>;
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
   readonly work = new WorkModel();
@@ -129,6 +151,7 @@ export class AppModel extends Store {
     this.applySnapshot(next, true);
   }
   clientSettingsOpen = false;
+  leaveClientSettingsForShortcut?: (action: () => void) => void;
   settingsRoute: SettingsRoute = "";
   connectionSettingsSection: 'being' | 'portal' | 'subagent' = 'being';
   settingsForwardRoute: SettingsRoute = "";
@@ -295,7 +318,16 @@ export class AppModel extends Store {
     } catch {
       /* Optional preference. */
     }
+    const media = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : undefined;
+    const updateSystemTheme = () => {
+      if (!media || this.themePreferences.mode !== 'system') return;
+      this.theme = media.matches ? 'dark' : 'light';
+      this.postAppearance();
+      this.changed();
+    };
+    media?.addEventListener('change', updateSystemTheme);
     const cleanups = [
+      () => media?.removeEventListener('change', updateSystemTheme),
       this.plugins.start(),
       this.subscribe(() => this.plugins.updateContext(hostPluginContext(this))),
       this.workspace.subscribe(() => this.plugins.updateContext(hostPluginContext(this))),
@@ -351,12 +383,13 @@ export class AppModel extends Store {
     this.startup = "loading";
     this.changed();
     try {
-      const [theme, state] = await Promise.all([
-        this.api.appearance(),
+      const [appearance, state] = await Promise.all([
+        this.api.desktopTheme?.() ?? this.api.appearance().then(scheme => ({ mode: scheme, themes: {}, scheme })),
         this.api.snapshot(),
       ]);
       if (revision !== this.initializeRevision) return;
-      this.theme = theme;
+      this.theme = appearance.scheme;
+      this.themePreferences = appearance;
       this.applySnapshot(state);
       this.startup = "ready";
       await this.openNotification();
@@ -526,9 +559,48 @@ export class AppModel extends Store {
     this.changed();
   }
   get colorScheme() { return renderedColorScheme(this.theme); }
+  get desktopPalette() {
+    const variant = this.colorScheme;
+    return this.themeDrafts.get(variant) ?? activeDesktopTheme(this.themePreferences, variant);
+  }
+  editDesktopTheme(variant: ThemeVariant, palette: DesktopTheme) {
+    if (!this.api.desktopTheme || this.themeSaving) return;
+    this.themeDrafts.set(variant, palette);
+    this.pendingThemeEdits.set(variant, palette);
+    this.postThemeAppearance();
+    this.changed();
+    void this.flushThemeEdits();
+  }
+  private flushThemeEdits() {
+    return this.themeWrites ??= Promise.resolve().then(async () => {
+      // A color picker can emit many changes while a write is in flight.
+      for (const [variant, palette] of this.pendingThemeEdits) {
+        this.pendingThemeEdits.delete(variant);
+        try {
+          const state = await this.api.desktopTheme!({ variant, theme: palette });
+          const saved = state.themes[variant];
+          if (!saved || saved.foreground !== palette.foreground) {
+            // An older main process can acknowledge the write while dropping the foreground field.
+            if (this.themeDrafts.get(variant) === palette) this.toastError('主题已预览，但前景色未保存。请重启客户端后重新设置。');
+            continue;
+          }
+          this.themePreferences = state;
+          this.theme = state.scheme;
+          if (this.themeDrafts.get(variant) === palette) this.themeDrafts.delete(variant);
+          this.postThemeAppearance();
+          this.changed();
+        } catch {
+          this.toastError('主题已应用，但未能保存。请重新调整任意一项后重试。');
+        }
+      }
+    }).finally(() => { this.themeWrites = undefined; });
+  }
+  private postThemeAppearance() {
+    this.post({ type: "beings:appearance", theme: this.colorScheme, palette: this.desktopPalette, toastHost: true });
+  }
   postAppearance() {
     this.post({ type: 'beings:chat-top-inset', value: this.chatTopInset });
-    this.post({ type: "beings:appearance", theme: this.colorScheme, toastHost: true });
+    this.postThemeAppearance();
     this.post({ type: "beings:reading", size: this.readingSize });
     this.post({ type: "beings:reasoning-display", show: this.showReasoning });
     if (this.chatSource) this.post({ type: 'beings:history-limit', limit: this.chatHistoryLimit, revision: new URL(this.chatSource).searchParams.get('revision') });
@@ -544,12 +616,39 @@ export class AppModel extends Store {
   }
   toggleTheme() { return this.setTheme(this.colorScheme === 'light' ? 'dark' : 'light'); }
   async setTheme(theme: ColorScheme) {
+    if (this.api.desktopTheme) return this.changeDesktopTheme({ mode: theme });
     await this.run(async () => {
       this.theme = await this.api.appearance(theme);
+      this.themePreferences = { ...this.themePreferences, mode: this.theme };
       selectColorScheme(this.theme);
       this.postAppearance();
       this.changed();
     });
+  }
+  async changeDesktopTheme(change: ThemeChange): Promise<boolean> {
+    if (!this.api.desktopTheme || this.themeSaving) return false;
+    this.themeSaving = true;
+    this.changed();
+    try {
+      await this.flushThemeEdits();
+      const state: ThemeState = await this.api.desktopTheme(change);
+      this.themePreferences = state;
+      this.theme = state.scheme;
+      if ('variant' in change) this.themeDrafts.delete(change.variant);
+      else if (change.preset !== undefined) {
+        if (change.mode === 'system') this.themeDrafts.clear();
+        else this.themeDrafts.delete(change.mode);
+      }
+      selectColorScheme(state.scheme, state.mode);
+      this.postAppearance();
+      return true;
+    } catch (error) {
+      this.toastError(error);
+      return false;
+    } finally {
+      this.themeSaving = false;
+      this.changed();
+    }
   }
   setShowReasoning(show: boolean) {
     try { localStorage.setItem("beings:show-reasoning", String(show)); }
@@ -588,6 +687,10 @@ export class AppModel extends Store {
     this.changed();
   }
   openConnectionSettings(section: 'being' | 'portal' | 'subagent' = 'being') {
+    if (section === 'portal') {
+      this.openPortalSettings(true);
+      return;
+    }
     this.connectionSettingsSection = section;
     this.beginSettingsRoute("connection");
     this.showSettings(true);
@@ -606,7 +709,18 @@ export class AppModel extends Store {
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
   openAppSettings() { this.beginSettingsRoute("apps"); }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
-  openPortalSettings() {
+  openPortalSettings(configure = false) {
+    if (configure) {
+      this.connectionSettingsSection = 'portal';
+      this.beginSettingsRoute("portal");
+      this.showSettings(true);
+      return;
+    }
+    if (this.settingsRoute === "portal" && this.settingsOpen) {
+      this.settingsOpen = false;
+      ++this.defaultsRevision;
+      clearTimeout(this.defaultsTimer);
+    }
     this.beginSettingsRoute("portal");
   }
   openDiagnostics() {
@@ -925,7 +1039,7 @@ export class AppModel extends Store {
       }
       this.formBaseline = undefined;
       if (this.form) { this.form.connectionLink = ""; this.form.subagentSetup = undefined; }
-      if (this.settingsRoute === "connection") {
+      if (this.settingsRoute === "connection" || this.settingsRoute === "portal") {
         this.showSettings(true);
         this.toast(`连接设置已保存，Portal ${portalStatus(next).label}。`);
       } else {

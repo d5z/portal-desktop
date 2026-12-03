@@ -1,3 +1,4 @@
+import { dispatchShortcuts, shortcutAria, shortcutKeys, shortcutLabel, shortcuts, useKeyboard, useShortcutBindings } from '../shared/shortcuts';
 import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
 import { chatConnectorResources } from '../shared/services/connector-resources';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
@@ -357,7 +358,8 @@ export function ChatView({
     return () => { resize.disconnect(); draft.disconnect(); };
   }, []);
   const scopeScroll = useRef<Partial<Record<HistoryScope, { top: number; locked: boolean }>>>({});
-  const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  const bindings = useShortcutBindings();
+  const sendKeys = shortcutKeys('send', bindings), queueKeys = shortcutKeys('queue', bindings), quoteKeys = shortcutKeys('quote', bindings);
   const hasDraft = !!state.draft.trim() || state.files.length > 0;
   const readingFiles = state.files.some(file => file.loading);
   const canSteer = state.streaming && state.canInterruptQueue && !state.attachmentPending;
@@ -409,7 +411,27 @@ export function ChatView({
   const activeMenuMessageId = messageMenu.opener?.closest('[data-message-id]')?.getAttribute('data-message-id');
   const attachmentMenuMessageId = messageMenu.attachmentOpener?.closest('[data-message-id]')?.getAttribute('data-message-id');
   const { selection, setSelection, addToChat } = useMessageSelection(messages, composer, nativeTouch);
-  useChatShortcuts(bridge, !contextMenuOpen && !messageMenu.isOpen && !nativeTouch ? selection?.text : undefined, addToChat, isMac);
+  useChatShortcuts(bridge, !contextMenuOpen && !messageMenu.isOpen && !nativeTouch ? selection?.text : undefined, addToChat);
+  useKeyboard(event => {
+    const input = event.target;
+    if (!(input instanceof HTMLElement) || !input.matches('#input:is(textarea:not(:disabled), [contenteditable="true"])') ||
+        composing.current || Date.now() - compositionEnd.current < 50 || document.querySelector('dialog[open]')) return;
+    // Suggestions own their unmodified navigation and confirmation keys.
+    if (input.hasAttribute('aria-activedescendant') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) return;
+    const submit = (queue: boolean) => {
+      if (editingQueued) { void saveQueueEdit(); return; }
+      if (hasDraft) sendDraft(canChooseFollowUp && !queue ? 'interrupt' : undefined);
+    };
+    dispatchShortcuts(event, {
+      send: () => submit(false),
+      queue: () => submit(true),
+      editQueued: () => {
+        if (editingQueued || hasDraft) return false;
+        const last = visibleQueue.at(-1);
+        return !!last && !last.queueBusy && canEditQueuedMessage(last) && beginQueueEdit(last);
+      },
+    });
+  });
   useEffect(() => {
     const search = new ConversationSearch((path, init) => runtime.request(path, init));
     const abort = new AbortController();
@@ -753,6 +775,7 @@ export function ChatView({
                 <MessageHoverRow sent={item.role === 'user'}
                   bodyProps={hasExtraActions => ({ className: 'message-bubble-body', tabIndex: 0, role: 'group',
                     'aria-label': `${item.role === 'user' ? '你' : item.label}的消息`, 'aria-haspopup': 'menu',
+                    'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),
                     onContextMenu: event => messageMenu.openMenu(event, { ...info, hasExtraActions }),
                     onKeyDown: event => messageMenu.openMenu(event, { ...info, hasExtraActions }),
                   })}
@@ -937,7 +960,10 @@ export function ChatView({
                   setEditingQueued(edit => edit?.item === editingQueued.item && !edit.saving ? { ...edit, text } : edit) } : undefined}
                 disabled={editingQueued?.saving}
                 aria-label={editingQueued ? "编辑待发消息" : "消息输入框"}
-                aria-keyshortcuts={editingQueued ? "Enter Shift+Enter Escape" : isMac ? "Enter Control+Enter Meta+Enter Shift+Enter" : "Enter Control+Enter Shift+Enter"}
+                aria-keyshortcuts={shortcutAria([
+                  ...sendKeys, ...queueKeys, 'Shift+Enter',
+                  ...(editingQueued ? ['Escape'] : !hasDraft && visibleQueue.length ? shortcutKeys('editQueued', bindings) : []),
+                ])}
                 onCompositionStart={() => {
                   composing.current = true;
                 }}
@@ -945,45 +971,21 @@ export function ChatView({
                   composing.current = false;
                   compositionEnd.current = Date.now();
                 }}
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowUp' && !editingQueued && !hasDraft && !event.defaultPrevented &&
-                      !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey &&
-                      !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                    const last = visibleQueue.at(-1);
-                    if (last && !last.queueBusy && canEditQueuedMessage(last) && beginQueueEdit(last)) event.preventDefault();
-                    return;
-                  }
-                  if (
-                    event.key !== "Enter" ||
-                    event.shiftKey ||
-                    event.altKey ||
-                    composing.current ||
-                    event.nativeEvent.isComposing ||
-                    event.keyCode === 229 ||
-                    Date.now() - compositionEnd.current < 50
-                  )
-                    return;
-                  event.preventDefault();
-                  if (event.repeat) return;
-                  if (editingQueued) { void saveQueueEdit(); return; }
-                  if (!hasDraft) return;
-                  const alternate = event.ctrlKey || (isMac && event.metaKey);
-                  sendDraft(canChooseFollowUp && !alternate ? 'interrupt' : undefined);
-                }}
               />
               {editingQueued ? <div className="composer-queue-edit-actions">
                 {editingQueued.item.queueNoticeTone === 'error' && editingQueued.item.queueNotice &&
                   <ErrorIndicator description={editingQueued.item.queueNotice} />}
                 <button type="button" className="btn-icon" data-queue-save aria-busy={editingQueued.saving}
-                  aria-label={editingQueued.saving ? '正在保存修改' : '保存修改'} data-warm-tooltip="保存修改" data-warm-tooltip-shortcut="↵"
+                  aria-label={editingQueued.saving ? '正在保存修改' : '保存修改'} data-warm-tooltip="保存修改" data-warm-tooltip-shortcut={sendKeys[0] && shortcutLabel(sendKeys[0])}
                   disabled={editingQueued.saving || !editingQueued.text.trim()} onClick={() => void saveQueueEdit()}>
                   <Icon name={editingQueued.saving ? 'chat-busy' : 'chat-check'} width="18" height="18" />
                 </button>
               </div> :
                 <ComposerSend label={sendLabel} action={action} mobileWeb={mobileWeb}
                   disabled={state.stopping || (action !== 'stop' && (!hasDraft || readingFiles))} stopping={state.stopping}
+                  keys={sendKeys}
                   alternate={canChooseFollowUp ? {
-                    label: '排队', shortcut: isMac ? '⌘ ↵' : 'Ctrl ↵', key: isMac ? 'Meta+Enter Control+Enter' : 'Control+Enter',
+                    label: '排队', keys: queueKeys,
                     run: () => { sendDraft(); composer.current?.focus(); },
                   } : undefined}
                   onSubmit={() => {
@@ -1040,9 +1042,9 @@ export function ChatView({
         }
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => { if(selection)addToChat(selection.text); }}
-        aria-keyshortcuts={isMac ? 'Meta+L' : 'Control+L'}
+        aria-keyshortcuts={shortcutAria(quoteKeys)}
       >
-        添加到聊天 <kbd aria-hidden="true">{isMac?'⌘L':'Ctrl L'}</kbd>
+        添加到聊天 {quoteKeys[0] && <kbd aria-hidden="true">{shortcutLabel(quoteKeys[0])}</kbd>}
       </button>
     </div>
     </LocalFileAction.Provider>

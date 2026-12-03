@@ -123,7 +123,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   await page.getByText('一封测试来信').waitFor();
   await page.locator('#close-client-settings').click();
   await page.locator('#client-settings-dialog').waitFor({ state: 'hidden' });
-  assert.equal(await page.getByRole('button', { name: '关于我', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('radio', { name: '关于我', exact: true }).count(), 0);
   await page.getByRole('tab', { name: '已发送', exact: true }).click(); await page.getByText('已发送的测试信件').waitFor();
   await nav('bonfire'); await page.locator('#town-message-0 .social-body strong').getByText('篝火测试', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.pwned), undefined);
   await page.locator('#chat-view').waitFor({state:'visible'});
@@ -237,11 +237,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   await page.getByRole('button', { name: '回退', exact: true }).click();
   await page.waitForFunction(() => document.body.dataset.view === 'kits' && !document.querySelector('#town-body').hasAttribute('aria-busy'));
   await page.getByRole('button', { name: '下一页 →' }).click(); await page.getByText('第 2 / 2 页').waitFor(); assert.equal(await page.locator('.catalog-item').count(), 1);
-  await page.locator('#town-search').fill('does-not-exist'); await page.getByText('没有符合筛选条件的工具。', { exact: true }).waitFor();
+  await page.locator('#town-search').fill('does-not-exist'); await page.getByText('没有匹配的工具', { exact: true }).waitFor();
   await page.locator('#town-search').fill('');
-  await page.getByRole('tab', { name: 'Kit', exact: true }).click();
+  await page.getByRole('radio', { name: 'Kit', exact: true }).click();
   await page.getByRole('checkbox', { name: '仅本机存在' }).check();
-  await page.getByText('没有符合筛选条件的工具。', { exact: true }).waitFor();
+  await page.getByText('没有匹配的工具', { exact: true }).waitFor();
   await page.getByRole('button', { name: '导入 Kit', exact: true }).waitFor();
   await nav('embers'); await page.locator('.catalog-item').first().click(); await page.getByText('完整内容', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.pwned), undefined);
   // Exercise consecutive modal closes and iframe navigation without sleeps
@@ -257,7 +257,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   await mkdir('test-results', { recursive: true }); await page.screenshot({ path: 'test-results/kit-install.png' });
   await page.locator('.kit-install-form').getByRole('button', { name: '安装', exact: true }).click();
   await page.getByRole('button', { name: '删除本机 Kit', exact: true }).waitFor({ timeout: 60000 });
-  assert.equal(await page.getByRole('tab', { name: 'Kit', exact: true }).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.getByRole('radio', { name: 'Kit', exact: true }).getAttribute('aria-checked'), 'true');
   assert.equal(await page.getByRole('checkbox', { name: '仅本机存在' }).isChecked(), false);
   assert.equal(await page.locator('.catalog-item').filter({ hasText: 'downloaded-kit' }).count(), 1);
   await page.getByText('downloaded_ping', { exact: true }).waitFor();
@@ -271,7 +271,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   await writeFile(path.join(source, 'manifest.json'), JSON.stringify({ name: 'desktop-test-kit', version: '1.0', command: ['node', 'server.mjs'], tools: [{ name: 'fixture_tool', description: 'Fixture tool', params: { type: 'object' } }] }));
   await writeFile(path.join(source, 'server.mjs'), 'throw new Error("must not execute on import");');
   await app.evaluate(({ dialog }, source) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] }); dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); }, source);
-  await nav('kits'); await page.getByRole('tab', { name: 'Kit', exact: true }).click();
+  await nav('kits'); await page.getByRole('radio', { name: 'Kit', exact: true }).click();
   await page.getByRole('checkbox', { name: '仅本机存在' }).check();
   await page.getByRole('button', { name: '导入 Kit', exact: true }).click(); await page.locator('.catalog-item').filter({ hasText: 'desktop-test-kit' }).click(); await page.getByText('fixture_tool', { exact: true }).waitFor();
   await mkdir('test-results', { recursive: true }); await page.screenshot({ path: 'test-results/kits.png' });

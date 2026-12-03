@@ -53,7 +53,7 @@ export function RichComposer({ textareaRef, value, onChange, onKeyDown, onCompos
       </select>
       {language === 'markdown' && <button type="button" aria-pressed={source} onClick={() => setSource(value => !value)}>{source ? '排版' : '源码'}</button>}
     </div>}
-    {rich ? <MarkdownEditor inputRef={textareaRef} id={props.id} label={props['aria-label']} placeholder={props.placeholder}
+    {rich ? <MarkdownEditor inputRef={textareaRef} id={props.id} label={props['aria-label']} shortcuts={props['aria-keyshortcuts']} placeholder={props.placeholder}
       value={value} onChange={change} onSourcePaste={format === 'auto' ? (text, caret) => {
         sourceDraft.current = text;
         pasteCaret.current = caret;

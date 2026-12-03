@@ -1,6 +1,7 @@
 import { WorkStateText } from '../../shared/components/work-state-text';
 import { WorkSplit } from '../../shared/components/work-split';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Dialog } from '../../shared/components/dialog';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Icon } from '../../shared/icons/icon';
 import { type WorkAttentionEntry, workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
 import type { DesktopAPI, WorkProject } from '../../../shared/types';
@@ -62,15 +63,9 @@ export function WorkGoalsPanel({ work, api, beingName, beingId, discussDecision,
   }
   const stages = (Object.keys(workStages) as WorkStage[]).filter(key => counts.has(key) || key === stage);
   const progress = (linked: typeof projects) => workCompletion(linked.flatMap(project => project.items));
-  const dialog = useRef<HTMLDialogElement>(null);
   const [editor, setEditor] = useState<{ id: string; fields: WorkGoalFields; version?: number }>();
   const [projectId, setProjectId] = useState('');
   const [busy, setBusy] = useState(false);
-  const editing = !!editor;
-  useEffect(() => {
-    if (editing) dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [editing]);
 
   const begin = (existing: WorkGoal) => {
     setEditor({ id: existing.id, version: existing.version, fields: {
@@ -234,8 +229,8 @@ export function WorkGoalsPanel({ work, api, beingName, beingId, discussDecision,
           <p>和 Being 说说你想达成的结果、怎样才算完成，再一起整理要做的任务。</p>
         </div>}
     </div>
-    <dialog ref={dialog} className={styles.itemDialog} aria-labelledby="work-goal-editor-title"
-      onCancel={event => { event.preventDefault(); if (!busy) setEditor(undefined); }}>
+    <Dialog open={!!editor} busy={busy} onClose={() => setEditor(undefined)} data-ui-dialog-motion="none"
+      className={styles.itemDialog} aria-labelledby="work-goal-editor-title">
       {fields && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={save}>
         <header className="dialog-heading"><h2 id="work-goal-editor-title">编辑目标</h2></header>
         <div className={`dialog-body ${styles.itemEditorBody}`}>
@@ -254,6 +249,6 @@ export function WorkGoalsPanel({ work, api, beingName, beingId, discussDecision,
           </div>
         </footer>
       </form>}
-    </dialog>
+    </Dialog>
   </section>;
 }

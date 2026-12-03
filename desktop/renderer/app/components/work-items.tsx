@@ -1,6 +1,8 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { motion, useReducedMotion } from 'motion/react';
 import { WorkSplit } from '../../shared/components/work-split';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
+import { Dialog } from '../../shared/components/dialog';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { workDependencyWait, workPriorities, workStages, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkPlanFields, type WorkResult, type WorkResultPage, type WorkStage } from '../../../shared/work';
 import { workActive, workSessionStages, workStatus, type WorkModel } from '../models/work';
 import { Icon, type IconName } from '../../shared/icons/icon';
@@ -94,7 +96,6 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
   const editedItem = editor?.id ? items.find(row => row.id === editor.id) : undefined;
   const workspaceLocked = !!(editedItem?.workspace || editedItem?.runIds.length);
   const editorOpen = !!editor;
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const listOrigin = useRef<{ id: string; project: string; top: number } | undefined>(undefined);
   const [created, setCreated] = useState<WorkItem>();
@@ -123,11 +124,6 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
   const [historyItemId, setHistoryItemId] = useState('');
   const [launchCheck, setLaunchCheck] = useState<{ itemId: string; text: string }>();
   const [launchChoice, setLaunchChoice] = useState<{ itemId: string; executor: string }>();
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (editorOpen) dialog?.showModal();
-    else dialog?.close();
-  }, [editorOpen]);
   const editRule = (button: HTMLButtonElement, kind: 'handoff' | 'wakeup') => {
     const form = button.closest('#work-item-details')?.querySelector<HTMLFormElement>(`form[data-work-rule="${kind}"]`);
     if (!form) return;
@@ -374,7 +370,9 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
               <ul className={styles.taskList} id={groupId} hidden={!expanded}>{group.map(listRow)}</ul>
             </section>;
           })}
-        </div> : <p className={styles.hint}>{search ? '没有找到匹配的任务。' : '暂无任务。可以让 Being 安排第一项工作。'}</p>}
+        </div> : (search && !topology ? <EmptyResults title="没有匹配的任务" description="试试任务标题、描述或标签。"
+          action={{ label: '清除搜索', onClick: () => { work.query = ''; work.changed(); } }} />
+          : <EmptyResults title="暂无任务" description="可以让 Being 安排第一项工作。" />)}
       </>}
       {item && <motion.div key={item.id} initial={reduceMotion ? false : { opacity: 0.55, x: 10 }}
         animate={{ opacity: 1, x: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} id="work-item-details" className={styles.itemDetail} role="region" aria-label="任务详情">
@@ -586,8 +584,8 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
           </details>
         </div>
       </motion.div>}
-      <dialog ref={dialogRef} aria-labelledby="work-item-editor-title" className={styles.itemDialog}
-        onCancel={event => { event.preventDefault(); if (!busy) closeEditor(); }}>
+      <Dialog open={editorOpen} busy={busy} onClose={closeEditor} data-ui-dialog-motion="none"
+        aria-labelledby="work-item-editor-title" className={styles.itemDialog}>
         {editing && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={save}>
           <header className="dialog-heading"><h2 id="work-item-editor-title">{editor?.id ? '编辑任务' : '新建任务'}</h2></header>
           <div className={`dialog-body ${styles.itemEditorBody}`} role="region" aria-label="任务字段" tabIndex={0}>
@@ -634,7 +632,7 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
             </div>
           </footer>
         </form>}
-      </dialog>
+      </Dialog>
     </>}
   </>;
   if (inConversation) return <WorkspaceDrawer as="section" className={styles.itemsPanel} aria-label="工作任务" aria-busy={busy}

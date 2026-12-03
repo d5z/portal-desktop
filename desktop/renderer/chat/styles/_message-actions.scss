@@ -58,7 +58,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font: 400 11px/14px var(--chat-reading-font);
+    font: 400 var(--font-caption) / 14px var(--chat-reading-font);
     font-variant-numeric: tabular-nums;
     color: var(--chat-secondary);
     opacity: 1;
@@ -169,7 +169,7 @@
     width: var(--chat-icon-target);
     height: var(--chat-icon-target);
     padding: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
 
     @include chat-icon-control.feedback;
 
@@ -248,7 +248,7 @@
       flex-basis: var(--touch-target);
       width: var(--touch-target);
       height: var(--touch-target);
-      border-radius: 6px;
+      border-radius: var(--radius-compact);
       touch-action: manipulation;
     }
   }
@@ -288,7 +288,7 @@
       flex-basis: var(--touch-target);
       width: var(--touch-target);
       height: var(--touch-target);
-      border-radius: 6px;
+      border-radius: var(--radius-compact);
       touch-action: manipulation;
     }
   }

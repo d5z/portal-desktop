@@ -19,10 +19,10 @@ function isBlankParagraph(editor: Editor): boolean {
   return doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph' && doc.firstChild.content.size === 0;
 }
 
-export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, label, placeholder, disabled, suggestions, extensions = [] }: {
+export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, label, shortcuts, placeholder, disabled, suggestions, extensions = [] }: {
   value: string; onChange: (value: string) => void; inputRef: RefObject<ComposerHandle | null>;
   onSourcePaste?: (value: string, caret: number) => void;
-  id?: string; label?: string; placeholder?: string; disabled?: boolean;
+  id?: string; label?: string; shortcuts?: string; placeholder?: string; disabled?: boolean;
   suggestions?: { controls?: string; active?: string; autocomplete?: string };
   extensions?: Extensions;
 }) {
@@ -145,7 +145,9 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
   useLayoutEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
   useLayoutEffect(() => {
     editor?.view.dom.setAttribute('aria-label', label || '输入内容');
-  }, [editor, label]);
+    if (shortcuts) editor?.view.dom.setAttribute('aria-keyshortcuts', shortcuts);
+    else editor?.view.dom.removeAttribute('aria-keyshortcuts');
+  }, [editor, label, shortcuts]);
   useEffect(() => {
     if (!editor) return;
     for (const [attribute, value] of Object.entries({ 'aria-controls': suggestions?.controls, 'aria-activedescendant': suggestions?.active, 'aria-autocomplete': suggestions?.autocomplete })) {

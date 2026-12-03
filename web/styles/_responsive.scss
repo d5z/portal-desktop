@@ -21,7 +21,7 @@
   }
 
   .ios-header h1 {
-    font-size: 24px;
+    font-size: var(--font-xl);
     font-weight: 650;
   }
 
@@ -55,8 +55,8 @@
     padding: 3px 8px;
     border-radius: 0;
     color: var(--secondary);
-    font-size: 10px;
-    line-height: 1.4;
+    font-size: var(--font-2xs);
+    line-height: var(--lh-heading);
   }
 
   .ios-tabbar button.active {
@@ -82,7 +82,7 @@
   }
 
   .ios-row-copy small {
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
 
   .ios-section-heading {
@@ -108,7 +108,7 @@
 
   .ios-detail-description {
     padding: 16px 18px 0;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .web-town .town-content {
@@ -156,13 +156,13 @@
   input,
   select,
   textarea {
-    font-size: 16px !important;
+    font-size: var(--font-body) !important;
   }
 
   dialog {
     max-width: calc(100vw - 24px);
     max-height: calc(var(--web-viewport-height, 100dvh) - 24px);
-    border-radius: 20px;
+    border-radius: var(--radius-dialog);
   }
 
   dialog .dialog-heading {

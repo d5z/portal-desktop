@@ -1,8 +1,11 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import type { SettingsDetail } from "../../shared/components/settings-surface";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChatRuntime, ChatState, ConfigResult } from "../models/chat";
 import { useModel } from "../../shared/hooks/use-model";
 import { NavigationControls } from "../../shared/components/navigation-controls";
+import { readLlmResponse } from "../services/llm-response";
+import { modelRoutesUnsupported, type ActiveBeingModel } from "../models/being-model";
 
 interface Route {
   id: string;
@@ -20,6 +23,10 @@ interface Model {
   tool_call?: boolean;
   release_date?: string;
   source?: string;
+}
+interface ModelRoutes {
+  routes: Route[];
+  current?: ActiveBeingModel | null;
 }
 interface ModelList {
   models: Model[];
@@ -75,13 +82,14 @@ export function BeingModelSettings({
 }) {
   useModel(state);
   const [legacy, setLegacy] = useState(false);
+  const beingModel = useModel(state.beingModel);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
   const [picker, setPicker] = useState(false);
   const [routeId, setRouteId] = useState("");
-  const [list, setList] = useState<ModelList>({ models: [] });
-  const [loading, setLoading] = useState(false);
+  const [catalogResult, setCatalogResult] = useState<{ route: string; list: ModelList }>();
+  const [slowRoute, setSlowRoute] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Model | null>(null);
   const [key, setKey] = useState("");
@@ -93,10 +101,15 @@ export function BeingModelSettings({
     model: "",
     provider: "openai",
   });
-  const [reload, setReload] = useState(0);
+  const [reloadRoutes, setReloadRoutes] = useState(0);
+  const [reloadModels, setReloadModels] = useState(0);
   const cache = useRef(new Map<string, ModelList>());
+  const routeRead = useRef<AbortController | null>(null);
+  const modelRead = useRef<AbortController | null>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
   const keyInput = useRef<HTMLInputElement>(null),
     searchInput = useRef<HTMLInputElement>(null),
+    customUrlInput = useRef<HTMLInputElement>(null),
     closeButton = useRef<HTMLButtonElement>(null),
     changeButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -109,10 +122,19 @@ export function BeingModelSettings({
   }, []);
   const id = (name: string) => `${contentOnly ? "Heart-" : ""}${name}`;
   const route = routes.find((item) => item.id === routeId);
-  const currentRoute = routes.find((item) => item.id === state.config.provider);
-  const current = cache.current
-    .get(state.config.provider || "")
-    ?.models.find((item) => item.id === state.config.model);
+  const active = beingModel.current === undefined ? state.config : beingModel.current;
+  const activeProvider = active?.provider || "";
+  const activeModel = active?.model || "";
+  const currentRoute = routes.find((item) => item.id === activeProvider);
+  const current = cache.current.get(activeProvider)?.models.find((item) => item.id === activeModel);
+  const currentName = beingModel.label || current?.name || activeModel;
+  const currentHasKey = currentRoute
+    ? Boolean(currentRoute.has_key || currentRoute.keyless_in_loom)
+    : state.config.has_api_key;
+  const catalogRoute = picker ? routeId : activeProvider;
+  const list = (catalogResult?.route === catalogRoute ? catalogResult.list : cache.current.get(catalogRoute))
+    || { models: [] };
+  const loading = catalogResult?.route !== catalogRoute && !cache.current.has(catalogRoute);
   const disabled = busy || state.configLoading;
   const showKey =
     routeId !== "custom" &&
@@ -127,85 +149,108 @@ export function BeingModelSettings({
     closeButton.current?.focus();
   }, [open, runtime, legacy]);
   useEffect(() => {
-    if (!open) {
-      setPicker(false);
-      setKey("");
-      setFailure(null);
-      cache.current.clear();
-    }
-  }, [open]);
+    cache.current.clear();
+    setCatalogResult(undefined);
+    setSlowRoute("");
+    setRoutes([]);
+    setLegacy(false);
+    setPicker(false);
+    setSelected(null);
+    setNeedsKey(false);
+    setKey("");
+    setFailure(null);
+  }, [open, runtime]);
+
   useEffect(() => {
     if (!open || legacy) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    routeRead.current = controller;
+    const { signal } = controller;
+    const revision = beingModel.confirmedRevision;
     setRouteLoading(true);
     setRouteError("");
-    runtime.request!("/api/llm/routes", { cache: "no-store" })
+    runtime.request!("/api/llm/routes", { cache: "no-store", signal })
       .then(async (response) => {
-        if (cancelled) return;
-        if ([404, 405, 501].includes(response.status)) {
+        if (signal.aborted) return;
+        if (modelRoutesUnsupported(response.status)) {
           setLegacy(true);
           return;
         }
-        const data = await response.json();
-        if (cancelled) return;
+        const data = await readLlmResponse<ModelRoutes>(response);
+        if (signal.aborted) return;
         if (!response.ok) throw new Error(data.error || "无法读取线路。");
         if (!Array.isArray(data.routes))
           throw new Error("线路列表格式不正确，请重试。");
         setRoutes(data.routes);
+        if (data.current !== undefined && revision === beingModel.confirmedRevision) beingModel.setCurrent(data.current);
       })
       .catch((error) => {
-        if (!cancelled) setRouteError(error.message);
+        if (!signal.aborted) setRouteError(error.message);
       })
       .finally(() => {
-        if (!cancelled) setRouteLoading(false);
+        if (!signal.aborted) setRouteLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, runtime, legacy, reload]);
+    return () => controller.abort();
+  }, [open, runtime, legacy, reloadRoutes, beingModel]);
+
   useEffect(() => {
-    if (!open || !picker || routeId === "custom" || !routeId) return;
-    let cancelled = false;
-    const cached = cache.current.get(routeId);
-    setList(cached || { models: [] });
-    if (cached) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    runtime.request!("/api/llm/models?route=" + encodeURIComponent(routeId), {
+    if (!open || legacy || !catalogRoute || catalogRoute === "custom" || cache.current.has(catalogRoute)) return;
+    const controller = new AbortController();
+    modelRead.current = controller;
+    const { signal } = controller;
+    const slow = setTimeout(() => setSlowRoute(catalogRoute), 5000);
+    runtime.request!(`/api/llm/models?route=${encodeURIComponent(catalogRoute)}`, {
       cache: "no-store",
+      signal,
     })
       .then(async (response) => {
-        const data = await response.json();
-        if (cancelled) return;
+        const data = await readLlmResponse<ModelList>(response);
+        if (signal.aborted) return;
         if (!response.ok) throw new Error(data.error || "无法读取模型列表。");
         const value: ModelList = {
           models: (Array.isArray(data.models) ? data.models : [])
             .slice()
             .sort(
-              (a: Model, b: Model) =>
-                (b.release_date || "").localeCompare(a.release_date || "") ||
-                a.id.localeCompare(b.id),
+              (a, b) => (b.release_date || "").localeCompare(a.release_date || "") || a.id.localeCompare(b.id),
             ),
           reason: data.reason,
         };
-        cache.current.set(routeId, value);
-        setList(value);
+        cache.current.set(catalogRoute, value);
+        beingModel.rememberCatalog(catalogRoute, value.models);
+        setCatalogResult({ route: catalogRoute, list: value });
       })
       .catch((error) => {
-        if (!cancelled) setList({ models: [], reason: error.message });
+        if (!signal.aborted) setCatalogResult({ route: catalogRoute, list: { models: [], reason: error.message } });
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        clearTimeout(slow);
+        if (!signal.aborted) setSlowRoute("");
       });
     return () => {
-      cancelled = true;
+      clearTimeout(slow);
+      controller.abort();
     };
-  }, [open, picker, routeId, runtime, reload]);
+  }, [open, legacy, catalogRoute, runtime, reloadModels, beingModel]);
+
+  function refreshRoutes() {
+    routeRead.current?.abort();
+    setReloadRoutes((value) => value + 1);
+  }
+
+  function refreshModels(provider: string) {
+    modelRead.current?.abort();
+    cache.current.delete(provider);
+    setCatalogResult((result) => result?.route === provider ? undefined : result);
+    setSlowRoute("");
+    setReloadModels((value) => value + 1);
+  }
+
   useEffect(() => {
-    if (picker && routeId !== "custom") searchInput.current?.focus();
+    if (picker) (routeId === "custom" ? customUrlInput.current : searchInput.current)?.focus();
   }, [picker, routeId]);
+  useEffect(() => {
+    if (selected) confirmation.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   useEffect(() => {
     if (!picker && !disabled && !routeLoading && restoreFocus.current) {
       const frame = requestAnimationFrame(() => {
@@ -226,12 +271,9 @@ export function BeingModelSettings({
     setFailure(null);
   }
   function showPicker() {
-    chooseRoute(
-      routes.find((item) => item.id === state.config.provider)?.id ||
-        routes[0]?.id ||
-        "custom",
-    );
+    chooseRoute(currentRoute?.id || routes[0]?.id || "custom");
     setPicker(true);
+    refreshRoutes();
   }
   function leavePicker() {
     restoreFocus.current = true;
@@ -255,19 +297,15 @@ export function BeingModelSettings({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ route: route.id, api_key: key.trim() }),
       });
-      const data = await response.json();
+      const data = await readLlmResponse<{ ok?: boolean }>(response);
       if (!response.ok || !data.ok)
         throw new Error(data.error || "密钥保存失败。");
       if (!mounted.current) return;
       setKey("");
       setNeedsKey(false);
-      setRoutes((items) =>
-        items.map((item) =>
-          item.id === route.id ? { ...item, has_key: true } : item,
-        ),
-      );
-      cache.current.delete(route.id);
-      setReload((value) => value + 1);
+      setRoutes((items) => items.map((item) => item.id === route.id ? { ...item, has_key: true } : item));
+      refreshModels(route.id);
+      refreshRoutes();
     } catch (error) {
       if (mounted.current)
         setFailure({
@@ -284,7 +322,7 @@ export function BeingModelSettings({
         ? {
             ...custom,
             base_url: custom.base_url.trim(),
-            model: custom.model.trim(),
+            model: (modelId ?? custom.model).trim(),
             ...(key.trim() ? { api_key: key.trim() } : {}),
           }
         : route && modelId
@@ -315,15 +353,12 @@ export function BeingModelSettings({
     try {
       const result = await runtime.applyConfigChange(patch);
       if (!mounted.current) return;
-      if (result?.ok && !result.rolled_back && result.config) {
+      const confirmed = result && (result.ok || result.rolled_back) ? result.config : undefined;
+      if (confirmed) refreshRoutes();
+      if (result?.ok && !result.rolled_back && confirmed) {
         leavePicker();
-        setReload((value) => value + 1);
       } else {
-        setFailure(
-          result?.rolled_back
-            ? { error: "试连失败，已恢复上次可用配置。" }
-            : result || { error: state.configStatus || "试连失败，请重试。" },
-        );
+        setFailure(result || { error: state.configStatus || "试连失败，请重试。" });
         if (
           result?.needs_key ||
           result?.http_status === 401 ||
@@ -346,7 +381,8 @@ export function BeingModelSettings({
     if (disabled) return;
     setBusy(true);
     try {
-      await runtime.applyConfigChange({ thinking });
+      const result = await runtime.applyConfigChange({ thinking });
+      if (result?.ok) refreshRoutes();
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -379,9 +415,11 @@ export function BeingModelSettings({
         : status && status >= 500
           ? `${routeName} 暂时不可用（HTTP ${status}）`
           : "";
-  const failureText = failure?.needs_key
-    ? "这条线路还没有可用密钥，请填写后重试。"
-    : humanError || failure?.error || (failure ? "试连失败，请重试。" : "");
+  const failureText = failure?.rolled_back
+    ? "试连失败，已恢复上次可用配置。"
+    : failure?.needs_key
+      ? "这条线路还没有可用密钥，请填写后重试。"
+      : humanError || failure?.error || "试连失败，请重试。";
   const errorView = failure && (
     <div className="llm-switch-error" role="alert">
       <p>{failureText}</p>
@@ -394,15 +432,10 @@ export function BeingModelSettings({
               key={candidate}
               disabled={disabled}
               onClick={() => {
-                if (routeId === "custom")
-                  setCustom((value) => ({ ...value, model: candidate }));
-                else
-                  setSelected(
-                    list.models.find((item) => item.id === candidate) || {
-                      id: candidate,
-                    },
-                  );
-                setFailure(null);
+                if (routeId === "custom") setCustom((value) => ({ ...value, model: candidate }));
+                else setSelected(list.models.find((item) => item.id === candidate) || { id: candidate });
+                if (!showKey) void apply(candidate);
+                else setFailure(null);
               }}
             >
               {candidate}
@@ -410,10 +443,10 @@ export function BeingModelSettings({
           ))}
         </div>
       )}
-      {!failure.needs_key && status && (
+      {!failure.needs_key && (status || failure.error) && (
         <details>
           <summary>技术细节</summary>
-          <pre>{`HTTP ${status}\n线路：${routeId}\n模型：${modelId || ""}\n${failure.error || ""}`}</pre>
+          <pre>{`HTTP ${status || "—"}\n线路：${failure.route || route?.id || custom.provider}\n模型：${failure.model || modelId || ""}\n接口地址：${failure.base_url || route?.base_url || (routeId === "custom" ? custom.base_url : "")}\n${failure.error || ""}`}</pre>
         </details>
       )}
     </div>
@@ -482,7 +515,7 @@ export function BeingModelSettings({
               <div className="llm-current-top">
                 <div className="current-model-caption">
                   <span
-                    className={`model-indicator${currentRoute && !currentRoute.has_key && !currentRoute.keyless_in_loom ? " missing-key" : ""}`}
+                    className={`model-indicator${activeModel && currentHasKey === false ? " missing-key" : ""}`}
                   />
                   当前使用
                 </div>
@@ -497,14 +530,12 @@ export function BeingModelSettings({
                 </button>
               </div>
               <h3 className="model-name">
-                {current?.name ||
-                  state.config.model ||
+                {currentName ||
                   (state.configLoading ? "正在读取模型…" : "尚未配置模型")}
               </h3>
-              {state.config.model && (
-                <div className="model-detail">
-                  {currentRoute?.name || state.config.provider || "自定义"} ·{" "}
-                  {state.config.model}
+              {activeModel && (
+                <div className="model-detail" title={activeModel}>
+                  {currentRoute?.name || activeProvider || "自定义"} · {currentName}
                 </div>
               )}
               {capabilities(current) && (
@@ -643,6 +674,7 @@ export function BeingModelSettings({
                     </label>
                     <input
                       id={id("llm-custom-" + field)}
+                      ref={field === "base_url" ? customUrlInput : undefined}
                       className="field-input"
                       type={field === "base_url" ? "url" : "text"}
                       placeholder={placeholder}
@@ -728,21 +760,22 @@ export function BeingModelSettings({
                   placeholder="搜索模型名称或 ID"
                   value={query}
                   disabled={busy}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setSelected(null);
-                    setFailure(null);
-                  }}
+                  onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "ArrowDown") {
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                       event.preventDefault();
                       document
                         .getElementById(id("llm-model-list"))
                         ?.querySelector<HTMLButtonElement>(".llm-model-row")
                         ?.focus();
+                    } else if (event.key === "Enter" && !disabled && matches.length === 1) {
+                      event.preventDefault();
+                      setSelected(matches[0]);
+                      setFailure(null);
                     }
                   }}
                 />
+                {loading && slowRoute === routeId && <p className="hint" role="status">线路响应较慢，正在读取模型…</p>}
                 {list.reason && (
                   <p className="hint" role="status">
                     {list.reason}
@@ -785,18 +818,16 @@ export function BeingModelSettings({
                       正在读取模型…
                     </p>
                   ) : !matches.length ? (
-                    <div className="model-empty">
-                      {tokens.length && list.models.length
-                        ? "没有匹配的模型，试试其他名称。"
-                        : "这条线路没有返回模型。"}
+                    tokens.length && list.models.length
+                      ? <EmptyResults compact title="没有匹配的模型" description="试试其他模型名称或 ID。"
+                        action={{ label: "清除搜索", onClick: () => { setQuery(""); searchInput.current?.focus(); } }} />
+                      : <div className="model-empty">
+                      这条线路没有返回模型。
                       <button
                         type="button"
                         className="llm-custom-link"
                         disabled={disabled}
-                        onClick={() => {
-                          cache.current.delete(routeId);
-                          setReload((value) => value + 1);
-                        }}
+                        onClick={() => refreshModels(routeId)}
                       >
                         重试
                       </button>
@@ -820,6 +851,12 @@ export function BeingModelSettings({
                               className={`llm-model-row${selected?.id === model.id ? " selected" : ""}`}
                               disabled={disabled}
                               aria-pressed={selected?.id === model.id}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" && selected?.id === model.id && !showKey) {
+                                  event.preventDefault();
+                                  void apply(model.id);
+                                }
+                              }}
                               onClick={() => {
                                 setSelected(model);
                                 setFailure(null);
@@ -844,7 +881,7 @@ export function BeingModelSettings({
                               </span>
                             </button>
                             {selected?.id === model.id && (
-                              <div className="llm-confirm">
+                              <div ref={confirmation} className="llm-confirm">
                                 <p>
                                   切换到 {model.name || model.id} ·{" "}
                                   {route?.name || routeId}
@@ -867,8 +904,8 @@ export function BeingModelSettings({
                   )}
                 </div>
                 {selected &&
-                  !matches.some((model) => model.id === selected.id) && (
-                    <div className="llm-confirm">
+                  !list.models.some((model) => model.id === selected.id) && (
+                    <div ref={confirmation} className="llm-confirm">
                       <p>切换到 {selected.name || selected.id}</p>
                       <button
                         type="button"
@@ -893,7 +930,7 @@ export function BeingModelSettings({
               type="button"
               className="llm-custom-link"
               disabled={disabled || routeLoading}
-              onClick={() => setReload((value) => value + 1)}
+              onClick={refreshRoutes}
             >
               重试线路
             </button>

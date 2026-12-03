@@ -43,18 +43,16 @@ body:has(.rail-update:not(:empty)) .rail-settings-placeholder {
   }
 }
 
-/* Restrained feed accents: blue actions, warm community identity, readable metadata. */
+/* Feed actions use the active palette; the bonfire identity keeps its own tint. */
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) {
-  --feed-action: #1767c4;
-  --feed-tint: #eaf3ff;
+  --feed-action: var(--accent);
+  --feed-tint: var(--theme-pressed-overlay, var(--selected));
   --fire-ink: #9b562b;
   --fire-tint: #f7ecdf;
 }
 
 :root[data-theme='dark']
   body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) {
-  --feed-action: #8abbff;
-  --feed-tint: #273b54;
   --fire-ink: #edba85;
   --fire-tint: #41352b;
 }
@@ -64,7 +62,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   .social-avatar {
   background: var(--surface);
   color: var(--secondary);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
 }
 
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
@@ -74,22 +72,8 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 }
 
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
-  .feed-relations
-  button.selected {
-  background: var(--feed-tint);
-  color: var(--feed-action);
-  font-weight: 600;
-}
-
-body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   :is(.social-body a, .social-foot button, .expand-label) {
   color: var(--feed-action);
-}
-
-body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .bonfire-announcements {
-  background: var(--control);
-  border-color: var(--line);
-  border-left: 3px solid var(--fire-ink);
 }
 
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .social-author {
@@ -103,13 +87,17 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .soc
 }
 
 #place-panel
-  .catalog-split:has(> .catalog-list > :is(.empty-inline, .feed-empty)):not(:has(.catalog-item)) {
+  .catalog-split:has(> .catalog-list > :is(.empty-inline, [data-empty-results])):not(
+    :has(.catalog-item)
+  ) {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
 #place-panel
-  .catalog-split:has(> .catalog-list > :is(.empty-inline, .feed-empty)):not(:has(.catalog-item))
+  .catalog-split:has(> .catalog-list > :is(.empty-inline, [data-empty-results])):not(
+    :has(.catalog-item)
+  )
   > .catalog-detail {
   display: none;
 }
@@ -187,14 +175,7 @@ body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) .soc
   }
 
   #place-panel .seed-search {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 6px;
-  }
-
-  #place-panel .seed-search > input {
-    min-width: 0;
-    width: 100%;
   }
 
   #place-panel .seed-search .seed-filter-menu > summary {

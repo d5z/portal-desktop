@@ -13,7 +13,7 @@
 /* Keep the draft and its actions in two compact, stable rows. */
 #input-area {
   padding: 12px 14px 10px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   border-color: color-mix(in srgb, var(--text) 12%, transparent);
   background: var(--composer-surface, var(--bg));
   box-shadow: none;

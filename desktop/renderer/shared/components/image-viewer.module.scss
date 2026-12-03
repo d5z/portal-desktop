@@ -22,7 +22,7 @@
 }
 
 .viewer::backdrop {
-  background: rgb(25 25 27 / 86%);
+  background: var(--scrim-media);
 }
 
 .toolbar {
@@ -50,7 +50,7 @@
   flex: none;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 9%);
   color: white;
   font: inherit;
@@ -68,7 +68,7 @@
     outline-offset: 2px;
   }
   &:disabled {
-    opacity: 0.4;
+    opacity: var(--opacity-disabled);
     cursor: default;
   }
 }
@@ -172,7 +172,7 @@
   width: 56px;
   height: 42px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   opacity: 0.68;
 
   &:hover,

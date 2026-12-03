@@ -7,7 +7,7 @@
   overflow: hidden;
   box-sizing: border-box;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 5px 20px #0002;
@@ -19,7 +19,7 @@
     min-height: 28px;
     padding: 2px 6px 0 12px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
   header span {
     margin-inline-end: auto;
@@ -29,7 +29,7 @@
   }
   button {
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-compact);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -60,7 +60,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 14px;
+    font-size: var(--font-ui);
   }
   strong svg {
     flex: none;
@@ -73,18 +73,18 @@
   small,
   .route {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--font-caption);
   }
 }
 .status {
   display: flex;
   gap: 5px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--font-xs);
   i {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: var(--radius-circle);
     background: currentcolor;
   }
   &[data-stage='in_progress'] i {
@@ -109,7 +109,7 @@
 .steps {
   padding: 6px 12px;
   border-block-start: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-caption);
   summary {
     cursor: pointer;
   }
@@ -145,13 +145,13 @@
     min-height: 26px;
     padding-inline: 8px;
     background: var(--bg-soft);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 }
 
 .goalStage {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .steps li button {

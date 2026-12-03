@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { Icon, type IconName } from '../../shared/icons/icon';
 import { catalogPage } from '../models/pagination';
 import { groveEntryKind, pluginReleaseUrl } from '../../../shared/plugins';
@@ -105,7 +106,9 @@ export function TownHome({ town, data }: { town: TownModel; data: Data }) {
         {cards.length ? (
           cards
         ) : (
-          <p className="empty-inline">没有符合筛选条件的内容。</p>
+          town.search.trim() ? <EmptyResults title="没有匹配的内容" description="试试服务名称或其他关键词。"
+            action={{ label: "清除搜索", onClick: () => town.setSearch("") }} />
+            : <EmptyResults title={town.tab === "services" ? "暂无服务" : "暂无更新"} description="这里会显示 Town 提供的内容。" icon="settings-town" />
         )}
       </div>
     </>
@@ -162,6 +165,9 @@ export function Catalog({ town, data }: { town: TownModel; data: Data }) {
   const kit = town.tab === "grove",
     book = town.view === "embers";
   const entries = catalogPage(town, data).items;
+  const kindFilter = town.view === "scrolls" && Boolean(town.scrollKind);
+  const searching = Boolean(town.search.trim());
+  const collection = kit ? "工具" : book ? "故事" : "卷轴";
   return (
     <>
     {kit && <KitInstallationNotice town={town} />}
@@ -211,7 +217,19 @@ export function Catalog({ town, data }: { town: TownModel; data: Data }) {
           </button>
         ))}
         {!entries.length && (
-          <p className="empty-inline">当前页没有符合条件的内容。</p>
+          <EmptyResults
+            title={searching || kindFilter ? `没有匹配的${collection}` : `暂无可浏览的${collection}`}
+            description={searching || kindFilter ? "试试其他关键词或类型。" : `有可浏览的${collection}时，会显示在这里。`}
+            icon={searching || kindFilter ? undefined : kit ? "rail-kits" : book ? "rail-embers" : "rail-scrolls"}
+            action={searching || kindFilter ? {
+              label: kindFilter ? (searching ? "清除搜索与筛选" : "清除筛选") : "清除搜索",
+              onClick: () => {
+                if (kindFilter) town.scrollKind = "";
+                town.setSearch("");
+                if (kindFilter) void town.load();
+              },
+            } : undefined}
+          />
         )}
       </div>
       <CatalogDetail town={town} />
@@ -634,7 +652,8 @@ export function LocalKits({ town }: { town: TownModel }) {
               </button>
             ))}
             {!entries.length && (
-              <p className="empty-inline">没有符合筛选条件的 Kit。</p>
+              <EmptyResults title="没有匹配的 Kit" description="试试 Kit 名称、描述或工具名称。"
+                action={{ label: "清除搜索", onClick: () => town.setSearch("") }} />
             )}
           </div>
           <div className="catalog-detail">

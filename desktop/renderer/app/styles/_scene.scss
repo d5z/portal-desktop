@@ -8,7 +8,7 @@
   gap: 0;
   padding: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   background: var(--workspace-frame);
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
   outline: 1px solid var(--workspace-frame-border);
   outline-offset: -1px;
 }
@@ -29,7 +29,7 @@
 
 .brand-subtitle {
   display: block;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   font-weight: 400;
   letter-spacing: 0.6px;
   color: var(--secondary);
@@ -72,27 +72,27 @@
   flex-shrink: 0;
   width: 38px;
   height: 38px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   border: 1px solid var(--line);
   color: var(--accent);
-  font-size: 20px;
+  font-size: var(--font-heading);
   box-shadow: 0 0 0 5px var(--hover);
 }
 
 .scene-caption {
   display: block;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   letter-spacing: 0.8px;
   color: var(--muted);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .scene-place strong {
   display: block;
   font-family: Georgia, 'Songti SC', serif;
-  font-size: 19px;
+  font-size: var(--font-heading);
   font-weight: 500;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -107,7 +107,7 @@
 }
 
 #scene-observation {
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--muted);
 }
 
@@ -142,7 +142,7 @@
 
 .companion-heading h2 {
   font-family: Georgia, 'Songti SC', serif;
-  font-size: 23px;
+  font-size: var(--font-xl);
   font-weight: 500;
   margin-top: 4px;
 }
@@ -175,8 +175,8 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 50%;
-  font-size: 11px;
+  border-radius: var(--radius-circle);
+  font-size: var(--font-caption);
 }
 
 .human-avatar {
@@ -187,17 +187,17 @@
 .being-avatar {
   border: 1px dashed var(--muted);
   font:
-    italic 22px Georgia,
+    italic var(--font-title) Georgia,
     serif;
 }
 
 .presence-pair strong {
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 500;
 }
 
 .presence-pair p {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--secondary);
   margin: 2px 0 0;
   overflow-wrap: anywhere;
@@ -207,19 +207,19 @@
   padding: 17px 16px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 4px 14px 14px;
+  border-radius: var(--radius-xs) var(--radius-card) var(--radius-card);
 }
 
 .shared-object h3 {
-  font-size: 16px;
+  font-size: var(--font-body);
   margin: 10px 0 7px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
 #scene-object-source {
-  font-size: 10px;
-  line-height: 1.7;
+  font-size: var(--font-2xs);
+  line-height: var(--lh-reading);
   color: var(--muted);
   margin: 0 0 14px;
   overflow-wrap: anywhere;
@@ -247,14 +247,14 @@
 }
 
 .object-actions button {
-  font-size: 11px;
+  font-size: var(--font-caption);
   padding: 2px 0;
   color: var(--accent);
 }
 
 .scene-note-label {
   display: block;
-  font-size: 11px;
+  font-size: var(--font-caption);
   margin: 20px 0 8px;
   color: var(--secondary);
 }
@@ -266,8 +266,8 @@
   min-height: 80px;
   color: var(--text);
   font-family: inherit;
-  line-height: 1.8;
-  font-size: 12px;
+  line-height: var(--lh-relaxed);
+  font-size: var(--font-xs);
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -284,19 +284,19 @@
   display: flex;
   justify-content: space-between;
   padding: 11px 14px;
-  font-size: 12px;
-  border-radius: 8px;
+  font-size: var(--font-xs);
+  border-radius: var(--radius-sm);
 }
 
 .scene-disclosure {
-  font-size: 10px;
-  line-height: 1.8;
+  font-size: var(--font-2xs);
+  line-height: var(--lh-relaxed);
   color: var(--muted);
   margin: 10px 0 23px;
 }
 
 .scene-facts {
-  font-size: 11px;
+  font-size: var(--font-caption);
   border-top: 1px solid var(--line);
   padding-top: 17px;
   color: var(--secondary);
@@ -310,7 +310,7 @@
   display: grid;
   grid-template-columns: 78px 1fr;
   gap: 9px 8px;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   line-height: 1.75;
 }
 
@@ -325,7 +325,7 @@
 
 #scene-inspector {
   font:
-    10px/1.7 ui-monospace,
+    var(--font-2xs) / var(--lh-reading) ui-monospace,
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -334,22 +334,22 @@
 }
 
 #scene-envelope-count {
-  font-size: 10px;
-  line-height: 1.8;
+  font-size: var(--font-2xs);
+  line-height: var(--lh-relaxed);
   margin: 12px 0 0;
 }
 
 .scene-trail-heading {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--font-caption);
   padding-top: 24px;
   color: var(--secondary);
 }
 
 .scene-trail-heading span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-2xs);
 }
 
 #scene-trail {
@@ -362,10 +362,10 @@
   display: grid;
   grid-template-columns: 34px 1fr;
   gap: 10px;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--secondary);
   padding: 0 0 15px;
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
   overflow-wrap: anywhere;
 }
 
@@ -377,7 +377,7 @@
 
 #scene-trail small {
   display: block;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--muted);
 }
 
@@ -386,9 +386,9 @@
   align-items: center;
   color: var(--accent);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   padding: 4px 10px;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   white-space: nowrap;
 }
 
@@ -404,7 +404,7 @@
 .scene-selected {
   border-bottom-color: transparent;
   background: var(--selected);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
@@ -479,7 +479,7 @@
   }
 
   .town-heading p {
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .scene-ribbon {
@@ -590,9 +590,9 @@
 .nav-more > summary {
   padding: 9px 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 
 .nav-more > summary:hover {
@@ -614,8 +614,8 @@
   width: 100%;
   min-height: 36px;
   padding: 0 10px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--radius-compact);
+  font-size: var(--font-xs);
   text-align: left;
   color: var(--secondary);
 }
@@ -631,9 +631,9 @@
 
 .scene-place #scene-location {
   font-family: Georgia, 'Songti SC', serif;
-  font-size: 21px;
+  font-size: var(--font-title);
   font-weight: 500;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   letter-spacing: 0;
   margin: 0;
   white-space: nowrap;
@@ -661,11 +661,11 @@ body[data-view='chat'] .scene-orbit {
 
 body[data-view='chat'] .scene-place #scene-location {
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 #scene-invitation {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
@@ -694,7 +694,7 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   color: var(--muted);
   padding-left: 6px;
   padding-right: 6px;
-  font-size: 10px;
+  font-size: var(--font-2xs);
 }
 
 .town-header-actions .secondary:hover:not(:disabled) {
@@ -714,10 +714,10 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   min-height: 34px;
   padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 18px;
   font-weight: 400;
   white-space: nowrap;
@@ -757,13 +757,13 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
 }
 
 .companion-heading h2 {
-  font-size: 22px;
+  font-size: var(--font-title);
   margin-top: 0;
 }
 
 #together-partner {
-  font-size: 11px;
-  line-height: 1.8;
+  font-size: var(--font-caption);
+  line-height: var(--lh-relaxed);
   color: var(--secondary);
   margin: 7px 0 0;
   overflow-wrap: anywhere;
@@ -777,14 +777,14 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
 }
 
 .shared-object h3 {
-  font-size: 15px;
+  font-size: var(--font-md);
   margin: 0 0 8px;
 }
 
 #scene-object-text {
   padding: 12px 14px;
   border-left: 2px solid var(--accent);
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   line-height: 1.9;
   max-height: 260px;
 }
@@ -809,9 +809,9 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
 }
 
 .together-limit {
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--muted);
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
   margin-top: 20px;
 }
 
@@ -823,7 +823,7 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   flex: 1;
   min-width: 0;
   padding: 0;
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .feed-options {
@@ -837,11 +837,11 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   align-items: center;
   gap: 7px;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   cursor: pointer;
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
 }
 
 .feed-options > summary::-webkit-details-marker,
@@ -892,7 +892,7 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   padding: 16px;
   background: var(--control);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow:
     0 12px 36px #15251b24,
     0 2px 8px #15251b12;
@@ -907,15 +907,15 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
 
 .seed-filter-fields label {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
 .seed-filter-fields input {
   height: 34px;
   padding: 7px 10px;
-  font-size: 12px;
-  border-radius: 9px;
+  font-size: var(--font-xs);
+  border-radius: var(--radius-sm);
 }
 
 .feed-options .feed-select {
@@ -942,19 +942,6 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
 
 #place-panel .social-view :is(.town-toolbar, .town-live-row, .list-status) {
   flex-shrink: 0;
-}
-
-#place-panel .social-view .town-toolbar {
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-}
-
-#place-panel .social-view #town-search {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 160px;
-  max-width: none;
-  margin-left: 0;
 }
 
 #place-panel .social-view #town-body {
@@ -984,10 +971,10 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   margin-top: 8px;
   padding: 9px 15px;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: var(--radius-bubble);
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
   box-shadow: 0 3px 14px #00000018;
 }
@@ -1068,16 +1055,8 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   }
 
   .scene-place #scene-location {
-    font-size: 19px;
+    font-size: var(--font-heading);
     max-width: 280px;
-  }
-
-  .town-toolbar #town-search {
-    width: 160px;
-  }
-
-  .town-header-actions {
-    margin-left: auto;
   }
 }
 
@@ -1087,6 +1066,6 @@ body[data-view='chat'] #view-title {
 }
 
 body[data-view='chat'] #conversation-name {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text);
 }

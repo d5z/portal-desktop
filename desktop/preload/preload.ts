@@ -185,6 +185,8 @@ const api: DesktopAPI = {
     return () => ipcRenderer.removeListener('beings:update-state', listener);
   },
   appearance: theme => ipcRenderer.invoke('beings:appearance', theme),
+  desktopTheme: change => ipcRenderer.invoke('beings:desktop-theme', change),
+  exportDesktopTheme: (variant, palette) => ipcRenderer.invoke('beings:export-desktop-theme', variant, palette),
   town: query => ipcRenderer.invoke('beings:town', query),
   townLive: () => ipcRenderer.invoke('beings:town-live'),
   reconnectTown: () => ipcRenderer.invoke('beings:town-reconnect'),

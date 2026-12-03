@@ -1,5 +1,6 @@
 export type ColorScheme = 'light' | 'dark';
-type ThemeController = { current(): ColorScheme; select(scheme: ColorScheme): void; active(): boolean };
+type ThemeMode = ColorScheme | 'system';
+type ThemeController = { current(): ColorScheme; select(mode: ThemeMode): void; active(): boolean };
 let controller: ThemeController | undefined;
 
 /** One owner for the rendered scheme. Reading size and navigation never select a theme. */
@@ -12,8 +13,8 @@ export function presentColorScheme(scheme: ColorScheme) {
   document.documentElement.style.colorScheme = scheme;
   document.body.toggleAttribute('data-ds-dark-theme', scheme === 'dark');
 }
-export function selectColorScheme(scheme: ColorScheme) {
-  if (controller?.active()) controller.select(scheme);
+export function selectColorScheme(scheme: ColorScheme, mode: ThemeMode = scheme) {
+  if (controller?.active()) controller.select(mode);
   else presentColorScheme(scheme);
 }
 export function bindThemeController(next: ThemeController) {

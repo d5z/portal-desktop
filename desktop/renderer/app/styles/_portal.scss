@@ -20,7 +20,7 @@
 }
 
 .section-heading p {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--secondary);
   margin: 0;
 }
@@ -43,8 +43,8 @@
   width: 42px;
   height: 42px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  font-size: 24px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-xl);
   color: var(--secondary);
 }
 
@@ -55,7 +55,7 @@
 .portal-card-top div > span {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -73,13 +73,13 @@
 }
 
 .portal-details small {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
 .portal-details span {
   font:
-    12px/1.6 ui-monospace,
+    var(--font-xs) / var(--lh-body) ui-monospace,
     monospace;
   overflow-wrap: anywhere;
   color: var(--secondary);
@@ -106,17 +106,17 @@
 
 .capabilities > div > span {
   grid-row: span 2;
-  font-size: 18px;
+  font-size: var(--font-lg);
   color: var(--muted);
 }
 
 .capabilities strong {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
 }
 
 .capabilities small {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
@@ -128,22 +128,22 @@
 }
 
 .log-heading h2 {
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .log-heading span {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
 #portal-logs {
   background: var(--code);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 18px;
   color: var(--secondary);
   font:
-    11px/1.9 ui-monospace,
+    var(--font-caption) / 1.9 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -154,7 +154,7 @@
 }
 
 .portal-foot {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
   margin-top: 14px;
 }
@@ -167,7 +167,7 @@
 
 .portal-recovery p {
   margin: 6px 0 0;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: var(--font-caption);
+  line-height: var(--lh-body);
   color: var(--muted);
 }
