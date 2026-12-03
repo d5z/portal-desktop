@@ -168,6 +168,9 @@ export function createChatBridge(state: ChatState) {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       switch (data.type) {
+        case 'beings:focus-chat-composer':
+          if (data.revision === revision && document.activeElement === document.body) ui.focus();
+          return;
         case connectorContextChanged:
           if (data.revision === revision) window.dispatchEvent(new Event(connectorContextChanged));
           return;

@@ -115,6 +115,16 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:chat-autofocus-request') {
+        // On reload, the native request can exist before React restores its modal.
+        void Promise.resolve(app.api.toolApprovalPending?.()).then(pending => {
+          if (!pending && app.view === 'chat' && !document.querySelector('dialog:modal') &&
+            (document.activeElement === document.body || document.activeElement === target)) {
+            app.post({ type: 'beings:focus-chat-composer', revision: message.revision });
+          }
+        }, () => {});
+        return;
+      }
       if (message.type === 'beings:work-question' && message.sceneId === app.snapshot?.chatScene?.scene_id) {
         const finish = (error?: string) => app.post({ type: 'beings:work-question-result', id: message.id, revision: message.revision, error });
         if (!visibleQuestions.current.has(message.itemId + '/' + message.questionId)) { finish('问题已变化，请重新查看。'); return; }

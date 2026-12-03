@@ -474,7 +474,8 @@ export function ChatView({
       scope: changeScope,
     });
     void runtime.start();
-    composer.current?.focus();
+    if (parent === window) composer.current?.focus();
+    else bridge.send({ type: 'beings:chat-autofocus-request' });
     return () => abort.abort();
   }, [bridge, runtime, state, releaseAnchor, scrollLock, changeScope]);
   useEffect(() => {
