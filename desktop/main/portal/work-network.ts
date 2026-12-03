@@ -9,7 +9,7 @@ import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-ident
 import { workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { workPlanningInstructions, workReviewerInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
 import { prepareTaskWorktree } from './work-worktree';
-import { WorkProjects, directoryProject } from './work-projects';
+import { WorkProjects, codexProjectAliases, directoryProject } from './work-projects';
 import { workExecutors, workPromptImages } from '../../shared/work-executors';
 import { checkWorkFiles } from '../../shared/work-attachments';
 import { workCommands } from './work-commands';
@@ -139,7 +139,7 @@ export class WorkNetwork {
   }
   constructor(private shellURL: () => string, private runtime: () => { directory: string; pid?: number; endpoint: string }, private fetcher: typeof fetch = fetch, private projectDirectory = path.join(runtime().directory, 'work-projects')) {
     this.projects = new WorkProjects(projectDirectory, endpoint => this.onChanged?.(endpoint));
-    this.imports = new WorkImports(path.join(projectDirectory, 'imports'));
+    this.imports = new WorkImports(path.join(projectDirectory, 'imports'), async () => codexProjectAliases((await this.bridge?.snapshot())?.projects || []));
     this.items = new WorkItems(path.join(projectDirectory, 'items'), (endpoint, previous, current) => {
       this.onChanged?.(endpoint);
       if (!this.onBlockersChanged || (!previous.blockers?.length && !current.blockers?.length)) return;
@@ -157,25 +157,44 @@ export class WorkNetwork {
     const taskIds = managedNativeSessions(data);
     for (const id of selection.taskIds) taskIds.add(id);
     const external = await this.bridge?.snapshot([...taskIds]);
-    const projectIds = new Set(selection.projectIds);
+    const imported = external?.projects || [];
+    const aliases = codexProjectAliases(imported);
+    const projectIds = new Set(await this.imports.reconcileProjects(snapshot.endpoint, selection, aliases));
     const tasks = external?.tasks.filter(task => taskIds.has(task.id)) || [];
     for (const task of tasks) if (task.projectId) projectIds.add(task.projectId);
     const workspaceDirs = new Set(data.items.flatMap(item => item.workspace ? [workDirectoryKey(item.workspace.directory)] : []));
     const local = await this.projects.list(snapshot.endpoint);
-    const imported = external?.projects || [];
-    const projects = mergeProjects(local, imported.filter(project => projectIds.has(project.id) && !workspaceDirs.has(workDirectoryKey(project.directory))));
+    const registered = local.filter(project => !project.executor);
+    const inferredParents = new Map<string, string>();
+    for (const project of imported) {
+      if (project.executor !== 'codex' || project.nativeId) continue;
+      const parent = directoryProject(registered, project.directory);
+      if (parent) inferredParents.set(project.id, parent.id);
+    }
+    const projects = mergeProjects(local, imported.filter(project => projectIds.has(project.id) && !inferredParents.has(project.id) && !workspaceDirs.has(workDirectoryKey(project.directory))));
     const projectByDirectory = new Map(projects.map(project => [workDirectoryKey(project.directory), project]));
     const resolvedProjectIds = new Map(projects.map(project => [project.id, project.id]));
-    const registeredAliases = new Map<string, string>();
+    const itemAliases = new Map<string, string>();
     for (const native of [...local, ...imported]) {
       const project = projectByDirectory.get(workDirectoryKey(native.directory));
       if (!project) continue;
       resolvedProjectIds.set(native.id, project.id);
-      if (!project.executor && project.id !== native.id) registeredAliases.set(native.id, project.id);
+      if (!project.executor && project.id !== native.id) itemAliases.set(native.id, project.id);
     }
-    const savedItems = data.items.some(item => registeredAliases.has(item.projectId))
+    for (const [inferred, parent] of inferredParents) {
+      // A locally saved project at this exact directory retains its own goal and rules.
+      if (!resolvedProjectIds.has(inferred)) {
+        resolvedProjectIds.set(inferred, parent);
+        itemAliases.set(inferred, parent);
+      }
+    }
+    for (const [inferred, native] of aliases) {
+      const id = resolvedProjectIds.get(native);
+      if (id && id !== inferred) itemAliases.set(inferred, id);
+    }
+    const savedItems = data.items.some(item => itemAliases.has(item.projectId))
       ? await this.items.update(snapshot.endpoint, state => {
-        for (const item of state.items) item.projectId = registeredAliases.get(item.projectId) || item.projectId;
+        for (const item of state.items) item.projectId = itemAliases.get(item.projectId) || item.projectId;
         return state.items;
       }) : data.items;
     const associated = nativeSourceScenes(data);
@@ -1812,7 +1831,9 @@ export class WorkNetwork {
         const managed = managedNativeSessions(data);
         const taskIds = selection.taskIds.filter(id => !managed.has(id));
         const external = await this.bridge?.snapshot(taskIds);
-        return Response.json({ ...selection, taskIds, projects: external?.projects || [],
+        const projects = external?.projects || [];
+        const projectIds = await this.imports.reconcileProjects(runtime.endpoint, selection, codexProjectAliases(projects));
+        return Response.json({ projectIds, taskIds, projects,
           tasks: external?.tasks.filter(task => !managed.has(task.id)) || [], agents: external?.agents || [] }, { headers });
       }
       if (!['GET', 'POST'].includes(request.method)) return new Response(null, { status: 405, headers });

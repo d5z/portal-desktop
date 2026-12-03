@@ -43,7 +43,7 @@ export function HomeFileViewer({ api, frame, scope, children, onNotice }: {
       identity = next;
       window.dispatchEvent(new Event(connectorContextChanged));
       const target = frame.current;
-      if (target?.getAttribute('src')) target.contentWindow?.postMessage({
+      if (target?.src.startsWith('beings://chat/')) target.contentWindow?.postMessage({
         type: connectorContextChanged, revision: new URL(target.src).searchParams.get('revision'),
       }, 'beings://chat');
     };

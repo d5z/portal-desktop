@@ -36,12 +36,12 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
         setError(switched ? '连接已切换，请回到对应 Being 的工作区查看文件。' : '请连接当前 Being 的 Home 账号后查看保存状态。');
         return;
       }
-      owner.current.account ||= current.account;
       if (context.current?.session !== current.session) setConfirmed(false);
       context.current = current;
       setConnected(true); setCanWrite(current.canWriteFiles);
       const next = await resources.request<ConnectorImport>(current, root);
       if (request !== revision.current) return;
+      owner.current.account ||= current.account;
       setValue(next); setConfirmed(true); setError('');
       if (['pending', 'copying', 'write_unknown', 'deleting', 'delete_unknown'].includes(next.state)) timer.current = setTimeout(() => void update(), 2500);
     } catch (e) {

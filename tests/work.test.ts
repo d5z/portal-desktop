@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, realpath, writeFile, rm, symlink } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
-import { WorkProjects, directoryProject } from '../desktop/main/portal/work-projects';
+import { WorkProjects, codexDirectoryProjectId, directoryProject } from '../desktop/main/portal/work-projects';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { WorkItems } from '../desktop/main/portal/work-items';
 import { publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
@@ -162,6 +162,79 @@ it.each([false, true])('keeps an imported project attached through internal disp
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
 
+it('keeps a project-only import and an existing item runnable when Codex creates its native project', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-codex-promotion-')));
+  const endpoint = 'fixture', scene = 'scene-main';
+  const inferred = { id: codexDirectoryProjectId(directory), directory, name: 'My project', createdAt: 1, executor: 'codex' };
+  const native = { ...inferred, id: 'codex_project_example_0', nativeId: 'example' };
+  let discovered = inferred;
+  const start = vi.fn(async (_directory: string) => 'new-thread');
+  const connect = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
+    network.sceneIds = () => [scene];
+    network.readTasks = async () => ({ endpoint, tasks: [] });
+    network.bridge = new AgentBridge([{ id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
+      list: async () => ({ projects: [discovered], tasks: [] }), start, read: vi.fn(), send: vi.fn(), cancel: vi.fn(), close() {} }]);
+    return network;
+  };
+  let network = connect();
+  const api = (resource: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/work/' + resource, {
+    method, headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
+  }));
+  try {
+    await api('imports', 'POST', { projectIds: [inferred.id], taskIds: [] });
+    const created = await api('items', 'POST', { projectId: inferred.id, title: 'Existing card', executor: 'codex' });
+    expect(created.ok).toBe(true);
+    const { id } = await created.json();
+    discovered = native;
+    network = connect();
+    expect(await (await api('imports')).json()).toMatchObject({ projectIds: [native.id], taskIds: [] });
+    expect((await network.snapshot()).items).toMatchObject([{ id, projectId: native.id }]);
+    network = connect();
+    expect((await api('items/' + id + '/runs', 'POST', { scene_id: scene })).status).toBe(201);
+    expect(start.mock.calls[0]?.[0]).toBe(directory);
+    const removed = await api('imports', 'PATCH', { remove: { projectIds: [inferred.id], taskIds: [] } });
+    expect((await removed.json()).projectIds).toEqual([]);
+    expect((await (await api('imports')).json()).projectIds).toEqual([]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('groups inferred Codex sessions under the closest registered project and preserves explicit native subprojects', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-codex-nested-')));
+  const endpoint = 'fixture', nested = path.join(root, 'nested'), directory = path.join(nested, 'src');
+  const store = new WorkProjects(path.join(root, 'work-projects'));
+  const project = { id: codexDirectoryProjectId(directory), directory, name: 'src', createdAt: 1, executor: 'codex' };
+  const task = { ...rootTask, id: 'agent_codex_thread', nativeId: 'thread', executor: 'codex', workdir: directory };
+  let discovered = project;
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  network.bridge = new AgentBridge([{ id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
+    list: async () => ({ projects: [discovered], tasks: [{ ...task, projectId: discovered.id }] }),
+    start: vi.fn(), read: vi.fn(), send: vi.fn(), cancel: vi.fn(), close() {} }]);
+  try {
+    await mkdir(directory, { recursive: true });
+    await store.add(endpoint, { directory: root });
+    const parent = await store.add(endpoint, { directory: nested }, 'goal_local');
+    const selection = await network.handle(new Request('beings://desktop/api/work/imports', { method: 'POST',
+      headers: { 'X-Being-Endpoint': endpoint }, body: JSON.stringify({ projectIds: [project.id], taskIds: [task.id] }) }));
+    expect(selection.ok).toBe(true);
+    const ledger = new WorkItems(path.join(root, 'work-projects', 'items'));
+    const saved = await ledger.create(endpoint, { projectId: project.id, title: 'Existing card', description: '', executor: 'codex',
+      stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' });
+    const before = await network.snapshot();
+    expect(before.projects).toHaveLength(2);
+    expect(before.projects).toContainEqual(parent);
+    expect(before.tasks).toMatchObject([{ id: task.id, projectId: parent.id }]);
+    expect((await new WorkItems(path.join(root, 'work-projects', 'items')).read(endpoint)).items).toMatchObject([{ id: saved.id, projectId: parent.id }]);
+    const native = { ...project, id: 'codex_project_nested_0', nativeId: 'nested' };
+    discovered = native;
+    network.bridge.invalidate();
+    const after = await network.snapshot();
+    expect(after.projects).toContainEqual(native);
+    expect(after.tasks).toMatchObject([{ id: task.id, projectId: native.id }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it.skipIf(process.platform !== 'win32')('keeps a Windows project, its native session and existing work under the local registration', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'work-path-identity-'));
   const directory = await realpath(root);
@@ -218,13 +291,31 @@ it('persists only chosen imports per Being, keeps native history independent of 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ taskId: 'agent_codex_a', steps: [] });
     expect(list).toHaveBeenCalledTimes(calls);
+    // Opening an imported conversation should also work while another request discovers project aliases.
+    let finishCatalog!: () => void;
+    const pendingCatalog = new Promise<void>(resolve => { finishCatalog = resolve; });
+    const discover = vi.fn(async () => { await pendingCatalog; return { projects: [], tasks }; });
+    list.mockImplementationOnce(discover);
+    const saving = network.handle(new Request('beings://desktop/api/work/imports', {
+      method: 'PATCH', headers: { 'X-Being-Endpoint': endpoint },
+      body: JSON.stringify({ remove: { projectIds: [codexDirectoryProjectId('/native'), 'native-project'], taskIds: [] } }),
+    }));
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledOnce());
+    const reselect = request('work/imports', { projectIds: ['native-project'], taskIds: ['agent_codex_a'] });
+    try {
+      read.mockClear();
+      const history = request('subagent/tasks/agent_codex_a');
+      await vi.waitFor(() => expect(read).toHaveBeenCalledWith('a'));
+      expect((await history).status).toBe(200);
+    } finally { finishCatalog(); await Promise.all([saving, reselect]); }
     expect((await request('subagent/tasks/agent_codex_b')).status).toBe(404);
     expect((await request('work/imports', { projectIds: [], taskIds: [42] })).status).toBe(400);
     const restored = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
     restored.bridge = network.bridge;
     restored.bridge.invalidate();
     restored.readTasks = network.readTasks;
-    expect((await (await restored.handle(new Request('beings://desktop/api/work/imports', { headers: { 'X-Being-Endpoint': endpoint } }))).json()).taskIds).toEqual(['agent_codex_a']);
+    const catalog = await restored.handle(new Request('beings://desktop/api/work/imports', { headers: { 'X-Being-Endpoint': endpoint } }));
+    expect(await catalog.json()).toMatchObject({ projectIds: ['native-project'], taskIds: ['agent_codex_a'] });
     expect((await restored.snapshot()).tasks.map(task => [task.id, task.projectId])).toEqual([['sub_root', undefined], ['agent_codex_a', 'native-project']]);
     network.confirmCommand = vi.fn(async () => true);
     await Promise.all([

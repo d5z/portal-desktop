@@ -5,6 +5,18 @@ import type { WorkProject } from '../../shared/types';
 import { workDirectoryKey, type WorkProjectRules } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
+export function codexDirectoryProjectId(directory: string) {
+  return 'codex_project_cwd_' + createHash('sha256').update(workDirectoryKey(directory)).digest('hex').slice(0, 32);
+}
+
+export function codexProjectAliases(projects: WorkProject[]) {
+  const aliases = new Map<string, string>();
+  for (const project of projects) {
+    if (project.executor === 'codex' && project.nativeId) aliases.set(codexDirectoryProjectId(project.directory), project.id);
+  }
+  return aliases;
+}
+
 export function directoryProject<T extends Pick<WorkProject, 'directory'>>(projects: T[], directory: string) {
   return projects.filter(project => {
     // Rust canonical paths carry the Windows \\?\ prefix; Node realpath may not.

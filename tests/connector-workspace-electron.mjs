@@ -50,7 +50,7 @@ try {
         request: async (url, init, read) => {
           calls.push({ url, method: init.method, session: fixture.context.session });
           if (fixture.hold) await new Promise(resolve => fixture.release = resolve);
-          if (fixture.reject) return read(Response.json({error:'fixture_import_unavailable'}, {status:404}));
+          if (fixture.reject || fixture.context.account === 'unrelated') return read(Response.json({error:'fixture_import_unavailable'}, {status:404}));
           return read(Response.json({ import_id:'fixture_export', state:'ready', name:'飞书测试导出.pdf', path:'exports/fixture.pdf' }));
         } };
       const resources = new HomeConnectorResources(client, { fileAccess: async () => () => {} }, () => fixture.context.endpoint);
@@ -95,30 +95,36 @@ try {
     await app.evaluate(({}, next) => { globalThis.fixture.context = next; }, context);
     await page.evaluate(next => window.setHome(next), context);
   };
-  await changeHome({ session: 2, account: 'first', canWriteFiles: true });
+  const wrongAccount = page.waitForResponse(response => response.url() === 'beings://desktop' + resource && response.status() === 404);
+  await changeHome({ session: 2, account: 'unrelated' });
+  assert.deepEqual(await (await wrongAccount).json(), { error: 'fixture_import_unavailable' });
+  await card.getByRole('alert').filter({ hasText: 'fixture_import_unavailable' }).waitFor();
+  const correctAccount = page.waitForResponse(response => response.url() === 'beings://desktop' + resource && response.status() === 200);
+  await changeHome({ session: 3, account: 'first', canWriteFiles: true });
+  assert.equal((await (await correctAccount).json()).import_id, 'fixture_export');
   await preview.waitFor();
   assert(await remove.isEnabled());
-  await changeHome({ session: 3, canWriteFiles: false });
+  await changeHome({ session: 4, canWriteFiles: false });
   await remove.waitFor();
   assert(await remove.isDisabled());
   await app.evaluate(() => { globalThis.fixture.hold = true; });
-  await changeHome({ session: 4 });
+  await changeHome({ session: 5 });
   await app.evaluate(async () => {
     for (let attempt = 0; attempt < 100 && !globalThis.fixture.release; attempt++) await new Promise(resolve => setTimeout(resolve, 25));
     if (!globalThis.fixture.release) throw new Error('The earlier Home request did not reach the upstream fixture');
   });
   await preview.waitFor({ state: 'detached' });
-  await changeHome({ session: 5, account: 'second' });
+  await changeHome({ session: 6, account: 'second' });
   await card.getByRole('alert').filter({ hasText: '连接已切换' }).waitFor();
   await app.evaluate(() => { globalThis.fixture.hold = false; globalThis.fixture.release?.(); });
   await preview.waitFor({ state: 'detached' });
-  await changeHome({ session: 6, account: 'first', endpoint: 'other-being' });
+  await changeHome({ session: 7, account: 'first', endpoint: 'other-being' });
   await card.getByRole('alert').filter({ hasText: '连接已切换' }).waitFor();
-  await changeHome({ session: 7, endpoint: 'fixture-being', account: '' });
+  await changeHome({ session: 8, endpoint: 'fixture-being', account: '' });
   await card.getByRole('alert').filter({ hasText: '请连接当前 Being' }).waitFor();
   await app.evaluate(() => { globalThis.fixture.reject = true; });
   const networkFailure = page.waitForResponse(response => response.url() === 'beings://desktop' + resource && response.status() === 404);
-  await changeHome({ session: 8, account: 'first' });
+  await changeHome({ session: 9, account: 'first' });
   const failure = await networkFailure;
   assert.match(failure.headers()['content-type'], /^application\/json/);
   assert.deepEqual(await failure.json(), { error: 'fixture_import_unavailable' });
@@ -127,8 +133,8 @@ try {
   await card.getByRole('button', { name: '刷新保存状态' }).click();
   await preview.waitFor();
   const calls = await app.evaluate(() => globalThis.fixture.calls);
-  assert.deepEqual([...new Set(calls.map(call => call.session))], [2, 3, 4, 8]);
-  assert(calls.every(call => call.url === resource && call.method === 'GET' && [2, 3, 4, 8].includes(call.session)));
+  assert.deepEqual([...new Set(calls.map(call => call.session))], [2, 3, 4, 5, 9]);
+  assert(calls.every(call => call.url === resource && call.method === 'GET' && [2, 3, 4, 5, 9].includes(call.session)));
   console.log('PASS: mounted Feishu export follows Home sign-in, permissions and reauthentication, rejects scope switches, and preserves raw Network errors.');
 } finally {
   try { await app?.close(); } finally { await rm(directory, { recursive: true, force: true }); }
