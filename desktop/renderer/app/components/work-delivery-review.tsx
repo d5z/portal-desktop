@@ -7,7 +7,10 @@ import {
 import type { WorkModel } from '../models/work';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { LocalFileLink } from '../../shared/components/local-file-link';
+import { Icon } from '../../shared/icons/icon';
+import { IconButton } from '../../shared/components/icon-button';
 import styles from './work.module.scss';
+import display from './work-review-display.module.scss';
 
 type Version = WorkReviewView['versions'][number];
 type OpenContent = Exclude<DeliveryContent, { kind: 'reference' }>;
@@ -56,7 +59,7 @@ function CheckDefinition({ check, items, busy, save }: { check?: DeliveryCheck; 
     <label>通过条件<textarea name="criterion" required defaultValue={check?.criterion} /></label>
     <label>证据要求<textarea name="evidence" required defaultValue={check?.evidence} /></label>
     <span>核对这些交付项</span>
-    {items.map(row => <label key={row.id}><input name="item" type="checkbox" value={row.id} defaultChecked={check?.itemIds.includes(row.id) || items.length === 1} /> {row.name}</label>)}
+    {items.map(row => <label key={row.id}><input name="item" type="checkbox" value={row.id} defaultChecked={check ? check.itemIds.includes(row.id) : items.length === 1} /> {row.name}</label>)}
     <label>由谁检查 <select value={assessor} onChange={event => setAssessor(event.target.value as 'user' | 'being')}>
       <option value="user">本人判定</option><option value="being">允许 Being 根据实际工具输出判定</option>
     </select></label>
@@ -91,7 +94,7 @@ function PublishVersion({ item, task, work, save, busy }: { item: DeliveryItem; 
     {kind !== 'reference' && !!runs.length && <label>原执行回执<select value={resultId} onChange={event => setResultId(event.target.value)}>
       <option value="">本人登记</option>{runs.map(row => <option key={row.resultId} value={row.resultId}>{new Date(row.at).toLocaleString()} · {row.executor}</option>)}
     </select></label>}
-    {kind === 'text' && <label>实际交回的正文<textarea name="content" required /></label>}
+    {kind === 'text' && <label>实际交回的正文<textarea key={resultId} name="content" required defaultValue={work.snapshot?.results?.entries.find(row => row.id === resultId)?.summary} /></label>}
     {kind === 'link' && <label>网页链接<input type="url" name="content" required /></label>}
     {kind === 'file' && (resultId ? <label>回执的原件<select name="content" required>
       <option value="">选择原件</option>{runs.find(row => row.resultId === resultId)?.files?.map(row => <option key={row.source} value={row.source}>{row.name}</option>)}
@@ -111,7 +114,10 @@ function PublishVersion({ item, task, work, save, busy }: { item: DeliveryItem; 
 }
 
 function Preview({ content, openUrl }: { content: OpenContent; openUrl: (url: string) => void }) {
-  if (content.kind === 'file') return <LocalFileLink path={content.file.path}>{content.file.name}</LocalFileLink>;
+  if (content.kind === 'file') return <div className={display.original}>
+    <Icon name="lucide-file-text" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <LocalFileLink path={content.file.path}>{content.file.name}</LocalFileLink>
+  </div>;
   if (content.kind === 'link') return <p><button type="button" onClick={() => openUrl(content.url)}>打开网页</button> · 动态链接，内容未固定</p>;
   return <ChatMessageMarkdown className={styles.resultBody} content={content.text} />;
 }
@@ -127,37 +133,54 @@ function DeliveryLine({ item, review, task, work, save, busy, openUrl, openSourc
   const [chosen, setChosen] = useState('');
   const [compare, setCompare] = useState('');
   useEffect(() => { if (openVersion) { setChosen(openVersion); setCompare(''); } }, [openVersion]);
-  const [opened, setOpened] = useState<OpenResult>();
-  const [error, setError] = useState('');
+  const [preview, setPreview] = useState<{ key: string; result?: OpenResult; error?: string }>();
   const active = versions.find(row => row.id === chosen) || adopted || versions.at(-1);
+  const previewKey = chosen && active ? new URLSearchParams({ version: active.id, ...(compare && { compare }) }).toString() : '';
+  const opened = preview?.key === previewKey ? preview.result : undefined;
+  const error = preview?.key === previewKey ? preview.error : undefined;
   useEffect(() => {
-    let live = true;
-    setOpened(undefined); setError('');
-    if (!chosen || !active) return;
-    const params = new URLSearchParams({ version: active.id });
-    if (compare) params.set('compare', compare);
-    const load = () => void work.workRequest<OpenResult>(`items/${task.id}/delivery?${params}`).then(value => {
-      if (live) { setOpened(value); setError(''); }
-    }, (error: Error) => { if (live) { setOpened(undefined); setError(error.message); } });
-    load(); window.addEventListener('beings:work-changed', load);
-    return () => { live = false; window.removeEventListener('beings:work-changed', load); };
-  }, [active?.id, chosen, compare, task.id, work, work.endpoint]);
-  const summary = adopted ? '当前采用 v' + adopted.number : versions.some(row => !row.staged) ? '已交回' : versions.length ? '只有阶段候选' : '未交';
+    if (!previewKey) return;
+    let generation = 0;
+    const load = async () => {
+      const request = ++generation;
+      try {
+        const result = await work.workRequest<OpenResult>(`items/${task.id}/delivery?${previewKey}`);
+        if (request === generation) setPreview({ key: previewKey, result });
+      } catch (failure) {
+        if (request === generation) setPreview({ key: previewKey, error: (failure as Error).message });
+      }
+    };
+    void load();
+    window.addEventListener('beings:work-changed', load);
+    return () => { generation++; window.removeEventListener('beings:work-changed', load); };
+  }, [previewKey, task.id, work, work.endpoint]);
+  const open = (version: Version) => { setChosen(version.id); setCompare(''); };
+  const verdict = active && review.verdicts.slice().reverse().find(row => row.versions.length === 1 && row.versions[0] === active.id &&
+    row.verdict === 'pass' && review.checks.some(check => check.id === row.checkId &&
+      currentDeliveryVerdict(review, check, [active.id], workReviewPlanVersion(task), workReviewMaterials(task))?.id === row.id));
   return <li className={styles.reviewLine}>
-    <div className={styles.reviewRow}><strong>{item.name}</strong><span>{summary}{candidate ? ' · 候选 v' + candidate.number : ''}</span>
-      {active && <button type="button" onClick={() => { setChosen(active.id); setCompare(''); }}>打开版本</button>}</div>
+    <div className={styles.versionHeading}><strong>{item.name}</strong>
+      {adopted && <button type="button" aria-pressed={chosen === adopted.id} onClick={() => open(adopted)}>当前采用 v{adopted.number}</button>}
+      {candidate && <button type="button" aria-pressed={chosen === candidate.id} onClick={() => open(candidate)}>
+        {candidate.staged ? '阶段候选' : '候选'} v{candidate.number}</button>}
+      {!versions.length && <small>{item.required ? '待交回' : '可选'}</small>}
+    </div>
     {chosen && active && <div className={styles.reviewPreview}>
-      <div className={styles.reviewRow}>
-        <label>正在查看 <select aria-label={item.name + '的版本'} value={active.id} onChange={event => { setChosen(event.target.value); setCompare(''); }}>
+      <div className={display.versionTools}>
+        {versions.some(row => row.id !== adopted?.id && row.id !== candidate?.id) && <label>查看版本 <select aria-label={item.name + '的版本'} value={active.id} onChange={event => { setChosen(event.target.value); setCompare(''); }}>
           {versions.slice().reverse().map(row => <option key={row.id} value={row.id}>v{row.number}{row.id === adopted?.id ? ' · 当前采用' : row.staged ? ' · 阶段候选' : ''}</option>)}
-        </select></label>
-        {versions.length > 1 && <label>比较版本 <select value={compare} onChange={event => setCompare(event.target.value)}>
-          <option value="">请选择</option>{versions.filter(row => row.id !== active.id).map(row => <option key={row.id} value={row.id}>v{row.number}</option>)}
         </select></label>}
-        <button type="button" onClick={() => { setChosen(''); setCompare(''); }}>收起</button>
+        {versions.length > 1 && <label>比较版本 <select value={compare} onChange={event => setCompare(event.target.value)}>
+          <option value="">选择对照版本</option>{versions.filter(row => row.id !== active.id).map(row => <option key={row.id} value={row.id}>v{row.number}</option>)}
+        </select></label>}
+        <IconButton label="收起版本预览" onClick={() => { setChosen(''); setCompare(''); }}><Icon name="lucide-x" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>
       </div>
       {error ? <p role="alert">{error}</p> : opened ? <>
-        {opened.diff && 'lines' in opened.diff && opened.diff.lines.length ? <pre aria-label="版本差异">{opened.diff.lines.join('\n')}</pre>
+        {opened.diff && 'lines' in opened.diff && opened.diff.lines.length ? <pre className={display.diff} aria-label="版本差异">{opened.diff.lines.map((line, index) => {
+          const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/.exec(line);
+          if (hunk) return <span key={index} className={display.diffLocation}>原版第 {hunk[1]} 行 · 所选版本第 {hunk[2]} 行{hunk[3]}</span>;
+          return <span key={index} data-removed={line.startsWith('-') || undefined}>{line}</span>;
+        })}</pre>
           : <div className={opened.before ? styles.reviewCompare : undefined}>
             {opened.before && <Preview content={opened.before} openUrl={openUrl} />}
             <Preview content={opened.content} openUrl={openUrl} />
@@ -171,8 +194,8 @@ function DeliveryLine({ item, review, task, work, save, busy, openUrl, openSourc
       {opened && adoption?.versionId !== active.id && <FieldForm key={active.id} label="采用此版本" busy={busy} save={fields => save({
         action: 'adopt', itemId: item.id, versionId: active.id, purpose: fields.get('purpose'), basis: fields.get('basis'), exception: fields.get('exception'),
       })}>
-        <label>采用用途和范围<input name="purpose" required /></label>
-        <label>采用依据<textarea name="basis" required /></label>
+        <label>采用用途和范围<input name="purpose" required defaultValue={active.agreement?.destination || item.destination} /></label>
+        <label>采用依据<textarea name="basis" required defaultValue={verdict?.evidence} /></label>
         <label>明确接受的例外（如有）<textarea name="exception" /></label>
       </FieldForm>}
       {review.adoptions.some(row => row.itemId === item.id) && <details className={styles.reviewDisclosure}><summary>采纳记录</summary>
@@ -199,20 +222,21 @@ function CheckLine({ check, review, task, busy, save }: { check: DeliveryCheck; 
   const status = state ? reviewVerdictLabels[state.verdict] : history.length ? '待复核' : '待判';
   const possible = selected.every(Boolean);
   return <li className={styles.reviewLine}><details className={styles.reviewDisclosure} id={'review-' + check.id}>
-    <summary>{check.name} · {status}</summary>
-    <p>{check.criterion}</p><p>证据要求 · {check.evidence}</p>
-    {check.itemIds.map((id, index) => <label key={id}>{review.items.find(row => row.id === id)?.name}版本
+    <summary className={styles.checkSummary}><strong>{check.name}</strong><span>{status}</span></summary>
+    <div className={display.checkBody}><p>{check.criterion}</p>{check.evidence && <p className={display.metadata}>证据要求 · {check.evidence}</p>}
+    {check.itemIds.map((id, index) => <label key={id} className={display.checkVersion}>{review.items.find(row => row.id === id)?.name}版本
       <select value={selected[index]} onChange={event => setPicked(previous => ({ ...previous, [id]: event.target.value }))}>
         <option value="">未选版本</option>{review.versions.filter(row => row.itemId === id).slice().reverse().map(row => <option key={row.id} value={row.id}>v{row.number}</option>)}
       </select>
     </label>)}
-    {state && <p>{state.evidence}{state.location && ' · 原件位置 ' + state.location} · {state.actor === 'being' ? 'Being' : '本人'}{state.method === 'tool' ? ' · 工具回执' : ''}</p>}
-    {state?.verdict === 'fail' && <p>退回意见已保存在原任务，等待复验。</p>}
+    {state && <div className={display.verdict}>
+      <p>{state.evidence}</p><p className={display.metadata}>{[state.actor === 'being' ? 'Being' : '本人', state.location, state.method === 'tool' && '工具回执', state.verdict === 'fail' && '等待复验'].filter(Boolean).join(' · ')}</p>
+    </div>}</div>
     {state?.verdict === 'pass' && check.itemIds.length > 1 && !task.archived && <FieldForm label="采用这一组版本" busy={busy} save={fields => save({
       action: 'adopt-group', versionIds: selected, purpose: fields.get('purpose'), basis: fields.get('basis'), exception: fields.get('exception'),
     })}>
-      <label>采用整组的用途<input name="purpose" required /></label>
-      <label>采用依据<textarea name="basis" required /></label>
+      <label>采用整组的用途<input name="purpose" required defaultValue={check.name} /></label>
+      <label>采用依据<textarea name="basis" required defaultValue={state.evidence} /></label>
       <label>明确接受的例外（如有）<textarea name="exception" /></label>
     </FieldForm>}
     {!task.archived && <>{possible ? <FieldForm label="记录判定或退回" busy={busy} save={fields => save({ action: 'verdict', checkId: check.id, checkVersion: check.version,
@@ -227,7 +251,7 @@ function CheckLine({ check, review, task, busy, save }: { check: DeliveryCheck; 
         <option value="">请选择</option>{task.executions?.map(row => <option key={row.resultId} value={row.resultId}>{new Date(row.at).toLocaleString()} · {row.executor}</option>)}
       </select></label>}
       <label>{verdict === 'fail' ? '问题及需要修改的范围' : '检查范围、证据或报错'}<textarea name="evidence" required /></label>
-      <label>原件位置<input name="location" placeholder="例如 第三段 / 文件第 8 行" /></label>
+      <label>原件位置<input key={selected.join(',')} name="location" defaultValue={state?.location} placeholder="例如 第三段 / 文件第 8 行" /></label>
     </FieldForm> : <p>请先选齐已交回的成果版本。</p>}
     {possible && !state && history.some(row => row.verdict === 'pass') && <FieldForm label="核对后沿用原通过判定" busy={busy}
       save={fields => save({ action: 'carry', checkId: check.id, checkVersion: check.version, versions: selected, from: fields.get('from'), evidence: fields.get('evidence') })}>
@@ -289,10 +313,10 @@ export function WorkDeliveryReview({ task, work, requested, openUrl, openSource,
     return () => { current = false; window.removeEventListener('beings:work-changed', read); };
   }, [endpoint, resource, work]);
   useEffect(() => {
-    if (!review || !openCheck) return;
+    if (!openCheck) return;
     const field = document.getElementById('review-' + openCheck) as HTMLDetailsElement | null;
     if (field) { field.open = true; field.querySelector('summary')?.focus(); }
-  }, [review, openCheck]);
+  }, [!!review, openCheck]);
   if (!requested && !review?.items.length && !error && !openVersion) return null;
   const save: Save = async input => {
     const value = JSON.stringify(input);
@@ -328,15 +352,16 @@ export function WorkDeliveryReview({ task, work, requested, openUrl, openSource,
       {missing.length > 0 && <span>{someDelivered ? '部分交付' : '未交齐'} · 缺 {missing.map(row => row.name).join('、')}</span>}</header>
     {error && <p role="alert">{error}</p>}
     {!!openVersion && review && !exact && <p role="alert">找不到指定的成果版本。</p>}
-    {review && <ul className={styles.reviewList}>{items.map(row => <DeliveryLine key={row.id} item={row} review={review}
+    {!!items.length && review && <ul className={styles.reviewList}>{items.map(row => <DeliveryLine key={row.id} item={row} review={review}
       task={task} work={work} busy={busy} save={save} openUrl={openUrl} openSource={openSource} openVersion={exact && exact.itemId === row.id ? exact.id : undefined} />)}</ul>}
-    {!task.archived && <ItemDefinition busy={busy} save={save} />}
+
     {review && !!items.length && <details className={styles.reviewDisclosure} open={openCheck ? true : undefined}>
       <summary>分项审阅{review.checks.length ? ' · ' + review.checks.length + ' 项' : ' · 待定口径'}</summary>
       <ul className={styles.reviewList}>{review.checks.map(row => <CheckLine key={row.id} check={row} review={review} task={task} busy={busy} save={save} />)}</ul>
       {!task.archived && <CheckDefinition items={items} busy={busy} save={save} />}
       {!task.archived && <BatchChecks review={review} busy={busy} save={save} />}
     </details>}
+    {!task.archived && <ItemDefinition busy={busy} save={save} />}
     {review?.items.length && !task.archived && workLifecycle(task) === 'open' ? <FieldForm label="确认整件任务完成" busy={busy} save={async fields => {
       setError(''); setBusy(true);
       try {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from '../icons/icon';
 import type { WorkCollaboration } from '../../../shared/work-collaboration';
 
 export async function collaborationRequest<T>(origin: string, endpoint: string, suffix: string, input?: object): Promise<T> {
@@ -48,30 +49,48 @@ export function WorkCollaborationReceipt({ initial, endpoint, origin, taskId, op
   };
   const entries = group.entries.filter(entry => !taskId || entry.change.taskId === taskId || entry.change.kind === 'create-task' && entry.saved?.value === taskId);
   if (!entries.length) return null;
-  return <section className="work-collaboration-receipt" aria-label={group.kind === 'proposal' ? '规划建议' : '整理记录'}>
-    <p>{group.kind === 'proposal' ? '建议变更' : '整理记录'} {openSource && <button type="button" onClick={() => openSource(group.source)}>查看原消息</button>}</p>
-    <ul>
+  const proposal = group.kind === 'proposal';
+  const showCard = proposal && entries.some(entry => ['suggested', 'failed', 'conflict'].includes(entry.status));
+  const sourceAction = openSource && <button type="button" onClick={() => openSource(group.source)}>查看原消息</button>;
+  return <section className="work-collaboration-receipt" data-work-card={showCard || undefined} aria-label={proposal ? '规划建议' : '整理记录'}>
+    {(showCard || sourceAction) && <header className="work-receipt-line">
+      {showCard && <strong>规划建议</strong>}{sourceAction}
+    </header>}
+    <ul className="work-proposal-entries">
       {entries.map(entry => {
         const { change } = entry;
         const title = change.kind === 'create-task' ? '新增任务 · ' + change.title : change.kind === 'tag' ? '添加标签 ' + change.name
           : change.kind === 'material' ? '补充资料 ' + change.title : change.kind === 'goal' ? '关联目标' : '移动任务';
-        const canSelect = group.kind === 'proposal' && !taskId && ['suggested', 'failed'].includes(entry.status);
+        const targetId = change.taskId || entry.saved?.value;
+        const canSelect = proposal && !taskId && ['suggested', 'failed'].includes(entry.status);
         return <li key={entry.id}>
-          {canSelect ? <label><input type="checkbox" checked={selected.includes(entry.id)} disabled={busy} onChange={event => {
-            setSelected(previous => event.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id));
-          }} />{title}</label> : <span>{title}</span>}
-          {entry.saved && openTask && <> · <button type="button" onClick={() => { const id = change.taskId || entry.saved?.value; if (id) openTask(id); }}>{entry.saved.title}</button></>}
-          {statusLabels[entry.status] && <> · {statusLabels[entry.status]}</>}
-          <details><summary>查看依据</summary>{change.kind === 'create-task' && change.description && <p>{change.description}</p>}<p>{entry.reason} · {entry.basis}</p>
-            {entry.requires.length > 0 && <p>需要先保存第 {entry.requires.join('、')} 项</p>}</details>
-          {canSelect && <button type="button" disabled={busy} onClick={() => void apply('reject', [entry.id])}>拒绝此项</button>}
-          {group.kind === 'organization' && entry.status === 'saved' && entry.saved?.added &&
-            <button type="button" disabled={busy} onClick={() => void apply('undo', [entry.id])}>撤销此项</button>}
+          <div className="work-receipt-line">
+            {canSelect ? <label><input type="checkbox" checked={selected.includes(entry.id)} disabled={busy} onChange={event => {
+              setSelected(previous => event.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id));
+            }} />{title}</label> : entry.saved && openTask && targetId ?
+              <button type="button" className="work-receipt-link" onClick={() => openTask(targetId)}>{entry.saved.title}</button>
+              : <span>{title}</span>}
+            {statusLabels[entry.status] && <small>{statusLabels[entry.status]}</small>}
+            <details className="work-receipt-disclosure">
+              <summary className="work-receipt-line">查看依据</summary>
+              {entry.saved && openTask && targetId && change.kind !== 'create-task' && <p>{title}</p>}
+              {change.kind === 'create-task' && change.description && <p>{change.description}</p>}
+              <p>{entry.reason} · {entry.basis}</p>
+              {entry.requires.length > 0 && <p>需要先保存第 {entry.requires.join('、')} 项</p>}
+              {canSelect && <button type="button" disabled={busy} onClick={() => void apply('reject', [entry.id])}>拒绝此项</button>}
+              {!proposal && entry.status === 'saved' && entry.saved?.added &&
+                <button type="button" disabled={busy} onClick={() => void apply('undo', [entry.id])}>撤销此项</button>}
+            </details>
+          </div>
           {entry.error && <p role="status">{entry.error}</p>}
         </li>;
       })}
     </ul>
-    {selected.length > 0 && <button type="button" disabled={busy} onClick={() => void apply('save', selected)}>保存选中（{selected.length}）</button>}
+    {!!selected.length && <footer className="work-receipt-actions">
+      <button type="button" className="work-receipt-primary" disabled={busy} onClick={() => void apply('save', selected)}>
+        <Icon name="chat-check" width="14" height="14" />保存选中（{selected.length}）
+      </button>
+    </footer>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

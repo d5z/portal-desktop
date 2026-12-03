@@ -28,8 +28,7 @@ export function WorkArtifactsPanel({ artifacts, tasks, openSource, deliveries, o
   const sourceIds = new Set(tasks.map(task => task.id));
 
   return <section className={styles.artifactPanel} aria-label="产物列表">
-    <WorkDeliverySummaryList rows={deliveries} open={openTask} />
-    {!!artifacts.length && <header className={styles.collectionHeading}><h2>最近产物 <small>{artifacts.length} 个文件</small></h2></header>}
+    {!!artifacts.length && <header className={styles.collectionHeading}><small>{artifacts.length} 个文件</small></header>}
     {artifacts.length ? <table className={styles.artifactTable} aria-label="最近交付的产物" role="table">
       <thead role="rowgroup">
         <tr role="row">
@@ -53,5 +52,6 @@ export function WorkArtifactsPanel({ artifacts, tasks, openSource, deliveries, o
         </tr>)}
       </tbody>
     </table> : !deliveries?.length && <div className={styles.empty}><h2>暂无产物</h2><p>任务交付的文件会显示在这里。</p></div>}
+    <WorkDeliverySummaryList rows={deliveries} open={openTask} />
   </section>;
 }

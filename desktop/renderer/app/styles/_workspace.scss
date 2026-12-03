@@ -819,6 +819,9 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
     min-height: 0;
     flex: 0 1 var(--chat-pane-width, 360px);
   }
+  .workspace-content.plan-layout.split-chat > #chat-view > [data-slot='panel-resize-handle']:not([hidden]) {
+    display: block;
+  }
   .workspace-content.plan-layout.split-chat > #place-panel {
     min-width: 320px;
     margin-left: var(--panel-gap);

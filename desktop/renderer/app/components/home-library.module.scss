@@ -470,6 +470,19 @@
   .previewLoading > span:first-child {
     animation: none;
   }
+
+  /* stylelint-disable selector-class-pattern -- React Bits component selectors. */
+  .thumbnail :global(.tilted-card__body),
+  .thumbnail :global(.tilted-card__img) {
+    transform: none !important;
+  }
+
+  .thumbnail :global(.tilted-card__shadow),
+  .thumbnail :global(.tilted-card__glare),
+  .thumbnail :global(.tilted-card__edge) {
+    visibility: hidden;
+  }
+  /* stylelint-enable selector-class-pattern */
 }
 
 .html {

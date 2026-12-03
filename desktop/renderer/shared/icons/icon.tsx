@@ -3,6 +3,10 @@ import type { ComponentProps } from 'react';
 const glyphs = {
   // Official Lucide geometry used by Being Home, https://lucide.dev/license.
   'lucide-paperclip': { viewBox: '0 0 24 24', content: <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.6-9.6a4 4 0 0 1 5.7 5.7l-9.6 9.6a2 2 0 0 1-2.8-2.8l8.9-8.9" /> },
+  'lucide-mail-open': { viewBox: '0 0 24 24', content: (<>
+    <path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0z" />
+    <path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10" />
+  </>) },
   'lucide-message-circle': { viewBox: '0 0 24 24', content: <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /> },
   'lucide-sun': { viewBox: '0 0 24 24', content: (<>
     <circle cx="12" cy="12" r="4" />
@@ -65,6 +69,50 @@ const glyphs = {
     <path d="M15 3h6v6" /><path d="m21 3-7 7" />
     <path d="m3 21 7-7" /><path d="M9 21H3v-6" />
   </>) },
+  // Plan navigation, task status and property glyphs from lucide-static 1.73.0.
+  'lucide-list-todo': { viewBox: '0 0 24 24', content: <><path d="M13 5h8" /><path d="M13 12h8" /><path d="M13 19h8" /><path d="m3 17 2 2 4-4" /><rect x="3" y="4" width="6" height="6" rx="1" /></> },
+  'lucide-calendar-days': { viewBox: '0 0 24 24', content: <><path d="M8 2v3" /><path d="M16 2v3" /><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18" /><path d="M8 13h.01" /><path d="M12 13h.01" /><path d="M16 13h.01" /><path d="M8 17h.01" /><path d="M12 17h.01" /><path d="M16 17h.01" /></> },
+  'lucide-target': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></> },
+  'lucide-message-circle-question-mark': { viewBox: '0 0 24 24', content: <><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /><path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5" /><path d="M12 17h.01" /></> },
+  'lucide-link-horizontal': { viewBox: '0 0 24 24', content: <><path d="M9 17H7A5 5 0 0 1 7 7h2" /><path d="M15 7h2a5 5 0 1 1 0 10h-2" /><line x1="8" x2="16" y1="12" y2="12" /></> },
+  'lucide-list-filter': { viewBox: '0 0 24 24', content: <><path d="M2 5h20" /><path d="M6 12h12" /><path d="M9 19h6" /></> },
+  'lucide-panel-right': { viewBox: '0 0 24 24', content: <><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /></> },
+  'lucide-panel-left': { viewBox: '0 0 24 24', content: <><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></> },
+  'lucide-history': { viewBox: '0 0 24 24', content: <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></> },
+  'lucide-circle-minus': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="10" /><path d="M8 12h8" /></> },
+  'lucide-circle-dashed': { viewBox: '0 0 24 24', content: <><path d="M10.1 2.182a10 10 0 0 1 3.8 0" /><path d="M13.9 21.818a10 10 0 0 1-3.8 0" /><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" /><path d="M2.182 13.9a10 10 0 0 1 0-3.8" /><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" /><path d="M21.818 10.1a10 10 0 0 1 0 3.8" /><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" /><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" /></> },
+  'lucide-circle-alert': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></> },
+  'lucide-circle-check': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" /></> },
+  'lucide-circle-dot': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="10" /></> },
+  'lucide-circle': { viewBox: '0 0 24 24', content: <circle cx="12" cy="12" r="10" /> },
+  'lucide-calendar-clock': { viewBox: '0 0 24 24', content: <><path d="M16 14v2.2l1.6 1" /><path d="M16 2v3" /><path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338" /><path d="M3 9h5.859" /><path d="M8 2v3" /><circle cx="16" cy="16" r="6" /></> },
+  'lucide-calendar-range': { viewBox: '0 0 24 24', content: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M16 2v3" /><path d="M3 9h18" /><path d="M8 2v3" /><path d="M17 13h-6" /><path d="M13 17H7" /><path d="M7 13h.01" /><path d="M17 17h.01" /></> },
+  // Pencil Kanban export: the three column bars and the completed column check.
+  'work-priority-bars': { viewBox: '0 0 15 15', content: <g fill="currentColor">
+    <rect x="2.344" y="9.375" width="2.813" height="3.281" rx="0.938" />
+    <rect x="6.094" y="6.563" width="2.813" height="6.094" rx="0.938" />
+    <rect x="9.844" y="3.75" width="2.813" height="8.906" rx="0.938" />
+  </g> },
+  'work-board-completed': { viewBox: '0 0 15 15', content: <path fill="currentColor" transform="translate(3.281 4.219)"
+    d="M.597 3.153l2.812 2.813-.596 .597-.641-.55 5.625-6.562q.109-.128 .259-.203 .149-.076 .317-.089 .167-.013 .327 .039 .159 .052 .287 .161 .127 .11 .203 .259 .076 .15 .089 .317 .013 .168-.04 .327-.052 .16-.161 .287l-5.625 6.563q-.005 .006-.011 .012-.005 .006-.01 .012-.005 .006-.012 .012-.005 .005-.011 .011-.119 .119-.274 .183-.155 .064-.322 .064-.168 0-.323-.064-.155-.064-.274-.183l-2.813-2.812q-.118-.119-.183-.274-.064-.155-.064-.323 0-.168 .064-.323 .065-.155 .183-.274 .119-.118 .274-.183 .155-.064 .323-.064 .168 0 .323 .064 .155 .065 .274 .183z" /> },
+  'lucide-minus': { viewBox: '0 0 24 24', content: <path d="M5 12h14" /> },
+  'lucide-user-round': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="8" r="5" /><path d="M20 21a8 8 0 0 0-16 0" /></> },
+  'lucide-tag': { viewBox: '0 0 24 24', content: <><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></> },
+  'lucide-kanban': { viewBox: '0 0 24 24', content: <><path d="M5 3v14" /><path d="M12 3v8" /><path d="M19 3v18" /></> },
+  'lucide-ellipsis': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></> },
+  'lucide-grip-vertical': { viewBox: '0 0 24 24', content: <><circle cx="9" cy="12" r="1" /><circle cx="9" cy="5" r="1" /><circle cx="9" cy="19" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="5" r="1" /><circle cx="15" cy="19" r="1" /></> },
+  'lucide-file-text': { viewBox: '0 0 24 24', content: <><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></> },
+  'lucide-inbox': { viewBox: '0 0 24 24', content: <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></> },
+  'lucide-settings': { viewBox: '0 0 24 24', content: <><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></> },
+  'lucide-share-2': { viewBox: '0 0 24 24', content: <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /><line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></> },
+  'lucide-arrow-right-to-line': { viewBox: '0 0 24 24', content: <><path d="M17 12H3" /><path d="m11 18 6-6-6-6" /><path d="M21 5v14" /></> },
+  'lucide-arrow-left': { viewBox: '0 0 24 24', content: <><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></> },
+  'lucide-chevron-right': { viewBox: '0 0 24 24', content: <path d="m9 18 6-6-6-6" /> },
+  'lucide-chevron-down': { viewBox: '0 0 24 24', content: <path d="m6 9 6 6 6-6" /> },
+  'lucide-plus': { viewBox: '0 0 24 24', content: <><path d="M5 12h14" /><path d="M12 5v14" /></> },
+  'lucide-x': { viewBox: '0 0 24 24', content: <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></> },
+  'lucide-pencil': { viewBox: '0 0 24 24', content: <><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></> },
+  'lucide-workflow': { viewBox: '0 0 24 24', content: <><rect width="8" height="8" x="3" y="3" rx="2" /><path d="M7 11v4a2 2 0 0 0 2 2h4" /><rect width="8" height="8" x="13" y="13" rx="2" /></> },
   // Chat glyph geometry from Lucide (ISC), https://lucide.dev/license.
   'chat-more': { viewBox: '0 0 24 24', content: (
     <>

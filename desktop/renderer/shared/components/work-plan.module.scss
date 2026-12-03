@@ -4,13 +4,18 @@
   gap: 6px;
   padding: 14px 16px;
   border: 1px solid var(--border, var(--line));
-  border-radius: 10px;
+  border-radius: var(--work-chat-card-radius);
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
   line-height: 1.5;
   white-space: normal;
 
+  &[data-work-compact] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
   h3, p { margin: 0; }
   > h3 { font-size: 17px; }
   small, p { color: var(--text-muted, var(--secondary)); }
@@ -567,13 +572,7 @@
     color: var(--text-muted, var(--secondary));
   }
 }
-.plan > fieldset[hidden] { display: none; }
-.confirmedPlan {
-  display: grid;
-  gap: 3px;
-  padding-bottom: 8px;
-  overflow-wrap: anywhere;
-}
+.planSettings textarea { margin-block-start: 8px; }
 .sentReceipt {
   display: inline-flex;
   align-items: center;
@@ -597,6 +596,7 @@
     font-size: 16px;
     line-height: 1.4;
   }
+  .liveTasks button { color: inherit; }
   p, dd {
     margin: 0;
     white-space: pre-wrap;
@@ -730,8 +730,10 @@
     align-items: center;
     gap: 8px;
   }
+  header { align-items: flex-start; }
+  header > button { margin-inline-start: auto; }
   h2 {
-    margin: 4px 0 8px;
+    margin: 0 0 2px;
     font-size: 19px;
     overflow-wrap: anywhere;
   }
@@ -757,21 +759,12 @@
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    margin: 6px 0;
-    padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
-    font-weight: 400;
-    resize: vertical;
-  }
   button {
-    padding: 6px 9px;
+    display: inline-flex;
+    min-height: 30px;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
     border: 0;
     border-radius: 6px;
     background: var(--bg-soft);
@@ -784,9 +777,8 @@
   }
   .previewReview {
     margin-top: 16px;
-    padding: 12px 14px;
-    border-radius: 9px;
-    background: var(--bg-soft);
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--work-chat-card-border);
     h3 { margin: 0 0 6px; }
     summary { cursor: pointer; }
     li + li { margin-top: 4px; }
@@ -825,4 +817,10 @@
     background: var(--bg);
     outline: 1px solid var(--border);
   }
+}
+
+.plan .previewLink {
+  justify-self: start;
+  font-size: 12px;
+  color: var(--text-muted, var(--secondary));
 }

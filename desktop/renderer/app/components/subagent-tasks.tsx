@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { thingsCopy } from '../../shared/lib/things-copy';
+import type { WorkChatSource } from '../../../shared/work';
 import type { AppModel } from '../models/app';
 import type { SceneTask, SceneTaskSnapshot, SubagentTaskDetail } from '../../../shared/types';
 import { Icon } from '../../shared/icons/icon';
@@ -10,7 +12,7 @@ import styles from './subagent-tasks.module.scss';
 
 const labels: Record<SceneTask['status'], string> = {
   queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败',
-  cancelled: '已取消', interrupted: '已中断', unknown: '状态同步中', budget_exhausted: '已达限额', timeout: '已超时',
+  cancelled: '已取消', interrupted: '已中断', unknown: '状态待核对', budget_exhausted: '已达限额', timeout: '已超时',
 };
 const activeStatuses = new Set<SceneTask['status']>(['running', 'queued']);
 
@@ -38,11 +40,13 @@ export function SubagentTasks({ app }: { app: AppModel }) {
   }, [app, app.view, endpoint, ids, snapshot, retry]);
   const tasks = snapshot && snapshot.endpoint === endpoint ? snapshot.tasks.filter(task => ids.includes(task.id)) : [];
   return ids.length && app.view === 'chat' ? <SubagentTaskPanel key={`${ids.join(',')}:${app.subagentSelectedTaskId || ''}`} initialSelectedId={app.subagentSelectedTaskId} tasks={tasks} details={details} error={error}
-    onWork={id => app.openWork(id)} onRetry={() => setRetry(value => value + 1)} onClose={app.closeSubagentTasks} /> : null;
+    onWork={id => app.openWork(id, true)} onSource={({ sceneId, seq }) => void app.run(() => app.changeChatSession('select', sceneId, seq))}
+    onRetry={() => setRetry(value => value + 1)} onClose={app.closeSubagentTasks} /> : null;
 }
 
-export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, initialSelectedId, onWork }: {
+export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, initialSelectedId, onWork, onSource }: {
   onWork?: (id?: string) => void;
+  onSource?: (source: WorkChatSource) => void;
   initialSelectedId?: string;
   tasks: SceneTask[]; details: SubagentTaskDetail[]; error: string; onRetry: () => void; onClose: () => void;
 }) {
@@ -53,7 +57,10 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
   const active = tasks.filter(task => activeStatuses.has(task.status)).length;
   const failed = tasks.filter(task => ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'timeout'].includes(task.status)).length;
   const completed = tasks.filter(task => task.status === 'done').length;
-  const overviewStatus = active ? `${active} 个执行中` : failed ? `${failed} 个未完成` : tasks.length ? `${completed} 个已完成` : '等待状态同步';
+  const running = tasks.filter(task => task.status === 'running').length;
+  const queued = tasks.filter(task => task.status === 'queued').length;
+  const overviewStatus = [running && running + ' 个执行中', queued && queued + ' 个排队', failed && failed + ' 个未完成',
+    completed && completed + ' 个已完成', tasks.some(task => task.status === 'unknown') && '有状态待核对'].filter(Boolean).join(' · ');
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -75,12 +82,14 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
   function elapsed(task: SceneTask) {
     return `${Math.max(0, Math.floor(((task.endedAt || (activeStatuses.has(task.status) ? now : task.createdAt)) - task.createdAt) / 1000))} 秒`;
   }
-  function phase(task: SceneTask) {
-    if (task.status !== 'running') return labels[task.status];
-    const activity = details.find(item => item.taskId === task.id)?.steps || [];
-    const pending = activity.filter(step => step.kind === 'tool' && !activity.some(result => result.kind === 'tool-result' && result.callId === step.callId));
-    const last = activity.filter(step => !['started', 'finished'].includes(step.kind)).at(-1);
-    return pending.length ? `正在运行 ${pending.map(step => step.name).join('、')}` : last?.kind === 'message' ? '正在整理结果' : '正在思考';
+  function progress(task: SceneTask) {
+    if (task.status === 'running') {
+      const steps = details.find(detail => detail.taskId === task.id)?.steps || [];
+      const finished = new Set(steps.filter(step => step.kind === 'tool-result').map(step => step.callId));
+      const tool = steps.filter(step => step.kind === 'tool' && step.callId && !finished.has(step.callId)).at(-1);
+      if (tool?.name) return '正在运行 ' + tool.name;
+    }
+    return labels[task.status];
   }
   return <WorkspaceDrawer ref={panel} className={`client-file-viewer ${styles.panel}`} id="subagent-task-panel"
     style={{ '--file-preview-width': `${width}px` } as CSSProperties} aria-label="子智能体侧栏"
@@ -88,7 +97,7 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
     <PanelResizeHandle panel={panel} label="调整子智能体侧栏宽度" width={width} onResize={setWidth} initial={420} min={280} max={800} reserve={320} />
     <header>
       {selected && <button type="button" aria-label="返回子智能体列表" onClick={() => setSelectedId(undefined)}><Icon name="back" width="18" height="18" /></button>}
-      <strong>{selected ? '执行详情' : '子智能体'}</strong>
+      <strong>{selected ? '执行详情' : '执行记录'}</strong>
       <button type="button" aria-label="关闭子智能体侧栏" autoFocus onClick={onClose}><Icon name="close" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" /></button>
     </header>
     <div className={styles.body} key={selectedId || 'list'}>
@@ -96,29 +105,33 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
       {!selected ? <>
         <div className={styles.overview} role="status">
           <strong>{tasks.length} 个子任务</strong>
-          <span className={failed ? styles.overviewError : undefined}>{overviewStatus}</span>
+          {overviewStatus && <span className={failed ? styles.overviewError : undefined}>{overviewStatus}</span>}
         </div>
         {!tasks.length && <p>暂无本轮任务记录</p>}
         <ul className={styles.list}>{ordered.map(task => <li key={task.id}>
           <button type="button" className={styles.task} data-status={task.status} onClick={() => setSelectedId(task.id)} aria-label={`查看子任务：${task.brief || task.id}`}>
-            <span className={styles.taskIcon}><Icon name="activity-tool" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" /></span>
-            <span className={styles.taskText}><strong>{task.brief?.split('\n')[0] || '后台子任务'}</strong><span className={styles.status}>{phase(task)}</span></span>
+            <span className={styles.taskIcon}><ActivityIcon name={task.status === 'done' ? 'check' : task.status === 'running' ? 'tool' : 'wait'} /></span>
+            <span className={styles.taskText}><strong>{task.workBinding?.taskTitle || task.brief?.split('\n')[0] || '后台子任务'}</strong><span className={styles.status}>{progress(task)}</span></span>
             <small>{elapsed(task)}</small>
           </button>
         </li>)}</ul>
       </> : <>
-        <h2 className={styles.taskTitle}>{selected.brief?.split('\n')[0] || '子智能体'}</h2>
+        <h2 className={styles.taskTitle}>{selected.workBinding?.taskTitle || selected.brief?.split('\n')[0] || '执行会话'}</h2>
         <div className={styles.detailStatus} data-status={selected.status} role="status">
-          <span className={styles.phase}><ActivityIcon name={selected.status === 'done' ? 'check' : selected.status === 'cancelled' ? 'stop' : activeStatuses.has(selected.status) ? 'think' : 'error'} /><strong>{labels[selected.status]}</strong></span>
+          <span className={styles.phase}><ActivityIcon name={selected.status === 'done' ? 'check' : selected.status === 'cancelled' ? 'stop' : activeStatuses.has(selected.status) ? 'think' : 'error'} /><strong>{progress(selected)}</strong></span>
           <span>{elapsed(selected)}{selected.turns ? ` · ${selected.turns} 轮` : ''}</span>
         </div>
         <details className={styles.brief}><summary><span>任务说明</span><ActivityIcon name="chevron" /></summary><p>{steps.find(step => step.kind === 'started')?.input || selected.brief}</p></details>
-        {onWork && <button type="button" onClick={() => onWork(selected.id)}>在 Work 中继续对话</button>}
+        <div className={styles.runActions}>
+          {onWork && <button type="button" onClick={() => onWork(selected.id)}>{thingsCopy.open}</button>}
+          {selected.workSource && onSource && <button type="button" onClick={() => onSource(selected.workSource!)}>查看原消息</button>}
+        </div>
         {selected.error && <p className={styles.error} role="alert">{selected.error}</p>}
+        {resultStep?.output && <section className={styles.result}><h3>执行结果</h3><Markdown content={resultStep.output} className={styles.markdown} /></section>}
         <details className={styles.steps} aria-label="子智能体思考过程">
           <summary className={styles.processSummary}>
             <ActivityIcon name={activeStatuses.has(selected.status) ? 'think' : 'check'} />
-            <span>{activeStatuses.has(selected.status) ? phase(selected) : '思考过程'}</span>
+            <span>执行步骤与工具</span>
             <small>{steps.filter(step => step.kind === 'tool').length} 次工具调用</small>
             <ActivityIcon name="chevron" />
           </summary>
@@ -144,8 +157,6 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
               </li>;
             })}</ol>}
         </details>
-        {resultStep?.output && <section className={styles.result}><h3>执行结果</h3><Markdown content={resultStep.output} className={styles.markdown} /></section>}
-
       </>}
     </div>
   </WorkspaceDrawer>;

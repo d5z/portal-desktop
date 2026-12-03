@@ -78,8 +78,11 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
       // Mobile keyboards shrink the visual viewport without changing dvh.
       const anchor = element.offsetParent;
       const bottom = (anchor ? anchor.getBoundingClientRect().top + anchor.clientTop : 0) + element.offsetTop + element.offsetHeight;
-      const available = bottom - (viewport?.offsetTop || 0) - 8;
-      element.style.setProperty('--composer-menu-height', `${Math.max(0, Math.min(available, (viewport?.height || innerHeight) / 2))}px`);
+      const visibleTop = viewport?.offsetTop || 0;
+      const visibleHeight = viewport?.height || innerHeight;
+      const visibleBottom = Math.min(bottom, visibleTop + visibleHeight - 8);
+      element.style.translate = `0 ${visibleBottom - bottom}px`;
+      element.style.setProperty('--composer-menu-height', `${Math.max(0, Math.min(visibleBottom - visibleTop - 8, visibleHeight / 2))}px`);
       const selected = element.querySelector<HTMLElement>('[aria-selected=true]');
       if (!selected) return;
       const bounds = element.getBoundingClientRect(), option = selected.getBoundingClientRect();

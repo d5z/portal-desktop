@@ -32,7 +32,7 @@ export class AppModel extends Store {
   theme: "light" | "dark" = "light";
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
-  readonly work = new WorkModel();
+  readonly work = new WorkModel(message => this.toast(message));
   openWork = (taskId?: string, alongsideChat = false, deliveryVersion?: string) => {
     if (alongsideChat) this.chatSplitOpen = true;
     else if (this.view !== "work") {
@@ -77,6 +77,11 @@ export class AppModel extends Store {
     const main = this.snapshot?.chatSessions?.[0];
     if (main && (main.scene_id !== this.snapshot?.chatScene?.scene_id || this.chatHistoryScope !== "current"))
       await this.run(() => this.changeChatSession("select", main.scene_id));
+  };
+
+  openChat = () => {
+    if (this.view === 'work') this.closePlace();
+    else void this.returnToMainChat();
   };
 
   chatSource = "";
@@ -244,7 +249,7 @@ export class AppModel extends Store {
     const currentSceneId = this.snapshot?.chatScene?.scene_id;
     const sceneId = originSceneId || currentSceneId || this.snapshot?.chatSessions?.[0]?.scene_id;
     if (!sceneId || !source || this.chatLoading) throw new Error('Being 对话正在连接，请稍后再试。');
-    if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId);
+    if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId, undefined, alongsidePlan);
     if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
       throw new Error('Being 对话已切换，请重新加入草稿。');
     if (alongsidePlan && this.view === 'work') { this.chatSplitOpen = true; this.changed(); }
@@ -491,7 +496,7 @@ export class AppModel extends Store {
     this.historyTarget = undefined;
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
-  async changeChatSession(operation: "select", value: string, historySeq?: number) {
+  async changeChatSession(operation: "select", value: string, historySeq?: number, alongsidePlan = false) {
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
@@ -501,7 +506,9 @@ export class AppModel extends Store {
     this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
       ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
     this.chatHistoryScope = "current";
-    this.navigate("chat");
+    if (alongsidePlan && this.view === 'work') {
+      if (!this.chatSplitOpen) this.toggleChatSplit();
+    } else this.navigate("chat");
     this.postCurrentSession();
   }
   private postCurrentSession() {

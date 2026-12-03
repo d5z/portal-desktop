@@ -295,6 +295,9 @@ export function createChatBridge(state: ChatState) {
         case "beings:scene-captured":
           if (typeof data.id === "string") waiting.get(data.id)?.();
           return;
+        case 'beings:focus-composer':
+          if (data.revision === revision) requestAnimationFrame(() => ui.focus());
+          return;
         case 'beings:ui-examples-return': {
           if (data.revision !== revision || (data.text !== undefined && (typeof data.text !== 'string' || data.text.length > 100000))) return;
           if (data.text?.trim()) {

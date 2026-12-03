@@ -6,7 +6,7 @@ import { WorkSubmissionRejected, workLifecycle, workFailureReason, legacyWorkPla
 import { checkWorkFiles } from '../../../shared/work-attachments';
 import { defaultWorkTaskView, savedWorkViewOptions, type SavedWorkView, type TaskView, type WorkTaskView } from './work-task-view';
 
-export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
+export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态待核对', budget_exhausted: '已达限额', timeout: '已超时' };
 export const workSessionStages: Record<SceneTask['status'], WorkStage> = {
   queued: 'todo', running: 'in_progress', unknown: 'in_progress', done: 'done', cancelled: 'cancelled',
   failed: 'blocked', interrupted: 'blocked', budget_exhausted: 'blocked', timeout: 'blocked',
@@ -69,13 +69,19 @@ type QuickTaskDraft = {
   retryConfirmed?: boolean;
   error?: string;
   scope?: { kind: 'projectId' | 'parentId' | 'goalId'; id: string };
+  entryScope?: QuickTaskDraft['scope'];
   phaseId?: string;
+  entryPhaseId?: string;
+  properties?: Pick<Partial<WorkItemFields>, 'priority' | 'labels' | 'planDate' | 'dueDate'>;
+  assignee?: WorkItem['assignee'];
 };
 
 type WorkPropertyValue = Exclude<WorkItem[WorkEditableField], undefined> | null;
 type WorkPropertyDraft = { original: WorkPropertyValue; value: WorkPropertyValue; busy?: boolean; error?: string; conflict?: boolean };
 
 export class WorkModel extends Store {
+  constructor(readonly notify?: (message: string) => void) { super(); }
+
   endpoint = '';
   snapshot?: Omit<WorkSnapshot, 'projects'> & { projects?: WorkProject[] };
   executor = 'internal';
@@ -153,7 +159,10 @@ export class WorkModel extends Store {
   private pendingTask?: SceneTask;
   private requestRevision = 0;
   private selectionRevision = 0;
-  get agents() { return this.snapshot?.agents || [{ id: 'internal', name: '内置 Subagent', available: !!this.snapshot?.subagentReady }]; }
+  get agents() {
+    return this.snapshot?.agents?.map(agent => agent.id === 'internal' && agent.name === '内置 Subagent' ? { ...agent, name: '内置执行器' } : agent)
+      || [{ id: 'internal', name: '内置执行器', available: !!this.snapshot?.subagentReady }];
+  }
   canExecute(id: string | undefined) { return this.agents.some(agent => agent.id === id && agent.available && agent.canExecute !== false); }
   get executorChoices() { return this.agents.filter(agent => agent.id === 'internal' || (agent.available && agent.canExecute !== false)); }
   get currentExecutor() {
@@ -336,6 +345,14 @@ export class WorkModel extends Store {
     if (next.id !== this.savedViewId) this.openSavedView(next.id);
     else this.changed();
   }
+  renameView(name: string) {
+    const view = this.savedView;
+    const title = name.trim();
+    if (!view || !title) return;
+    this.savedViews = this.savedViews.map(row => row.id === view.id ? { ...row, name: title } : row);
+    this.rememberTaskViews();
+    this.changed();
+  }
   restoreView() {
     const view = this.savedView;
     if (!view) return;
@@ -356,12 +373,28 @@ export class WorkModel extends Store {
     })); }
     catch { /* Keep preferences in this session. */ }
   }
-  openGoals(id = '') {
+  private linkedRecords: Array<{
+    from: { kind: 'projects' | 'goals'; id: string; page: WorkModel['projectPage'] };
+    to: { kind: 'projects' | 'goals'; id: string };
+  }> = [];
+  followRecord(kind: 'projects' | 'goals', id: string, page: WorkModel['projectPage'] = 'overview') {
+    const fromKind = this.panel;
+    if (fromKind === 'projects' || fromKind === 'goals') {
+      const fromId = fromKind === 'projects' ? this.projectId : this.goalId;
+      if (fromId && (fromKind !== kind || fromId !== id))
+        this.linkedRecords.push({ from: { kind: fromKind, id: fromId, page: this.projectPage }, to: { kind, id } });
+    }
+    if (kind === 'projects') this.openProjects(id, page, true);
+    else this.openGoals(id, true);
+  }
+  openGoals(id = '', linked = false) {
+    if (!linked) this.linkedRecords = [];
     this.projectId = ''; this.savedViewId = ''; this.filter = 'all'; this.query = '';
     this.goalId = id;
     this.openPanel('goals');
   }
-  openProjects(id = '', page: WorkModel['projectPage'] = 'overview') {
+  openProjects(id = '', page: WorkModel['projectPage'] = 'overview', linked = false) {
+    if (!linked && (this.panel !== 'projects' || this.projectId !== id)) this.linkedRecords = [];
     this.select('');
     this.projectId = id; this.savedViewId = ''; this.projectPage = page; this.panel = 'projects';
     this.changed();
@@ -379,7 +412,7 @@ export class WorkModel extends Store {
     const goal = await this.workRequest<WorkGoal>(id ? `goals/${id}` : 'goals', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint !== this.endpoint) return;
     await this.refresh();
-    if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals(goal.id);
+    if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals(goal.id, this.goalId === goal.id);
   }
   async linkProject(projectId: string, goalId: string, expectedGoalId?: string) {
     const endpoint = this.endpoint;
@@ -478,8 +511,17 @@ export class WorkModel extends Store {
   }
   back() {
     if (this.importing) { this.importing = false; this.changed(); return; }
-    if (this.panel === 'goals') { this.openGoals(); return; }
-    if (this.panel === 'projects') { this.openProjects(); return; }
+    if (this.panel === 'goals' || this.panel === 'projects') {
+      const id = this.panel === 'goals' ? this.goalId : this.projectId;
+      const link = this.linkedRecords.at(-1);
+      if (link?.to.kind === this.panel && link.to.id === id) {
+        this.linkedRecords.pop();
+        if (link.from.kind === 'goals') this.openGoals(link.from.id, true);
+        else this.openProjects(link.from.id, link.from.page, true);
+      } else if (this.panel === 'goals') this.openGoals();
+      else this.openProjects();
+      return;
+    }
     if (this.selectedId && this.itemId) { this.select(this.itemId); return; }
     this.projectId = this.overview.projectId;
     this.taskView = this.overview.taskView;
@@ -504,6 +546,7 @@ export class WorkModel extends Store {
     const endpoint = this.endpoint;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion, creationId });
     if (!creationId && endpoint === this.endpoint) {
+      if (!id) this.quickTaskReceipt = item;
       this.itemEditor = undefined;
       await this.refresh();
     }
@@ -580,6 +623,8 @@ export class WorkModel extends Store {
             title: saved.title, description: saved.description, showDescription: saved.showDescription === true,
             ...(typeof saved.phaseId === 'string' && { phaseId: saved.phaseId }),
             ...(['projectId', 'parentId', 'goalId'].includes(saved.scope?.kind) && typeof saved.scope.id === 'string' && { scope: saved.scope }),
+            entryScope: saved.entryScope, entryPhaseId: saved.entryPhaseId,
+            properties: saved.properties, assignee: saved.assignee,
             ...(typeof saved.creationId === 'string' && /^[a-f0-9-]{36}$/.test(saved.creationId) && {
               creationId: saved.creationId, error: '保存结果待确认。请查证原任务，避免重复创建。',
             }),
@@ -587,7 +632,12 @@ export class WorkModel extends Store {
         }
       } catch { /* The draft can still be kept in this session. */ }
     }
-    if (!draft.creationId && !draft.open) { draft.scope = scope; draft.phaseId = phaseId; }
+    if (!draft.creationId && !draft.open) {
+      if (scope?.kind !== draft.entryScope?.kind || scope?.id !== draft.entryScope?.id) draft.scope = scope;
+      if (phaseId !== draft.entryPhaseId) draft.phaseId = phaseId;
+      draft.entryScope = scope;
+      draft.entryPhaseId = phaseId;
+    }
     draft.open = true;
     this.quickTaskDrafts.set(this.endpoint, draft);
     this.changed();
@@ -597,12 +647,12 @@ export class WorkModel extends Store {
       const key = 'beings:plan-task-draft:' + endpoint;
       if (!draft?.title && !draft?.description) localStorage.removeItem(key);
       else {
-        const { title, description, showDescription, creationId, scope, phaseId } = draft;
-        localStorage.setItem(key, JSON.stringify({ title, description, showDescription, creationId, scope, phaseId }));
+        const { title, description, showDescription, creationId, scope, entryScope, phaseId, entryPhaseId, properties, assignee } = draft;
+        localStorage.setItem(key, JSON.stringify({ title, description, showDescription, creationId, scope, entryScope, phaseId, entryPhaseId, properties, assignee }));
       }
     } catch { /* The draft can still be kept in this session. */ }
   }
-  updateQuickTask(changes: Pick<Partial<QuickTaskDraft>, 'title' | 'description' | 'showDescription' | 'scope' | 'phaseId'>) {
+  updateQuickTask(changes: Pick<Partial<QuickTaskDraft>, 'title' | 'description' | 'showDescription' | 'scope' | 'phaseId' | 'properties' | 'assignee'>) {
     const draft = this.quickTask;
     if (!draft) return;
     Object.assign(draft, changes);
@@ -627,10 +677,19 @@ export class WorkModel extends Store {
     this.rememberQuickTask(endpoint, draft);
     this.changed();
     try {
-      const item = checking ? await this.workRequest<WorkItem>('items/' + itemId)
-        : await this.saveItem('', { title: draft.title, description: draft.description,
+      let item = checking ? await this.workRequest<WorkItem>('items/' + itemId)
+        : await this.saveItem('', { title: draft.title, description: draft.description, ...draft.properties,
           ...(draft.scope?.id && { [draft.scope.kind]: draft.scope.id }), ...(draft.phaseId !== undefined && { phaseId: draft.phaseId }) }, undefined, creationId);
       if (item.id !== itemId) throw new Error('未收到原任务的保存回执。');
+      if (draft.assignee && !item.assignee && endpoint === this.endpoint) {
+        try {
+          item = await this.workRequest<WorkItem>('items/' + itemId + '/assignee', 'PATCH', {
+            assignee: draft.assignee, expectedFields: { assignee: null },
+          });
+        } catch {
+          if (endpoint === this.endpoint) this.notify?.('任务已创建，负责人未能确认。请在任务详情中核对。');
+        }
+      }
       this.quickTaskDrafts.delete(endpoint);
       this.rememberQuickTask(endpoint);
       if (endpoint !== this.endpoint) return;
@@ -660,15 +719,6 @@ export class WorkModel extends Store {
     if (endpoint !== this.endpoint) return;
     if (this.itemId === id) this.openPanel('items');
     await this.refresh();
-  }
-  createItem(defaults: Partial<WorkItemFields> = {}) {
-    if (this.panel !== 'items') this.openPanel('items');
-    const executor = this.executorChoices.find(agent => agent.id === defaults.executor)?.id || '';
-    this.itemEditor = { id: '', fields: {
-      title: '', description: '', projectId: this.project?.id || '', stage: 'todo',
-      priority: 'none', labels: [], dueDate: '', parentId: '', ...defaults, executor,
-    } };
-    this.changed();
   }
   async moveItems(ids: string[], stage: WorkStage) {
     const endpoint = this.endpoint;

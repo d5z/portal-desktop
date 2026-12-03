@@ -21,6 +21,16 @@ const server=createServer(async(req,res)=>{
   json({sbs_enabled:false,being_name:'Fixture',presets:[]});
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
+function assertSentDraft(request, text) {
+  const contextStart = '\n\n[客户端斜杠功能上下文]\n';
+  const contextEnd = '\n[/客户端斜杠功能上下文]';
+  const [draft, context, ...repeated] = request.message.split(contextStart);
+  assert.equal(draft, text);
+  assert.equal(repeated.length, 0, 'Client context must be appended once');
+  assert.ok(context?.endsWith(contextEnd), 'Expected a complete transport-only Work context');
+  assert.match(context, /普通讨论只读/);
+}
+
 let browser;
 try{
   browser=await chromium.launch({channel:'chrome',headless:true});
@@ -134,9 +144,11 @@ try{
   ]);
   await page.waitForFunction(()=>!document.querySelector('.composer-queue-item'));
   assert.equal(sends.length,2);
-  assert.equal(sends[1].message,'已编辑优先处理');
+  assertSentDraft(sends[1], '已编辑优先处理');
   assert.equal(await input.evaluate(el=>el.value??el.editor.getMarkdown()),'保留草稿');
-  assert.equal(await page.locator('.message.user').filter({hasText:'已编辑优先处理'}).count(),1);
+  const editedEcho = page.locator('.message.user').filter({hasText:'已编辑优先处理'});
+  assert.equal(await editedEcho.count(), 1);
+  assert.doesNotMatch(await editedEcho.innerText(), /客户端斜杠功能上下文/);
   await input.fill('下一个任务');await input.press('Control+Enter');
   await page.locator('.composer-queue-item').waitFor();
   await input.fill('直接调整');
@@ -145,7 +157,7 @@ try{
     input.press('Enter'),
   ]);
   await page.waitForFunction(()=>[...document.querySelectorAll('.message.user')].some(el=>el.textContent.includes('直接调整')));
-  assert.equal(sends.at(-1).message,'直接调整');
+  assertSentDraft(sends.at(-1), '直接调整');
   assert.equal(await page.locator('.composer-queue-item').count(),1,'Enter leaves pending queue intact');
   const before=sends.length;
   await input.fill('第一行');await input.press('Shift+Enter');await input.press('a');
@@ -201,7 +213,8 @@ try{
   ]);
   await recovered.locator('.message.user').filter({hasText:'恢复后继续发送'}).waitFor();
   assert.equal(sends.length,sendsBeforeRecovery+1);
-  assert.equal(sends.at(-1).message,'恢复后继续发送');
+  assertSentDraft(sends.at(-1), '恢复后继续发送');
+  assert.doesNotMatch(await recovered.locator('.message.user').filter({hasText:'恢复后继续发送'}).innerText(), /客户端斜杠功能上下文/);
   await recovered.close();
   console.log('PASS: same-scene queue, cancel, interrupt, single echo, preserved draft and mobile layout');
 }finally{stream?.end();await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

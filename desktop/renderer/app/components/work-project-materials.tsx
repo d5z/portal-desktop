@@ -1,6 +1,8 @@
-import { useContext, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { localFileReference } from '../../../shared/local-file';
 import type { WorkChatSource, WorkDecision, WorkProjectMaterial, WorkRecordAudit } from '../../../shared/work';
+import { IconButton } from '../../shared/components/icon-button';
+import { Icon } from '../../shared/icons/icon';
 import { LocalFileAction } from '../../shared/components/local-file-link';
 import type { WorkModel } from '../models/work';
 import styles from './work.module.scss';
@@ -10,6 +12,8 @@ export function WorkProjectMaterials({ work, project, kind = 'projects', edit, o
   kind?: 'projects' | 'items'; edit?: boolean; openUrl: (url: string) => void;
 }) {
   const openLocal = useContext(LocalFileAction);
+  const materialMenu = useId();
+  const task = kind === 'items';
   const [revising, setRevising] = useState<WorkProjectMaterial>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -21,21 +25,39 @@ export function WorkProjectMaterials({ work, project, kind = 'projects', edit, o
     finally { setBusy(false); }
   };
   const revisions = project.recordHistory?.filter(row => row.field === 'materials' && Array.isArray(row.before) && row.before.length > 0) || [];
-  return <section aria-label={kind === 'projects' ? '共享资料' : '任务资料'}>
-    {!!project.materials?.length && <h3>{kind === 'projects' ? '共享资料' : '任务资料'}</h3>}
-    {!!project.materials?.length && <ul>{project.materials.map(row => <li key={row.id}>
-      <button type="button" disabled={busy} onClick={() => void call(async () => {
-        const { url } = await work.workRequest<{ url: string }>(`${kind}/${project.id}/materials?id=${encodeURIComponent(row.id)}`);
-        const local = url.startsWith('file:') && localFileReference(url);
-        if (local) openLocal?.(local);
-        else openUrl(url);
-      })}>{row.title}</button>
-      {edit && <button type="button" disabled={busy} onClick={() => setRevising(row)}>更正资料</button>}
-      {edit && <button type="button" aria-label={'移除资料 ' + row.title} disabled={busy} onClick={() => void call(async () => {
-        await work.workRequest(`${kind}/${project.id}/materials`, 'PATCH', { removeId: row.id, expectedAt: row.at });
-        await work.refresh();
-      })}>移除</button>}
-    </li>)}</ul>}
+  return <section aria-label={task ? '任务资料' : '共享资料'} className={task ? styles.taskMaterials : undefined}>
+    {!!project.materials?.length && <h3>{task ? '任务资料' : '共享资料'}</h3>}
+    {!!project.materials?.length && <ul>{project.materials.map(row => {
+      const actions = edit && <>
+        <button type="button" disabled={busy} onClick={() => setRevising(row)}>更正资料</button>
+        <button type="button" aria-label={'移除资料 ' + row.title} disabled={busy} onClick={() => void call(async () => {
+          await work.workRequest(`${kind}/${project.id}/materials`, 'PATCH', { removeId: row.id, expectedAt: row.at });
+          await work.refresh();
+        })}>移除</button>
+      </>;
+      const menuId = materialMenu + row.id;
+      return <li key={row.id}>
+        <button type="button" disabled={busy} onClick={() => void call(async () => {
+          const { url } = await work.workRequest<{ url: string }>(`${kind}/${project.id}/materials?id=${encodeURIComponent(row.id)}`);
+          const local = url.startsWith('file:') && localFileReference(url);
+          if (local) openLocal?.(local);
+          else openUrl(url);
+        })}>
+          {task && <Icon name="lucide-file-text" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />}
+          {row.title}
+        </button>
+        {task && edit ? <>
+          <IconButton label={'资料操作 · ' + row.title} popoverTarget={menuId} aria-haspopup="dialog">
+            <Icon name="lucide-ellipsis" width="16" height="16" />
+          </IconButton>
+          <div id={menuId} role="dialog" aria-label={'资料操作 · ' + row.title} popover="auto"
+            className={`${styles.taskPropertyPopover} ${styles.taskActionMenu}`}
+            onClick={event => { if ((event.target as HTMLElement).closest('button:enabled')) event.currentTarget.hidePopover(); }}>
+            {actions}
+          </div>
+        </> : actions}
+      </li>;
+    })}</ul>}
     {!!revisions.length && <details><summary>资料版本记录</summary><ul>{[...revisions].reverse().map((revision, index) => {
       const before = revision.before as WorkProjectMaterial[];
       const after = revision.after as WorkProjectMaterial[];
@@ -77,14 +99,17 @@ export function WorkDecisions({ work, kind, record, openUrl, edit = false }: {
   const [error, setError] = useState('');
   const decisions = record.decisions || [];
   const superseded = new Set(decisions.map(row => row.revises));
+  const task = kind === 'items';
   const show = (row: WorkDecision) => <li key={row.id}>
     <p>{row.text}</p>
     <small>{row.actor === 'being' ? 'Being' : '本人'} · {new Date(row.at).toLocaleString()}</small>
     {row.basis && <p>依据 · {row.basis}</p>}
     {row.source && <button type="button" onClick={() => openUrl(row.source!)}>打开决定来源</button>}
-    {edit && !superseded.has(row.id) && <button type="button" onClick={() => setRevising(row)}>修订决定</button>}
+    {edit && !superseded.has(row.id) && (task
+      ? <IconButton label="修订决定" onClick={() => setRevising(row)}><Icon name="lucide-pencil" width="16" height="16" /></IconButton>
+      : <button type="button" onClick={() => setRevising(row)}>修订决定</button>)}
   </li>;
-  return <section aria-label="已确认决定">
+  return <section aria-label="已确认决定" className={task ? styles.taskDecisions : undefined}>
     {!!decisions.length && <><h3>已确认决定</h3><ul>{decisions.filter(row => !superseded.has(row.id)).map(show)}</ul></>}
     {decisions.some(row => superseded.has(row.id)) && <details><summary>历史决定</summary><ul>{decisions.filter(row => superseded.has(row.id)).map(show)}</ul></details>}
     {edit && <details open={revising ? true : undefined}><summary>{revising ? '修订已确认决定' : '记录已确认决定'}</summary>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { recordUI02 } from './ui-02.mjs';
 import { launchPlanHostDesktop, closePlanHostDesktop } from './plan-04-host.mjs';
 
 const evidence = 'test-results/plan-05';
@@ -159,29 +160,50 @@ export async function verifyPlanDelivery({ root, workspace, endpoint, hostPid, s
   assert.deepEqual((await api(resource(item.id))).adoptions.map(row=>row.versionId), [firstVersion.id,sourceVersion.id]);
 
   const app = await launchPlanHostDesktop({root,endpoint,hostPid,taskId:item.id,sceneId,evidence});
+  const stopRecording = await recordUI02(app.page, process.env.DELIVERY_RECORD_DIR);
   let accepted;
   try {
     const delivery = app.page.getByRole('region', { name:'成果与审阅' });
-    await delivery.getByText('当前采用 v1 · 候选 v2').first().waitFor();
+    await delivery.getByRole('button',{name:'候选 v2',exact:true}).first().waitFor();
     const archiveRead=app.page.waitForResponse(response=>response.url().includes('delivery?version='+firstVersion.id));
-    await delivery.getByRole('button', { name:'打开版本' }).first().click();
+    await delivery.getByRole('button', { name:'当前采用 v1',exact:true }).first().click();
     assert.equal((await (await archiveRead).json()).content.file.path,pinnedContent.file.path);
     await app.page.screenshot({ path:evidence+'/05A-原件与候选.png' });
     await delivery.getByRole('button',{name:'plan-delivery.md',exact:true}).click();
     await app.page.getByText('第一版：原报告正文',{exact:true}).waitFor();
     await app.page.screenshot({ path:evidence+'/05A-原件预览.png' });
     await app.page.getByRole('button',{name:'关闭文件预览',exact:true}).click();
+    const firstDelivery = delivery.locator('li').filter({has:app.page.getByRole('button',{name:'当前采用 v1',exact:true})}).first();
+    await firstDelivery.getByRole('button',{name:'候选 v2',exact:true}).click();
+    const compareResponse = app.page.waitForResponse(row => row.url().includes('compare='+firstVersion.id));
+    await firstDelivery.getByLabel('比较版本').selectOption(firstVersion.id);
+    assert.equal((await compareResponse).status(),200);
+    await firstDelivery.locator('pre[aria-label="版本差异"]').waitFor();
+    await app.page.screenshot({path:evidence+'/05A-版本差异.png'});
+    assert.equal((await app.requestWork(resource(item.id).slice(5))).data.adoptions[0].versionId, firstVersion.id);
     const sectionCount = await delivery.count();
     if (sectionCount !== 1) await writeFile(evidence+'/duplicate-sections.html', await app.page.locator('#work-item-details').first().evaluate(element=>element.outerHTML));
     assert.equal(sectionCount,1);
     await delivery.getByText(/^分项审阅/).click();
-    await delivery.getByText(/^第三段范围 · 未通过/).click();
+    await delivery.locator('summary').filter({hasText:/第三段范围.*未通过/}).click();
     await app.page.screenshot({ path:evidence+'/05B-分项退回.png' });
-    await app.page.getByRole('button', { name:/Focus/ }).click();
-    await app.page.getByRole('heading',{name:'Focus',exact:true}).waitFor();
+    await app.page.getByRole('button', { name:/^待你判断/ }).click();
+    await app.page.getByRole('heading',{name:'待你判断',exact:true,level:1}).waitFor();
     const focusRegion=app.page.getByRole('region',{name:'Focus',exact:true});
     await focusRegion.getByText('采用哪个报告方向？').waitFor();
+    const views = app.page.getByRole('navigation', { name: '工作视图' });
+    assert.equal(await views.getByRole('button', {name: /^待你判断/}).getAttribute('aria-pressed'), 'true');
+    assert.equal(await views.getByRole('button', {name: '全部任务', exact: true}).getAttribute('aria-pressed'), 'false');
     await app.page.screenshot({ path:evidence+'/05C-待判断.png' });
+    const beforeRead = (await app.requestWork('focus')).data;
+    const unreadChange = beforeRead.changes.find(row => !row.read);
+    const markRead = focusRegion.getByRole('button', { name: '标为已读 · ' + unreadChange.detail, exact: true });
+    await markRead.focus();
+    await app.page.keyboard.press('Enter');
+    await markRead.waitFor({ state: 'hidden' });
+    const afterRead = (await app.requestWork('focus')).data;
+    assert.equal(afterRead.changes.find(row => row.id === unreadChange.id).read, true);
+    assert.deepEqual(afterRead.questions.map(row => row.id), beforeRead.questions.map(row => row.id));
     await focusRegion.getByText('采用哪个报告方向？').click();
     const original=focusRegion.getByRole('region',{name:'原问题'});
     await original.getByRole('radio',{name:/稳妥/}).check();
@@ -234,11 +256,15 @@ export async function verifyPlanDelivery({ root, workspace, endpoint, hostPid, s
       await focusRegion.getByText('没有需要你决定的事').waitFor();
       await app.page.screenshot({path:evidence+'/05C-Focus-'+width+'-'+theme+'.png'});
     }
+    await app.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+    await focusRegion.getByText('没有需要你决定的事').waitFor();
+    assert(await focusRegion.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await app.page.screenshot({path:evidence+'/05C-Focus-920-dark-125.png'});
     report.cases.push({name:'plan-05-native-delivery-review-focus', taskId:item.id, referenceTaskId:reference.id, firstVersion, secondVersion,
       firstRun:firstResult, secondRun:secondRun.step.attempt.runId, failureRun:startedCheck.step.attempt.runId,
       pinned, retainedAdoption:firstVersion.id, decisionId:decision.decision.id, answers:accepted.data.decision.answers, focusBeforeCancel:after,
       authorizedTool:verified.verdicts.at(-1), adoptionGroup:adoptionGroup.adoptions, batch:batch.data.entries });
-  } finally { await closePlanHostDesktop(app); }
+  } finally { await stopRecording?.(); await closePlanHostDesktop(app); }
   const reopened = new network.constructor(()=>'beings://desktop/',()=>({directory:root,pid:hostPid,endpoint}));
   reopened.sceneIds=network.sceneIds;
   reopened.resolveChatIntent=network.resolveChatIntent;

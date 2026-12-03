@@ -1,27 +1,78 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { workEditableFields, workLifecycle, workLifecycles, workPriorities, type WorkAssignee, type WorkEditableField, type WorkItem, type WorkNumericField } from '../../../shared/work';
+import { thingsCopy } from '../../shared/lib/things-copy';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ToggleEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { workEditableFields, workLifecycle, workPriorities, type WorkAssignee, type WorkEditableField, type WorkItem, type WorkNumericField } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
+import { IconButton } from '../../shared/components/icon-button';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
+import { Icon, type IconName } from '../../shared/icons/icon';
+
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { localTaskDates } from '../models/work-task-view';
 import { readWorkContacts } from './work-status-share';
+import { Calendar } from './plan-source/calendar';
+import { SourceTaskTag } from './plan-source/exported-controls';
+import arcMenu from './plan-source/dropdown-menu.module.scss';
+import { clearMenuGlide, menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
 import styles from './work.module.scss';
 
 type PropertyValue = Exclude<WorkItem[WorkEditableField], undefined> | null;
 type WorkPropertyProps = { work: WorkModel; item: WorkItem; field: WorkEditableField };
 export type QuickProperty = 'assignee' | 'priority' | 'planDate' | 'dueDate' | 'labels';
+const propertyIcons = {
+  assignee: 'lucide-user-round',
+  planDate: 'lucide-calendar-range',
+  dueDate: 'lucide-calendar-clock',
+  labels: 'lucide-tag',
+} satisfies Record<Exclude<QuickProperty, 'priority'>, IconName>;
+export const taskStateLabels = { open: '未完成', done: '已完成', cancelled: '已取消' } as const;
+export const priorityIcons = {
+  none: 'lucide-minus',
+  low: 'work-priority-bars',
+  medium: 'work-priority-bars',
+  high: 'work-priority-bars',
+  urgent: 'lucide-circle-alert',
+} satisfies Record<WorkItem['priority'], IconName>;
 
 export function workPickerKeys(event: KeyboardEvent<HTMLElement>) {
-  if (!['ArrowDown', 'ArrowUp'].includes(event.key) || event.nativeEvent.isComposing ||
+  if (event.defaultPrevented || event.nativeEvent.isComposing ||
+      !(event.target instanceof Element) || event.target.closest('[popover]') !== event.currentTarget) return;
+  if (event.key === 'Escape') {
+    const picker = event.currentTarget;
+    const trigger = document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(picker.id)}"]`);
+    event.preventDefault();
+    event.stopPropagation();
+    picker.hidePopover();
+    trigger?.focus({ preventScroll: true });
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key) ||
+      event.target.closest('[role="grid"], textarea, select, [contenteditable="true"]') ||
       (event.target instanceof HTMLInputElement && event.target.type !== 'search' && event.target.type !== 'checkbox' && !event.target.hasAttribute('data-picker-search'))) return;
   const options = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-    'button:enabled, input[type="checkbox"]:enabled',
-  )).filter(control => control.getClientRects().length);
+    'button:enabled, input[type="checkbox"]:enabled, details > summary',
+  )).filter(control => control.closest('[popover]') === event.currentTarget && control.getClientRects().length);
   if (!options.length) return;
   const index = options.indexOf(document.activeElement as HTMLElement);
   const next = event.key === 'ArrowDown' ? (index + 1) % options.length : index < 1 ? options.length - 1 : index - 1;
   event.preventDefault();
   options[next].focus();
+}
+
+export function focusWorkPicker(event: ToggleEvent<HTMLElement>) {
+  const picker = event.currentTarget;
+  const active = document.activeElement;
+  if (event.target !== picker || event.newState !== 'open' || !active?.matches(':focus-visible') || picker.contains(active)) return;
+  const controls = Array.from(picker.querySelectorAll<HTMLElement>('input:not([type="hidden"]):enabled, button:enabled, select:enabled, details > summary'))
+    .filter(control => control.closest('[popover]') === picker && control.getClientRects().length);
+  const initial = controls.find(control => control.matches('[data-picker-search], input[type="search"]'))
+    ?? controls.find(control => control.matches('[aria-pressed="true"]')) ?? controls[0];
+  initial?.focus({ preventScroll: true });
+}
+
+export function workCompactTaskDate(value: string) {
+  return value.slice(0, 4) === String(new Date().getFullYear())
+    ? `${Number(value.slice(5, 7))}月${Number(value.slice(8))}日` : value;
 }
 
 export function workPropertyText(field: WorkEditableField, value: WorkItem[WorkEditableField] | null) {
@@ -59,10 +110,10 @@ export function WorkTaskTextEditor({ work, item, field, onPlace }: WorkPropertyP
     const edit = () => work.editTaskProperty(item, field);
     return <div className={styles.taskTextField}>
       {field === 'title' ? <h2 title={item.title}><button type="button" onClick={edit} aria-label={'编辑标题 · ' + item.title}>{item.title}</button></h2>
-        : field === 'description' && item.description ? <>
+        : field === 'description' && item.description ? <div className={styles.taskDescriptionReading}>
           <ChatMessageMarkdown content={item.description} onPlace={onPlace} className={styles.taskBrief} />
-          <button type="button" onClick={edit}>编辑说明</button>
-        </> : <button type="button" onClick={edit}>{field === 'description' ? '添加说明' : item.acceptanceCriteria?.length ? '编辑完成条件' : '添加完成条件'}</button>}
+          <IconButton label="编辑说明" onClick={edit}><Icon name="lucide-pencil" width="14" height="14" strokeWidth="1.6" /></IconButton>
+        </div> : <button type="button" onClick={edit}>{field === 'description' ? '添加说明' : item.acceptanceCriteria?.length ? '编辑完成条件' : '添加完成条件'}</button>}
     </div>;
   }
   const submit = () => { if (!draft.conflict) void work.saveTaskProperty(item, field); };
@@ -88,28 +139,62 @@ export function WorkTaskTextEditor({ work, item, field, onPlace }: WorkPropertyP
   </form>;
 }
 
-export function AssigneeChoices({ choose }: { choose: (value: WorkItem['assignee'] | null) => void }) {
+export function AssigneeChoices({ value, choose }: { value?: WorkItem['assignee'] | null; choose: (value: WorkItem['assignee'] | null) => void }) {
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState<WorkAssignee[]>([]);
   const [status, setStatus] = useState('正在读取联系人…');
+  const search = query.trim().toLocaleLowerCase('zh-CN');
   useEffect(() => {
     const controller = new AbortController();
     void readWorkContacts(controller.signal).then(entries => { setOptions(entries); setStatus(''); })
       .catch(() => { if (!controller.signal.aborted) setStatus('联系人暂时不可用'); });
     return () => controller.abort();
   }, []);
+  const contacts = options.filter(option => [option.display, option.townId].some(text => text?.toLocaleLowerCase('zh-CN').includes(search)));
+  const role = value && 'role' in value ? value.role : undefined;
   return <>
     <input data-picker-search autoFocus aria-label="搜索负责人" placeholder="搜索联系人" value={query} onChange={event => setQuery(event.target.value)} />
-    <button type="button" onClick={() => choose(null)}>未指定</button>
-    <button type="button" onClick={() => choose({ role: 'self' })}>本人</button>
-    <button type="button" onClick={() => choose({ role: 'being' })}>Being</button>
-    {options.filter(option => [option.display, option.townId].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
-      .map(option => <button type="button" key={option.townId} onClick={() => choose(option)}>{option.display || option.townId}</button>)}
-    {status && <p role="status">{status}</p>}
+    <button type="button" aria-pressed={!value} onClick={() => choose(null)}>未指定</button>
+    <button type="button" aria-pressed={role === 'self'} onClick={() => choose({ role: 'self' })}>本人</button>
+    <button type="button" aria-pressed={role === 'being'} onClick={() => choose({ role: 'being' })}>Being</button>
+    {contacts
+      .map(option => <button type="button" key={option.townId} aria-pressed={Boolean(value && 'townId' in value && value.townId === option.townId)} onClick={() => choose(option)}>{option.display || option.townId}</button>)}
+    {status ? <p role="status">{status}</p> : search && !contacts.length && <p role="status">没有匹配的联系人</p>}
   </>;
 }
 
-export function WorkTaskProperty({ work, item, field, compact }: WorkPropertyProps & { field: QuickProperty; compact?: boolean }) {
+export function TaskDateChoices({ label, value, choose }: { label: string; value: string; choose: (value: string) => void }) {
+  const { today, tomorrow } = localTaskDates();
+  return <>
+    <input type="date" aria-label={label} value={value} onChange={event => choose(event.target.value)} />
+    <div className={styles.sourceCalendar} role="group" aria-label={label + '日历'}>
+      <Calendar locale="zh-CN" value={value ? new Date(value + 'T00:00:00') : undefined}
+        onChange={date => choose(localTaskDates(date).today)} />
+    </div>
+    <div className={styles.dateShortcuts}>
+      <button type="button" onClick={() => choose(today)}>今天</button>
+      <button type="button" onClick={() => choose(tomorrow)}>明天</button>
+      <button type="button" onClick={() => choose('')}>清除{label}</button>
+    </div>
+  </>;
+}
+
+export function TaskPriorityChoices({ value, choose }: { value: PropertyValue | undefined; choose: (priority: WorkItem['priority']) => void }) {
+  return (Object.keys(workPriorities) as WorkItem['priority'][]).map(priority =>
+    <button key={priority} type="button" className={styles.propertyChoice} aria-pressed={value === priority} onClick={() => choose(priority)}>
+      <Icon data-priority-glyph={priority} name={priorityIcons[priority]} width="14" height="14" strokeWidth="1.6" />{workPriorities[priority]}
+      {value === priority && <Icon name="chat-check" width="14" height="14" strokeWidth="1.7" />}
+    </button>);
+}
+
+export function WorkTaskProperty({ work, item, field, compact, option, iconOnly, listTag, showDateLabel = true }: WorkPropertyProps & {
+  field: QuickProperty;
+  compact?: boolean;
+  option?: boolean;
+  iconOnly?: boolean;
+  listTag?: boolean;
+  showDateLabel?: boolean;
+}) {
   const id = useId();
   const popover = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -119,9 +204,15 @@ export function WorkTaskProperty({ work, item, field, compact }: WorkPropertyPro
   const label = workEditableFields[field];
   const draft = work.taskProperty(item, field);
   const value = draft ? draft.value : item[field];
+  const currentText = workPropertyText(field, item[field]);
+  const propertyTitle = label + ' · ' + currentText + (field === 'dueDate' && item.dueTime ? ` · ${item.dueTime.time} ${item.dueTime.timeZone}` : '');
+  const dateValue = field === 'planDate' || field === 'dueDate' ? item[field] : undefined;
+  const rowDate = compact && dateValue ? workCompactTaskDate(dateValue) : currentText;
   const ids = item.labelIds || [];
   const labels = work.snapshot?.taskSettings?.labels || [];
-  const matchingLabels = labels.filter(row => (!row.archived || ids.includes(row.id)) && row.name.toLowerCase().includes(name.trim().toLowerCase()));
+  const labelSearch = name.trim().toLocaleLowerCase('zh-CN');
+  const matchingLabels = labels.filter(row => (!row.archived || ids.includes(row.id)) && row.name.toLocaleLowerCase('zh-CN').includes(labelSearch));
+  const existingLabel = labels.find(row => row.name.toLocaleLowerCase('zh-CN') === labelSearch);
   const saveLabels = async (labelIds: string[], newName?: string) => {
     if (labelBusy) return;
     setLabelBusy(true); setLabelError('');
@@ -132,22 +223,53 @@ export function WorkTaskProperty({ work, item, field, compact }: WorkPropertyPro
     finally { setLabelBusy(false); }
   };
   const choose = (next: PropertyValue) => {
+    const picker = popover.current;
+    const menu = option ? picker?.parentElement?.closest<HTMLElement>('[popover]:popover-open') : null;
     work.editTaskProperty(item, field, next);
-    void work.saveTaskProperty(item, field).then(saved => { if (saved && popover.current?.matches(':popover-open')) popover.current.hidePopover(); });
+    void work.saveTaskProperty(item, field).then(saved => {
+      if (!saved) return;
+      if (picker?.matches(':popover-open')) picker.hidePopover();
+      if (menu?.matches(':popover-open')) menu.hidePopover();
+    });
   };
-  return <div className={styles.taskProperty}>
-    {!compact && <span>{label}</span>}
-    <button type="button" title={label} aria-label={label + ' · ' + workPropertyText(field, item[field])} popoverTarget={id}>
-      {compact && (field === 'planDate' || field === 'dueDate') && item[field] && <small>{label}</small>}
-      {workPropertyText(field, item[field])}
+  const glyph = field === 'priority' ? priorityIcons[item.priority] : propertyIcons[field];
+  return <div className={styles.taskProperty} data-property-option={option || undefined}>
+    {!compact && !option && <span>{label}</span>}
+    <button type="button" title={propertyTitle} aria-label={option ? label : label + ' · ' + currentText}
+      className={option ? arcMenu.item : undefined} data-plan-tag-button={listTag || undefined} popoverTarget={id}>
+      {listTag ? <SourceTaskTag leading={<Icon data-priority-glyph={field === 'priority' ? item.priority : undefined} name={glyph} width="12" height="12" strokeWidth="1.6" />}>
+        {dateValue && showDateLabel && <><span>{label}</span>{' '}</>}{rowDate}
+      </SourceTaskTag>
+        : <>
+          <span className={option ? arcMenu.icon : undefined} data-property-glyph>
+            <Icon data-priority-glyph={field === 'priority' ? item.priority : undefined} name={glyph} width="14" height="14" strokeWidth="1.6" />
+          </span>
+          {option ? label : !iconOnly && <>{rowDate}
+            {field === 'dueDate' && item.dueTime && ` · ${item.dueTime.time}`}
+          </>}
+          {option && <Icon name="lucide-chevron-right" width="14" height="14" strokeWidth="1.6" />}
+        </>}
     </button>
-    <div ref={popover} id={id} role="dialog" aria-label={label} popover="auto" className={styles.taskPropertyPopover} onKeyDown={workPickerKeys}
-      onToggle={event => setOpen(event.newState === 'open')}>
+    <div ref={popover} id={id} role="dialog" aria-label={label} popover="auto" className={styles.taskPropertyPopover}
+      {...(field === 'priority' ? menuGlide : {})} data-plan-glide={field === 'priority' || undefined} data-priority-picker={field === 'priority' || undefined}
+      data-date-picker={Boolean(field === 'planDate' || field === 'dueDate') || undefined} onKeyDown={workPickerKeys}
+      onBeforeToggle={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.newState === 'open') {
+          // Measure and paint the native popover with its contents already mounted.
+          flushSync(() => setOpen(true));
+        } else if (field === 'priority') clearMenuGlide(event.currentTarget);
+      }}
+      onToggle={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.newState === 'open') focusWorkPicker(event);
+        else setOpen(false);
+      }}>
+      {field === 'priority' && <span className="glide-select__pill" aria-hidden="true" />}
       {open && <>
         <fieldset disabled={draft?.busy || draft?.conflict}>
-          {field === 'assignee' ? <AssigneeChoices choose={next => choose(next ?? null)} />
-            : field === 'priority' ? Object.entries(workPriorities).map(([priority, text]) =>
-              <button key={priority} type="button" aria-pressed={value === priority} onClick={() => choose(priority)}>{text}</button>)
+          {field === 'assignee' ? <AssigneeChoices value={item.assignee} choose={next => choose(next ?? null)} />
+            : field === 'priority' ? <TaskPriorityChoices value={value} choose={choose} />
               : field === 'labels' ? <>
                 <input data-picker-search autoFocus aria-label="搜索标签" placeholder="搜索或新建标签" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
                 {matchingLabels.map(label => <label key={label.id}>
@@ -155,22 +277,16 @@ export function WorkTaskProperty({ work, item, field, compact }: WorkPropertyPro
                     event.target.checked ? [...ids, label.id] : ids.filter(id => id !== label.id),
                   )} /> {label.name}{label.archived ? '（已归档）' : ''}
                 </label>)}
-                {name.trim() && !labels.some(row => row.name.toLowerCase() === name.trim().toLowerCase()) &&
+                {labelSearch && !existingLabel &&
                   <button type="button" disabled={labelBusy} onClick={() => void saveLabels(ids, name)}>新建「{name.trim()}」</button>}
-                {name.trim() && !matchingLabels.length && labels.some(label => label.archived && label.name.toLowerCase() === name.trim().toLowerCase()) &&
-                  <p>该名称已归档，可在 Plan 设置恢复。</p>}
+                {labelSearch && !matchingLabels.length && existingLabel?.archived &&
+                  <p>{thingsCopy.archivedLabel}</p>}
                 {!!ids.length && <button type="button" disabled={labelBusy} onClick={() => void saveLabels([])}>清除标签</button>}
                 {labelError && <p role="alert">{labelError}</p>}
               </>
-                : <>
-                  <input type="date" aria-label={label} value={String(value || '')} onChange={event => choose(event.target.value)} />
-                  <div className={styles.dateShortcuts}>
-                    <button type="button" onClick={() => choose(localTaskDates().today)}>今天</button>
-                    <button type="button" onClick={() => choose(localTaskDates().tomorrow)}>明天</button>
-                    <button type="button" onClick={() => choose('')}>清除{label}</button>
-                  </div>
-                </>}
+                : <TaskDateChoices label={label} value={String(value || '')} choose={choose} />}
         </fieldset>
+        {field === 'dueDate' && item.dueDate && <WorkTaskDeadline work={work} item={item} />}
         <PropertySaveError work={work} item={item} field={field} />
       </>}
     </div>
@@ -203,10 +319,10 @@ export function WorkTaskNumber({ work, item, field }: { work: WorkModel; item: W
   </details>;
 }
 
-export function WorkTaskDeadline({ work, item }: { work: WorkModel; item: WorkItem }) {
+function WorkTaskDeadline({ work, item }: { work: WorkModel; item: WorkItem }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const disclosure = useRef<HTMLDetailsElement>(null);
+  const [expanded, setExpanded] = useState(false);
   const original = useRef({ dueDate: item.dueDate, dueTime: item.dueTime ?? null });
   const save = async (time: string, timeZone: string) => {
     if (busy) return;
@@ -217,15 +333,20 @@ export function WorkTaskDeadline({ work, item }: { work: WorkModel; item: WorkIt
         expectedFields: original.current,
       });
       await work.refresh();
-      if (disclosure.current) disclosure.current.open = false;
+      setExpanded(false);
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   };
-  return <details ref={disclosure} onToggle={event => {
-    if (event.currentTarget.open) original.current = { dueDate: item.dueDate, dueTime: item.dueTime ?? null };
-  }}>
-    <summary>{item.dueTime ? `${item.dueTime.time} · ${item.dueTime.timeZone}` : '添加截止时刻'}</summary>
-    <form onSubmit={event => {
+  return <div className={styles.deadlineDisclosure}>
+    <button type="button" className={arcMenu.item} aria-expanded={expanded} disabled={busy} onClick={() => {
+      if (!expanded) original.current = { dueDate: item.dueDate, dueTime: item.dueTime ?? null };
+      setExpanded(!expanded);
+    }}>
+      <span className={arcMenu.icon}><Icon name="lucide-calendar-clock" width="14" height="14" /></span>
+      {item.dueTime ? `${item.dueTime.time} · ${item.dueTime.timeZone}` : '添加截止时刻'}
+      <Icon name="lucide-chevron-right" width="14" height="14" />
+    </button>
+    {expanded && <form onSubmit={event => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
       void save(String(values.get('time')), String(values.get('timeZone')));
@@ -235,31 +356,44 @@ export function WorkTaskDeadline({ work, item }: { work: WorkModel; item: WorkIt
       <button type="submit" disabled={busy}>保存截止时刻</button>
       {item.dueTime && <button type="button" disabled={busy} onClick={() => void save('', '')}>仅保留截止日</button>}
       {error && <p role="alert">{error}</p>}
-    </form>
-  </details>;
+    </form>}
+  </div>;
 }
 
 export function WorkTaskState({ work, item, compact = false }: { work: WorkModel; item: WorkItem; compact?: boolean }) {
   const state = workLifecycle(item);
+  const completionAction = state === 'open' ? '完成任务' : state === 'done' ? '重开任务' : '任务已取消';
   const [completion, setCompletion] = useState<{ version: number; criteria: string[] }>();
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const apply = async (action: string, fields?: object) => {
     if (busy) return;
+    const endpoint = work.endpoint;
     setBusy(true); setError('');
-    try { await work.manageTask(item, action, fields); setCompletion(undefined); }
+    try {
+      const saved = await work.manageTask(item, action, fields);
+      setCompletion(undefined);
+      if (endpoint === work.endpoint && workLifecycle(saved) !== state) {
+        if (action === 'complete') work.notify?.(`已标记完成 · ${saved.title}`);
+        if (action === 'reopen') work.notify?.(`已重开任务 · ${saved.title}`);
+      }
+    }
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   };
   return <div className={styles.taskStateControl}>
-    {compact ? <button type="button" aria-label={state === 'open' ? '完成任务' : state === 'done' ? '重开任务' : '任务已取消'}
-      title={workLifecycles[state]} disabled={state === 'cancelled' || busy}
-      onClick={() => void apply(state === 'open' ? 'complete' : 'reopen')}>{state === 'done' ? '✓' : state === 'cancelled' ? '⊘' : '○'}</button>
+    {compact ? <button type="button" className={styles.taskCompletion} data-state={state}
+      aria-label={completionAction}
+      title={completionAction} disabled={state === 'cancelled' || busy}
+      onClick={() => void apply(state === 'open' ? 'complete' : 'reopen')}>
+      <Icon name={state === 'open' ? 'lucide-circle' : state === 'done' ? 'lucide-circle-check' : 'lucide-circle-minus'}
+        width="17" height="17" strokeWidth="1.6" />
+    </button>
       : <div className={styles.taskProperty}>
-        <span>生命周期</span>
-        <button type="button" popoverTarget={id} aria-label={'生命周期 · ' + workLifecycles[state]}>{workLifecycles[state]}</button>
-        <div id={id} popover="auto" className={styles.taskPropertyPopover} role="dialog" aria-label="生命周期" onKeyDown={workPickerKeys}>
+        <span>任务状态</span>
+        <button type="button" popoverTarget={id} aria-label={'任务状态 · ' + taskStateLabels[state]}>{taskStateLabels[state]}</button>
+        <div id={id} popover="auto" className={styles.taskPropertyPopover} role="dialog" aria-label="任务状态" onKeyDown={workPickerKeys} onToggle={focusWorkPicker}>
           <fieldset disabled={busy}>
             {state === 'open' ? <>
               <button type="button" onClick={() => void apply('complete')}>完成任务</button>
@@ -290,7 +424,7 @@ export function WorkTaskState({ work, item, compact = false }: { work: WorkModel
   </div>;
 }
 
-export function WorkTaskPhase({ work, item, compact }: { work: WorkModel; item: WorkItem; compact?: boolean }) {
+export function WorkTaskPhase({ work, item, compact, option }: { work: WorkModel; item: WorkItem; compact?: boolean; option?: boolean }) {
   const id = useId();
   const popover = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
@@ -299,21 +433,24 @@ export function WorkTaskPhase({ work, item, compact }: { work: WorkModel; item: 
   const phase = phases.find(phase => phase.id === item.phaseId);
   const choose = async (phaseId: string) => {
     if (busy) return;
+    const menu = option ? popover.current?.parentElement?.closest<HTMLElement>('[popover]:popover-open') : null;
     setBusy(true); setError('');
     try {
-      await work.manageTask(item, 'phase', { phaseId, expectedPhaseId: item.phaseId || '' });
+      if (phaseId !== (item.phaseId || '')) await work.manageTask(item, 'phase', { phaseId, expectedPhaseId: item.phaseId || '' });
       if (popover.current?.matches(':popover-open')) popover.current.hidePopover();
+      if (menu?.matches(':popover-open')) menu.hidePopover();
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   };
-  return <div className={styles.taskProperty}>
-    {!compact && <span>阶段</span>}
-    <button type="button" popoverTarget={id} aria-label={'阶段 · ' + (phase?.name || '无阶段')}>
-      {phase && <i className={styles.phaseDot} style={{ background: phase.color }} />}{phase?.name || '无阶段'}
+  return <div className={styles.taskProperty} data-property-option={option || undefined}>
+    {!compact && !option && <span>阶段</span>}
+    <button type="button" popoverTarget={id} className={option ? arcMenu.item : undefined} aria-label={option ? '阶段' : '阶段 · ' + (phase?.name || '无阶段')}>
+      {option ? <><span className={arcMenu.icon}><Icon name="lucide-circle" width="14" height="14" /></span>阶段<Icon name="lucide-chevron-right" width="14" height="14" /></>
+        : <>{phase && <i className={styles.phaseDot} style={{ background: phase.color }} />}{phase?.name || '无阶段'}</>}
     </button>
-    <div ref={popover} id={id} popover="auto" className={styles.taskPropertyPopover} role="dialog" aria-label="工作阶段" onKeyDown={workPickerKeys}>
+    <div ref={popover} id={id} popover="auto" className={styles.taskPropertyPopover} role="dialog" aria-label="工作阶段" onKeyDown={workPickerKeys} onToggle={focusWorkPicker}>
       <fieldset disabled={busy}>
-        <button type="button" onClick={() => void choose('')}>无阶段</button>
+        <button type="button" aria-pressed={!phase} onClick={() => void choose('')}>无阶段</button>
         {phases.map(row => <button type="button" key={row.id} aria-pressed={item.phaseId === row.id} onClick={() => void choose(row.id)}>
           <i className={styles.phaseDot} style={{ background: row.color }} />{row.name}
         </button>)}

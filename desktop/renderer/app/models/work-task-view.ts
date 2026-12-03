@@ -4,7 +4,7 @@ export type TaskView = 'all' | 'today';
 export type TaskSort = 'manual' | 'today' | 'updatedAt' | 'createdAt' | 'planDate' | 'dueDate' | 'priority';
 export type TaskGroup = 'none' | 'today' | 'phase' | 'lifecycle' | 'project' | 'priority';
 export type TaskFilter = `number:${string}` | 'lifecycle' | 'phase' | 'assignee' | 'project' | 'goal' | 'label' | 'priority' | 'planDate' | 'dueDate';
-export type TaskBoardGroup = `number:${string}` | 'phase' | 'assignee' | 'lifecycle';
+export type TaskBoardGroup = `number:${string}` | 'priority' | 'phase' | 'assignee' | 'lifecycle';
 export type TaskColumn = 'priority' | 'phase' | 'assignee' | 'planDate' | 'dueDate' | 'labels' | 'project';
 export type WorkTaskView = {
   query: string;
@@ -20,6 +20,7 @@ export type WorkTaskView = {
   expanded: string[];
   layout?: 'list' | 'board';
   boardGroup?: TaskBoardGroup;
+  showTaskId?: boolean;
 };
 export type SavedWorkView = { id: string; name: string; options: WorkTaskView };
 export function savedWorkViewOptions(options: WorkTaskView): WorkTaskView {

@@ -238,6 +238,11 @@
   font-weight: 500;
 }
 
+p.action {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .request {
   margin: 0;
   padding: 16px;
@@ -255,22 +260,6 @@
   unicode-bidi: plaintext;
 }
 
-.blockReason {
-  padding: 12px 14px;
-  border-radius: 9px;
-  background: var(--code);
-  strong {
-    color: var(--secondary);
-    font-size: 12px;
-    font-weight: 500;
-  }
-  p {
-    margin: 4px 0 0;
-    line-height: 1.6;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-}
 .decisions {
   display: grid;
   min-inline-size: 0;

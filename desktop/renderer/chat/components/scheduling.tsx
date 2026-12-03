@@ -1,5 +1,5 @@
 import { ChatCollaboration } from '../../shared/components/work-collaboration';
-import { ChatStatusRow } from './status-row';
+import { Icon } from '../../shared/icons/icon';
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
 import { type ComponentProps } from 'react';
@@ -36,17 +36,24 @@ export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = fal
   if (commandLabels) return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;
   return <ChatMessageMarkdown content={content.text} className={`content${streaming ? ' stream-cursor' : ''}`} onPlace={onPlace} streaming={streaming} />;
 }
-const labels: Record<SceneTask['status'], string> = { queued: '等待执行', running: '后台执行中', done: '执行完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态同步中', budget_exhausted: '达到任务限额', timeout: '执行超时' };
+const labels: Record<SceneTask['status'], string> = { queued: '排队中', running: '正在执行', done: '执行完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态待核对', budget_exhausted: '达到任务限额', timeout: '执行超时' };
 export function SubagentReceipt({ task, hasLaterReply, onOpen }: { task: SceneTask; hasLaterReply: boolean; onOpen?: () => void }) {
   const delivery = !task.sceneId ? '原派发记录缺少场景，可按任务 ID 查看结果' : task.callback === 'sent' ? 'Heart 已接收' :
     task.callback === 'pending' ? '正在回传 Heart' : 'Heart 回传未确认';
   const preview = task.error || task.resultPreview;
-  const fold = hasLaterReply && task.status === 'done' && task.callback === 'sent' && preview;
-  return <ChatStatusRow title={task.status === 'done' ? 'Pi 子任务已完成' : `Pi 子任务 · ${labels[task.status]}`}
-    detail={[!fold && preview, delivery].filter(Boolean).join(' · ')}>
-    {fold && <details><summary>Pi 输出</summary><p>{preview}</p></details>}
-    {onOpen && <button type="button" onClick={onOpen}>查看执行详情</button>}
-  </ChatStatusRow>;
+  const quietOutput = hasLaterReply && task.status === 'done' && task.callback === 'sent';
+  return <div className="work-collaboration-receipt" aria-label="后台任务回执">
+    <div className="work-receipt-line">
+      <Icon name="terminal" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      {onOpen ? <button type="button" className="work-receipt-link" title="查看执行详情" onClick={onOpen}>{task.brief?.split('\n')[0] || '后台子任务'}</button>
+        : <strong>{task.brief?.split('\n')[0] || '后台子任务'}</strong>}
+      <small>{labels[task.status]}</small>
+      <details className="work-receipt-disclosure"><summary>执行回执</summary>
+        {quietOutput && preview && <p>{preview}</p>}<p>{delivery}</p>
+      </details>
+    </div>
+    {!quietOutput && preview && <p>{preview}</p>}
+  </div>;
 }
 
 export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: string }) {

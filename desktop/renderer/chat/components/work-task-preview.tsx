@@ -1,8 +1,10 @@
+import { thingsCopy } from '../../shared/lib/things-copy';
 import { useEffect, useState } from 'react';
 import type { WorkPreviewContent, WorkRecordPreview } from '../../../shared/work-conversation';
 import { Markdown } from '../../shared/components/markdown';
 import { LocalFileLink } from '../../shared/components/local-file-link';
 import { Dialog } from '../../shared/components/dialog';
+import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import styles from '../../shared/components/work-plan.module.scss';
@@ -65,10 +67,11 @@ export function WorkTaskPreview({ id, endpoint, sceneId, initialVersion, close, 
   }, [endpoint, params, version]);
 
   return <Dialog open onClose={close} dismissOnBackdrop className={styles.preview} aria-label={record ? names[record.kind] + '小窗' : '工作小窗'}>
-    <header>{record && <span className={styles.state}>{record.phase || states[record.state]}</span>}
-      <button type="button" aria-label="关闭工作小窗" onClick={close}><Icon name="chat-close" width="16" height="16" /></button></header>
+    <header>
+      {record && <div><h2>{record.title}</h2><small>{names[record.kind]} · {record.phase || states[record.state]}</small></div>}
+      <IconButton label="关闭工作小窗" onClick={close}><Icon name="chat-close" width="16" height="16" /></IconButton>
+    </header>
     {error ? <p role="alert">{error}</p> : record ? <>
-      <h2>{record.title}</h2>
       {record.description && <p>{record.description}</p>}
       {!!record.related.length && <div className={styles.previewRelations}>{record.related.map(row =>
         <button type="button" key={row.id} onClick={() => openRelated({ view: 'work', id: row.id })}>{row.title}</button>)}</div>}
@@ -95,13 +98,13 @@ export function WorkTaskPreview({ id, endpoint, sceneId, initialVersion, close, 
           {content.kind === 'text' ? <Markdown content={content.text} /> : content.kind === 'file' ?
             <LocalFileLink path={content.file.path}>{content.file.name}</LocalFileLink> :
             <Markdown content={content.url} />}
-          <button type="button" onClick={() => openWork(version)}>在 Plan 中审阅此版本</button>
+          <button type="button" onClick={() => openWork(version)}>{thingsCopy.reviewVersion}</button>
         </div> : <p role="status">正在读取成果版本…</p>)}
       </section>}
-      <div className={styles.followUp}><footer>
-        <button type="button" onClick={() => openWork()}>在 Plan 中打开</button>
-        <button type="button" className={styles.sendFollowUp} onClick={() => draft(record)}>引用到对话草稿</button>
-      </footer></div>
+      <footer className={styles.followUp}>
+        <button type="button" onClick={() => draft(record)}><Icon name="lucide-message-circle" width="15" height="15" />引用到对话草稿</button>
+        <button type="button" className={styles.sendFollowUp} onClick={() => openWork()}>{thingsCopy.open}</button>
+      </footer>
     </> : <p role="status">正在读取原工作记录…</p>}
   </Dialog>;
 }

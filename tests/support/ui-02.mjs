@@ -6,10 +6,38 @@ import path from 'node:path';
 const fence = (name, value) => '```' + name + '\n' + value + '\n```';
 const ui = (...rows) => fence('intelligent-ui', rows.map(row => JSON.stringify(row)).join('\n'));
 
+export async function recordUI02(page, directory) {
+  if (!directory) return;
+  const videoDir = path.resolve(directory);
+  const cdp = await page.context().newCDPSession(page);
+  const frames = [];
+  await mkdir(videoDir, { recursive: true });
+  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    const file = String(frames.length).padStart(4, '0') + '.jpg';
+    frames.push({ file, time: metadata.timestamp, written: writeFile(path.join(videoDir, file), Buffer.from(data, 'base64')) });
+    void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+  });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: 1280, maxHeight: 900 });
+  return async () => {
+    await cdp.send('Page.stopScreencast');
+    await Promise.all(frames.map(frame => frame.written));
+    const entries = frames.flatMap((frame, index) => [
+      `file '${frame.file}'`,
+      'duration ' + Math.max(0.04, Math.min(1.25, (frames[index + 1]?.time ?? frame.time + 0.7) - frame.time)),
+    ]);
+    entries.push(`file '${frames.at(-1).file}'`);
+    await writeFile(path.join(videoDir, 'frames.ffconcat'), ['ffconcat version 1.0', ...entries, ''].join('\n'));
+  };
+}
+
 export async function runUI02({ app, page, bookModel, callWork, tasks, received, details, projectDirectory, network }) {
   const output = path.resolve('test-results/ui-02/electron');
   await mkdir(output, { recursive: true });
-  const screenshot = name => page.screenshot({ path: path.join(output, name + '.png') });
+  const stopRecording = await recordUI02(page, process.env.UI02_RECORD_DIR);
+  const screenshot = async name => {
+    await page.screenshot({ path: path.join(output, name + '.png'), scale: 'css' });
+    if (stopRecording) await page.waitForTimeout(550);
+  };
   const chatNetwork = [];
   page.on('response', response => {
     if (response.url().startsWith('beings://chat/api/work/')) chatNetwork.push({
@@ -62,6 +90,8 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
     original = await callWork('record', { title: '周五寄样品', sourceRef, quote: remember, slot: 1 });
   });
   const originReceipt = chat.getByRole('button', { name: '周五寄样品', exact: true });
+  await originReceipt.waitFor();
+  await screenshot('11-自然记事');
   await originReceipt.click();
   const peek = chat.getByRole('dialog', { name: '任务小窗' });
   await peek.getByRole('heading', { name: '周五寄样品' }).waitFor();
@@ -91,6 +121,7 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
   await peek.getByRole('heading', { name: '周五寄样品' }).waitFor();
   await peek.getByRole('button', { name: '关闭工作小窗' }).click();
   assert.equal((await work('items')).length, before + 1);
+  assert.ok(await chat.locator('.intelligent-ui').first().evaluate(node => node.getBoundingClientRect().width >= 320));
   await screenshot('02-提案与生成式界面');
   await proposalCard.getByRole('checkbox', { name: '新增任务 · 整理访谈' }).check();
   await setBump('reject');
@@ -160,17 +191,32 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
       question: '是否纳入试点？', basis: '当前只有试点范围的数据。', options: [{ label: '仅限试点', impact: '范围较窄' }, { label: '扩大样本', impact: '需要补数据' }] });
   });
   await send('这个周末天气怎样？', '天气与前面的工作没有关系。');
-  const dock = chat.getByRole('button', { name: '正在处理 2 · 等你确认 1' });
+  const dock = chat.getByRole('button', { name: '正在执行 2 · 等你确认 1' });
   await dock.waitFor();
   await screenshot('03-Dock-收起');
+  const waitingRun = tasks.find(row => row.id === steps[2].attempt.runId);
+  waitingRun.status = 'queued';
+  const waitingDock = chat.getByRole('button', { name: '正在执行 1 · 排队 1 · 等你确认 1' });
+  await waitingDock.waitFor();
+  await screenshot('10-Dock-等待与执行');
+  await composer.focus();
+  waitingRun.status = 'unknown';
+  const uncertainDock = chat.getByRole('button', { name: '正在执行 1 · 待核对 1 · 等你确认 1', exact: true });
+  await uncertainDock.waitFor();
+  assert.equal(await uncertainDock.getAttribute('aria-expanded'), 'false');
+  assert.equal(await composer.evaluate(el => el === el.ownerDocument.activeElement), true);
+  waitingRun.status = 'running';
+  await dock.waitFor();
   await dock.click();
   const panel = chat.locator('[popover][aria-label="当前对话的工作"]');
   await panel.waitFor();
-  await panel.getByText('整理试点访谈', { exact: true }).click();
-  await panel.getByText('临时核对会议时间', { exact: true }).click();
+  for (const name of ['整理试点访谈', '临时核对会议时间']) {
+    const header = panel.locator('summary').filter({hasText:name});
+    if (!await header.evaluate(el=>el.parentElement.open)) await header.click();
+  }
   assert.equal(await panel.getByRole('button', { name: '查看执行', exact: true }).count(), 3);
   await screenshot('04-Dock-展开');
-  await panel.getByRole('button', { name: '在 Plan 中查看' }).focus();
+  await panel.getByRole('button', { name: '在事项中查看' }).focus();
   await page.keyboard.press('Tab');
   assert.equal(await panel.evaluate(el => el.contains(el.ownerDocument.activeElement)), true);
   await page.keyboard.press('Escape');
@@ -191,7 +237,7 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
       el.ownerDocument.documentElement.dataset.theme === 'dark';
   }));
   await screenshot('09-Dock-窄窗深色');
-  await panel.getByRole('button', { name: '在 Plan 中查看' }).focus();
+  await panel.getByRole('button', { name: '在事项中查看' }).focus();
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'hidden' });
   assert.equal((await getDraft()).trim(), '中文输入草稿');
@@ -201,7 +247,7 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
   await dock.click();
   await panel.waitFor();
   for (const name of ['整理试点访谈', '临时核对会议时间']) {
-    const group = panel.getByText(name, { exact: true }).locator('..');
+    const group = panel.locator('summary').filter({hasText:name});
     if (!(await group.evaluate(el => el.closest('details').open))) await group.click();
   }
   console.log('G12 narrow/dark Electron layout, keyboard return, no send from composing Enter, existing draft preserved');
@@ -219,13 +265,63 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
   const wrongScene = await api('work/conversation?scene=scene-other', 'GET', undefined, 'chat');
   assert.equal(wrongEndpoint.status, 409);
   assert.equal(wrongScene.status, 403);
-  await panel.getByRole('button', { name: '查看步骤', exact: true }).first().click();
+  const firstRun = panel.getByText('整理摘要', { exact: true }).locator('..').locator('..');
+  const workGroup = panel.getByRole('list', {name:'整理试点访谈的步骤'}).locator('xpath=ancestor::li[1]');
+  await firstRun.getByRole('button',{name:'整理摘要',exact:true}).click();
+  const input = workGroup.getByRole('textbox',{name:'补充执行要求'});
+  await input.fill('只补充这一路的摘要');
+  await workGroup.getByRole('button',{name:'归纳问题',exact:true}).click();
+  assert.equal(await input.inputValue(),'');
+  await firstRun.getByRole('button',{name:'整理摘要',exact:true}).click();
+  assert.equal(await input.inputValue(),'只补充这一路的摘要');
+  const sentBefore=received.filter(request=>request.path.endsWith('/steer')).length;
+  await workGroup.getByRole('button',{name:'发送给这次运行'}).click();
+  await workGroup.getByText('已发送补充',{exact:true}).waitFor();
+  const requests=received.filter(request=>request.path.endsWith('/steer')).slice(sentBefore);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].path,'/api/subagent/tasks/'+steps[0].attempt.runId+'/steer');
+  assert.equal(JSON.parse(requests[0].body).message,'只补充这一路的摘要');
+  await workGroup.getByRole('button',{name:'暂停后续安排 · 整理摘要'}).click();
+  await workGroup.getByRole('button',{name:'恢复后续安排 · 整理摘要'}).waitFor();
+  assert((await work('delegations/'+steps[0].id)).pausedAt);
+  assert(!(await work('delegations/'+steps[1].id)).pausedAt);
+  assert.equal(tasks.find(row=>row.id===steps[0].attempt.runId).status,'running');
+  await workGroup.getByRole('button',{name:'恢复后续安排 · 整理摘要'}).click();
+  await workGroup.getByRole('button',{name:'暂停后续安排 · 整理摘要'}).waitFor();
+  await firstRun.hover();
+  await firstRun.getByRole('button', { name: '查看执行', exact: true }).click();
+  await page.locator(`[data-turn-id="${steps[0].attempt.runId}"]`).waitFor();
+  const controls = page.getByText('本轮控制', { exact: true });
+  await controls.click();
+  await page.getByRole('button', { name: '接手会话', exact: true }).click();
+  await page.getByText('你已接手此会话', { exact: true }).waitFor();
+  assert.equal((await work('delegations/' + steps[0].id)).control.owner, 'user');
+  assert.notEqual((await work('delegations/' + steps[1].id)).control?.owner, 'user');
+  const turn = page.locator(`[data-turn-id="${steps[0].attempt.runId}"]`);
+  const instructions = turn.getByText('执行说明', { exact: true });
+  await instructions.click();
+  await turn.getByText(/结果只交回本次原消息或任务/).waitFor();
+  await instructions.click();
+  assert.equal(await turn.getByText(/结果只交回本次原消息或任务/).isVisible(), false);
+  await screenshot('13-指定会话接手');
+  await page.getByRole('button', { name: '交还会话', exact: true }).click();
+  await page.getByText('Being 负责此会话', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '查看这次运行的原消息', exact: true }).click();
+  await chat.locator('.message.user').filter({ hasText: handoff }).waitFor();
+  await dock.click();
+  await panel.waitFor();
+  const savedGroup = panel.locator('summary').filter({hasText:'整理试点访谈'});
+  if (!(await savedGroup.evaluate(el => el.closest('details').open))) await savedGroup.click();
+  await firstRun.hover();
+  await firstRun.getByRole('button', { name: '查看步骤', exact: true }).click();
   await panel.getByText('执行控制', { exact: true }).click();
   await panel.getByRole('button', { name: '停止这次运行' }).click();
   await panel.getByText('已停止', { exact: true }).last().waitFor();
   assert.equal(tasks.find(row => row.id === steps[0].attempt.runId).status, 'cancelled');
   assert.equal(tasks.find(row => row.id === steps[1].attempt.runId).status, 'running');
-  await panel.getByRole('button', { name: '查看问题', exact: true }).click();
+  const problemButton=panel.getByRole('button', { name: '查看问题', exact: true });
+  await problemButton.locator('..').locator('..').hover();
+  await problemButton.click();
   const question = panel.getByRole('group', { name: '是否纳入试点？' });
   await question.getByRole('radio', { name: /仅限试点/ }).check();
   await question.getByRole('button', { name: '保存答复' }).click();
@@ -245,10 +341,40 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
     const returned = await callWork('delegation-status', { id: steps[index].id });
     assert.equal(returned.source.seq, originalSeq);
     assert.equal(returned.taskId, index === 1 ? saved.id : undefined);
-    await chat.getByRole('region', { name: 'Being 的交办记录' }).filter({ hasText: steps[index].step.outcome })
-      .getByText('查看交付', { exact: true }).waitFor();
+    const receipt = chat.locator('details[aria-label="Being 的交办记录"]').filter({ hasText: steps[index].step.outcome });
+    await receipt.locator(':scope > summary').click();
+    await receipt.getByText('查看交付', { exact: true }).waitFor();
   }
   await screenshot('06-临时交办原回执');
+  const stopIcon = turn.locator('.chat-status-row[data-tone="stopped"] > svg');
+  assert.equal(await stopIcon.evaluate(el => el.getBoundingClientRect().width), 16);
+  await page.getByRole('button', { name: '对话', exact: true }).click();
+  await turn.waitFor({ state: 'hidden' });
+  const conditionQuote = '整理试点访谈等样品任务有结论再复核。';
+  let conditionStep;
+  await send(conditionQuote, '已记下这个等待条件。', async sourceRef => {
+    conditionStep = await callWork('delegate', { sourceRef, quote: conditionQuote, scope: 'step', taskId: saved.id,
+      method: 'wait', effect: 'draft', outcome: '等样品任务结论', boundary: '只复核文字' });
+  });
+  const waiting = await work('delegations/' + conditionStep.id, 'POST', {
+    action: 'schedule', version: 0, kind: 'review', at: Date.now() + 3600000, timeZone: 'Asia/Shanghai',
+    condition: { kind: 'task', taskId: original.id, planVersion: 1 },
+  });
+  assert.equal(waiting.schedule.condition.taskId, original.id);
+  assert.equal(waiting.scheduleReceipt?.registrations.some(entry => entry.state === 'registered') || false, false);
+  const conditionDock = chat.getByRole('button', { name: '等待条件 1', exact: true });
+  await conditionDock.waitFor();
+  await conditionDock.click();
+  const conditionHeader=panel.locator('summary').filter({hasText:'整理试点访谈'});
+  if(!await conditionHeader.evaluate(el=>el.parentElement.open)) await conditionHeader.click();
+  await panel.getByText('等样品任务结论', { exact: true }).waitFor();
+  await screenshot('12-Dock-条件等待');
+  const originButton=panel.getByRole('button',{name:'查看原消息'}).first();
+  await originButton.locator('..').locator('..').hover();
+  await originButton.click();
+  await panel.waitFor({ state: 'hidden' });
+  await chat.locator('.message.user.index-target').filter({ hasText: conditionQuote }).waitFor();
+  await screenshot('14-返回原消息');
   console.log('G04/G05/G06/G07/G14 isolated Electron with WorkNetwork and fixture Portal runs, exact branches and single stop, original receipts');
 
   const delivery = 'items/' + original.id + '/delivery';
@@ -269,7 +395,7 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
   await peek.getByText('第三版，待审阅', { exact: true }).waitFor();
   await peek.getByRole('button', { name: 'v2 · 当前采用', exact: true }).waitFor();
   await screenshot('07-任务小窗与指定成果');
-  await peek.getByRole('button', { name: '在 Plan 中审阅此版本' }).click();
+  await peek.getByRole('button', { name: '在事项中审阅此版本' }).click();
   await page.getByLabel('试点说明的版本').waitFor();
   assert.equal(await page.getByLabel('试点说明的版本').inputValue(), version.id);
   assert.equal((await work(delivery)).adoptions.at(-1).versionId, adopted);
@@ -285,7 +411,7 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
   const sendCount = received.filter(row => row.path === '/fixture/chat').length;
   await chat.getByRole('button', { name: '整理试点访谈', exact: true }).first().click();
   await peek.getByRole('heading', { name: '整理试点访谈' }).waitFor();
-  await peek.getByRole('button', { name: '在 Plan 中打开' }).click();
+  await peek.getByRole('button', { name: '在事项中打开' }).click();
   await page.getByRole('heading', { name: '整理试点访谈' }).first().waitFor();
   await screenshot('08-草稿与双栏');
   await page.getByRole('button', { name: '对话', exact: true }).click();
@@ -353,5 +479,6 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
 
   for (const [resource, status] of [['conversation', 200], ['preview', 200], ['collaboration/', 422], ['collaboration/', 504]])
     assert.ok(chatNetwork.some(row => row.url.includes('/api/work/' + resource) && row.status === status), resource + ' ' + status);
+  await stopRecording?.();
   await writeFile(path.join(output, 'network.json'), JSON.stringify({ chat: chatNetwork, desktop: network }, null, 2));
 }

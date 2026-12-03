@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { discussThingsTask } from './things-chat.mjs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -88,12 +89,12 @@ export async function runPlan03({ app, page, stage, bookModel, callWork, tasks, 
     assert.equal(item.dueDate, '2026-12-12');
   });
   const titleFor = id => page.locator('button[data-work-item="' + id + '"]');
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
-  await page.getByRole('button', { name: 'All Tasks', exact: true }).click();
+  await page.getByRole('button', { name: '事项', exact: true }).click();
+  await page.getByRole('button', { name: '全部任务', exact: true }).click();
   await titleFor(sample.id).click();
-  await page.getByRole('button', { name: '和 Being 一起规划', exact: true }).click();
+  await discussThingsTask(page);
   await composer.getByRole('button', { name: '@周五寄样品', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'All Tasks', exact: true }).click();
+  await page.getByRole('button', { name: '全部任务', exact: true }).click();
   await titleFor(interview.id).click();
   assert.equal(await composer.getByRole('button', { name: '@周五寄样品', exact: true }).count(), 1);
   const priorSends = received.filter(row => row.path === '/fixture/chat').length;
@@ -101,11 +102,11 @@ export async function runPlan03({ app, page, stage, bookModel, callWork, tasks, 
   assert.equal(await composer.locator('[data-work-mention]').count(), 0);
   assert.equal(received.filter(row => row.path === '/fixture/chat').length, priorSends);
 
-  await page.getByRole('button', { name: 'All Tasks', exact: true }).click();
+  await page.getByRole('button', { name: '全部任务', exact: true }).click();
   await titleFor(sample.id).click();
-  await page.getByRole('button', { name: '和 Being 一起规划', exact: true }).click();
+  await discussThingsTask(page);
   await composer.getByRole('button', { name: '@周五寄样品', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'All Tasks', exact: true }).click();
+  await page.getByRole('button', { name: '全部任务', exact: true }).click();
   await titleFor(interview.id).click();
   const anchoredQuote = '把刚才引用的任务改到周四处理。';
   bookModel.respond = async text => {
@@ -130,10 +131,10 @@ export async function runPlan03({ app, page, stage, bookModel, callWork, tasks, 
     await assert.rejects(callWork('update', { sourceRef, quote: '把整理访谈改名为新名字。', item_id: sample.id,
       title: '新名字', expectedFields: { title: interview.title } }), /指向哪条/);
   });
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
-  await page.getByRole('button', { name: 'All Tasks', exact: true }).click();
+  await page.getByRole('button', { name: '事项', exact: true }).click();
+  await page.getByRole('button', { name: '全部任务', exact: true }).click();
   await titleFor(sample.id).click();
-  await page.getByRole('button', { name: '和 Being 一起规划', exact: true }).click();
+  await discussThingsTask(page);
   await composer.getByRole('button', { name: '@整理访谈', exact: true }).waitFor();
   bookModel.respond = async text => {
     const updated = await callWork('update', { sourceRef: ref(text), quote: '请改回周五寄样品。', item_id: sample.id,
@@ -183,7 +184,9 @@ export async function runPlan03({ app, page, stage, bookModel, callWork, tasks, 
   await card.getByRole('checkbox', { name: '补充资料 访谈素材' }).check();
   await card.getByRole('button', { name: '保存选中（1）' }).click();
   await card.getByRole('button', { name: interview.title }).waitFor();
-  await card.getByRole('listitem').filter({ hasText: '关联目标' }).getByRole('button', { name: '拒绝此项' }).click();
+  const goalSuggestion = card.getByRole('listitem').filter({ hasText: '关联目标' });
+  await goalSuggestion.getByText('查看依据', { exact: true }).click();
+  await goalSuggestion.getByRole('button', { name: '拒绝此项' }).click();
   await card.getByText('已拒绝', { exact: false }).waitFor();
   const relocated = (await resource('items/' + interview.id + '/ownership?projectId=' + changedProject.id)).data;
   assert.equal((await resource('items/' + interview.id + '/ownership', 'PATCH', {
@@ -261,8 +264,8 @@ export async function runPlan03({ app, page, stage, bookModel, callWork, tasks, 
     assert.equal((await getItem()).assignee.role, 'being');
     assert.equal(agreement.decision.answers.length, 0);
   });
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
-  await page.getByRole('button', { name: 'All Tasks', exact: true }).click();
+  await page.getByRole('button', { name: '事项', exact: true }).click();
+  await page.getByRole('button', { name: '全部任务', exact: true }).click();
   await page.locator('button[data-work-item="' + interview.id + '"]').click();
   const decisionCard = page.getByRole('region', { name: 'Being 的交办记录' }).filter({ hasText: '是否纳入试点？' });
   await decisionCard.getByRole('radio', { name: /仅试点/ }).check();

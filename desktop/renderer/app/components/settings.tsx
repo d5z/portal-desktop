@@ -1,3 +1,4 @@
+import { thingsCopy } from '../../shared/lib/things-copy';
 import { Icon } from '../../shared/icons/icon';
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PermissionPicker } from '../../shared/components/permission-picker';
@@ -24,7 +25,7 @@ const baseSettingsTabs = [
   { id: "town", label: "Town", group: "connection", icon: "settings-town" as const },
   { id: "work-agents", label: "执行器连接", group: "connection", icon: "lucide-sliders-horizontal" as const },
   { id: "models", label: "模型", group: "workspace", icon: "settings-models" as const },
-  { id: "plan", label: "Plan", group: "workspace", icon: "rail-work" as const },
+  { id: "plan", label: thingsCopy.name, group: "workspace", icon: "rail-work" as const },
   { id: "appearance", label: "外观与阅读", group: "workspace", icon: "settings-appearance" as const },
   { id: "general", label: "通用", group: "workspace", icon: "menu-settings" as const },
   { id: "apps", label: "应用", group: "extensions", icon: "web-grid" as const },

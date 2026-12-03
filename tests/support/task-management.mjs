@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setThingsSplit } from './things-chat.mjs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,7 +10,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   const request = (path, method = 'GET', body, resource = 'work') => page.evaluate(({ path, method, body, resource }) =>
     window.workApp.work.workRequest(path, method, body, resource), { path, method, body, resource });
   await page.setViewportSize({ width: 1440, height: 940 });
-  await page.getByRole('button', {name: 'Plan', exact: true}).click();
+  await page.getByRole('button', {name: '事项', exact: true}).click();
   const original = await request('items', 'POST', { title: '准备周末行程' });
   await page.evaluate(() => window.workApp.work.refresh());
   const search = page.getByRole('searchbox', { name: '搜索任务', exact: true });
@@ -32,7 +33,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await detail.getByRole('button', { name: '确认覆盖当前值' }).click();
   await detail.getByRole('button', { name: /编辑标题.*本人修改/ }).waitFor();
   const [other] = await Promise.all([app.waitForEvent('window'), app.evaluate(() => globalThis.openWorkTestWindow())]);
-  await other.getByRole('button', { name: 'Plan', exact: true }).click();
+  await other.getByRole('button', { name: '事项', exact: true }).click();
   const inOther = (path, body) => other.evaluate(({ path, body }) =>
     window.workApp.work.workRequest(path, 'PATCH', body), { path, body });
   await detail.getByRole('button', { name: /编辑标题.*本人修改/ }).click();
@@ -48,7 +49,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await detail.getByRole('button', { name: '添加说明', exact: true }).click();
   const description = detail.getByRole('textbox', { name: '说明', exact: true });
   await description.fill('带雨具。\n\n[查看参考](https://example.com/)');
-  await page.getByRole('button', { name: '展开 Being', exact: true }).click();
+  await setThingsSplit(page, true);
   await page.setViewportSize({ width: 680, height: 840 });
   assert.match(await description.inputValue(), /带雨具/);
   await capture('03-narrow-edit');
@@ -67,29 +68,38 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   assert.equal((await record()).priority, 'low');
   assert.equal(await app.evaluate(() => globalThis.planFixture.edits.filter(edit => 'description' in edit).length), 2);
   await other.close();
-  await page.getByRole('button', { name: '收起 Being', exact: true }).click();
+  await setThingsSplit(page, false);
   await page.setViewportSize({ width: 1440, height: 940 });
-  const properties = detail.getByRole('group', { name: 'Properties' });
-  const propertyDisclosure=page.locator('#work-item-details details[aria-label="Properties"]');
+  const properties = detail.getByRole('group', { name: '属性' });
+  const propertyDisclosure=page.locator('#work-item-details details[aria-label="属性"]');
   const propertySummary=propertyDisclosure.locator(':scope > summary');
-  await propertySummary.waitFor();
+  await propertyDisclosure.waitFor();
   if (!await propertyDisclosure.evaluate(node=>node.open)) {
     await propertySummary.click();
-    await page.waitForFunction(()=>document.querySelector('#work-item-details details[aria-label="Properties"]')?.open);
+    await page.waitForFunction(()=>document.querySelector('#work-item-details details[aria-label="属性"]')?.open);
   }
   const ownerButton=properties.getByRole('button',{name:/负责人/});
-  const moreButton=properties.getByRole('button',{name:'更多属性',exact:true});
+  const moreButton=properties.getByRole('button',{name:'添加属性',exact:true});
   await Promise.any([ownerButton.waitFor(),moreButton.waitFor()]).catch(async error => {
     await capture('property-disclosure-failure');
-    console.log(await page.locator('#work-item-details details[aria-label="Properties"]').evaluate(node=>({open:node.open,html:node.innerHTML.slice(0,900)})));
+    console.log(await page.locator('#work-item-details details[aria-label="属性"]').evaluate(node=>({open:node.open,html:node.innerHTML.slice(0,900)})));
     throw error;
   });
   if (!await ownerButton.isVisible()) await moreButton.click();
   await ownerButton.click();
   await page.getByRole('dialog', { name: '负责人', exact: true }).getByRole('button', { name: 'Being', exact: true }).click();
   await properties.getByRole('button', { name: /负责人.*Being/ }).waitFor();
+  async function property(name) {
+    const trigger = properties.getByRole('button', { name });
+    if (!await trigger.isVisible()) {
+      const menu = properties.getByRole('dialog', { name: '添加属性', exact: true });
+      if (!await menu.isVisible()) await moreButton.click();
+      if (!await trigger.isVisible()) await menu.getByText('更多属性', { exact: true }).click();
+    }
+    return trigger;
+  }
   for (const [field, value] of [['计划日', '2026-12-03'], ['截止日', '2026-12-05']]) {
-    await properties.getByRole('button', { name: new RegExp(field) }).click();
+    await (await property(new RegExp(field))).click();
     const picker = page.getByRole('dialog', { name: field, exact: true });
     await capture(field === '计划日' ? '04-plan-date' : '05-due-date');
     await picker.getByLabel(field, { exact: true }).fill(value);
@@ -101,6 +111,13 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await listItem.getByRole('button', { name: /优先级/ }).click();
   await page.getByRole('dialog', { name: '优先级', exact: true }).getByRole('button', { name: '高', exact: true }).click();
   await listItem.getByRole('button', { name: /优先级.*高/ }).waitFor();
+  const priorityTrigger = listItem.getByRole('button', { name: /优先级.*高/ });
+  await priorityTrigger.press('Enter');
+  const currentPriority = page.getByRole('dialog', { name: '优先级', exact: true }).getByRole('button', { name: '高', exact: true });
+  await currentPriority.waitFor();
+  await page.waitForFunction(() => document.activeElement?.matches('[data-priority-picker] button[aria-pressed="true"]'));
+  await currentPriority.press('Escape');
+  assert.equal(await priorityTrigger.evaluate(node => node === document.activeElement), true);
   assert.equal((await record()).priority, 'high');
   assert.equal((await record()).planDate, '2026-12-03');
   assert.equal((await record()).dueDate, '2026-12-05');
@@ -129,20 +146,23 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await detail.getByRole('button', { name: '完成任务', exact: true }).click();
   await detail.getByRole('alert').filter({ hasText: '原有完成条件' }).waitFor();
   assert.equal((await request('items/' + complex.id)).lifecycle, 'open');
+  assert.equal(await page.locator('#toast:popover-open').filter({ hasText: '已标记完成' }).count(), 0);
   await capture('08-completion-blocked');
   await openDetail(original);
   await detail.getByRole('button', { name: '完成任务', exact: true }).click();
   await detail.getByRole('button', { name: '重开任务', exact: true }).waitFor();
   assert.equal((await record()).lifecycle, 'done');
   await detail.getByRole('button', { name: '重开任务', exact: true }).click();
-  await properties.getByRole('button', { name: /生命周期.*未结/ }).click();
-  const lifecycle = page.getByRole('dialog', { name: '生命周期', exact: true });
+  await (await property(/任务状态.*未完成/)).click();
+  const lifecycle = page.getByRole('dialog', { name: '任务状态', exact: true });
   await lifecycle.getByRole('button', { name: /取消任务/ }).click();
-  await properties.getByRole('button', { name: /生命周期.*取消/ }).waitFor();
-  if (!await lifecycle.isVisible()) await properties.getByRole('button', { name: /生命周期.*取消/ }).click();
+  await detail.getByRole('button', { name: '任务已取消', exact: true }).waitFor();
+  assert.equal((await record()).lifecycle, 'cancelled');
+  if (!await lifecycle.isVisible()) await (await property(/任务状态.*取消/)).click();
   await lifecycle.getByRole('button', { name: '重开任务', exact: true }).click();
-  await properties.getByRole('button', { name: /生命周期.*未结/ }).waitFor();
-  if (!await lifecycle.isVisible()) await properties.getByRole('button', { name: /生命周期.*未结/ }).click();
+  await detail.getByRole('button', { name: '完成任务', exact: true }).first().waitFor();
+  assert.equal((await record()).lifecycle, 'open');
+  if (!await lifecycle.isVisible()) await (await property(/任务状态.*未完成/)).click();
   await lifecycle.getByRole('button', { name: '归档任务', exact: true }).click();
   await lifecycle.getByRole('button', { name: '恢复归档', exact: true }).waitFor();
   assert.equal((await record()).archived, true);
@@ -154,7 +174,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   assert.equal((await record()).id, original.id);
   assert.deepEqual((await record()).runIds, []);
 
-  await properties.getByRole('button', { name: /标签/ }).click();
+  await (await property(/标签/)).click();
   const labelPicker = page.getByRole('dialog', { name: '标签', exact: true });
   await labelPicker.getByRole('textbox', { name: '搜索标签' }).fill('准备');
   await labelPicker.getByRole('button', { name: '新建「准备」' }).click();
@@ -165,19 +185,31 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   assert.deepEqual((await request('items/' + complex.id)).labelIds, [labelId]);
   assert.equal((await request('items/settings')).labels.filter(row => row.name === '准备').length, 1);
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '返回工作列表', exact: true }).click();
   await page.getByRole('button', { name: '更多工作操作', exact: true }).click();
-  await page.getByRole('button', { name: 'Plan 设置', exact: true }).click();
-  const settings = page.getByRole('tabpanel', { name: 'Plan' });
-  await settings.getByRole('button', { name: '研发预设', exact: true }).click();
+  await page.getByRole('menuitem', { name: '事项设置', exact: true }).click();
+  const settings = page.getByRole('tabpanel', { name: '事项' });
+  const phaseFields = settings.getByRole('textbox', { name: /^阶段名称 / });
+  await phaseFields.first().waitFor();
+  assert(await settings.getByRole('button', { name: '保存阶段', exact: true }).isDisabled());
+  assert.equal(await settings.getByRole('combobox', { name: '套用预设', exact: true }).count(), 0);
+  const initialSettings = await request('items/settings');
+  assert.deepEqual(initialSettings.phases.map(row => row.name), ['待办', '进行中']);
+  assert.deepEqual(await phaseFields.evaluateAll(fields => fields.map(field => field.value)), ['待办', '进行中']);
   await settings.getByRole('button', { name: '添加阶段', exact: true }).click();
-  await settings.getByRole('textbox', { name: '阶段名称 4', exact: true }).fill('等确认');
+  assert(await settings.getByRole('textbox', { name: '阶段名称 3', exact: true }).evaluate(input => input === document.activeElement));
+  await settings.getByRole('textbox', { name: '阶段名称 3', exact: true }).fill('等确认');
   await settings.getByRole('button', { name: '上移 等确认', exact: true }).click();
   await settings.getByRole('button', { name: '保存阶段', exact: true }).click();
   await page.waitForFunction(() => window.workApp.work.snapshot.taskSettings.phases.some(row => row.name === '等确认'));
-  const phaseId = (await request('items/settings')).phases.find(row => row.name === '等确认').id;
+  const withCustomPhase = await request('items/settings');
+  assert.deepEqual(withCustomPhase.phases.map(row => row.name), ['待办', '等确认', '进行中']);
+  assert.equal(withCustomPhase.defaultPhaseId, initialSettings.defaultPhaseId);
+  assert.equal((await record()).phaseId, original.phaseId);
+  const phaseId = withCustomPhase.phases[1].id;
   await manage(original, 'phase', { phaseId });
   await capture('09-phase-settings');
-  await settings.getByRole('textbox', { name: '阶段名称 3', exact: true }).fill('人工确认');
+  await settings.getByRole('textbox', { name: '阶段名称 2', exact: true }).fill('人工确认');
   await settings.getByRole('button', { name: '保存阶段', exact: true }).click();
   await page.waitForFunction(id => window.workApp.work.snapshot.taskSettings.phases.some(row => row.id === id && row.name === '人工确认'), phaseId);
   assert.equal((await record()).phaseId, phaseId);
@@ -195,6 +227,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await settings.getByLabel('迁移 人工确认').selectOption('in_progress');
   await settings.getByRole('button', { name: '确认迁移并保存' }).click();
   await settings.getByRole('button', { name: '保存阶段', exact: true }).waitFor();
+  assert.deepEqual((await request('items/settings')).phases, initialSettings.phases);
   assert.equal((await record()).phaseId, 'in_progress');
   assert.equal((await record()).taskHistory.some(row => row.after === '等确认'), true);
   assert.equal((await record()).taskHistory.some(row => row.before === '人工确认'), true);
@@ -202,6 +235,11 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   console.log('01B: native lifecycle, independent stages, migration confirmation and stable labels.');
   if (phase === 'b') return;
 
+  await settings.getByRole('button', { name: '添加阶段', exact: true }).click();
+  await phaseFields.last().fill('待审');
+  await settings.getByRole('button', { name: '保存阶段', exact: true }).click();
+  await page.waitForFunction(() => window.workApp.work.snapshot.taskSettings.phases.some(row => row.name === '待审'));
+  const reviewPhaseId = (await request('items/settings')).phases.find(row => row.name === '待审').id;
   await page.evaluate(() => window.workApp.dismissSettingsRoute());
   const nav = page.getByRole('complementary', { name: '工作导航' });
   const switchTo = async name => {
@@ -212,7 +250,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await request('items/' + original.id, 'PATCH', { planDate: '2026-12-02', dueDate: '2026-12-03' });
   await request('items/' + complex.id, 'PATCH', { planDate: '2026-12-02' });
   await page.evaluate(() => window.workApp.work.refresh());
-  await switchTo('Today');
+  await switchTo('今天');
   const list = page.getByRole('region', { name: '任务列表', exact: true });
   const taskRow = task => list.locator(`[data-work-item="${task.id}"]`);
   await taskRow(original).waitFor();
@@ -245,11 +283,11 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   await dateSession.send('Emulation.setTimezoneOverride', { timezoneId: '' });
   await dateSession.detach();
 
-  await switchTo('All Tasks');
-  const filters = page.getByRole('dialog', { name: '任务筛选', exact: true });
+  await switchTo('全部任务');
+  const filters = page.getByRole('menu', { name: '任务筛选', exact: true });
   await page.getByRole('button', { name: '筛选', exact: true }).click();
-  await filters.getByText('标签', { exact: true }).click();
-  await filters.getByLabel('行程（已归档）', { exact: true }).check();
+  await filters.getByRole('menuitem', { name: '标签', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitemcheckbox', { name: '行程（已归档）', exact: true }).click();
   await page.keyboard.press('Escape');
   assert.equal(await list.locator('[data-work-item]').count(), 2);
   await page.getByRole('button', { name: '显示选项', exact: true }).click();
@@ -261,13 +299,13 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   assert.equal(await list.locator('[data-work-item]').count(), 2);
   assert.equal(await list.locator('[data-task-column="priority"]').count(), 0);
   assert.equal(await list.locator('[data-work-item]').first().getAttribute('data-work-item'), original.id);
-  await switchTo('Today');
+  await switchTo('今天');
   await search.fill('不存在');
   await page.getByRole('heading', { name: '没有匹配的任务', exact: true }).waitFor();
-  await switchTo('All Tasks');
+  await switchTo('全部任务');
   assert.equal(await search.inputValue(), '');
   await page.getByRole('button', { name: '筛选', exact: true }).click();
-  await filters.getByRole('button', { name: '清除筛选条件', exact: true }).click();
+  await filters.getByRole('menuitem', { name: '清除筛选条件', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '显示选项', exact: true }).click();
   await display.getByLabel('排序', { exact: true }).selectOption('manual');
@@ -280,7 +318,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   const active = await activeRecord();
   const executorWrites = writes();
   assert.equal(active.executionFact, 'running');
-  await manage(complex, 'phase', { phaseId: 'review' });
+  await manage(complex, 'phase', { phaseId: reviewPhaseId });
   await request('items/' + complex.id, 'PATCH', { planDate: '', dueDate: '2026-12-18', priority: 'high' });
   await manage(complex, 'labels', { labelIds: [labelId], expectedLabelIds: [labelId], name: '执行中分类' });
   await taskRow(complex).getByText(/执行中/).waitFor();
@@ -302,7 +340,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   for (const field of ['runIds', 'activeRun', 'launches', 'dispatch', 'wakeup', 'executor', 'acceptedResultId', 'acceptedDeliveryVersion'])
     assert.deepEqual(afterMove[field], active[field], field);
   assert.equal(afterMove.executionFact, 'running');
-  assert.equal(afterMove.phaseId, 'review');
+  assert.equal(afterMove.phaseId, reviewPhaseId);
   assert.deepEqual(afterMove.labels, ['行程', '执行中分类']);
   assert.equal(writes(), executorWrites);
   assert.equal(tasks.length, baselineRuns + 1);
@@ -316,23 +354,30 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   assert.equal((await manage(complex, 'reopen')).wakeup.status, 'paused');
   await capture('13-all-tasks');
 
+  async function clearedProperty(key, value) {
+    await page.waitForFunction(({ id, key, value }) => {
+      const item = window.workApp.work.snapshot.items.find(row => row.id === id);
+      return item && JSON.stringify(item[key]) === JSON.stringify(value);
+    }, { id: original.id, key, value });
+    assert.deepEqual((await record())[key], value);
+  }
   await taskRow(original).click();
   await properties.getByRole('button', { name: /负责人/ }).click();
   await page.getByRole('dialog', { name: '负责人', exact: true }).getByRole('button', { name: '未指定', exact: true }).click();
-  await properties.getByRole('button', { name: /负责人.*未指定/ }).waitFor();
+  await clearedProperty('assignee', undefined);
   await properties.getByRole('button', { name: /截止日/ }).click();
   await page.getByRole('dialog', { name: '截止日', exact: true }).getByRole('button', { name: '清除截止日', exact: true }).click();
-  await properties.getByRole('button', { name: /截止日.*未设/ }).waitFor();
+  await clearedProperty('dueDate', '');
   await properties.getByRole('button', { name: /计划日/ }).click();
   await page.getByRole('dialog', { name: '计划日', exact: true }).getByRole('button', { name: '清除计划日', exact: true }).click();
-  await properties.getByRole('button', { name: /计划日.*未安排/ }).waitFor();
-  await properties.getByRole('button', { name: /标签/ }).click();
+  await clearedProperty('planDate', '');
+  await (await property(/标签/)).click();
   await page.getByRole('dialog', { name: '标签', exact: true }).getByRole('button', { name: '清除标签', exact: true }).click();
-  await properties.getByRole('button', { name: /标签.*无/ }).waitFor();
+  await clearedProperty('labelIds', []);
   await page.keyboard.press('Escape');
   await callWork('update', { item_id: original.id, priority: 'none' });
   await page.evaluate(() => window.workApp.work.refresh());
-  await properties.getByRole('button', { name: /优先级.*无/ }).waitFor();
+  await clearedProperty('priority', 'none');
   await app.evaluate(() => globalThis.setPlanEndpoint('other-being'));
   await page.evaluate(() => {
     const app = window.workApp;
@@ -344,7 +389,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   const next = await restart();
   await next.evaluate(() => { globalThis.planFixture.read = 'ready'; });
   const afterRestart = await next.firstWindow();
-  await afterRestart.getByRole('button', { name: 'Plan', exact: true }).click();
+  await afterRestart.getByRole('button', { name: '事项', exact: true }).click();
   const restarted = await afterRestart.evaluate(id => window.workApp.work.workRequest('items/' + id), original.id);
   assert.deepEqual({ id: restarted.id, assignee: restarted.assignee, dueDate: restarted.dueDate, priority: restarted.priority,
     planDate: restarted.planDate, labels: restarted.labelIds }, {
@@ -356,6 +401,7 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
   assert.equal(settingsAfterRestart.labels.find(row => row.id === labelId).archived, true);
   assert.equal(settingsAfterRestart.phases.some(row => row.id === phaseId), false);
   const beforeBulk = writes();
+  await afterRestart.getByRole('button', { name: '显示选项', exact: true }).click();
   await afterRestart.getByRole('button', { name: '选择任务', exact: true }).click();
   await afterRestart.getByRole('checkbox', { name: /选择 周末行程/ }).check();
   await afterRestart.getByRole('checkbox', { name: /选择 已有项目交付/ }).check();
@@ -367,5 +413,23 @@ export async function runTaskManagement({ app, page, output, projectDirectory, t
     assert.equal(updated.lifecycle, 'open');
   }
   assert.equal(writes(), beforeBulk);
+
+  await afterRestart.getByRole('button', { name: '结束选择', exact: true }).click();
+  const projects = afterRestart.getByRole('navigation', { name: '项目列表', exact: true });
+  if (!await projects.isVisible()) await afterRestart.getByRole('button', { name: '展开工作侧栏', exact: true }).click();
+  await projects.getByRole('button', { name: '未分配项目', exact: true }).click();
+  const unassignedList = afterRestart.getByRole('region', { name: '任务列表', exact: true });
+  const unassignedRow = unassignedList.locator(`[data-work-item="${original.id}"]`).locator('xpath=..');
+  const complete = unassignedRow.getByRole('button', { name: '完成任务', exact: true });
+  assert.equal(await complete.getAttribute('title'), '完成任务');
+  await complete.click();
+  const notice = afterRestart.locator('#toast:popover-open');
+  await notice.filter({ hasText: '已标记完成' }).waitFor();
+  const done = unassignedList.getByRole('button', { name: /^已完成/ });
+  await done.waitFor();
+  if (await done.getAttribute('aria-expanded') === 'false') await done.click();
+  await unassignedRow.getByRole('button', { name: '重开任务', exact: true }).click();
+  await complete.waitFor();
+  await notice.filter({ hasText: '已重开任务' }).waitFor();
   console.log('01C: native Today, two date facts, view queries, manual order, persistence and Being isolation.');
 }

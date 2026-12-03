@@ -1,17 +1,19 @@
-import type { ComponentProps, CSSProperties, ReactNode, Ref } from 'react';
+import type { ComponentProps, CSSProperties, MouseEventHandler, ReactNode, Ref } from 'react';
 import { workPriorities, workStages, workTaskOwner, type WorkProjectRules, type WorkItem } from '../../../shared/work';
 import { WorkStateText } from '../../shared/components/work-state-text';
 import { WorkExecutorMark } from './work-executor-mark';
 import { WorkStageMark } from './work-stage-mark';
 import styles from './work.module.scss';
 
-export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true, compactList = false, projectName, properties, leading, rowRef, rowStyle, ...button }: {
+export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true, compactList = false, projectName, properties, leading, rowRef, rowStyle, dragging, onContextMenu, ...button }: {
   item: WorkItem; rules?: WorkProjectRules; parentTitle?: string; notice?: string; showStage?: boolean;
   compactList?: boolean; projectName?: string; properties?: ReactNode;
   leading?: ReactNode; rowRef?: Ref<HTMLLIElement>; rowStyle?: CSSProperties;
-} & ComponentProps<'button'>) {
+  dragging?: boolean; onContextMenu?: MouseEventHandler<HTMLElement>;
+} & Omit<ComponentProps<'button'>, 'onContextMenu'>) {
   const { review, executor } = workTaskOwner(item, rules);
-  return <li ref={rowRef} style={rowStyle} data-task-stage={item.stage} className={properties ? styles.taskRowWithProperties : undefined}>
+  return <li ref={rowRef} onContextMenu={onContextMenu} style={rowStyle} data-task-stage={item.stage}
+    data-dragging={dragging || undefined} className={properties ? styles.taskRowWithProperties : leading ? styles.taskRowWithLeading : undefined}>
     {leading && <div className={styles.taskRowLeading}>{leading}</div>}
     <button type="button" title={item.title} data-work-item={item.id} {...button}>
       {compactList && !leading && <span className={styles.taskRowStage}><WorkStageMark stage={item.stage} /><WorkStateText value={workStages[item.stage]} /></span>}

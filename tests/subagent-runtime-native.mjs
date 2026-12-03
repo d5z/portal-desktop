@@ -447,8 +447,11 @@ try{
   const another=await api('work/items',{title:'补充结论',projectId:project.id});
   const mainQuote='比较说明的两个独立步骤都交你，只交草稿。';
   const reusingQuote='补充结论交给你，在原会话里接着完成。';
+  const urgentQuote='请临时核对今天的场地，单独回复这里。';
   const priorIntent=network.resolveChatIntent;
-  network.resolveChatIntent=async(actual,scene,remoteRef,signal)=>remoteRef==='parallel'||remoteRef==='sameSession'
+  network.resolveChatIntent=async(actual,scene,remoteRef,signal)=>remoteRef==='urgent' && actual===endpoint && scene===sceneId
+   ? {source:{sceneId,seq:53},message:urgentQuote+' [@比较项目](beings://work/'+project.id+'#read)'}
+   : remoteRef==='parallel'||remoteRef==='sameSession'
    ? {source:{sceneId,seq:remoteRef==='parallel'?51:55},message:remoteRef==='parallel'?mainQuote:reusingQuote}
    : priorIntent(actual,scene,remoteRef,signal);
   const submit=(slot,outcome)=>command('delegate',{sourceRef:'parallel',quote:mainQuote,taskId:task.id,scope:'step',
@@ -460,6 +463,15 @@ try{
   assert.equal((await call('portal_subagent_status',{task_id:a.attempt.runId})).status,'running');
   assert.equal((await call('portal_subagent_status',{task_id:b.attempt.runId})).status,'running');
   assert.equal((await api('work/items')).length,2);
+  let urgent;
+  if (planExecution === 'b') {
+   urgent=await command('delegate',{sourceRef:'urgent',quote:urgentQuote,projectId:project.id,scope:'temporary',
+    method:'internal',effect:'draft',outcome:'CASE:planParallelUrgent 核对紧急场地',boundary:'只交回原消息'});
+   assert.ok(urgent.attempt?.runId,JSON.stringify(urgent));
+   assert.equal(new Set([a.attempt.sessionId,b.attempt.sessionId,urgent.attempt.sessionId]).size,3);
+   await until(()=>planHeld.has('planParallelUrgent'));
+   assert.equal((await call('portal_subagent_status',{task_id:urgent.attempt.runId})).status,'running');
+  }
   if (planExecution === 'a') {
    const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
    const testDock = process.argv.includes('--ui-02-dock');
@@ -468,24 +480,31 @@ try{
    try {
     await desktop.page.getByText('2 项正在做', {exact:false}).first().waitFor();
     if (testDock) {
+     const { recordUI02 } = await import('./support/ui-02.mjs');
+     const stopRecording = await recordUI02(desktop.page, process.env.UI02_RECORD_DIR);
      const chat=desktop.page.frameLocator('iframe[title="Being 对话"]');
-     const dock=chat.getByRole('button',{name:'正在处理 1',exact:true});
+     const dock=chat.getByRole('button',{name:'正在执行 1',exact:true});
      await dock.click();
      const panel=chat.locator('[popover][aria-label="当前对话的工作"]');
      await panel.locator('summary').first().click();
      assert.equal(await panel.getByRole('button',{name:'查看执行',exact:true}).count(), 2);
      await desktop.page.screenshot({path:'test-results/ui-02/native-dock.png'});
+     if (stopRecording) await desktop.page.waitForTimeout(1000);
      await panel.getByRole('button',{name:'查看原消息',exact:true}).first().click();
      await panel.waitFor({state:'hidden'});
      await chat.locator('.work-delegations').first().waitFor();
+     if (stopRecording) await desktop.page.waitForTimeout(1000);
      await dock.click();
      const group=panel.locator('details').first();
      if (!(await group.evaluate(el=>el.open))) await group.locator('summary').click();
      await panel.getByRole('button',{name:'查看步骤',exact:true}).last().click();
      await panel.getByText('执行控制',{exact:true}).click();
+     if (stopRecording) await desktop.page.waitForTimeout(850);
      await panel.getByRole('button',{name:'停止这次运行',exact:true}).click();
      assert.equal((await finish({task_id:b.attempt.runId})).status,'cancelled');
      assert.equal((await call('portal_subagent_status',{task_id:a.attempt.runId})).status,'running');
+     if (stopRecording) await desktop.page.waitForTimeout(1300);
+     await stopRecording?.();
      console.log('PASS UI-02 Chat Dock grouped two actual native Sessions, visited the original message and stopped only the selected native Pi Run.');
     }
     await desktop.page.screenshot({path:'test-results/plan-04/04A-两路真实运行.png'});
@@ -515,6 +534,14 @@ try{
    assert.equal(confirmed.attempt.nativeState,'cancelled');
    planHeld.get('planParallelBravo')();
    if(planExecution==='b') {
+    assert.equal((await call('portal_subagent_status',{task_id:urgent.attempt.runId})).status,'running');
+    planHeld.get('planParallelUrgent')();
+    assert.equal((await finish({task_id:urgent.attempt.runId})).status,'done');
+    const returned=await command('delegation-status',{id:urgent.id});
+    assert.equal(returned.source.seq,53);
+    assert.equal(returned.delivery.text,'开始核对。CASE_DONE:planParallelUrgent');
+    assert.equal((await api('work/items')).length,2);
+    console.log('PASS U04 third native Session for urgent temporary work remained running after single stop and returned to its own message.');
     const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
     const desktop=await launchPlanHostDesktop({root,endpoint,hostPid:child.pid,taskId:task.id,sceneId});
     try {
@@ -552,6 +579,22 @@ try{
   assert.equal(cResult.source.seq,55);
   assert.match(cResult.delivery.text,/planReuse/);
   assert.equal((await api('work/items/'+task.id)).lifecycle,'open');
+  if (planExecution === 'b') {
+   const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
+   const desktop = await launchPlanHostDesktop({ root, endpoint, hostPid: child.pid, taskId: task.id, sceneId });
+   try {
+    await desktop.page.evaluate(id => window.plan04OpenRun(id), a.attempt.runId);
+    await desktop.page.locator(`[data-turn-id="${a.attempt.runId}"]`).waitFor();
+    await desktop.page.getByText('正在查看历史轮次', { exact: true }).waitFor();
+    assert.equal(await desktop.page.getByRole('textbox', { name: '继续与子智能体对话', exact: true }).count(), 0);
+    assert.equal(await desktop.page.getByRole('button', { name: '停止这次运行', exact: true }).count(), 0);
+    await desktop.page.screenshot({ path: 'test-results/plan-04/04B-原会话历史轮次.png', scale: 'css' });
+    await desktop.page.getByRole('button', { name: '返回最近轮次', exact: true }).click();
+    await desktop.page.getByRole('textbox', { name: '继续与子智能体对话', exact: true }).waitFor();
+    await desktop.page.locator(`[data-turn-id="${c.attempt.runId}"]`).waitFor();
+   } finally { await closePlanHostDesktop(desktop); }
+   console.log('PASS E03 real reused session opened at original run, current controls appear only after returning to the recent turn.');
+  }
   report.cases.push({name:'plan-04-parallel-and-session-reuse',status:'done',task:task.id,anotherTask:another.id,parallel:[a.attempt,b.attempt],followup:c.attempt});
   console.log('PASS 04A two simultaneously running native Sessions, reversed delivery, and a new Task in the same native Session.');
   if (planExecution !== 'a') {
@@ -689,8 +732,10 @@ try{
      officialDelivery={taskId:task.id,version:published.data.versions[0],requestId:reviewInput.requestId,questionId:decision.decision.id,
       answerCount:answer.data.decision.answers.length,versionCount:replay.data.versions.length};
     }
-    await opened.page.getByText('安排与等待').click();
-    await opened.page.getByText('已收到这项决定').waitFor();
+    assert.ok(restored.scheduleReceipt.registrations.some(entry => entry.version === restored.schedule.version && entry.state === 'registered'));
+    const scheduleRecord = opened.page.getByRole('region', {name:'Being 的交办记录'}).filter({hasText:'按原决定复核'});
+    await scheduleRecord.getByText(/^已安排 · /).click();
+    await scheduleRecord.getByText('已收到这项决定').waitFor();
     await opened.page.getByText('查看各期记录').click();
     await opened.page.screenshot({path:'test-results/plan-04/04C-结果归位.png'});
     const reminderTime=Date.now()+3500;

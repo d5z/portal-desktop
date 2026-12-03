@@ -1,0 +1,83 @@
+[data-plan-source] {
+  box-sizing: border-box;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-family: inherit;
+}
+
+[data-plan-source] svg { flex: none; }
+
+[data-plan-source='issue-row'] {
+  width: 100%;
+  min-height: 32px;
+  gap: 8px;
+  padding-inline: 4px;
+  border-radius: var(--work-control-radius);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+}
+
+[data-plan-source='issue-row'] > [data-pencil-name='task-title'],
+[data-plan-source='task-tag'] [data-pencil-name='property-value'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-plan-source='issue-row'] > [data-pencil-name='task-title'] {
+  flex: 1;
+  color: var(--secondary);
+}
+
+[data-plan-source='issue-row'][aria-current='page'] { background: var(--selected); }
+[data-plan-source='issue-row'][aria-current='page'] > [data-pencil-name='task-title'] { color: var(--text); }
+
+[data-plan-source='task-tag'] {
+  min-height: 20px;
+  width: fit-content;
+  max-width: 100%;
+  justify-content: center;
+  padding-inline: 8px;
+  border-radius: var(--work-control-radius);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+[data-plan-source='task-tag'] > span {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-plan-source='add-tag'],
+[data-plan-source='filter'],
+[data-plan-source='new-task'] {
+  min-height: 28px;
+  gap: 8px;
+  padding-inline: 12px;
+  border-radius: var(--work-control-radius);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+[data-plan-source='add-tag'] {
+  min-height: 32px;
+  width: fit-content;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+}
+
+[data-plan-source='add-tag']:hover:enabled { background: var(--hover); }
+[data-plan-source='add-tag']:active:enabled { background: var(--pressed); }
+
+[data-plan-source='filter'] { min-width: 72px; }
+[data-plan-source='new-task'] { min-width: 100px; }

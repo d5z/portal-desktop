@@ -81,12 +81,15 @@ export const IntelligentUI = memo(function IntelligentUI({ source, streaming = f
     }
   }}>
     <header className="iui-toolbar">
+      {doc && doc.body[0]?.type !== 'hero' && <h3>{doc.title}</h3>}
       <span className="iui-status" role="status">{streaming && <><span className="iui-status-dot" />正在生成</>}</span>
       <div className="iui-toolbar-actions">
         {!showSource && actions.onEdit && <button type="button" disabled={streaming || actions.submitDisabled}
-          title="将此界面及当前选择带入下一条消息" onClick={() => { setExpanded(false); actions.onEdit?.(); }}>修改</button>}
+          aria-label="修改" title="修改此界面" onClick={() => { setExpanded(false); actions.onEdit?.(); }}><Icon name="lucide-pencil" width="15" height="15" /></button>}
         <button type="button" onClick={() => setExpanded(v => !v)}
-          aria-label={expanded ? '收起界面' : '展开界面'}>{expanded ? '收起' : '展开'}</button>
+          aria-label={expanded ? '收起界面' : '展开界面'} title={expanded ? '收起界面' : '展开界面'}>
+          <Icon name={expanded ? 'close' : 'lucide-maximize-2'} width="15" height="15" />
+        </button>
         <button ref={more} className="iui-menu-trigger" type="button" aria-label="界面更多选项" popoverTarget={menuId} aria-expanded={menuOpen}
           onClick={event => {
             const popup = menu.current!;
@@ -278,5 +281,5 @@ export function UIRuntime({ doc, storageKey, onContinue, onEdit, onSnapshot, sub
       }} submitDisabled={submitDisabled} onEvent={event} />} />;
     }
   }
-  return <div className="iui-body">{toast}{!embedded && doc.body[0]?.type !== 'hero' && <h3>{doc.title}</h3>}{doc.body.map(node)}{fallbackContinue && <div className="iui-continue"><button type="button" className="iui-reset iui-button-primary" disabled={submitDisabled} onClick={continueWithSelections}>用当前选择继续</button></div>}{actionStatus && <p className="iui-action-status" role="status">{actionStatus}</p>}</div>;
+  return <div className="iui-body">{toast}{doc.body.map(node)}{fallbackContinue && <div className="iui-continue"><button type="button" className="iui-reset iui-button-primary" disabled={submitDisabled} onClick={continueWithSelections}>用当前选择继续</button></div>}{actionStatus && <p className="iui-action-status" role="status">{actionStatus}</p>}</div>;
 }

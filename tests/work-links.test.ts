@@ -49,7 +49,7 @@ describe('Work conversation references', () => {
   it('opens a native Work goal from a Being conversation link', () => {
     const id = 'goal_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';
     expect(placeFromURL(`beings://work/${id}`)).toEqual({ view: 'work', id });
-    expect(render(`[社区开放日准备](beings://work/${id})`)).toContain('title="打开 Work 目标">社区开放日准备</button>');
+    expect(render(`[社区开放日准备](beings://work/${id})`)).toContain('title="打开目标">社区开放日准备</button>');
     const model = new WorkModel();
     model.select(id);
     expect(model.panel).toBe('goals');
@@ -59,7 +59,7 @@ describe('Work conversation references', () => {
     const id = 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';
     const html = render(`交给 Being [生成 \\[欢迎页\\] \\*草稿\\* \\& 说明](beings://work/${id})，任务 ID：\`${id}\`。`);
     expect(html).toContain('>生成 [欢迎页] *草稿* &amp; 说明</button>');
-    expect(html).toContain(`aria-label="打开 Work 会话 ${id}"`);
+    expect(html).toContain(`aria-label="打开任务 ${id}"`);
     expect(html.match(/data-work-task=/g)).toHaveLength(2);
   });
   it('keeps fenced JSON unchanged and adds one opening action per task after the source', () => {

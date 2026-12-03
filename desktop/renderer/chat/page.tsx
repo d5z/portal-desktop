@@ -1,3 +1,4 @@
+import { thingsCopy } from '../shared/lib/things-copy';
 import { WorkDelegations } from '../shared/components/work-delegation';
 import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
 import { chatConnectorResources } from '../shared/services/connector-resources';
@@ -519,7 +520,7 @@ export function ChatView({
     setWorkSourceError('');
     if (sceneId !== state.currentScene.sceneId) return;
     if (!await runtime.loadHistoryTarget(seq, sceneId)) {
-      if (sceneId === state.currentScene.sceneId) setWorkSourceError('找不到这条原消息，请从 Plan 查看工作记录。');
+      if (sceneId === state.currentScene.sceneId) setWorkSourceError(thingsCopy.missingMessage);
       return;
     }
     if (sceneId === state.currentScene.sceneId) {
@@ -649,7 +650,7 @@ export function ChatView({
         </div>}
         {historyEndpoint && state.currentScene.sceneId && location.protocol === 'beings:' &&
           <WorkRunDock key={JSON.stringify([historyEndpoint, state.currentScene.sceneId])}
-            endpoint={historyEndpoint} sceneId={state.currentScene.sceneId} openPlace={openFromFlow}
+            endpoint={historyEndpoint} sceneId={state.currentScene.sceneId} tasks={state.sceneTasks} openPlace={openFromFlow}
             openPlan={() => openPlace({ view: 'work' })} openSource={openWorkSource}
             openRun={id => bridge.send({ type: 'beings:subagent-tasks-open', taskIds: [id], selectedId: id })} />}
         {workSourceError && <ChatStatusRow title={workSourceError} />}
@@ -886,10 +887,8 @@ export function ChatView({
             sceneId={peek.sceneId} initialVersion={peek.version} close={() => setPeek(undefined)} openRelated={openFromFlow}
             openWork={version => { setPeek(undefined); openPlace({ view: 'work', id: peek.id, deliveryVersion: version }); }}
             draft={record => {
-              state.draft = appendComposerDraft(state.draft, workDraftLink(record.title, record.id, { kind: record.kind === 'project' ? 'project' : 'read' }));
-              state.changed();
               setPeek(undefined);
-              requestAnimationFrame(() => composer.current?.focus());
+              requestAnimationFrame(() => appendWorkDraft(workDraftLink(record.title, record.id, { kind: record.kind === 'project' ? 'project' : 'read' })));
             }} />}
         {!toastHosted && <Toast message={connectionNotice} />}
         <ChatIndex items={visibleTimeline.map(item=>item.kind==='message' && hasAttachmentMessage(item) ? {...item,text:originalMessageText(item) || '附件消息'} : item)} container={messages} elements={messageElements} scrollLock={scrollLock} clearAnchor={releaseAnchor} highlight={setHighlighted} />

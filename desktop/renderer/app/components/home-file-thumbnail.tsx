@@ -79,7 +79,7 @@ export function HomeFileThumbnail({ file, api, onOpen }: { file: HomeFileEntry; 
     {thumbnail ? <TiltedCard imageSrc={thumbnail.url} altText={file.name}
       captionText={previewLabel} containerWidth="100%" containerHeight="100%"
       imageWidth={`${thumbnail.width / 104 * 100}%`} imageHeight={`${thumbnail.height / 76 * 100}%`}
-      radius={6} shadow={0.2} showTooltip={false} onClick={onOpen} />
+      radius={6} shadow={0.2} rotateAmplitude={5} scaleOnHover={1.02} showTooltip={false} onClick={onOpen} />
       : onOpen ? <button type="button" className={styles.thumbnailPreview} aria-label={previewLabel} onClick={onOpen}>{fallback}</button> : fallback}
   </div>;
 }

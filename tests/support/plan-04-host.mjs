@@ -43,6 +43,7 @@ export async function launchPlanHostDesktop({ root, endpoint, hostPid, taskId, s
       model.snapshot={settings:{endpoint,being:'Plan 04 Test',hasToken:true},portal:{phase:'connected',logs:[]},kits:[],
         chatScene:{scene_id:sceneId,scene_meta:{scene_label:'主对话'}},chatSessions:[]};
       window.plan04Theme = theme => { model.theme=theme; model.changed(); };
+      window.plan04OpenRun = id => model.openWork(id);
       if (chatHistory) model.chatSource='beings://chat/?scene_id='+encodeURIComponent(sceneId)+'&revision=native-dock&history_scope='+encodeURIComponent(endpoint);
       model.openWork(taskId, !!chatHistory);
       createRoot(document.getElementById('root')).render(<App model={model}/>);

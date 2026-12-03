@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setThingsSplit } from './things-chat.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -13,7 +14,7 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
     measuredWindows.push(await page.evaluate(()=>({width:outerWidth,height:outerHeight,contentWidth:innerWidth,contentHeight:innerHeight})));
   };
   await windowSize(1440, 900);
-  await page.getByRole('button', {name:'Plan', exact:true}).click();
+  await page.getByRole('button', {name:'事项', exact:true}).click();
   const nav = page.getByRole('complementary', {name:'工作导航'});
   const go = async label => {
     const button = nav.getByRole('button', {name:label, exact:true});
@@ -24,9 +25,9 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
   };
   const list = page.getByRole('region',{name:'任务列表',exact:true});
   const row = title => list.locator('button[data-work-item]').filter({hasText:title});
-  const newTask = page.getByRole('button',{name:'New Task',exact:true});
-  const dialog = page.getByRole('dialog',{name:'New Task',exact:true});
-  const taskTitle=dialog.getByRole('textbox',{name:'Task title'});
+  const newTask = page.getByRole('button',{name:'新建任务',exact:true});
+  const dialog = page.getByRole('dialog',{name:'新建任务',exact:true});
+  const taskTitle=dialog.getByRole('textbox',{name:'任务标题'});
   const roundTripTask = async (title, capture = false) => {
     await newTask.click();
     await taskTitle.waitFor();
@@ -45,16 +46,34 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
   const simpleId=await roundTripTask(simpleTitle,true);
   const complexId=await roundTripTask(longTitle);
   const detail=page.locator('#work-item-details');
-  const property=field=>detail.getByRole('button',{name:new RegExp(field+' ·')});
+  const addProperty=detail.getByRole('button',{name:'添加属性',exact:true});
+  const propertyMenu=detail.getByRole('dialog',{name:'添加属性',exact:true});
+  const propertyOption=field=>propertyMenu.getByRole('button',{name:field,exact:true});
   const dateMenu=field=>page.getByRole('dialog',{name:field,exact:true});
   const titleButton=title=>detail.getByRole('button',{name:'编辑标题 · '+title,exact:true});
   await row(simpleTitle).click();
   await titleButton(simpleTitle).waitFor();
   if (stage !== 'a') {
-    const more=detail.getByRole('button',{name:'更多属性',exact:true});
     assert.equal(await detail.getByRole('button',{name:/负责人 ·/}).count(),0);
-    await more.click();
-    await property('优先级').click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await addProperty.click();
+    const pill = propertyMenu.locator(':scope > .glide-select__pill');
+    const dueDate = propertyOption('截止日');
+    const aligned = node => {
+      const pill = node.closest('[popover]').querySelector(':scope > .glide-select__pill');
+      return getComputedStyle(pill).opacity === '1' &&
+        Math.abs(pill.getBoundingClientRect().top - node.getBoundingClientRect().top) < 1;
+    };
+    await propertyOption('计划日').hover();
+    await pill.and(page.locator('[style*="opacity: 1"]')).waitFor();
+    await dueDate.hover();
+    assert.match(await pill.evaluate(node => getComputedStyle(node).transitionProperty), /transform/);
+    await page.waitForFunction(aligned, await dueDate.elementHandle());
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await propertyOption('优先级').hover();
+    assert.equal(await pill.evaluate(node => getComputedStyle(node).transitionProperty), 'none');
+    assert.equal(await propertyOption('优先级').evaluate(aligned), true);
+    await propertyOption('优先级').press('Enter');
     const priority=dateMenu('优先级');
     await priority.waitFor();
     await priority.getByRole('button',{name:'无',exact:true}).focus();
@@ -62,16 +81,19 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
     assert.equal(await priority.getByRole('button',{name:'低',exact:true}).evaluate(node=>node===document.activeElement),true);
     await page.keyboard.press('Escape');
     await priority.waitFor({state:'hidden'});
-    assert.equal(await property('优先级').evaluate(node=>node===document.activeElement),true);
-    await detail.getByRole('button',{name:'收起更多属性',exact:true}).click();
+    assert.equal(await propertyOption('优先级').evaluate(node=>node===document.activeElement),true);
+    await page.keyboard.press('Escape');
+    await propertyMenu.waitFor({state:'hidden'});
   }
   await image('03-simple-task');
-  await property('计划日').click();
+  await addProperty.click();
+  await propertyOption('计划日').click();
   await dateMenu('计划日').getByRole('button',{name:'今天',exact:true}).waitFor();
   await image('04-plan-date');
   await dateMenu('计划日').getByRole('button',{name:'今天',exact:true}).click();
   await dateMenu('计划日').waitFor({state:'hidden'});
-  await property('截止日').click();
+  await addProperty.click();
+  await propertyOption('截止日').click();
   await dateMenu('截止日').getByRole('button',{name:'明天',exact:true}).click();
   await dateMenu('截止日').waitFor({state:'hidden'});
   await page.getByRole('button',{name:'返回工作列表',exact:true}).click();
@@ -103,7 +125,7 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
   await detail.evaluate(node=>node.closest('[aria-label="工作任务"]').scrollTop=0);
   await image('05-complex-task');
   bookModel.respond=async()=>`[打开原任务](beings://work/${complexId})`;
-  await page.getByRole('button',{name:'展开 Being',exact:true}).click();
+  await setThingsSplit(page, true);
   const chat=page.frameLocator('#chat-frame');
   const draft=chat.locator('#input');
   await draft.fill('一起讨论访谈的草稿');
@@ -114,11 +136,11 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
     assert.equal(await titleButton(longTitle).isVisible(),true);
     await image('08-split-'+width);
   }
-  await page.getByRole('button',{name:'收起 Being',exact:true}).click();
+  await setThingsSplit(page, false);
   await windowSize(1440,900);
-  await go('Projects');
-  await page.getByRole('button',{name:'New Project',exact:true}).click();
-  const project=page.getByRole('dialog',{name:'New Project',exact:true});
+  await go('项目');
+  await page.getByRole('button',{name:'新建项目',exact:true}).click();
+  const project=page.getByRole('dialog',{name:'新建项目',exact:true});
   await project.getByLabel('项目名称').fill('用户测试');
   await image('06-new-project');
   await project.getByRole('button',{name:'创建',exact:true}).click();
@@ -128,8 +150,8 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
   await page.getByRole('button',{name:'编辑项目名称',exact:true}).waitFor();
   await image('06-project');
   await go('目标');
-  await page.getByRole('button',{name:'New Goal',exact:true}).click();
-  const goal=page.getByRole('dialog',{name:'New Goal',exact:true});
+  await page.getByRole('button',{name:'新建目标',exact:true}).click();
+  const goal=page.getByRole('dialog',{name:'新建目标',exact:true});
   await goal.getByLabel('希望达到的结果').fill('让新用户能独立记录第一件事');
   await image('06-new-goal');
   await goal.getByRole('button',{name:'创建',exact:true}).click();
@@ -140,19 +162,28 @@ export async function runPlanUI({ app, page, stage, bookModel }) {
   await image('06-goal');
   await page.evaluate(()=>window.workApp.setTheme('dark'));
   await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
-  await go('All Tasks');
+  await go('全部任务');
   await image('09-dark');
   if(stage==='c') {
-    await go('Today');
+    await go('今天');
     await image('09-today');
-    await go('All Tasks');
-    await page.getByRole('button',{name:'Board',exact:true}).click();
-    await page.getByRole('region',{name:'任务看板',exact:true}).waitFor();
+    await page.getByRole('button', { name: '显示选项', exact: true }).press('Enter');
+    const display = page.getByRole('dialog', { name: '显示选项', exact: true });
+    await display.waitFor();
+    assert.equal(await display.getByRole('group', { name: '任务展示方式', exact: true }).count(), 0);
+    await page.keyboard.press('Escape');
+    await go('全部任务');
+    await page.getByRole('button', { name: '显示选项', exact: true }).press('Enter');
+    await display.getByRole('button', { name: '切换到看板', exact: true }).press('Enter');
+    await page.keyboard.press('Escape');
+    const board = page.getByRole('region',{name:'任务看板',exact:true});
+    await board.locator(`[data-work-item="${simpleId}"]`).waitFor();
+    assert.equal(await page.getByRole('button',{name:/移除筛选 · 任务状态/}).count(),0);
     await image('10-board');
     await windowSize(920,640);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
     await image('11-zoom-125');
-    const primary=page.getByRole('button',{name:'New Task',exact:true});
+    const primary=page.getByRole('button',{name:'新建任务',exact:true});
     const bounds=await primary.boundingBox();
     assert.ok(bounds && bounds.x>=0 && bounds.y>=0);
     await primary.press('Enter');

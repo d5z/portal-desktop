@@ -32,7 +32,7 @@ export function WorkConfirmation({ split, targets, open }: { split: SubmittedWor
   const mode = parts.findIndex((part, i) => i % 2 === 1 && part === '执行方式');
   return <section data-work-confirmation="" className={`content ${styles.confirmation}`} aria-label={single ? '任务确认记录' : '任务拆分记录'}>
     <header><Icon name="chat-check" width="16" height="16" /><span>已提交方案</span></header>
-    <h3>{split.title}</h3>
+    {!(targets?.length === 1 && targets[0].title === split.title) && <h3>{split.title}</h3>}
     {mode >= 0 && <p>{parts[mode + 1].trim()}</p>}
     {!!targets?.length && <WorkSplitTasks targets={targets} open={open} />}
     <WorkRequirements parts={details} single={single} />
