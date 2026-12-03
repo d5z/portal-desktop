@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
+import { publicErrorMessage } from '../desktop/shared/errors';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { PortalConflict } from '../desktop/main/portal/external';
 const roots: string[] = [];
@@ -34,7 +35,7 @@ it('tries a persistent deployment failure only once per client launch and still 
   await expect(reopened.run(connection, 'automatic', f.start)).rejects.toThrow('重命名失败');
   expect(await reopened.run(connection, 'automatic', f.start)).toBe(false);
   expect(f.start).toHaveBeenCalledTimes(2);
-  expect(reopened.holdMessage).toContain('上次 Portal 启动未完成');
+  expect(publicErrorMessage(reopened.holdMessage)).toBe('Portal 运行时部署未完成，目录可能被占用，请稍后点击启动重试。');
   expect(reopened.holdMessage).toContain('EPERM');
   f.start.mockResolvedValue(undefined);
   expect(await reopened.run(connection, 'manual', f.start)).toBe(true);
@@ -164,10 +165,16 @@ it('starts normally without a conflict but never retries an unidentified native 
   await expect(f.takeover.run(connection, 'automatic', f.start, true)).rejects.toThrow('无法确认旧守护');
   expect(f.start).not.toHaveBeenCalled();
 });
-it('requires manual recovery after an interrupted stop transaction', async () => {
+it.each([
+  ['stopping', '上次关闭旧 Portal 的过程未完成，已暂停自动启动，请手动重试。'],
+  ['starting', '上次启动客户端 Portal 的过程未完成，已暂停自动启动，请手动重试。'],
+  ['blocked', 'ENOENT: missing config\n已暂停自动切换和重试，请处理后点击启动按钮。'],
+])('preserves the saved %s guidance and requires manual recovery', async (phase, message) => {
   const f = await fixture(); f.targets([]);
-  await writeFile(f.takeover.file, JSON.stringify({ schema: 1, identity: 'example.org/alice', phase: 'stopping', replacing: true, message: 'interrupted' }));
+  await writeFile(f.takeover.file, JSON.stringify({ schema: 1, identity: 'example.org/alice', phase, replacing: true, message }));
   expect(await f.takeover.run(connection, 'automatic', f.start)).toBe(false);
+  expect(f.takeover.holdMessage).toBe(message);
+  expect(publicErrorMessage(f.takeover.holdMessage)).toBe(phase === 'blocked' ? '所需文件不存在，请检查配置后重试。' : message);
   expect(await f.takeover.run(connection, 'manual', f.start)).toBe(true);
   expect(f.start).toHaveBeenCalledWith(true);
 });

@@ -66,13 +66,22 @@ it('shows concise guidance for native failures and strips Electron wrappers with
   expect(publicErrorMessage(new Error(cliXml))).toBe('旧 Portal 版本不兼容，请停止旧实例后重试。');
   expect(publicErrorMessage(new Error('spawn powershell.exe ENOENT'))).toBe('Windows 命令环境不可用，请检查后重试。');
   expect(publicErrorMessage(new Error('EACCES C:\\private\\portal.toml'))).toBe('权限不足，请检查文件或系统权限后重试。');
-  expect(publicErrorMessage('上次 Portal 启动未完成，请点击启动按钮重试。\nEPERM: old failure C:\\private\\runtime'))
-    .toBe('上次 Portal 启动未完成，请点击启动按钮重试。');
   expect(publicErrorMessage("Error invoking remote method 'beings:portal-start': Error: " + cliXml)).not.toMatch(/CLIXML|powershell|_x000D_|Config file/);
   expect(publicErrorMessage("Error invoking remote method 'beings:home-connector-catalog': Error: 连接失败，请重试。", '连接失败，请重试。')).toBe('连接失败，请重试。');
   expect(publicErrorMessage('<Objs><S S="Error">Unexpected details</S></Objs>')).toBe('操作未完成，请重试或查看日志。');
   expect(publicErrorMessage('Error invoking remote method \'beings:save\': Error: 请先输入 Being 链接。')).toBe('请先输入 Being 链接。');
   expect(publicErrorMessage('底层错误\nC:\\private\\x\n堆栈信息')).toBe('操作未完成，请重试或查看日志。');
+});
+
+it('recognizes legacy runtime staging renames while preserving unrelated EPERM guidance', () => {
+  const root = "C:\\Users\\O'Brien\\portal-runtimes\\" + 'a'.repeat(64);
+  const stage = root + '.12345678-1234-1234-1234-123456789abc.tmp';
+  const native = (from: string, to: string) => `EPERM: operation not permitted, rename '${from}' -> '${to}'\n已暂停自动切换和重试，请处理后点击启动按钮。`;
+  expect(publicErrorMessage(native(stage, root))).toBe('Portal 运行时部署未完成，目录可能被占用，请稍后点击启动重试。');
+  for (const [from, to] of [[stage, root.slice(0, -1) + 'b'], [root + '.backup', root],
+    [stage.replace('portal-runtimes', 'workspace'), root.replace('portal-runtimes', 'workspace')]]) {
+    expect(publicErrorMessage(native(from, to))).toBe('权限不足，请检查文件或系统权限后重试。');
+  }
 });
 
 it('writes redacted details to a bounded local log, deduplicates repeated failures and retains one rotated file', async () => {

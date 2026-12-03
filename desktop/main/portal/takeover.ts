@@ -1,5 +1,6 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { runtimeRenameDestination } from '../../shared/errors';
 import { atomic } from './background';
 import { portalIdentity, type PortalConflict } from './external';
 import { redact, type Connection } from '../chat/connection';
@@ -50,15 +51,12 @@ export class PortalTakeover {
     // Both older clients and the bounded rename retry retain the native error.
     // Only recover our own staging-directory rename, before an external takeover.
     // Recovery still goes through discovery and all normal startup checks below.
-    const rename = saved?.message?.match(/\bEPERM: operation not permitted, rename '([^'\r\n]+)' -> '([^'\r\n]+)'/);
-    const recoverableDeployment = saved?.phase === 'blocked' && saved.replacing === false && rename &&
-      path.dirname(rename[2]) === path.join(path.dirname(this.file), 'portal-runtimes') &&
-      /^[a-f0-9]{64}$/.test(path.basename(rename[2])) &&
-      rename[1].startsWith(rename[2] + '.') &&
-      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.tmp$/.test(rename[1].slice(rename[2].length + 1)) &&
+    const destination = runtimeRenameDestination(saved?.message || '');
+    const recoverableDeployment = saved?.phase === 'blocked' && saved.replacing === false && destination &&
+      path.dirname(destination) === path.join(path.dirname(this.file), 'portal-runtimes') &&
       !this.attempted.has(identity);
     if (intent === 'automatic' && saved?.identity === identity && saved.phase !== 'cancelled' && !staleSupervisor && !recoverableOrphan && !recoverableDeployment) {
-      this.holdMessage = `上次 Portal 启动未完成，请点击启动按钮重试。\n${saved.message || ''}`;
+      this.holdMessage = saved.message || '上次 Portal 切换未完成，请点击启动按钮重试。';
       return false;
     }
     // A failure may be retried on the next client launch, not by polling or
