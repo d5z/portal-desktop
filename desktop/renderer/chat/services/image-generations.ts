@@ -15,8 +15,9 @@ export function imageGenerationQuery(endpoint: string, being: string): Generatio
     const response = await fetch(path, {headers:{'X-Portal-Being-Endpoint':endpoint, 'X-Portal-Generation-Being':being},
       signal, cache:'no-store', credentials:'omit'});
     if (!response.ok) {
-      const data = await response.json().catch(() => null);
-      throw new GenerationQueryError(typeof data?.error === 'string' ? data.error : '暂时无法查询生成状态。', response.status);
+      const messages: Record<number,string> = {401:'连接凭据无效，请重新连接 Being。',403:'当前连接无权查询该任务。',404:'当前 Being 下找不到这张图片，请核对回执或稍后重试。',429:'查询过于频繁，稍后重试。'};
+      const diagnostic = response.status === 409 ? await response.json().catch(() => null) : undefined;
+      throw new GenerationQueryError(typeof diagnostic?.error === 'string' ? diagnostic.error : messages[response.status] || `暂时无法查询生成状态（HTTP ${response.status}）。`, response.status);
     }
     return response.json();
   };
@@ -34,7 +35,7 @@ export function watchImageGeneration(job: ImageGenerationJob, query: GenerationQ
     publish(undefined, true);
     try {
       const id = snapshot?.id || job.generation_id;
-      const result = await query('/api/image-generations/' + (id || `by-request/${job.client_request_id}`),
+      const result = await query('/api/being-service/v1/generations/' + (id || `by-request/${job.client_request_id}`),
         AbortSignal.any([current.signal, AbortSignal.timeout(30000)]));
       if (current.signal.aborted || stopped) return;
       if (!result || result.client_request_id !== job.client_request_id || id && result.id !== id) throw new GenerationQueryError('任务标识与回执不一致，请核对回执。', 409);

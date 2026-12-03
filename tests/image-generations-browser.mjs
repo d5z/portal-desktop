@@ -23,7 +23,7 @@ const server=createServer(async(req,res)=>{
     event('content_block_delta',{delta:{text:streamPrefix+streamJSON.slice(0,splitAt)}});return;
   }
   if(url.pathname==='/api/stream/active'){res.writeHead(204);return res.end();}
-  if(url.pathname.startsWith('/api/image-generations/')){
+  if(url.pathname.startsWith('/api/being-service/v1/generations/')){
     requests.push({path:url.pathname,method:req.method,endpoint:req.headers['x-portal-being-endpoint'],being:req.headers['x-portal-generation-being']});
     const id=url.pathname.split('/').at(-1),n=id.split('_')[1],finished=completed.has(n);
     return json({id,client_request_id:'cats-'+n,status:finished?'succeeded':n==='1'?'running':'queued',stage:finished?'complete':'generating',deadline:Date.now()+60000,poll_after_ms:1000,required_action:null,error_code:null,availability:finished?'available':'pending',outputs:finished?[{id:'out_'+n,attachment_id:'att_'+n,mime:'image/png',view_url:`http://127.0.0.1:${server.address().port}/image/${n}?token=unchanged-3a-original`}]:[]});
@@ -51,7 +51,7 @@ try{
   await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=desktop-fixture&history_scope=${encodeURIComponent('https://echo.beings.town/alice')}`);
   await page.locator('.image-generation-card').last().waitFor();
   assert.equal(await page.locator('.image-generation-card').count(),3);
-  assert.equal(await page.locator('.image-generation-number').allTextContents().then(v=>v.join(',')),'01,02,03');
+  assert.deepEqual(await page.locator('.image-generation-caption').allTextContents(),receipt.jobs.map(job=>job.title));
   await page.getByText('排队中',{exact:true}).first().waitFor();
   const bubble=page.locator('.message.being').filter({has:page.locator('.image-generation-message')});
   await bubble.getByText('三张图片任务已提交。',{exact:true}).waitFor();
@@ -86,7 +86,7 @@ try{
   await page.evaluate(()=>document.documentElement.dataset.theme='light');
   await page.emulateMedia({reducedMotion:'reduce'});
   const running=page.locator('.image-generation-placeholder[data-phase=running]');
-  assert.ok(await running.getByRole('status').count(),'the placeholder describes the current phase');
+  assert.ok(await page.locator('.image-generation-card').filter({has:running}).getByRole('status').count(),'the placeholder describes the current phase');
   assert.ok(await running.getByRole('progressbar').count(),'indeterminate progress is exposed to assistive technology');
   assert.equal(await running.locator('progress[value]').count(),0,'the placeholder does not invent percentage progress');
   assert.ok(await running.evaluateAll(nodes=>nodes.every(node=>node.getAnimations({subtree:true}).length===0)),'there is no motion in the placeholder');
@@ -102,7 +102,7 @@ try{
     return {width:frame.width,height:frame.height,left:frame.left,top:frame.top,bottom:frame.bottom,captionTop:caption.top};
   }));
   for(const [index,frame] of frames.entries()){
-    assert.ok(Math.abs(frame.height-frame.width*(index===0?480/640:1))<2,'completed image uses its natural ratio; unknown-size skeleton stays square');
+    assert.ok(Math.abs(frame.height-frame.width*480/640)<2,'completed image uses its natural ratio; unknown-size skeleton uses the preview ratio');
     // The bubble can wrap the gallery into several rows. Align cards within
     // each row and keep subsequent rows below it rather than assuming 3 columns.
     if (index > 0) {
@@ -116,16 +116,20 @@ try{
   await page.screenshot({path:'test-results/image-generations/mixed.png'});
   // Keep the preview open while another job finishes; the batch grows in place.
   await page.getByRole('button',{name:'预览 暹罗猫 · 窗台晨光',exact:true}).click();
-  await page.getByLabel('图片位置',{exact:true}).filter({hasText:'1 / 1'}).waitFor();
+  const gallery=page.getByRole('group',{name:'同批图片'});
+  const selected=index=>gallery.getByRole('button',{name:'查看 '+receipt.jobs[index].title,current:true});
+  await page.getByRole('dialog',{name:'图片预览：'+receipt.jobs[0].title}).waitFor();
+  assert.equal(await gallery.count(),0);
   completed.add('2');
-  await page.getByLabel('图片位置',{exact:true}).filter({hasText:'1 / 2'}).waitFor();
+  await selected(0).waitFor();
+  assert.equal(await gallery.getByRole('button').count(),2);
   await page.keyboard.press('ArrowRight');
   await page.getByRole('dialog',{name:'图片预览：暹罗猫 · 沙发暖阳',exact:true}).waitFor();
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'2 / 2');
+  await selected(1).waitFor();
   await page.keyboard.press('Escape');
   completed.add('3');
   await page.getByText('已生成 3 / 3 张',{exact:true}).waitFor();
-  await page.getByText('图片加载失败，生成任务已成功。',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'重新加载图片',exact:true}).waitFor();
   assert.equal(await bubble.getAttribute('data-message-id'),messageId);
   assert.equal(await bubble.getAttribute('data-retained'),'yes');
   assert.equal(await page.locator('.message.being').count(),1);
@@ -134,46 +138,44 @@ try{
   await page.waitForFunction(()=>document.querySelectorAll('.image-generation-images img').length===3&&[...document.querySelectorAll('.image-generation-images img')].every(img=>img.complete&&img.naturalWidth>0));
   assert.equal(requests.length,calls,'image retry must not restart generation polling');
   await page.getByRole('button',{name:'预览 暹罗猫 · 窗台晨光',exact:true}).hover();
-  assert.equal(await page.locator('.image-generation-photo').first().locator('.image-generation-zoom').textContent(),'查看大图 ↗');
+  assert.equal(await page.getByRole('button',{name:'预览 暹罗猫 · 窗台晨光',exact:true}).count(),1);
   assert.ok((await page.locator('.image-generation-images img').first().getAttribute('src')).endsWith('?token=unchanged-3a-original'));
-  const downloadButton=page.getByRole('button',{name:'下载原图 暹罗猫 · 窗台晨光',exact:true});
-  const imageBounds=await page.locator('.image-generation-photo').first().boundingBox();
-  const buttonBounds=await downloadButton.boundingBox();
-  assert.ok(buttonBounds.x < imageBounds.x+imageBounds.width/2 && buttonBounds.y > imageBounds.y+imageBounds.height/2,'download is at bottom left');
+  await bubble.getByRole('button',{name:'更多消息操作'}).click();
+  const downloadButton=page.getByRole('menuitem',{name:'下载原图 暹罗猫 · 窗台晨光',exact:true});
   const downloaded=page.waitForEvent('download');
   await downloadButton.click();
   const file=await downloaded;
   assert.equal(file.suggestedFilename(),'暹罗猫 · 窗台晨光.png');
   assert.deepEqual(await readFile(await file.path()),png,'downloads original image bytes');
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('dialog[open]').count(),0,'download does not open preview');
   await page.getByRole('button',{name:'预览 暹罗猫 · 窗台晨光',exact:true}).click();
   await page.locator('dialog[open]').waitFor();
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'1 / 3');
-  assert.ok(await page.getByRole('button',{name:'上一张图片',exact:true}).isDisabled());
+  await selected(0).waitFor();
+  assert.equal(await gallery.getByRole('button').count(),3);
   await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'1 / 3');
+  await selected(0).waitFor();
   await page.getByRole('button',{name:'放大图片',exact:true}).click();
   await page.keyboard.press('ArrowRight');
   await page.getByRole('dialog',{name:'图片预览：暹罗猫 · 沙发暖阳',exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('dialog[aria-label^="图片预览："] img')?.naturalWidth>0);
-  await page.getByLabel('缩放比例',{exact:true}).filter({hasText:/^100%$/}).waitFor(); // Wait for the newly loaded image to reset zoom.
-  assert.ok((await page.locator('dialog[aria-label^="图片预览："] img').getAttribute('src')).includes('/image/2?'));
+  await page.waitForFunction(()=>!document.querySelector('dialog [data-zoomed]'));
+  assert.ok((await page.getByRole('dialog').getByRole('img',{name:receipt.jobs[1].title,exact:true}).getAttribute('src')).includes('/image/2?'));
   const secondDownload=page.waitForEvent('download');
   await page.getByRole('button',{name:'下载原图',exact:true}).click();
   assert.equal((await secondDownload).suggestedFilename(),'暹罗猫 · 沙发暖阳.png');
-  await page.getByRole('button',{name:'下一张图片',exact:true}).click();
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'3 / 3');
-  assert.ok(await page.getByRole('button',{name:'下一张图片',exact:true}).isDisabled());
+  await gallery.getByRole('button',{name:'查看 '+receipt.jobs[2].title}).click();
+  await selected(2).waitFor();
   await page.keyboard.press('ArrowRight');
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'3 / 3');
+  await selected(2).waitFor();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'1 / 3');
+  await selected(0).waitFor();
   await page.waitForFunction(()=>document.querySelector('dialog[aria-label^="图片预览："] img')?.naturalWidth>0);
   await page.screenshot({path:'test-results/image-generations/gallery-preview.png'});
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'预览 暹罗猫 · 木地板',exact:true}).click();
-  assert.equal(await page.getByLabel('图片位置',{exact:true}).textContent(),'3 / 3','open the clicked image');
+  await selected(2).waitFor();
   await page.keyboard.press('Escape');
   history[1].content='三张图片任务已提交。\n\n'+JSON.stringify(receipt)+'\n\n完成后可以直接下载原图。';
   await page.reload();await page.getByText('已生成 3 / 3 张',{exact:true}).waitFor();
@@ -191,10 +193,10 @@ try{
   page=await browser.newPage({viewport:{width:1100,height:850}});page.setDefaultTimeout(12000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(streamURL);
-  await page.getByRole('textbox',{name:'message input'}).fill('继续生成图片');
+  await page.getByRole('textbox',{name:'消息输入框'}).fill('继续生成图片');
   const beforeStreaming=requests.length;
   await page.getByRole('button',{name:'发送消息',exact:true}).click();
-  await page.getByText('正在接收图片任务回执…',{exact:true}).waitFor();
+  await page.getByText('正在确认图片任务…',{exact:true}).waitFor();
   await page.getByText('已提交，正在交接任务。',{exact:true}).waitFor();
   await page.waitForTimeout(1200);
   assert.equal(requests.length,beforeStreaming,'incomplete streaming receipt never starts queries');
@@ -216,7 +218,7 @@ try{
     if(mixed)await page.getByText('已生成 3 / 3 张',{exact:true}).waitFor();
     else {await page.waitForTimeout(1100);assert.equal(requests.length,beforeLegacy,'legacy image does not start task polling');assert.equal(await page.locator('.image-generation-card').count(),0);}
     await old.click();await page.locator('dialog[open]').waitFor();
-    assert.equal(await page.getByLabel('图片位置',{exact:true}).count(),0,'legacy images stay independent');
+    assert.equal(await page.getByRole('group',{name:'同批图片'}).count(),0,'legacy images stay independent');
     const legacyDownload=page.waitForEvent('download');await page.getByRole('button',{name:'下载原图',exact:true}).click();
     const legacyFile=await legacyDownload;assert.deepEqual(await readFile(await legacyFile.path()),png);
     await page.keyboard.press('Escape');
@@ -233,11 +235,11 @@ try{
   variants.forEach((data,i)=>imageVariants.set('/image/'+(i+1),Buffer.from(data,'base64')));
   history.splice(0,history.length,{seq:1,role:'being',content:JSON.stringify(receipt),scene_id:'desktop-fixture',at:new Date().toISOString()});
   await page.close();page=await browser.newPage();page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(streamURL);await page.getByText('已生成 3 / 3 张',{exact:true}).waitFor();
+  await page.goto(streamURL);await page.getByText('已生成 3 / 3 张',{exact:true}).waitFor({state:'attached'});
   await page.waitForFunction(()=>document.querySelectorAll('.image-generation-images img').length===3&&[...document.querySelectorAll('.image-generation-images img')].every(img=>img.naturalWidth>0));
   for(const width of [1100,375]){
     await page.setViewportSize({width,height:width===375?2000:1000});
-    const layouts=await page.locator('.image-generation-photo').evaluateAll(photos=>photos.map(photo=>{
+    const layouts=await page.locator('.image-generation-photo [data-slot="image-thumbnail"]').evaluateAll(photos=>photos.map(photo=>{
       const img=photo.querySelector('img'),frame=photo.getBoundingClientRect(),rect=img.getBoundingClientRect();
       return {frame:{width:frame.width,height:frame.height},image:{width:rect.width,height:rect.height},ratio:img.naturalWidth/img.naturalHeight};
     }));

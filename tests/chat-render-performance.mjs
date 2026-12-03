@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
   }
   if(url.pathname==='/health')return res.end('OK fixture');
   if(url.pathname.startsWith('/api/attachment-messages/')){const message_id=url.pathname.split('/').at(-1);resources.push(message_id);return json({version:1,message_id,channel:'portal',scene_id:'perf',created_at:Date.now(),delivery_status:'accepted',parts:[{type:'text',text:'row '+parseInt(message_id.slice(4),16)}]});}
-  if(url.pathname.startsWith('/api/image-generations/')){resources.push('generation');return json({id:'gen_perf',client_request_id:'perf',status:'failed',error_code:'fixture',availability:'expired',outputs:[],required_action:null});}
+  if(url.pathname.startsWith('/api/being-service/v1/generations/')){resources.push('generation');return json({id:'gen_perf',client_request_id:'perf',status:'failed',error_code:'fixture',availability:'expired',outputs:[],required_action:null});}
   if(url.pathname==='/api/chat/stream'){for await(const chunk of req){}stream=res;res.writeHead(200,{'Content-Type':'text/event-stream'});emit('meta',{stream_id:'perf-stream'});emit('thinking',{text:'working'});return;}
   if(assets.has(url.pathname)){res.setHeader('Content-Type',url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':'text/html;charset=utf-8');return res.end(assets.get(url.pathname));}
   res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Cache seed</title>');
