@@ -286,6 +286,16 @@ export function ChatView({
   const currentSceneName = sceneName(state.currentScene, state.currentScene, state.sceneNames);
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
   const pendingList = useRef<HTMLDivElement>(null);
+  const removedFileIndex = useRef<number | null>(null);
+  // Restore focus to the updated list before another surface can receive the next click.
+  useLayoutEffect(() => {
+    const index = removedFileIndex.current;
+    if (index === null) return;
+    removedFileIndex.current = null;
+    if (!document.hasFocus()) return;
+    const controls = pendingList.current?.querySelectorAll<HTMLButtonElement>('.pending-file .remove');
+    (controls?.[index] ?? controls?.[index - 1] ?? document.getElementById('input'))?.focus();
+  }, [state.files]);
   const queueTooltipRoot = useRef<HTMLDivElement>(null);
   const pendingImages = state.files.flatMap(file => {
     if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return [];
@@ -928,13 +938,9 @@ export function ChatView({
                             <small className={file.loading ? undefined : 'pending-file-size'} role={file.loading ? 'status' : undefined}>{file.loading ? '正在读取…' : formatBytes(file.size)}</small>
                           </span>
                         </>}
-                      <button className="remove" type="button" aria-label={`移除 ${file.name}`} title="" data-warm-tooltip="移除附件" onClick={event => {
-                        const list = event.currentTarget.closest('#pending-files');
+                      <button className="remove" type="button" aria-label={`移除 ${file.name}`} title="" data-warm-tooltip="移除附件" onClick={() => {
+                        removedFileIndex.current = i;
                         runtime.removePending(i);
-                        requestAnimationFrame(() => {
-                          const controls = list?.querySelectorAll<HTMLButtonElement>('.pending-file .remove');
-                          (controls?.[i] ?? controls?.[i - 1] ?? composer.current)?.focus();
-                        });
                       }}>
                         <Icon name="chat-close" width="14" height="14" />
                       </button>
