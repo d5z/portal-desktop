@@ -42,8 +42,26 @@ export interface WorkGoalFields {
   status: 'active' | 'done';
 }
 
+export interface WorkChatSource { sceneId: string; seq: number }
+
+export interface WorkQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  status: 'open' | 'deferred' | 'answered';
+  answer?: string;
+}
+
+export const workVerdicts = { pass: '通过', fail: '退回', unverified: '未核实' } as const;
+export interface WorkCriterionReview {
+  index: number;
+  verdict: keyof typeof workVerdicts;
+  evidence: string;
+}
+
 export interface WorkGoal extends WorkGoalFields {
   sourceSceneId?: string;
+  chatSource?: WorkChatSource;
   id: string;
   version: number;
   createdAt: number;
@@ -91,6 +109,7 @@ export interface WorkExecutionVersion {
   goalRevision?: WorkGoalRevision;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
+  reviews?: WorkCriterionReview[];
 }
 
 export interface WorkItemFields extends WorkPlanFields {
@@ -115,12 +134,14 @@ export interface WorkAssignee {
 export interface WorkItem extends WorkItemFields {
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
+  chatSource?: WorkChatSource;
   id: string;
   createdAt: number;
   updatedAt: number;
   runIds: string[];
   artifacts: string[];
   notes: { text: string; at: number }[];
+  questions?: WorkQuestion[];
   assignee?: WorkAssignee;
   stageHistory?: { from: WorkStage; to: WorkStage; at: number }[];
   planHistory?: WorkPlanVersion[];
@@ -142,7 +163,9 @@ export interface WorkItem extends WorkItemFields {
 export interface WorkAttentionEntry {
   id: string;
   title: string;
-  stage: 'review' | 'blocked';
+  stage: WorkStage;
+  questions?: WorkQuestion[];
+  deliveryVersion?: number;
   projectId: string;
   project?: string;
   sourceSceneId?: string;
@@ -150,8 +173,22 @@ export interface WorkAttentionEntry {
   latestResultId?: string;
 }
 
+export function workReviewExecution(item: WorkItem | undefined) {
+  const latest = item?.executions?.at(-1);
+  // A successful reviewer produces a report. The user accepts the worker's delivery.
+  if (latest?.status === 'done' && !latest.deliveryVersion)
+    return item?.executions?.filter(run => run.deliveryVersion).at(-1) ?? latest;
+  return latest;
+}
+
+export function workNeedsAttention(item: Pick<WorkItem, 'stage' | 'questions'>, includeDeferred = false) {
+  if (item.stage === 'done' || item.stage === 'cancelled') return false;
+  return item.stage === 'review' || item.stage === 'blocked' ||
+    !!item.questions?.some(q => q.status === 'open' || (includeDeferred && q.status === 'deferred'));
+}
+
 export function workAttentionItems(items: WorkItem[]) {
-  return items.filter((item): item is WorkItem & Pick<WorkAttentionEntry, 'stage'> => item.stage === 'review' || item.stage === 'blocked')
+  return items.filter(item => workNeedsAttention(item, true))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -165,6 +202,17 @@ export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | 
   if (rule?.kind === 'children_done') {
     const children = items.filter(row => row.parentId === item.id);
     if (!children.length || children.some(row => row.stage !== 'done')) return '等待子任务全部验收完成。';
+  }
+}
+
+export function workTaskWait(item: WorkItem, items: WorkItem[]) {
+  if (item.stage === 'done' || item.stage === 'cancelled') return;
+  const question = item.questions?.find(row => row.status === 'open');
+  if (question) return '待你答复 · ' + question.prompt;
+  if (item.stage === 'todo' || item.stage === 'backlog') return workDependencyWait(item, items);
+  if (item.stage === 'review') {
+    const delivery = item.executions?.filter(run => run.deliveryVersion).at(-1);
+    if (delivery) return '待核对交付 v' + delivery.deliveryVersion;
   }
 }
 

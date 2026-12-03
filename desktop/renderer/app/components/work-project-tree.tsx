@@ -2,7 +2,7 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { useState } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import type { WorkProject } from '../../../shared/types';
-import { workTaskOwner, workStages, type WorkItem } from '../../../shared/work';
+import { workNeedsAttention, workTaskOwner, workStages, type WorkItem } from '../../../shared/work';
 import { Icon } from '../../shared/icons/icon';
 import { IconButton } from '../../shared/components/icon-button';
 import { WorkExecutorMark } from './work-executor-mark';
@@ -32,7 +32,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
     </label>
     <nav className={styles.projectTree} aria-label="项目列表">{matches.map(({ project, tasks }) => {
       const running = project.items.filter(task => task.stage === 'in_progress');
-      const attention = project.items.filter(task => task.stage === 'blocked' || task.stage === 'review');
+      const attention = project.items.filter(task => workNeedsAttention(task));
       const filter = !needle && activity?.id === project.id ? activity.stage : undefined;
       const visible = filter === 'running' ? running : filter === 'attention' ? attention : tasks;
       const expanded = needle ? tasks.length > 0 : !!filter || (expandedProjects[project.id] ?? project.items.some(task => task.id === selectedItemId));

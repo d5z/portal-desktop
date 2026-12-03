@@ -858,7 +858,7 @@ export function ChatView({
             curve="bezier" exponential={false} tint="var(--chat-edge-tint)" duration={0} zIndex={2} />
         </>}
 
-        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} willQueue={state.sendWillQueue} close={() => setPeek(undefined)}
+        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} answerQuestion={(id, action, answer) => bridge.answerQuestion(peekTask.id, id, action, answer)} willQueue={state.sendWillQueue} close={() => setPeek(undefined)}
           openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
           send={(message, onAdmission, acceptResult) => {
             releaseAnchor();

@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAttentionEntry, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { workReviewExecution, WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
@@ -64,6 +64,15 @@ export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProje
 
 export type WorkTaskLayout = 'list' | 'board' | 'graph';
 
+export interface WorkSavedView {
+  name: string;
+  query: string;
+  projectId: string;
+  stage: WorkStage | '';
+  priority: WorkItemFields['priority'] | '';
+  layout: WorkTaskLayout;
+}
+
 export class WorkModel extends Store {
   private taskLayouts = new Map<string, WorkTaskLayout>();
   get taskLayout() { return this.taskLayouts.get(this.panel === 'goals' ? this.goalId : this.projectId) || 'list'; }
@@ -81,12 +90,16 @@ export class WorkModel extends Store {
   selectedId = '';
   resultTurnId = '';
   panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' | 'attention' = 'goals';
-  attentionStage: 'all' | WorkAttentionEntry['stage'] = 'all';
+  attentionStage: 'all' | 'questions' | 'review' | 'blocked' | 'deferred' = 'all';
   attentionReturnItem = '';
   private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
   goalId = '';
   itemId = '';
-  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number };
+  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number; draftKey?: string };
+  private manualTaskDrafts = new Map<string, WorkItemFields>();
+  savedViews: WorkSavedView[] = [];
+  taskStage: WorkSavedView['stage'] = '';
+  taskPriority: WorkSavedView['priority'] = '';
   filter = 'all';
   query = '';
   projectId = '';
@@ -201,6 +214,14 @@ export class WorkModel extends Store {
     this.collapsedTaskProjects.clear();
     this.taskStageExpansion.clear();
     this.taskLayouts.clear();
+    this.manualTaskDrafts.clear();
+    this.savedViews = [];
+    try {
+      this.manualTaskDrafts = new Map(JSON.parse(globalThis.localStorage?.getItem('beings:work-drafts:' + endpoint) || '[]'));
+      const views = JSON.parse(globalThis.localStorage?.getItem('beings:work-views:' + endpoint) || '[]');
+      if (Array.isArray(views)) this.savedViews = views;
+    } catch { /* Local preferences may be unavailable during startup. */ }
+    this.taskStage = ''; this.taskPriority = '';
     this.attentionStage = 'all';
     this.attentionReturnItem = '';
     this.requestRevision++; this.selectionRevision++;
@@ -257,7 +278,7 @@ export class WorkModel extends Store {
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importSaving = false; this.changed(); } }
   }
-  selectProject(id: string) { this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
+  selectProject(id: string) { this.taskStage = ''; this.taskPriority = ''; this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
   openGoals(id = '') {
     this.projectId = ''; this.filter = 'all'; this.query = '';
     this.goalId = id;
@@ -371,8 +392,10 @@ export class WorkModel extends Store {
   }
   async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
+    const draftKey = this.itemEditor?.draftKey;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
+      if (draftKey) this.storeItemDraft(draftKey);
       this.itemEditor = undefined;
       await this.refresh();
     }
@@ -388,10 +411,29 @@ export class WorkModel extends Store {
   createItem(defaults: Partial<WorkItemFields> = {}) {
     if (this.panel !== 'items') this.openPanel('items');
     const executor = this.executorChoices.find(agent => agent.id === defaults.executor)?.id || '';
-    this.itemEditor = { id: '', fields: {
+    const draftKey = JSON.stringify([defaults.projectId ?? this.projectId, defaults.parentId || '', defaults.stage || '']);
+    this.itemEditor = { id: '', draftKey, fields: this.manualTaskDrafts.get(draftKey) ?? {
       title: '', description: '', projectId: this.project?.id || '', stage: 'todo',
       priority: 'none', labels: [], dueDate: '', parentId: '', ...defaults, executor,
     } };
+
+    this.changed();
+  }
+  storeItemDraft(key: string, fields?: WorkItemFields) {
+    if (fields) this.manualTaskDrafts.set(key, fields);
+    else this.manualTaskDrafts.delete(key);
+    globalThis.localStorage?.setItem('beings:work-drafts:' + this.endpoint, JSON.stringify([...this.manualTaskDrafts]));
+  }
+  saveViews(views: WorkSavedView[]) {
+    globalThis.localStorage?.setItem('beings:work-views:' + this.endpoint, JSON.stringify(views));
+    this.savedViews = views;
+    this.changed();
+  }
+  keepItemDraft() {
+    const editor = this.itemEditor;
+    if (!editor?.draftKey) return;
+    this.storeItemDraft(editor.draftKey, editor.fields);
+    this.itemEditor = undefined;
     this.changed();
   }
   async acceptDelivery(item: WorkItem, resultId: string) {
@@ -403,7 +445,7 @@ export class WorkModel extends Store {
   }
   async moveItems(ids: string[], stage: WorkStage) {
     const item = stage === 'done' && ids.length === 1 ? this.snapshot?.items?.find(row => row.id === ids[0]) : undefined;
-    const latest = item?.executions?.at(-1);
+    const latest = workReviewExecution(item);
     if (item?.stage === 'review' && latest) return this.acceptDelivery(item, latest.resultId);
     const endpoint = this.endpoint;
     await this.workRequest('items/batch', 'POST', { ids, stage });

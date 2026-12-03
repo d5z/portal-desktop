@@ -322,28 +322,34 @@ function WorkProjectAutomation({ project, work, saving, setSaving, notify, repor
         (control.disabled ? inspector.current?.querySelector<HTMLElement>('[name="reviewer"]') : control)?.focus();
       }} />
     <div className={styles.orchestrationSelectors}>
-      <label>默认执行器<select name="executor" aria-label="默认执行器" value={executorAvailable ? executor : '__unavailable'} disabled={saving} onChange={event => setExecutor(event.target.value)}>
-      {!executorAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
-      <option value="">由 Being 按任务选择</option>
-      {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-      </select></label>
-      <label>默认审核执行器<select name="reviewer" aria-label="默认审核执行器" value={reviewerAvailable ? reviewer : '__unavailable'} disabled={saving} onChange={event => {
-      setReviewer(event.target.value);
-      if (event.target.value === 'being') setCallback(true);
-      if (!event.target.value) setCallback(false);
-    }}>
-      {!reviewerAvailable && <option value="__unavailable" disabled hidden>当前审核执行器不可用</option>}
-      <option value="">人工审核</option>
-      <option value="being" disabled={!callbackAvailable}>Being 自动验收</option>
-      {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-      </select></label>
+      <div>
+        <label>默认执行器<select name="executor" aria-label="默认执行器" value={executorAvailable ? executor : '__unavailable'} disabled={saving} onChange={event => setExecutor(event.target.value)}>
+          {!executorAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
+          <option value="">由 Being 按任务选择</option>
+          {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+        </select></label>
+        <label>执行指令<textarea rows={2} maxLength={1000} disabled={saving} value={workerInstruction} placeholder="每次执行项目任务时需要遵循的要求" onChange={event => setWorkerInstruction(event.target.value)} /></label>
+      </div>
+      <div>
+        <label>默认审核执行器<select name="reviewer" aria-label="默认审核执行器" value={reviewerAvailable ? reviewer : '__unavailable'} disabled={saving} onChange={event => {
+          setReviewer(event.target.value);
+          if (event.target.value === 'being') setCallback(true);
+          if (!event.target.value) setCallback(false);
+        }}>
+          {!reviewerAvailable && <option value="__unavailable" disabled hidden>当前审核执行器不可用</option>}
+          <option value="">人工审核</option>
+          <option value="being" disabled={!callbackAvailable}>Being 自动验收</option>
+          {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+        </select></label>
+        {reviewer && <label>审核指令<textarea value={instruction} required={reviewer !== 'being'} maxLength={1000} rows={2} disabled={saving}
+          placeholder="按验收标准检查交付，列出问题和审核结论" onChange={event => setInstruction(event.target.value)} /></label>}
+      </div>
     </div>
-    <label>执行指令<textarea rows={2} maxLength={1000} disabled={saving} value={workerInstruction} placeholder="每次执行项目任务时需要遵循的要求" onChange={event => setWorkerInstruction(event.target.value)} /></label>
-    {reviewer && <label>审核指令<textarea value={instruction} required={reviewer !== 'being'} maxLength={1000} rows={3} disabled={saving}
-      placeholder="例如：按验收标准检查交付，列出问题和审核结论。" onChange={event => setInstruction(event.target.value)} /></label>}
-    <label className={styles.orchestrationToggle}><input name="return" type="checkbox" aria-describedby="work-orchestration-callback" checked={callback} disabled={saving || reviewer === 'being' || !reviewer || (!callbackAvailable && !callback)}
-      onChange={event => setCallback(event.target.checked)} />编排结束后发送 Portal 回执</label>
-    <p id="work-orchestration-callback" className={styles.hint}>{!callbackAvailable ? '当前 Portal 版本暂不支持编排回执。' : reviewer === 'being' ? '执行器交付后，Portal 会通知 Being 核验本次结果。' : '启用后，新启动的任务会在审核结束后合并回执到来源对话。结案由你确认。'}</p>
+    <div className={styles.orchestrationCallback}>
+      <label className={styles.orchestrationToggle}><input name="return" type="checkbox" aria-describedby="work-orchestration-callback" checked={callback} disabled={saving || reviewer === 'being' || !reviewer || (!callbackAvailable && !callback)}
+        onChange={event => setCallback(event.target.checked)} />编排结束后发送 Portal 回执</label>
+      <p id="work-orchestration-callback" className={styles.hint}>{!callbackAvailable ? '当前 Portal 版本暂不支持编排回执。' : reviewer === 'being' ? '执行器交付后，Portal 会通知 Being 核验本次结果。' : '启用后，新启动的任务会在审核结束后合并回执到来源对话。结案由你确认。'}</p>
+    </div>
   </form>;
 }
 

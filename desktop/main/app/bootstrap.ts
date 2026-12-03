@@ -199,6 +199,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.contactDirectory = signal => town.contactDirectory(signal);
     workNetwork.openCodexThread = openCodexThread;
     workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
+    workNetwork.resolveChatSource = (endpoint, scene, ref, signal) => proxy.workChatSource(endpoint, scene, ref, signal);
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
     workNetwork.onChanged = endpoint => {
       if (endpoint === store.connection?.endpoint) lifecycle.window?.webContents.send('beings:work-changed', endpoint);

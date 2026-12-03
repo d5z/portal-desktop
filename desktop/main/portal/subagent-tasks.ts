@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { redactSubagentText } from './subagent-activity';
@@ -59,9 +59,9 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
     }));
 }
 
-/** Watch the directory, not the inode: Portal atomically replaces ledger.json. No polling. */
+/** Portal publishes task changes by atomically replacing ledger.json. */
 export class SceneTaskObserver {
-  private watcher?: FSWatcher;
+  private watchers: FSWatcher[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private file = '';
   private generation = 0;
@@ -69,38 +69,59 @@ export class SceneTaskObserver {
   async configure(directory?: string) {
     if (!directory) { this.close(); this.file = ''; return []; }
     const file = path.join(directory, 'ledger.json');
-    if (file !== this.file || !this.watcher) {
+    if (file !== this.file || (!this.watchers.length && !this.timer)) {
       this.close(); this.file = file;
-      await this.arm();
+      this.arm();
     }
     return this.read();
   }
-  private async arm() {
+  private arm() {
     const generation = this.generation;
-    let directory = path.dirname(this.file);
-    while (directory !== path.dirname(directory)) {
-      try { await stat(directory); break; } catch { directory = path.dirname(directory); }
+    const refresh = (delay: number) => {
+      if (this.timer || generation !== this.generation) return;
+      this.timer = setTimeout(async () => {
+        this.timer = undefined;
+        const previouslyWatching = this.watchers.length > 0;
+        for (const watcher of this.watchers.splice(0)) watcher.close();
+        this.arm();
+        if (!previouslyWatching && !this.watchers.length) return;
+        const tasks = await this.read();
+        if (generation === this.generation) this.publish(tasks);
+      }, delay);
+      this.timer.unref();
+    };
+    // macOS directory events can miss the first rename in a newly created state
+    // directory. Watch the file itself and attach to its replacement before reading.
+    let target = process.platform === 'darwin' ? this.file : path.dirname(this.file);
+    for (;;) {
+      try {
+        // Directory events also carry task-*.jsonl activity between ledger changes.
+        for (const entry of target === this.file ? [target, path.dirname(target)] : [target]) {
+          const watcher = watch(entry, () => refresh(80));
+          this.watchers.push(watcher.on('error', () => refresh(80)));
+        }
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return;
+        if (target === this.file) {
+          // The first run may create the ledger after the desktop is connected.
+          refresh(500);
+          return;
+        }
+        const parent = path.dirname(target);
+        if (parent === target) return;
+        target = parent;
+      }
     }
-    if (generation !== this.generation) return;
-    try {
-      this.watcher = watch(directory, () => {
-        if (this.timer) return;
-        this.timer = setTimeout(async () => {
-          this.timer = undefined;
-          if (generation !== this.generation) return;
-          this.watcher?.close(); this.watcher = undefined;
-          await this.arm();
-          const tasks = await this.read();
-          if (generation === this.generation) this.publish(tasks);
-        }, 80);
-      });
-      this.watcher.on('error', () => { this.watcher?.close(); this.watcher = undefined; });
-    } catch { /* Read-only snapshot remains available. */ }
   }
   async read() {
     try {
       return publicSceneTasks(JSON.parse(await readFile(this.file, 'utf8')), this.scenes(), this.secrets());
     } catch { return []; }
   }
-  close() { this.generation++; clearTimeout(this.timer); this.timer = undefined; this.watcher?.close(); this.watcher = undefined; }
+  close() {
+    this.generation++;
+    clearTimeout(this.timer); this.timer = undefined;
+    for (const watcher of this.watchers.splice(0)) watcher.close();
+  }
 }

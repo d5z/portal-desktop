@@ -30,6 +30,12 @@ export interface WorkData {
   since: number;
 }
 
+export function linkWorkChatSource(target: Pick<WorkItem, 'sourceSceneId' | 'chatSource'>, source: WorkItem['chatSource']) {
+  if (!source || (target.sourceSceneId && target.sourceSceneId !== source.sceneId)) return;
+  target.chatSource ??= source;
+  target.sourceSceneId ??= target.chatSource.sceneId;
+}
+
 export function managedNativeSessions(data: WorkData) {
   const runs = [...data.items.flatMap(item => item.runIds), ...(data.removedItemRunIds || [])];
   return new Set([...(data.nativeSessionIds || []), ...runs.filter(id => id.startsWith('agent_'))]);
@@ -119,6 +125,9 @@ export class WorkItems {
             if (item.runGoals) delete item.runGoals.undefined;
           }
         }
+        for (const row of [...saved.items, ...(saved.goals || [])]) {
+          if (row.chatSource && !row.sourceSceneId) row.sourceSceneId = row.chatSource.sceneId;
+        }
         return saved;
       }, error => {
         if (error.code !== 'ENOENT') throw error;
@@ -160,7 +169,7 @@ export class WorkItems {
       return id;
     });
   }
-  saveGoal(endpoint: string, id: string | undefined, input: unknown, source?: WorkSplitSource, sceneId?: string) {
+  saveGoal(endpoint: string, id: string | undefined, input: unknown, source?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource']) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AgentError('请提交目标属性。', 400);
     return this.update(endpoint, data => {
       const goals = data.goals ??= [];
@@ -185,17 +194,18 @@ export class WorkItems {
         if (goal.title !== criteria.title || goal.outcome !== criteria.outcome || JSON.stringify(goal.acceptanceCriteria) !== JSON.stringify(criteria.acceptanceCriteria))
           goal.history.push({ ...criteria, version: ++goal.version, at });
         linkWorkSplit(data, source, goal.id);
+        linkWorkChatSource(goal, chatSource);
         Object.assign(goal, criteria, { status, updatedAt: at });
         return goal;
       }
-      const created = { ...criteria, status, ...(sceneId && { sourceSceneId: sceneId }), id: 'goal_' + randomUUID(), version: 1,
+      const created = { ...criteria, status, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id: 'goal_' + randomUUID(), version: 1,
         createdAt: at, updatedAt: at, history: [{ ...criteria, version: 1, at }] };
       linkWorkSplit(data, source, created.id);
       goals.push(created);
       return created;
     });
   }
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string) {
+  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource']) {
     return this.update(endpoint, data => {
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
@@ -203,7 +213,7 @@ export class WorkItems {
       const id = 'work_' + randomUUID();
       const excerpt = linkWorkSplit(data, split, id);
       if (excerpt) fields = { ...fields, confirmedExcerpt: excerpt };
-      const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), id, createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
+      const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id, createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],
         planHistory: [workPlanVersion(fields, 1, now, source)] };
       data.items.push(item);
       return item;

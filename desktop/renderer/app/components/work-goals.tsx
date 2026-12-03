@@ -3,7 +3,7 @@ import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Icon } from '../../shared/icons/icon';
-import { workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
+import { workTaskWait, workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { beingMonogram } from '../lib/being-monogram';
@@ -15,7 +15,8 @@ import { WorkStageMark } from './work-stage-mark';
 import { WorkTaskBoard } from './work-task-board';
 import styles from './work.module.scss';
 
-export function WorkGoalsPanel({ work, beingName, beingId, children, projects, addDirectory, discuss, plan, openCanvas, delegate, toastError }: {
+export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addDirectory, discuss, plan, openCanvas, delegate, toastError }: {
+  openSource: (scene: string, seq?: number) => void;
   work: WorkModel;
   children: ReactNode;
   beingName: string;
@@ -95,6 +96,9 @@ export function WorkGoalsPanel({ work, beingName, beingId, children, projects, a
               <WorkStateText value={progress(goalProjects).label} /><span>目标 v{goal.version}</span>
             </div>
             <div className={styles.goalActions}>
+              {(goal.chatSource || goal.sourceSceneId) && <button type="button" onClick={() => openSource(goal.chatSource?.sceneId || goal.sourceSceneId!, goal.chatSource?.seq)}>
+                {goal.chatSource ? '查看原消息' : '打开来源对话'}
+              </button>}
               <button type="button" className={styles.primaryButton} onClick={() => plan(goal)}>让 Being 编排</button>
               <button type="button" onClick={() => discuss(goal, stage)}>与 Being 一起看</button>
             </div>
@@ -136,7 +140,7 @@ export function WorkGoalsPanel({ work, beingName, beingId, children, projects, a
               <span>{workCompletion(project.items).label}</span>
               <button type="button" aria-label={`让 Being 在 ${project.name} 中安排任务`} onClick={() => delegate(project)}>让 Being 安排</button>
               {!!visible.length && <ul aria-label={`${project.name}的任务`} className={styles.taskList}>
-                {visible.map(item => <WorkTaskRow key={item.id} item={item} rules={project.rules}
+                {visible.map(item => <WorkTaskRow key={item.id} item={item} rules={project.rules} notice={workTaskWait(item, project.items)}
                   parentTitle={item.parentId ? project.items.find(parent => parent.id === item.parentId)?.title : undefined}
                   onClick={() => work.select(item.id)} />)}
               </ul>}

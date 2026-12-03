@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { SceneTaskObserver, publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
@@ -99,15 +99,36 @@ it('observes atomic ledger replacement without polling and stops on dispose', as
   try {
     await writeFile(path.join(directory,'ledger.json'),JSON.stringify({tasks:[task]}));
     expect((await observer.configure(directory))[0].status).toBe('running');
-    await writeFile(path.join(directory,'ledger.tmp'),JSON.stringify({tasks:[{...task,status:'done',ended_ms:20}]}));
-    await rename(path.join(directory,'ledger.tmp'),path.join(directory,'ledger.json'));
-    // OS file events can be coalesced/delayed on busy hosted macOS runners;
-    // this checks event-driven delivery, not a one-second latency budget.
-    await vi.waitFor(()=>expect(listener).toHaveBeenCalledWith([expect.objectContaining({status:'done'})]), { timeout: 3000 });
+    for (const status of ['done', 'running', 'cancelled']) {
+      listener.mockClear();
+      await writeFile(path.join(directory,'ledger.tmp'),JSON.stringify({tasks:[{...task,status}]}));
+      await rename(path.join(directory,'ledger.tmp'),path.join(directory,'ledger.json'));
+      await vi.waitFor(()=>expect(listener).toHaveBeenCalledWith([expect.objectContaining({status})]), { timeout: 3000 });
+      if (status === 'running') {
+        listener.mockClear();
+        await writeFile(path.join(directory,'task-task1.jsonl'),JSON.stringify({kind:'message',output:'仍在执行'}) + '\n');
+        await vi.waitFor(()=>expect(listener).toHaveBeenCalledWith([expect.objectContaining({status})]), { timeout: 3000 });
+      }
+    }
     observer.close(); listener.mockClear();
     await writeFile(path.join(directory,'ledger.json'),'{}');
     await new Promise(resolve=>setTimeout(resolve,150)); expect(listener).not.toHaveBeenCalled();
   } finally { observer.close(); await rm(directory,{recursive:true,force:true}); }
+});
+it('publishes the first task when the Portal creates its state directory after subscription', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(),'scene-task-startup-'));
+  const directory = path.join(root,'state');
+  const listener = vi.fn();
+  const observer = new SceneTaskObserver(listener,()=>new Set(['a']));
+  try {
+    expect(await observer.configure(directory)).toEqual([]);
+    await mkdir(directory);
+    await writeFile(path.join(directory,'ledger.tmp'),JSON.stringify({tasks:[
+      {task_id:'sub_first',scene_id:'a',status:'running',created_ms:10},
+    ]}));
+    await rename(path.join(directory,'ledger.tmp'),path.join(directory,'ledger.json'));
+    await vi.waitFor(()=>expect(listener).toHaveBeenCalledWith([expect.objectContaining({id:'sub_first',status:'running'})]), {timeout:3000});
+  } finally { observer.close(); await rm(root,{recursive:true,force:true}); }
 });
 it('keeps wire metadata intact but splits the terminal Desktop hint for display',()=>{
   const hint='当前输入属于 scene_id="b"。本客户端其他场景尚在处理或等待回复：\n[{"scene_id":"a"}]';
@@ -484,4 +505,23 @@ it('follows the new branches of a named goal before and after the dispatch recei
   expect(currentWorkContext(progress, [request], 'main')).toMatchObject(expected);
   expect(currentWorkContext(progress, [request, { ...request, id: 'reply', role: 'being', text: '两项已派发。' }], 'main')).toMatchObject(expected);
   expect(currentWorkContext(progress, [{ ...request, createdAt: 120 }], 'main')).toBeUndefined();
+});
+
+it('tracks a directly created goal when its reply links just one of its tasks', () => {
+  const source = { sceneId: 'main', seq: 3 };
+  const goal = { id: 'goal_a', title: '旧书交换会', stage: 'in_progress', createdAt: 101, chatSource: source } as const;
+  const task = { ...goal, goalId: goal.id, id: 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279', title: '签到', createdAt: 102 };
+  const request = { kind: 'message', role: 'user', sceneId: source.sceneId, id: 'direct', createdAt: 100, historySeq: source.seq,
+    timestamp: '', label: '', streaming: false, consecutive: false, text: '按这三项建吧。' } as const;
+  const reply = { ...request, role: 'being', id: 'receipt', createdAt: 104, historySeq: 4, text: '请确认[签到](beings://work/' + task.id + ')的地点。' } as const;
+  const progress = { records: [], targets: [goal, task, { ...task, id: 'work_guide', title: '现场指南' }] };
+  const messages = [request, reply];
+  expect(currentWorkContext(progress, messages, 'main')?.id).toBe(goal.id);
+  expect(currentWorkContext(progress, [{...request,historySeq:undefined}, reply], 'main')?.id).toBe(goal.id);
+  expect(currentWorkContext(progress, [{...request,historySeq:8}, reply], 'main')?.id).toBe(task.id);
+  expect(currentWorkContext(progress, [{...request,text:'继续 [@签到](beings://work/'+task.id+'#continue)'},reply], 'main')?.id).toBe(task.id);
+  for (const targets of [
+    [task,{...goal,createdAt:80}], [task,{...goal,chatSource:{sceneId:'other',seq:3}}],
+    [task,{...goal,chatSource:{sceneId:'main',seq:2}}], [...progress.targets,{...goal,id:'goal_b'}],
+  ]) expect(currentWorkContext({records:[],targets}, messages, 'main')?.id).toBe(task.id);
 });

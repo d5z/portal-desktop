@@ -24,6 +24,9 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const steps = targets.filter(row => row.id.startsWith('work_') && (!stepIds || stepIds.includes(row.id)));
   const pendingSteps = steps.some(row => row.stage !== 'done' && row.stage !== 'cancelled');
   const task = goal?.stage === 'done' && !pendingSteps ? goal : steps.reduce<typeof goal>((current, next) => {
+    const pendingAnswer = next.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(next.stage);
+    const currentAnswer = current?.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(current.stage);
+    if (current && !!pendingAnswer !== !!currentAnswer) return pendingAnswer ? next : current;
     if (current && focusOrder[current.stage] !== focusOrder[next.stage]) return focusOrder[next.stage] > focusOrder[current.stage] ? next : current;
     const at = Math.max(next.history?.at(-1)?.at || 0, next.result?.at || 0);
     const last = Math.max(current?.history?.at(-1)?.at || 0, current?.result?.at || 0);
@@ -60,7 +63,8 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   if (closed || !task || (!ongoing && !followed.current && !stepIds?.length)) return null;
   const reviewer = task.execution?.reviewer;
   const delivered = task.stage === 'review' || task.stage === 'done';
-  const summary = task.stage === 'blocked' ? task.decision : delivered && task.result?.files.length
+  const question = !['done', 'cancelled'].includes(task.stage) && task.questions?.find(q => q.status === 'open');
+  const summary = question ? question.prompt : task.stage === 'blocked' ? task.decision : delivered && task.result?.files.length
     ? '交付文件 · ' + task.result.files.map(file => file.name).join('、') : undefined;
   const completion = workCompletion(steps);
   const goalState = goal?.stage === 'done' ? '已结项' : '已创建';
@@ -75,6 +79,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     else if (task.stage === 'blocked' && attention > sameStage) compact = attention + ' 项待判断';
     else compact = sameStage + ' 项' + stageLabel;
   }
+  if (question) compact = '待你答复';
   const navigate = (id: string, action: (id: string) => void) => {
     panel.current?.hidePopover();
     action(id);
@@ -103,7 +108,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
         {task.execution?.branch && <small className={styles.summary} title={task.execution.branch}>分支 · {task.execution.branch}</small>}
         {summary && <p className={styles.summary}>{summary}</p>}
         <div className={styles.intervention}>
-          {task !== goal && <button type="button" onClick={() => navigate(task.id, intervene)}>{task.stage === 'review' ? '审核交付' : '处理任务'}</button>}
+          {task !== goal && <button type="button" onClick={() => navigate(task.id, intervene)}>{question ? '答复问题' : task.stage === 'review' ? '审核交付' : '处理任务'}</button>}
           {goal && <button type="button" onClick={() => navigate(goal.id, intervene)}>补充目标</button>}
         </div>
       </div>

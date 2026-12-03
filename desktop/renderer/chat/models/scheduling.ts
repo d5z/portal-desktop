@@ -139,8 +139,19 @@ export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[
       }
     }
     // A direct creation without a plan can be identified by Being's receipt for this turn.
-    reference = replyIds.find(id => progress.targets.some(target => target.id === id && target.createdAt >= (message.createdAt ?? Infinity)));
-    reference ??= composerWorkReferences(message.text).find(ref => progress.targets.some(task => task.id === ref.id))?.id;
+    const requestedAt = message.createdAt ?? Infinity;
+    const created = replyIds.map(id => progress.targets.find(target => target.id === id))
+      .find(target => target && target.createdAt >= requestedAt);
+    const addressed = composerWorkReferences(message.text).find(ref => progress.targets.some(task => task.id === ref.id));
+    reference = created?.id ?? addressed?.id;
+    // A reply can link just the first task of a goal created by this same request.
+    const source = created?.chatSource;
+    if (!addressed && created?.goalId && source && source.sceneId === sceneId &&
+        (!message.historySeq || message.historySeq === source.seq) && created.createdAt < nextTurnAt) {
+      const goals = progress.targets.filter(row => row.id.startsWith('goal_') && row.chatSource?.sceneId === source.sceneId &&
+        row.chatSource.seq === source.seq && row.createdAt >= requestedAt && row.createdAt < nextTurnAt);
+      if (goals.length === 1 && goals[0].id === created.goalId) reference = goals[0].id;
+    }
     if (!reference && message.createdAt !== undefined) {
       // A direct request can name its task before Being returns a clickable receipt.
       const requestedAt = message.createdAt;

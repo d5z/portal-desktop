@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import type { AppModel } from '../models/app';
 import type { SceneTask, SubagentStep, WorkProject } from '../../../shared/types';
-import { workAttentionItems, workStages, type WorkAssignee, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
+import { workNeedsAttention, workStages, type WorkAssignee, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
 import { workImageAccept } from '../../../shared/work-attachments';
 import { workTaskList, workActive, workStatus, workTurnRequest } from '../models/work';
 import { useModel } from '../../shared/hooks/use-model';
@@ -199,7 +199,7 @@ export function Work({ app }: { app: AppModel }) {
   const goalView = work.panel === 'goals' && !work.importing;
   const artifactsView = work.panel === 'artifacts';
   const attentionView = work.panel === 'attention' && !work.importing;
-  const attentionCount = useMemo(() => workAttentionItems(work.snapshot?.items || []).length, [work.snapshot?.items]);
+  const attentionCount = useMemo(() => (work.snapshot?.items || []).filter(item => workNeedsAttention(item)).length, [work.snapshot?.items]);
   const goalContext = goalView ? work.goal : work.panel === 'results' || artifactsView || attentionView || work.importing ? undefined
     : work.goalForProject(work.creating ? work.newProjectId : selectedProjectId || work.projectId);
   const hasStructuredPlan = !!(goalContext || selectedItem?.goal || selectedItem?.specification || selectedItem?.acceptanceCriteria?.length);
@@ -426,6 +426,7 @@ export function Work({ app }: { app: AppModel }) {
   const delegate = (target = project) => app.run(() => app.draftWorkMessage(target
     ? `帮我在 ${workDraftLink(target.name, target.id, { kind: 'project' })} 创建一个任务：`
     : '/work 帮我创建一个任务：'));
+  const openSource = (scene: string, seq?: number) => void app.run(() => app.changeChatSession("select", scene, seq));
   const planningTarget = selectedItem || (goalView ? work.goal : undefined);
   const planWithBeing = (target: WorkItem | WorkGoal) => app.run(() => app.draftWorkMessage(
     `/work 帮我为 ${workDraftLink(target.title, target.id, { kind: 'plan' })} 安排执行步骤和验收。`,
@@ -542,7 +543,7 @@ export function Work({ app }: { app: AppModel }) {
   const attention = <WorkAttention key={work.endpoint} work={work} api={app.api}
     discuss={item => void app.run(() => app.draftWorkMessage(
       beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
-    discussAll={stage => void app.run(() => app.draftWorkMessage(`/work 帮我看看各项目${stage ? workStages[stage] : '待审核和已阻塞'}的任务，哪些需要我决定？`))} />;
+    discussAll={prompt => void app.run(() => app.draftWorkMessage('/work ' + prompt))} />;
   return <div className={styles.work} ref={rootRef} onKeyDown={event => {
     if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented) {
       event.preventDefault();
@@ -582,7 +583,10 @@ export function Work({ app }: { app: AppModel }) {
             <Icon name="lucide-refresh-cw" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </IconButton>}
         {endpoint && taskOverview && <div className={styles.taskActions}>
-          <IconButton label="让 Being 安排" className={`${styles.delegate} ${styles.primaryButton}`} onClick={() => void delegate()}>
+          <IconButton label="手动新建任务" aria-haspopup="dialog" onClick={() => work.createItem()}>
+            <Icon name="chat-plus" width="16" height="16" /><span>新建任务</span>
+          </IconButton>
+          <IconButton label="让 Being 安排" className={styles.primaryButton} onClick={() => void delegate()}>
             <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>让 Being 安排</span>
           </IconButton>
         </div>}
@@ -614,9 +618,6 @@ export function Work({ app }: { app: AppModel }) {
             {selected && <button type="button" disabled={work.detailLoading} onClick={conversationItem ? () => void app.run(() => discussItem(conversationItem)) : share}>
               <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
               {conversationItem ? beingTaskActions[conversationItem.stage].label : '与 Being 一起看'}
-            </button>}
-            {taskOverview && <button type="button" aria-haspopup="dialog" onClick={() => work.createItem()}>
-              <Icon name="chat-plus" width="16" height="16" />手动新建任务
             </button>}
             {overview ? !project?.goalId && <button type="button" onClick={() => navigateSidebar(() => work.startNew(project?.id))}>
               <Icon name="chat-plus" width="16" height="16" />新建执行会话
@@ -675,7 +676,7 @@ export function Work({ app }: { app: AppModel }) {
       <section className={styles.detail} aria-label="工作对话" inert={compact && sidebarOpen}>
         {work.loading && !work.snapshot && (!goalView || work.goalId) ? <div className={styles.empty}><p role="status">正在读取事项…</p></div>
           : attentionView ? <div className={styles.itemsPanel}>{attention}</div>
-          : goalView ? <WorkGoalsPanel key={work.endpoint + work.goalId} work={work} projects={goalProjects}
+          : goalView ? <WorkGoalsPanel openSource={openSource} key={work.endpoint + work.goalId} work={work} projects={goalProjects}
             beingId={beingId} beingName={town.displayName?.trim() || beingId || 'Being'}
             addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
             delegate={project => void delegate(project)} toastError={app.toastError}>{attention}</WorkGoalsPanel>
@@ -683,10 +684,17 @@ export function Work({ app }: { app: AppModel }) {
             openSource={(taskId, resultId) => work.select(taskId, resultId)} />
           : managing ? <div className={styles.sessionLayout}>
           {managedChat && sessionChat}
-          <WorkItemsPanel key={work.endpoint} work={work} listedTasks={listedTasks} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
+          <WorkItemsPanel openSource={openSource} key={work.endpoint} work={work} listedTasks={listedTasks} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
             beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
             plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={row => row.id.startsWith('sub_') ? sessionMenuProps(row.id, row.title) : taskMenuProps(row)}
             shareStatus={item => setSharing({ itemId: item.id, endpoint })}
+            draftRework={(threadId, message) => {
+              const draft = work.drafts[threadId] || '';
+              if (!draft.includes(message)) work.drafts[threadId] = [draft, message].filter(Boolean).join('\n\n');
+              setDetailsItemId('');
+              work.select(threadId);
+              requestAnimationFrame(() => composerRef.current?.focus());
+            }}
             inConversation={managedChat} showDetails={showTaskDetails} closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />
         </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>
           {project && <p className={styles.overviewDirectory}><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{project.directory}</p>}

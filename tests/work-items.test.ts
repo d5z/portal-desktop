@@ -211,6 +211,16 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect((await request('work/attention', 'GET', undefined, { 'X-Being-Endpoint': 'other' })).status).toBe(409);
     expect(await attention.json()).toEqual(JSON.parse(await network.context('attention')));
     expect((await (await request(`work/items/${item.id}`)).json()).stage).toBe('review');
+    const criterionPath = itemPath + '/criteria';
+    const check = { resultId: v2.resultId, planVersion: v2.planVersion, index: 0, verdict: 'fail', evidence: '搜索无匹配结果时为空白' };
+    expect((await request(criterionPath, 'POST', { ...check, resultId: v1.resultId })).status).toBe(409);
+    expect((await request(criterionPath, 'POST', { ...check, planVersion: 1 })).status).toBe(409);
+    expect((await request(criterionPath, 'POST', { ...check, index: 3 })).status).toBe(400);
+    expect((await request(criterionPath, 'POST', { ...check, evidence: ' ' })).status).toBe(400);
+    expect((await request(criterionPath, 'POST', check)).status).toBe(200);
+    expect((await request(acceptance, 'POST', accept)).status).toBe(409);
+    expect((await request('work/items/batch', 'POST', { ids: [item.id], stage: 'done' })).status).toBe(409);
+    expect((await request(criterionPath, 'POST', { ...check, verdict: 'pass', evidence: '在 390px 窗口已显示空态说明' })).status).toBe(200);
     const [accepted, repeat] = await Promise.all([
       request(acceptance, 'POST', accept),
       network.context('accept ' + JSON.stringify({ item_id: item.id, ...accept }), undefined, 'scene').then(JSON.parse),
@@ -851,6 +861,17 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(workflowCallbacks).toHaveLength(2);
     expect(workflowCallbacks[1]).toEqual(workflowCallbacks[0]);
     expect((await getFlow()).workflow?.callback).toEqual({ delivered: true });
+    const [delivery, reviewReport] = completedFlow.executions!;
+    const reviewProgress = await (await retry.handle(new Request('beings://desktop/api/work/progress', {
+      headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': 'scene' },
+    }))).json();
+    expect(reviewProgress.targets.find((target: { id: string }) => target.id === flow.id)?.result).toMatchObject({ id: delivery.resultId, summary: expect.stringContaining('Worker delivery') });
+    const acceptance = (resultId: string) => retry.handle(new Request(`beings://desktop/api/work/items/${flow.id}/acceptance`, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resultId, expectedVersion: completedFlow.planHistory!.at(-1)!.version }),
+    }));
+    expect((await acceptance(reviewReport.resultId)).status).toBe(409);
+    expect(await (await acceptance(delivery.resultId)).json()).toMatchObject({ stage: 'done', acceptedDeliveryVersion: 1, resultId: delivery.resultId });
 
     const failed = JSON.parse(await retry.context('create ' + JSON.stringify({ ...fields, title: 'Failed worker', executor: 'codex' })));
     await retry.context('run ' + JSON.stringify({ item_id: failed.id }), undefined, 'scene');
@@ -1042,6 +1063,27 @@ it('restores independent chat split choices and task progress after restart, inc
     expect((await restored.snapshot()).items).toMatchObject([{ confirmedExcerpt: { splitId: refs[0], text: '先做产品首页' } }]);
     const revised = JSON.parse(await restored.context('update ' + JSON.stringify({ ...item, item_id: item.id, splitRef: refs[1], quote: '交付首页' }), undefined, 'main'));
     expect(revised.planHistory.map((plan: WorkItem) => plan.confirmedExcerpt?.text)).toEqual(['先做产品首页', '交付首页']);
+
+    const manual = JSON.parse(await restored.context('create {"title":"主持人签到"}'));
+    const goal = JSON.parse(await restored.context('create-goal {"title":"举办开放日","outcome":"记录来宾","status":"active","acceptanceCriteria":[]}'));
+    const sourceRef = 'b6b093af-50a2-4fc2-a2ca-ecab65d5c12d';
+    restored.resolveChatSource = async (_endpoint, sceneId) => ({ sceneId, seq: 42 });
+    await restored.context('update ' + JSON.stringify({ item_id: manual.id, sourceRef }), undefined, 'planning');
+    await restored.context('update-goal ' + JSON.stringify({ goal_id: goal.id, sourceRef }), undefined, 'planning');
+    const question = JSON.parse(await restored.context('ask ' + JSON.stringify({ item_id: manual.id, prompt: '开场时间？' }), undefined, 'planning'));
+    const reopened = open();
+    const planning = JSON.parse(await reopened.context('progress', undefined, 'planning'));
+    expect(planning.targets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: manual.id, sourceSceneId: 'planning', questions: [question] }),
+      expect.objectContaining({ id: goal.id, sourceSceneId: 'planning' }),
+    ]));
+    const answers = await Promise.all(['09:00', '10:00'].map(answer => reopened.handle(new Request(`beings://desktop/api/work/items/${manual.id}/questions`, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: question.id, action: 'answer', answer }),
+    }))));
+    expect(answers.map(response => response.status).sort()).toEqual([200, 409]);
+    const savedAnswer = await answers.find(response => response.ok)!.json();
+    expect(JSON.parse(await open().context('item ' + JSON.stringify({ item_id: manual.id }))).questions).toEqual([savedAnswer]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

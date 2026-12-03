@@ -447,6 +447,42 @@ review: try {
   const layoutLink=receipt.locator('[data-work-task]').filter({hasText:'检查布局'});
   await compose.click();
   await detail.waitFor({state:'hidden'});
+  const question = await application.evaluate(async (_,scene) => {
+    const {work,homeTask} = globalThis.fixture;
+    return JSON.parse(await work.context('ask '+JSON.stringify({item_id:homeTask.id,
+      prompt:'首页先展示哪个案例？',options:['滨江剧院','山谷图书馆']}),undefined,scene));
+  },original);
+  const questionToggle = dock.getByRole('button',{name:'任务进度，D5 官网可预览，待你答复'});
+  await questionToggle.click();
+  await detail.getByText(question.prompt,{exact:true}).waitFor();
+  await detail.getByRole('button',{name:'答复问题'}).click();
+  const questionPreview = chat.getByRole('dialog',{name:'任务小窗'});
+  const questionCard = questionPreview.getByRole('region',{name:question.prompt});
+  const homeItemId = await application.evaluate(() => globalThis.fixture.homeTask.id);
+  const questionResponse = () => page.waitForResponse(response =>
+    response.url() === 'beings://desktop/api/work/items/'+homeItemId+'/questions' && response.request().method() === 'POST');
+  assert(await questionCard.getByRole('button',{name:'提交答复'}).isDisabled());
+  const deferral = questionResponse();
+  await questionCard.getByRole('button',{name:'暂缓'}).click();
+  const deferred = await deferral;
+  assert.equal(deferred.status(),200);
+  assert.equal((await deferred.json()).status,'deferred');
+  await questionCard.getByRole('button',{name:'继续处理'}).click();
+  await questionCard.getByRole('button',{name:'滨江剧院'}).click();
+  assert.equal(await questionCard.getByLabel('你的答复').inputValue(),'滨江剧院');
+  await questionCard.getByLabel('你的答复').fill('滨江剧院，先放夜景图');
+  await frame.evaluate(el=>{el.style.width='320px';});
+  assert(await questionCard.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await questionPreview.screenshot({path:'test-results/work/d5-chat-question-narrow.png'});
+  await frame.evaluate((el,width)=>{el.style.width=width;},frameWidth);
+  const answered = questionResponse();
+  await questionCard.getByLabel('你的答复').press('Enter');
+  const answer = await answered;
+  assert.equal(answer.status(),200);
+  assert.deepEqual(answer.request().postDataJSON(),{id:question.id,action:'answer',answer:'滨江剧院，先放夜景图'});
+  await questionCard.getByText('已答复 · 滨江剧院，先放夜景图').waitFor();
+  await questionPreview.getByRole('button',{name:'关闭任务小窗'}).click();
+  assert.equal(await compose.innerText(),'保留我的下一条草稿');
   await toggle.click();
   await dock.getByRole('button',{name:'补充目标'}).click();
   const goalPreview=chat.getByRole('dialog',{name:'目标小窗'});
@@ -466,13 +502,33 @@ review: try {
   await application.evaluate(async (_,scene)=>{
     const {work,splitTask}=globalThis.fixture;
     await work.items.update('https://fixture.test/being',data=>{
-      data.results.push({id:'layout:result',taskId:'sub_layout',sceneId:scene,workItemId:splitTask.id,executor:'internal',
-        status:'done',at:Date.now(),title:'布局检查',summary:'手机端和桌面端均可预览，等待验收。',files:[]});
+      const item=data.items.find(row=>row.id===splitTask.id);
+      const worker={id:'layout:result',taskId:'sub_layout',sceneId:scene,workItemId:item.id,executor:'internal',
+        status:'done',at:Date.now(),title:'布局检查',summary:'手机端和桌面端均可预览，等待验收。',files:[],planVersion:1,deliveryVersion:1};
+      const reviewer={...worker,id:'layout:review',taskId:'sub_review',at:worker.at+1,
+        title:'自动审核',summary:'请用户核对移动端截图。',deliveryVersion:undefined};
+      data.results.push(worker,reviewer);
+      item.executions=[worker,reviewer].map(({id,taskId,at,executor,status,planVersion,deliveryVersion})=>({
+        resultId:id,taskId,at,executor,status,planVersion,deliveryVersion,
+      }));
+      item.executions[0].reviews=[{index:0,verdict:'unverified',evidence:'等待移动端截图。'}];
+      item.workflow={workerTaskId:worker.taskId,reviewTaskId:reviewer.taskId,sceneId:scene,callback:{delivered:true}};
     });
     await work.context('update '+JSON.stringify({...splitTask,item_id:splitTask.id,stage:'review'}),undefined,scene);
   },original);
   await peek.getByRole('button',{name:'核对交付'}).waitFor();
   await peek.getByText('手机端和桌面端均可预览，等待验收。').waitFor();
+  await peek.getByText('1 项退回或未核实，可在事项中复核。').waitFor();
+  assert(await peek.getByRole('button',{name:'验收通过',exact:true}).isDisabled());
+  const verdict = await page.evaluate(async id=>{
+    const response=await fetch('beings://desktop/api/work/items/'+id+'/criteria',{
+      method:'POST',headers:{'X-Being-Endpoint':'https://fixture.test/being','Content-Type':'application/json'},
+      body:JSON.stringify({resultId:'layout:result',planVersion:1,index:0,verdict:'pass',evidence:'核对了手机预览。'}),
+    });
+    return response.status;
+  },checkId);
+  assert.equal(verdict,200);
+  await peek.getByRole('button',{name:'验收通过',exact:true,disabled:false}).waitFor();
   const beingProgress=await application.evaluate(async (_,scene)=>JSON.parse(await globalThis.fixture.work.context('progress',undefined,scene)),original);
   assert.equal(beingProgress.targets.find(task=>task.id===checkId).result.id,'layout:result');
   const obsolete=await page.evaluate(async id=>{

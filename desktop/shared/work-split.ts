@@ -27,12 +27,15 @@ export interface WorkSplitView extends Pick<WorkSplitRecord, 'id' | 'title' | 'b
 export interface WorkTaskOverview extends WorkSplitTarget {
   goalId?: string;
   sourceSceneId?: string;
+  chatSource?: WorkItem['chatSource'];
   project?: string;
   parent?: string;
   execution?: { branch?: string; runId?: string; reviewer?: string; reviewing: boolean };
   description?: string;
   criteria?: string[];
+  unresolvedChecks?: number;
   decision?: string;
+  questions?: WorkItem['questions'];
   waitingFor?: string;
   deliveries?: { id: string; at: number }[];
   result?: Pick<WorkResult, 'id' | 'at' | 'status' | 'summary'> & { files: Pick<WorkDeliveryFile, 'name' | 'path'>[] };
@@ -87,6 +90,7 @@ export const workPlanningInstructions = [
   '提交时以用户最终编辑的名称、预期结果、已选步骤和验收项为准。先核对已有目标和任务，再用 @work 创建或更新，将执行指令、依赖和验收条件写入事项。保留必选/可选、通过条件及验证方式；指定人工确认的项目交给用户验收。',
   '计划可含 reviewer 字段，human 为人工验收，being 为 Being 自动验收，其余为审核执行器 ID。中间步骤也可以分别委派。',
   '交付物要能从事项的版本记录中取回：在项目或任务工作树内保存并登记实际文件。若用户还需要项目外的副本，先保留项目内可归档的原件。',
+  '任务执行中遇到需要用户决定的具体问题时，用 @work ask 提交 item_id、prompt 和可选 options。通过 @work item 读回同一问题的答复，用户明确答复后可用 @work answer 登记。',
   workReviewerInstructions,
   '依赖步骤用 @work automate 的 wakeup={kind:"task_done",itemId:"前置任务实际 ID",executor:"执行器 ID",instruction:"该步执行指令",enabled:false} 持久保存。',
   '多条独立分支汇合时，先创建汇合任务，把各前置任务的 parentId 指向它，为汇合任务设置 wakeup={kind:"children_done",executor:"执行器 ID",instruction:"汇总每个子任务的已验收交付",enabled:false}。要求开工时启用规则，等待全部子任务完成后再执行。',

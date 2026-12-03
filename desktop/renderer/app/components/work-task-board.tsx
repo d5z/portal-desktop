@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import type { WorkProject } from '../../../shared/types';
-import { workPriorities, workStages, workTaskOwner, type WorkItem, type WorkStage } from '../../../shared/work';
+import { workTaskWait, workPriorities, workStages, workTaskOwner, type WorkItem, type WorkStage } from '../../../shared/work';
 import { Icon } from '../../shared/icons/icon';
 import { WorkExecutorMark } from './work-executor-mark';
 import { WorkStageMark } from './work-stage-mark';
@@ -8,8 +8,8 @@ import styles from './work-task-board.module.scss';
 
 const stages = Object.keys(workStages) as WorkStage[];
 
-export function WorkTaskBoard({ rows, projects, showProject, stageFilter, open, menu, create, move, busy }: {
-  rows: WorkItem[]; projects: WorkProject[]; showProject: boolean; stageFilter?: WorkStage;
+export function WorkTaskBoard({ rows, allItems = rows, projects, showProject, stageFilter, open, menu, create, move, busy }: {
+  rows: WorkItem[]; allItems?: WorkItem[]; projects: WorkProject[]; showProject: boolean; stageFilter?: WorkStage;
   open: (row: WorkItem) => void;
   menu?: (row: WorkItem) => Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
   create?: (stage: WorkStage) => void; move: (row: WorkItem, stage: WorkStage) => Promise<void>; busy: boolean;
@@ -57,6 +57,7 @@ export function WorkTaskBoard({ rows, projects, showProject, stageFilter, open, 
           const project = projectById.get(row.projectId);
           const projectName = showProject && (project?.name || (row.projectId ? '未同步项目' : '未分配项目'));
           const { worker, review, executor } = workTaskOwner(row, project?.rules);
+          const excerpt = workTaskWait(row, allItems) || row.description;
           return <li key={row.id} className={styles.card} draggable={editable && !busy} data-dragging={dragging?.id === row.id || undefined}
             onDragStart={!editable || busy ? undefined : event => {
               event.dataTransfer.effectAllowed = 'move';
@@ -66,7 +67,7 @@ export function WorkTaskBoard({ rows, projects, showProject, stageFilter, open, 
             onDragEnd={() => { setDragging(undefined); setOver(undefined); }}>
             <button type="button" data-work-item={row.id} {...menu?.(row)} aria-label={row.title} title={row.title} onClick={() => open(row)}>
               <strong>{row.title}</strong>
-              {row.description && <span className={styles.excerpt}>{row.description}</span>}
+              {excerpt && <span className={styles.excerpt} title={excerpt}>{excerpt}</span>}
               {(projectName || worker || review || row.priority !== 'none' || row.dueDate || row.assignee || row.labels.length > 0) && <span className={styles.meta}>
                 {projectName && <span><Icon name="lucide-folder" width="12" height="12" />{projectName}</span>}
                 {worker && <WorkExecutorMark executor={worker} showName />}
