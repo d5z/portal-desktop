@@ -96,7 +96,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
       onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.newState === 'open'); }}>
       <header>{goal && goal.id !== task.id
         ? <button className={styles.goal} type="button" onClick={() => navigate(goal.id, open)} title={goal.title}>目标 · {goal.title}</button>
-        : <span>{goal ? '目标进度' : record && record.title !== task.title ? record.title : '任务进度'}</span>}
+        : <span title={record && !goal ? record.title : undefined}>{goal ? '目标进度' : record && record.title !== task.title ? record.title : '任务进度'}</span>}
         {goal?.stage === 'done' && pendingSteps && <small>已结项 · 有追加任务</small>}
       </header>
       <div className={styles.focusTask}>

@@ -518,6 +518,11 @@ review: try {
   },original);
   await peek.getByRole('button',{name:'核对交付'}).waitFor();
   await peek.getByText('手机端和桌面端均可预览，等待验收。').waitFor();
+  const reviewCriteria = peek.getByText('验收标准',{exact:true});
+  assert.equal(await reviewCriteria.locator('..').getAttribute('open'),null);
+  await reviewCriteria.click();
+  await peek.getByText('桌面和手机可预览',{exact:true}).waitFor();
+  await reviewCriteria.click();
   await peek.getByText('1 项退回或未核实，可在事项中复核。').waitFor();
   assert(await peek.getByRole('button',{name:'验收通过',exact:true}).isDisabled());
   const verdict = await page.evaluate(async id=>{

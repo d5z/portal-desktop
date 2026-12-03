@@ -16,7 +16,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   import {ChatActivity} from './desktop/renderer/chat/components/messages';
   import './desktop/renderer/app/styles.scss';
   import './desktop/renderer/chat/styles.scss';
-  const request = id => ({id,title:'工具操作审批',message:'允许 portal_exec 执行这一次操作？',detail:'本机工具 · 本次命令需要访问输入文件\\n\\npython3 inputs/report.py',expiresAt:Date.now()+60000});
+  const request = id => ({id,focusDialog:true,title:'工具操作审批',message:'允许 portal_exec 执行这一次操作？',detail:'本机工具 · 本次命令需要访问输入文件\\n\\npython3 inputs/report.py',expiresAt:Date.now()+60000});
   let listener;
   window.answers=[];
   window.approval = (id, fields) => listener({...request(id), ...fields});
@@ -80,16 +80,22 @@ try {
   await mkdir('output/playwright',{recursive:true});
   for (const width of [1200,390]) {
     await page.setViewportSize({width,height:740});
-    const geometry=await blocked.getByRole('radio',{name:'重试这项任务'}).evaluate(input=>{
-      const radio=input.getBoundingClientRect(), label=input.nextElementSibling.getBoundingClientRect();
+    const geometry=await blocked.getByRole('radio',{name:'重试这项任务'}).evaluate(option=>{
+      const radio=option.firstElementChild.getBoundingClientRect();
+      const text=document.createRange();text.selectNodeContents(option.lastChild);
+      const label=text.getBoundingClientRect();
       return {width:radio.width,gap:label.left-radio.right,line:label.height};
     });
     assert(geometry.width<=20 && geometry.gap>=6 && geometry.gap<=16 && geometry.line<30,JSON.stringify(geometry));
     await blocked.screenshot({path:`output/playwright/work-blocker-${width}.png`});
   }
-  await blocked.getByRole('radio',{name:'重试这项任务'}).check();
+  const retryChoice=blocked.getByRole('radio',{name:'重试这项任务'});
+  await retryChoice.click();
+  assert.equal(await retryChoice.getAttribute('aria-checked'),'true');
   await blocked.getByRole('button',{name:'添加备注'}).click();
-  await blocked.getByRole('textbox',{name:'补充说明'}).fill('恢复额度后重试');
+  const note=blocked.getByRole('textbox',{name:'补充说明'});
+  assert(await note.evaluate(field=>field===document.activeElement));
+  await page.keyboard.type('恢复额度后重试');
   await blocked.screenshot({path:'output/playwright/work-blocker-note.png'});
   await blocked.getByRole('button',{name:'确定'}).click();
   const nextBlocker=page.getByRole('dialog',{name:'检查构建产物'});

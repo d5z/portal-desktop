@@ -598,7 +598,7 @@ try {
   assert.equal((await page.locator('#being-info').boundingBox()).width,profileWidth);
   await page.getByRole('button',{name:'返回资料页',exact:true}).click();
   await page.evaluate(()=>window.fixtureApp.openModelSettings());
-  await page.getByRole('heading',{name:'glm-5.3',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'GLM 5.3',exact:true}).waitFor();
   const beforeSettingsFrame = await page.locator('#chat-frame').elementHandle();
   assert.equal(await page.locator('dialog[open]').count(),1);
   assert.equal((await page.locator('#being-info').boundingBox()).width,profileWidth,'Opening model settings keeps the background sidebar');

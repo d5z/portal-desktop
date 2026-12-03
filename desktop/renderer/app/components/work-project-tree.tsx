@@ -1,5 +1,5 @@
 import { EmptyResults } from '../../shared/components/empty-results';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import type { WorkProject } from '../../../shared/types';
 import { workNeedsAttention, workTaskOwner, workStages, type WorkItem } from '../../../shared/work';
@@ -16,6 +16,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
 }) {
   const [activity, setActivity] = useState<{ id: string; stage: 'running' | 'attention' }>();
   const [query, setQuery] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const needle = query.trim().toLowerCase();
   const matches = projects.flatMap(project => {
@@ -28,7 +29,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
     <header><h2 className={styles.sectionHeading}>项目</h2><IconButton className={styles.secondaryButton} label={adding ? '正在添加项目' : '添加项目目录'} disabled={adding} onClick={add}><Icon name="chat-plus" width="16" height="16" /></IconButton></header>
     <label className={`${styles.searchField} ${styles.projectSearch}`}>
       <Icon name="rail-search" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <input type="search" placeholder="查找项目或任务" aria-label="查找项目、任务或分支" value={query} onChange={event => setQuery(event.target.value)} />
+      <input ref={searchInput} type="search" placeholder="查找项目或任务" aria-label="查找项目、任务或分支" value={query} onChange={event => setQuery(event.target.value)} />
     </label>
     <nav className={styles.projectTree} aria-label="项目列表">{matches.map(({ project, tasks }) => {
       const running = project.items.filter(task => task.stage === 'in_progress');
@@ -74,6 +75,6 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
       </Collapsible.Root>;
     })}</nav>
     {needle && !matches.length && <EmptyResults compact title="没有匹配的项目或任务" description="试试项目、任务或分支名称。"
-      action={{ label: '清除搜索', onClick: () => setQuery('') }} />}
+      action={{ label: '清除搜索', onClick: () => { setQuery(''); searchInput.current?.focus(); } }} />}
   </section>;
 }

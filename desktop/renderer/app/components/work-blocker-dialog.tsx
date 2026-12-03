@@ -61,7 +61,9 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
         <RadioGroup.Item value="retry"><span className={styles.decisionMark}><RadioGroup.Indicator /></span>重试这项任务</RadioGroup.Item>
         <RadioGroup.Item value="abandon"><span className={styles.decisionMark}><RadioGroup.Indicator /></span>{submission ? '放弃本次提交' : '放弃这项任务'}</RadioGroup.Item>
       </RadioGroup.Root>}
-      {addingNote && <textarea aria-label="补充说明" placeholder="补充说明，重试时交给执行器" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} disabled={busy}/>}
+      {addingNote && <label className={styles.blockNote}>补充说明
+        <textarea autoFocus placeholder="重试时交给执行器" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} disabled={busy}/>
+      </label>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </div>
     <footer className={styles.footer}><button className={styles.manage} disabled={busy} onClick={() => void answer('ignore')}>忽略</button>

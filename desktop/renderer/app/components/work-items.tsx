@@ -119,6 +119,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const creatingItem = !!editor && !editor.id;
   const ExtraFields = creatingItem ? 'details' : 'div';
   const titleInput = useRef<HTMLInputElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (editorOpen) titleInput.current?.focus();
   }, [editorOpen]);
@@ -379,7 +380,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
             </select>
             {!topology && <label className={styles.searchField}>
               <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <input type="search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => { work.query = event.target.value; work.changed(); }} />
+              <input ref={searchInput} type="search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => { work.query = event.target.value; work.changed(); }} />
             </label>}
             {!topology && <WorkTaskFilters work={work} />}
           </div>
@@ -430,7 +431,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
             </section>;
           })}
         </div> : (filtering && !topology ? <EmptyResults title="没有匹配的任务" description="可以调整搜索词、状态或优先级。"
-          action={{ label: work.taskStage || work.taskPriority ? '清除筛选' : '清除搜索', onClick: () => { work.query = ''; work.taskStage = ''; work.taskPriority = ''; work.changed(); } }} />
+          action={{ label: work.taskStage || work.taskPriority ? '清除筛选' : '清除搜索', onClick: () => { work.query = ''; work.taskStage = ''; work.taskPriority = ''; work.changed(); searchInput.current?.focus(); } }} />
           : <EmptyResults title="暂无任务" description="可以让 Being 安排第一项工作。" />)}
       </>}
       {item && <motion.div key={item.id} initial={reduceMotion ? false : { opacity: 0.55, x: 10 }}

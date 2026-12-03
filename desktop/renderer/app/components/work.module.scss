@@ -465,18 +465,11 @@
 .displayMenu {
   position: fixed;
   inset: auto;
-  top: anchor(bottom);
-  right: anchor(right);
-  position-anchor: --work-display;
-  position-try-fallbacks:
-    flip-block,
-    flip-inline,
-    flip-block flip-inline;
   width: 200px;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 24px);
   overflow: auto;
-  margin: 6px 0 0;
+  margin: 0;
   padding: 5px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -502,6 +495,19 @@
     margin-inline-start: auto;
     color: var(--secondary);
   }
+}
+.displayMenu[popover] {
+  position-anchor: --work-display;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  position-try-order: most-block-size;
+  place-self: start end;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 12px);
+  margin-block: 6px;
 }
 .displayMenu:has(.menuLayout) {
   width: 240px;
@@ -647,6 +653,7 @@
   font-size: var(--font-xs);
 }
 .importPanel {
+  container: work-import / size;
   display: flex;
   flex: 1;
   width: 100%;
@@ -654,7 +661,10 @@
   min-height: 0;
   flex-direction: column;
   margin-inline: auto;
-  padding: 20px var(--work-inset) 16px;
+  padding-inline: var(--work-inset);
+}
+.importContent {
+  display: contents;
 }
 .importHeading {
   display: flex;
@@ -662,17 +672,18 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  padding-top: 20px;
 
   h2 {
     margin: 0;
     font-size: var(--font-heading);
     font-weight: 600;
   }
-  p {
-    margin: 6px 0 18px;
-    color: var(--secondary);
-    line-height: var(--lh-body);
-  }
+}
+.importHelp {
+  margin: 6px 0 18px;
+  color: var(--secondary);
+  line-height: var(--lh-body);
 }
 .importToolbar {
   display: flex;
@@ -819,7 +830,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 12px;
+  padding-block: 12px 16px;
   border-top: 1px solid var(--line);
 
   span {
@@ -831,6 +842,35 @@
     margin-inline-start: auto;
     padding: 6px 12px;
     white-space: nowrap;
+  }
+}
+@container work-import (max-height: 360px) {
+  .importHeading {
+    padding-top: var(--space-sm);
+  }
+  .importContent {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-sm);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .importGroups {
+    flex: none;
+    overflow: visible;
+    margin-inline: 0;
+  }
+  .importHelp {
+    order: 1;
+    margin: 0 0 var(--space-sm);
+  }
+  .importToolbar {
+    margin-bottom: 0;
+  }
+  .importFooter {
+    padding-block: var(--space-sm);
   }
 }
 .group {
@@ -903,6 +943,44 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+@container work (max-width: 420px) {
+  .work .overviewRow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-xs) var(--space-sm);
+    align-items: baseline;
+  }
+  .overviewRow strong {
+    display: -webkit-box;
+    grid-column: 2 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .overviewState {
+    grid-column: 2;
+    justify-content: start;
+  }
+  .importProject {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: var(--space-xs) var(--space-sm);
+    > span:last-child {
+      grid-column: 3;
+    }
+  }
+  .importTask {
+    margin-inline-start: var(--space-sm);
+    > span {
+      display: -webkit-box;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+  }
+}
 .conversation {
   flex: 1;
   min-height: 0;
@@ -919,15 +997,15 @@
   overflow: clip;
 }
 .sessionChat {
+  container: work-session / size;
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+  overflow: auto;
 }
 .sessionChat[data-composing='true'] {
-  overflow: auto;
-
   .composerDock {
     width: 100%;
     margin-block: auto;
@@ -939,6 +1017,7 @@
   }
 }
 .properties {
+  container: session-info / inline-size;
   box-sizing: border-box;
   flex: 0 0 min(256px, 44%);
   min-width: 0;
@@ -1021,6 +1100,26 @@
 }
 .sessionMetadata dl {
   padding: 3px 5px 0;
+}
+@container work (max-width: 420px) {
+  .properties {
+    padding-inline: var(--space-sm);
+  }
+}
+@container session-info (max-width: 182px) {
+  .properties dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .properties header h2 > svg {
+    display: none;
+  }
+  .properties header button {
+    width: 28px;
+  }
+  .sessionMetadata dl {
+    padding-inline: 0;
+  }
 }
 .document {
   @include chat-message.tokens;
@@ -1381,6 +1480,53 @@
   background: var(--chat-subtle-surface);
   color: var(--neutral-disabled);
   opacity: 1;
+}
+@container work-session (max-height: 320px) {
+  .composerDock,
+  .sessionChat[data-composing='true'] .composerDock {
+    flex: none;
+    padding-block: 6px;
+  }
+  .newConversation {
+    margin-bottom: 6px;
+    font-size: var(--font-md);
+  }
+  .conversation {
+    min-height: 32px;
+    padding-block: 4px;
+  }
+  .composer {
+    padding-block: 4px;
+  }
+  .work .composer :is(textarea, :global(.tiptap)) {
+    min-height: 32px;
+    max-height: clamp(32px, 18cqh, 54px);
+  }
+  .draftAttachments {
+    flex-wrap: nowrap;
+    margin-block-end: 2px;
+  }
+  .draftAttachments .attachmentTile {
+    flex: none;
+  }
+  .draftAttachments .attachmentTile[data-image='true'] {
+    width: 64px;
+  }
+  .draftAttachments .attachmentPreview img {
+    height: 32px;
+  }
+  .composerActions:has(.composerSelectors) {
+    flex-wrap: nowrap;
+  }
+  .composerSelectors {
+    flex: 1;
+    flex-wrap: nowrap;
+  }
+  .composerSelectors select {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 .empty {
   display: flex;
@@ -2230,7 +2376,7 @@
     align-content: start;
     gap: 12px;
     padding: 4px var(--item-editor-inset) 16px;
-    scroll-padding-block: 4px;
+    scroll-padding-block: 16px;
 
     &:focus-visible {
       outline: 2px solid var(--accent);
@@ -2274,6 +2420,12 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: 12px;
+
+  :is(input, select) {
+    height: 36px;
+    margin: 0;
+    padding-block: 4px;
+  }
 }
 .taskExtraFields {
   display: grid;
@@ -2414,6 +2566,7 @@
 .itemHeaderActions {
   display: flex;
   flex: none;
+  align-self: start;
   gap: 4px;
 }
 .itemsPanel .itemHeaderActions button {
@@ -3020,6 +3173,9 @@ details[open] > .detailDisclosure > svg:last-child {
 .shareBody .hint {
   margin: 0;
 }
+.shareBody {
+  container: work-share / inline-size;
+}
 .shareBody textarea {
   min-height: 88px;
 }
@@ -3030,7 +3186,7 @@ details[open] > .detailDisclosure > svg:last-child {
 .shareMatches {
   margin: 0;
   padding: 0;
-  border-block: 1px solid var(--line);
+  border-block: 1px solid var(--work-divider);
   list-style: none;
 
   button {
@@ -3049,6 +3205,16 @@ details[open] > .detailDisclosure > svg:last-child {
   }
   small {
     color: var(--secondary);
+  }
+  li + li {
+    border-block-start: 1px solid var(--work-divider);
+  }
+}
+@container work-share (max-width: 360px) {
+  .shareMatches button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }
 .itemDescription {
@@ -4156,6 +4322,14 @@ details[open] > .detailDisclosure > svg:last-child {
   }
   .artifactName {
     grid-column: 1 / -1;
+
+    .artifactLabel {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
   .artifactTable tbody .artifactSource {
     padding-inline-start: 34px;
@@ -4479,7 +4653,8 @@ button.orchestrationLabel {
   }
 }
 .work .independent .graphNode {
-  display: flex;
+  display: grid;
+  grid-template: 'title stage owner' auto / minmax(0, 1fr) auto fit-content(45%);
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -4487,8 +4662,6 @@ button.orchestrationLabel {
   border: 0;
   border-radius: var(--radius-compact);
   strong {
-    order: -1;
-    flex: 1;
     min-width: 0;
     font-size: var(--font-sm);
   }
@@ -4496,11 +4669,17 @@ button.orchestrationLabel {
   .nodeDescription {
     display: none;
   }
-  .nodeStage {
-    flex: none;
-  }
   &:hover {
     background: var(--work-subtle-surface);
+  }
+}
+@container (max-width: 440px) {
+  .work .independent .graphNode {
+    grid-template: 'title stage' auto 'owner owner' auto / minmax(0, 1fr) auto;
+    row-gap: 4px;
+    .nodeOwner {
+      justify-self: start;
+    }
   }
 }
 .reviewFiles {
@@ -5005,10 +5184,10 @@ button.orchestrationLabel {
   form,
   li {
     display: flex;
-    align-items: end;
     gap: 8px;
   }
   form {
+    align-items: end;
     padding-block-start: 12px;
     border-block-start: 1px solid var(--work-divider);
   }
@@ -5017,6 +5196,12 @@ button.orchestrationLabel {
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
+  }
+  li {
+    align-items: center;
+  }
+  li button:first-child {
+    text-align: start;
   }
   ul {
     display: grid;
@@ -5037,7 +5222,7 @@ button.orchestrationLabel {
   .reviewCriterion {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    align-items: baseline;
     gap: var(--space-md);
   }
   h4 {

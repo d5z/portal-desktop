@@ -37,18 +37,18 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
     {(task.project || task.parent) && <small>{[task.project, task.parent].filter(Boolean).join(' / ')}</small>}
     <h2>{task.title}</h2>
     {task.executor && <small>执行器　{({internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness'})[task.executor] || task.executor}</small>}
-    {task.description && <p>{task.description}</p>}
     {task.waitingFor && <p>{task.waitingFor}</p>}
     {task.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={task.stage === 'done' || task.stage === 'cancelled'} submit={(action, answer) => answerQuestion(question.id, action, answer)} />)}
     {task.decision && <section><h3>需要你决定</h3><p>{task.decision}</p></section>}
     {(task.result || !!task.criteria?.length) && <section className={styles.previewReview}>
       {task.result && <><h3>{task.result.status === 'done' && (task.stage === 'review' || task.stage === 'done') ? '本次交付' : '最近一次执行结果'}</h3><div className={styles.receiptText}><Markdown content={task.result.summary} /></div>
         {!!task.result.files.length && <ul>{task.result.files.map(file => <li key={file.path}><LocalFileLink path={file.path}>{file.name}</LocalFileLink></li>)}</ul>}</>}
-      {!!task.criteria?.length && <details open={task.stage === 'review'}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
+      {!!task.criteria?.length && <details><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
       {task.stage === 'review' && !!task.unresolvedChecks && <p>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
       {task.stage === 'review' && task.result?.status === 'done' && <button type="button" disabled={sending || !!task.unresolvedChecks}
         onClick={() => submit('我已核对这次交付，验收通过。', task.result!.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
     </section>}
+    {task.description && <details><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
     <div className={styles.followUp}>
       <label>{isGoal ? '补充目标要求' : '继续这项任务'}<textarea aria-label="给 Being 的补充" rows={2} placeholder="告诉 Being 接下来怎么做…" value={note} onChange={event => setNote(event.target.value)} /></label>
       {error && <p role="alert">未能发送，补充内容已保留。</p>}

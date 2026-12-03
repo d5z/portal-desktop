@@ -468,6 +468,23 @@ workTest: try {
   await emptyGoals.waitFor();
   await page.screenshot({path:path.join(output,'goals-empty-narrow.png')});
   assert.deepEqual(await emptyGoals.evaluate(element=>({ overflow:element.scrollWidth-element.clientWidth })),{overflow:0});
+  await page.setViewportSize({width:390,height:320});
+  await more.click();
+  assert(await layoutMenu.evaluate(menu=>{
+    const bounds=menu.getBoundingClientRect();
+    return bounds.top>=0 && bounds.bottom<=innerHeight && menu.scrollHeight>menu.clientHeight;
+  }),'the stacked Work menu fits the short window and scrolls its options');
+  const menuOperations=layoutMenu.locator('button:enabled');
+  await layoutMenu.locator('button:focus').waitFor();
+  for(let i=1, count=await menuOperations.count(); i<count; i++) await page.keyboard.press('Tab');
+  await page.waitForFunction(last=>{
+    const menu=last.closest('[popover]');
+    const bounds=menu.getBoundingClientRect(), row=last.getBoundingClientRect();
+    return document.activeElement===last && row.top>=bounds.top && row.bottom<=bounds.bottom;
+  },await menuOperations.last().elementHandle());
+  await page.keyboard.press('Escape');
+  await layoutMenu.waitFor({state:'hidden'});
+  await page.setViewportSize({width:460,height:720});
   await page.evaluate(()=>{
     const app=window.workApp;
     app.workspace.scenes.configure('Willow','fixture-being');
@@ -790,6 +807,10 @@ workTest: try {
   assert.equal(await header.getByRole('heading',{name:'整理本周用户反馈，生成产品改进建议',exact:true}).isVisible(),true);
   await openSidebar();
   await sidebar.getByRole('button',{name:'Town-Client',exact:true}).waitFor();
+  const drawerSearch=sidebar.getByRole('searchbox',{name:'查找项目、任务或分支'});
+  await drawerSearch.fill('不存在的项目名称');
+  await sidebar.getByRole('button',{name:'清除搜索',exact:true}).click();
+  assert(await drawerSearch.evaluate(input=>document.activeElement===input));
   await page.keyboard.press('Escape');
   await sidebar.waitFor({state:'hidden'});
   assert.equal(await expandSidebar.evaluate(el=>document.activeElement===el),true);
@@ -1093,10 +1114,12 @@ workTest: try {
   await page.setViewportSize({width:390,height:300});
   const syncBox=await picker.getByRole('button',{name:'同步所选内容',exact:true}).boundingBox();
   assert(syncBox.y+syncBox.height<300);
-  assert(await picker.getByRole('button',{name:'取消当前新增选择',exact:true}).evaluate(button=>{
-    const list=button.parentElement.parentElement;
-    return list.clientHeight>0 && list.scrollHeight>list.clientHeight;
-  }));
+  const importContent=picker.getByRole('searchbox').locator('xpath=ancestor::div[contains(@class,"importContent")]');
+  assert(await importContent.evaluate(content=>content.scrollHeight>content.clientHeight));
+  const lastImport=picker.getByRole('checkbox').last();
+  await lastImport.scrollIntoViewIfNeeded();
+  const lastImportBox=await lastImport.boundingBox();
+  assert(lastImportBox.y >= 0 && lastImportBox.y+lastImportBox.height < syncBox.y);
   await page.setViewportSize({width:520,height:900});
   await picker.getByRole('button',{name:'取消',exact:true}).click();
   // Starting a native session from Work must automatically keep it in Work.
@@ -1105,9 +1128,17 @@ workTest: try {
   await page.evaluate(()=>window.workApp.work.refresh());
   assert.equal(await page.evaluate(()=>window.workApp.work.threads.some(thread=>thread.id==='agent_codex_created')),true);
   await page.evaluate(()=>window.workApp.work.select('agent_codex_created'));
+  await page.setViewportSize({width:390,height:300});
   await page.locator('input[type=file][aria-label="选择附件"]').setInputFiles({name:'发送图片.png',mimeType:'image/png',buffer:Buffer.from(fixturePng,'base64')});
+  await pendingFiles.getByRole('img',{name:'发送图片.png',exact:true}).waitFor();
+  const compactSend=page.getByRole('button',{name:'发送',exact:true});
+  assert(await compactSend.evaluate(button=>{
+    const bounds=button.getBoundingClientRect();
+    const pane=button.closest('[class*="sessionChat"]').getBoundingClientRect();
+    return bounds.top>=pane.top && bounds.bottom<=pane.bottom;
+  }));
   const codexImageTurn=page.waitForResponse('beings://codex/turn/start');
-  await page.getByRole('button',{name:'发送',exact:true}).click();
+  await compactSend.click();
   const sentInCodex=await codexImageTurn;
   assert.equal(sentInCodex.status(),200);
   assert.deepEqual(sentInCodex.request().postDataJSON().input,[{type:'image',url:'data:image/png;base64,'+fixturePng}]);
@@ -1869,7 +1900,11 @@ workTest: try {
   await recipient.fill('t_sender');
   assert.equal(await prepareShare.isEnabled(),false);
   await recipient.fill('Collaborator');
-  await shareDialog.getByRole('button',{name:/Fixture Collaborator/}).click();
+  const matchedContact=shareDialog.getByRole('button',{name:/Fixture Collaborator/});
+  await matchedContact.waitFor();
+  await recipient.fill('t_fixture');
+  await matchedContact.click();
+  assert.equal(await recipient.inputValue(),'t_fixture_collaborator');
   const shareBody=shareDialog.getByLabel('私信正文',{exact:true});
   assert.equal(await shareBody.inputValue(),'任务：生成可筛选的开放日 HTML 议程\n当前状态：待审核\n最近交付：v1');
   await shareDialog.screenshot({path:path.join(output,'work-status-share-narrow.png')});
@@ -2198,7 +2233,8 @@ workTest: try {
   assert.equal(await sidebar.getByRole('button',{name:'Town-Client',exact:true}).count(),0);
   await filterProjects.fill('不存在的项目名称');
   await sidebar.getByText('没有匹配的项目或任务',{exact:true}).waitFor();
-  await filterProjects.fill('');
+  await sidebar.getByRole('button',{name:'清除搜索',exact:true}).click();
+  assert(await filterProjects.evaluate(input=>document.activeElement===input));
   const d5Sidebar=sidebar.getByRole('button',{name:'D5 官网',exact:true}).locator('..').locator('..');
   const attention=d5Sidebar.getByRole('button',{name:'1 项需关注'});
   await attention.click();
@@ -2328,14 +2364,30 @@ workTest: try {
   await graph.screenshot({path:path.join(output,'d5-task-topology.png')});
   await chooseLayout('列表');
   await manager.getByLabel('筛选项目').selectOption('');
+  await chooseLayout('拓扑');
+  await page.setViewportSize({width:320,height:800});
+  await graph.locator('[data-direction=vertical]').waitFor();
+  const independentTasks=graph.getByRole('heading',{name:/^独立任务/}).locator('..');
+  const independentTitle=independentTasks.getByRole('button',{name:/^整理案例展示/}).locator('strong');
+  assert((await independentTitle.boundingBox()).width>=80,'The independent task title remains readable beside long project and executor metadata');
+  await page.setViewportSize({width:1440,height:900});
+  await chooseLayout('列表');
   await d5List.getByRole('button',{name:/^制作 D5 首页/}).click();
   const splitChat=page.locator('#toggle-split-chat');
+  await page.emulateMedia({reducedMotion:'reduce'});
   if(await splitChat.getAttribute('aria-expanded')==='false') await splitChat.click();
+  await page.clock.runFor(400);
+  await page.waitForFunction(()=>{
+    const chat=document.querySelector('#chat-view').getBoundingClientRect();
+    const work=document.querySelector('#place-panel').getBoundingClientRect();
+    return work.left>=chat.right && Math.abs(work.top-chat.top)<=1 && work.right>=innerWidth-10;
+  });
   const subtasks=taskDetail.getByRole('region',{name:'子任务',exact:true});
   const taskOverview=taskDetail.getByRole('button',{name:/^任务总览/});
   assert.equal(await taskOverview.getAttribute('aria-expanded'),'false');
   assert((await taskActions.boundingBox()).y < (await taskOverview.boundingBox()).y);
-  await page.screenshot({path:path.join(output,'d5-detail-reading-order.png')});
+  await page.screenshot({path:path.join(output,'d5-detail-reading-order.png'),animations:'disabled'});
+  await page.emulateMedia({reducedMotion:null});
   await taskOverview.click();
   const spec=taskDetail.getByText('查看完整规格',{exact:true});
   await spec.click();

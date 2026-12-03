@@ -716,7 +716,7 @@ export function Work({ app }: { app: AppModel }) {
             return rows.length > 0 && <section className={styles.group} key={group.key} aria-label={`${group.label}工作`}>
               <h3><StatusIcon status={group.key === 'active' ? 'running' : group.key === 'done' ? 'done' : 'failed'} />{group.label}<span>{rows.length}</span></h3>
               {rows.map(thread => { const task = thread.tasks.at(-1)!, title = thread.tasks[0].brief?.split('\n')[0] || '子智能体工作'; return <button key={thread.id} className={styles.overviewRow} {...sessionMenuProps(thread.id, title)} onClick={() => work.select(thread.id)}>
-                <WorkExecutorMark executor={thread.tasks[0].executor || 'internal'} /><strong>{title}</strong>
+                <WorkExecutorMark executor={thread.tasks[0].executor || 'internal'} /><strong title={title}>{title}</strong>
                 <span className={styles.overviewState}><StatusIcon status={task.status} />{workStatus[task.status]}</span>
                 <time dateTime={new Date(task.createdAt).toISOString()}>{new Date(task.createdAt).toLocaleDateString('zh-CN', {month:'numeric',day:'numeric'})}</time>
               </button>; })}
@@ -730,10 +730,13 @@ export function Work({ app }: { app: AppModel }) {
             <div><dt>项目</dt><dd>{currentProject?.name || '未分配项目'}</dd></div>
             <div><dt>对话</dt><dd>{work.detailLoading ? '读取中…' : `${conversation.length} 轮`}</dd></div>
           </dl>
-          {(latest.workdir || currentProject?.directory) && <section className={styles.sessionDirectory}>
-            <h3 className={styles.detailSectionTitle}><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />工作目录</h3>
+          {(latest.workdir || currentProject?.directory) && <details className={styles.sessionDirectory} key={latest.workdir || currentProject?.directory}>
+            <summary className={styles.detailDisclosure}>
+              <Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <span>工作目录</span><Icon name="chat-chevron-right" width="14" height="14" strokeWidth="1.5" />
+            </summary>
             <p>{latest.workdir || currentProject?.directory}</p>
-          </section>}
+          </details>}
           <details className={styles.sessionMetadata}>
             <summary className={styles.detailDisclosure}>
               <Icon name="rail-chat" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />
