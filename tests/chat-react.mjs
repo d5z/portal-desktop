@@ -408,7 +408,8 @@ try {
   assert.ok(replyResult);
   await post({type:'beings:search-jump',id:replyResult.id});
   await frame.locator('.message.index-target').waitFor();
-  for (const modifier of ['Control', 'Meta']) {
+  const isMac = await page.evaluate(() => /Mac/i.test(navigator.platform));
+  for (const modifier of isMac ? ['Control', 'Meta'] : ['Control']) {
     await page.evaluate(() => { window.received = []; });
     await frame.locator('#input').press(`${modifier}+Shift+P`);
     await page.waitForFunction(() => window.received.some(item => item.type === 'beings:plugin-commands'));

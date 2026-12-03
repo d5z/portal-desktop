@@ -1,21 +1,22 @@
-import { codexWorkSandbox } from '../../shared/work-executor';
+import { codexWorkSandbox, isUnsupportedCodexMethod } from '../../shared/work-executor';
 import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import { externalApprovalNotice, externalExecNotice, requireExternalExecution } from './permissions';
 import { access, realpath, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
-import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/types';
-import type { WorkModelSelection } from '../../shared/work';
+import type { SceneTask, SubagentStep, SubagentTaskDetail, WorkProject } from '../../shared/types';
+import { workDirectoryKey, type WorkModelSelection } from '../../shared/work';
 import type { WorkAttachment } from '../../shared/work-attachments';
 import { directoryProject } from '../portal/work-projects';
 import { localFileReference } from '../../shared/local-file';
-import { JsonRpcProcess } from './json-rpc';
+import { JsonRpcError, JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
 
 type Item = { id: string; type: string; text?: string; phase?: SubagentStep['phase']; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; query?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };
 type Turn = { id: string; status: string; startedAt: number | null; completedAt: number | null; items: Item[]; error?: { message: string } };
-type Thread = { id: string; name: string | null; preview: string; cwd: string; projectId: string | null; createdAt: number; updatedAt: number; status: { type: string }; turns: Turn[] };
+type Thread = { id: string; name: string | null; preview: string; cwd: string; projectId?: string | null; createdAt: number; updatedAt: number; status: { type: string }; turns: Turn[] };
 type Project = { id: string; name: string; roots: { path: string }[]; createdAt: number };
 
 function codexTurnStatus(turn?: Turn, threadStatus?: string): SceneTask['status'] {
@@ -88,6 +89,7 @@ export class CodexAdapter implements AgentAdapter {
   private active = new Map<string, string>();
   private starting = new Set<string>();
   private binary = '';
+  private projectAPI?: boolean;
   private summaries = new Map<string, { updatedAt: number; status: SceneTask['status']; turnId?: string }>();
   constructor(private candidates = [
     process.env.TOWN_CODEX_CLI,
@@ -100,7 +102,7 @@ export class CodexAdapter implements AgentAdapter {
     const pending = new Map<string | number, { turn: string; controller: AbortController }>();
     this.rpc.closed = () => {
       for (const request of pending.values()) request.controller.abort();
-      fileChanges.clear(); this.connecting = undefined; this.active.clear();
+      fileChanges.clear(); this.connecting = undefined; this.projectAPI = undefined; this.active.clear();
     };
     this.rpc.notification = (method, params) => {
       if (method === 'item/started' && params.item.type === 'fileChange' &&
@@ -170,7 +172,7 @@ export class CodexAdapter implements AgentAdapter {
   }
   async probe() {
     await this.connectRPC();
-    await this.rpc.request('model/list', { limit: 1 });
+    await Promise.all([this.rpc.request('model/list', { limit: 1 }), this.rpc.request('thread/list', { limit: 1 })]);
   }
   private async connectRPC() {
     if (!(await this.status()).available) throw new AgentError('Codex CLI 未安装。', 503);
@@ -228,14 +230,33 @@ export class CodexAdapter implements AgentAdapter {
     }
     return Response.json(result);
   }
+  private async listProjects() {
+    if (this.projectAPI === false) return [];
+    const projects: Project[] = [];
+    let cursor: string | null = null;
+    try {
+      do {
+        const page: { data: Project[]; nextCursor: string | null } = await this.rpc.request('project/list', { limit: 100, cursor });
+        projects.push(...page.data);
+        cursor = page.nextCursor;
+      } while (cursor);
+    } catch (error) {
+      if (!(error instanceof JsonRpcError) || !isUnsupportedCodexMethod('project/list', error)) throw error;
+      this.projectAPI = false;
+      return [];
+    }
+    this.projectAPI = true;
+    return projects;
+  }
   async list(selectedIds = new Set<string>()) {
     await this.connectRPC();
-    const projects: Project[] = [], threads: Thread[] = [];
+    const projects = (await this.listProjects()).flatMap(p => p.roots.map<WorkProject>((root, index) => ({
+      id: 'codex_project_' + p.id + '_' + index, nativeId: p.id, executor: this.id,
+      name: p.name, directory: root.path, createdAt: p.createdAt * 1000,
+    })));
+    const directories = new Map(projects.map(project => [workDirectoryKey(project.directory), project]));
+    const threads: Thread[] = [];
     let cursor: string | null = null;
-    do {
-      const page: { data: Project[]; nextCursor: string | null } = await this.rpc.request('project/list', { limit: 100, cursor });
-      projects.push(...page.data); cursor = page.nextCursor;
-    } while (cursor);
     do {
       const page: { data: Thread[]; nextCursor: string | null } = await this.rpc.request('thread/list', { limit: 100, cursor, modelProviders: [], sourceKinds: ['cli', 'vscode', 'appServer', 'exec'], sortKey: 'updated_at' });
       threads.push(...page.data); cursor = page.nextCursor;
@@ -243,21 +264,34 @@ export class CodexAdapter implements AgentAdapter {
     await Promise.all(threads.filter(thread => selectedIds.has(thread.id)).map(async thread => {
       const previous = this.summaries.get(thread.id);
       if (previous?.updatedAt === thread.updatedAt && previous.status !== 'running' && previous.status !== 'unknown' && !this.active.has(thread.id)) return;
-      const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', { threadId: thread.id, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded' });
+      const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', {
+        threadId: thread.id, limit: 1, sortDirection: 'desc', ...(this.projectAPI !== false && { itemsView: 'notLoaded' }),
+      });
       const turn = page.data[0];
       this.summaries.set(thread.id, { updatedAt: thread.updatedAt, status: codexTurnStatus(turn, thread.status.type), turnId: turn?.id });
     }));
-    const roots = projects.flatMap(p => p.roots.map((root, index) => ({ id: `codex_project_${p.id}_${index}`, nativeId: p.id, executor: this.id, name: p.name, directory: root.path, createdAt: p.createdAt * 1000 })));
-    return { projects: roots,
-      tasks: threads.map<SceneTask>(thread => {
-        const id = agentTaskId(this.id, thread.id);
-        const summary = this.summaries.get(thread.id);
-        const active = this.active.get(thread.id) || (summary?.status === 'running' ? summary.turnId : undefined);
-        return { id, executor: this.id, nativeId: thread.id, session: thread.id, projectId: directoryProject(roots.filter(root => root.nativeId === thread.projectId), thread.cwd)?.id, workdir: thread.cwd, sceneId: '',
-          brief: thread.name || thread.preview || 'Codex 新对话', createdAt: thread.updatedAt * 1000,
-          activeTurnId: active ? `${id}:${active}` : undefined,
-          status: this.active.has(thread.id) || thread.status.type === 'active' ? 'running' : thread.status.type === 'systemError' ? 'failed' : summary?.status || 'done' };
-      }) };
+    const tasks = threads.map<SceneTask>(thread => {
+      const key = workDirectoryKey(thread.cwd);
+      let projectId = thread.projectId
+        ? directoryProject(projects.filter(project => project.nativeId === thread.projectId), thread.cwd)?.id
+        : undefined;
+      projectId ??= directories.get(key)?.id;
+      if (!projectId && path.isAbsolute(thread.cwd)) {
+        projectId = `codex_project_cwd_${createHash('sha256').update(key).digest('hex').slice(0, 32)}`;
+        const project = { id: projectId, executor: this.id, name: path.basename(thread.cwd) || thread.cwd,
+          directory: thread.cwd, createdAt: thread.createdAt * 1000 };
+        directories.set(key, project);
+        projects.push(project);
+      }
+      const id = agentTaskId(this.id, thread.id);
+      const summary = this.summaries.get(thread.id);
+      const active = this.active.get(thread.id) || (summary?.status === 'running' ? summary.turnId : undefined);
+      return { id, executor: this.id, nativeId: thread.id, session: thread.id, projectId, workdir: thread.cwd, sceneId: '',
+        brief: thread.name || thread.preview || 'Codex 新对话', createdAt: thread.updatedAt * 1000,
+        activeTurnId: active ? `${id}:${active}` : undefined,
+        status: this.active.has(thread.id) || thread.status.type === 'active' ? 'running' : thread.status.type === 'systemError' ? 'failed' : summary?.status || 'done' };
+    });
+    return { projects, tasks };
   }
   async read(id: string) {
     await this.connectRPC();
@@ -265,7 +299,9 @@ export class CodexAdapter implements AgentAdapter {
     const turns: Turn[] = [];
     let cursor: string | null = null;
     do {
-      const page: { data: Turn[]; nextCursor: string | null } = await this.rpc.request('thread/turns/list', { threadId: id, limit: 100, sortDirection: 'asc', itemsView: 'full', cursor });
+      const page: { data: Turn[]; nextCursor: string | null } = await this.rpc.request('thread/turns/list', {
+        threadId: id, limit: 100, sortDirection: 'asc', cursor, ...(this.projectAPI !== false && { itemsView: 'full' }),
+      });
       turns.push(...page.data); cursor = page.nextCursor;
     } while (cursor);
     return codexDetail({ ...thread, turns });
@@ -273,13 +309,20 @@ export class CodexAdapter implements AgentAdapter {
   async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     await this.connectRPC();
-    const snapshot = await this.list();
-    let projectId = snapshot.projects.find(p => p.directory === directory)?.nativeId;
-    if (!projectId) {
-      const { project } = await this.rpc.request<{ project: Project }>('project/create', { name: path.basename(directory), roots: [{ path: directory }], idempotencyKey: `town:${directory}` });
-      projectId = project.id;
+    const projects = await this.listProjects();
+    const key = workDirectoryKey(directory);
+    let projectId = projects.find(project => project.roots.some(root => workDirectoryKey(root.path) === key))?.id;
+    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    if (!projectId && this.projectAPI !== false) {
+      try {
+        const { project } = await this.rpc.request<{ project: Project }>('project/create', { name: path.basename(directory), roots: [{ path: directory }], idempotencyKey: 'town:' + key });
+        projectId = project.id;
+      } catch (error) {
+        if (!(error instanceof JsonRpcError) || !isUnsupportedCodexMethod('project/create', error)) throw error;
+      }
     }
-    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/start', { cwd: directory, projectId, ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
+    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/start', { cwd: directory, ...(projectId && { projectId }), ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
     await onCreated?.(thread.id);
     await this.turn(thread.id, message, false);
     return thread.id;
@@ -320,7 +363,11 @@ export class CodexAdapter implements AgentAdapter {
     const turn = this.active.get(id);
     if (!turn) throw new AgentError('请在拥有此运行任务的 Codex 客户端中停止。', 409);
     // Clean before interruption: turn/completed releases this client's subscription.
-    await this.rpc.request('thread/backgroundTerminals/clean', { threadId: id });
+    try {
+      await this.rpc.request('thread/backgroundTerminals/clean', { threadId: id });
+    } catch (error) {
+      if (!(error instanceof JsonRpcError) || !isUnsupportedCodexMethod('thread/backgroundTerminals/clean', error)) throw error;
+    }
     await this.rpc.request('turn/interrupt', { threadId: id, turnId: turn });
   }
   close() { this.rpc.close(); this.connecting = undefined; this.active.clear(); }

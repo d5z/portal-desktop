@@ -197,6 +197,15 @@ export interface WorkRule extends WorkRuleInput {
 
 export class WorkSubmissionRejected extends Error {}
 
+/** Compare project paths without changing the path sent to the executor. */
+export function workDirectoryKey(directory: string): string {
+  if (/^(?:[a-z]:[\\/]|\\\\)/i.test(directory)) {
+    return directory.replaceAll('/', '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\')
+      .replace(/^\\\\\?\\/, '').replace(/\\+$/, '').toLowerCase();
+  }
+  return directory.replace(/\/+$/, '') || '/';
+}
+
 export async function workFailureReason(response: Response): Promise<string> {
   const text = await response.text();
   if (response.headers.get('content-type')?.includes('json') && text) {

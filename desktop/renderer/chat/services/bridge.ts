@@ -3,6 +3,7 @@ import type { ChatRuntime, ChatState, ChatPanel } from "../models/chat";
 import type { HistoryScope } from "../models/scenes";
 import type { ChatEditCommand } from "../../../shared/types";
 import { validChatHistoryLimit } from '../../../shared/chat-history';
+import { connectorContextChanged } from '../../../shared/connector-resources';
 import { HistoryCache } from './history-cache';
 import { localActivityHistory } from './activity-history';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
@@ -157,6 +158,9 @@ export function createChatBridge(state: ChatState) {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       switch (data.type) {
+        case connectorContextChanged:
+          if (data.revision === revision) window.dispatchEvent(new Event(connectorContextChanged));
+          return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
           activityCache ||= new HistoryCache(historyEndpoint);

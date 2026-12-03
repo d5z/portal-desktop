@@ -162,6 +162,40 @@ it.each([false, true])('keeps an imported project attached through internal disp
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
 
+it.skipIf(process.platform !== 'win32')('keeps a Windows project, its native session and existing work under the local registration', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'work-path-identity-'));
+  const directory = await realpath(root);
+  const variant = path.toNamespacedPath(directory.toUpperCase());
+  const endpoint = 'test-being';
+  const projectStore = path.join(directory, 'work-projects');
+  const projects = new WorkProjects(projectStore);
+  const ledger = new WorkItems(path.join(projectStore, 'items'));
+  const imported = { id: 'codex_project_native_0', nativeId: 'native', executor: 'codex', name: 'Native', directory: variant, createdAt: 1 };
+  const task = { ...rootTask, id: 'agent_codex_thread', nativeId: 'thread', executor: 'codex', projectId: imported.id, workdir: variant };
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  network.bridge = new AgentBridge([{ id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
+    list: async () => ({ projects: [imported], tasks: [task] }), start: async () => 'thread', send: async () => {}, cancel: async () => {},
+    read: async () => ({ taskId: task.id, steps: [] }), close() {} }]);
+  try {
+    expect(await realpath(variant)).toBe(directory);
+    const local = await projects.add(endpoint, { directory }, 'goal_saved');
+    expect((await projects.add(endpoint, { directory: variant })).id).toBe(local.id);
+    await projects.setRules(endpoint, imported, { executor: 'internal', instruction: 'Preserve the local rule' });
+    const saved = await ledger.create(endpoint, { projectId: imported.id, title: 'Existing work', description: 'Keep this work', executor: 'codex',
+      stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '' });
+    const response = await network.handle(new Request('beings://desktop/api/work/imports', { method: 'POST', headers: { 'X-Being-Endpoint': endpoint },
+      body: JSON.stringify({ projectIds: [imported.id], taskIds: [task.id] }) }));
+    expect(response.status).toBe(200);
+    const snapshot = await network.snapshot();
+    expect(snapshot.projects).toMatchObject([{ id: local.id, directory, goalId: 'goal_saved', rules: { executor: 'internal' } }]);
+    expect(snapshot.tasks).toMatchObject([{ id: task.id, projectId: local.id }]);
+    expect(snapshot.items).toMatchObject([{ id: saved.id, projectId: local.id, description: saved.description }]);
+    expect((await new WorkItems(path.join(projectStore, 'items')).read(endpoint)).items[0].projectId).toBe(local.id);
+    expect(snapshot.projects).toEqual((await network.snapshot()).projects);
+  } finally { network.bridge.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 it('persists only chosen imports per Being, keeps native history independent of discovery, and rejects bad choices', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-imports-'));
   let endpoint = 'one';

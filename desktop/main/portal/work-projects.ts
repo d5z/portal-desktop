@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { WorkProject } from '../../shared/types';
-import type { WorkProjectRules } from '../../shared/work';
+import { workDirectoryKey, type WorkProjectRules } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
 
 export function directoryProject<T extends Pick<WorkProject, 'directory'>>(projects: T[], directory: string) {
@@ -32,7 +32,7 @@ export class WorkProjects {
     const directory = await realpath(value.directory);
     if (!(await stat(directory)).isDirectory()) throw new Error('请选择文件夹作为项目目录。');
     return this.update(endpoint, projects => {
-      const existing = projects.find(project => project.directory === directory);
+      const existing = projects.find(project => workDirectoryKey(project.directory) === workDirectoryKey(directory));
       if (existing) {
         if (goalId && existing.goalId && existing.goalId !== goalId) throw new AgentError('该项目已关联其他目标。', 409);
         if (goalId) existing.goalId = goalId;
@@ -47,7 +47,7 @@ export class WorkProjects {
   }
   setGoal(endpoint: string, project: WorkProject, goalId: string, expectedGoalId?: string) {
     return this.update(endpoint, projects => {
-      const existing = projects.find(row => row.directory === project.directory);
+      const existing = projects.find(row => workDirectoryKey(row.directory) === workDirectoryKey(project.directory));
       if (existing?.goalId && existing.goalId !== goalId && existing.goalId !== expectedGoalId)
         throw new AgentError('该项目已关联其他目标。', 409);
       if (existing) {
@@ -63,7 +63,7 @@ export class WorkProjects {
   }
   setRules(endpoint: string, project: WorkProject, rules: WorkProjectRules) {
     return this.update(endpoint, projects => {
-      const existing = projects.find(row => row.directory === project.directory);
+      const existing = projects.find(row => workDirectoryKey(row.directory) === workDirectoryKey(project.directory));
       if (existing) {
         existing.rules = rules;
         return existing;

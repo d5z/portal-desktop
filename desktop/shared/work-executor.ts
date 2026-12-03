@@ -22,3 +22,7 @@ export type WorkAgentConnection = WorkAgentDescriptor & {
 
 export const codexWorkSandbox = { type: 'workspaceWrite', writableRoots: [], networkAccess: false,
   excludeTmpdirEnvVar: false, excludeSlashTmp: false } as const;
+
+export function isUnsupportedCodexMethod(method: string, error: { code?: number; message?: string } | undefined) {
+  return error?.code === -32601 || (error?.code === -32600 && error.message?.includes('unknown variant `' + method + '`') === true);
+}

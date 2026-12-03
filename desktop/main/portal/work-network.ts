@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { localFileReference, type LocalFileRevealResult } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workAttentionItems, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { workPlanningInstructions, workReviewerInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
 import { prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, directoryProject } from './work-projects';
@@ -160,15 +160,17 @@ export class WorkNetwork {
     const projectIds = new Set(selection.projectIds);
     const tasks = external?.tasks.filter(task => taskIds.has(task.id)) || [];
     for (const task of tasks) if (task.projectId) projectIds.add(task.projectId);
-    const workspaceDirs = new Set(data.items.flatMap(item => item.workspace ? [item.workspace.directory] : []));
-    const projects = mergeProjects(await this.projects.list(snapshot.endpoint), external?.projects.filter(project => projectIds.has(project.id) && !workspaceDirs.has(project.directory)) || []);
-    const projectByDirectory = new Map(projects.map(project => [project.directory, project]));
-    const nativeProjectIds = new Map<string, string>();
+    const workspaceDirs = new Set(data.items.flatMap(item => item.workspace ? [workDirectoryKey(item.workspace.directory)] : []));
+    const local = await this.projects.list(snapshot.endpoint);
+    const imported = external?.projects || [];
+    const projects = mergeProjects(local, imported.filter(project => projectIds.has(project.id) && !workspaceDirs.has(workDirectoryKey(project.directory))));
+    const projectByDirectory = new Map(projects.map(project => [workDirectoryKey(project.directory), project]));
+    const resolvedProjectIds = new Map(projects.map(project => [project.id, project.id]));
     const registeredAliases = new Map<string, string>();
-    for (const native of external?.projects || []) {
-      const project = projectByDirectory.get(native.directory);
+    for (const native of [...local, ...imported]) {
+      const project = projectByDirectory.get(workDirectoryKey(native.directory));
       if (!project) continue;
-      nativeProjectIds.set(native.id, project.id);
+      resolvedProjectIds.set(native.id, project.id);
       if (!project.executor && project.id !== native.id) registeredAliases.set(native.id, project.id);
     }
     const savedItems = data.items.some(item => registeredAliases.has(item.projectId))
@@ -197,12 +199,13 @@ export class WorkNetwork {
       }
       if (recentArtifacts.size === 50) break;
     }
-    return { ...snapshot, items, splits: workSplitViews(data.splits?.filter(row => row.targetIds.length), data.items, data.goals), recentArtifacts: [...recentArtifacts.values()], goals: data.goals || [], removedItemRunIds: data.removedItemRunIds, hiddenProjectSessionIds: data.hiddenProjectSessionIds, results: this.resultPage(data.results),
+    return { ...snapshot, items, splits: workSplitViews(data.splits?.filter(row => row.targetIds.length), savedItems, data.goals), recentArtifacts: [...recentArtifacts.values()], goals: data.goals || [], removedItemRunIds: data.removedItemRunIds, hiddenProjectSessionIds: data.hiddenProjectSessionIds, results: this.resultPage(data.results),
       portalWorkflowCallbacks: workCapability?.workflowCallbacks === true,
       agents: [{ id: 'internal', name: '内置 Subagent', available: internalReady, canExecute: internalReady,
         ...(internalReady ? { capabilities: { steer: workCapability?.steerAttachments !== false, ...(workCapability?.images === true ? { attachments: 'image' as const, steerAttachments: workCapability.steerAttachments === true } : {}) } } : {}) }, ...(external?.agents || [])], projects,
       tasks: [...snapshot.tasks, ...tasks].map(task => ({ ...task, sceneId: task.sceneId || associated.get(task.id) || '',
-        projectId: (task.projectId && nativeProjectIds.get(task.projectId)) || (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined) })) };
+        projectId: (task.projectId && resolvedProjectIds.get(task.projectId)) ||
+          (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined) })) };
   }
   collectResults() {
     const runtime = this.runtime();
@@ -532,6 +535,7 @@ export class WorkNetwork {
     if (!body || (!Object.hasOwn(body, 'handoff') && !Object.hasOwn(body, 'wakeup')))
       throw new AgentError('请指定要配置的交接或唤醒。', 400);
     const snapshot = await this.snapshot();
+    const projectId = snapshot.items?.find(row => row.id === item.id)?.projectId;
     const validate = (raw: unknown, review = false) => {
       const rule = raw as { executor?: unknown; instruction?: unknown };
       const being = review && rule?.executor === 'being';
@@ -552,7 +556,7 @@ export class WorkNetwork {
       } else if (trigger.kind === 'children_done') {
         wakeup = { ...rule, kind: 'children_done' };
       } else if (trigger.kind === 'task_done' && typeof trigger.itemId === 'string' && trigger.itemId !== item.id &&
-        snapshot.items?.some(row => row.id === trigger.itemId && row.projectId === item.projectId)) {
+        snapshot.items?.some(row => row.id === trigger.itemId && row.projectId === projectId)) {
         wakeup = { ...rule, kind: 'task_done', itemId: trigger.itemId };
       } else throw new AgentError('请选择未来时间、同项目的其他任务或全部子任务。', 400);
       if (trigger.enabled === false) wakeup.status = 'paused';
@@ -866,7 +870,9 @@ export class WorkNetwork {
         if (input.from !== null && !before) throw new AgentError('找不到用于比较的文件版本。', 404);
         return Response.json(await compareWorkFiles(before, file), { headers });
       }
-      const project = (await this.snapshot()).projects.find(row => row.id === item.projectId);
+      const snapshot = await this.snapshot();
+      const projectId = snapshot.items?.find(owner => owner.id === id)?.projectId;
+      const project = snapshot.projects.find(row => row.id === projectId);
       const folder = await realpath(path.dirname(file.source)).catch(() => '');
       if (!project || !folder || !directoryProject([project], folder)) throw new AgentError('原文件所在目录已不在当前项目中。', 409);
       const { name, ext } = path.parse(file.source);
@@ -914,7 +920,9 @@ export class WorkNetwork {
           if (url.protocol !== 'https:' || url.username || url.password) throw new AgentError('请输入 HTTPS 链接或项目内的文件路径。', 400);
           value = url.href;
         } else {
-          const project = (await this.snapshot()).projects.find(row => row.id === item.projectId);
+          const snapshot = await this.snapshot();
+          const projectId = snapshot.items?.find(owner => owner.id === id)?.projectId;
+          const project = snapshot.projects.find(row => row.id === projectId);
           if (!project) throw new AgentError('请先选择项目目录。', 400);
           const directory = item.workspace?.directory || project.directory;
           const file = await realpath(path.resolve(directory, value)).catch(() => '');
@@ -1866,9 +1874,10 @@ export class WorkNetwork {
           return Response.json(receipt, { status: 201, headers });
         }
         // Explicit submission authorizes the imported directory for the internal runtime.
-        const workspaceOwner = snapshot.items?.find(item => item.workspace?.directory === workdir);
+        const directoryKey = workDirectoryKey(workdir);
+        const workspaceOwner = snapshot.items?.find(item => item.workspace && workDirectoryKey(item.workspace.directory) === directoryKey);
         const ownerProject = workspaceOwner ? snapshot.projects.find(row => row.id === workspaceOwner.projectId)
-          : snapshot.projects.find(row => row.directory === workdir);
+          : snapshot.projects.find(row => workDirectoryKey(row.directory) === directoryKey);
         await this.projects.add(runtime.endpoint, { directory: ownerProject?.directory || workdir }, undefined, ownerProject?.id);
       }
       if (id && !snapshot.tasks.some(task => task.id === id)) return Response.json({ error: '任务不存在。' }, { status: 404, headers });

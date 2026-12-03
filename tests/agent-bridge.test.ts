@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { AgentBridge, mergeProjects } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import { CodexAdapter, codexDetail } from '../desktop/main/agent-bridge/codex';
-import { JsonRpcProcess } from '../desktop/main/agent-bridge/json-rpc';
+import { JsonRpcError, JsonRpcProcess } from '../desktop/main/agent-bridge/json-rpc';
 import { ApprovalDialogs } from '../desktop/main/chat/approval-dialogs';
 import { DeepSeekAdapter, deepseekDetail } from '../desktop/main/agent-bridge/deepseek';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
@@ -101,7 +101,92 @@ it('diagnoses local connections independently and persists read-only execution p
 });
 it('merges the same project directory while preserving the local registration', () => {
   const p = { id: 'local', name: 'A', directory: '/A', createdAt: 1 };
-  expect(mergeProjects([p], [{ ...p, id: 'native' }])).toEqual([p]);
+  const distinct = { ...p, id: 'posix', directory: '/a' };
+  const drive = { ...p, id: 'drive', directory: 'C:/Work/Project' };
+  const share = { ...p, id: 'share', directory: String.raw`\\server\Share\Project` };
+  const reported = [p, drive, share].map((project, i) => ({ ...project, id: `native-${i}`, directory: [
+    '/A/', String.raw`\\?\c:\work\project`, String.raw`\\?\UNC\Server\share\project`,
+  ][i] }));
+  expect(mergeProjects([p, drive, share], [...reported, distinct])).toEqual([p, drive, share, distinct]);
+});
+it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists Codex through supported %s RPCs', async variant => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'work-codex-compat-'));
+  const thread = { id: 'thread', cwd, preview: 'Fixture history', createdAt: 1, updatedAt: 2, status: { type: 'idle' },
+    ...(variant === 'modern' && { projectId: 'native-project' }) };
+  const turn = { id: 'turn', status: 'completed', startedAt: 1, completedAt: 2, items: [{ type: 'agentMessage', id: 'msg', text: 'done' }] };
+  let rpc: JsonRpcProcess;
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) { rpc = this; });
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async (method, params) => {
+    switch (method) {
+      case 'project/list':
+        if (variant === 'legacy') throw new JsonRpcError({ code: -32600, message: 'Invalid request: unknown variant `project/list`, expected `thread/list`' });
+        if (variant === 'invalid-params') throw new JsonRpcError({ code: -32600, message: 'Invalid request: invalid type for project/list' });
+        return { data: variant === 'modern' ? [{ id: 'native-project', name: 'Fixture', createdAt: 1, roots: [{ path: cwd }] }] : [] } as never;
+      case 'project/create': throw new JsonRpcError({ code: -32601, message: 'Method not found' });
+      case 'thread/list': return { data: [thread], nextCursor: null } as never;
+      case 'thread/read': case 'thread/start': return { thread } as never;
+      case 'thread/turns/list':
+        if (variant === 'legacy') expect(params).not.toHaveProperty('itemsView');
+        return { data: [turn], nextCursor: null } as never;
+      case 'turn/start': return { turn: { ...turn, status: 'inProgress' } } as never;
+      case 'thread/backgroundTerminals/clean':
+        if (variant === 'legacy') throw new JsonRpcError({ code: -32600, message: 'Invalid request: unknown variant `thread/backgroundTerminals/clean`, expected `turn/interrupt`' });
+        return {} as never;
+      default: return {} as never;
+    }
+  });
+  const codex = new CodexAdapter([process.execPath]);
+  codex.permissionMode = () => 'full-access';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
+  network.bridge = new AgentBridge([codex]);
+  const failed: { url: string; response: Response }[] = [];
+  const fetcher: typeof fetch = async (url, init) => {
+    const request = new Request(url, init);
+    const response = await network.native(request);
+    if (!response.ok) failed.push({ url: request.url, response: response.clone() });
+    return response;
+  };
+  try {
+    const renderer = workExecutors('being', undefined, fetcher).codex;
+    if (variant === 'invalid-params') {
+      await expect(codex.list()).rejects.toMatchObject({ code: -32600 });
+      await expect(renderer.start(cwd, 'fixture')).rejects.toThrow('invalid type');
+      expect(request.mock.calls.some(([method]) => method === 'thread/start')).toBe(false);
+      expect(failed[0].response.status).toBe(502);
+      expect(await failed[0].response.json()).toEqual({ code: -32600, message: 'Invalid request: invalid type for project/list' });
+      return;
+    }
+    await codex.probe();
+    const snapshot = await codex.list(new Set([thread.id]));
+    expect(snapshot.projects[0]).toMatchObject({ directory: cwd });
+    expect(snapshot.tasks[0]).toMatchObject({ nativeId: thread.id, status: 'done', projectId: snapshot.projects[0].id });
+    expect((await codex.list()).projects[0].id).toBe(snapshot.projects[0].id);
+    expect((await codex.read(thread.id)).turns?.[0].task.status).toBe('done');
+    await expect(codex.start(cwd, 'fixture')).resolves.toBe(thread.id);
+    await expect(codex.cancel(thread.id)).resolves.toBeUndefined();
+    rpc!.notification('turn/completed', { threadId: thread.id, turn: { ...turn, items: [] } });
+    await expect(renderer.start(cwd, 'fixture')).resolves.toBe(thread.id);
+    await expect(renderer.cancel(thread.id, turn.id)).resolves.toBeUndefined();
+    expect(request.mock.calls.filter(([method]) => method === 'turn/interrupt')).toHaveLength(2);
+    const starts = request.mock.calls.filter(([method]) => method === 'thread/start');
+    expect(starts).toHaveLength(2);
+    for (const [, params] of starts) {
+      expect(params).toMatchObject({ cwd, ephemeral: false });
+      if (variant === 'modern') expect(params).toHaveProperty('projectId', 'native-project');
+      else expect(params).not.toHaveProperty('projectId');
+    }
+    if (variant === 'legacy') expect(request.mock.calls.some(([method]) => method === 'project/create')).toBe(false);
+    const expected = variant === 'legacy' ? [
+      ['beings://codex/project/list', -32600, 'Invalid request: unknown variant `project/list`, expected `thread/list`'],
+      ['beings://codex/thread/backgroundTerminals/clean', -32600, 'Invalid request: unknown variant `thread/backgroundTerminals/clean`, expected `turn/interrupt`'],
+    ] : variant === 'no-create' ? [['beings://codex/project/create', -32601, 'Method not found']] : [];
+    expect(await Promise.all(failed.map(async ({ url, response }) => {
+      expect(response.status).toBe(502);
+      expect(response.headers.get('Content-Type')).toMatch(/^application\/json/);
+      const { code, message } = await response.json();
+      return [url, code, message];
+    }))).toEqual(expected);
+  } finally { codex.close(); start.mockRestore(); request.mockRestore(); await rm(cwd, { recursive: true, force: true }); }
 });
 it('converts Codex history into independent turns with tool details and errors', () => {
   const result = codexDetail({ id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2, status: { type: 'idle' }, turns: [

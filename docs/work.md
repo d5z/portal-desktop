@@ -169,6 +169,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 新会话选择执行器；已有会话保持其原生执行器。执行记录可以按项目查看，历史轮次与工具活动复用主对话的折叠执行组件。
 - Renderer 的外部执行操作使用原生资源路径：`beings://codex/project/create`、`thread/start`、`thread/resume`、`turn/start`、`turn/interrupt`；`beings://deepseek/api/workspace/create`、`session/create`、`commands/execute`（仅权限同步）、`session/prompt`、`session/cancel`。请求体保留原生协议；主进程管理凭据，保留 HTTP 状态及原始错误正文。Work 聚合读取沿用本地任务 API。
 - Codex 优先通过本机私有 control socket 连接共享 App Server。同一 App Server 上的 Codex 客户端会收到新会话及项目事件。独立 App Server 创建的会话也会保存到 Codex 本机历史，可以在 Work 会话菜单点「在 Codex 打开」加载同一个会话 ID。完成后解除订阅，续聊时恢复原会话并应用当前客户端权限。
+- 对尚未提供项目接口的 Codex CLI，Work 按会话的工作目录归组，仍使用原生会话 ID 读取历史与续聊。Windows 同一目录的大小写、分隔符和扩展路径表示共用一个项目，已登记的本地项目优先保留。
 - DeepSeek 的“连接”安装一个只有发现职责的 Cordis 插件到 `DSH_HOME/town-bridge`，在 desktop profile 的 `cordis.patch.yml` 中追加 `town-work-discovery`。重启 Harness 后，它以 0600 文件发布当前宿主的官方本机认证 URL；Town 交换为主进程内 cookie。业务仍走官方 session/workspace API，不直接改写原生会话文件。关闭原生宿主会断开连接。
 - Work 展开时定时刷新。外部启动要求启用命令执行和完整访问权限，续聊前重新应用当前设置。客户端设为「每次询问」时，额外执行器只同步历史，执行交给内置 Subagent。
 - Work 启动的 Codex 与 DeepSeek Harness 会话在工作区沙箱中执行。当执行器申请额外权限时，Being 主窗口会弹出该执行器的确认框，展示请求详情。允许或拒绝会答复原来的调用。Codex 明确申请本轮权限时，按钮会标明「允许本轮」。内置 Subagent 的逐次工具审批共用同一弹窗队列。

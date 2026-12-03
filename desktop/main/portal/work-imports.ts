@@ -5,10 +5,16 @@ import type { WorkImportSelection } from '../../shared/types';
 
 /** Import choices belong to a Being; selecting a project never grants execution access. */
 export class WorkImports {
-  private writing: Promise<unknown> = Promise.resolve();
+  private accessing: Promise<unknown> = Promise.resolve();
   constructor(private directory: string) {}
   private file(endpoint: string) { return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`); }
-  async read(endpoint: string): Promise<WorkImportSelection> {
+  read(endpoint: string) {
+    // Windows cannot replace the selection file while another request is reading it.
+    const read = this.accessing.then(() => this.load(endpoint));
+    this.accessing = read.catch(() => {});
+    return read;
+  }
+  private async load(endpoint: string): Promise<WorkImportSelection> {
     const text = await readFile(this.file(endpoint), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     return text === null ? { projectIds: [], taskIds: [] } : JSON.parse(text);
   }
@@ -25,8 +31,8 @@ export class WorkImports {
     const added = patch ? delta?.add : input;
     const add = !patch || added !== undefined ? selection(added) : undefined;
     const remove = patch && delta?.remove !== undefined ? selection(delta.remove) : undefined;
-    const write = this.writing.then(async () => {
-      const current = patch ? await this.read(endpoint) : { projectIds: [], taskIds: [] };
+    const write = this.accessing.then(async () => {
+      const current = patch ? await this.load(endpoint) : { projectIds: [], taskIds: [] };
       for (const key of ['projectIds', 'taskIds'] as const) {
         const selected = new Set(current[key]);
         for (const id of add?.[key] || []) selected.add(id);
@@ -39,7 +45,7 @@ export class WorkImports {
       await rename(`${file}.tmp`, file);
       return current;
     });
-    this.writing = write.catch(() => {});
+    this.accessing = write.catch(() => {});
     return write;
   }
 }
