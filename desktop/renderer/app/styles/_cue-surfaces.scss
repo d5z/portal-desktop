@@ -405,7 +405,10 @@
 #client-settings-dialog {
   --settings-sidebar: var(--surface);
   --settings-page: var(--bg);
-  --settings-hover: var(--theme-hover-overlay, color-mix(in srgb, var(--selected) 58%, transparent));
+  --settings-hover: var(
+    --theme-hover-overlay,
+    color-mix(in srgb, var(--selected) 58%, transparent)
+  );
   --settings-radius: var(--radius-card);
 
   width: min(960px, calc(100vw - 48px));

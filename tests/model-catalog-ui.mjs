@@ -35,7 +35,7 @@ const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',snapshot:{se
     {id:'vendor/new',name:'新版模型',release_date:'2026-10-01',context:262144,source:'catalog'},
     {id:'vendor/expired',name:'过期密钥模型'}, {id:'vendor/fail',name:'失败模型'}, {id:'vendor/rollback',name:'回退模型'}
    ]:[{id:input.route+'/model',name:input.route==='slow'?'过期响应':'官方模型'}]}};
-  },subagentStatus:async()=>({inheritModel:true,health:'ok'}),subagentConfig:async()=>({provider:'openai',model:'local-model',thinking:'high'})
+  },subagentStatus:async()=>({inheritModel:true,health:'ok'}),subagentConfig:async()=>({inherit_model:true,provider:'openai',model:'local-model',thinking:'high'})
  },closeSubagentSettings(){window.closeCalls=(window.closeCalls||0)+1},applySnapshot(){}
 });
 

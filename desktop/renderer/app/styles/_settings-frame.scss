@@ -445,7 +445,7 @@
   height: 20px;
   flex: none;
   fill: none;
-  stroke: currentColor;
+  stroke: currentcolor;
   stroke-width: 1.5;
   color: var(--secondary);
   transition: transform 180ms ease-out;
@@ -697,7 +697,10 @@ html[data-theme='dark'] .town-logo-light {
   --settings-sidebar: var(--theme-settings-sidebar, light-dark(#f7f7f7, #1f1f1f));
   --settings-card: var(--neutral-card);
   --settings-hover: var(--hover);
-  --settings-active: var(--theme-pressed-overlay, color-mix(in srgb, var(--neutral-text) 13%, transparent));
+  --settings-active: var(
+    --theme-pressed-overlay,
+    color-mix(in srgb, var(--neutral-text) 13%, transparent)
+  );
 
   width: min(1120px, calc(100vw - 48px));
   height: min(820px, calc(100dvh - 48px));

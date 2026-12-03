@@ -34,7 +34,10 @@
   white-space: nowrap;
 
   &:hover:not(:disabled, [aria-selected='true'], [aria-checked='true']) {
-    background: var(--segment-track, var(--theme-hover-overlay, var(--hover, var(--hover-overlay))));
+    background: var(
+      --segment-track,
+      var(--theme-hover-overlay, var(--hover, var(--hover-overlay)))
+    );
     color: var(--segment-ink, var(--text));
   }
 

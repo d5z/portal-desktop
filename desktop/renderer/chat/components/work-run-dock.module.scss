@@ -35,7 +35,9 @@
     font: inherit;
     cursor: pointer;
   }
-  button:hover { background: var(--bg-soft); }
+  button:hover {
+    background: var(--bg-soft);
+  }
   button:focus-visible {
     outline: 2px solid currentcolor;
     outline-offset: -2px;
@@ -60,13 +62,16 @@
     gap: 8px;
     font-size: var(--font-ui);
   }
-  strong svg { flex: none; }
+  strong svg {
+    flex: none;
+  }
   strong span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  small, .route {
+  small,
+  .route {
     color: var(--text-muted);
     font-size: var(--font-caption);
   }
@@ -82,9 +87,15 @@
     border-radius: var(--radius-circle);
     background: currentcolor;
   }
-  &[data-stage='in_progress'] i { background: light-dark(#927016, #e2b954); }
-  &[data-stage='done'] i { background: light-dark(#327a51, #83c995); }
-  &[data-stage='blocked'] i { background: light-dark(#b24c36, #ec907d); }
+  &[data-stage='in_progress'] i {
+    background: light-dark(#927016, #e2b954);
+  }
+  &[data-stage='done'] i {
+    background: light-dark(#327a51, #83c995);
+  }
+  &[data-stage='blocked'] i {
+    background: light-dark(#b24c36, #ec907d);
+  }
 }
 
 .summary {
@@ -94,12 +105,16 @@
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
-.history, .steps {
+.history,
+.steps {
   padding: 6px 12px;
   border-block-start: 1px solid var(--border);
   font-size: var(--font-caption);
-  summary { cursor: pointer; }
-  ol, ul {
+  summary {
+    cursor: pointer;
+  }
+  ol,
+  ul {
     max-height: 8em;
     overflow-y: auto;
     padding: 0;
@@ -172,13 +187,20 @@
     margin: calc(var(--chat-top-inset, 0px) + 6px) 14px 4px;
     box-shadow: 0 2px 8px #0001;
   }
-  .dock + :global(#messages) { --chat-top-inset: 0px; }
+  .dock + :global(#messages) {
+    --chat-top-inset: 0px;
+  }
   .task {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     padding-bottom: 6px;
-    strong svg { display: none; }
-    .route, .summary { grid-column: 1 / -1; }
+    strong svg {
+      display: none;
+    }
+    .route,
+    .summary {
+      grid-column: 1 / -1;
+    }
   }
   .intervention {
     justify-content: flex-end;

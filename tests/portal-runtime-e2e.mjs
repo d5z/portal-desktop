@@ -209,7 +209,7 @@ try {
   assert(!preview.includes(token));
   assert.equal(chatRequests.length, 0);
   await page.locator('#scene-compose').click();
-  await page.getByText('对话输入框已有草稿，请先处理原草稿，再放入引用。', { exact: true }).waitFor();
+  await page.getByText('对话输入框已有草稿，请先处理原草稿。', { exact: true }).waitFor();
   assert.equal(await frame.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '保留未发送草稿');
   assert.equal(await frame.locator('#pending-files.active').count(), 1);
   assert.equal(chatRequests.length, 0);
@@ -242,7 +242,7 @@ try {
   await until(async () => (await state()).phase === 'connected');
   for (const enabled of [true, false]) {
     await openPortal();
-    await page.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+    await page.getByRole('button',{name:'本机配置',exact:true}).click();
     assert.equal(await page.locator('#screenshot-input').count(), 0);
     assert.equal(await page.locator('#exec-input').isEnabled(), true);
     assert.equal(await page.locator('#kits-input').isEnabled(), true);

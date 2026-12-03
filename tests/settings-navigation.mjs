@@ -50,12 +50,12 @@ try {
   assert(await filteredTab.evaluate(el => el === document.activeElement));
   await page.keyboard.press('Enter');
   await settings.getByRole('tab', { name: 'Portal', exact: true }).click();
-  await settings.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+  await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   await settings.locator('#workspace-input').fill('/fixture/retained-draft');
   await settings.getByRole('tab',{name:'外观与阅读',exact:true}).click();
   await assertAlignedPage();
   await settings.getByRole('tab',{name:'Portal',exact:true}).click();
-  await settings.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+  await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/retained-draft');
   await settings.getByRole('tab',{name:'模型',exact:true}).click();
   await settings.getByRole('tab',{name:'subagent',exact:true}).click();
@@ -73,7 +73,7 @@ try {
   assert.equal(await page.evaluate(()=>fixtureApp.form.workspace),'/fixture/retained-draft', 'Independent model editing preserves the Portal draft');
   assert.equal(await page.locator('dialog[open]').count(),1);
   await settings.getByRole('tab',{name:'Portal',exact:true}).click();
-  await settings.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+  await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   await settings.locator('#workspace-input').waitFor({state:'visible'});
   assert.equal(await page.locator('dialog[open]').count(),1,'Returning must preserve the single settings dialog');
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/retained-draft');

@@ -60,7 +60,7 @@ try {
     const navigation = page.getByRole('navigation', { name: width > 760 ? '主导航' : '底部导航', exact: true });
     for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark']]) {
       await navigation.getByRole('button', { name: '设置', exact: true }).click();
-      await page.getByRole('group', { name: '外观主题' }).getByRole('button', { name: label, exact: true }).click();
+      await page.getByRole('radiogroup', { name: '外观主题' }).getByRole('radio', { name: label, exact: true }).click();
       await navigation.getByRole('button', { name: '对话', exact: true }).click();
       await frame.locator(`html[data-theme="${theme}"]`).waitFor();
       await frame.getByRole('textbox', { name: '消息输入框' }).fill('保留编辑器布局');

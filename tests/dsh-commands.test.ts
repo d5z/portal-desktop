@@ -18,11 +18,11 @@ it('executes local commands with Unicode arguments and removes them with their p
 });
 
 it('cleans up plugin command UI, sidebar tabs and shortcuts on unload', async () => {
-  const { installInteractions } = await import('../desktop/renderer/plugins/dsh/interactions');
   const { vi } = await import('vitest');
   vi.stubGlobal('window', new EventTarget());
   vi.stubGlobal('navigator', { platform: 'MacIntel' });
-  vi.stubGlobal('document', { querySelector: () => null });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { querySelector: () => null }));
+  const { installInteractions } = await import('../desktop/renderer/plugins/dsh/interactions');
   vi.stubGlobal('Element', class {});
   const ctx = new Context();
   const runtime = { sidebarTabs: [], activeSidebarTab: undefined, changed: vi.fn(), closeRightbar: vi.fn() };
@@ -40,12 +40,12 @@ it('cleans up plugin command UI, sidebar tabs and shortcuts on unload', async ()
     expect((ctx.get('shortcuts') as any).catalog.getSnapshot()).toHaveLength(1);
     const key = new Event('keydown', { cancelable: true });
     Object.assign(key, { code:'KeyP',metaKey:true,ctrlKey:false,shiftKey:false,altKey:true });
-    window.dispatchEvent(key);
+    document.dispatchEvent(key);
     expect(run).toHaveBeenCalledOnce();
     expect(key.defaultPrevented).toBe(true);
     const conflict = ctx.plugin({inject:['shortcuts'],apply(child: any) { child.shortcuts.register({id:'another.open',label:()=> '另一个命令',defaults:{'desktop:macos':{code:'KeyP',modifiers:['primary','shift']}},resolve:()=>({status:'handled',run})}); }});
     await conflict.await();
-    expect((ctx.get('shortcuts') as any).catalog.getSnapshot().find((row: any)=>row.id==='another.open')).toMatchObject({keys:[],conflicts:['Town 命令面板']});
+    expect((ctx.get('shortcuts') as any).catalog.getSnapshot().find((row: any)=>row.id==='another.open')).toMatchObject({keys:[],conflicts:['打开插件命令']});
     await conflict.dispose();
     await plugin.dispose();
     expect(commandUi.decorations.size).toBe(0);

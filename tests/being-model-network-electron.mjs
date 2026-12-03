@@ -83,7 +83,7 @@ try {
   const cdp=await page.context().newCDPSession(page); await cdp.send('Network.enable');
   cdp.on('Network.responseReceived', ({response})=>{if(response.url.startsWith('beings://'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.reload();
-  await page.getByRole('heading',{name:'being-only',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Being only',exact:true}).waitFor();
   const raw = await page.evaluate(async(endpoint)=>{
     const response=await fetch('beings://chat/api/llm/keys',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json','X-Portal-Being-Endpoint':endpoint},body:JSON.stringify({route:'openai',api_key:'fixture-key'})});
     return {status:response.status,type:response.headers.get('content-type'),body:await response.text()};

@@ -11,6 +11,7 @@
   scroll-padding-bottom: max(160px, calc(var(--chat-composer-height, 99px) + 60px));
   /* Fade the transcript above the composer and keep its entire bottom area clear. */
   --transcript-clear-edge: calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom));
+
   mask-image: linear-gradient(
     to top,
     transparent var(--transcript-clear-edge),

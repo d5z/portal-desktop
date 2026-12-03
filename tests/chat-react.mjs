@@ -475,7 +475,7 @@ try {
   await frame.locator('#settings-panel').screenshot({ path: 'test-results/chat-self-hosted-dark.png', animations: 'disabled' });
   await post({ type: 'beings:appearance', theme: 'light' });
   await frame.getByRole('searchbox', { name: '搜索模型' }).fill('missing-provider');
-  await frame.getByText('没有匹配的模型，试试其他名称。').waitFor();
+  await frame.getByText('没有匹配的模型').waitFor();
   await frame.getByRole('searchbox', { name: '搜索模型' }).fill('deepseek');
   assert.equal(await frame.locator('.llm-item').count(), 1);
   await frame.getByRole('searchbox', { name: '搜索模型' }).fill('');

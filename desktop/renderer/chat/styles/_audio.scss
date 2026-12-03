@@ -324,7 +324,8 @@
   max-width: 100%;
   padding: 12px 16px;
   background: var(--chat-sent);
-  border-radius: var(--radius-bubble) var(--radius-compact) var(--radius-bubble) var(--radius-bubble);
+  border-radius: var(--radius-bubble) var(--radius-compact) var(--radius-bubble)
+    var(--radius-bubble);
 }
 
 .attachment-message-copy:empty {

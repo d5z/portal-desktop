@@ -150,7 +150,9 @@ html[data-platform='win32'] .workspace-stage .topbar {
   color: var(--theme-foreground, light-dark(#2a2a2a, var(--neutral-text)));
 }
 
-.workspace-rail .rail-button[aria-current='page'] > svg:is([data-navigation-icon='rail-chat'], [data-navigation-icon='rail-bonfire']) {
+.workspace-rail
+  .rail-button[aria-current='page']
+  > svg:is([data-navigation-icon='rail-chat'], [data-navigation-icon='rail-bonfire']) {
   fill: var(--theme-foreground, none);
 }
 

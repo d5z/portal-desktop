@@ -238,7 +238,7 @@ try {
   await back();
   await page.evaluate(() => { const a = connectorFixture.accounts.GitHub[0]; Object.assign(a, { usable: false, status: 'reauth_required', grant_revoked: true }); connectorFixture.identityAccount = a.id; });
   await card('GitHub').click();
-  await button('baiye0 未连接').waitFor();
+  await button('baiye0 需重新连接').waitFor();
   assert.equal(await settings.locator('.connector-tools-section').count(), 1);
   await button('已启用 2/3 个').click();
   assert(await settings.getByRole('switch', { name: 'read_repo', exact: true }).isDisabled(), 'Expired accounts preserve preferences but cannot enable tools');

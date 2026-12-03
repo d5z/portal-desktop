@@ -7,23 +7,15 @@ import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work-
 import type { ChatScene } from '../../shared/types';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 
-export const modelRoutes = new Map<string, readonly string[]>([
-  ['/api/llm/config', ['GET', 'PATCH']],
-  ['/api/llm/routes', ['GET']],
-  ['/api/llm/models', ['GET']],
-  ['/api/llm/keys', ['POST']],
-  ['/api/llm/oauth/start', ['POST']],
-  ['/api/llm/oauth/poll', ['GET']],
-  ['/api/llm/oauth', ['DELETE']],
-]);
-
 const routes: Record<string, string[]> = {
   '/health': ['GET'], '/api/status': ['GET'], '/api/history': ['GET'],
   '/api/stream/active': ['GET'], '/api/chat/stream': ['POST'], '/api/stop': ['POST'],
+  '/api/llm/config': ['GET', 'PATCH'],
+  '/api/llm/routes': ['GET'], '/api/llm/models': ['GET'], '/api/llm/keys': ['POST'],
 };
 export function upstreamRequest(request: Request, connection: Connection) {
   const local = new URL(request.url);
-  if (local.protocol !== 'beings:' || local.hostname !== 'chat' || !(modelRoutes.get(local.pathname) ?? routes[local.pathname])?.includes(request.method)) {
+  if (local.protocol !== 'beings:' || local.hostname !== 'chat' || !routes[local.pathname]?.includes(request.method)) {
     throw new Error('API route not allowed');
   }
   const url = new URL(connection.endpoint + local.pathname);

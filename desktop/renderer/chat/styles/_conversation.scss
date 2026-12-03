@@ -5,7 +5,9 @@
   --reply-padding-y: 12px;
   --reply-padding-x: 16px;
   --reply-min-width: calc(var(--reply-padding-x) * 2 + 25px);
-  --reply-min-height: calc(var(--reading-size, var(--font-body)) * 1.7 + var(--reply-padding-y) * 2);
+  --reply-min-height: calc(
+    var(--reading-size, var(--font-body)) * 1.7 + var(--reply-padding-y) * 2
+  );
 
   padding: calc(26px + var(--chat-top-inset, 0px)) max(24px, calc((100% - 800px) / 2)) 24px;
   scroll-padding-top: calc(20px + var(--chat-top-inset, 0px));
