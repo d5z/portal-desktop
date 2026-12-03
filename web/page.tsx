@@ -132,6 +132,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
     return () => clearTimeout(timer);
   }, [refreshId]);
   useEffect(() => {
+    setEntries([]);
     if (searchOpen) post({ type: 'beings:search-request', query: search });
   }, [searchOpen, search, chatSource]);
   const selectScene = (group: WebScenes, historySeq?: number) => {
@@ -365,7 +366,6 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const home = tabs.some((tab) => tab.view === route.view);
   const themedLogo = theme === "dark" ? logoWhite : logo;
   const searchTerm = search.trim().toLocaleLowerCase();
-  const searchMatches = entries.filter(entry => entry.text.toLocaleLowerCase().includes(searchTerm));
   return (
     <div
       className="web-app"
@@ -648,6 +648,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
         <div className="dialog-body">
           <input
             aria-label="搜索对话内容"
+            maxLength={500}
             autoFocus
             placeholder="搜索对话记录…"
             value={search}
@@ -657,7 +658,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
             选择结果可查看原对话。
           </p>
           <div className="web-search-results">
-            {searchMatches.map((entry) => (
+            {entries.map((entry) => (
                 <button
                   key={entry.id}
                   onClick={() => {
@@ -671,7 +672,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
                   {entry.text}
                 </button>
               ))}
-            {!searchMatches.length && (searchTerm
+            {!entries.length && (searchTerm
               ? <EmptyResults compact title="没有匹配的对话内容" description="试试消息正文中的其他关键词。"
                 action={{ label: "清除搜索", onClick: () => setSearch("") }} />
               : <EmptyResults compact title="搜索对话内容" description="输入关键词，查找你与 Being 的消息。" />)}

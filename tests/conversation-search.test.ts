@@ -12,6 +12,11 @@ describe('conversation search',()=>{
   expect(matches[1].text).toContain('计划答案');
   expect(matches[1].sceneLabel).toBe('读书');
  });
+ it('keeps a long matched phrase intact when the preview includes preceding context',()=>{
+  const query='多段正文'.repeat(50);
+  const [entry]=searchEntries([{seq:2,role:'being',content:'开头'.repeat(40)+query+'。'}],query);
+  expect(entry.text).toContain(query);
+ });
  it('stops when servers repeat a page and resumes without duplicating history',async()=>{
   const search=new ConversationSearch(async()=>Response.json({messages:[{seq:1,role:'being',content:'hello'}]}));
   await search.sync(new AbortController().signal,()=>{});
