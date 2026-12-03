@@ -66,6 +66,8 @@ it('shows concise guidance for native failures and strips Electron wrappers with
   expect(publicErrorMessage(new Error(cliXml))).toBe('旧 Portal 版本不兼容，请停止旧实例后重试。');
   expect(publicErrorMessage(new Error('spawn powershell.exe ENOENT'))).toBe('Windows 命令环境不可用，请检查后重试。');
   expect(publicErrorMessage(new Error('EACCES C:\\private\\portal.toml'))).toBe('权限不足，请检查文件或系统权限后重试。');
+  expect(publicErrorMessage('上次 Portal 启动未完成，请点击启动按钮重试。\nEPERM: old failure C:\\private\\runtime'))
+    .toBe('上次 Portal 启动未完成，请点击启动按钮重试。');
   expect(publicErrorMessage("Error invoking remote method 'beings:portal-start': Error: " + cliXml)).not.toMatch(/CLIXML|powershell|_x000D_|Config file/);
   expect(publicErrorMessage("Error invoking remote method 'beings:home-connector-catalog': Error: 连接失败，请重试。", '连接失败，请重试。')).toBe('连接失败，请重试。');
   expect(publicErrorMessage('<Objs><S S="Error">Unexpected details</S></Objs>')).toBe('操作未完成，请重试或查看日志。');

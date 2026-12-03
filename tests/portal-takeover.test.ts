@@ -9,6 +9,60 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const connection = parseConnection('https://example.org/alice/?token=private-fixture');
 const unknownGuardian = '检测到实例冲突，但无法确认旧守护程序。已停止自动重试，请检查旧 Portal 后手动启动。';
+it.each(['legacy', 'bounded-retry'])('recovers a saved %s runtime rename failure on client startup', async format => {
+  const f = await fixture(); f.targets([]);
+  const destination = path.join(f.root, 'portal-runtimes', 'a'.repeat(64));
+  const native = `EPERM: operation not permitted, rename '${destination}.12345678-1234-1234-1234-123456789abc.tmp' -> '${destination}'`;
+  const message = format === 'legacy' ? native : `Portal 运行时目录重命名失败（已等待 10 秒）。\nError: ${native}`;
+  await writeFile(f.takeover.file, JSON.stringify({ schema: 1, identity: 'example.org/alice', phase: 'blocked',
+    message: message + '\n已暂停自动切换和重试，请处理后点击启动按钮。', replacing: false }));
+  expect(await f.takeover.run(connection, 'automatic', f.start)).toBe(true);
+  expect(f.options.discover).toHaveBeenCalledOnce();
+  expect(f.start).toHaveBeenCalledWith(false);
+  expect(f.takeover.holdMessage).toBe('');
+  await expect(readFile(f.takeover.file)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+it('tries a persistent deployment failure only once per client launch and still allows manual recovery', async () => {
+  const f = await fixture(); f.targets([]);
+  const destination = path.join(f.root, 'portal-runtimes', 'b'.repeat(64));
+  const failure = new Error(`Portal 运行时目录重命名失败（已等待 10 秒）。\nError: EPERM: operation not permitted, rename '${destination}.12345678-1234-1234-1234-123456789abc.tmp' -> '${destination}'`);
+  f.start.mockRejectedValue(failure);
+  await expect(f.takeover.run(connection, 'automatic', f.start)).rejects.toThrow('重命名失败');
+  expect(await f.takeover.run(connection, 'automatic', f.start)).toBe(false);
+  expect(f.start).toHaveBeenCalledTimes(1);
+  const reopened = new PortalTakeover(f.root, f.options);
+  await expect(reopened.run(connection, 'automatic', f.start)).rejects.toThrow('重命名失败');
+  expect(await reopened.run(connection, 'automatic', f.start)).toBe(false);
+  expect(f.start).toHaveBeenCalledTimes(2);
+  expect(reopened.holdMessage).toContain('上次 Portal 启动未完成');
+  expect(reopened.holdMessage).toContain('EPERM');
+  f.start.mockResolvedValue(undefined);
+  expect(await reopened.run(connection, 'manual', f.start)).toBe(true);
+  await expect(readFile(f.takeover.file)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+it.each(['external-takeover', 'unknown-ownership', 'interrupted-start', 'other-directory', 'other-source', 'other-error'])(
+  'keeps %s failures paused instead of treating them as recoverable deployment', async scenario => {
+    const f = await fixture(); f.targets([]);
+    const destination = path.join(f.root, scenario === 'other-directory' ? 'portal-service' : 'portal-runtimes', 'c'.repeat(64));
+    const source = scenario === 'other-source' ? destination + '.backup' : destination + '.12345678-1234-1234-1234-123456789abc.tmp';
+    const message = `${scenario === 'other-error' ? 'EIO' : 'EPERM'}: operation not permitted, rename '${source}' -> '${destination}'`;
+    await writeFile(f.takeover.file, JSON.stringify({ schema: 1, identity: 'example.org/alice',
+      phase: scenario === 'interrupted-start' ? 'starting' : 'blocked', message,
+      replacing: scenario === 'unknown-ownership' ? undefined : scenario === 'external-takeover' }));
+    expect(await f.takeover.run(connection, 'automatic', f.start)).toBe(false);
+    expect(f.options.discover).not.toHaveBeenCalled();
+    expect(f.start).not.toHaveBeenCalled();
+  },
+);
+it('does not bypass newly discovered guardian conflicts while recovering a deployment failure', async () => {
+  const f = await fixture(); f.targets([{ ...f.a, service: undefined, problem: 'unverified guardian' }]);
+  const destination = path.join(f.root, 'portal-runtimes', 'd'.repeat(64));
+  await writeFile(f.takeover.file, JSON.stringify({ schema: 1, identity: 'example.org/alice', phase: 'blocked', replacing: false,
+    message: `EPERM: operation not permitted, rename '${destination}.12345678-1234-1234-1234-123456789abc.tmp' -> '${destination}'` }));
+  await expect(f.takeover.run(connection, 'automatic', f.start)).rejects.toThrow('unverified guardian');
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.options.stop).not.toHaveBeenCalled();
+});
 it('recovers a verified foreground orphan even after an older client paused on an unknown guardian', async () => {
   const f = await fixture();
   f.targets([{ id: 'orphan', root: f.root, label: 'orphan', pid: 123,
