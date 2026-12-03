@@ -216,6 +216,8 @@ try {
   await frame.locator('#input').fill('');
   await frame.locator('#pending-files .pending-file').hover();
   await frame.getByRole('button', { name: '移除 draft.txt', exact: true }).click();
+  await page.locator('#companion-panel').waitFor({ state: 'hidden' });
+  await page.locator('#toggle-companion').click();
   await page.locator('#scene-compose').click();
   await page.locator('#companion-panel').waitFor({ state: 'hidden' });
   const quote = await frame.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown());

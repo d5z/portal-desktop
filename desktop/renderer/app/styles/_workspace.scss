@@ -76,6 +76,11 @@ html[data-platform='win32'] .workspace-stage .topbar {
   border-top-right-radius: var(--panel-radius);
 }
 
+body[data-view='chat'].has-topic #chat-view > .topbar {
+  position: relative;
+  flex-shrink: 0;
+}
+
 .workspace-body > #subagent-model-panel > #settings-panel {
   border-radius: inherit;
   overflow: hidden;

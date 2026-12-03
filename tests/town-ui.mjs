@@ -237,11 +237,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   await page.getByRole('button', { name: '回退', exact: true }).click();
   await page.waitForFunction(() => document.body.dataset.view === 'kits' && !document.querySelector('#town-body').hasAttribute('aria-busy'));
   await page.getByRole('button', { name: '下一页 →' }).click(); await page.getByText('第 2 / 2 页').waitFor(); assert.equal(await page.locator('.catalog-item').count(), 1);
-  await page.locator('#town-search').fill('does-not-exist'); await page.getByText('没有符合筛选条件的工具。', { exact: true }).waitFor();
+  await page.locator('#town-search').fill('does-not-exist'); await page.getByText('没有匹配的工具', { exact: true }).waitFor();
   await page.locator('#town-search').fill('');
   await page.getByRole('radio', { name: 'Kit', exact: true }).click();
   await page.getByRole('checkbox', { name: '仅本机存在' }).check();
-  await page.getByText('没有符合筛选条件的工具。', { exact: true }).waitFor();
+  await page.getByText('没有匹配的工具', { exact: true }).waitFor();
   await page.getByRole('button', { name: '导入 Kit', exact: true }).waitFor();
   await nav('embers'); await page.locator('.catalog-item').first().click(); await page.getByText('完整内容', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.pwned), undefined);
   // Exercise consecutive modal closes and iframe navigation without sleeps
