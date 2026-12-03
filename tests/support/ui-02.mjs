@@ -405,6 +405,7 @@ export async function runUI02({ app, page, bookModel, callWork, tasks, received,
   await composer.fill('保留这段草稿');
   await chat.getByRole('button', { name: '周五寄样品', exact: true }).first().click();
   await peek.getByRole('button', { name: '引用到对话草稿' }).click();
+  await composer.locator('[data-work-mention]').first().waitFor();
   const draft = await getDraft();
   assert.match(draft, /保留这段草稿/);
   assert.match(draft, new RegExp(original.id));

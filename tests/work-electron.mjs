@@ -576,7 +576,7 @@ workTest: try {
   const openAllTasks=async()=>{ await openSidebar(); await tasksView.click(); };
   const openGoals=async()=>{ await openSidebar(); await goalsView.click(); };
   const openWork=async()=>{ await page.getByRole('button',{name:'事项',exact:true}).click(); await openAllTasks(); };
-  const openImports=()=>moreAction('导入 / 同步');
+  const openImports=async()=>{ await openSessions(); await moreAction('导入 / 同步'); };
   const openRecords=async name=>{
     await openAllTasks();
     await more.press('ArrowDown');
@@ -814,6 +814,7 @@ workTest: try {
   await orchestration.getByRole('button',{name:'关闭',exact:true}).click();
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:1280,height:900});
+  await openAllTasks();
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('button',{name:/核对桌面客户端/}).count(),0);
   await page.getByRole('button',{name:'添加项目目录',exact:true}).click();
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Design-System',exact:true}).waitFor();
@@ -995,7 +996,7 @@ workTest: try {
   await page.waitForFunction(()=>window.entryDrafts.length===1);
   assert.match(await page.evaluate(()=>window.entryDrafts[0].text),/^一起看看 .*sub_followup#read.*执行情况。$/);
   await openAllTasks();
-  await moreAction('让 Being 安排');
+  await moreAction('请 Being 记任务');
   await page.waitForFunction(()=>window.workApp.view==='work' && window.workApp.chatSplitOpen && window.entryDrafts.length===2);
   const {type,text,sceneId,reference}=await page.evaluate(()=>window.entryDrafts[1]);
   assert.deepEqual({type,text,sceneId,reference},{type:'beings:scene-draft',text:'/work 帮我创建一个任务：',sceneId:'scene-main',reference:false});
@@ -1088,8 +1089,7 @@ workTest: try {
   const cachedSwitchMs=performance.now()-switchStart;
   assert.equal(detailRequests.length,1);
   assert(cachedSwitchMs<1500,'cached switch should not wait for a native history request');
-  await more.click();
-  await page.getByRole('button',{name:'在 Codex 打开',exact:true}).click();
+  await moreAction('在 Codex 打开');
   assert.equal(await app.evaluate(()=>globalThis.workOpenedCodex),'history');
   const codexDraft=page.getByLabel('继续与子智能体对话',{exact:true});
   await codexDraft.fill('续聊验收草稿');

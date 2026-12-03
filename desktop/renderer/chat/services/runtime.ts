@@ -1934,6 +1934,16 @@ function createStreamRuntime(state: any, options: any): any {
     return false;
   }
 
+  function workTurnHeaders(message: string, original: string, turn: Message['workSend']): Record<string, string> {
+    if (!turn || location.protocol !== 'beings:') return {};
+    const start = message.indexOf(original);
+    return {
+      'X-Portal-Work-Send': turn.id,
+      ...(start >= 0 && { 'X-Portal-Work-Text': start + '-' + (start + original.length) }),
+      ...(turn.visible && { 'X-Portal-Work-Visible': turn.visible }),
+    };
+  }
+
   async function spliceSend(text: any, files = pendingFiles, sendOptions: any = {}) {
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
@@ -1952,10 +1962,9 @@ function createStreamRuntime(state: any, options: any): any {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
       res = await fetch(apiUrl("/api/chat/stream"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...workTurnHeaders(requestMessage, spliceMsg, sendOptions.workSend) },
         body: JSON.stringify({
           message: requestMessage,
-          portal_work_user_text: spliceMsg, portal_work_visible: sendOptions.workSend?.visible, portal_work_send_id: sendOptions.workSend?.id,
           session_id: sessionId,
           ...browserScenePayload(),
           ...(files.length
@@ -2087,7 +2096,7 @@ function createStreamRuntime(state: any, options: any): any {
     isStreaming = true;
     updateSendButton();
 
-    const body: any = { message: requestMessage || `[Sent ${filesToSend.length} file(s)]`, portal_work_user_text: msg, portal_work_visible: sendOptions.workSend?.visible, portal_work_send_id: sendOptions.workSend?.id, ...browserScenePayload(sendingScene) };
+    const body: any = { message: requestMessage || `[Sent ${filesToSend.length} file(s)]`, ...browserScenePayload(sendingScene) };
     if (sessionId) body.session_id = sessionId;
     if (filesToSend.length) {
       body.attachments = filesToSend.map((f) => ({
@@ -2110,7 +2119,7 @@ function createStreamRuntime(state: any, options: any): any {
         () => {
           return {
             method: "POST",
-            headers: { "Content-Type": "application/json", ...(location.protocol === "beings:" && sendingScene.sceneId ? { "X-Portal-Scene-Id": sendingScene.sceneId } : {}) },
+            headers: { "Content-Type": "application/json", ...workTurnHeaders(body.message, msg, sendOptions.workSend), ...(location.protocol === "beings:" && sendingScene.sceneId ? { "X-Portal-Scene-Id": sendingScene.sceneId } : {}) },
             body: JSON.stringify(body),
             signal: sendController.signal,
           };

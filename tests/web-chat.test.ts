@@ -47,6 +47,8 @@ it("sends a Unicode browser scene in JSON without invalid HTTP headers or URL cr
     );
     expect(calls[0].headers.has("X-Portal-Scene-Id")).toBe(false);
     const payload = await calls[0].json();
+    expect(Object.keys(payload).filter(key => key.startsWith("portal_work_"))).toEqual([]);
+    expect(calls[0].headers.has("X-Portal-Work-Send")).toBe(false);
     expect({ ...payload, message: ordinaryTurnText(payload.message) }).toMatchObject({
       scene_id: "loom-柳树",
       message: "你好",

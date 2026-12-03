@@ -320,7 +320,7 @@ export async function runPlanFirstTask({ app, page, output, projectDirectory, ta
   await menu.getByRole('menuitem', { name: '任务编排', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
-  assert(await more.evaluate(button => button === document.activeElement));
+  await page.waitForFunction(button => button === document.activeElement, await more.elementHandle());
   await more.click();
   await menu.getByRole('menuitem', { name: '执行器连接', exact: true }).click();
   await page.getByRole('heading', { name: '执行器连接', exact: true }).waitFor();

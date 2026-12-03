@@ -184,6 +184,10 @@ export class ChatProxy {
           clearTimeout(timeout); cleanup();
           return Response.json({ error: '无效的聊天请求。' }, { status: 400 });
         }
+        // Capture the user-authored span before adding trusted Desktop context.
+        const range = /^(\d+)-(\d+)$/.exec(request.headers.get('X-Portal-Work-Text') || '');
+        const original = range && typeof message.message === 'string' && Number(range[2]) <= message.message.length
+          ? message.message.slice(Number(range[1]), Number(range[2])) : '';
         // The main process owns send identity, regardless of the visible history
         // scope or any scene fields supplied by the renderer, splices or retries.
         // The short Portal cue is opt-in for desktop sends, and is generated
@@ -201,10 +205,9 @@ export class ChatProxy {
           }
         }
         if (scene && typeof message.message === 'string' && message.message.includes('\n[/客户端斜杠功能上下文]')) {
-          const original = typeof message.portal_work_user_text === 'string' ? message.portal_work_user_text : '';
-          const visible = typeof message.portal_work_visible === 'string' ? /^(?:@work )(?:(?:goal|project) )?([a-zA-Z0-9_-]{1,180})$/.exec(message.portal_work_visible)?.[1] : undefined;
+          const visible = /^@work (?:(?:goal|project) )?([a-zA-Z0-9_-]{1,180})$/.exec(request.headers.get('X-Portal-Work-Visible') || '')?.[1];
           const legacy = /(?:^|\s)\/(?:work|subagent)(?=\s|$)|beings:\/\/work\/[a-zA-Z0-9_-]+#(?:run=|accept=|continue\b|stage=|assign=|share=)/.test(original);
-          const sendId = typeof message.portal_work_send_id === 'string' && /^[0-9a-f-]{36}$/.test(message.portal_work_send_id) ? message.portal_work_send_id : undefined;
+          const sendId = /^[0-9a-f-]{36}$/.exec(request.headers.get('X-Portal-Work-Send') || '')?.[0];
           const prior = sendId && [...this.workTurns.entries()].find(([, turn]) => turn.sendId === sendId
             && turn.endpoint === connection.endpoint && turn.being === connection.being && turn.sceneId === scene!.scene_id);
           if (prior && (prior[1].message !== original || prior[1].visible !== visible)) {

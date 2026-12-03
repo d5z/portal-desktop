@@ -185,9 +185,9 @@
   overflow: hidden;
   margin: 0;
   color: var(--text);
-  font-size: var(--font-md);
-  font-weight: 600;
-  line-height: var(--lh-heading);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
