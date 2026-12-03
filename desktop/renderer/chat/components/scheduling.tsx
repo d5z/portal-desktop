@@ -1,4 +1,3 @@
-import { ChatStatusRow } from './status-row';
 import { marked } from "marked";
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
@@ -41,18 +40,6 @@ export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = fal
   return <ChatMessageMarkdown content={content.text} className={`content${streaming ? ' stream-cursor' : ''}`} onPlace={onPlace} streaming={streaming} />;
 }
 const labels: Record<SceneTask['status'], string> = { queued: '等待执行', running: '后台执行中', done: '执行完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态同步中', budget_exhausted: '达到任务限额', timeout: '执行超时' };
-export function SubagentReceipt({ task, hasLaterReply, onOpen }: { task: SceneTask; hasLaterReply: boolean; onOpen?: () => void }) {
-  const delivery = !task.sceneId ? '原派发记录缺少场景，可按任务 ID 查看结果' : task.callback === 'sent' ? 'Heart 已接收' :
-    task.callback === 'pending' ? '正在回传 Heart' : 'Heart 回传未确认';
-  const preview = task.error || task.resultPreview;
-  const fold = hasLaterReply && task.status === 'done' && task.callback === 'sent' && preview;
-  return <ChatStatusRow title={task.status === 'done' ? 'Pi 子任务已完成' : `Pi 子任务 · ${labels[task.status]}`}
-    detail={[!fold && preview, delivery].filter(Boolean).join(' · ')}>
-    {fold && <details><summary>Pi 输出</summary><p>{preview}</p></details>}
-    {onOpen && <button type="button" onClick={onOpen}>查看执行详情</button>}
-  </ChatStatusRow>;
-}
-
 export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: string }) {
   if (!tasks.length && !hint) return null;
   const active = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;

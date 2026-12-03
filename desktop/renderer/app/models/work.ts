@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
@@ -41,6 +41,25 @@ export function workThreads(tasks: SceneTask[]) {
   }
   return [...roots].map(([id, tasks]) => ({ id, tasks: tasks.sort((a, b) => a.createdAt - b.createdAt) }))
     .sort((a, b) => b.tasks.at(-1)!.createdAt - a.tasks.at(-1)!.createdAt);
+}
+
+export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined, threads: ReturnType<typeof workThreads>): WorkItem[] {
+  const items = snapshot?.items || [];
+  const hidden = new Set([...items.flatMap(item => item.runIds), ...(snapshot?.hiddenProjectSessionIds || []), ...(snapshot?.removedItemRunIds || [])]);
+  const directTasks: WorkItem[] = [];
+  for (const thread of threads) {
+    if (!thread.id.startsWith('sub_') || thread.tasks.some(task => hidden.has(task.id))) continue;
+    const root = thread.tasks.find(task => task.id === thread.id)!;
+    // Portal reserves work-<launch UUID> for the Work API, including launches awaiting a receipt.
+    if (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || '')) continue;
+    const latest = thread.tasks.at(-1)!;
+    const description = root.userMessage || root.brief || '';
+    directTasks.push({ id: root.id, title: workTitleFromMessage(description) || '子智能体任务', description,
+      stage: workSessionStages[latest.status], projectId: root.projectId || '', executor: 'internal', sourceSceneId: root.sceneId,
+      createdAt: root.createdAt, updatedAt: latest.endedAt || latest.createdAt, runIds: [root.id],
+      priority: 'none', labels: [], dueDate: '', parentId: '', notes: [], artifacts: [] });
+  }
+  return [...items, ...directTasks];
 }
 
 export class WorkModel extends Store {
@@ -487,7 +506,9 @@ export class WorkModel extends Store {
       if (steering && external && files.length) {
         const turnId = this.conversation.at(-1)?.task.id.split(':')[1];
         await external.steer(task.nativeId!, message, files, turnId);
-      } else if (steering) await this.request(`/${task.id}/steer`, { message });
+      } else if (steering) await this.request(`/${task.id}/steer`, {
+        message, ...(files.length ? { attachments: await workPromptImages(files) } : {}),
+      });
       else if (external) {
         if (cancel) await external.cancel(task.nativeId!, this.conversation.at(-1)?.task.id.split(':')[1]);
         else await external.send(task.nativeId!, message, { planVersion: version, files });

@@ -1,0 +1,7 @@
+{
+  "name": "portal-pi-runtime",
+  "private": true,
+  "dependencies": {
+    "@mariozechner/pi-coding-agent": "0.65.2"
+  }
+}

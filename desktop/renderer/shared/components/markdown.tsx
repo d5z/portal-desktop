@@ -162,6 +162,12 @@ interface MarkdownProps {
   streaming?: boolean;
 }
 
+// Older task notifications can teach the Being to repeat the former product name.
+function subagentDisplayName(text: string) {
+  return text.replace(/(?:内置[ \t]*Pi\b(?:[ \t]*(?:subagent\b|子代理|子任务))?|\bPi[ \t]+(?:subagent\b|子代理|子任务))(?:[ \t]+(?=[\u3400-\u9fff]))?/gi,
+    name => name.trimEnd().endsWith('子任务') ? '内置子代理任务' : '内置子代理');
+}
+
 /** The message presentation is shared by Being conversations, Work and its result inbox. */
 export const ChatMessageMarkdown = memo(function ChatMessageMarkdown({
   className, sent, ...props
@@ -170,7 +176,7 @@ export const ChatMessageMarkdown = memo(function ChatMessageMarkdown({
   if (sent && (detectStructuredText(props.content) || hasStructuredTextSuffix(props.content))) {
     return <div className={body}>{props.leadingContent}{props.content}</div>;
   }
-  return <Markdown {...props} chat message className={body} />;
+  return <Markdown renderText={sent ? undefined : subagentDisplayName} {...props} chat message className={body} />;
 });
 
 /** File receipts replace their complete JSON range while surrounding prose stays Markdown. */

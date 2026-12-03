@@ -53,13 +53,15 @@ try {
       const settings={endpoint:connection.endpoint,being:connection.being,workspace:root,portalName:'fixture',allowExec:false,kitsEnabled:false};
       const modelNetwork = new SubagentModelNetwork(()=> 'beings://desktop/', ()=> '配置验证失败', async (_target, init)=> {
         const body=JSON.parse(String(init?.body));
+        if (body.reasoning_effort===50) return Response.json({error:{message:'reasoning_effort: Invalid option: expected one of high|medium|low'}},{status:400});
+        if (body.model==='stream-error') return new Response('data: {"error":{"message":"model queue is full"}}'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
         return body.model==='rejected' ? new Response('raw model unauthorized',{status:401,headers:{'Content-Type':'text/plain'}}) : new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+String.fromCharCode(10,10)+'data: [DONE]'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
       });
       modelNetwork.save=async(input,request)=>{
-        await saveSubagentPreferences(root,settings,input.subagentSetup,connection,request);
+        await saveSubagentPreferences(root,settings,input.subagentSetup,connection,request,input.subagentDefaultThinking);
         return {settings};
       };
-      ipcMain.handle('beings:subagent-network-prepare',(_event,input)=>modelNetwork.prepare(input,connection.being));
+      ipcMain.handle('beings:subagent-network-prepare',(_event,input,named)=>modelNetwork.prepare(input,connection.being,named));
       ipcMain.handle('beings:subagent-network-result',(_event,key)=>modelNetwork.result(key));
       ipcMain.handle('beings:subagent-config',()=>readSubagentConfig(root,settings));
       ipcMain.handle('beings:subagent-status',async()=>{
@@ -89,7 +91,12 @@ try {
   assert.deepEqual(raw,{status:429,type:'text/plain',body:'fixture raw key rejection'});
   assert.equal(await page.evaluate(()=>typeof window.beings.beingModelConfig),'undefined');
   await page.getByRole('tab',{name:'subagent',exact:true}).click();
+  assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
+  const checkedDefault=page.waitForRequest(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.method()==='POST');
+  const verifiedDefault=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.status()===200);
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
+  assert.equal((await verifiedDefault).request().postDataJSON().reasoning_effort,'medium');
+  assert.equal((await checkedDefault).postDataJSON().reasoning_effort,50);
   await page.getByText('模型验证成功，已应用并重启 Portal。',{exact:true}).waitFor();
   const configFile=path.join(root,'desktop-portal.toml');
   const defaultConfig=await readFile(configFile,'utf8');
@@ -107,6 +114,12 @@ try {
   const customConfig=await readFile(configFile,'utf8'); assert.match(customConfig,/custom-model/);
   await page.evaluate(async()=>{await fetch('beings://chat/api/llm/config',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({thinking:'low'})});});
   assert.equal(await readFile(configFile,'utf8'),customConfig,'Being changes must not modify custom subagent');
+  await page.getByLabel('模型名称',{exact:true}).fill('stream-error');
+  const streamError=page.waitForResponse(response=>response.url()==='beings://desktop/v1/chat/completions' && response.status()===200);
+  await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
+  await page.getByRole('alert').filter({hasText:'model queue is full'}).waitFor();
+  assert.equal(await (await streamError).text(),'data: {"error":{"message":"model queue is full"}}\n\n');
+  assert.equal(await readFile(configFile,'utf8'),customConfig);
   await page.getByLabel('模型名称',{exact:true}).fill('rejected');
   const failedResponse=page.waitForResponse(response=>response.url()==='beings://desktop/v1/chat/completions'&&response.status()===401);
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();

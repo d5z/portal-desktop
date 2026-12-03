@@ -1,4 +1,5 @@
 import type { ChatScene, PortalPhase } from './types';
+import { workDispatchReply } from './work';
 
 const noticePattern = /^【客户端场景与 Portal：[^\r\n】]*】\r?\n\r?\n/;
 const transitionPattern = /^【新消息来自 scene「[^」\r\n]{1,256}」】\r?\n\r?\n/;
@@ -16,6 +17,6 @@ export function withScenePortalNotice(text: string, scene: ChatScene): string {
   const meta = scene.scene_meta;
   const portal = meta.portal_name ? label(meta.portal_name) : '未确认';
   const status = meta.portal_status ? states[meta.portal_status] : '未确认本机场景对应的实例';
-  const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}；派发内置 Pi 时，portal_subagent_spawn 的 scene_id 使用本条场景 ID；用户委托需要分步交付的工作时，用 @work plan 了解如何在对话里规划并确认。查询任务、审核或结果时可用 @work progress；其他 Work 操作和参数用 @work help 查询】`;
+  const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}；Being 负责派发和汇总，用户委托的具体执行工作交给内置子代理。派发内置子代理时，portal_subagent_spawn 的 scene_id 使用本条场景 ID，对用户称“内置子代理”。${workDispatchReply}用户委托需要分步交付的工作时，用 @work plan 了解如何在对话里规划并确认。查询任务、审核或结果时可用 @work progress；其他 Work 操作和参数用 @work help 查询】`;
   return `${notice}\n\n${stripScenePortalNotice(text).replace(transitionPattern, '')}`;
 }

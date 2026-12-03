@@ -1,11 +1,12 @@
 import { subagentModelRequest } from '../../shared/subagent-model';
+import { redactSubagentText } from './subagent-activity';
 
 export class SubagentProbeError extends Error {
   constructor(message: string, readonly status: number, readonly upstream?: { url: string; body: ArrayBuffer; contentType: string; statusText: string }) { super(message); }
 }
 
 /** A real, side-effect-free generation must succeed before a model is applied. */
-export async function probeSubagentModel(model: { provider: string; model: string; api?: string; base_url?: string; api_key?: string }, request: typeof fetch = fetch) {
+export async function probeSubagentModel(model: { provider: string; model: string; api?: string; thinking?: string; base_url?: string; api_key?: string }, request: typeof fetch = fetch) {
   const { api, url, body } = subagentModelRequest(model);
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (api === 'anthropic-messages') {
@@ -21,32 +22,45 @@ export async function probeSubagentModel(model: { provider: string; model: strin
   } catch {
     throw new Error('模型验证失败：连接失败或请求超时。原 subagent 配置未更改。');
   }
-  if (!response.ok) {
-    const body = await response.arrayBuffer();
-    const detail = response.status === 401 || response.status === 403 ? '鉴权失败，请检查当前 Being 连接或自定义密钥' : '请检查模型名称、接口与服务状态';
-    throw new SubagentProbeError(`模型验证失败（HTTP ${response.status}）：${detail}。原 subagent 配置未更改。`, response.status, { url, body, contentType: response.headers.get('content-type') || 'application/octet-stream', statusText: response.statusText });
+  const bytes = await response.arrayBuffer().catch(() => {
+    throw new Error('模型验证失败：读取模型响应时连接中断。原 subagent 配置未更改。');
+  });
+  const raw = new TextDecoder().decode(bytes);
+  const failure = (detail: string) => new SubagentProbeError(
+    `模型验证失败（HTTP ${response.status}）：${detail}。原 subagent 配置未更改。`, response.status,
+    { url, body: bytes, contentType: response.headers.get('content-type') || 'application/octet-stream', statusText: response.statusText },
+  );
+  const providerDetail = (error: unknown) => {
+    const message = typeof error === 'string' ? error : error && typeof error === 'object' && 'message' in error ? error.message : undefined;
+    return typeof message === 'string' ? redactSubagentText(message, [model.api_key || '']).replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+  };
+  // Some gateways reject a streamed request with a JSON error and HTTP 200.
+  if (!response.ok || (api === 'openai-completions' && response.headers.get('content-type')?.includes('application/json'))) {
+    let detail = '';
+    try { detail = providerDetail(JSON.parse(raw)?.error); } catch { /* Plain text and HTML stay in Network. */ }
+    if (detail || !response.ok) throw failure(detail || (response.status === 401 || response.status === 403 ? '鉴权失败，请检查当前 Being 连接或自定义密钥' : '请检查模型名称、接口与服务状态'));
   }
   if (api === 'openai-completions') {
     let content = '', finished = false, done = false;
-    try {
-      const stream = await response.text();
-      for (const event of stream.split(/\r?\n\r?\n/)) {
-        const payload = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
-        if (!payload) continue;
-        if (payload === '[DONE]') { done = true; continue; }
-        const data = JSON.parse(payload);
-        if (data.error) throw new Error('stream error');
-        const choice = data.choices?.[0];
-        if (typeof choice?.delta?.content === 'string') content += choice.delta.content;
-        if (choice?.finish_reason === 'stop') finished = true;
-      }
-    } catch { throw new Error('模型验证失败：流式响应出错或中断。原 subagent 配置未更改。'); }
-    if (!done || !finished || !content.trim()) throw new Error('模型验证失败：未收到完整流式生成结果。原 subagent 配置未更改。');
+    for (const event of raw.split(/\r?\n\r?\n/)) {
+      const payload = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
+      if (!payload) continue;
+      if (payload === '[DONE]') { done = true; continue; }
+      let data;
+      try { data = JSON.parse(payload); }
+      catch { throw failure('流式响应出错或中断'); }
+      if (data?.error) throw failure(providerDetail(data.error) || '模型服务返回流式错误');
+      const choice = data?.choices?.[0];
+      if (typeof choice?.delta?.content === 'string') content += choice.delta.content;
+      if (choice?.finish_reason === 'stop') finished = true;
+    }
+    if (!done || !finished || !content.trim()) throw failure('未收到完整流式生成结果');
     return;
   }
   let data;
-  try { data = await response.json(); }
-  catch { throw new Error('模型验证失败：接口未返回有效 JSON。原 subagent 配置未更改。'); }
+  try { data = JSON.parse(raw); }
+  catch { throw failure('接口未返回有效 JSON'); }
+  if (!data || data.error) throw failure(providerDetail(data?.error) || '模型服务返回无效结果');
   const text = api === 'anthropic-messages' ? data.content?.find((part: { type: string }) => part.type === 'text')?.text
     : api === 'google-generative-ai' ? data.candidates?.[0]?.content?.parts?.find((part: { text?: string }) => part.text)?.text
     : api === 'openai-responses' ? data.output?.find((item: { type: string }) => item.type === 'message')?.content?.find((part: { type: string }) => part.type === 'output_text')?.text
@@ -54,5 +68,5 @@ export async function probeSubagentModel(model: { provider: string; model: strin
   const completed = api === 'anthropic-messages' ? data.stop_reason === 'end_turn'
     : api === 'google-generative-ai' ? data.candidates?.[0]?.finishReason === 'STOP'
     : data.status === 'completed';
-  if (data.error || !completed || typeof text !== 'string' || !text.trim()) throw new Error('模型验证失败：未收到完整生成结果。原 subagent 配置未更改。');
+  if (!completed || typeof text !== 'string' || !text.trim()) throw failure('未收到完整生成结果');
 }
