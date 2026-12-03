@@ -847,7 +847,9 @@ try {
     navigator.clipboard.writeText = async text => { window.copiedConversation = text; };
   });
   const selectedMessage = frame.locator('.message.user').filter({hasText:'activity summary layout'});
-  await selectedMessage.locator('.message-bubble-body').hover();
+  // Jumping back to a turn pauses live-tail scrolling before we interact with its menu.
+  await frame.getByRole('button', {name:/^跳转到提问 \d+：activity summary layout$/}).click();
+  await selectedMessage.locator('.message-action-space').hover();
   await selectedMessage.getByRole('button', {name:'更多消息操作', exact:true}).click();
   await frame.getByRole('menuitem', {name:'复制对话流 JSON', exact:true}).press('Enter');
   const exported = await child().evaluate(() => JSON.parse(window.copiedConversation));
