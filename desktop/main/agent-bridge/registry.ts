@@ -95,9 +95,9 @@ export class AgentBridge {
     this.invalidate(); return { task_id: agentTaskId(executor, nativeId) };
   }
   async read(task: SceneTask) { return this.adapter(task.executor!).read(task.nativeId!); }
-  async send(task: SceneTask, message: string) {
+  async send(task: SceneTask, message: string, replayTurnId?: string) {
     if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled, 403);
-    const turn = await this.adapter(task.executor!).send(task.nativeId!, message);
+    const turn = await this.adapter(task.executor!).send(task.nativeId!, message, replayTurnId);
     this.invalidate();
     return turn;
   }

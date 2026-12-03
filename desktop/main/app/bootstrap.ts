@@ -191,7 +191,11 @@ export function createDesktopApplication(options: DesktopOptions) {
         return net.fetch(request, { bypassCustomProtocolHandlers: true });
       });
     }
-    const workNetwork = new WorkNetwork(shellURL, () => ({ directory: portal.state.runtimePath || directory, pid: portal.state.pid, endpoint: store.connection?.endpoint || '' }), (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
+    const workNetwork = new WorkNetwork(shellURL, () => {
+      const endpoint = store.connection?.endpoint || '';
+      const state = portal.state;
+      return { directory: state.runtimePath || directory, endpoint, pid: state.beingEndpoint === endpoint ? state.pid : undefined };
+    }, (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
     workNetwork.contactDirectory = signal => town.contactDirectory(signal);
     workNetwork.openCodexThread = openCodexThread;
     workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));

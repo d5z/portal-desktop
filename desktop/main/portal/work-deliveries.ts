@@ -28,9 +28,9 @@ export async function archiveWorkDeliveries(directory: string, projectDirectory:
   });
   const save = async (references: Set<string>) => (await Promise.all([...references].slice(0, 20).map(value =>
     archiveWorkDelivery(directory, projectDirectory, value).catch(() => undefined)))).filter(file => file !== undefined);
-  // A reply can mention other tasks' filenames. Prefer its linked deliverables.
-  const linked = await save(links);
-  const files = linked.length ? linked : await save(declared.size ? declared : paths);
+  // Only infer filenames when the reply has no declared deliverables or usable links.
+  const explicit = await save(new Set([...declared, ...links]));
+  const files = explicit.length || declared.size ? explicit : await save(paths);
   return [...new Map(files.map(file => [file.source, file])).values()];
 }
 

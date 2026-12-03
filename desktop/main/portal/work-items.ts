@@ -132,7 +132,7 @@ export class WorkItems {
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
-      const value = change(data);
+      const value = await change(data);
       await mkdir(this.directory, { recursive: true });
       const file = this.file(endpoint);
       await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 });

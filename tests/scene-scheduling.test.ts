@@ -83,6 +83,15 @@ it('uses the existing run for task details and only attaches receipts to history
   expect(withScheduling(history, [{ ...tasks[0], callback: 'suppressed' }])).toEqual(history);
   expect(withScheduling(history, [{ ...tasks[0], session: 'work-245f816b-d981-449a-abcb-8262aec7fa06' }])).toEqual(history);
 });
+it('reads a ledger with 128 complete follow-up messages', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(),'scene-task-history-'));
+  const observer = new SceneTaskObserver(()=>{},()=>new Set(['a']));
+  try {
+    const tasks = Array.from({length:128}, (_, i) => ({task_id:'sub_'+i,scene_id:'a',status:'done',created_ms:i,user_message:'文'.repeat(5270)}));
+    await writeFile(path.join(directory,'ledger.json'), JSON.stringify({tasks}));
+    expect(await observer.configure(directory)).toHaveLength(tasks.length);
+  } finally { observer.close(); await rm(directory,{recursive:true,force:true}); }
+});
 it('observes atomic ledger replacement without polling and stops on dispose', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(),'scene-task-watch-'));
   const listener = vi.fn(); const observer = new SceneTaskObserver(listener,()=>new Set(['a']));

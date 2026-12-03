@@ -99,7 +99,6 @@ export class SceneTaskObserver {
   }
   async read() {
     try {
-      if ((await stat(this.file)).size > 2_000_000) return [];
       return publicSceneTasks(JSON.parse(await readFile(this.file, 'utf8')), this.scenes(), this.secrets());
     } catch { return []; }
   }

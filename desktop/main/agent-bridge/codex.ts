@@ -8,6 +8,7 @@ import os from 'node:os';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/types';
 import type { WorkModelSelection } from '../../shared/work';
 import type { WorkAttachment } from '../../shared/work-attachments';
+import { directoryProject } from '../portal/work-projects';
 import { localFileReference } from '../../shared/local-file';
 import { JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
@@ -246,12 +247,13 @@ export class CodexAdapter implements AgentAdapter {
       const turn = page.data[0];
       this.summaries.set(thread.id, { updatedAt: thread.updatedAt, status: codexTurnStatus(turn, thread.status.type), turnId: turn?.id });
     }));
-    return { projects: projects.flatMap(p => p.roots.map((root, index) => ({ id: `codex_project_${p.id}_${index}`, nativeId: p.id, executor: this.id, name: p.name, directory: root.path, createdAt: p.createdAt * 1000 }))),
+    const roots = projects.flatMap(p => p.roots.map((root, index) => ({ id: `codex_project_${p.id}_${index}`, nativeId: p.id, executor: this.id, name: p.name, directory: root.path, createdAt: p.createdAt * 1000 })));
+    return { projects: roots,
       tasks: threads.map<SceneTask>(thread => {
         const id = agentTaskId(this.id, thread.id);
         const summary = this.summaries.get(thread.id);
         const active = this.active.get(thread.id) || (summary?.status === 'running' ? summary.turnId : undefined);
-        return { id, executor: this.id, nativeId: thread.id, session: thread.id, projectId: thread.projectId ? `codex_project_${thread.projectId}_0` : undefined, workdir: thread.cwd, sceneId: '',
+        return { id, executor: this.id, nativeId: thread.id, session: thread.id, projectId: directoryProject(roots.filter(root => root.nativeId === thread.projectId), thread.cwd)?.id, workdir: thread.cwd, sceneId: '',
           brief: thread.name || thread.preview || 'Codex 新对话', createdAt: thread.updatedAt * 1000,
           activeTurnId: active ? `${id}:${active}` : undefined,
           status: this.active.has(thread.id) || thread.status.type === 'active' ? 'running' : thread.status.type === 'systemError' ? 'failed' : summary?.status || 'done' };
@@ -282,26 +284,33 @@ export class CodexAdapter implements AgentAdapter {
     await this.turn(thread.id, message, false);
     return thread.id;
   }
-  send(id: string, message: string) { return this.turn(id, message, true); }
+  send(id: string, message: string, replayTurnId?: string) { return this.turn(id, message, true, replayTurnId); }
   async steer(id: string, message: string) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     const turn = this.active.get(id);
     if (!turn) throw new AgentError('此轮未在当前客户端运行。', 409);
     await this.rpc.request('turn/steer', { threadId: id, expectedTurnId: turn, input: [{ type: 'text', text: message }] });
   }
-  private async turn(id: string, message: string, resume: boolean) {
+  private async turn(id: string, message: string, resume: boolean, replayTurnId?: string) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.active.has(id) || this.starting.has(id)) throw new AgentError('此会话正在执行，请等待完成。', 409);
     this.starting.add(id);
     try {
       await this.connectRPC();
+      let input: Item['content'] = [{ type: 'text', text: message }];
       if (resume) {
         const detail = await this.read(id);
+        if (replayTurnId) {
+          const original = (detail.records as Turn[]).at(-1);
+          if (!original || detail.turns?.at(-1)?.task.id !== replayTurnId) throw new AgentError('原运行已变化，请刷新后重试。', 409);
+          input = original.items.filter(item => item.type === 'userMessage').flatMap(item => item.content || []);
+          if (!input.length) throw new AgentError('找不到原始运行指令或附件。', 409);
+        }
         if (detail.turns?.at(-1)?.task.status === 'running') throw new AgentError('此会话正在原生客户端执行。', 409);
         await this.rpc.request('thread/resume', { threadId: id, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' });
       }
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-      const { turn } = await this.rpc.request<{ turn: Turn }>('turn/start', { threadId: id, input: [{ type: 'text', text: message }], approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox });
+      const { turn } = await this.rpc.request<{ turn: Turn }>('turn/start', { threadId: id, input, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: codexWorkSandbox });
       if (turn.status === 'inProgress') this.active.set(id, turn.id);
       return { turnId: turn.id };
     } finally { this.starting.delete(id); }

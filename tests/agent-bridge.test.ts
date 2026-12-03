@@ -231,8 +231,12 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   const replies: Record<string, object> = {
     initialize: {},
-    'project/list': { data: [{ id: 'native-project', roots: [{ path: '/work' }] }], nextCursor: null },
-    'thread/list': { data: [], nextCursor: null },
+    'project/list': { data: [{ id: 'native-project', roots: [{ path: '/work' }, { path: '/second' }] }], nextCursor: null },
+    'thread/list': { data: [{id:'image-thread',projectId:'native-project',cwd:'/second/source',status:{type:'idle'},updatedAt:1}], nextCursor:null },
+    'thread/read': {thread:{id:'image-thread',cwd:'/second/source',createdAt:1,status:{type:'idle'}}},
+    'thread/turns/list': {data:[{id:'original',status:'failed',items:[{type:'userMessage',content:[{type:'image',url:'data:image/png;base64,aGVsbG8='}]}]}],nextCursor:null},
+    'thread/resume': {},
+
     'thread/start': { thread: { id: 'native-thread', projectId: 'native-project' } },
     'turn/start': { turn: { id: 'turn', status: 'inProgress' } },
   };
@@ -254,6 +258,10 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
     await expect(adapter.start('/work', 'Run this')).resolves.toBe('native-thread');
     expect(calls.find(call => call.method === 'thread/start')?.params).toMatchObject({ cwd: '/work', projectId: 'native-project', ephemeral: false });
     expect(calls.find(call => call.method === 'turn/start')?.params.threadId).toBe('native-thread');
+    const catalog = await adapter.list(new Set(['image-thread']));
+    expect(catalog.tasks[0].projectId).toBe('codex_project_native-project_1');
+    await adapter.send('image-thread', '', 'agent_codex_image-thread:original');
+    expect(calls.filter(call => call.method === 'turn/start').at(-1)?.params.input).toEqual([{type:'image',url:'data:image/png;base64,aGVsbG8='}]);
     const dialogs = new ApprovalDialogs(() => {});
     adapter.confirmApproval = input => dialogs.request(input);
     const peer = [...wss.clients][0];
@@ -369,6 +377,7 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   adapter.permissionMode = () => 'full-access';
   adapter.confirmApproval = input => dialogs.request(input);
   let requestId = '';
+  let prompt: unknown;
   const decisions = new Map<string, unknown>();
   const server = createServer(async (req, res) => {
     if (req.url === '/connect') { res.writeHead(303, { 'set-cookie': 'session=fixture' }); res.end(); return; }
@@ -383,7 +392,7 @@ it('answers the original DeepSeek approval on its authenticated event stream and
       expect(args.line).toBe('/permission workspace-write');
       value = { result: { kind: 'success' } };
     }
-    if (method === 'session/prompt') requestId = args.request.requestId;
+    if (method === 'session/prompt') { requestId = args.request.requestId; prompt = args.request.content; }
     if (method === 'session/page') value = { records: [
       { event: { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: 'update homepage' }] } } },
       { event: { type: 'tool/call', seq: 2, time: 2, data: { callId: 'tool-1', name: 'write', arguments: { path: 'index.html' } } } },
@@ -423,6 +432,10 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     ask('other', 'native-app');
     await vi.waitFor(() => expect(decisions.get('other')).toEqual({ kind: 'next' }));
     expect(dialogs.current()).toBeNull();
+    const original = (await adapter.read('d5')).turns!.at(-1)!.task.id;
+    await adapter.send('d5', '', original);
+    expect(prompt).toEqual([]);
+    await expect(adapter.send('d5', '', original + '-old')).rejects.toMatchObject({status:409});
   } finally {
     adapter.close(); wss.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

@@ -831,7 +831,9 @@ try{
  const streamResult=await call('portal_subagent_wait',{task_ids:[streaming.task_id],timeout_ms:90000,wait_all:true});
  assert.equal(streamResult.completed[0].result_truncated,true);
  assert.ok(stressChunk.repeat(stressDeltas).startsWith(streamResult.completed[0].result));
- const expired=await run('retryHistory','failed');
+ const longBrief='CASE:retryHistory '+ '检查原有任务指令。'.repeat(800);
+ const expired=await finish(await spawnCase('retryHistory',{}, {brief:longBrief}));
+ assert.equal(expired.status,'failed');
  const retried=await call('portal_subagent_control',{action:'retry',task_id:expired.task_id});
  assert.equal(retried.resumed,true);
  assert.equal((await waitTasks([retried.task_id],15000)).completed[0].result_head,'CASE_DONE:retryHistory');

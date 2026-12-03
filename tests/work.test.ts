@@ -129,6 +129,39 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it.each([false, true])('keeps an imported project attached through internal dispatch (old registration %s)', async legacy => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-import-run-')));
+  const endpoint = 'fixture', nativeId = 'codex_project_example_0', scene = 'scene-main';
+  const projectStore = path.join(directory, 'work-projects');
+  const post = (network: WorkNetwork, resource: string, body: object) => network.handle(new Request('beings://desktop/api/'+resource, {
+    method:'POST', headers:{'Content-Type':'application/json','X-Being-Endpoint':endpoint}, body:JSON.stringify(body),
+  }));
+  const connect = () => {
+    const network = new WorkNetwork(()=> 'beings://desktop/', ()=>({endpoint,directory,pid:7}), async()=>Response.json({task_id:'sub_import'}));
+    network.sceneIds=()=>[scene];
+    network.readTasks=async()=>({endpoint,tasks:[],subagentReady:true});
+    network.bridge=new AgentBridge([{id:'codex',name:'Codex',status:async()=>({id:'codex',name:'Codex',available:true}),
+      list:async()=>({projects:[{id:nativeId,directory,name:'Native',createdAt:1,executor:'codex'}],tasks:[]}),
+      read:async()=>({taskId:'',steps:[]}), start:vi.fn(),send:vi.fn(),cancel:vi.fn(),close:vi.fn()}]);
+    return network;
+  };
+  try {
+    await writeFile(path.join(directory,'.portal-ready.json'),JSON.stringify({pid:7,nonce:'test'}));
+    await writeFile(path.join(directory,'.portal-work.json'),JSON.stringify({pid:7,nonce:'test',port:4321,token:'test'}));
+    let network=connect();
+    await post(network,'work/imports',{projectIds:[nativeId],taskIds:[]});
+    const item=JSON.parse(await network.context('create '+JSON.stringify({title:'From imported project',executor:'internal',projectId:nativeId}),undefined,scene));
+    const existing=legacy ? await new WorkProjects(projectStore).add(endpoint,{directory}) : undefined;
+    network=connect();
+    const started=JSON.parse(await network.context('run '+JSON.stringify({item_id:item.id}),undefined,scene));
+    expect(started.task_id).toBe('sub_import');
+    const saved=await connect().snapshot();
+    expect(saved.projects).toHaveLength(1);
+    expect(saved.projects[0].id).toBe(existing?.id || nativeId);
+    expect(saved.items?.find(row=>row.id===item.id)?.projectId).toBe(saved.projects[0].id);
+  } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
 it('persists only chosen imports per Being, keeps native history independent of discovery, and rejects bad choices', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-imports-'));
   let endpoint = 'one';
