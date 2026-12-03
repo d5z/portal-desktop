@@ -1,5 +1,4 @@
 import { SegmentedTabs } from './segmented-tabs';
-import { thingsCopy } from '../lib/things-copy';
 import { CopyFeedbackIcon } from './copy-feedback';
 import { ChatActionTooltip } from './chat-action-tooltip';
 import { CopyMessage } from './copy-message';
@@ -307,7 +306,7 @@ const MarkdownText = memo(function MarkdownText({
     return <>{matches.map(({ id, index }) => {
       const before = text.slice(end, index);
       end = index + id.length;
-      const open = id.startsWith('goal_') ? thingsCopy.openGoal : id.startsWith('work_') ? thingsCopy.openTask : thingsCopy.openSession;
+      const open = id.startsWith('goal_') ? '打开 Work 目标' : '打开 Work 会话';
       return <Fragment key={index}>{plain(before)}<button type="button" className="chat-place-link" data-work-task={id}
         title={open} aria-label={`${open} ${id}`} onClick={() => onPlace({ view: 'work', id })}>{id}</button></Fragment>;
     })}{plain(text.slice(end))}</>;
@@ -487,7 +486,7 @@ const MarkdownText = memo(function MarkdownText({
           const taskIds = onPlace ? [...new Set(workTaskReferences(block.text).map(reference => reference.id))] : [];
           if (taskIds.length && lang.toLowerCase() !== 'intelligent-ui') node = <>{node}<div className="chat-work-references" data-markdown-copy="exclude">
             {taskIds.map(id => {
-              const open = id.startsWith('goal_') ? thingsCopy.openGoal : id.startsWith('work_') ? thingsCopy.openTask : thingsCopy.openSession;
+              const open = id.startsWith('goal_') ? '打开 Work 目标' : '打开 Work 会话';
               return <button key={id} type="button" className="chat-place-link" data-work-task={id}
                 title={open} aria-label={`${open} ${id}`} onClick={() => onPlace!({ view: 'work', id })}>{open} · {id}</button>;
             })}
@@ -501,7 +500,7 @@ const MarkdownText = memo(function MarkdownText({
           const local = previewLocalFile ? localFileReference(unescapeText(link.href), true) : undefined;
           const homeFile = homeFileReference(unescapeText(link.href));
           node = target?.view === 'work' ? <button type="button" className="chat-place-link" data-work-task={target.id}
-            title={target.id?.startsWith('goal_') ? thingsCopy.openGoal : target.id?.startsWith('work_') ? thingsCopy.openTask : thingsCopy.open} onClick={() => onPlace!(target)}>{target.id && (link.text === 'Work 任务' && target.id.startsWith('work_') || link.text === 'Work 目标' && target.id.startsWith('goal_'))
+            title={target.id?.startsWith('goal_') ? '打开 Work 目标' : target.id?.startsWith('work_') ? '打开 Work 任务' : '打开 Work 记录'} onClick={() => onPlace!(target)}>{target.id && (link.text === 'Work 任务' && target.id.startsWith('work_') || link.text === 'Work 目标' && target.id.startsWith('goal_'))
               ? <LegacyWorkTaskTitle id={target.id} fallback={link.text} /> : render(link.tokens, false)}</button> : homeFile ? <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink> : local ? <LocalFileLink path={local} card>{render(link.tokens, false)}</LocalFileLink> : (
             <a
               href={href}

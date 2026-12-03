@@ -612,8 +612,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
     send(...args: any[]) {
       const target = selected;
       args[2] = { intelligentUI: state.intelligentUIEnabled && state.intelligentUIForMessage,
-        uiSnapshot: state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'] ?? '',
-        ...(desktopAttachments && { workSend: { id: crypto.randomUUID(), visible: state.visibleWorkCommand } }), ...args[2] };
+        uiSnapshot: state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'] ?? '', ...args[2] };
       let onAdmission = args[2].onAdmission;
       const reportAdmission = (accepted: boolean) => {
         const notify = onAdmission;

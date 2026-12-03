@@ -2,7 +2,6 @@ import { dropdownMenuPopover } from '../../shared/components/animate-ui/dropdown
 import styles from './permissions.module.scss';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Dialog } from '../../shared/components/dialog';
-import { Icon } from '../../shared/icons/icon';
 import { PermissionIcon } from '../../shared/icons/permission';
 import { permissionChoices } from '../../shared/lib/permissions';
 import type { AppModel } from '../models/app';
@@ -157,11 +156,11 @@ export function ToolApprovalDialog({ app }: { app: AppModel }) {
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
   return <Dialog key={id} id="tool-approval-dialog" open={Boolean(id)} busy={busy} dismissOnBackdrop={false} onClose={() => void answer('dismiss')} onKeyDownCapture={guardActivation} className={styles.dialog} aria-labelledby="tool-approval-title">
     <header className={styles.header}>
-      <span className={styles.headerIcon}><PermissionIcon/></span><div><h2 id="tool-approval-title">此操作需要你的允许</h2><p>{request?.title} · {request?.scope === 'turn' ? '本轮有效' : '仅此一次'}</p></div>
-      <button type="button" aria-label="关闭" aria-disabled={busy} data-approval-action="close" onClick={event => void answer('close', event)}><Icon name="lucide-x" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /></button>
+      <span className={styles.headerIcon}><PermissionIcon/></span><div><h2 id="tool-approval-title">此操作需要你的允许</h2><p>{request?.title} · {request?.scope === 'turn' ? '授权有效期为当前执行轮次' : '仅对当前这一次调用生效'}</p></div>
+      <button type="button" aria-label="关闭" aria-disabled={busy} data-approval-action="close" onClick={event => void answer('close', event)}>×</button>
     </header>
     <div className={styles.body}><strong className={styles.action}>{request?.message}</strong><pre className={styles.request}>{request?.detail}</pre>
-      <p className={styles.note}>关闭即拒绝。{request && <><time dateTime={new Date(request.expiresAt).toISOString()}>{new Date(request.expiresAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</time> 到期。</>}</p>{error && <p role="alert" className="form-error">{error}</p>}</div>
+      <p className={styles.note}>关闭即拒绝 · 1 分钟后自动过期 · 不会记住此授权</p>{error && <p role="alert" className="form-error">{error}</p>}</div>
     <footer className={styles.footer}>
       <button type="button" ref={manageButton} className={styles.manage} aria-disabled={busy} data-approval-action="settings" onClick={event => {
         if (!id || busy) return;

@@ -183,22 +183,3 @@
   pointer-events: none;
   color: var(--text-muted, var(--muted));
 }
-
-.composer-work-link {
-  background: transparent;
-  border: 0;
-  border-radius: 3px;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  padding: 0 3px;
-}
-
-.composer-work-link:focus-visible {
-  outline: 1px solid currentcolor;
-}
-
-.composer-work-link svg {
-  margin-inline-end: 3px;
-  vertical-align: -2px;
-}

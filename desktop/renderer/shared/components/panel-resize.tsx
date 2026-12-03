@@ -29,13 +29,11 @@ export function PanelResizeHandle({ panel, label, width, onResize, initial, min 
   const pending = useRef<{ frame: number; value: number } | null>(null);
   const [limit, setLimit] = useState(max);
   useLayoutEffect(() => {
-    const node = panel.current;
-    const parent = node?.parentElement;
+    const parent = panel.current?.parentElement;
     if (!parent || disabled) return;
     const update = () => {
       const rail = parent.querySelector(':scope > .workspace-rail')?.getBoundingClientRect().width || 0;
-      const gap = parseFloat(getComputedStyle(node).getPropertyValue('--resize-gap')) || 0;
-      setLimit(Math.max(0, Math.min(max, parent.clientWidth - reserve - rail - gap)));
+      setLimit(Math.max(0, Math.min(max, parent.clientWidth - reserve - rail)));
     };
     update();
     const observer = new ResizeObserver(update);

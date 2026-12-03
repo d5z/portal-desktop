@@ -2,7 +2,6 @@ import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from "../models/chat";
 import type { HistoryScope } from "../models/scenes";
 import type { ChatEditCommand } from "../../../shared/types";
-import type { WorkReferenceIndex } from '../../../shared/work-conversation';
 import { validChatHistoryLimit } from '../../../shared/chat-history';
 import { connectorContextChanged } from '../../../shared/connector-resources';
 import { HistoryCache } from './history-cache';
@@ -33,20 +32,17 @@ export function createChatBridge(state: ChatState) {
   const waiting = new Map<string, () => void>();
   const edits = new Map<string, (ok: boolean) => void>();
   const subagentEnables = new Map<string, (ok: boolean) => void>();
-  const emptyWorkIndex: WorkReferenceIndex = { titles: {}, references: [] };
-  let workIndex: Promise<WorkReferenceIndex> | undefined;
-  let finishWorkIndex: ((index: WorkReferenceIndex) => void) | undefined;
-  function loadWorkIndex(refresh = false) {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(emptyWorkIndex);
-    if (refresh && !finishWorkIndex) workIndex = undefined;
-    return workIndex ??= new Promise(resolve => {
-      const timer = setTimeout(() => { finishWorkIndex?.(emptyWorkIndex); workIndex = undefined; }, 3000);
-      finishWorkIndex = index => { clearTimeout(timer); finishWorkIndex = undefined; resolve(index); };
+  let workTitles: Promise<Record<string, string>> | undefined;
+  let finishWorkTitles: ((titles: Record<string, string>) => void) | undefined;
+  function loadWorkTitles(refresh = false) {
+    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve({});
+    if (refresh && !finishWorkTitles) workTitles = undefined;
+    return workTitles ??= new Promise(resolve => {
+      const timer = setTimeout(() => { finishWorkTitles?.({}); workTitles = undefined; }, 3000);
+      finishWorkTitles = titles => { clearTimeout(timer); finishWorkTitles = undefined; resolve(titles); };
       send({ type: 'beings:work-titles-request' });
     });
   }
-  const loadWorkTitles = async () => (await loadWorkIndex()).titles;
-  const loadWorkReferences = async () => (await loadWorkIndex(true)).references;
   function edit(command: ChatEditCommand): Promise<boolean> {
     if (!embedded || location.protocol !== "beings:") return Promise.resolve(document.execCommand(command));
     if (disposed) return Promise.resolve(false);
@@ -306,9 +302,6 @@ export function createChatBridge(state: ChatState) {
         case "beings:scene-captured":
           if (typeof data.id === "string") waiting.get(data.id)?.();
           return;
-        case 'beings:focus-composer':
-          if (data.revision === revision) requestAnimationFrame(() => ui.focus());
-          return;
         case 'beings:ui-examples-return': {
           if (data.revision !== revision || (data.text !== undefined && (typeof data.text !== 'string' || data.text.length > 100000))) return;
           if (data.text?.trim()) {
@@ -322,9 +315,6 @@ export function createChatBridge(state: ChatState) {
           if (data.revision !== revision || typeof data.sceneId !== 'string' || (data.progress !== null && (!Array.isArray(data.progress?.records) || !Array.isArray(data.progress?.targets)))) return;
           state.workSplits = { sceneId: data.sceneId, progress: data.progress };
           state.changed();
-          return;
-        case 'beings:work-changed':
-          if (data.revision === revision) window.dispatchEvent(new Event('beings:work-changed'));
           return;
         case 'beings:work-view': {
           if (data.revision !== revision || typeof data.href !== 'string') return;
@@ -362,7 +352,7 @@ export function createChatBridge(state: ChatState) {
           return;
         }
         case 'beings:work-titles-result':
-          if (data.revision === revision && data.titles && typeof data.titles === 'object') finishWorkIndex?.({ titles: data.titles, references: Array.isArray(data.references) ? data.references : [] });
+          if (data.revision === revision && data.titles && typeof data.titles === 'object') finishWorkTitles?.(data.titles);
           return;
         case "beings:town-reply": {
           if (
@@ -410,14 +400,13 @@ export function createChatBridge(state: ChatState) {
     edit,
     copyText,
     loadWorkTitles,
-    loadWorkReferences,
     enableSubagent,
     onSbs,
     beforeSend,
     start,
     dispose() {
       disposed = true;
-      finishWorkIndex?.(emptyWorkIndex);
+      finishWorkTitles?.({});
       activityCache?.close();
       unsubscribeActivity();
       removeListener();

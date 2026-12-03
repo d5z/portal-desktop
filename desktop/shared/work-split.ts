@@ -1,4 +1,4 @@
-import { workActionStage, type WorkDeliveryFile, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from './work';
+import type { WorkDeliveryFile, WorkGoal, WorkItem, WorkResult, WorkStage } from './work';
 
 // The confirmation is editable in the composer. Archive the submitted text so
 // Work reflects the user's final wording, including custom answers and omissions.
@@ -6,7 +6,6 @@ export interface WorkSplitRecord {
   id: string;
   sceneId: string;
   scope?: string;
-  proposalSeq?: number;
   title: string;
   body: string;
   at: number;
@@ -17,18 +16,16 @@ export interface WorkSplitTarget {
   id: string;
   title: string;
   stage: WorkStage;
-  actionStage?: WorkStage;
   createdAt: number;
   executor?: string;
   history?: WorkItem['stageHistory'];
 }
-export interface WorkSplitView extends Pick<WorkSplitRecord, 'id' | 'title' | 'body' | 'at' | 'scope' | 'proposalSeq'> {
+export interface WorkSplitView extends Pick<WorkSplitRecord, 'id' | 'title' | 'body' | 'at' | 'scope'> {
   targets: WorkSplitTarget[];
 }
 
 export interface WorkTaskOverview extends WorkSplitTarget {
   goalId?: string;
-  goalIds?: string[];
   sourceSceneId?: string;
   project?: string;
   parent?: string;
@@ -47,19 +44,19 @@ export interface WorkSceneProgress {
 
 export function workSplitTarget(row: WorkItem | WorkGoal): WorkSplitTarget {
   return 'stage' in row
-    ? { id: row.id, title: row.title, createdAt: row.createdAt, stage: row.stage, actionStage: workActionStage(row), executor: row.executor || row.wakeup?.executor, history: row.stageHistory }
+    ? { id: row.id, title: row.title, createdAt: row.createdAt, stage: row.stage, executor: row.executor || row.wakeup?.executor, history: row.stageHistory }
     : { id: row.id, title: row.title, createdAt: row.createdAt, stage: row.status === 'done' ? 'done' : 'in_progress' };
 }
 
 export function workSplitViews(records: WorkSplitRecord[] | undefined, items: WorkItem[], goals: WorkGoal[] = []): WorkSplitView[] {
   if (!records?.length) return [];
   const targets = new Map([...items, ...goals].map(row => [row.id, workSplitTarget(row)]));
-  return records.map(({ id, title, body, at, scope, proposalSeq, targetIds }) => ({
-    id, title, body, at, scope, proposalSeq, targets: targetIds.flatMap(key => targets.get(key) || []),
+  return records.map(({ id, title, body, at, scope, targetIds }) => ({
+    id, title, body, at, scope, targets: targetIds.flatMap(key => targets.get(key) || []),
   }));
 }
 
-export interface SubmittedWorkSplit { title: string; body: string; scope?: string; proposalSeq?: number }
+export interface SubmittedWorkSplit { title: string; body: string; scope?: string }
 
 export function submittedWorkSplits(message: string): SubmittedWorkSplit[] {
   if (!message.includes('/work 我已确认')) return [];
@@ -70,9 +67,7 @@ export function submittedWorkSplits(message: string): SubmittedWorkSplit[] {
     if ((!body.includes('【纳入的步骤】') && !body.includes('【任务交付】')) || !body.includes('【执行方式】')) return [];
     const title = header[1].match(/(?:的执行编排：|请按此创建：)(.+)$/)?.[1].trim();
     const scope = /beings:\/\/work\/((?:work|goal)_[0-9a-f-]{36})#plan\)/.exec(header[1])?.[1];
-    const origin = /(?:^|\n)【原方案消息】\n([1-9][0-9]*)$/.exec(body);
-    const proposalSeq = origin && Number(origin[1]);
-    return title ? [{ title, body, scope, ...(proposalSeq && Number.isSafeInteger(proposalSeq) && { proposalSeq }) }] : [];
+    return title ? [{ title, body, scope }] : [];
   });
 }
 

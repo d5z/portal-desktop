@@ -483,10 +483,9 @@
 }
 
 .intelligent-ui .iui-button-primary {
-  width: fit-content;
-  max-width: 100%;
-  justify-self: start;
-  padding: 6px 12px;
+  width: 100%;
+  justify-self: stretch;
+  padding: 12px 18px;
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--text);

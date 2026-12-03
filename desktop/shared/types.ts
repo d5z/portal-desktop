@@ -63,31 +63,13 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
   error: '本轮执行遇到异常。打开场景查看错误详情；修正原因后再重试。',
   timeout: '尚未收到回复。打开场景核对执行记录和连接状态，确认后再重试。',
 };
-export interface WorkProject {
-  executor?: string; nativeId?: string; id: string; name: string; directory?: string; createdAt: number;
-  goalId?: string; rules?: import('./work').WorkProjectRules;
-  goalIds?: string[];
-  description?: string; acceptanceCriteria?: string[]; dueDate?: string;
-  assignee?: import('./work').WorkResponsibility;
-  status?: import('./work').WorkRecordStatus; archived?: boolean;
-  sharedRules?: string; materials?: import('./work').WorkProjectMaterial[]; decisions?: import('./work').WorkDecision[];
-  recordHistory?: import('./work').WorkRecordAudit[];
-  chatSources?: import('./work').WorkChatSource[];
-  outcomes?: import('./work').WorkProjectOutcome[];
-}
+export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules }
 export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
-export interface WorkSnapshot extends SceneTaskSnapshot { workBlockers?: Pick<import('./work').WorkBlocker, 'itemId' | 'reason'>[]; splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[]; taskSettings?: import('./work').WorkTaskSettings; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean }
-export interface WorkSnapshot {
-  formalDeliveryTaskIds?: string[];
-  formalDeliveries?: import('./work-review').WorkDeliverySummary[];
-  focusCount?: number;
-  focusWatches?: string[];
-  focusNextAt?: number;
-}
+export interface WorkSnapshot extends SceneTaskSnapshot { splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[]; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean }
 export const CALLBACK_STATES = ['pending', 'sent', 'failed', 'suppressed', 'unconfirmed'] as const;
 export type TaskCallbackState = typeof CALLBACK_STATES[number];
-export interface SceneTask { workSource?: import('./work').WorkChatSource; workRequestId?: string; workBinding?: { stepId: string; taskId?: string; taskTitle?: string }; callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
+export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
 export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
 export interface SubagentStep {
   at: number;

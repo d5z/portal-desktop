@@ -43,7 +43,6 @@ export interface Message extends MessageScene {
   timestamp: string;
   createdAt?: number;
   historySeq?: number;
-  workSend?: { id: string; visible: string };
   historyContentError?: boolean;
   persistedFrom?: "final" | "act_talk" | "partial";
   persistedStreamId?: string;
@@ -272,7 +271,6 @@ export interface ChatSendOptions {
   uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction;
   uiSnapshot?: string;
   workDispatch?: { itemId: string; id: string };
-  workSend?: Message["workSend"];
 }
 
 export interface ChatRuntime {

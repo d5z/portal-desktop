@@ -25,8 +25,7 @@ async function connectionRequest<T>(endpoint: string, resource = '', options: Re
 
 export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: string }) {
   const [agents, setAgents] = useState<WorkAgentConnection[]>([]);
-  const [selected, setSelected] = useState<string | null>('internal');
-  const [readError, setReadError] = useState('');
+  const [selected, setSelected] = useState('internal');
   const [revision, setRevision] = useState(0);
   const [checking, setChecking] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -34,15 +33,15 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
   useEffect(() => {
     const controller = new AbortController();
     setChecking(true);
-    setReadError('');
     void connectionRequest<WorkAgentConnection[]>(endpoint, '', { signal: controller.signal }).then(rows => {
       if (!controller.signal.aborted) setAgents(rows);
     }, error => {
-      if (!controller.signal.aborted) setReadError(error.message || '暂时无法读取执行器。');
+      if (!controller.signal.aborted) app.toastError(error);
     }).finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
   }, [app, endpoint, revision]);
-  const active = selected === null ? undefined : agents.find(row => row.id === selected) || agents[0];
+  const agent = agents.find(row => row.id === selected) || agents[0];
+  const status = agent && connectionStatus(agent);
   const busy = checking || updating;
   const update = async (connection: WorkAgentConnection, enabled?: boolean) => {
     setUpdating(true);
@@ -68,34 +67,27 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
         {checking ? '正在诊断…' : '重新诊断'}
       </button>
     </div>
-    {readError && <p className={styles.error} role="alert">{readError}</p>}
-    {agents.length ? <div className={styles.list} role="group" aria-label="执行器列表">
-      {agents.map(agent => {
-        const { label, tone } = connectionStatus(agent);
-        const expanded = agent.id === active?.id;
-        const name = agent.id === 'internal' && agent.name === '内置 Subagent' ? '内置执行器' : agent.name;
-        const message = agent.message === '请在模型设置中检查 Subagent 配置和 Portal 运行状态。'
-          ? '检查模型设置和本机 Portal 的连接状态。' : agent.message;
-        const id = 'work-agent-inspector-' + agent.id;
-        return <div className={styles.row} key={agent.id}>
-          <button className={styles.choice} type="button" aria-label={`${name} ${label}`} aria-expanded={expanded} aria-controls={expanded ? id : undefined}
-            onClick={() => setSelected(expanded ? null : agent.id)}>
-            <WorkExecutorMark executor={agent.id} />
-            <strong>{name}</strong>
+    {agent && status ? <div className={styles.layout}>
+      <div className={styles.list} role="group" aria-label="执行器列表">
+        {agents.map(row => {
+          const { label, tone } = connectionStatus(row);
+          return <button type="button" key={row.id} aria-pressed={row.id === agent.id} onClick={() => setSelected(row.id)}>
+            <span aria-hidden="true"><WorkExecutorMark executor={row.id} /></span>
+            <strong>{row.name}</strong>
             <span className={styles.status} data-tone={tone}>{label}</span>
-            <Icon name="lucide-chevron-down" className={styles.chevron} />
-          </button>
-          {expanded && <div className={styles.inspector} id={id}>
-            {message && (agent.enabled !== false || !agent.available) && <p>{message}</p>}
-            {agent.enabled !== undefined && <SettingsItem label="允许执行" description="关闭后仍可同步历史和停止已在运行的任务。" htmlFor="work-agent-enabled" descriptionId="work-agent-effect">
-              <input type="checkbox" role="switch" id="work-agent-enabled" aria-label="允许执行" aria-describedby="work-agent-effect" checked={agent.enabled} disabled={busy} onChange={event => void update(agent, event.target.checked)} />
-            </SettingsItem>}
-            {agent.id === 'internal' && <button className={styles.action} type="button" onClick={() => app.openSubagentSettings()}>模型设置</button>}
-            {!agent.available && agent.capabilities?.connect && <button className={styles.action} type="button" disabled={busy} onClick={() => void update(agent)}>配置本机连接</button>}
-            {notice?.id === agent.id && <p role="status">{notice.text}</p>}
-          </div>}
-        </div>;
-      })}
-    </div> : !readError && <p className={styles.placeholder} role="status">{checking ? '正在检测本机连接…' : '暂时没有可用的执行器。'}</p>}
+          </button>;
+        })}
+      </div>
+      <section className={styles.inspector} aria-labelledby="work-agent-inspector-title">
+        <header><h3 id="work-agent-inspector-title">{agent.name}</h3><span className={styles.status} data-tone={status.tone}>{status.label}</span></header>
+        {agent.message && (agent.enabled !== false || !agent.available) && <p>{agent.message}</p>}
+        {agent.enabled !== undefined && <SettingsItem label="允许执行" description="关闭后仍可同步历史和停止已在运行的任务。" htmlFor="work-agent-enabled" descriptionId="work-agent-effect">
+          <input type="checkbox" role="switch" id="work-agent-enabled" aria-label="允许执行" aria-describedby="work-agent-effect" checked={agent.enabled} disabled={busy} onChange={event => void update(agent, event.target.checked)} />
+        </SettingsItem>}
+        {agent.id === 'internal' && <button className={styles.action} type="button" onClick={() => app.openSubagentSettings()}>配置 Subagent 模型</button>}
+        {!agent.available && agent.capabilities?.connect && <button className={styles.action} type="button" disabled={busy} onClick={() => void update(agent)}>配置本机连接</button>}
+        {notice?.id === agent.id && <p role="status">{notice.text}</p>}
+      </section>
+    </div> : <p className={styles.placeholder} role="status">{checking ? '正在检测本机连接…' : '暂时无法读取执行器。'}</p>}
   </section>;
 }

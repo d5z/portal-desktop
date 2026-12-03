@@ -28,13 +28,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=commands`);
-  const input = page.getByRole('textbox', { name: '消息输入框' });
+  const input = page.getByRole('textbox', { name: 'message input' });
   const picker = page.getByRole('listbox', { name: '斜杠功能' });
   await input.fill('/');
   await picker.waitFor();
-  assert.equal(await picker.getByRole('option').count(), 7);
-  assert.equal(await picker.getByRole('option', { selected: true }).locator('strong').textContent(), '事项');
-  await input.press('ArrowDown');
+  assert.equal(await picker.getByRole('option').count(), 6);
   await input.press('ArrowDown');
   assert.equal(await picker.getByRole('option', { selected: true }).locator('strong').textContent(), '智能 UI');
   await input.press('Enter');
@@ -201,7 +199,7 @@ try {
       }
     }
     await picker.getByRole('option', { selected: true }).click();
-    assert.equal((await input.evaluate(el => el.editor.getMarkdown())).trim(), '/work');
+    assert.equal((await input.evaluate(el => el.editor.getMarkdown())).trim(), '/image');
     assert.equal(sends.length, 4, 'Selecting a visible option must not send');
   } finally {
     await page.evaluate(() => {

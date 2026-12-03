@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
-import {randomUUID} from 'node:crypto';
 import {WebSocketServer} from 'ws';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -28,10 +27,6 @@ const {HomeClient,HomeWebTools}=createRequire(import.meta.url)(webModule);
 const workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
-const planDeliveryHost = process.argv.includes('--plan-05-host');
-const planExecution = planDeliveryHost ? 'c' : process.argv.find(value => /^--plan-04-[abc]$/.test(value))?.at(-1);
-const planDelivery = process.argv.includes('--plan-05');
-const planCollaboration = process.argv.includes('--plan-03') || !!planExecution || planDelivery;
 const budgetOnly=process.argv.includes('--budget-only');
 const binary=path.resolve(process.env.PORTAL_SUBAGENT_BINARY|| (windows ? 'resources/heart-portal.exe' : 'resources/heart-portal'));
 const sourceRuntime=process.env.PORTAL_SUBAGENT_RUNTIME||path.join(path.dirname(binary),'portal-runtime');
@@ -48,7 +43,6 @@ const stressDeltas=512;
 const complexProject='complex-project';
 const complexFiles=Array.from({length:8},(_,index)=>`complex-input-${index+1}.json`);
 const livePrompts=[];
-const planHeld = new Map();
 const pending=new Map(), requests=[],callbacks=[],approvals=[],webRequests=[],held=[];
 const report={kind:'real Portal/Pi with local model fixture',cases:[],requests};
 const longUrl='https://doc.rust-lang.org/book/ch17-00-async-await.html';
@@ -74,9 +68,6 @@ const steps={
  node:[['portal_exec',script(`node -e ${quote(node)}`)]],
  readImage:[['portal_file_read',{path:'wide.png'}]],
  imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
- planDeliveryFirst:[['portal_file_write',{path:'plan-delivery.md',content:'第一版：原报告正文\n'}]],
- planDeliveryNext:[['portal_file_write',{path:'plan-delivery.md',content:'第二版：新版报告补充了结果\n'}]],
- planQualityRead:[['portal_file_read',{path:'plan-delivery.md'}]],
  files:[['portal_file_write',{path:'edit.txt',content:'before 你好'}],['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],['portal_file_read',{path:'edit.txt'}]],
  denied:[['portal_file_write',{path:'denied.txt',content:'must not be written'}]],
  allowed:[['portal_file_write',{path:'allowed.txt',content:'approved'}]],
@@ -180,14 +171,6 @@ const server=createServer(async(req,res)=>{
    assert.doesNotMatch(system,/Pi documentation \(read only/);
    assert.equal(d.reasoning_effort,'high');
   }
-  if(name==='planForcedFailure' && requests.filter(row=>row.case===name).length===1){
-   res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'fixture credential expired'}}));return;
-  }
-  if(name==='planParallelScheduled'){
-   assert.match(text,/范围一/);
-   assert.ok(d.tools.some(tool=>tool.function.name==='portal_file_read'));
-   assert.ok(d.tools.every(tool=>!['portal_exec','portal_process','portal_file_write','portal_file_edit','portal_file_copy','web_search'].includes(tool.function.name)));
-  }
   if(name==='historyResume'||name==='historyNext'){
    assert.match(text,/prior artifact: Moss Report/);
    assert.ok(d.messages.some(message=>message.role==='tool'&&JSON.stringify(message.content).includes('moss-verified-tool-result')));
@@ -238,7 +221,7 @@ const server=createServer(async(req,res)=>{
     assert.match(JSON.stringify(result.content),/Python\/Node/);
    }
   }
-  if(name==='auth'||name==='planReviewUnavailable'){res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'401 fixture authorization failure',type:'authentication_error'}}));return;}
+  if(name==='auth'){res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'401 fixture authorization failure',type:'authentication_error'}}));return;}
   if(['cancel','timeout','orchestrationInterrupted','discoveryCancel',...capacityCases].includes(name)){
    if(name==='cancel'){
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -428,10 +411,6 @@ const server=createServer(async(req,res)=>{
   }else if(name==='live'&&livePrompts.length===2){
    step=['portal_file_write',{path:'updated-plan.txt',content:'updated'}];
   }
-  if (planExecution && /^planParallel/.test(name)) {
-   chunk({role:'assistant',content:'开始核对。'});
-   await new Promise(resolve=>planHeld.set(name,resolve));
-  }
   const protocolRetries=currentMessages.filter(m=>m.role==='user' && JSON.stringify(m.content).includes('printed tool protocol')).length;
   if(name==='mixedToolEchoRecovery' && !results.length) {
    chunk({role:'assistant',content:'Looking up the file.\n\n'+JSON.stringify([{type:'function',function:{name:'portal_exec',arguments:'{}'}}])});
@@ -477,7 +456,7 @@ const server=createServer(async(req,res)=>{
    }
    chunk({},'stop');
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
-  else {chunk({role:'assistant',content:name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:name.startsWith('planDelivery')?'正文已经交回。 [打开原件](plan-delivery.md)':'CASE_DONE:'+name});chunk({},'stop');}
+  else {chunk({role:'assistant',content:name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
   res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
   res.end('data: [DONE]\n\n');return;
  }
@@ -500,11 +479,11 @@ const until=async(fn,ms=30000)=>{const end=Date.now()+ms;while(Date.now()<end){c
 const rpc=(method,params,meta)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(Error('RPC timed out '+method));},20000);pending.set(id,{resolve,reject,timer});relay.send(JSON.stringify({jsonrpc:'2.0',id,method,params,meta}));});
 const call=async(name,args={},scene='subagent-test-scene')=>{const r=await rpc('tools/call',{name,arguments:args,_meta:{scene_id:scene}});assert.notEqual(r.isError,true,JSON.stringify(r));return JSON.parse(r.content[0].text);};
 async function start(mode='full-access',signal='SIGTERM'){
- if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill(signal);await done;}
+ if(child){const done=once(child,'exit');child.kill(signal);await done;}
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:planCollaboration?'plan-03-native':'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
+ child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
 }
@@ -603,424 +582,11 @@ try{
  const skill=path.join(workspace,'.agents/skills/fixture-skill');
  await mkdir(skill,{recursive:true});
  await writeFile(path.join(skill,'SKILL.md'),'---\nname: fixture-skill\ndescription: A fixture skill.\n---\nFixture instructions');
- await start(planCollaboration ? 'supervised' : 'full-access');
+ await start();
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
- if (planCollaboration) {
- const module=path.join(root,'work-collaboration.cjs');
- await build({stdin:{resolveDir:process.cwd(),contents:`
-   export { WorkNetwork } from './desktop/main/portal/work-network';
-   export { publicSceneTasks } from './desktop/main/portal/subagent-tasks';
-   export { readSubagentActivity } from './desktop/main/portal/subagent-activity';
- `},bundle:true,platform:'node',format:'cjs',outfile:module});
- const {WorkNetwork,publicSceneTasks,readSubagentActivity}=createRequire(import.meta.url)(module);
- const endpoint=planExecution==='c'?`http://127.0.0.1:${port}/fixture`:'https://isolated-being.example/plan-03';
- const sceneId='subagent-test-scene';
- let holdReceipt=false, holdResolution=false, loseStop=false, loseAccepted=false;
- const transport=async (url,init)=>{
-  const pathname=new URL(String(url)).pathname;
-  if(holdReceipt&&pathname==='/api/subagent/tasks'&&String(init.body).includes('CASE:planUnsent')) {
-   holdReceipt=false; return new Response('{}',{status:504,headers:{'Content-Type':'application/json'}});
-  }
-  if(holdResolution&&pathname.endsWith('/resolve')) return new Response(null,{status:503});
-  const received=await fetch(url,init);
-  if(loseStop&&pathname.endsWith('/cancel')&&received.ok) return new Response(null,{status:504});
-  if(loseAccepted&&pathname==='/api/subagent/tasks'&&String(init.body).includes('CASE:planAccepted')&&received.ok)
-   return new Response(null,{status:504});
-  return received;
- };
- const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,pid:child.pid,endpoint}),transport);
- network.sceneIds=()=>[sceneId];
- network.executionIsSupervised=()=>permissionMode==='supervised';
- const ledger=async()=>JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8').catch(()=>'{"tasks":[]}'));
- network.readTasks=async()=>({endpoint,tasks:publicSceneTasks(await ledger(),new Set([sceneId])),subagentReady:true});
- network.readDetails=(_endpoint,ids)=>Promise.all(ids.map(id=>readSubagentActivity(path.join(root,'state'),id,['fixture-model-key'])));
- const api=async(url,body)=>{
-  const response=await network.handle(new Request('beings://desktop/api/'+url,{
-   method:body?'POST':'GET',headers:{'X-Being-Endpoint':endpoint,'Content-Type':'application/json'},body:body&&JSON.stringify(body),
-  }));
-  const value=await response.json();assert(response.ok,JSON.stringify(value));return value;
- };
- const project=await api('subagent/projects',{directory:workspace});
- const task=await api('work/items',{title:'比较说明',projectId:project.id});
- const ref='verified-native-turn';
- const quote='把比较说明整件交给你，先交正文。';
- const tmpRef='verified-temporary-turn';
- const tmpQuote='帮我比较两个选项，把正文交回这条消息。';
- const inserted=remoteRef=>remoteRef===ref||remoteRef===tmpRef;
- network.resolveChatIntent=async(actual,scene,remoteRef)=>actual===endpoint&&scene===sceneId&&inserted(remoteRef)?{
-  source:{sceneId,seq:remoteRef===ref?43:47},message:remoteRef===ref?quote:tmpQuote+' [@比较项目](beings://work/'+project.id+'#read)',
- }:undefined;
- await until(async()=>JSON.parse(await readFile(path.join(root,'.portal-ready.json'),'utf8').catch(()=> '{}')).pid===child.pid);
- const command=async(verb,input)=>JSON.parse(await network.context(verb+' '+JSON.stringify(input),undefined,sceneId));
- const launched=await command('delegate',{sourceRef:ref,quote,taskId:task.id,scope:'whole',expectedOwner:null,method:'internal',effect:'draft',
-  outcome:'CASE:planCollaboration 比较说明',boundary:'只交正文，不外发',criteria:['有两条材料证据']});
- assert(launched.attempt?.runId,JSON.stringify(launched));
- assert.equal((await api('work/items/'+task.id)).assignee.role,'being');
- assert.equal((await finish({task_id:launched.attempt.runId})).status,'done');
- const delivered=await command('delegation-status',{id:launched.id});
- assert.equal(delivered.delivery.text,'CASE_DONE:planCollaboration');
- assert.equal(delivered.delivery.missing.length,1);
- assert.equal(delivered.source.seq,43);
- assert.equal((await api('work/items/'+task.id)).lifecycle,'open');
- assert.equal((await api('work/delegations?task='+task.id))[0].id,launched.id);
- const temporary=await command('delegate',{sourceRef:tmpRef,quote:tmpQuote,projectId:project.id,scope:'temporary',method:'internal',effect:'draft',
-  outcome:'CASE:planTemporary 比较两个选项',boundary:'仅返回文字'});
- assert(temporary.attempt?.runId,JSON.stringify(temporary));
- assert.equal((await finish({task_id:temporary.attempt.runId})).status,'done');
- assert.equal((await command('delegation-status',{id:temporary.id})).delivery.text,'CASE_DONE:planTemporary');
- assert.equal((await api('work/items')).length,1);
- assert.equal((await api('work/delegations?scene='+sceneId+'&seq=47'))[0].id,temporary.id);
- report.cases.push({name:'plan-03-task-and-temporary-native',status:'done',runs:[launched.attempt.runId,temporary.attempt.runId]});
- if (planDelivery) {
-  const { verifyPlanDelivery } = await import('./support/plan-05.mjs');
-  await verifyPlanDelivery({ root, workspace, endpoint, hostPid:child.pid, sceneId, network, api, command, project, finish, report });
- }
- if (planExecution) {
-  const another=await api('work/items',{title:'补充结论',projectId:project.id});
-  const mainQuote='比较说明的两个独立步骤都交你，只交草稿。';
-  const reusingQuote='补充结论交给你，在原会话里接着完成。';
-  const urgentQuote='请临时核对今天的场地，单独回复这里。';
-  const priorIntent=network.resolveChatIntent;
-  network.resolveChatIntent=async(actual,scene,remoteRef,signal)=>remoteRef==='urgent' && actual===endpoint && scene===sceneId
-   ? {source:{sceneId,seq:53},message:urgentQuote+' [@比较项目](beings://work/'+project.id+'#read)'}
-   : remoteRef==='parallel'||remoteRef==='sameSession'
-   ? {source:{sceneId,seq:remoteRef==='parallel'?51:55},message:remoteRef==='parallel'?mainQuote:reusingQuote}
-   : priorIntent(actual,scene,remoteRef,signal);
-  const submit=(slot,outcome)=>command('delegate',{sourceRef:'parallel',quote:mainQuote,taskId:task.id,scope:'step',
-   method:'internal',effect:'draft',outcome,boundary:'只返回文字',slot});
-  const [a,b]=await Promise.all([submit(1,'CASE:planParallelAlpha 先核对材料'),submit(2,'CASE:planParallelBravo 同时独立复核')]);
-  assert.notEqual(a.attempt.runId,b.attempt.runId);
-  assert.notEqual(a.attempt.sessionId,b.attempt.sessionId);
-  await until(()=>planHeld.has('planParallelAlpha')&&planHeld.has('planParallelBravo'));
-  assert.equal((await call('portal_subagent_status',{task_id:a.attempt.runId})).status,'running');
-  assert.equal((await call('portal_subagent_status',{task_id:b.attempt.runId})).status,'running');
-  assert.equal((await api('work/items')).length,2);
-  let urgent;
-  if (planExecution === 'b') {
-   urgent=await command('delegate',{sourceRef:'urgent',quote:urgentQuote,projectId:project.id,scope:'temporary',
-    method:'internal',effect:'draft',outcome:'CASE:planParallelUrgent 核对紧急场地',boundary:'只交回原消息'});
-   assert.ok(urgent.attempt?.runId,JSON.stringify(urgent));
-   assert.equal(new Set([a.attempt.sessionId,b.attempt.sessionId,urgent.attempt.sessionId]).size,3);
-   await until(()=>planHeld.has('planParallelUrgent'));
-   assert.equal((await call('portal_subagent_status',{task_id:urgent.attempt.runId})).status,'running');
-  }
-  if (planExecution === 'a') {
-   const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
-   const testDock = process.argv.includes('--ui-02-dock');
-   const chatHistory = testDock ? [{seq:51,role:'user',scene_id:sceneId,content:mainQuote,at:new Date().toISOString()}] : undefined;
-   const desktop=await launchPlanHostDesktop({root,endpoint,hostPid:child.pid,taskId:task.id,sceneId,chatHistory});
-   try {
-    await desktop.page.getByText('2 项正在做', {exact:false}).first().waitFor();
-    if (testDock) {
-     const { recordUI02 } = await import('./support/ui-02.mjs');
-     const stopRecording = await recordUI02(desktop.page, process.env.UI02_RECORD_DIR);
-     const chat=desktop.page.frameLocator('iframe[title="Being 对话"]');
-     const dock=chat.getByRole('button',{name:'正在执行 1',exact:true});
-     await dock.click();
-     const panel=chat.locator('[popover][aria-label="当前对话的工作"]');
-     await panel.locator('summary').first().click();
-     assert.equal(await panel.getByRole('button',{name:'查看执行',exact:true}).count(), 2);
-     await desktop.page.screenshot({path:'test-results/ui-02/native-dock.png'});
-     if (stopRecording) await desktop.page.waitForTimeout(1000);
-     await panel.getByRole('button',{name:'查看原消息',exact:true}).first().click();
-     await panel.waitFor({state:'hidden'});
-     await chat.locator('.work-delegations').first().waitFor();
-     if (stopRecording) await desktop.page.waitForTimeout(1000);
-     await dock.click();
-     const group=panel.locator('details').first();
-     if (!(await group.evaluate(el=>el.open))) await group.locator('summary').click();
-     await panel.getByRole('button',{name:'查看步骤',exact:true}).last().click();
-     await panel.getByText('执行控制',{exact:true}).click();
-     if (stopRecording) await desktop.page.waitForTimeout(850);
-     await panel.getByRole('button',{name:'停止这次运行',exact:true}).click();
-     assert.equal((await finish({task_id:b.attempt.runId})).status,'cancelled');
-     assert.equal((await call('portal_subagent_status',{task_id:a.attempt.runId})).status,'running');
-     if (stopRecording) await desktop.page.waitForTimeout(1300);
-     await stopRecording?.();
-     console.log('PASS UI-02 Chat Dock grouped two actual native Sessions, visited the original message and stopped only the selected native Pi Run.');
-    }
-    await desktop.page.screenshot({path:'test-results/plan-04/04A-两路真实运行.png'});
-   } finally { await closePlanHostDesktop(desktop); }
-   planHeld.get('planParallelBravo')();
-   await finish({task_id:b.attempt.runId});
-  } else {
-   const take=await api('work/delegations/'+a.id,{action:'take',runId:a.attempt.runId,revision:0});
-   assert.equal(take.control.owner,'user');
-   await assert.rejects(command('delegation-control',{sourceRef:'parallel',quote:mainQuote,id:a.id,action:'steer',runId:a.attempt.runId,message:'不应送达'}),/由人接手/);
-   const paused=await api('work/delegations/'+b.id,{action:'pause'});
-   assert.ok(paused.pausedAt);
-   await assert.rejects(command('delegation-control',{sourceRef:'parallel',quote:mainQuote,id:b.id,action:'resume'}),/请由用户确认/);
-   assert.equal((await call('portal_subagent_status',{task_id:b.attempt.runId})).status,'running');
-   const blocked=await command('delegate',{sourceRef:'parallel',quote:mainQuote,taskId:task.id,scope:'step',effect:'local',
-    method:'internal',slot:3,outcome:'CASE:planWriteCollision 修改同一个目录',boundary:'访问原目录'});
-   assert.equal(blocked.status,'blocked');
-   assert.equal(blocked.attempt,undefined);
-   assert.match(blocked.next.detail,/占用/);
-   loseStop=true;
-   const stopped=await api('work/delegations/'+b.id,{action:'stop',runId:b.attempt.runId});
-   loseStop=false;
-   assert(['unconfirmed','confirmed'].includes(stopped.control.events.at(-1).state));
-   assert.equal((await finish({task_id:b.attempt.runId})).status,'cancelled');
-   const confirmed=await command('delegation-status',{id:b.id});
-   assert.equal(confirmed.control.events.at(-1).state,'confirmed');
-   assert.equal(confirmed.attempt.nativeState,'cancelled');
-   planHeld.get('planParallelBravo')();
-   if(planExecution==='b') {
-    assert.equal((await call('portal_subagent_status',{task_id:urgent.attempt.runId})).status,'running');
-    planHeld.get('planParallelUrgent')();
-    assert.equal((await finish({task_id:urgent.attempt.runId})).status,'done');
-    const returned=await command('delegation-status',{id:urgent.id});
-    assert.equal(returned.source.seq,53);
-    assert.equal(returned.delivery.text,'开始核对。CASE_DONE:planParallelUrgent');
-    assert.equal((await api('work/items')).length,2);
-    console.log('PASS U04 third native Session for urgent temporary work remained running after single stop and returned to its own message.');
-    const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
-    const desktop=await launchPlanHostDesktop({root,endpoint,hostPid:child.pid,taskId:task.id,sceneId});
-    try {
-     await desktop.page.getByText('已停止',{exact:true}).first().waitFor();
-     const active=desktop.page.getByRole('region',{name:'Being 的交办记录'}).filter({hasText:'先核对材料'});
-     await active.getByText('执行控制',{exact:true}).click();
-     await desktop.page.getByRole('button',{name:'交还会话'}).waitFor();
-     await desktop.page.screenshot({path:'test-results/plan-04/04B-接手与单路停止.png'});
-     await desktop.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(980,720));
-     await desktop.page.evaluate(()=>window.plan04Theme('dark'));
-     await desktop.page.getByRole('button',{name:'交还会话'}).focus();
-     await desktop.page.screenshot({path:'test-results/plan-04/04B-窄窗深色.png'});
-    } finally { await closePlanHostDesktop(desktop); }
-   }
-   const released=await api('work/delegations/'+a.id,{action:'release',runId:a.attempt.runId,revision:take.control.revision});
-   assert.equal(released.control.owner,'being');
-   assert.equal((await api('work/items/'+task.id)).assignee.role,'being');
-   report.cases.push({name:'plan-04-take-control-pause-stop',status:'done',workingRun:a.attempt.runId,stoppedRun:b.attempt.runId,control:confirmed.control});
-   console.log('PASS 04B take/release, Being input blocked after takeover, future pause, native stop and independent sibling.');
-  }
-  assert.equal((await call('portal_subagent_status',{task_id:a.attempt.runId})).status,'running');
-  planHeld.get('planParallelAlpha')();
-  await finish({task_id:a.attempt.runId});
-  const c=await command('delegate',{sourceRef:'sameSession',quote:reusingQuote,taskId:another.id,scope:'step',
-   method:'internal',effect:'draft',outcome:'CASE:planReuse 补充结论',boundary:'只返回文字',previousRunId:a.attempt.runId});
-  assert.ok(c.attempt?.runId,JSON.stringify(c));
-  assert.notEqual(c.attempt.runId,a.attempt.runId);
-  assert.equal(c.attempt.sessionId,a.attempt.sessionId);
-  await finish({task_id:c.attempt.runId});
-  const annotated=await network.annotateChatTasks(endpoint,(await network.readTasks()).tasks);
-  assert.equal(annotated.find(run=>run.id===a.attempt.runId).workBinding.taskId,task.id);
-  assert.equal(annotated.find(run=>run.id===c.attempt.runId).workBinding.taskId,another.id);
-  assert.equal((await command('delegation-status',{id:a.id})).source.seq,51);
-  const cResult=await command('delegation-status',{id:c.id});
-  assert.equal(cResult.source.seq,55);
-  assert.match(cResult.delivery.text,/planReuse/);
-  assert.equal((await api('work/items/'+task.id)).lifecycle,'open');
-  if (planExecution === 'b') {
-   const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
-   const desktop = await launchPlanHostDesktop({ root, endpoint, hostPid: child.pid, taskId: task.id, sceneId });
-   try {
-    await desktop.page.evaluate(id => window.plan04OpenRun(id), a.attempt.runId);
-    await desktop.page.locator(`[data-turn-id="${a.attempt.runId}"]`).waitFor();
-    await desktop.page.getByText('正在查看历史轮次', { exact: true }).waitFor();
-    assert.equal(await desktop.page.getByRole('textbox', { name: '继续与子智能体对话', exact: true }).count(), 0);
-    assert.equal(await desktop.page.getByRole('button', { name: '停止这次运行', exact: true }).count(), 0);
-    await desktop.page.screenshot({ path: 'test-results/plan-04/04B-原会话历史轮次.png', scale: 'css' });
-    await desktop.page.getByRole('button', { name: '返回最近轮次', exact: true }).click();
-    await desktop.page.getByRole('textbox', { name: '继续与子智能体对话', exact: true }).waitFor();
-    await desktop.page.locator(`[data-turn-id="${c.attempt.runId}"]`).waitFor();
-   } finally { await closePlanHostDesktop(desktop); }
-   console.log('PASS E03 real reused session opened at original run, current controls appear only after returning to the recent turn.');
-  }
-  report.cases.push({name:'plan-04-parallel-and-session-reuse',status:'done',task:task.id,anotherTask:another.id,parallel:[a.attempt,b.attempt],followup:c.attempt});
-  console.log('PASS 04A two simultaneously running native Sessions, reversed delivery, and a new Task in the same native Session.');
-  if (planExecution !== 'a') {
-   holdReceipt=true;
-   holdResolution=true;
-   const unseen=await submit(4,'CASE:planUnsent 核对确认未送达的原请求');
-   assert.equal(unseen.status,'unconfirmed');
-   assert.equal((await command('delegation-status',{id:unseen.id})).status,'unconfirmed');
-   const retryInputs={action:'retry',attemptId:unseen.attempt.id};
-   await assert.rejects(api('work/delegations/'+unseen.id,retryInputs),/确认未送达/);
-   holdResolution=false;
-   const query=await command('delegation-status',{id:unseen.id});
-   assert.ok(query.attempt.notAcceptedAt);
-   const admitted=await api('work/delegations/'+unseen.id,retryInputs);
-   assert.equal(admitted.attempt.id,unseen.attempt.id);
-   assert.ok(admitted.attempt.transportId);
-   await finish({task_id:admitted.attempt.runId});
-   assert.equal(requests.filter(row=>row.case==='planUnsent').length,1);
-   console.log('PASS 04B confirmed-unreceived admission, same logical attempt, no retry while unknown.');
-   if(planExecution==='b') {
-    loseAccepted=true;
-    const unknown=await submit(6,'CASE:planAccepted 请求已由执行端受理');
-    loseAccepted=false;
-    assert.equal(unknown.status,'unconfirmed');
-    await until(()=>requests.filter(row=>row.case==='planAccepted').length===1);
-    const accepted=await command('delegation-status',{id:unknown.id});
-    assert.ok(accepted.attempt.runId);
-    await finish({task_id:accepted.attempt.runId});
-    await assert.rejects(api('work/delegations/'+unknown.id,{action:'retry',attemptId:unknown.attempt.id}),/确认未送达/);
-    assert.equal(requests.filter(row=>row.case==='planAccepted').length,1);
-    const failed=await submit(7,'CASE:planForcedFailure 经过真实执行失败后再试');
-    assert.equal((await finish({task_id:failed.attempt.runId})).status,'failed');
-    assert.equal((await command('delegation-status',{id:failed.id})).status,'failed');
-    const retried=await api('work/delegations/'+failed.id,{action:'retry',attemptId:failed.attempt.id});
-    assert.notEqual(retried.attempt.runId,failed.attempt.runId);
-    assert.equal(retried.previousAttempts.at(-1).runId,failed.attempt.runId);
-    assert.equal((await finish({task_id:retried.attempt.runId})).status,'done');
-    report.cases.push({name:'plan-04-recovery',status:'done',unreceived:admitted.attempt,accepted:accepted.attempt,failed:failed.attempt,retried:retried.attempt});
-    console.log('PASS 04B admitted request was recovered without repeat; explicit retry of a real failed draft creates a new run with the same Step.');
-   }
-  }
-  if (planExecution === 'c') {
-   const { launchPlanHostDesktop, closePlanHostDesktop } = await import('./support/plan-04-host.mjs');
-   const { createHash } = await import('node:crypto');
-   const scheduleRoot=path.join(root,'work-schedules',createHash('sha256').update(endpoint).digest('hex'));
-   const originalQuote='比较说明等这个决定，再由你定期核对。';
-   const priorResolver=network.resolveChatIntent;
-   network.resolveChatIntent=async(endpoint,scene,sourceRef,signal)=>sourceRef==='arrange'?
-    {source:{sceneId,seq:59},message:originalQuote}:priorResolver(endpoint,scene,sourceRef,signal);
-   const awaiting=await command('delegate',{sourceRef:'arrange',quote:originalQuote,taskId:task.id,scope:'step',method:'wait',effect:'draft',
-    outcome:'CASE:planParallelScheduled 按原决定复核',boundary:'只交正文'});
-   const decision=await command('delegation-advance',{sourceRef:'arrange',quote:originalQuote,id:awaiting.id,action:'decision',
-    question:'按哪个范围？',basis:'有待核对范围',options:[{label:'范围一',impact:'保守'},{label:'范围二',impact:'完整'}]});
-   const deliveryResource='items/'+task.id+'/delivery';
-   const defined=planDeliveryHost && await api('work/'+deliveryResource,{action:'item',expectedRevision:0,planVersion:1,materials:[],requestId:randomUUID(),
-    name:'退出后回交的核对正文',destination:'原任务'});
-   network.backgroundExecutionHost=()=>true;
-   const alreadyRunning=await submit(5,'CASE:planParallelBeforeExit 已启动的独立核对');
-   await until(()=>planHeld.has('planParallelBeforeExit'));
-   assert.equal((await call('portal_subagent_status',{task_id:alreadyRunning.attempt.runId})).status,'running');
-   const hostPid=child.pid;
-   let exited;
-   let exitAt;
-   let receipt;
-   const at=Date.now()+13000;
-   const proposal=await command('delegation-schedule',{sourceRef:'arrange',quote:originalQuote,id:awaiting.id,
-    action:'schedule',version:0,kind:'run',at,timeZone:'Asia/Singapore',intervalMs:3500,until:at+10400,
-    condition:{kind:'decision',questionId:decision.decision.id,version:1}});
-   assert.ok(proposal.scheduleProposal?.id);
-   assert.equal(proposal.schedule,undefined);
-   await assert.rejects(readFile(path.join(scheduleRoot,awaiting.id,'registration-1.json')),{code:'ENOENT'});
-   const desktop=await launchPlanHostDesktop({root,endpoint,hostPid,taskId:task.id,sceneId});
-   try {
-    const block=desktop.page.getByRole('region',{name:'Being 的交办记录'}).filter({hasText:'按原决定复核'});
-    await block.getByText('安排与等待').click();
-    await block.getByRole('button',{name:'确认这个安排'}).click();
-    await block.getByText('宿主已登记').waitFor();
-    const schedule=await desktop.request(awaiting.id);
-    assert(schedule.ok,JSON.stringify(schedule));
-    receipt=schedule.data.scheduleReceipt.registrations.at(-1);
-    assert.equal(receipt.hostPid,hostPid);
-    assert.equal(receipt.state,'registered');
-    const decisionSaved=await desktop.request(awaiting.id,{action:'answer',questionId:decision.decision.id,version:1,answer:'范围一'});
-    assert(decisionSaved.ok,JSON.stringify(decisionSaved));
-    await desktop.page.screenshot({path:'test-results/plan-04/04C-登记.png'});
-   } finally { exited=await closePlanHostDesktop(desktop); exitAt=Date.now(); }
-   assert(exited!==hostPid);
-   assert.equal(child.exitCode,null);
-   planHeld.get('planParallelBeforeExit')();
-   const beforeExitCompletion=await finish({task_id:alreadyRunning.attempt.runId});
-   assert.equal(beforeExitCompletion.status,'done');
-   const beforeExitCallback=await until(()=>callbacks.find(event=>event.task_id===alreadyRunning.attempt.runId));
-   assert.throws(()=>process.kill(exited,0),{code:'ESRCH'});
-   const readPeriod=async index=>JSON.parse(await readFile(path.join(scheduleRoot,awaiting.id,'period-1-'+index+'.json'),'utf8').catch(()=> 'null'));
-   const first=await until(()=>planHeld.has('planParallelScheduled') && readPeriod(0),18000);
-   assert.equal(first.hostPid,hostPid);
-   assert.ok(first.at >= exitAt, JSON.stringify({ first, exitAt }));
-   assert.throws(()=>process.kill(exited,0),{code:'ESRCH'});
-   const skipped=await until(()=>readPeriod(1),10000);
-   assert.equal(skipped.state,'skipped');
-   assert.match(skipped.reason,/上一期/);
-   planHeld.get('planParallelScheduled')();
-   planHeld.delete('planParallelScheduled');
-   const second=await until(()=>planHeld.has('planParallelScheduled') && readPeriod(2),10000);
-   assert.notEqual(first.requestId,second.requestId);
-   planHeld.get('planParallelScheduled')();
-   const final=await until(async()=>{const value=await readPeriod(2);return value?.state==='ended'&&value;},10000);
-   assert.equal(final.runStatus,'done');
-   assert.throws(()=>process.kill(exited,0),{code:'ESRCH'});
-   assert.equal(requests.filter(row=>row.case==='planParallelScheduled').length,2);
-   const scheduledCallback=await until(()=>callbacks.find(event=>event.task_id===final.runId));
-   const opened=await launchPlanHostDesktop({root,endpoint,hostPid,taskId:task.id,sceneId});
-   let cancelled;
-   let reminder;
-   let missingHost;
-   let recoveredHost;
-   let officialDelivery;
-   try {
-    const restored=await until(async()=>{const returned=(await opened.request(awaiting.id)).data;
-     return returned.attempt?.runId===final.runId && returned.delivery && returned;},13000);
-    assert.equal(restored.source.seq,59);
-    assert.equal(restored.previousAttempts.at(-1).runId,first.runId);
-    assert.equal(restored.scheduleReceipt.periods.find(period=>period.period===0).state,'ended');
-    if (defined) {
-     const reviewInput={action:'publish',expectedRevision:defined.revision,planVersion:1,materials:[],requestId:randomUUID(),
-      itemId:defined.items[0].id,kind:'text',resultId:restored.delivery.resultId,text:'CASE_DONE:planParallelScheduled'};
-     const published=await opened.requestWork(deliveryResource,reviewInput);
-     assert(published.ok,JSON.stringify(published));
-     const replay=await opened.requestWork(deliveryResource,reviewInput);
-     assert.deepEqual(published.data,replay.data);
-     const answer=await opened.request(awaiting.id,{action:'answer',questionId:decision.decision.id,version:1,answer:'范围一'});
-     assert.equal(answer.data.decision.answers.length,1);
-     assert.equal(published.data.versions[0].runId,final.runId);
-     assert.equal((await opened.requestWork('focus')).data.questions.length,0);
-     officialDelivery={taskId:task.id,version:published.data.versions[0],requestId:reviewInput.requestId,questionId:decision.decision.id,
-      answerCount:answer.data.decision.answers.length,versionCount:replay.data.versions.length};
-    }
-    assert.ok(restored.scheduleReceipt.registrations.some(entry => entry.version === restored.schedule.version && entry.state === 'registered'));
-    const scheduleRecord = opened.page.getByRole('region', {name:'Being 的交办记录'}).filter({hasText:'按原决定复核'});
-    await scheduleRecord.getByText(/^已安排 · /).click();
-    await scheduleRecord.getByText('已收到这项决定').waitFor();
-    await opened.page.getByText('查看各期记录').click();
-    await opened.page.screenshot({path:'test-results/plan-04/04C-结果归位.png'});
-    const reminderTime=Date.now()+3500;
-    const moved=await opened.request(awaiting.id,{action:'schedule',version:1,kind:'review',at:reminderTime,timeZone:'Asia/Singapore'});
-    assert.equal(moved.data.scheduleReceipt.registrations.at(-1).version,2);
-    const revoke=await opened.request(awaiting.id,{action:'cancel-schedule',version:2});
-    cancelled=revoke.data.scheduleReceipt.registrations.at(-1);
-    assert.equal(cancelled.state,'cancelled');
-    const reminderSave=await opened.request(awaiting.id,{action:'schedule',version:3,kind:'reminder',at:reminderTime,timeZone:'Asia/Singapore'});
-    assert.equal(reminderSave.data.scheduleReceipt.registrations.at(-1).version,4);
-    reminder=await until(async()=>{
-     const value=JSON.parse(await readFile(path.join(scheduleRoot,awaiting.id,'period-4-0.json'),'utf8').catch(()=> 'null'));
-     return value?.state==='notified'&&value;
-    },12000);
-    await assert.rejects(readFile(path.join(scheduleRoot,awaiting.id,'period-2-0.json')),{code:'ENOENT'});
-    assert.equal(requests.filter(row=>row.case==='planParallelScheduled').length,2);
-    const hostExited=once(child,'exit');
-    child.kill('SIGTERM');
-    await hostExited;
-    const missing=await opened.request(awaiting.id,{action:'schedule',version:4,kind:'review',at:Date.now()+3000,timeZone:'Asia/Singapore'});
-    assert.ok(missing.data.scheduleError);
-    assert.equal(missing.data.scheduleReceipt.registrations.some(entry=>entry.version===5),false);
-    missingHost=missing.data.scheduleError;
-   } finally { await closePlanHostDesktop(opened); }
-   await start('supervised');
-   assert.notEqual(child.pid,hostPid);
-   await until(async()=>JSON.parse(await readFile(path.join(root,'.portal-ready.json'),'utf8').catch(()=> '{}')).pid===child.pid);
-   const reconnected=await launchPlanHostDesktop({root,endpoint,hostPid:child.pid,taskId:task.id,sceneId});
-   try {
-    const original=await reconnected.request(awaiting.id);
-    assert.equal(original.data.schedule.version,5);
-    assert.equal(original.data.scheduleReceipt.registrations.at(-1).version,4);
-    await assert.rejects(readFile(path.join(scheduleRoot,awaiting.id,'period-5-0.json')),{code:'ENOENT'});
-    const registered=await reconnected.request(awaiting.id,{action:'register-schedule',version:5});
-    recoveredHost=registered.data.scheduleReceipt.registrations.at(-1);
-    assert.equal(recoveredHost.version,5);
-    assert.equal(recoveredHost.hostPid,child.pid);
-    const reviewed=await until(async()=>{
-     const value=JSON.parse(await readFile(path.join(scheduleRoot,awaiting.id,'period-5-0.json'),'utf8').catch(()=> 'null'));
-     return value?.state==='notified'&&value;
-    },12000);
-    assert.match(reviewed.reason,/复核/);
-    assert.equal(requests.filter(row=>row.case==='planParallelScheduled').length,2);
-   } finally { await closePlanHostDesktop(reconnected); }
-   report.cases.push({name:'plan-04-native-host-with-desktop-exited',status:'done',desktopPid:exited,desktopExitedAt:exitAt,hostPid,alreadyRunning:alreadyRunning.attempt,beforeExitCompletion,beforeExitCallback,receipt,first,skipped,second:final,scheduledCallback,cancelled,reminder,missingHost,recoveredHost,officialDelivery});
-   console.log('PASS 04C real native host armed, Desktop PID exited, two real native runs and one skipped occurrence, Heart callback and reopened Work linkage; reschedule/cancel, no-host and reconnect verified.');
-  }
- }
- report.status='passed';
- console.log('PASS Plan 03 linked Task and temporary delegation through real Heart Work HTTP, real Pi and real ledger. Being messages and model provider are controlled.');
- } else if (budgetOnly) {
+ if (budgetOnly) {
  await runBudgetCases();
  } else {
  await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
@@ -1421,7 +987,5 @@ finally{
  homeWeb.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}
  for(const response of held)response.destroy();for(const s of wss.clients)s.terminate();wss.close();server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});
- const reportFile=planDelivery?'test-results/plan-05/native.json':planDeliveryHost?'test-results/plan-05/native-host.json':planExecution?'test-results/plan-04/native-'+planExecution+'.json':planCollaboration?'test-results/plan-03/native-runtime.json':'test-results/subagent/native-results.json';
- await mkdir(path.dirname(reportFile),{recursive:true});
- await writeFile(reportFile,JSON.stringify(report,null,2));
+ await mkdir('test-results/subagent',{recursive:true});await writeFile('test-results/subagent/native-results.json',JSON.stringify(report,null,2));
 }

@@ -7,16 +7,6 @@ import styles from './work.module.scss';
 
 const messageLimit = 15000;
 
-export async function readWorkContacts(signal: AbortSignal): Promise<WorkAssignee[]> {
-  const response = await fetch('beings://desktop/api/contacts', { signal });
-  if (!response.ok) throw new Error('无法读取通讯录。');
-  const { entries } = await response.json() as { entries?: { town_id?: unknown; display_name?: unknown; display?: unknown }[] };
-  if (!Array.isArray(entries)) throw new Error('通讯录格式错误。');
-  return entries.flatMap(({ town_id, display_name, display }) =>
-    validTownIdentity(town_id) && town_id.startsWith('t_')
-      ? [{ townId: town_id, display: townDisplayName(display_name || display, town_id) }] : []);
-}
-
 export function WorkStatusShareDialog({ item, self, close, prepare }: {
   item: WorkItem;
   self?: string;
@@ -32,8 +22,13 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    void readWorkContacts(controller.signal).then(entries => {
-      setContacts(entries);
+    void fetch('beings://desktop/api/contacts', { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error('无法读取通讯录。');
+      const { entries } = await response.json() as { entries?: { town_id?: unknown; display_name?: unknown; display?: unknown }[] };
+      if (!Array.isArray(entries)) throw new Error('通讯录格式错误。');
+      setContacts(entries.flatMap(({ town_id, display_name, display }) =>
+        validTownIdentity(town_id) && town_id.startsWith('t_')
+          ? [{ townId: town_id, display: townDisplayName(display_name || display, town_id) }] : []));
       setDirectoryStatus('');
     }).catch(() => { if (!controller.signal.aborted) setDirectoryStatus('通讯录暂不可用，可输入完整 Town ID。'); });
     return () => controller.abort();

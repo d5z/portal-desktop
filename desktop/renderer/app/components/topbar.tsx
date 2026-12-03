@@ -89,8 +89,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   };
   return (
     <header className={`topbar ${styles.bar}`}>
-      {scene ? <div id={sessions.length > 1 ? "current-chat-scene" : undefined} className={styles.sceneName} title={scene.scene_meta.scene_label}>{sessions.length > 1
-        ? <ChatHistoryPicker sessions={sessions} current={scene.scene_id} select={id => void app.run(() => app.changeChatSession('select', id, undefined, true))} />
+      {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>{sessions.length > 1
+        ? <ChatHistoryPicker sessions={sessions} current={scene.scene_id} select={id => void app.run(() => app.changeChatSession('select', id))} />
         : <span>{scene.scene_meta.scene_label}</span>}</div> : <div aria-hidden="true" />}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
         <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}

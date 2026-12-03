@@ -22,9 +22,7 @@ export function SurfaceArtifact({ messageId, blockId, source, streaming, ...acti
     {entry.error ? <ErrorIndicator description={`界面未更新：${entry.error}`} retry={actions.onContinue && {
       label: '让 Being 修正', run: () => actions.onContinue?.(surfaceRepairPrompt(surface, entry.error)),
     }} /> : entry.pending ? '正在更新原界面…' : `已更新「${latest?.doc.title || '交互界面'}」`}
-    {' '}<button type="button" onClick={() => document.getElementById(anchor)?.scrollIntoView({
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center',
-    })}>查看原界面</button>
+    {' '}<button type="button" onClick={() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>查看原界面</button>
   </div>;
   const version = surface.versions.find(v => v.revision === selectedRevision) || latest;
   const activate = () => {

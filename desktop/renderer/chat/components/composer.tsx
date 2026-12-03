@@ -6,50 +6,40 @@ import { ComposerExamples } from './composer-examples';
 import { composerEditorExtensions } from './composer-command-extension';
 import type { ChatState } from '../models/chat';
 import { canUseComposerCommand, composerCommandQuery, insertComposerCommand, matchingComposerCommands, type ComposerCommandId } from '../models/composer-commands';
-import type { WorkReferenceSummary } from '../../../shared/work-conversation';
 import { workDraftLink } from '../../shared/lib/navigation';
 
 /** Keep keystrokes out of the history render path; send always reads the live draft. */
-export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWorkReferences, openWork, ...props }: Omit<RichComposerProps, 'value' | 'onChange'> & {
+export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWorkTitles, ...props }: Omit<RichComposerProps, 'value' | 'onChange'> & {
   state: ChatState; onExamples?: () => void; queueEdit?: { text: string; onChange: (text: string) => void };
-  openWork?: (id: string) => void;
-  loadWorkReferences?: () => Promise<WorkReferenceSummary[]>;
+  loadWorkTitles?: (refresh: boolean) => Promise<Record<string, string>>;
 }) {
   useModel(state);
   const [, redraw] = useReducer((version: number) => version + 1, 0);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = root.current;
-    if (!element || !openWork) return;
-    const open = (event: Event) => openWork((event as CustomEvent<string>).detail);
-    element.addEventListener('composer-open-work', open);
-    return () => element.removeEventListener('composer-open-work', open);
-  }, [openWork]);
   const menu = useRef<HTMLDivElement>(null);
   const focusAfterSelection = useRef(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
   const [composing, setComposing] = useState(false);
-  const [references, setReferences] = useState<WorkReferenceSummary[]>([]);
+  const [workTitles, setWorkTitles] = useState<Record<string, string>>({});
   const compositionEndedAt = useRef(0);
   const query = queueEdit ? null : composerCommandQuery(state.draft);
-  const mentionQuery = loadWorkReferences && !queueEdit ? /(?:^|[\s（，。！？：、])@([^@\n[\]()]{0,80})$/u.exec(state.draft)?.[1] : undefined;
-  const hasFocus = focused || !!root.current?.contains(document.activeElement);
-  const mentioning = hasFocus && !composing && mentionQuery !== undefined && dismissed !== state.draft;
+  const mentionQuery = loadWorkTitles && !queueEdit ? /(?:^|[\s（，。！？：、])@([^@\n[\]()]{0,80})$/u.exec(state.draft)?.[1] : undefined;
+  const mentioning = focused && !composing && mentionQuery !== undefined && dismissed !== state.draft;
   useEffect(() => {
-    if (!mentioning || !loadWorkReferences) return;
+    if (!mentioning || !loadWorkTitles) return;
     let active = true;
-    void loadWorkReferences().then(rows => { if (active) setReferences(rows); });
+    void loadWorkTitles(true).then(titles => { if (active) setWorkTitles(titles); });
     return () => { active = false; };
-  }, [mentioning, loadWorkReferences]);
-  const queryText = mentionQuery?.replace(/\\([\\`*_{}[\]()#+.!<>~|-])/g, '$1').trim().toLowerCase() || '';
-  const mentions = mentioning ? references.filter(row => row.title.toLowerCase().includes(queryText)).slice(0, 8) : [];
+  }, [mentioning, loadWorkTitles]);
+  const mentions = mentioning ? Object.entries(workTitles).filter(([id, title]) =>
+    id.startsWith('work_') && title.toLowerCase().includes(mentionQuery!.trim().toLowerCase())).slice(0, 6) : [];
   const commands = query === null ? [] : matchingComposerCommands(query);
   const actions = commands.flatMap(command => command.id === 'ui' && onExamples ? [command.id, 'example' as const] : [command.id]);
   const optionCount = mentioning ? mentions.length : actions.length;
-  const open = hasFocus && !composing && dismissed !== state.draft && optionCount > 0;
+  const open = focused && !composing && dismissed !== state.draft && optionCount > 0;
   const active = Math.min(selected, optionCount - 1);
   const select = (command: ComposerCommandId | 'example') => {
     if (command === 'example') { setDismissed(state.draft); onExamples?.(); return; }
@@ -59,9 +49,9 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
     state.changed();
   };
   const selectMention = (index: number) => {
-    const { id, title, kind } = mentions[index];
+    const [taskId, title] = mentions[index];
     focusAfterSelection.current = true;
-    state.draft = state.draft.slice(0, state.draft.lastIndexOf('@')) + workDraftLink(title, id, { kind: kind === 'project' ? 'project' : 'read' }) + ' ';
+    state.draft = state.draft.slice(0, state.draft.lastIndexOf('@')) + workDraftLink(title, taskId) + ' ';
     state.changed();
   };
   useLayoutEffect(() => {
@@ -76,11 +66,8 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
       // Mobile keyboards shrink the visual viewport without changing dvh.
       const anchor = element.offsetParent;
       const bottom = (anchor ? anchor.getBoundingClientRect().top + anchor.clientTop : 0) + element.offsetTop + element.offsetHeight;
-      const visibleTop = viewport?.offsetTop || 0;
-      const visibleHeight = viewport?.height || innerHeight;
-      const visibleBottom = Math.min(bottom, visibleTop + visibleHeight - 8);
-      element.style.translate = `0 ${visibleBottom - bottom}px`;
-      element.style.setProperty('--composer-menu-height', `${Math.max(0, Math.min(visibleBottom - visibleTop - 8, visibleHeight / 2))}px`);
+      const available = bottom - (viewport?.offsetTop || 0) - 8;
+      element.style.setProperty('--composer-menu-height', `${Math.max(0, Math.min(available, (viewport?.height || innerHeight) / 2))}px`);
       const selected = element.querySelector<HTMLElement>('[aria-selected=true]');
       if (!selected) return;
       const bounds = element.getBoundingClientRect(), option = selected.getBoundingClientRect();
@@ -108,13 +95,11 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
   return <div ref={root} className="chat-composer" onFocus={() => setFocused(true)} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
   }}>
-    {open && <div ref={menu} className="composer-slash-menu" role="listbox" aria-label={mentioning ? '引用工作' : '斜杠功能'} id={id}>
-      {mentioning ? mentions.map(({ id: recordId, title, kind, project }, index) =>
-        <button key={recordId} className="composer-command-main" type="button" role="option" id={`${id}-${index}`} aria-selected={active === index}
+    {open && <div ref={menu} className="composer-slash-menu" role="listbox" aria-label={mentioning ? 'Work 任务' : '斜杠功能'} id={id}>
+      {mentioning ? mentions.map(([taskId, title], index) =>
+        <button key={taskId} className="composer-command-main" type="button" role="option" id={`${id}-${index}`} aria-selected={active === index}
           tabIndex={-1} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setSelected(index)} onClick={() => selectMention(index)}>
-          <ComposerMenuIcon chat kind="work"/><span className="composer-menu-copy"><strong>{title}</strong>
-            <small>{{ task: '任务', goal: '目标', project: '项目' }[kind]}{project && ' · ' + project}</small>
-          </span>
+          <ComposerMenuIcon chat kind="work"/><span className="composer-menu-copy"><strong>{title}</strong></span>
         </button>) : commands.map(command => {
         const index = actions.indexOf(command.id);
         return <div key={command.id} className="composer-command-row" role="presentation"><button className="composer-command-main" type="button" role="option" id={`${id}-${index}`}

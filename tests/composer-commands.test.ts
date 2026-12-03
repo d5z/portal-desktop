@@ -1,4 +1,3 @@
-import { ordinaryTurnText, scopedGuidance } from './support/chat-transport';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { canUseComposerCommand, composerCommandQuery, insertComposerCommand, matchingComposerCommands, parseComposerCommands } from '../desktop/renderer/chat/models/composer-commands';
 import { withComposerCommandContext } from '../desktop/renderer/chat/services/composer-command-context';
@@ -52,7 +51,7 @@ it('expands Work references into scoped commands only while sending', () => {
     expect(request).not.toContain('在同一 Being 对话按标题或派发记录定位任务');
   }
   for (const visible of [`> ${run}`, `\`\`\`md\n${run}\n\`\`\``, run.replace('after-original-run', 'invalid.request'), '[报表](beings://work/' + item + ')', '请为报表安排下一轮执行。']) {
-    expect(ordinaryTurnText(withComposerCommandContext(visible, false))).toBe(visible);
+    expect(withComposerCommandContext(visible, false)).toBe(visible);
   }
 });
 
@@ -62,7 +61,7 @@ it('uses the visible Work object for Work questions and prioritizes an explicit 
   const send = (text: string) => withComposerCommandContext(text, false, undefined, undefined, 'main', undefined, false, visible);
   expect(send('/work 这个目标进展如何？')).toContain(visible);
   expect(send('这个目标现在卡在哪？')).toContain(visible);
-  expect(ordinaryTurnText(withComposerCommandContext('你好', false))).toBe('你好');
+  expect(withComposerCommandContext('你好', false)).toBe('你好');
   expect(send('/work 看看 ' + workDraftLink('首页', id))).not.toContain(visible);
 });
 
@@ -82,7 +81,7 @@ it('scopes Being interaction by task state without dispatching on review or prog
     expect(stripClientMessageContext(transport)).toBe(text);
     expect(transport).toContain(`@work ${item}`);
     for (const instruction of instructions) expect(transport).toContain(instruction);
-    for (const mutation of ['@work run ', '@work update ', '@work send ']) expect(scopedGuidance(transport)).not.toContain(mutation);
+    for (const mutation of ['@work run ', '@work update ', '@work send ']) expect(transport).not.toContain(mutation);
   }
 });
 
@@ -133,7 +132,7 @@ it('recognizes only explicit leading slash commands, including aliases and combi
   for (const name of ['doc', '文档', 'html', 'md', 'markdown']) expect(parseComposerCommands('/' + name + ' 生成报告').commands).toEqual(['doc']);
   for (const text of ['解释 /image', '`/ui`', '```\n/ui\n```', '/image/example.png', '/unknown', 'https://test/ui']) {
     expect(parseComposerCommands(text).commands).toEqual([]);
-    expect(ordinaryTurnText(withComposerCommandContext(text, false))).toBe(text);
+    expect(withComposerCommandContext(text, false)).toBe(text);
   }
 });
 it('filters and inserts without losing a draft or duplicating a selected function', () => {
@@ -224,7 +223,7 @@ it.each(['a', 'b'])('keeps Work result guidance after a file-only reply in the o
     await vi.advanceTimersByTimeAsync(20);
     expect(received).toHaveLength(1);
     for (const command of ['@work results <work_id>', '@work artifact', '@work update', '状态用面板里的中文名称']) {
-      expect(scopedGuidance(received[0]).includes(command)).toBe(replyScene === 'a');
+      expect(received[0].includes(command)).toBe(replyScene === 'a');
     }
     expect(stripClientMessageContext(received[0]).endsWith(question)).toBe(true);
     expect(state.items.some(item => item.kind === 'message' && item.role === 'user' && item.text === question)).toBe(true);
@@ -274,7 +273,7 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
     expect(users.map(item => item.kind === 'message' && item.text)).toEqual(['/image 猫', '/subagent 调研', '/ui 预算']);
     await runtime.send('普通消息');
     await vi.advanceTimersByTimeAsync(2500);
-    expect(ordinaryTurnText(sends.at(-1)!)).toBe('普通消息');
+    expect(sends.at(-1)).toBe('普通消息');
   } finally { runtime.dispose(); try { stream?.close(); } catch {} }
 });
 

@@ -45,23 +45,12 @@
 }
 
 .sceneName select {
-  width: fit-content;
   max-width: 100%;
-  padding-block: 2px;
   border: 0;
-  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
-  text-overflow: ellipsis;
   cursor: pointer;
-
-  &:hover {
-    background: var(--hover);
-  }
-  &:focus-visible {
-    outline-offset: -2px;
-  }
 }
 
 .bar > :global([class~='pair-name']) {

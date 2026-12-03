@@ -56,18 +56,17 @@ export function WorkTopology({ items, projects, open }: { items: WorkItem[]; pro
       <strong>{item.title}</strong>
       {item.description && <span className={styles.nodeDescription}>{item.description}</span>}
       <span className={styles.nodeStage}>{workStages[item.stage]}</span>
-      {(executor || review || multipleProjects) && <span className={styles.nodeOwner}>
-        {review && (executor ? '审核' : '人工验收')}{executor && <WorkExecutorMark executor={executor} showName />}
-        {multipleProjects && <small>{project?.name || '未分配项目'}</small>}</span>}
+      <span className={styles.nodeOwner}>{review && '审核'}{executor ? <WorkExecutorMark executor={executor} showName /> : review ? ' · 人工验收' : '待分配'}
+        {multipleProjects && <small>{project?.name || '未分配项目'}</small>}</span>
     </button>;
   };
-  return <section className={styles.topology} data-connected={edges.length > 0} aria-label="任务拓扑">
-    <header><strong className={styles.topologyHeading}><Icon name="lucide-workflow" width="15" height="15" />{edges.length || !items.length ? '执行依赖' : '这些任务没有依赖关系'}</strong>
-      {edges.length > 0 && <small>{edges.length} 条依赖{pausedTargets.size > 0 && <span className={styles.linkLegend}>虚线 · 自动接续已暂停</span>}</small>}</header>
+  return <section className={styles.topology} aria-label="任务拓扑">
+    <header><strong className={styles.topologyHeading}><Icon name="settings-models" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />执行依赖</strong>
+      <small>{items.length} 项任务 · {edges.length} 条依赖{pausedTargets.size > 0 && <span className={styles.linkLegend}>虚线 · 自动接续已暂停</span>}</small></header>
     {!!remaining.size && <p role="status">存在循环关系，相关任务无法按先后顺序排列。</p>}
     {!!columns.length && <WorkGraph columns={columns} edges={edges} label="滚动查看任务关系" relation="dependency"
       edgeEnabled={(_, to) => !pausedTargets.has(to)} renderNode={id => renderNode(tasks.get(id)!)} />}
-    {!!independent.length && <div className={styles.independent}>{columns.length > 0 && <h4>独立任务 <small>{independent.length}</small></h4>}
+    {!!independent.length && <div className={styles.independent}><h4>独立任务 <small>{independent.length}</small></h4>
       <div>{independent.map(renderNode)}</div>
     </div>}
     {!items.length && <p>暂无任务。</p>}

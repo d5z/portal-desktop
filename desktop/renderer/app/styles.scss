@@ -1,10 +1,8 @@
 @use '../shared/styles/ui-tokens';
-@use '../shared/styles/work-collaboration';
 @use '../shared/styles/composer';
 @use '../shared/styles/chat-activity';
 @use '../shared/styles/message-flow';
 @use '../shared/styles/interaction';
-@use '../shared/styles/react-bits-glide-select';
 @use '../shared/styles/typography';
 @use '../shared/styles/model-settings';
 @use '../shared/styles/settings-surface';
@@ -39,4 +37,3 @@
 @use './styles/cue-surfaces';
 @use './styles/settings-frame';
 @use '../shared/styles/segmented-tabs';
-@use './components/plan-source/exported-controls';

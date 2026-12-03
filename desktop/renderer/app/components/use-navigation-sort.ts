@@ -57,7 +57,7 @@ export function useNavigationSort(keys: string[], commit: (keys: string[]) => vo
         if (i === drag.from) shift = delta;
         else if (drag.from < drag.to && i > drag.from && i <= drag.to) shift = drag.tops[i - 1] - drag.tops[i];
         else if (drag.from > drag.to && i >= drag.to && i < drag.from) shift = drag.tops[i + 1] - drag.tops[i];
-        node.style.transform = `translateY(${shift}px)`;
+        node.style.transform = i === drag.from ? `translateY(${shift}px) scale(.98)` : `translateY(${shift}px)`;
       });
     },
     onPointerUp: () => finish(false),

@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { WorkGoal, WorkItem, WorkProjectRules, WorkRule, WorkWakeupTrigger } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
@@ -7,7 +8,6 @@ import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { workDraftLink } from '../../shared/lib/navigation';
 import { WorkPlan } from '../../shared/components/work-plan';
-import { AgentRouter } from './plan-source/agent-router';
 import { WorkExecutorMark } from './work-executor-mark';
 import styles from './work.module.scss';
 
@@ -250,8 +250,7 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
   work: WorkModel; target?: WorkItem | WorkGoal; initialProjectId: string; close: () => void;
   notify: (message: string) => void; reportError: (error: unknown) => void;
 }) {
-  const [mode, setMode] = useState<'rules' | 'sequence' | 'custom'>(target ? 'custom' : 'rules');
-  const custom = mode === 'custom';
+  const [custom, setCustom] = useState(!!target);
   const item = target && 'stage' in target ? target : undefined;
   const projects = target ? work.projects.filter(project => item ? project.id === item.projectId : project.goalId === target.id) : work.projects;
   const [projectId, setProjectId] = useState(initialProjectId);
@@ -263,23 +262,19 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
       <div className={`dialog-body ${styles.itemEditorBody}`}>
         {target && <strong className={styles.canvasTarget}>{target.title}</strong>}
         {project ? <>
-          <div className={styles.orchestrationControls}>
-            <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
-              {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-            </select></label>
-            {!target && <nav className={styles.viewSwitch} aria-label="编排模式">
-              <button type="button" aria-pressed={mode === 'rules'} onClick={() => setMode('rules')}>项目规则</button>
-              <button type="button" aria-pressed={mode === 'sequence'} onClick={() => setMode('sequence')}>执行顺序</button>
-              <button type="button" aria-pressed={custom} onClick={() => setMode('custom')}>自定义任务</button>
-            </nav>}
-          </div>
+          <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
+            {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+          </select></label>
+          {!target && <SegmentedTabs choice label="编排模式" value={custom ? 'custom' : 'rules'}
+            options={[{ value: 'rules', label: '项目规则' }, { value: 'custom', label: '自定义任务' }]}
+            onChange={value => setCustom(value === 'custom')} />}
           <div hidden={!custom}><WorkPlan key={project.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
             plan={{ kind: target && !item ? 'goal' : 'task', title: target?.title || '',
               summary: target && 'outcome' in target ? target.outcome : '', criteria: target?.acceptanceCriteria, questions: [],
               steps: item ? [{ title: item.title, instruction: item.specification || item.description, executor: item.executor, after: 0 }] : [] }}
             scope={target && (() => workDraftLink(target.title, target.id, { kind: 'plan' }))}
             prepare={message => prepare(message, project).then(close)} /></div>
-          {!target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} sequence={mode === 'sequence'} saving={saving} setSaving={setSaving}
+          {!target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
             notify={notify} reportError={reportError} /></div>}
         </> : <p className={styles.hint}>{item ? '请先编辑任务并选择项目。' : target ? '请先在这个目标下添加或关联项目。' : '添加项目目录后，就可以配置任务编排。'}</p>}
       </div>
@@ -291,8 +286,8 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
   </Dialog>;
 }
 
-function WorkProjectAutomation({ project, work, sequence, saving, setSaving, notify, reportError }: {
-  project: WorkProject; work: WorkModel; sequence: boolean; saving: boolean; setSaving: (value: boolean) => void;
+function WorkProjectAutomation({ project, work, saving, setSaving, notify, reportError }: {
+  project: WorkProject; work: WorkModel; saving: boolean; setSaving: (value: boolean) => void;
   notify: (message: string) => void; reportError: (error: unknown) => void;
 }) {
   const [executor, setExecutor] = useState(project.rules?.executor || '');
@@ -319,17 +314,13 @@ function WorkProjectAutomation({ project, work, sequence, saving, setSaving, not
     } catch (error) { reportError(error); }
     finally { setSaving(false); }
   };
-  const edit = (node: 'executor' | 'reviewer' | 'return') => {
-    const control = inspector.current?.elements.namedItem(node) as HTMLInputElement;
-    (control.disabled ? inspector.current?.querySelector<HTMLElement>('[name="reviewer"]') : control)?.focus();
-  };
   return <form ref={inspector} id="work-orchestration-form" aria-label="项目任务编排" className={styles.orchestrationForm} onSubmit={save}>
-    {sequence ? <OrchestrationFlow executor={executor} choices={choices.filter(agent => agent.available && agent.canExecute !== false)} executorAvailable={executorAvailable}
+    <OrchestrationFlow executor={executor} choices={choices.filter(agent => agent.available && agent.canExecute !== false)} executorAvailable={executorAvailable}
       reviewer={reviewer} reviewerName={reviewer === 'being' ? 'Being 自动验收' : work.agents.find(agent => agent.id === reviewer)?.name} reviewerAvailable={reviewerAvailable}
-      callback={callback} callbackAvailable={callbackAvailable} onChoose={setExecutor} onEdit={edit} />
-      : <AgentRouter project={project} agents={work.agents} tasks={work.snapshot?.tasks || []} items={work.snapshot?.items || []}
-          executor={executor} reviewer={reviewer === 'being' ? 'Being 审核' : work.agents.find(agent => agent.id === reviewer)?.name || reviewer}
-          saving={saving} onChoose={setExecutor} onEdit={edit} />}
+      callback={callback} callbackAvailable={callbackAvailable} onChoose={setExecutor} onEdit={node => {
+        const control = inspector.current?.elements.namedItem(node) as HTMLInputElement;
+        (control.disabled ? inspector.current?.querySelector<HTMLElement>('[name="reviewer"]') : control)?.focus();
+      }} />
     <div className={styles.orchestrationSelectors}>
       <label>默认执行器<select name="executor" aria-label="默认执行器" value={executorAvailable ? executor : '__unavailable'} disabled={saving} onChange={event => setExecutor(event.target.value)}>
       {!executorAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}

@@ -730,14 +730,6 @@
     border-radius: var(--chat-bubble-radius);
   }
 
-  .message.being .message-bubble-row:has(.intelligent-answer .intelligent-ui) {
-    width: min(600px, 100%);
-
-    .message-bubble-body {
-      flex: 1 1 360px;
-    }
-  }
-
   .intelligent-ui:not(.iui-expanded) {
     background: var(--chat-being-bubble);
     border: 0;
@@ -758,8 +750,8 @@
   }
 
   .iui-toolbar {
-    gap: 4px 8px;
-    padding: 8px 12px 4px 16px;
+    gap: 4px 12px;
+    padding: 6px 12px;
     border-bottom: 0;
     color: var(--chat-secondary);
   }
@@ -767,23 +759,6 @@
   .intelligent-ui .iui-body {
     gap: 12px;
     padding: 16px;
-  }
-
-  .iui-body > .iui-metric {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-
-    output {
-      font-size: 20px;
-    }
-    p {
-      flex-basis: 100%;
-    }
   }
 
   .iui-toolbar-actions > button {

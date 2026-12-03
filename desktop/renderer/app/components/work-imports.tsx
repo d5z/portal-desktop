@@ -74,7 +74,7 @@ export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkI
       })}
     </div>
     <footer className={styles.importFooter}>
-      <span aria-live="polite">{removing ? `将从事项移出 ${removedProjects} 个项目、${removedTasks} 个会话`
+      <span aria-live="polite">{removing ? `将从 Work 移出 ${removedProjects} 个项目、${removedTasks} 个会话`
         : `已选择 ${catalog.projects.filter(project => projectIds.has(project.id)).length} 个项目、${selectedCount} 个会话`}</span>
       <button className={styles.primaryButton} disabled={work.importSaving} onClick={() => void work.saveImports({ projectIds: [...projectIds], taskIds: [...taskIds] })}>
         {work.importSaving ? '正在同步…' : removing ? '同步并移出' : '同步所选内容'}

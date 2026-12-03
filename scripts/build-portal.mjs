@@ -1,19 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdir, copyFile, chmod, rename, rm, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { requirePortalSource } from './portal-source.mjs';
 const source = await requirePortalSource();
-const planPatch = fileURLToPath(new URL('./portal-runtime/plan-work.patch', import.meta.url));
-const applyPlanPatch = (args, stdio) => execFileSync('git', ['apply', ...args, '--', planPatch], { cwd: source, stdio });
-try {
-  applyPlanPatch(['--reverse', '--check'], 'pipe');
-} catch {
-  // A fresh submodule needs the same Plan work support as the local test client.
-  applyPlanPatch(['--check'], 'inherit');
-  applyPlanPatch([], 'inherit');
-}
 const child = spawn('cargo', ['build', '--release', '--locked', '-p', 'heart-portal'], { cwd: source, stdio: 'inherit', shell: false });
 await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', code => code === 0 ? resolve() : reject(new Error(`cargo exited with ${code}`))); });
 const name = process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal';

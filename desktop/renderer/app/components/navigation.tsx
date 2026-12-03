@@ -35,12 +35,8 @@ export function PlaceHeading({ view, title, actions, navigate, onBack, onForward
 }
 
 /** Shared by place panels and the cloud computer. */
-export function SplitChatToggle({ expanded, onToggle, icon = 'split-panel', subject = '对话', id = 'toggle-split-chat', showLabel }: {
-  expanded: boolean; onToggle: () => void; icon?: 'split-panel' | 'rail-chat' | 'lucide-message-circle'; subject?: '对话' | 'Being'; id?: string; showLabel?: boolean;
-}) {
-  const label = (expanded ? '收起' : '展开') + (subject === 'Being' ? ' Being' : subject);
-  return <IconButton id={id} className="split-chat-toggle" label={label} aria-expanded={expanded} aria-controls="chat-view" onClick={onToggle}>
+export function SplitChatToggle({ expanded, onToggle, icon = 'split-panel' }: { expanded: boolean; onToggle: () => void; icon?: 'split-panel' | 'rail-chat' }) {
+  return <IconButton id="toggle-split-chat" className="split-chat-toggle" label={expanded ? "收起对话" : "展开对话"} aria-expanded={expanded} aria-controls="chat-view" onClick={onToggle}>
     <Icon name={icon} />
-    {showLabel && <span>{label}</span>}
   </IconButton>;
 }

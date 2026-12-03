@@ -1,61 +1,45 @@
-import { ChatCollaboration } from '../../shared/components/work-collaboration';
-import { Icon } from '../../shared/icons/icon';
+import { marked } from "marked";
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
-import { type ComponentProps } from 'react';
+import { Fragment, type ComponentProps } from 'react';
 import type { SceneTask } from '../../../shared/types';
 import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
-import { readWorkPlan, WorkPlan } from '../../shared/components/work-plan';
+import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
 import { WorkConfirmation } from '../../shared/components/work-split';
-import { submittedWorkSplits, type WorkSplitView } from '../../../shared/work-split';
+import { submittedWorkSplits } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
 
-const workFences = new Set(['work-plan', 'work-suggestion', 'work-handoff']);
-
-export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, collaborationOrigin, legacyPlan, splitRecords }: UIActions & { workScope?: () => string; legacyPlan?: { send?: (message: string) => Promise<void>; proposalSeq?: number; submitted?: boolean }; splitRecords?: WorkSplitView[]; collaborationOrigin?: { endpoint: string; sceneId: string }; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
+export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan }: UIActions & { sendWorkPlan?: (text: string) => Promise<void>; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);
+  if (intelligentUI && content.text.includes('```work-plan')) {
+    const blocks = marked.lexer(content.text);
+    const parts = [];
+    let prose = '';
+    for (const [index, block] of blocks.entries()) {
+      if (block.type === 'code' && block.lang === 'work-plan' && streaming) {
+        parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
+          <WorkPlanLoading /></Fragment>);
+        prose = '';
+        continue;
+      }
+      const plan = block.type === 'code' && block.lang === 'work-plan' && readWorkPlan(block.text);
+      if (!plan) { prose += block.raw; continue; }
+      parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
+        <WorkPlan plan={plan} scope={workScope} send={onEdit && sendWorkPlan} prepare={onEdit && onContinue} /></Fragment>);
+      prose = '';
+    }
+    if (parts.length) return <>{parts}{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}</>;
+  }
   if (commandLabels && text.trimStart().startsWith('/work 我已确认')) {
     const splits = submittedWorkSplits(text);
-    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split}
-      targets={splitRecords?.find(record => record.title === split.title && record.body === split.body && record.scope === split.scope)?.targets}
-      open={onPlace && (id => onPlace({ view: 'work', id }))} />)}</>;
+    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split} />)}</>;
   }
-  if (intelligentUI) {
-    const extensions = /work-(?:plan|suggestion|handoff)/.test(content.text) ? workFences : undefined;
-    return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey}
-      onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} extensions={extensions}
-      renderExtension={extensions && ((language, source) => {
-        if (streaming || language === 'work-handoff') return null;
-        if (language === 'work-suggestion') return collaborationOrigin && /^[0-9a-f]{32}$/.test(source.trim())
-          ? <ChatCollaboration {...collaborationOrigin} id={source.trim()} openTask={onPlace && (id => onPlace({ view: 'work', id }))} /> : null;
-        const plan = readWorkPlan(source);
-        return plan ? <WorkPlan plan={plan} scope={workScope} prepare={onEdit && onContinue} {...legacyPlan} /> : <ChatMessageMarkdown content={source} />;
-      })} />;
-  }
+  if (intelligentUI) return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey} onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} />;
   if (commandLabels) return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;
   return <ChatMessageMarkdown content={content.text} className={`content${streaming ? ' stream-cursor' : ''}`} onPlace={onPlace} streaming={streaming} />;
 }
-const labels: Record<SceneTask['status'], string> = { queued: '排队中', running: '正在执行', done: '执行完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态待核对', budget_exhausted: '达到任务限额', timeout: '执行超时' };
-export function SubagentReceipt({ task, hasLaterReply, onOpen }: { task: SceneTask; hasLaterReply: boolean; onOpen?: () => void }) {
-  const delivery = !task.sceneId ? '原派发记录缺少场景，可按任务 ID 查看结果' : task.callback === 'sent' ? 'Heart 已接收' :
-    task.callback === 'pending' ? '正在回传 Heart' : 'Heart 回传未确认';
-  const preview = task.error || task.resultPreview;
-  const quietOutput = hasLaterReply && task.status === 'done' && task.callback === 'sent';
-  return <div className="work-collaboration-receipt" aria-label="后台任务回执">
-    <div className="work-receipt-line">
-      <Icon name="terminal" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      {onOpen ? <button type="button" className="work-receipt-link" title="查看执行详情" onClick={onOpen}>{task.brief?.split('\n')[0] || '后台子任务'}</button>
-        : <strong>{task.brief?.split('\n')[0] || '后台子任务'}</strong>}
-      <small>{labels[task.status]}</small>
-      <details className="work-receipt-disclosure"><summary>执行回执</summary>
-        {quietOutput && preview && <p>{preview}</p>}<p>{delivery}</p>
-      </details>
-    </div>
-    {!quietOutput && preview && <p>{preview}</p>}
-  </div>;
-}
-
+const labels: Record<SceneTask['status'], string> = { queued: '等待执行', running: '后台执行中', done: '执行完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '状态同步中', budget_exhausted: '达到任务限额', timeout: '执行超时' };
 export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: string }) {
   if (!tasks.length && !hint) return null;
   const active = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;

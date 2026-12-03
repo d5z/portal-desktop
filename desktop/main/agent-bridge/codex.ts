@@ -89,7 +89,6 @@ export class CodexAdapter implements AgentAdapter {
   private starting = new Set<string>();
   private binary = '';
   private projectAPI?: boolean;
-  private pagedTurns = true;
   private summaries = new Map<string, { updatedAt: number; status: SceneTask['status']; turnId?: string }>();
   constructor(private candidates = [
     process.env.TOWN_CODEX_CLI,
@@ -102,7 +101,7 @@ export class CodexAdapter implements AgentAdapter {
     const pending = new Map<string | number, { turn: string; controller: AbortController }>();
     this.rpc.closed = () => {
       for (const request of pending.values()) request.controller.abort();
-      fileChanges.clear(); this.connecting = undefined; this.projectAPI = undefined; this.active.clear(); this.pagedTurns = true;
+      fileChanges.clear(); this.connecting = undefined; this.projectAPI = undefined; this.active.clear();
     };
     this.rpc.notification = (method, params) => {
       if (method === 'item/started' && params.item.type === 'fileChange' &&
@@ -250,7 +249,7 @@ export class CodexAdapter implements AgentAdapter {
   }
   async list(selectedIds = new Set<string>()) {
     await this.connectRPC();
-    const projects = (await this.listProjects()).flatMap(p => p.roots.map<WorkProject & { directory: string }>((root, index) => ({
+    const projects = (await this.listProjects()).flatMap(p => p.roots.map<WorkProject>((root, index) => ({
       id: 'codex_project_' + p.id + '_' + index, nativeId: p.id, executor: this.id,
       name: p.name, directory: root.path, createdAt: p.createdAt * 1000,
     })));
@@ -264,7 +263,10 @@ export class CodexAdapter implements AgentAdapter {
     await Promise.all(threads.filter(thread => selectedIds.has(thread.id)).map(async thread => {
       const previous = this.summaries.get(thread.id);
       if (previous?.updatedAt === thread.updatedAt && previous.status !== 'running' && previous.status !== 'unknown' && !this.active.has(thread.id)) return;
-      const turn = (await this.readTurns(thread.id, true)).at(-1);
+      const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', {
+        threadId: thread.id, limit: 1, sortDirection: 'desc', ...(this.projectAPI !== false && { itemsView: 'notLoaded' }),
+      });
+      const turn = page.data[0];
       this.summaries.set(thread.id, { updatedAt: thread.updatedAt, status: codexTurnStatus(turn, thread.status.type), turnId: turn?.id });
     }));
     const tasks = threads.map<SceneTask>(thread => {
@@ -293,28 +295,15 @@ export class CodexAdapter implements AgentAdapter {
   async read(id: string) {
     await this.connectRPC();
     const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
-    return codexDetail({ ...thread, turns: await this.readTurns(id) });
-  }
-  private async readTurns(id: string, latest = false): Promise<Turn[]> {
-    if (this.pagedTurns) {
-      try {
-        const turns: Turn[] = [];
-        let cursor: string | null = null;
-        do {
-          const page: { data: Turn[]; nextCursor: string | null } = await this.rpc.request('thread/turns/list', {
-            threadId: id, limit: latest ? 1 : 100, sortDirection: latest ? 'desc' : 'asc', ...(this.projectAPI !== false && { itemsView: latest ? 'notLoaded' : 'full' }), cursor,
-          });
-          turns.push(...page.data);
-          cursor = page.nextCursor;
-        } while (!latest && cursor);
-        return turns;
-      } catch (error) {
-        if (!(error instanceof JsonRpcError) || !isUnsupportedCodexMethod('thread/turns/list', error)) throw error;
-        this.pagedTurns = false;
-      }
-    }
-    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id, includeTurns: true });
-    return latest ? thread.turns.slice(-1) : thread.turns;
+    const turns: Turn[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { data: Turn[]; nextCursor: string | null } = await this.rpc.request('thread/turns/list', {
+        threadId: id, limit: 100, sortDirection: 'asc', cursor, ...(this.projectAPI !== false && { itemsView: 'full' }),
+      });
+      turns.push(...page.data); cursor = page.nextCursor;
+    } while (cursor);
+    return codexDetail({ ...thread, turns });
   }
   async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());

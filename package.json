@@ -145,7 +145,6 @@
     "@floating-ui/react": "0.27.20",
     "@novnc/novnc": "1.5.0",
     "@radix-ui/react-collapsible": "1.2.1",
-    "@radix-ui/react-menu": "2.2.1",
     "@radix-ui/react-radio-group": "1.5.1",
     "@shikijs/langs": "4.6.0",
     "@tiptap/core": "^3.31.4",

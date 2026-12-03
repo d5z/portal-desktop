@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatState } from '../desktop/renderer/chat/models/chat';
-import { stripComposerCommandContext } from '../desktop/renderer/chat/services/composer-command-context';
 import { createChatRuntime } from '../desktop/renderer/chat/services/runtime';
 import { intelligentUIContext, stripIntelligentUIContext, withIntelligentUIContext } from '../desktop/renderer/shared/intelligent-ui/context';
 import { compileStreamingUI } from '../desktop/renderer/shared/intelligent-ui/runtime';
@@ -68,17 +67,17 @@ it('injects on normal and live follow-up sends while keeping local and restored 
     state.setIntelligentUIForMessage(true);
     await runtime.send('帮我做预算');
     await vi.advanceTimersByTimeAsync(20);
-    expect(stripComposerCommandContext(sends[0])).toBe('帮我做预算' + intelligentUIContext);
+    expect(sends[0]).toBe('帮我做预算' + intelligentUIContext);
     expect(state.intelligentUIForMessage).toBe(false);
     state.setIntelligentUIForMessage(true);
     await runtime.send('增加一个滑块', [], {mode:'interrupt'});
     await vi.advanceTimersByTimeAsync(20);
-    expect(stripComposerCommandContext(sends[1])).toBe('增加一个滑块' + intelligentUIContext);
+    expect(sends[1]).toBe('增加一个滑块' + intelligentUIContext);
     expect(state.intelligentUIForMessage).toBe(false);
     // Beta remains enabled, but the next message is ordinary.
     await runtime.send('现在普通回复', [], {mode:'interrupt'});
     await vi.advanceTimersByTimeAsync(20);
-    expect(stripComposerCommandContext(sends[2])).toBe('现在普通回复');
+    expect(sends[2]).toBe('现在普通回复');
     history.push({ seq: 10, role: 'user', content: '历史输入' + intelligentUIContext, scene_id: 'desktop-test' });
     await runtime.refreshHistory();
     const users = state.items.filter(item => item.kind === 'message' && item.role === 'user');

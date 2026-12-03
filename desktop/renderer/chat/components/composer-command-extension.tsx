@@ -2,9 +2,8 @@ import { Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { AllSelection, Plugin, Selection, type EditorState } from '@tiptap/pm/state';
 import { composerCommands } from '../models/composer-commands';
-import { Icon } from '../../shared/icons/icon';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
-import { isWorkProjectId, workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
+import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
 
 const nodeName = 'composerCommand';
 const commandFor = (token: string) => composerCommands.find(command =>
@@ -58,20 +57,13 @@ function normalizeCommands(state: EditorState) {
   return tr;
 }
 
-function CommandLabel({ node, selected, deleteNode }: NodeViewProps) {
+function CommandLabel({ node, selected }: NodeViewProps) {
   const command = commandFor(node.attrs.token);
-  const mention = workDraftReference(node.attrs.href);
+  const mention = !!node.attrs.href;
   return <NodeViewWrapper as="span" className={`composer-command-token${selected ? ' is-selected' : ''}`}
     style={mention ? { maxWidth: '100%', overflowWrap: 'anywhere' } : { whiteSpace: 'nowrap' }} contentEditable={false} data-command={command?.id}
-    data-work-mention={!!mention || undefined} title={node.attrs.token} aria-label={command ? `${command.label} (${node.attrs.token})` : node.attrs.token}>
-    {mention ? <>
-      <button type="button" className="composer-work-link" onMouseDown={event => event.preventDefault()} onClick={event => {
-        event.currentTarget.dispatchEvent(new CustomEvent('composer-open-work', { bubbles: true, detail: mention.id }));
-      }}><Icon name={mention.id.startsWith('goal_') ? 'rail-goal' : isWorkProjectId(mention.id) ? 'lucide-folder' : 'lucide-list'}
-        width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" />{node.attrs.token}</button>
-      <button type="button" className="composer-work-link" aria-label={`移除引用 ${node.attrs.token.slice(1)}`}
-        onMouseDown={event => event.preventDefault()} onClick={deleteNode}>×</button>
-    </> : <>{command && <ComposerMenuIcon kind={command.id}/>}<span>{command?.label || node.attrs.token}</span></>}
+    data-work-mention={mention || undefined} title={node.attrs.token} aria-label={command ? `${command.label} (${node.attrs.token})` : node.attrs.token}>
+    {command && <ComposerMenuIcon kind={command.id}/>}<span>{command?.label || node.attrs.token}</span>
   </NodeViewWrapper>;
 }
 

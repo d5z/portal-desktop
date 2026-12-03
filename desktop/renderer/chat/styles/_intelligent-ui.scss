@@ -264,8 +264,8 @@
   box-sizing: border-box;
   margin: 12px 0 20px;
   background: var(--bg);
-  border: 1px solid var(--work-chat-card-border);
-  border-radius: var(--work-chat-card-radius);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
   overflow: visible;
   box-shadow: 0 4px 18px #00000004;
   font: var(--font-ui) / var(--lh-ui) var(--font-sans);
@@ -324,14 +324,6 @@
   min-height: 42px;
 }
 
-.iui-toolbar > h3 {
-  flex: 1;
-  min-width: 0;
-  font-size: 16px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .iui-status {
   display: inline-flex;
   align-items: center;
@@ -347,7 +339,6 @@
 }
 
 .iui-toolbar-actions {
-  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -357,10 +348,6 @@
   border: 0;
   background: transparent;
   color: var(--text-muted);
-}
-
-.iui-toolbar-actions > button:hover:not(:disabled) {
-  color: var(--text);
 }
 
 .iui-toolbar-actions > .iui-menu-trigger {

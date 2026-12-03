@@ -112,6 +112,54 @@
   height: 16px;
 }
 
+.chat-status-row {
+  --status-accent: var(--text-muted);
+
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-block: 4px;
+  color: var(--text-dim);
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
+  text-align: start;
+}
+
+.chat-status-row[data-tone='error'] {
+  --status-accent: var(--chat-error-icon, var(--red));
+
+  width: fit-content;
+  padding: 0;
+}
+
+.chat-status-row > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--status-accent);
+}
+
+.chat-status-copy {
+  display: grid;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-status-copy strong {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.chat-status-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .message.system {
   margin-block: 4px 12px;
 }

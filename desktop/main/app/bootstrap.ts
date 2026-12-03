@@ -199,11 +199,6 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.contactDirectory = signal => town.contactDirectory(signal);
     workNetwork.openCodexThread = openCodexThread;
     workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
-    workNetwork.backgroundExecutionHost = () => !!background.state.running && background.state.pid === portal.state.pid;
-    workNetwork.executionIsSupervised = () => permissionMode(store.settings.permissionMode) === 'supervised';
-    workNetwork.resolveChatSource = (endpoint, sceneId, reference, signal) => proxy.workChatSource(endpoint, sceneId, reference, signal);
-    workNetwork.ordinaryWorkTurn = (endpoint, sceneId) => proxy.ordinaryWorkTurn(endpoint, sceneId);
-    workNetwork.resolveChatIntent = (endpoint, sceneId, reference, signal) => proxy.workChatIntent(endpoint, sceneId, reference, signal);
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
     workNetwork.onChanged = endpoint => {
       if (endpoint === store.connection?.endpoint) lifecycle.window?.webContents.send('beings:work-changed', endpoint);
@@ -321,7 +316,6 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerDshIpc(handle, dshPlugins!, () => lifecycle.window);
     const chatIpc = registerChatIpc({
       handle, directory, store, portal, proxy, chatSessions,
-      annotateTasks: (endpoint, tasks) => workNetwork.annotateChatTasks(endpoint, tasks),
       window: () => lifecycle.window, publishPluginEvent: topic => publishPluginEvent(topic)
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;

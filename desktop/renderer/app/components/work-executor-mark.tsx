@@ -13,7 +13,7 @@ const brands = new Map<string, { name: string; image: string; darkImage?: string
 
 export function WorkExecutorMark({ executor, showName = false }: { executor: string; showName?: boolean }) {
   const brand = brands.get(executor);
-  const name = brand?.name || (executor === 'being' ? 'Being' : executor === 'internal' ? '内置执行器' : executor || '未分配执行器');
+  const name = brand?.name || (executor === 'being' ? 'Being' : executor === 'internal' ? '内置 Subagent' : executor || '未分配执行器');
   return <span className={styles.executorMark} data-executor={executor || undefined}
     role={showName ? undefined : 'img'} aria-label={showName ? undefined : name} title={name}>
     {brand ? <>

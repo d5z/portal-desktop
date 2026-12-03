@@ -54,14 +54,15 @@
     color: var(--chat-ink);
     font: 400 var(--chat-prompt-text-size)/var(--chat-prompt-line-height) var(--chat-reading-font);
 
-    &[data-working] {
+    &[data-working],
+    &.dragging {
       opacity: 0.6;
     }
     &.dragging {
       position: relative;
       z-index: 1;
-      background: var(--chat-queue-surface, var(--bg-soft));
-      opacity: 1;
+      background: transparent;
+      box-shadow: none;
     }
   }
 
