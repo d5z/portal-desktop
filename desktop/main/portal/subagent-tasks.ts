@@ -22,6 +22,7 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
       ...(typeof t.parent_task_id === 'string' ? { parentTaskId: t.parent_task_id } : {}),
       ...(typeof t.user_message === 'string' ? { userMessage: redactSubagentText(t.user_message, secrets) } : {}),
       ...(typeof t.session === 'string' ? { session: t.session } : {}), sceneId: t.scene_id || '', status: t.status,
+      ...(typeof t.launch?.request_id === 'string' && /^[a-f0-9-]{36}$/.test(t.launch.request_id) ? { workRequestId: t.launch.request_id } : {}),
       createdAt: t.created_ms, endedAt: Number.isFinite(t.ended_ms) ? t.ended_ms : undefined,
       ...(typeof t.brief_head === 'string' ? { brief: redactSubagentText(t.brief_head, secrets).slice(0, 200) } : {}),
       ...(Number.isSafeInteger(t.turns) && t.turns >= 0 ? { turns: t.turns } : {}),

@@ -33,7 +33,6 @@ import { ConnectionSettings, ClientSettings } from "./components/settings";
 import { SubagentModelSettings } from "./components/subagent-model-settings";
 import { SubagentTasks } from "./components/subagent-tasks";
 import { Diagnostics } from "./components/diagnostics";
-import { WorkBlockerDialog } from './components/work-blocker-dialog';
 import { PermissionSettings, ToolApprovalDialog } from './components/permissions';
 import { EditContextMenu } from "../shared/components/context-menu";
 import { CodeClipboard } from "../shared/components/clipboard";
@@ -46,9 +45,17 @@ export function App({ model }: { model: AppModel }) {
     frame = useRef<HTMLIFrameElement>(null);
   const chatPanel = useRef<HTMLElement>(null);
   const [chatWidth, setChatWidth] = usePanelWidth("chat", 640);
+  const [planChatWidth, setPlanChatWidth] = usePanelWidth("plan-chat", 360);
+  const planLayout = app.view === 'work';
+  const activeChatWidth = planLayout ? planChatWidth : chatWidth;
   usePointerFocus();
   useChatBridge(app, frame);
   useEffect(() => app.start(), [app]);
+  useEffect(() => app.api?.onWorkChanged?.(endpoint => {
+    if (endpoint !== app.snapshot?.settings.endpoint) return;
+    window.dispatchEvent(new Event('beings:work-changed'));
+    if (app.chatSource) app.post({ type: 'beings:work-changed', revision: new URL(app.chatSource).searchParams.get('revision') });
+  }), [app]);
   const previousStartupNotice = useRef('');
   useEffect(() => {
     const notice = app.snapshot?.notice || '';
@@ -126,12 +133,12 @@ export function App({ model }: { model: AppModel }) {
           {app.api.platform === 'darwin' && <div className="workspace-window-drag" aria-hidden="true" />}
           <WorkspaceNavigation app={app} />
           <div className="workspace-stage">
-            <div className={`workspace-content${app.view !== "chat" && app.chatSplitOpen ? " split-chat" : ""}`}>
+            <div className={`workspace-content${planLayout ? ' plan-layout' : ''}${app.view !== "chat" && app.chatSplitOpen ? " split-chat" : ""}`}>
             <WorkspaceDrawer as="section" fluid ref={chatPanel} id="chat-view" className="view" open={app.view === "chat" || app.chatSplitOpen}
-              style={{ "--chat-pane-width": `${chatWidth}px` } as import("react").CSSProperties}>
+              style={{ "--chat-pane-width": `${activeChatWidth}px` } as import("react").CSSProperties}>
               <Topbar model={app} />
               <SceneRibbon model={app.workspace} />
-              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
+              <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={activeChatWidth} onResize={planLayout ? setPlanChatWidth : setChatWidth} initial={planLayout ? 360 : 640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
               <div
                 id="welcome"
                 hidden={!app.snapshot || app.snapshot.settings.hasToken}
@@ -192,7 +199,6 @@ export function App({ model }: { model: AppModel }) {
       <KitInstall model={app.town} />
       <KitDelete model={app.town} />
       <PermissionSettings app={app}/>
-      {app.snapshot?.settings.hasToken && app.work.endpoint && <WorkBlockerDialog key={app.work.endpoint} app={app}/>}
       <ToolApprovalDialog app={app}/>
       <Toast message={app.toastMessage} copied={app.toastCopied} tone={app.toastTone} />
       <EditContextMenu edit={app.api.editSelection} rootSelector="#client-main, dialog[open]"

@@ -16,7 +16,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   import {ChatActivity} from './desktop/renderer/chat/components/messages';
   import './desktop/renderer/app/styles.scss';
   import './desktop/renderer/chat/styles.scss';
-  const request = id => ({id,title:'工具操作审批',message:'允许 portal_exec 执行这一次操作？',detail:'本机工具 · 本次命令需要访问输入文件\\n\\npython3 inputs/report.py',expiresAt:Date.now()+60000});
+  const request = id => ({id,focusDialog:true,title:'工具操作审批',message:'允许 portal_exec 执行这一次操作？',detail:'本机工具 · 本次命令需要访问输入文件\\n\\npython3 inputs/report.py',expiresAt:Date.now()+60000});
   let listener;
   window.answers=[];
   window.approval = (id, fields) => listener({...request(id), ...fields});
@@ -25,6 +25,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
     if(id==='first'){listener(request('second'));await new Promise(resolve=>window.resolveOld=resolve);}
   }};
   const app=new AppModel(api);
+  app.work.panel='sessions';
   app.snapshot={settings:{permissionMode:'supervised',hasToken:true,being:'Fixture',endpoint:'https://fixture.test'},portal:{phase:'stopped',logs:[]}};
   let pending=[], changed;
   api.onWorkBlockersChanged=fn=>{changed=fn;return()=>{};};
@@ -74,6 +75,14 @@ try {
   await page.goto(url);
   await page.evaluate(()=>window.blockExecution());
   const blocked=page.getByRole('dialog',{name:'D5 渲染器官网'});
+  assert.equal(await page.getByRole('dialog').count(),0);
+  await page.getByText('执行异常 · 3',{exact:true}).click();
+  const reopen=page.getByRole('button',{name:'处理执行异常：D5 渲染器官网',exact:true});
+  await reopen.click();
+  await page.keyboard.press('Escape');
+  await blocked.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.decisions),[]);
+  await reopen.click();
   await blocked.getByText('Budget exceeded',{exact:true}).waitFor();
   assert.equal(await blocked.getByRole('button',{name:'确定'}).isDisabled(),true);
   assert.equal(await blocked.evaluate(dialog=>document.activeElement===dialog.querySelector('h2')),true);
@@ -81,7 +90,7 @@ try {
   for (const width of [1200,390]) {
     await page.setViewportSize({width,height:740});
     const geometry=await blocked.getByRole('radio',{name:'重试这项任务'}).evaluate(input=>{
-      const radio=input.getBoundingClientRect(), label=input.nextElementSibling.getBoundingClientRect();
+      const radio=input.firstElementChild.getBoundingClientRect(), label=input.lastElementChild.getBoundingClientRect();
       return {width:radio.width,gap:label.left-radio.right,line:label.height};
     });
     assert(geometry.width<=20 && geometry.gap>=6 && geometry.gap<=16 && geometry.line<30,JSON.stringify(geometry));
@@ -91,13 +100,15 @@ try {
   await blocked.getByRole('button',{name:'添加备注'}).click();
   await blocked.getByRole('textbox',{name:'补充说明'}).fill('恢复额度后重试');
   await blocked.screenshot({path:'output/playwright/work-blocker-note.png'});
-  await blocked.getByRole('button',{name:'确定'}).click();
+  await blocked.getByRole('button',{name:'重试',exact:true}).click();
   const nextBlocker=page.getByRole('dialog',{name:'检查构建产物'});
+  await page.getByRole('button',{name:'处理执行异常：检查构建产物',exact:true}).click();
   await nextBlocker.getByText('工作目录不存在').waitFor();
   assert.equal(await nextBlocker.getByRole('button',{name:'确定'}).isDisabled(),true);
   await nextBlocker.getByRole('button',{name:'忽略'}).click();
   await nextBlocker.waitFor({state:'hidden'});
   const pending=page.getByRole('dialog',{name:'等待执行回执'});
+  await page.getByRole('button',{name:'处理执行异常：等待执行回执',exact:true}).click();
   await pending.getByRole('button',{name:'查看任务'}).waitFor();
   assert.equal(await pending.getByRole('radio').count(),0);
   await pending.screenshot({path:'output/playwright/work-blocker-check-only.png'});

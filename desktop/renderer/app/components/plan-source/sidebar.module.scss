@@ -1,0 +1,187 @@
+// Pencil export: Arc UI / Preview / Kanban board.
+// Use the source's 248px sidebar, 8px insets and 32px rows with Desktop colors.
+.sidebar {
+  --side-row: 32px;
+  --side-gap: 10px;
+
+  box-sizing: border-box;
+  padding: 8px;
+}
+.sidebarHeader {
+  display: flex;
+  flex: none;
+  height: 44px;
+  align-items: center;
+  padding-inline: 9px 2px;
+}
+.identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--side-gap);
+
+  strong {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+}
+.identityMark {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--control);
+  place-items: center;
+}
+.sidebar .sideSearch {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 8px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--control);
+  color: var(--secondary);
+
+  > svg {
+    flex: none;
+  }
+  > :is(input, span) {
+    flex: 1;
+    min-width: 0;
+    text-align: start;
+  }
+  input[type='search'] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    outline: 0;
+    font: inherit;
+  }
+  &:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  input[type='search']:focus-visible {
+    outline: 0;
+  }
+  kbd {
+    flex: none;
+    padding: 1px 5px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    font: 500 11px / 14px var(--font-sans);
+  }
+}
+.content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  padding-block-end: 8px;
+
+  > * {
+    flex-shrink: 0;
+  }
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+
+  > button {
+    display: flex;
+    width: 100%;
+    min-height: var(--side-row);
+    align-items: center;
+    gap: var(--side-gap);
+    padding: 0 10px 0 12px;
+    border-radius: 8px;
+    color: var(--secondary);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: start;
+  }
+  > button[aria-pressed='true'] {
+    background: var(--selected);
+    color: var(--text);
+    font-weight: 500;
+  }
+  > button > svg {
+    flex: none;
+  }
+  > button > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    margin-inline-start: auto;
+    font-size: 12px;
+  }
+}
+.sectionHeader {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 4px 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 18px;
+
+  > h2 {
+    margin: 0;
+    font: inherit;
+  }
+  > button,
+  > span {
+    display: grid;
+    width: 22px;
+    min-height: 22px;
+    padding: 0;
+    border-radius: 6px;
+    place-items: center;
+  }
+  > button {
+    border: 1px solid transparent;
+  }
+}
+.savedViews > summary {
+  border-radius: 8px;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+  &:hover {
+    background: var(--hover);
+  }
+}
+.savedViews[open] > summary svg {
+  transform: rotate(90deg);
+}
+@media (pointer: coarse) {
+  .nav > button,
+  .sidebar .sideSearch,
+  .sectionHeader,
+  .sectionHeader > button {
+    min-height: 44px;
+  }
+  .sectionHeader > button {
+    width: 44px;
+  }
+}

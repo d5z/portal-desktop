@@ -5,8 +5,8 @@ import styles from './work.module.scss';
 export function WorkCriteria({ label, values }: { label: string; values: string[] }) {
   return <Collapsible.Root className={styles.criteria} defaultOpen>
     <Collapsible.Trigger type="button" className={styles.criteriaHeading}>
-      <Icon name="rail-work" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      {label}<small>{values.length}</small><Icon name="chat-chevron-right" width="14" height="14" />
+      <Icon name="lucide-list-todo" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      {label}<small>{values.length}</small><Icon name="lucide-chevron-right" width="14" height="14" />
     </Collapsible.Trigger>
     <Collapsible.Content className={styles.criteriaDisclosure}>
       <ol aria-label={label} className={styles.criteriaList}>{values.map((value, index) => {
@@ -24,7 +24,7 @@ export function WorkCriteria({ label, values }: { label: string; values: string[
           <small className={styles.criterionId}>{numbered?.[1] ?? 'C' + (index + 1)}</small>
           <span className={styles.criterionTitle}>{title ?? preview}</span>
           {level && <small className={styles.criterionLevel}>{level}</small>}
-          {expandable && <Icon name="chat-chevron-right" width="14" height="14" />}
+          {expandable && <Icon name="lucide-chevron-right" width="14" height="14" />}
         </>;
         return <li key={value + index}>{expandable ? <Collapsible.Root>
           <Collapsible.Trigger type="button" className={styles.criterionRow}>{summary}</Collapsible.Trigger>

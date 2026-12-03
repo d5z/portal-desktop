@@ -1,5 +1,6 @@
 import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
+import { thingsCopy } from '../../shared/lib/things-copy';
 import { Icon } from '../../shared/icons/icon';
 import { AnimatePresence } from 'motion/react';
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -23,12 +24,14 @@ import { ConnectorSettings } from './connectors';
 import { WorkAgentSettings } from './work-agent-settings';
 import { AppearanceTheme } from './appearance-theme';
 import { ShortcutSettings } from './shortcut-settings';
+import { WorkTaskSettingsPanel } from './work-task-settings';
 const baseSettingsTabs = [
   { id: "being", label: "Being", group: "connection", icon: "settings-being" as const },
   { id: "portal", label: "Portal", group: "connection", icon: "settings-portal" as const },
   { id: "town", label: "Town", group: "connection", icon: "settings-town" as const },
   { id: "work-agents", label: "执行器连接", group: "connection", icon: "lucide-sliders-horizontal" as const },
   { id: "models", label: "模型", group: "workspace", icon: "settings-models" as const },
+  { id: "plan", label: thingsCopy.name, group: "workspace", icon: "rail-work" as const },
   { id: "appearance", label: "外观与阅读", group: "workspace", icon: "settings-appearance" as const },
   { id: "shortcuts", label: "键盘快捷键", group: "workspace", icon: "keyboard-20" as const },
   { id: "general", label: "通用", group: "workspace", icon: "menu-settings" as const },
@@ -284,6 +287,9 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         </div>
         <div id="settings-panel-work-agents" role="tabpanel" aria-labelledby="settings-tab-work-agents" hidden={activeTab !== 'work-agents'}>
           {open && activeTab === 'work-agents' && <WorkAgentSettings app={app} endpoint={app.snapshot?.settings.hasToken ? app.snapshot.settings.endpoint : ''} />}
+        </div>
+        <div id="settings-panel-plan" role="tabpanel" aria-labelledby="settings-tab-plan" hidden={activeTab !== 'plan'}>
+          {open && activeTab === 'plan' && <WorkTaskSettingsPanel key={app.work.endpoint} work={app.work} />}
         </div>
         <div id="settings-panel-being" role="tabpanel" aria-labelledby="settings-tab-being" hidden={activeTab !== 'being'}>
           {open && activeTab === 'being' && <>

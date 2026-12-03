@@ -53,12 +53,24 @@ body > .client-file-viewer {
   z-index: 100;
 }
 
-@media (max-width: 639px) {
-  .workspace-body:has(> .client-file-viewer, > #browser-panel:not([hidden])) > .workspace-stage {
+@media (max-width: 767px) {
+  .workspace-body:has(> .client-file-viewer) > .workspace-stage,
+  .client-file-viewer > [role='separator'],
+  .client-file-viewer .file-preview-layout-toggle {
     display: none;
   }
 
-  .client-file-viewer,
+  .workspace-body > .client-file-viewer {
+    flex: 1;
+    width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .workspace-body:has(> #browser-panel:not([hidden])) > .workspace-stage {
+    display: none;
+  }
+
   #browser-panel {
     flex: 1;
     width: 100%;

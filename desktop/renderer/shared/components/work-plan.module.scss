@@ -4,13 +4,18 @@
   gap: 6px;
   padding: 14px 16px;
   border: 1px solid var(--border, var(--line));
-  border-radius: var(--radius-md);
+  border-radius: var(--work-chat-card-radius);
   background: var(--bg);
   color: var(--text);
   font-size: var(--font-ui);
   line-height: var(--lh-ui);
   white-space: normal;
 
+  &[data-work-compact] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
   h3,
   p {
     margin: 0;
@@ -679,6 +684,9 @@
   padding-bottom: 8px;
   overflow-wrap: anywhere;
 }
+.planSettings textarea {
+  margin-block-start: 8px;
+}
 .sentReceipt {
   display: inline-flex;
   align-items: center;
@@ -701,6 +709,9 @@
     margin: 4px 0;
     font-size: var(--font-body);
     line-height: var(--lh-heading);
+  }
+  .liveTasks button {
+    color: inherit;
   }
   p,
   dd {
@@ -865,6 +876,12 @@
     align-items: center;
     gap: 8px;
   }
+  header {
+    align-items: flex-start;
+  }
+  header > button {
+    margin-inline-start: auto;
+  }
   h2 {
     margin: 4px 0 8px;
     font-size: var(--font-heading);
@@ -916,7 +933,11 @@
     resize: vertical;
   }
   button {
-    padding: 6px 9px;
+    display: inline-flex;
+    min-height: 30px;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
     border: 0;
     border-radius: var(--radius-compact);
     background: var(--bg-soft);
@@ -929,9 +950,8 @@
   }
   .previewReview {
     margin-top: 16px;
-    padding: 12px 14px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-soft);
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--work-chat-card-border);
     h3 {
       margin: 0 0 6px;
     }
@@ -960,4 +980,29 @@
     padding: 3px 6px;
     text-align: start;
   }
+}
+
+.previewRelations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preview .previewVersions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+
+  button[aria-pressed='true'] {
+    background: var(--bg);
+    outline: 1px solid var(--border);
+  }
+}
+
+.plan .previewLink {
+  justify-self: start;
+  font-size: 12px;
+  color: var(--text-muted, var(--secondary));
 }
