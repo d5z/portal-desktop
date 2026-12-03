@@ -60,6 +60,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
   const visible = full ? groups[stage] : active?.slice(0, 5);
   const tabs: (typeof stage)[] = ['all', 'questions', 'review', 'blocked', 'deferred'];
   return <section ref={panel} tabIndex={full ? -1 : undefined} className={styles.decisionQueue} aria-label={full ? '待判断任务列表' : '待你判断'}>
+    {full && <h2 className={styles.attentionHeading}>待你判断</h2>}
     <header className={styles.collectionHeading}>
       {full ? <SegmentedTabs choice label="筛选待判断任务" value={stage} onChange={value => {
         work.attentionStage = value; work.changed();
@@ -79,7 +80,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
         <li key={item.id}>
           <button type="button" data-work-item={item.id} onClick={() => work.select(item.id)}>
             <strong>{item.title}</strong>
-            <small className={styles.attentionMeta}><WorkStageMark stage={item.stage} />{workStages[item.stage]}
+            <small className={styles.attentionMeta}><span><WorkStageMark stage={item.stage} />{workStages[item.stage]}</span>
               <span>{item.project || (item.projectId ? '未同步项目' : '未分配项目')}</span></small>
             {item.stage === 'review' && item.deliveryVersion && <small>待核对交付 v{item.deliveryVersion}</small>}
             {!full && item.questions?.some(q => q.status === 'open') && <small className={styles.attentionReason}>{item.questions.find(q => q.status === 'open')?.prompt}</small>}

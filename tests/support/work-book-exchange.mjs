@@ -88,6 +88,9 @@ export async function runBookExchange({
     await sidebar.getByRole('button', { name: '目标', exact: true }).click();
     await board.getByRole('region', { name: '全部目标' }).getByRole('button').filter({ hasText: goal.title }).click();
     await board.getByRole('heading', { name: goal.title, exact: true }).waitFor();
+    const projects = board.getByRole('button', { name: /^项目与任务/ });
+    assert.equal(await projects.getAttribute('aria-expanded'), 'false');
+    await projects.click();
   };
   const events = [];
   const checkpoint = async (message, states) => {
@@ -213,6 +216,9 @@ export async function runBookExchange({
   await guideInReview.getByRole('button').first().click();
   const reviewDetail = page.getByRole('region',{name:'任务详情',exact:true});
   const checks = reviewDetail.getByRole('region',{name:'分项验收',exact:true});
+  const checksToggle = checks.getByRole('button',{name:/^分项验收/});
+  assert.equal(await checksToggle.getAttribute('aria-expanded'),'false');
+  await checksToggle.click();
   const offlineCheck=checks.getByRole('listitem').filter({hasText:'断网也能打开'});
   const locationCheck=checks.getByRole('listitem').filter({hasText:'时间和地点在手机首屏'});
   await offlineCheck.getByRole('button',{name:'记录结论'}).click();
@@ -339,9 +345,12 @@ export async function runBookExchange({
   const history = reviewDetail.locator('details').filter({has: page.locator('summary').filter({hasText:'其他执行记录'})});
   await history.locator('summary').first().click();
   const prior = history.getByRole('region', {name:'分项验收', exact:true});
+  await prior.getByRole('button',{name:/^分项验收/}).click();
   await prior.getByText('390px 手机首屏地点仍是一楼，需要改为二楼阅览室。').waitFor();
-  assert.equal(await prior.getByRole('button').count(), 0);
+  assert.equal(await prior.getByRole('button').count(), 1, '历史验收只能展开查看');
   await history.locator('summary').first().click();
+  assert.equal(await checksToggle.getAttribute('aria-expanded'),'false');
+  await checksToggle.click();
   await locationCheck.getByRole('button',{name:'记录结论'}).click();
   await checks.getByLabel('核对结论').selectOption('pass');
   await checks.getByLabel('核对依据').fill('已在 390px 手机首屏核对二楼阅览室。');

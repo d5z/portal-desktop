@@ -2,7 +2,9 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom';
 import styles from './work-graph.module.scss';
 
-const verticalBreakpoint = 628;
+const columnWidth = 220, columnGap = 72, horizontalGutter = 20;
+// Two columns, plus an outside lane for a same-rank dependency.
+const verticalBreakpoint = 2 * columnWidth + columnGap + 3 * horizontalGutter;
 
 export function WorkGraph<K extends string | number>({ columns, edges, label, relation, edgeEnabled, renderNode }: {
   columns: K[][];
@@ -41,9 +43,9 @@ export function WorkGraph<K extends string | number>({ columns, edges, label, re
   const marker = useId().replace(/:/g, '');
   const vertical = availableWidth < verticalBreakpoint;
   const breadth = Math.max(...columns.map(column => column.length));
-  const gutter = vertical ? 12 : 20;
-  const width = vertical ? Math.max(130, Math.min(204, Math.floor((availableWidth - gutter) / breadth) - gutter)) : 220;
-  const height = 104, gap = vertical ? 44 : 72;
+  const gutter = vertical ? 12 : horizontalGutter;
+  const width = vertical ? Math.max(130, Math.min(204, Math.floor((availableWidth - gutter) / breadth) - gutter)) : columnWidth;
+  const height = 104, gap = vertical ? 44 : columnGap;
   const crossSize = vertical ? width : height;
   const positions = new Map(columns.flatMap((column, rank) => column.map((id, index) => {
     const across = gutter + ((breadth - column.length) / 2 + index) * (crossSize + gutter);

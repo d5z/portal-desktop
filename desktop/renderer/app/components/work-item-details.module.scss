@@ -1,0 +1,15 @@
+.trailingChevron {
+  margin-inline-start: auto;
+}
+
+.resultLead {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-ui);
+  line-height: var(--lh-reading);
+  overflow-wrap: anywhere;
+
+  &:has(+ details[open]) {
+    display: none;
+  }
+}

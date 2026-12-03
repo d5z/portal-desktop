@@ -287,7 +287,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     <footer>{sent ? <>
       <button type="button" onClick={() => { if (chatGoal) setEditingOverview(true); setReceipt(''); }}>调整提交选项</button>
       <span className={styles.sentReceipt} role="status"><Icon name="chat-check" width="15" height="15" />{receipt}</span>
-    </> : <>{!brief && !incompleteGoal && <label><input type="checkbox" disabled={busy || !writable} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
+    </> : <>{!brief && !incompleteGoal && <label className={styles.check}><input type="checkbox" disabled={busy || !writable} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
       {send && prepare && <button type="button" disabled={!!editor || !valid || busy || receipt === '已放入对话草稿'} onClick={() => void submit(false)}>放入草稿</button>}
       <button type="button" disabled={!!editor || !valid || busy || !writable} onClick={() => void submit(!!send)}>
         {busy ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : '准备创建'}</button></>}</footer>

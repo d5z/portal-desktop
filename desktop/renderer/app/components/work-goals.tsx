@@ -1,19 +1,36 @@
+import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkStateText } from '../../shared/components/work-state-text';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Icon } from '../../shared/icons/icon';
+import { Icon, type IconName } from '../../shared/icons/icon';
 import { workTaskWait, workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { beingMonogram } from '../lib/being-monogram';
 import { WorkTopology } from './work-topology';
-import { WorkCriteria } from './work-criteria';
-import { WorkDescription } from './work-description';
+import { WorkCriteria, WorkCriteriaList } from './work-criteria';
+import { WorkViewSwitch } from './work-view-switch';
 import { WorkTaskRow } from './work-task-row';
 import { WorkStageMark } from './work-stage-mark';
 import { WorkTaskBoard } from './work-task-board';
 import styles from './work.module.scss';
+import detail from './work-goal-details.module.scss';
+
+function GoalSection({ title, label = title, summary, icon, children }: {
+  title: string; label?: string; summary?: string; icon: IconName; children: ReactNode;
+}) {
+  return <Collapsible.Root asChild>
+    <section aria-label={label} className={detail.section}>
+      <h3><Collapsible.Trigger className={detail.trigger} type="button">
+        <Icon name={icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <span>{title}</span>{summary && <small>{summary}</small>}
+        <Icon name="chat-chevron-right" width="14" height="14" />
+      </Collapsible.Trigger></h3>
+      <Collapsible.Content className={detail.body}>{children}</Collapsible.Content>
+    </section>
+  </Collapsible.Root>;
+}
 
 export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addDirectory, discuss, plan, openCanvas, delegate, toastError }: {
   openSource: (scene: string, seq?: number) => void;
@@ -33,12 +50,13 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
   const home = !work.goalId;
   const avatar = beingMonogram(beingName, beingId);
   const goalProjects = goal ? projects.filter(project => project.goalId === goal.id) : [];
+  const goalTasks = goalProjects.flatMap(project => project.items);
+  const completion = workCompletion(goalTasks);
+  const splits = goal ? work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id)) : undefined;
   const topology = work.taskLayout === 'graph';
   const [stage, setStage] = useState<WorkStage>();
   const counts = new Map<WorkStage, number>();
-  for (const project of goalProjects) {
-    for (const item of project.items) counts.set(item.stage, (counts.get(item.stage) || 0) + 1);
-  }
+  for (const item of goalTasks) counts.set(item.stage, (counts.get(item.stage) || 0) + 1);
   const stages = (Object.keys(workStages) as WorkStage[]).filter(key => counts.has(key) || key === stage);
   const progress = (linked: typeof projects) => workCompletion(linked.flatMap(project => project.items));
   const [editor, setEditor] = useState<{ id: string; fields: WorkGoalFields; version?: number }>();
@@ -74,14 +92,21 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
         <header className={styles.workHomeHeader}>
           <span className={`being-avatar ${styles.homeAvatar}`} data-palette={avatar.palette} aria-hidden="true">{avatar.initial}</span>
           <h2>{beingName} 的工作台</h2>
-          <button type="button" className={styles.primaryButton} onClick={() => discuss()}>
-            <Icon name="rail-chat" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{work.goals.length ? '让 Being 创建目标' : '去主对话创建'}
-          </button>
+          {!!work.goals.length && <button type="button" className={styles.primaryButton} onClick={() => discuss()}>
+            <Icon name="rail-chat" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />让 Being 创建目标
+          </button>}
         </header>
         {children}
       </>}
       {goal ? <>
         <section className={styles.goalOverview} aria-label="目标总览">
+          <div className={detail.status} role="group" aria-label="目标进度">
+            <span className={styles.goalPill}><WorkStageMark stage={goal.status === 'done' ? 'done' : 'in_progress'} />{goal.status === 'done' ? (stages.some(key => counts.has(key) && key !== 'done' && key !== 'cancelled') ? '目标已结项，仍有未完成任务' : '已完成') : '进行中'}</span>
+            <div className={detail.completion}>
+              <WorkStateText value={completion.label} />
+              {completion.total > 0 && <progress aria-label="已完成任务" value={completion.completed} max={completion.total} />}
+            </div>
+          </div>
           <header className={styles.goalIdentity}>
             <span className={styles.goalGlyph}><Icon name="rail-goal" fill="none" stroke="currentColor" width="22" height="22" strokeWidth="1.6" /></span>
             <h2>{goal.title}</h2>
@@ -89,77 +114,81 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
               <Icon name="chat-edit" width="16" height="16" />
             </button>
           </header>
-          {goal.outcome && <WorkDescription text={goal.outcome} label="查看完整预期结果" />}
-          <div className={styles.goalToolbar}>
-            <div className={styles.goalMeta}>
-              <span className={styles.goalPill}><WorkStageMark stage={goal.status === 'done' ? 'done' : 'in_progress'} />{goal.status === 'done' ? (stages.some(key => counts.has(key) && key !== 'done' && key !== 'cancelled') ? '目标已结项，仍有未完成任务' : '已完成') : '进行中'}</span>
-              <WorkStateText value={progress(goalProjects).label} /><span>目标 v{goal.version}</span>
-            </div>
-            <div className={styles.goalActions}>
-              {(goal.chatSource || goal.sourceSceneId) && <button type="button" onClick={() => openSource(goal.chatSource?.sceneId || goal.sourceSceneId!, goal.chatSource?.seq)}>
-                {goal.chatSource ? '查看原消息' : '打开来源对话'}
-              </button>}
-              <button type="button" className={styles.primaryButton} onClick={() => plan(goal)}>让 Being 编排</button>
-              <button type="button" onClick={() => discuss(goal, stage)}>与 Being 一起看</button>
-            </div>
+          <div className={`${styles.goalActions} ${detail.actions}`}>
+            <button type="button" className={styles.primaryButton} onClick={() => plan(goal)}>让 Being 编排</button>
+            <button type="button" onClick={() => discuss(goal, stage)}>与 Being 一起看</button>
+            {(goal.chatSource || goal.sourceSceneId) && <button type="button" className={styles.goalSource} onClick={() => openSource(goal.chatSource?.sceneId || goal.sourceSceneId!, goal.chatSource?.seq)}>
+              {goal.chatSource ? '查看原消息' : '打开来源对话'}
+            </button>}
           </div>
-          {!!goal.acceptanceCriteria.length && <WorkCriteria label="验收条件" values={goal.acceptanceCriteria} />}
-          {goal.history.length > 1 && <details className={styles.planHistory}>
-            <summary>目标版本记录</summary>
-            {goal.history.slice(0, -1).reverse().map(version => <details key={version.version}>
+        </section>
+        <div className={detail.sections}>
+          <GoalSection title="项目与任务" label="目标下的项目" summary={goalProjects.length + ' 个项目 · ' + completion.total + ' 项任务'} icon="lucide-folder">
+            <div className={detail.projectTools}>
+              {!!goalProjects.length && <WorkViewSwitch value={work.taskLayout} onChange={value => work.setTaskLayout(value)} />}
+              <div className={styles.goalActions}>
+                {!!goalProjects.length && <button type="button" onClick={openCanvas}>编排画布</button>}
+                <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
+                  <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
+                </button>
+              </div>
+            </div>
+            {!topology && !!stages.length && <div className={styles.stageOverview} role="group" aria-label="按任务状态筛选">
+              <div className={styles.stageBar} aria-hidden="true">{stages.map(key => counts.has(key) &&
+                <i key={key} data-stage={key} style={{ flexGrow: counts.get(key) }} />)}</div>
+              <button type="button" aria-pressed={!stage} onClick={() => setStage(undefined)}>全部</button>
+              {stages.map(key => <button key={key} type="button" aria-pressed={stage === key} onClick={() => setStage(key)}>
+                <WorkStageMark stage={key} />{workStages[key]} <span>{counts.get(key) || 0}</span>
+              </button>)}
+            </div>}
+            {work.taskLayout === 'board' && goalProjects.length ? <WorkTaskBoard rows={goalTasks}
+              projects={goalProjects} showProject stageFilter={stage} open={row => work.select(row.id)}
+              move={(row, next) => perform(() => work.moveItems([row.id], next))} busy={busy} />
+              : topology && goalProjects.length ? <WorkTopology items={goalTasks} projects={goalProjects} open={id => work.select(id)} /> : goalProjects.length ? <ul className={styles.goalRows}>{goalProjects.map(project => {
+              const visible = stage ? project.items.filter(item => item.stage === stage) : project.items;
+              if (stage && !visible.length) return null;
+              return <li key={project.id} className={styles.goalProjectRow}>
+                <button type="button" className={styles.goalRowTitle} title={project.directory} onClick={() => work.selectProject(project.id)}>
+                  <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
+                </button>
+                <span>{workCompletion(project.items).label}</span>
+                <button type="button" aria-label={`让 Being 在 ${project.name} 中安排任务`} onClick={() => delegate(project)}>让 Being 安排</button>
+                {!!visible.length && <ul aria-label={`${project.name}的任务`} className={styles.taskList}>
+                  {visible.map(item => <WorkTaskRow key={item.id} item={item} rules={project.rules} notice={workTaskWait(item, project.items)}
+                    parentTitle={item.parentId ? project.items.find(parent => parent.id === item.parentId)?.title : undefined}
+                    onClick={() => work.select(item.id)} />)}
+                </ul>}
+              </li>;
+            })}</ul> : <p className={styles.hint}>这个目标下还没有项目。</p>}
+            {!topology && stage && !counts.has(stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
+            {!!available.length && <form className={styles.goalAttach} onSubmit={event => {
+              event.preventDefault();
+              if (selectedProject) void perform(async () => { await work.linkProject(selectedProject.id, goal.id); setProjectId(''); });
+            }}>
+              <select aria-label="已有项目" value={selectedProject?.id || ''} onChange={event => setProjectId(event.target.value)}>
+                <option value="">选择已有项目</option>
+                {available.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+              <button type="submit" disabled={busy || !selectedProject}>关联项目</button>
+            </form>}
+          </GoalSection>
+          {goal.outcome && <GoalSection title="预期结果" icon="rail-goal">
+            <p className={styles.itemDescription}>{goal.outcome}</p>
+          </GoalSection>}
+          {!!goal.acceptanceCriteria.length && <GoalSection title="验收条件" summary={goal.acceptanceCriteria.length + ' 项'} icon="rail-work">
+            <WorkCriteriaList label="验收条件" values={goal.acceptanceCriteria} />
+          </GoalSection>}
+          {!!goal.history.length && <GoalSection title="目标版本记录" summary={'当前 v' + goal.version} icon="chat-clock">
+            {goal.history.slice().reverse().map(version => <details key={version.version} className={styles.planHistory}>
               <summary>v{version.version} · {version.title}</summary>
               {version.outcome && <p className={styles.itemDescription}>{version.outcome}</p>}
               {!!version.acceptanceCriteria.length && <WorkCriteria label="验收条件" values={version.acceptanceCriteria} />}
             </details>)}
-          </details>}
-        </section>
-        <section className={styles.goalProjects} aria-label="目标下的项目">
-          <header><h2 className={styles.detailSectionTitle}><Icon name="lucide-folder" width="17" height="17" strokeWidth="1.5" />项目与任务</h2><div className={styles.goalActions}>
-            {!!goalProjects.length && <button type="button" onClick={openCanvas}>编排画布</button>}
-            <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
-            <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
-          </button></div></header>
-          {!topology && !!stages.length && <div className={styles.stageOverview} role="group" aria-label="按任务状态筛选">
-            <div className={styles.stageBar} aria-hidden="true">{stages.map(key => counts.has(key) &&
-              <i key={key} data-stage={key} style={{ flexGrow: counts.get(key) }} />)}</div>
-            <button type="button" aria-pressed={!stage} onClick={() => setStage(undefined)}>全部</button>
-            {stages.map(key => <button key={key} type="button" aria-pressed={stage === key} onClick={() => setStage(key)}>
-              <WorkStageMark stage={key} />{workStages[key]} <span>{counts.get(key) || 0}</span>
-            </button>)}
-          </div>}
-          {work.taskLayout === 'board' && goalProjects.length ? <WorkTaskBoard rows={goalProjects.flatMap(project => project.items)}
-            projects={goalProjects} showProject stageFilter={stage} open={row => work.select(row.id)}
-            move={(row, next) => perform(() => work.moveItems([row.id], next))} busy={busy} />
-            : topology && goalProjects.length ? <WorkTopology items={goalProjects.flatMap(project => project.items)} projects={goalProjects} open={id => work.select(id)} /> : goalProjects.length ? <ul className={styles.goalRows}>{goalProjects.map(project => {
-            const visible = stage ? project.items.filter(item => item.stage === stage) : project.items;
-            if (stage && !visible.length) return null;
-            return <li key={project.id} className={styles.goalProjectRow}>
-              <button type="button" className={styles.goalRowTitle} title={project.directory} onClick={() => work.selectProject(project.id)}>
-                <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
-              </button>
-              <span>{workCompletion(project.items).label}</span>
-              <button type="button" aria-label={`让 Being 在 ${project.name} 中安排任务`} onClick={() => delegate(project)}>让 Being 安排</button>
-              {!!visible.length && <ul aria-label={`${project.name}的任务`} className={styles.taskList}>
-                {visible.map(item => <WorkTaskRow key={item.id} item={item} rules={project.rules} notice={workTaskWait(item, project.items)}
-                  parentTitle={item.parentId ? project.items.find(parent => parent.id === item.parentId)?.title : undefined}
-                  onClick={() => work.select(item.id)} />)}
-              </ul>}
-            </li>;
-          })}</ul> : <p className={styles.hint}>这个目标下还没有项目。</p>}
-          {!topology && stage && !counts.has(stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
-          {!!available.length && <form className={styles.goalAttach} onSubmit={event => {
-            event.preventDefault();
-            if (selectedProject) void perform(async () => { await work.linkProject(selectedProject.id, goal.id); setProjectId(''); });
-          }}>
-            <select aria-label="已有项目" value={selectedProject?.id || ''} onChange={event => setProjectId(event.target.value)}>
-              <option value="">选择已有项目</option>
-              {available.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </select>
-            <button type="submit" disabled={busy || !selectedProject}>关联项目</button>
-          </form>}
-        </section>
-        {work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id)).map(record =>
-          <WorkSplit key={record.id} record={record} open={id => id.startsWith('goal_') ? work.openGoals(id) : work.select(id)} />)}
+          </GoalSection>}
+          {!!splits?.length && <GoalSection title="拆分记录" summary={splits.length + ' 条'} icon="composer-subagent">
+            {splits.map(record => <WorkSplit key={record.id} record={record} open={id => id.startsWith('goal_') ? work.openGoals(id) : work.select(id)} />)}
+          </GoalSection>}
+        </div>
       </> : work.goalId ? <p role="alert" className={styles.itemError}>找不到这个事项目标。</p>
         : !work.snapshot && work.loading ? <p role="status" className={styles.hint}>正在读取目标…</p> : work.goals.length ? <section className={styles.homeGoals} aria-label="全部目标">
           <header className={styles.collectionHeading}><h2>全部目标 <small>{work.goals.length} 项</small></h2>
@@ -189,9 +218,12 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
             </li>;
           })}</ul>
         </section> : <div className={styles.goalEmpty}>
-          <Icon name="rail-goal" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <span className={styles.goalGlyph}><Icon name="rail-goal" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.5" /></span>
           <h2>先定一个目标</h2>
           <p>和 Being 说说你想达成的结果、怎样才算完成，再一起整理要做的任务。</p>
+          <button type="button" className={styles.primaryButton} onClick={() => discuss()}>
+            <Icon name="rail-chat" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />去主对话创建
+          </button>
         </div>}
     </div>
     <Dialog open={!!editor} busy={busy} onClose={() => setEditor(undefined)} data-ui-dialog-motion="none"

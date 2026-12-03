@@ -13,7 +13,7 @@
 }
 
 .toolbar {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-md);
 }
 
 .toolbar h3,
@@ -21,6 +21,11 @@
   margin: 0;
   font-size: var(--font-ui);
   font-weight: 600;
+}
+
+.inspector h3 {
+  font-size: var(--font-body);
+  overflow-wrap: anywhere;
 }
 
 .toolbar button,
@@ -40,15 +45,18 @@
 
 .layout {
   display: grid;
-  gap: 12px;
-}
-
-.list,
-.inspector {
   min-width: 0;
-  padding: 6px;
+  overflow: clip;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+
+.list {
+  min-width: 0;
+  padding: var(--space-sm);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .list button {
@@ -57,8 +65,8 @@
   min-height: 44px;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -68,13 +76,14 @@
 }
 
 .list button[aria-pressed='true'] {
-  background: var(--selected);
+  background: var(--selection-face);
+  box-shadow: var(--selection-shadow);
 }
 
-.list button:hover,
+.list button:hover:not([aria-pressed='true']),
 .toolbar button:hover:enabled,
 .action:hover:enabled {
-  background: var(--surface);
+  background: var(--hover);
 }
 
 .list strong {
@@ -89,7 +98,7 @@
 }
 
 .status[data-tone='ready'] {
-  color: var(--green);
+  color: color-mix(in srgb, var(--green) 75%, var(--text));
 }
 
 .status[data-tone='error'] {
@@ -98,9 +107,10 @@
 
 .inspector {
   display: grid;
-  align-self: start;
-  gap: 12px;
-  padding: 14px;
+  min-width: 0;
+  align-content: start;
+  gap: var(--space-lg);
+  padding: var(--space-lg);
 }
 
 .inspector p,
@@ -117,7 +127,13 @@
 
 @container (min-width: 560px) {
   .layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
+    grid-template-columns: minmax(236px, 36%) minmax(0, 1fr);
+  }
+  .list {
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--line);
+  }
+  .inspector {
+    padding: var(--space-xl);
   }
 }

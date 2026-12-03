@@ -8,11 +8,12 @@
   --work-control-height: 30px;
   --work-control-radius: var(--radius-sm);
   --work-panel-radius: var(--radius-lg);
-  --work-elevation: 0 1px 2px light-dark(#1819250b, #0003);
-  --work-canvas: var(--theme-surface, light-dark(#f9f9fb, #1a1b1e));
+  --work-elevation:
+    0 1px 2px light-dark(#20243b0a, #0003), 0 4px 14px -8px light-dark(#20243b29, #0008);
+  --work-canvas: color-mix(in srgb, var(--bg) 98%, var(--text));
   --work-reading-width: 760px;
-  --work-divider: color-mix(in srgb, var(--line) 76%, var(--bg));
-  --work-subtle-surface: var(--theme-card, light-dark(var(--neutral-25), var(--neutral-900)));
+  --work-divider: color-mix(in srgb, var(--line) 68%, var(--bg));
+  --work-subtle-surface: color-mix(in srgb, var(--bg) 96%, var(--text));
   --work-running: light-dark(#8f610f, #e9b66b);
   --work-review: light-dark(#515ca3, #b1b9f2);
   --text-dim: var(--secondary);
@@ -58,6 +59,7 @@
   background: var(--accent);
   color: var(--button-text);
   font-weight: 550;
+  box-shadow: var(--selection-shadow);
 
   &:hover:enabled {
     background: color-mix(in srgb, var(--accent) 88%, var(--bg));
@@ -89,7 +91,7 @@
   gap: 6px;
   min-height: 44px;
   padding: 0 12px;
-  background: var(--work-canvas);
+  background: var(--bg);
   border-bottom: 1px solid var(--work-divider);
   -webkit-app-region: drag;
   user-select: none;
@@ -214,7 +216,7 @@
   overflow: clip;
 }
 .sidebar {
-  --work-sidebar-surface: var(--theme-card, light-dark(#f3f3f5, var(--neutral-850)));
+  --work-sidebar-surface: color-mix(in srgb, var(--bg) 96%, var(--text));
   --work-nav-selected: color-mix(in srgb, var(--accent) 11%, var(--work-sidebar-surface));
 
   position: relative;
@@ -261,7 +263,7 @@
   flex-direction: column;
   overflow: auto;
   container: work-sidebar / size;
-  padding: 12px 8px 16px;
+  padding: 16px 10px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--muted) transparent;
@@ -270,7 +272,7 @@
     flex-shrink: 0;
   }
   > nav + section {
-    margin-top: 16px;
+    margin-top: 24px;
   }
 }
 .sectionHeading {
@@ -288,8 +290,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
-  padding: 5px 8px;
+  min-height: 34px;
+  padding: 6px 10px;
   color: var(--secondary);
   text-align: left;
 }
@@ -299,7 +301,7 @@
 .filters button[aria-current='page'] {
   background: var(--work-nav-selected);
   color: var(--text);
-  font-weight: 550;
+  font-weight: 600;
 
   > svg {
     color: var(--accent);
@@ -455,7 +457,7 @@
   min-height: 0;
   flex-direction: column;
   overflow: auto;
-  padding: 16px var(--work-inset);
+  padding: 20px var(--work-inset);
 }
 .displayTrigger {
   anchor-name: --work-display;
@@ -663,7 +665,7 @@
 
   h2 {
     margin: 0;
-    font-size: var(--font-lg);
+    font-size: var(--font-heading);
     font-weight: 600;
   }
   p {
@@ -747,7 +749,7 @@
   scrollbar-width: thin;
 }
 .importGroup {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 
   &:first-of-type {
     margin-top: 8px;
@@ -775,7 +777,7 @@
   }
 }
 .importProject {
-  background: color-mix(in srgb, var(--selected) 65%, var(--bg));
+  background: var(--work-subtle-surface);
 
   strong,
   small {
@@ -784,7 +786,7 @@
     text-overflow: ellipsis;
   }
   strong {
-    font-weight: 500;
+    font-weight: 600;
   }
   small {
     margin-top: 4px;
@@ -801,7 +803,7 @@
   }
 }
 .importTask {
-  min-height: 34px;
+  min-height: 38px;
   margin-inline-start: 20px;
 
   time {
@@ -833,18 +835,18 @@
 }
 .group {
   flex-shrink: 0;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 .work .group h3 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 7px 10px;
+  padding: 8px 12px;
   border-radius: var(--work-control-radius);
-  background: var(--surface);
-  font-size: var(--font-xs);
-  font-weight: 500;
+  background: var(--work-subtle-surface);
+  font-size: var(--font-sm);
+  font-weight: 600;
 }
 .group h3 span {
   color: var(--secondary);
@@ -857,15 +859,15 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
   border-radius: var(--work-control-radius);
   text-align: left;
 
   &::after {
     position: absolute;
-    inset: auto 10px 0;
-    border-bottom: 1px solid var(--line);
+    inset: auto 12px 0;
+    border-bottom: 1px solid var(--work-divider);
     content: '';
     pointer-events: none;
   }
@@ -1512,7 +1514,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 20px var(--work-inset);
+  padding: 24px var(--work-inset) 32px;
   background: var(--work-canvas);
   container-type: inline-size;
 
@@ -1564,9 +1566,9 @@
 }
 .goalContent {
   display: grid;
-  gap: 24px;
+  gap: 28px;
   grid-template-columns: minmax(0, 1fr);
-  max-width: 1040px;
+  max-width: 1120px;
   margin-inline: auto;
 
   > .collectionHeading {
@@ -1599,6 +1601,10 @@
   max-width: var(--work-reading-width);
   margin-inline: auto;
 }
+.itemsPanel .attentionHeading {
+  margin-bottom: 16px;
+  font-size: var(--font-heading);
+}
 .confirmedExcerpt {
   margin: 0;
   padding-inline-start: 12px;
@@ -1612,28 +1618,42 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 12px 16px;
   grid-column: 1 / -1;
-  padding-block: 6px 18px;
+  padding-block: 4px 20px;
   border-bottom: 1px solid var(--work-divider);
 
   .homeAvatar {
     flex: none;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     margin: 0;
     font-size: var(--font-heading);
   }
   h2 {
     flex: 1 1 12ch;
     margin: 0;
-    font-size: clamp(20px, 3.2cqi, 26px);
+    font-size: var(--font-xl);
+    line-height: var(--lh-heading);
+    letter-spacing: -0.025em;
     overflow-wrap: anywhere;
   }
   button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    min-height: 34px;
+    gap: 8px;
+    padding-inline: 14px;
+  }
+}
+.goalContent > .decisionQueue {
+  padding: 16px;
+  border-radius: var(--work-panel-radius);
+  background: color-mix(in srgb, var(--work-review) 6%, var(--bg));
+
+  .collectionHeading > button,
+  .attentionAction {
+    border-color: var(--work-divider);
   }
 }
 .attentionList {
@@ -1646,7 +1666,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px;
-    padding-block: 6px;
+    padding-block: 8px;
     border-bottom: 1px solid var(--work-divider);
   }
   li > button:first-child {
@@ -1657,6 +1677,8 @@
     text-align: start;
     background: transparent;
     strong {
+      font-weight: 600;
+      line-height: var(--lh-heading);
       overflow-wrap: anywhere;
     }
     small {
@@ -1666,13 +1688,21 @@
   }
   .attentionMeta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    span {
-      padding-inline-start: 8px;
-      margin-inline-start: 4px;
-      border-inline-start: 1px solid var(--work-divider);
-      overflow-wrap: anywhere;
+    span:first-child {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    span + span {
+      min-width: 0;
+      &::before {
+        margin-inline-end: 4px;
+        content: '·';
+      }
     }
   }
   .attentionReason {
@@ -1695,14 +1725,24 @@
     display: none;
   }
 }
+@container (max-width: 260px) {
+  .attentionList li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .attentionList .attentionAction {
+    justify-self: start;
+    margin: 0 0 4px 4px;
+  }
+}
 .homeGoals {
   container-type: inline-size;
 }
 @container (min-width: 840px) {
   .goalContent[data-home='true'] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
     align-items: start;
-    column-gap: 32px;
+    column-gap: 28px;
 
     .workHomeHeader + :is(.homeGoals, .goalEmpty) {
       grid-column: 1 / -1;
@@ -1711,22 +1751,35 @@
 }
 .goalEmpty {
   display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: 8px;
+  justify-items: center;
+  gap: 12px;
+  padding: 36px 20px;
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-panel-radius);
+  background: var(--bg);
+  text-align: center;
   color: var(--secondary);
   h2 {
     color: var(--text);
   }
   p {
     margin: 0;
+    max-width: 36ch;
     line-height: var(--lh-body);
+  }
+  .goalGlyph {
+    width: 44px;
+    height: 44px;
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
   }
 }
 .goalActions,
-.goalToolbar,
-.goalAttach,
-.goalProjects > header {
+.goalAttach {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1736,28 +1789,11 @@
   justify-content: flex-end;
 
   button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding-inline: 12px;
   }
-}
-.goalToolbar > .goalActions {
-  margin-inline-start: auto;
-}
-.goalProjects > header {
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.goalProjects > header button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.goalMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--secondary);
-  font-size: var(--font-xs);
 }
 .goalOverview {
   min-width: 0;
@@ -1775,7 +1811,7 @@
 }
 .goalOverview .goalIdentity h2,
 .taskSummary .itemDetailHeader h2 {
-  font-size: clamp(18px, 3.2cqi, 24px);
+  font-size: var(--font-xl);
   line-height: 1.3;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -1795,7 +1831,7 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   color: var(--work-review);
   background: color-mix(in srgb, var(--work-review) 9%, var(--bg));
 }
@@ -1837,24 +1873,16 @@
     font-size: var(--font-xs);
   }
 }
-.work .goalActions :is(button, select) {
-  border-radius: var(--radius-pill);
+.goalPanel .goalSource {
+  border-color: transparent;
+  background: transparent;
+  color: var(--secondary);
 }
 @media (prefers-reduced-motion: no-preference) {
   .work :is(.headerActions, .goalActions, .itemDetailActions) button {
     transition:
       background-color 140ms ease,
       box-shadow 140ms ease;
-  }
-}
-.goalOverview {
-  > .itemDescription {
-    margin: 12px 0;
-  }
-  .goalToolbar {
-    margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--work-divider);
   }
 }
 .criteria {
@@ -1982,7 +2010,10 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-block: 1px solid var(--work-divider);
+  background: var(--bg);
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-panel-radius);
+  box-shadow: var(--work-elevation);
   > li + li {
     border-top: 1px solid var(--work-divider);
   }
@@ -1993,7 +2024,7 @@
   grid-template-columns: auto minmax(0, 1fr) minmax(90px, 130px) auto;
   align-items: start;
   gap: 14px;
-  padding: 14px 4px;
+  padding: 16px;
   border: 0;
   border-radius: var(--work-control-radius);
   background: transparent;
@@ -2018,6 +2049,8 @@
 .goalListName {
   strong {
     font-size: var(--font-md);
+    line-height: var(--lh-heading);
+    font-weight: 600;
   }
   small {
     overflow: hidden;
@@ -2108,39 +2141,32 @@
     min-width: 0;
   }
 }
-@container (max-width: 510px) {
+@container (max-width: 660px) {
   .goalPanel .goalListRow {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 6px 8px;
+    gap: 8px 12px;
   }
   .goalListProgress {
     grid-column: 2 / -1;
     grid-row: 2;
     display: flex;
     flex-wrap: wrap;
-    gap: 5px 10px;
+    align-items: center;
+    gap: 4px 10px;
     progress {
-      display: none;
+      width: 44px;
     }
   }
   .goalListRow > .goalPill {
     grid-column: 3;
     grid-row: 1;
   }
-  .goalToolbar > .goalActions {
-    justify-content: flex-start;
-    margin-inline-start: 0;
-  }
-  .goalOverview .goalToolbar {
-    display: grid;
-    gap: 8px;
-  }
-  .goalProjects > header .goalActions {
-    justify-content: flex-start;
-    gap: 6px;
-    > button {
-      padding-inline: 8px;
-    }
+}
+@container (max-width: 510px) {
+  .goalOverview .goalIdentity h2,
+  .taskSummary .itemDetailHeader h2,
+  .workHomeHeader h2 {
+    font-size: var(--font-heading);
   }
   .goalProjectRow {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2498,16 +2524,25 @@
   gap: var(--space-md);
   padding-bottom: var(--space-xl);
   border-bottom: 1px solid var(--work-divider);
-
-  .taskBrief :is(p, .longDescription) {
-    margin-block: 0;
+}
+@container task-detail (min-width: 440px) {
+  .taskSummary {
+    padding: 20px 24px;
+    border: 1px solid var(--work-divider);
+    border-radius: var(--work-panel-radius);
+    background: var(--bg);
+    box-shadow: var(--work-elevation);
+  }
+  .itemDetailLayout,
+  .itemRunNotice {
+    margin-inline: 25px;
   }
 }
 .itemDetailLayout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-xl);
-  margin-top: var(--space-xl);
+  gap: var(--space-md);
+  margin-top: var(--space-lg);
 }
 .detailTools {
   border-block-start: 1px solid var(--work-divider);
@@ -2531,6 +2566,36 @@
   }
 }
 @container (max-width: 340px) {
+  .workHomeHeader {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+    .homeAvatar {
+      width: 36px;
+      height: 36px;
+    }
+    button {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+  }
+  .goalPanel .goalListRow {
+    padding: 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    .goalGlyph {
+      display: none;
+    }
+    .goalListName {
+      grid-column: 1 / -1;
+    }
+    .goalPill {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .goalListProgress {
+      grid-column: 1;
+    }
+  }
   .goalIdentity {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
@@ -2812,10 +2877,11 @@ details[open] > .detailDisclosure > svg:last-child {
   display: grid;
   min-width: 0;
   gap: var(--space-sm);
-  padding: var(--space-md);
+  padding: var(--space-lg);
   border: 1px solid var(--work-divider);
-  border-radius: var(--work-control-radius);
-  background: var(--work-subtle-surface);
+  border-radius: var(--work-panel-radius);
+  background: var(--bg);
+  box-shadow: var(--work-elevation);
   overflow-wrap: anywhere;
 }
 .deliveryFiles {
@@ -3104,7 +3170,9 @@ details[open] > .detailDisclosure > svg:last-child {
 .taskListHeader {
   display: grid;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--work-divider);
 }
 .taskListHeading {
   display: flex;
@@ -3189,7 +3257,7 @@ details[open] > .detailDisclosure > svg:last-child {
   }
 }
 .taskGroups > section + section {
-  margin-top: 16px;
+  margin-top: 20px;
 }
 .taskGroups h3 {
   margin: 0;
@@ -3197,10 +3265,10 @@ details[open] > .detailDisclosure > svg:last-child {
 .itemsPanel .taskGroups h3 button {
   display: flex;
   width: 100%;
-  min-height: 34px;
+  min-height: 36px;
   align-items: center;
   gap: 7px;
-  padding: 4px 8px;
+  padding: 6px 12px;
   border: 0;
   background: var(--work-subtle-surface);
   font-size: var(--font-ui);
@@ -3244,11 +3312,11 @@ details[open] > .detailDisclosure > svg:last-child {
 .itemsPanel .taskList button {
   display: grid;
   width: 100%;
-  min-height: 44px;
+  min-height: 46px;
   grid-template-columns: minmax(0, 1fr) 150px 68px;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px;
+  padding: 8px 12px;
   border: 0;
   background: transparent;
   text-align: start;
@@ -3272,7 +3340,7 @@ details[open] > .detailDisclosure > svg:last-child {
 .taskListName {
   display: grid;
   min-width: 0;
-  gap: 2px;
+  gap: 4px;
   line-height: var(--lh-heading);
 
   strong {
@@ -3366,7 +3434,8 @@ details[open] > .detailDisclosure > svg:last-child {
   padding-block: 0;
   border-color: var(--work-divider);
   border-radius: var(--work-panel-radius);
-  background: color-mix(in srgb, var(--surface) 60%, var(--bg));
+  background: var(--bg);
+  box-shadow: var(--work-elevation);
 }
 .itemsPanel button.resultTitle {
   display: grid;
@@ -3966,7 +4035,8 @@ details[open] > .detailDisclosure > svg:last-child {
   flex: 1;
   flex-direction: column;
   overflow: auto;
-  padding: 18px clamp(var(--work-inset), 3cqi, 36px);
+  padding: 24px var(--work-inset) 32px;
+  background: var(--work-canvas);
   container: work-artifacts / inline-size;
   scrollbar-width: thin;
 }
@@ -3980,7 +4050,7 @@ details[open] > .detailDisclosure > svg:last-child {
   text-align: start;
 
   :is(th, td) {
-    height: 43px;
+    height: 46px;
     padding: 5px 8px;
     border-bottom: 1px solid var(--work-divider);
     text-align: start;
@@ -3990,7 +4060,7 @@ details[open] > .detailDisclosure > svg:last-child {
     z-index: 1;
     top: 0;
     height: 36px;
-    background: var(--bg);
+    background: var(--work-subtle-surface);
     color: var(--secondary);
     font-size: var(--font-xs);
     font-weight: 500;
@@ -3998,6 +4068,10 @@ details[open] > .detailDisclosure > svg:last-child {
   th:first-child {
     width: 41%;
     padding-inline-start: 16px;
+    border-start-start-radius: var(--work-control-radius);
+  }
+  th:last-child {
+    border-start-end-radius: var(--work-control-radius);
   }
   td.artifactName {
     font-weight: 550;
@@ -4156,7 +4230,7 @@ button.orchestrationLabel {
 .stageBar {
   display: flex;
   flex-basis: 100%;
-  height: 3px;
+  height: 4px;
   gap: 2px;
   margin-bottom: 6px;
   overflow: hidden;
@@ -4960,7 +5034,6 @@ button.orchestrationLabel {
   margin-top: var(--space-sm);
   overflow-wrap: anywhere;
 
-  header,
   .reviewCriterion {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -4976,7 +5049,7 @@ button.orchestrationLabel {
   li > p {
     color: var(--secondary);
   }
-  header small {
+  .planHeading small {
     font-variant-numeric: tabular-nums;
   }
   ol {

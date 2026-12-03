@@ -1,6 +1,6 @@
 .viewport {
   --graph-ink: light-dark(#368271, #76c8af);
-  --graph-line: light-dark(#a2b3ae, #697e78);
+  --graph-line: light-dark(#869b94, #82968f);
 
   min-width: 0;
   overflow: auto;
@@ -9,8 +9,8 @@
   scrollbar-width: thin;
   border-block-start: 1px solid var(--border, var(--line));
   background-color: light-dark(#fafbf9, #1b1e1d);
-  background-image: radial-gradient(light-dark(#c9cfcb, #38413e) 0.75px, transparent 0.95px);
-  background-size: 18px 18px;
+  background-image: radial-gradient(light-dark(#d6dcd8, #333c38) 0.75px, transparent 1px);
+  background-size: 20px 20px;
   background-attachment: local;
   &:last-child {
     border-radius: 0 0 var(--radius-md) var(--radius-md);
@@ -22,7 +22,7 @@
 .graph {
   position: relative;
   overflow: clip;
-  margin: 18px auto;
+  margin-inline: auto;
   > svg {
     position: absolute;
     z-index: 1;

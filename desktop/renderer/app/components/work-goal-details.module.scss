@@ -1,0 +1,115 @@
+.status,
+.completion,
+.actions,
+.projectTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.status {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.completion {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+
+  progress {
+    width: 72px;
+    height: 5px;
+    appearance: none;
+    border: 0;
+  }
+  progress::-webkit-progress-bar {
+    background: var(--selected);
+    border-radius: var(--radius-pill);
+  }
+  progress::-webkit-progress-value {
+    background: var(--green);
+    border-radius: var(--radius-pill);
+  }
+}
+.actions {
+  justify-content: flex-start;
+  margin-top: 16px;
+}
+.sections {
+  min-width: 0;
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-panel-radius);
+  background: var(--bg);
+}
+.section {
+  min-width: 0;
+
+  & + & {
+    border-top: 1px solid var(--work-divider);
+  }
+  > h3 {
+    margin: 0;
+  }
+  .trigger {
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border: 0;
+    background: transparent;
+    font-size: var(--font-ui);
+    font-weight: 600;
+    text-align: start;
+
+    &:hover {
+      background: var(--hover);
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    small,
+    svg {
+      flex: none;
+      color: var(--secondary);
+    }
+    small {
+      margin-inline-start: auto;
+      font-size: var(--font-xs);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+    span + svg:last-child {
+      margin-inline-start: auto;
+    }
+    &[aria-expanded='true'] > svg:last-child {
+      transform: rotate(90deg);
+    }
+  }
+}
+.body {
+  min-width: 0;
+  padding: 0 16px 16px;
+  > p {
+    margin: 0;
+  }
+}
+@container (max-width: 340px) {
+  .section .trigger {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) 14px;
+    gap: 4px 8px;
+    > small {
+      grid-area: 2 / 2;
+      margin: 0;
+    }
+    > svg:last-child {
+      grid-area: 1 / 3;
+    }
+  }
+}
+.projectTools {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
