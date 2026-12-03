@@ -31,11 +31,13 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
   const groups = new Map<string, { user: Message; hint: string; tasks: SceneTask[]; run?: Run; replies: Message[] }>();
   for (const user of users) groups.set(user.id, { user, hint: splitSchedulingHint(user.text).hint, tasks: [], replies: [] });
   for (const task of tasks) {
-    const user = owner(task.sceneId, task.createdAt);
+    if (task.workBinding || task.workRequestId || workLaunchSession.test(task.session || '')) continue;
+    const source = task.workSource;
+    const user = source ? users.find(row => row.sceneId === source.sceneId && row.historySeq === source.seq) : owner(task.sceneId, task.createdAt);
     if (user) groups.get(user.id)!.tasks.push(task);
   }
   const replacements = new Map<string, Message | Run>();
-  const unscoped = new Map(tasks.filter(task => !task.sceneId && task.endedAt).map(task => [task.id, task]));
+  const unscoped = new Map(tasks.filter(task => !task.sceneId && task.endedAt && !task.workBinding && !task.workRequestId && !workLaunchSession.test(task.session || '')).map(task => [task.id, task]));
   const precedingUsers = new Map<string | undefined, Message>();
   for (const item of items) {
     if (item.kind === 'message' && item.role === 'user') precedingUsers.set(item.sceneId, item);
@@ -66,9 +68,12 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
       !(task.callback === 'sent' && group.replies.some(reply => task.resultPreview &&
         (reply.createdAt ?? 0) >= task.endedAt! && reply.text.includes(task.resultPreview))));
     if (receipts.length) {
+      const exact = receipts.filter(task => !!task.workSource);
+      const legacy = receipts.filter(task => !task.workSource);
+      if (exact.length) replacements.set(group.user.id, { ...group.user, subagentReceipts: exact });
       const anchor = group.replies[0] || group.user;
       const prior = replacements.get(anchor.id);
-      replacements.set(anchor.id, { ...anchor, subagentReceipts: [...(prior?.kind === 'message' ? prior.subagentReceipts || [] : []), ...receipts] });
+      replacements.set(anchor.id, { ...anchor, subagentReceipts: [...(prior?.kind === 'message' ? prior.subagentReceipts || [] : []), ...legacy] });
     }
     if (!group.run || (!group.hint && !group.tasks.length)) continue;
     // The task ledger describes child work, not the parent stream lifecycle.

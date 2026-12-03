@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, type RefObject } from "react";
 import type { AppModel } from "../models/app";
 import { validPlaceTarget } from "../../shared/lib/navigation";
-import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from "../../../shared/types";
+import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity, type WorkProject } from "../../../shared/types";
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
+import type { WorkReferenceSummary } from '../../../shared/work-conversation';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
@@ -76,6 +77,7 @@ export function useChatBridge(
   useEffect(() => {
     const sceneId = app.snapshot?.chatScene?.scene_id, endpoint = app.work.endpoint;
     if (!app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
+    const target = frame.current;
     const revision = new URL(app.chatSource).searchParams.get('revision');
     let sequence = 0;
     const refresh = async () => {
@@ -87,10 +89,11 @@ export function useChatBridge(
         if (request === sequence) app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
       }
     };
+    target?.addEventListener('load', refresh);
     void refresh();
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
-    return () => { sequence++; stop?.(); };
-  }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
+    return () => { sequence++; target?.removeEventListener('load', refresh); stop?.(); };
+  }, [app, frame, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
   useEffect(() => {
     let enablingSubagent = false;
     let connectionNotice = '';
@@ -108,10 +111,17 @@ export function useChatBridge(
         return;
       if (message.type === 'beings:work-titles-request' && app.work.endpoint) {
         const source = target.src;
-        void Promise.all([app.work.workRequest<WorkItem[]>('items'), app.work.workRequest<WorkGoal[]>('goals')]).then(([items, goals]) => {
-          if (frame.current === target && target.src === source) app.post({
-            type: 'beings:work-titles-result', revision: message.revision,
-            titles: Object.fromEntries([...items, ...goals].map(({ id, title }) => [id, title])),
+        void Promise.all([app.work.workRequest<WorkItem[]>('items'), app.work.workRequest<WorkGoal[]>('goals'),
+          app.work.workRequest<WorkProject[]>('projects').catch(() => [])]).then(([items, goals, projects]) => {
+          if (frame.current !== target || target.src !== source) return;
+          const byProject = new Map(projects.map(row => [row.id, row.name]));
+          const references: WorkReferenceSummary[] = [
+            ...items.filter(row => !row.archived).map(row => ({ kind: 'task' as const, id: row.id, title: row.title, project: byProject.get(row.projectId) })),
+            ...goals.filter(row => !row.archived).map(row => ({ kind: 'goal' as const, id: row.id, title: row.title })),
+            ...projects.filter(row => !row.archived).map(row => ({ kind: 'project' as const, id: row.id, title: row.name })),
+          ];
+          app.post({ type: 'beings:work-titles-result', revision: message.revision, references,
+            titles: Object.fromEntries([...items, ...goals, ...projects.map(({ id, name }) => ({ id, title: name }))].map(({ id, title }) => [id, title])),
           });
         }).catch(() => {});
         return;
@@ -294,7 +304,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
-        if (message.view === 'work') app.openWork(message.id, true);
+        if (message.view === 'work') app.openWork(message.id, true, message.deliveryVersion);
         else app.navigate(message.view, message.id);
         return;
       }

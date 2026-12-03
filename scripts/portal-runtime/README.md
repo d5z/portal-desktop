@@ -62,3 +62,12 @@ grace period can still leave ACL changes; no crash-recovery journal is installed
 
 Network isolation is intentional: online package installation requires an
 explicitly authorized host operation or dependencies prepared in advance.
+
+## Plan execution support
+
+This branch pins the official Heart Portal submodule and carries the Plan Work
+changes in `plan-work.patch`. After `git submodule update --init --recursive`,
+`npm run build:portal` applies that patch once before Cargo builds the runtime.
+If the patch conflicts, use the pinned submodule revision or reconcile the local
+Portal edits before building. The patch changes the existing Work capability,
+restricted draft invocation, same-session admission, and schedule receipts.

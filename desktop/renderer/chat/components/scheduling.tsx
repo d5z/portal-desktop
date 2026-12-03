@@ -1,42 +1,38 @@
+import { ChatCollaboration } from '../../shared/components/work-collaboration';
 import { ChatStatusRow } from './status-row';
-import { marked } from "marked";
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
-import { Fragment, type ComponentProps } from 'react';
+import { type ComponentProps } from 'react';
 import type { SceneTask } from '../../../shared/types';
 import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
-import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
+import { readWorkPlan, WorkPlan } from '../../shared/components/work-plan';
 import { WorkConfirmation } from '../../shared/components/work-split';
-import { submittedWorkSplits } from '../../../shared/work-split';
+import { submittedWorkSplits, type WorkSplitView } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
 
-export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan }: UIActions & { sendWorkPlan?: (text: string) => Promise<void>; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
+const workFences = new Set(['work-plan', 'work-suggestion', 'work-handoff']);
+
+export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, collaborationOrigin, legacyPlan, splitRecords }: UIActions & { workScope?: () => string; legacyPlan?: { send?: (message: string) => Promise<void>; proposalSeq?: number; submitted?: boolean }; splitRecords?: WorkSplitView[]; collaborationOrigin?: { endpoint: string; sceneId: string }; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);
-  if (intelligentUI && content.text.includes('```work-plan')) {
-    const blocks = marked.lexer(content.text);
-    const parts = [];
-    let prose = '';
-    for (const [index, block] of blocks.entries()) {
-      if (block.type === 'code' && block.lang === 'work-plan' && streaming) {
-        parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
-          <WorkPlanLoading /></Fragment>);
-        prose = '';
-        continue;
-      }
-      const plan = block.type === 'code' && block.lang === 'work-plan' && readWorkPlan(block.text);
-      if (!plan) { prose += block.raw; continue; }
-      parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
-        <WorkPlan plan={plan} scope={workScope} send={onEdit && sendWorkPlan} prepare={onEdit && onContinue} /></Fragment>);
-      prose = '';
-    }
-    if (parts.length) return <>{parts}{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}</>;
-  }
   if (commandLabels && text.trimStart().startsWith('/work 我已确认')) {
     const splits = submittedWorkSplits(text);
-    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split} />)}</>;
+    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split}
+      targets={splitRecords?.find(record => record.title === split.title && record.body === split.body && record.scope === split.scope)?.targets}
+      open={onPlace && (id => onPlace({ view: 'work', id }))} />)}</>;
   }
-  if (intelligentUI) return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey} onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} />;
+  if (intelligentUI) {
+    const extensions = /work-(?:plan|suggestion|handoff)/.test(content.text) ? workFences : undefined;
+    return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey}
+      onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} extensions={extensions}
+      renderExtension={extensions && ((language, source) => {
+        if (streaming || language === 'work-handoff') return null;
+        if (language === 'work-suggestion') return collaborationOrigin && /^[0-9a-f]{32}$/.test(source.trim())
+          ? <ChatCollaboration {...collaborationOrigin} id={source.trim()} openTask={onPlace && (id => onPlace({ view: 'work', id }))} /> : null;
+        const plan = readWorkPlan(source);
+        return plan ? <WorkPlan plan={plan} scope={workScope} prepare={onEdit && onContinue} {...legacyPlan} /> : <ChatMessageMarkdown content={source} />;
+      })} />;
+  }
   if (commandLabels) return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;
   return <ChatMessageMarkdown content={content.text} className={`content${streaming ? ' stream-cursor' : ''}`} onPlace={onPlace} streaming={streaming} />;
 }

@@ -10,17 +10,54 @@ export const workStages = {
   cancelled: '已取消',
 } as const;
 export type WorkStage = keyof typeof workStages;
+export const workLifecycles = { open: '未结', done: '完成', cancelled: '取消' } as const;
+export type WorkLifecycle = keyof typeof workLifecycles;
+export interface WorkPhase { id: string; name: string; color: string }
+export interface WorkLabel { id: string; name: string; archived?: boolean }
+export interface WorkNumericField {
+  id: string; name: string; type: 'number'; unit: string; scope: 'task'; writable: boolean; splitAt: number;
+}
+export interface WorkTaskSettings {
+  numericFields?: WorkNumericField[];
+  phases: WorkPhase[];
+  defaultPhaseId: string;
+  labels: WorkLabel[];
+  revision: number;
+}
+export const workPhasePresets = {
+  simple: [
+    { id: 'todo', name: '待办', color: '#64748b' },
+    { id: 'in_progress', name: '进行中', color: '#b37319' },
+  ],
+  engineering: [
+    { id: 'todo', name: '待办', color: '#64748b' },
+    { id: 'in_progress', name: '进行中', color: '#b37319' },
+    { id: 'review', name: '待审', color: '#665aca' },
+  ],
+} satisfies Record<string, WorkPhase[]>;
+
+export const workLifecycle = (item: { stage: WorkStage; lifecycle?: WorkLifecycle }): WorkLifecycle =>
+  item.lifecycle ?? (item.stage === 'done' || item.stage === 'cancelled' ? item.stage : 'open');
+
+export function workActionStage(item: WorkItem): WorkStage {
+  const lifecycle = workLifecycle(item);
+  if (lifecycle !== 'open') return lifecycle;
+  if (item.executionFact === 'running') return 'in_progress';
+  if (item.executionFact === 'review' || item.executionFact === 'blocked') return item.executionFact;
+  return 'todo';
+}
+
 export function workStatusSummary(item: WorkItem) {
-  const accepted = item.stage === 'done' && item.acceptedDeliveryVersion;
+  const accepted = item.acceptedDeliveryVersion;
   const version = accepted || item.executions?.filter(run => run.deliveryVersion).at(-1)?.deliveryVersion;
-  return [`任务：${item.title}`, `当前状态：${workStages[item.stage]}`,
+  return [`任务：${item.title}`, `当前状态：${workStages[workActionStage(item)]}`,
     version && `${accepted ? '已验收交付' : '最近交付'}：v${version}`].filter(Boolean).join('\n');
 }
 
-export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>) {
+export function workCompletion(items: ReadonlyArray<{ stage: WorkStage; lifecycle?: WorkLifecycle }>) {
   const total = items.length;
-  const completed = items.filter(item => item.stage === 'done').length;
-  const cancelled = items.filter(item => item.stage === 'cancelled').length;
+  const completed = items.filter(item => workLifecycle(item) === 'done').length;
+  const cancelled = items.filter(item => workLifecycle(item) === 'cancelled').length;
   if (!total) return { total, completed, label: '暂无任务' };
   const finished = cancelled && completed + cancelled === total ? String(completed) : `${completed} / ${total}`;
   const label = `${finished} 项已完成` + (cancelled ? ` · ${cancelled} 项已取消` : '');
@@ -35,20 +72,50 @@ export function workTitleFromMessage(message: string) {
   return message.split(/\r?\n/, 1)[0].slice(0, 80).trimEnd();
 }
 
+export type WorkRecordStatus = 'active' | 'done' | 'cancelled';
+export interface WorkRecordAudit { field: string; before: unknown; after: unknown; at: number; actor: 'user' | 'being' }
+export interface WorkGoalMetric { name: string; unit: string; target: number }
+export interface WorkGoalObservation {
+  id: string; date: string; at: number; note: string; source: string; value?: number;
+  metric?: WorkGoalMetric; corrects?: string;
+}
+export interface WorkProjectMaterial { id: string; title: string; source: string; at: number; authorizedProjectId?: string }
+export interface WorkDecision {
+  id: string; text: string; basis?: string; source?: string; revises?: string;
+  at: number; actor: WorkRecordAudit['actor'];
+}
+export interface WorkDeadlineTime { time: string; timeZone: string }
 export interface WorkGoalFields {
   title: string;
   outcome: string;
   acceptanceCriteria: string[];
-  status: 'active' | 'done';
+  status: WorkRecordStatus;
 }
 
+export interface WorkChatSource { sceneId: string; seq: number }
+
 export interface WorkGoal extends WorkGoalFields {
+  chatSources?: WorkChatSource[];
   sourceSceneId?: string;
   id: string;
   version: number;
   createdAt: number;
   updatedAt: number;
   history: (Omit<WorkGoalFields, 'status'> & { version: number; at: number })[];
+  assignee?: WorkResponsibility;
+  dueDate?: string;
+  archived?: boolean;
+  requiresAchievementBasis?: boolean;
+  metric?: WorkGoalMetric;
+  observations?: WorkGoalObservation[];
+  recordHistory?: WorkRecordAudit[];
+}
+
+export function latestGoalObservations(goal: WorkGoal) {
+  const observations = goal.observations || [];
+  const corrected = new Set(observations.flatMap(row => row.corrects || []));
+  return observations.map((row, index) => ({ row, index })).filter(({ row }) => !corrected.has(row.id))
+    .sort((a, b) => b.row.date.localeCompare(a.row.date) || b.index - a.index).map(({ row }) => row);
 }
 
 export interface WorkGoalRevision { goalId: string; version: number }
@@ -94,6 +161,7 @@ export interface WorkExecutionVersion {
 }
 
 export interface WorkItemFields extends WorkPlanFields {
+  phaseId?: string;
   isolated?: boolean;
   title: string;
   description: string;
@@ -103,7 +171,9 @@ export interface WorkItemFields extends WorkPlanFields {
   stage: WorkStage;
   priority: keyof typeof workPriorities;
   labels: string[];
+  planDate?: string;
   dueDate: string;
+  dueTime?: WorkDeadlineTime | null;
   parentId: string;
 }
 
@@ -112,16 +182,49 @@ export interface WorkAssignee {
   display?: string;
 }
 
+export type WorkResponsibility = WorkAssignee | { role: 'self' | 'being' };
+export const workEditableFields = {
+  title: '标题', description: '说明', acceptanceCriteria: '完成条件',
+  assignee: '负责人', priority: '优先级', planDate: '计划日', dueDate: '截止日', dueTime: '截止时刻', labels: '标签',
+} as const;
+export type WorkEditableField = keyof typeof workEditableFields;
+export interface WorkPropertyChange {
+  field: WorkEditableField;
+  before: WorkItem[WorkEditableField] | null;
+  after: WorkItem[WorkEditableField] | null;
+  actor: 'user' | 'being';
+  at: number;
+  sceneId?: string;
+  source?: WorkChatSource;
+}
+
 export interface WorkItem extends WorkItemFields {
+  lifecycle?: WorkLifecycle;
+  archived?: boolean;
+  labelIds?: string[];
+  executionFact?: 'running' | 'review' | 'blocked' | 'cancelled' | 'accepted';
+  taskHistory?: { field: 'lifecycle' | 'phase' | 'archived'; before: string; after: string; actor: 'user' | 'being'; at: number }[];
   workspace?: { directory: string; branch: string };
+  workspaceProjectId?: string;
+  runEnvironments?: Record<string, WorkRunEnvironment>;
+  goalIds?: string[];
+  referenceProjectIds?: string[];
+  recordHistory?: WorkRecordAudit[];
   sourceSceneId?: string;
+  materials?: WorkProjectMaterial[];
+  decisions?: WorkDecision[];
+  selfStartedAt?: number;
+  chatSources?: WorkChatSource[];
+  numericValues?: Record<string, number>;
+  completionJudgement?: { version: number; basis: string; exception?: string };
   id: string;
   createdAt: number;
   updatedAt: number;
   runIds: string[];
   artifacts: string[];
   notes: { text: string; at: number }[];
-  assignee?: WorkAssignee;
+  assignee?: WorkResponsibility;
+  propertyHistory?: WorkPropertyChange[];
   stageHistory?: { from: WorkStage; to: WorkStage; at: number }[];
   planHistory?: WorkPlanVersion[];
   runPlans?: Record<string, number>;
@@ -150,8 +253,14 @@ export interface WorkAttentionEntry {
   latestResultId?: string;
 }
 
-export function workAttentionItems(items: WorkItem[]) {
-  return items.filter((item): item is WorkItem & Pick<WorkAttentionEntry, 'stage'> => item.stage === 'review' || item.stage === 'blocked')
+export function workAttentionItems(items: WorkItem[], blockers: readonly { itemId?: string }[] = []) {
+  const blocked = new Set(blockers.map(row => row.itemId));
+  return items.flatMap(item => {
+    if (item.archived || workLifecycle(item) !== 'open') return [];
+    const stage = blocked.has(item.id) || item.executionFact === 'blocked' ? 'blocked' as const
+      : item.executionFact === 'review' ? 'review' as const : undefined;
+    return stage ? [{ ...item, stage }] : [];
+  })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -160,11 +269,12 @@ export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | 
   if (rule?.kind === 'task_done') {
     const before = items.find(row => row.id === rule.itemId && row.projectId === item.projectId);
     if (!before) return '前置任务已移除，请调整执行依赖。';
-    if (before.stage !== 'done') return '等待「' + before.title + '」验收完成。';
+    if (workLifecycle(before) !== 'done') return '等待「' + before.title + '」验收完成。';
   }
   if (rule?.kind === 'children_done') {
-    const children = items.filter(row => row.parentId === item.id);
-    if (!children.length || children.some(row => row.stage !== 'done')) return '等待子任务全部验收完成。';
+    const children = workRuleChildren(item, items);
+    if (!children.length || rule.childIds && children.length !== rule.childIds.length || children.some(row => workLifecycle(row) !== 'done'))
+      return '等待原约定的子任务全部验收完成。';
   }
 }
 
@@ -174,13 +284,26 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
-  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean };
+  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean; environment?: WorkRunEnvironment };
 }
 
-export type WorkWakeupTrigger = { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
+export interface WorkProjectOutcome { itemId: string; taskId: string; resultId: string; deliveryVersion?: number; title: string }
+
+export interface WorkRunEnvironment {
+  projectId: string; directory: string; registeredDirectory: string;
+  branch?: string; sharedRules?: string; rules?: WorkProjectRules; materialVersions?: { id: string; at: number; title: string }[];
+}
+export type WorkWakeupTrigger = { kind: 'children_done'; childIds?: string[] } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };
+export function workProjectGoals(project?: { goalId?: string; goalIds?: string[] }) {
+  return project?.goalIds ?? (project?.goalId ? [project.goalId] : []);
+}
+export function workRuleChildren(item: WorkItem, items: WorkItem[]) {
+  const ids = item.wakeup?.kind === 'children_done' ? item.wakeup.childIds : undefined;
+  return ids ? ids.flatMap(id => items.find(row => row.id === id) || []) : items.filter(row => row.parentId === item.id);
+}
 export type WorkRuleInput = { executor: string; instruction: string };
 export function workTaskOwner(task: WorkItem, rules?: WorkProjectRules) {
-  const review = task.stage === 'review' || (task.stage === 'in_progress' && !!task.activeRun && task.activeRun.taskId === task.handoff?.runId);
+  const review = task.executionFact === 'review' || (task.executionFact === 'running' && !!task.activeRun && task.activeRun.taskId === task.handoff?.runId);
   const executor = review ? task.handoff?.executor || (!task.projectHandoffDisabled ? rules?.handoff?.executor : undefined)
     : task.executor || task.wakeup?.executor || rules?.executor;
   return { review, executor };

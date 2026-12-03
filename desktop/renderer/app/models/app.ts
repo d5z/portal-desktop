@@ -21,7 +21,7 @@ import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, v
 import { LocalHistoryReader } from './local-history';
 import { isWorkProjectId } from '../../shared/lib/navigation';
 
-type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
+type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents" | "plan";
 
 export class AppModel extends Store {
   permissionSettingsOpen = false;
@@ -33,16 +33,19 @@ export class AppModel extends Store {
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
   readonly work = new WorkModel();
-  openWork = (taskId?: string, alongsideChat = false) => {
-    if (alongsideChat || this.view !== "work") this.chatSplitOpen = true;
+  openWork = (taskId?: string, alongsideChat = false, deliveryVersion?: string) => {
+    if (alongsideChat) this.chatSplitOpen = true;
+    else if (this.view !== "work") {
+      try { this.chatSplitOpen = localStorage.getItem("beings:plan-show-chat") === "true"; }
+      catch { this.chatSplitOpen = false; }
+    }
     this.work.configure(this.snapshot?.settings.endpoint || "");
     if (taskId) {
-      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
-      if (isWorkProjectId(taskId)) this.work.selectProject(taskId);
+      if (isWorkProjectId(taskId)) this.work.openProjects(taskId);
+      else if (deliveryVersion) this.work.openDelivery(taskId, deliveryVersion);
       else this.work.select(taskId);
       if (this.view === 'work') void this.work.refresh();
-    } else if (!alongsideChat) this.work.openGoals();
-    else if (this.view !== 'work') this.work.openPanel('items');
+    }
     this.closeSubagentTasks();
     this.navigate("work");
   };
@@ -55,7 +58,14 @@ export class AppModel extends Store {
     this.post({ type: 'beings:ui-examples-return', text, revision: new URL(this.chatSource || 'https://invalid').searchParams.get('revision') });
   };
   chatSplitOpen = true;
-  toggleChatSplit = () => { this.chatSplitOpen = !this.chatSplitOpen; this.changed(); };
+  toggleChatSplit = () => {
+    this.chatSplitOpen = !this.chatSplitOpen;
+    if (this.view === 'work') {
+      try { localStorage.setItem("beings:plan-show-chat", String(this.chatSplitOpen)); }
+      catch { /* Keep the session preference. */ }
+    }
+    this.changed();
+  };
   beingInfoOpen = false;
   toggleBeingInfo = () => {
     this.beingInfoOpen = !this.beingInfoOpen;
@@ -229,7 +239,7 @@ export class AppModel extends Store {
   private defaultsTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};
-  async draftWorkMessage(text: string, originSceneId?: string) {
+  async draftWorkMessage(text: string, originSceneId?: string, alongsidePlan = false) {
     const source = this.chatSource;
     const currentSceneId = this.snapshot?.chatScene?.scene_id;
     const sceneId = originSceneId || currentSceneId || this.snapshot?.chatSessions?.[0]?.scene_id;
@@ -237,7 +247,8 @@ export class AppModel extends Store {
     if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId);
     if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
       throw new Error('Being 对话已切换，请重新加入草稿。');
-    this.navigate('chat');
+    if (alongsidePlan && this.view === 'work') { this.chatSplitOpen = true; this.changed(); }
+    else this.navigate('chat');
     this.workspace.compose({ text, sceneId, append: true });
   }
   readonly workspace = new WorkspaceModel(
@@ -605,6 +616,7 @@ export class AppModel extends Store {
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
   openAppSettings() { this.beginSettingsRoute("apps"); }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
+  openPlanSettings() { this.beginSettingsRoute("plan"); }
   openPortalSettings() {
     this.beginSettingsRoute("portal");
   }
@@ -645,6 +657,7 @@ export class AppModel extends Store {
     else if (route === "plugins") this.openPluginSettings();
     else if (route === "apps") this.openAppSettings();
     else if (route === "work-agents") this.openWorkAgentSettings();
+    else if (route === "plan") this.openPlanSettings();
   };
   closeClientSettings = () => {
     this.closeSettings();

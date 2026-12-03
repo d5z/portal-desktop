@@ -10,10 +10,12 @@ import { readSubagentActivity } from '../portal/subagent-activity';
 import { PortalSupervisor } from '../portal/supervisor';
 import { ChatProxy } from './proxy';
 import { RecentChatHistory } from './recent-history';
+import type { SceneTask } from '../../shared/types';
 import { ChatSessions } from './scene';
 export function registerChatIpc(options: {
   handle: RegisterHandler; directory: string; store: SettingsStore; portal: PortalSupervisor; proxy: ChatProxy;
   chatSessions?: ChatSessions; window(): BrowserWindow | null;
+  annotateTasks?(endpoint: string, tasks: SceneTask[]): Promise<SceneTask[]>;
   publishPluginEvent(topic: PluginEventTopic): void;
 }) {
   const { handle, directory, store, portal, proxy, chatSessions, window: getWindow, publishPluginEvent } = options;
@@ -22,7 +24,8 @@ export function registerChatIpc(options: {
     const settings = store.settings, phase = portal.state.phase, pid = portal.state.pid;
     const subagent = await readSubagentState(portal.state.runtimePath || directory, pid,
       settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'), endpoint);
-    const tasks = await sceneTasks.configure(subagent?.state_dir);
+    const rawTasks = await sceneTasks.configure(subagent?.state_dir);
+    const tasks = endpoint && options.annotateTasks ? await options.annotateTasks(endpoint, rawTasks) : rawTasks;
     const current = endpoint === store.connection?.endpoint && settings.portalConfigPath === store.settings.portalConfigPath &&
       phase === portal.state.phase && pid === portal.state.pid;
     return {

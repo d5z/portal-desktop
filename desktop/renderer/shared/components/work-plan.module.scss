@@ -807,3 +807,22 @@
     text-align: start;
   }
 }
+
+.previewRelations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preview .previewVersions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+
+  button[aria-pressed='true'] {
+    background: var(--bg);
+    outline: 1px solid var(--border);
+  }
+}

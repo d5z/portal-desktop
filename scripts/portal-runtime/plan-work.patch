@@ -1,0 +1,644 @@
+diff --git a/portal/src/main.rs b/portal/src/main.rs
+index f0af7c8e8dd5cce743f0c523e9d392781fe5e4be..4d07c18ff3d3328a388bed355ddc9119109cfca4 100644
+--- a/portal/src/main.rs
++++ b/portal/src/main.rs
+@@ -595,7 +595,7 @@ async fn main() -> Result<()> {
+         }
+     }
+
+-    let _work_server = subagent::work::start(tool_host.clone()).await?;
++    let _work_server = subagent::work::start(tool_host.clone(), connect_link.as_deref()).await?;
+
+     if config.kits_enabled {
+         tool_host.start_kit_refresh_task();
+diff --git a/portal/src/subagent/mod.rs b/portal/src/subagent/mod.rs
+index 3a7d6d2257b43ae3083c54a5861784ee99058850..da6964135a61cf8a753dc67989c716de9e709db8 100644
+--- a/portal/src/subagent/mod.rs
++++ b/portal/src/subagent/mod.rs
+@@ -1138,7 +1138,7 @@ impl SubagentManager {
+         self.spawn_work(req, None, Vec::new(), false).await
+     }
+
+-    pub(crate) async fn spawn_with_images(self: &Arc<Self>, req: SpawnRequest, images: Vec<work::WorkImage>, defer_callback: bool, launch: Option<(String, String)>) -> Result<Value> {
++    pub(crate) async fn spawn_with_images(self: &Arc<Self>, req: SpawnRequest, images: Vec<work::WorkImage>, defer_callback: bool, launch: Option<(String, String)>, read_only: bool) -> Result<Value> {
+         let Some((request_id, fingerprint)) = launch else {
+             return self.spawn_work(req, None, images, defer_callback).await.map(|receipt| receipt.to_json());
+         };
+@@ -1160,13 +1160,13 @@ impl SubagentManager {
+                     return Ok(receipt);
+                 }
+             }
+-            manager.spawn_run(req, None, images, defer_callback, false, Some((request_id, fingerprint)))
++            manager.spawn_run(req, None, images, defer_callback, false, Some((request_id, fingerprint)), read_only)
+                 .await.map(|receipt| receipt.to_json())
+         }).await.context("Could not register the subagent launch")?
+     }
+
+     async fn spawn_work(self: &Arc<Self>, req: SpawnRequest, continuation: Option<(&TaskRecord, &str)>, images: Vec<work::WorkImage>, defer_callback: bool) -> Result<SpawnReceipt> {
+-        self.spawn_run(req, continuation, images, defer_callback, false, None).await
++        self.spawn_run(req, continuation, images, defer_callback, false, None, false).await
+     }
+
+     pub(crate) async fn continue_task_with_images(self: &Arc<Self>, id: &str, message: &str, images: Vec<work::WorkImage>) -> Result<Value> {
+@@ -1180,13 +1180,13 @@ impl SubagentManager {
+             let receipt = self.spawn_run(SpawnRequest {
+                 brief: message.to_owned(), session: parent.session.clone(), workdir: Some(parent.workdir.clone()),
+                 scene_id: parent.scene_id.clone(), budget: self.default_budget(), model: None, thinking: None,
+-            }, Some((&parent, message)), images, false, true, None).await?;
++            }, Some((&parent, message)), images, false, true, None, false).await?;
+             return Ok(receipt.to_json());
+         }
+         self.continue_work_with_images(id, message, images).await
+     }
+
+-    async fn spawn_run(self: &Arc<Self>, mut req: SpawnRequest, continuation: Option<(&TaskRecord, &str)>, images: Vec<work::WorkImage>, defer_callback: bool, resume_native: bool, launch: Option<(String, String)>) -> Result<SpawnReceipt> {
++    async fn spawn_run(self: &Arc<Self>, mut req: SpawnRequest, continuation: Option<(&TaskRecord, &str)>, images: Vec<work::WorkImage>, defer_callback: bool, resume_native: bool, launch: Option<(String, String)>, read_only: bool) -> Result<SpawnReceipt> {
+         if let Some(thinking) = req.thinking.as_mut() {
+             *thinking = thinking.to_ascii_lowercase();
+         }
+@@ -1267,6 +1267,7 @@ impl SubagentManager {
+             })?;
+
+         let transport = self.transport().await?;
++        anyhow::ensure!(!read_only || self.uses_task_bridge() && matches!(&transport, Transport::Stdio), "Plan drafts require the restricted tool bridge");
+         anyhow::ensure!(images.is_empty() || matches!(&transport, Transport::Stdio), "当前内置运行方式不支持附图");
+         anyhow::ensure!(req.budget.max_tokens == 0 || req.budget.count_cache_read || matches!(&transport, Transport::Stdio),
+             "budget.count_cache_read=false requires the stdio subagent transport");
+@@ -1371,6 +1372,7 @@ impl SubagentManager {
+                     image_paths,
+                     input_rx,
+                     permit,
++                    read_only,
+                 )
+                 .await;
+         });
+@@ -1715,13 +1717,14 @@ impl SubagentManager {
+         image_paths: Vec<PathBuf>,
+         input: Option<mpsc::Receiver<TaskInput>>,
+         permit: OwnedSemaphorePermit,
++        read_only: bool,
+     ) {
+         match transport {
+             Transport::Daemon(client) => {
+                 self.run_task_daemon(client, session, task, active_session_id, message, permit)
+                     .await
+             }
+-            Transport::Stdio => self.run_task_stdio(session, task, message, choice, image_paths, input, permit).await,
++            Transport::Stdio => self.run_task_stdio(session, task, message, choice, image_paths, input, permit, read_only).await,
+         }
+     }
+
+@@ -1738,6 +1741,7 @@ impl SubagentManager {
+         image_paths: Vec<PathBuf>,
+         input: Option<mpsc::Receiver<TaskInput>>,
+         permit: OwnedSemaphorePermit,
++        read_only: bool,
+     ) {
+         // Rendered progress lines, drained into the session transcript so
+         // `portal_subagent_log` keeps working without an event pump.
+@@ -1769,7 +1773,12 @@ impl SubagentManager {
+         let mut config = self.portal_config.clone();
+         // Task tools use the selected project as their filesystem and execution root.
+         config.security.workspace_root = task.workdir.clone();
+-        let handler = self.approval_handler.lock().unwrap_or_else(|e| e.into_inner()).clone();
++        let handler = if read_only {
++            config.security.permission_mode = crate::config::PermissionMode::ReadOnly;
++            Arc::new(crate::tools::client::NoClientHandler)
++        } else {
++            self.approval_handler.lock().unwrap_or_else(|e| e.into_inner()).clone()
++        };
+         let scene = task.scene_id.clone();
+         let task_id = task.task_id.clone();
+         let research_id = self.session_scope(&task.session_key, &task.workdir, scene.as_deref());
+@@ -3183,8 +3192,9 @@ exit /b 0
+             assert!(Arc::ptr_eq(&session, &same_session));
+             assert!(!resumed, "stdio starts a fresh process even when Portal reuses its session record");
+             let task = manager.register_task("policy-task".into(), &request.session, &request.brief, &workspace, &request, false, None, None).await;
++            let permit = manager.running.clone().acquire_owned().await.unwrap();
+             let run = time::timeout(Duration::from_secs(20), manager.clone().run_task_stdio(
+-                session, task.clone(), request.brief.clone(), manager.model_choice(&request), Vec::new())).await;
++                session, task.clone(), request.brief.clone(), manager.model_choice(&request), Vec::new(), None, permit, false)).await;
+             let (status, error, turns, total) = {
+                 let inner = task.inner.lock().await;
+                 (inner.status, inner.error.clone(), inner.turns, inner.usage.total)
+diff --git a/portal/src/subagent/work.rs b/portal/src/subagent/work.rs
+index 3a59a2dd0b506d3c1e05742718358c5df6c192de..426d0d8917db3a3a9b46a1954d300995be79af6d 100644
+--- a/portal/src/subagent/work.rs
++++ b/portal/src/subagent/work.rs
+@@ -9,6 +9,9 @@ use serde_json::{json, Value};
+ use std::{fs::{self, OpenOptions}, io::{ErrorKind, Write}, path::{Path as FsPath, PathBuf}, sync::Arc};
+ use subtle::ConstantTimeEq;
+
++#[path = "plan_schedule.rs"]
++mod plan_schedule;
++
+ const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+ #[derive(Deserialize)]
+@@ -101,6 +104,37 @@ impl SubagentManager {
+         }, Some((&parent, message)), images, false).await?;
+         Ok(receipt.to_json())
+     }
++    async fn continue_plan_work(self: &Arc<Self>, id: &str, message: &str, launch: String, defer_callback: bool) -> Result<Value> {
++        use sha2::{Digest, Sha256};
++        let manager = Arc::clone(self);
++        let parent_id = id.to_owned();
++        let message = message.to_owned();
++        tokio::spawn(async move {
++            let _guard = manager.keyed_spawn.lock().await;
++            let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&(&parent_id, &message))?));
++            {
++                let ledger = manager.ledger.lock().await;
++                if let Some((task, prior)) = ledger.tasks.iter().filter_map(|task| task.launch.as_ref().map(|prior| (task, prior)))
++                    .find(|(_, prior)| prior.request_id == launch)
++                {
++                    anyhow::ensure!(prior.fingerprint == fingerprint, "此执行请求已用于不同的输入");
++                    let mut receipt = prior.receipt.clone();
++                    receipt["status"] = json!(task.status());
++                    return Ok(receipt);
++                }
++            }
++            let (parent, brief) = manager.continuation(&parent_id, &message).await?;
++            let resume = manager.uses_task_bridge() && manager.daemon().has_builtin_runner()
++                && (parent.native_session || parent.parent_task_id.is_none())
++                && manager.builtin_session_path(&parent.session, FsPath::new(&parent.workdir), parent.scene_id.as_deref()).is_some_and(|file| file.is_file());
++            let input = if resume { message.clone() } else { brief };
++            let receipt = manager.spawn_run(super::SpawnRequest {
++                brief: input, session: parent.session.clone(), workdir: Some(parent.workdir.clone()), scene_id: parent.scene_id.clone(),
++                budget: manager.default_budget(), model: None, thinking: None,
++            }, Some((&parent, &message)), Vec::new(), defer_callback, resume, Some((launch, fingerprint)), false).await?;
++            Ok(receipt.to_json())
++        }).await.context("Could not register the Work continuation")?
++    }
+     async fn continuation(&self, id: &str, message: &str) -> Result<(TaskRecord, String)> {
+         anyhow::ensure!(!message.trim().is_empty() && message.len() <= 16_000, "请输入 1–16000 字节的消息");
+         let (parent, chain) = {
+@@ -132,10 +166,10 @@ impl SubagentManager {
+ }
+
+ #[derive(Clone)]
+-struct WorkState { host: ToolHost, token: String }
++struct WorkState { host: ToolHost, token: String, plan: Option<plan_schedule::PlanSchedules> }
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+-struct FollowUp { message: String, #[serde(default)] attachments: Vec<SubmittedImage> }
++struct FollowUp { message: String, #[serde(default)] attachments: Vec<SubmittedImage>, #[serde(default)] defer_callback: bool }
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct NewWork {
+@@ -198,7 +232,8 @@ async fn resolve_dispatch(State(state): State<WorkState>, Path(launch): Path<Str
+     let session = format!("work-{launch}");
+     {
+         let ledger = state.host.subagent.ledger.lock().await;
+-        if let Some(task) = ledger.tasks.iter().find(|row| row.session == session && row.parent_task_id.is_none()) {
++        if let Some(task) = ledger.tasks.iter().find(|row| row.session == session && row.parent_task_id.is_none()
++            || row.launch.as_ref().is_some_and(|record| record.request_id == launch.to_string())) {
+             return Ok(Json(json!({"status":"started", "task_id":task.task_id})));
+         }
+     }
+@@ -250,6 +285,17 @@ async fn create(State(state): State<WorkState>, headers: HeaderMap, Json(body):
+ async fn follow_up(State(state): State<WorkState>, Path(id): Path<String>, headers: HeaderMap, Json(body): Json<FollowUp>) -> WorkResult {
+     authorize(&state, &headers)?;
+     let images = image_bytes(body.attachments).map_err(|error| (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))))?;
++    if let Some(value) = headers.get("x-work-launch") {
++        let launch = value.to_str().ok().and_then(|value| uuid::Uuid::parse_str(value).ok())
++            .ok_or_else(|| (StatusCode::BAD_REQUEST, Json(json!({"error":"Invalid Work continuation"}))))?.to_string();
++        if !images.is_empty() { return Err((StatusCode::BAD_REQUEST, Json(json!({"error":"此操作暂不支持附图"})))); }
++        let file = dispatch_dir(&state).join(&launch);
++        if !claim_dispatch(&file, "admitted").map_err(failure)? &&
++            fs::read_to_string(&file).is_ok_and(|phase| phase == "retired") {
++            return Err((StatusCode::CONFLICT, Json(json!({"error":"Work dispatch was already retired"}))));
++        }
++        return state.host.subagent.continue_plan_work(&id, &body.message, launch, body.defer_callback).await.map(Json).map_err(failure);
++    }
+     let result = state.host.call_with_images("portal_subagent_control", json!({"action":"continue", "task_id":id, "message":body.message}), None, images, false).await.map_err(failure)?;
+     if result["isError"] == true { return Err((StatusCode::CONFLICT, Json(result))); }
+     let receipt: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("")).map_err(failure)?;
+@@ -301,18 +347,22 @@ async fn publish_result(State(state): State<WorkState>, headers: HeaderMap, Json
+ }
+
+ /// Only client-managed engines publish this loopback capability; the renderer never sees it.
+-pub async fn start(host: ToolHost) -> Result<Option<tokio::task::JoinHandle<()>>> {
++pub async fn start(host: ToolHost, connection: Option<&str>) -> Result<Option<tokio::task::JoinHandle<()>>> {
+     let (Some(ready), Ok(nonce)) = (std::env::var_os("HEART_PORTAL_READY_FILE"), std::env::var("HEART_PORTAL_READY_NONCE")) else { return Ok(None); };
+     if std::env::var_os("HEART_PORTAL_CLIENT_FILE").is_none() { return Ok(None); }
+     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+     let port = listener.local_addr()?.port();
+-    let state = WorkState { host, token: uuid::Uuid::new_v4().to_string() };
++    let plan = std::env::var_os("HEART_PORTAL_CLIENT_FILE").and_then(|path|
++        connection.and_then(|link| plan_schedule::PlanSchedules::new(FsPath::new(&path), link)));
++    let state = WorkState { host, token: uuid::Uuid::new_v4().to_string(), plan };
+     let token = state.token.clone();
+     let epoch_file = dispatch_dir(&state).join(".epoch");
+     let admission = match claim_dispatch(&epoch_file, &uuid::Uuid::new_v4().to_string()).and_then(|_| fs::read_to_string(epoch_file)) {
+         Ok(admission) => Some(admission),
+         Err(error) => { tracing::warn!(%error, "Work dispatch admission recovery is unavailable"); None }
+     };
++    let plans = state.plan.is_some();
++    if plans { tokio::spawn(plan_schedule::run(state.clone())); }
+     let router = Router::new()
+         .route("/api/subagent/tasks", post(create))
+         .route("/api/subagent/dispatches/{launch}/resolve", post(resolve_dispatch))
+@@ -321,13 +371,15 @@ pub async fn start(host: ToolHost) -> Result<Option<tokio::task::JoinHandle<()>>
+         .route("/api/subagent/tasks/{id}/steer", post(steer))
+         .route("/api/subagent/tasks/{id}/retry", post(retry))
+         .route("/api/subagent/results", post(publish_result))
++        .route("/api/work/schedules/{id}", post(plan_schedule::register))
++        .route("/api/work/schedules/{id}/status", post(plan_schedule::status))
+         .layer(axum::extract::DefaultBodyLimit::max(MAX_IMAGE_BYTES.div_ceil(3) * 4 + 64 * 1024))
+         .with_state(state);
+     let file = PathBuf::from(ready).with_file_name(".portal-work.json");
+     let mut options = std::fs::OpenOptions::new();
+     options.create(true).truncate(true).write(true);
+     #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+-    options.open(&file)?.write_all(serde_json::to_string(&json!({"pid":std::process::id(), "nonce":nonce, "port":port, "token":token, "launchAdmission":admission, "images":true, "workflowCallbacks":true}))?.as_bytes())?;
++    options.open(&file)?.write_all(serde_json::to_string(&json!({"pid":std::process::id(), "nonce":nonce, "port":port, "token":token, "launchAdmission":admission, "images":true, "workflowCallbacks":true, "planContinuation":true,"planSchedules":plans}))?.as_bytes())?;
+     Ok(Some(tokio::spawn(async move { let _ = axum::serve(listener, router).await; })))
+ }
+
+@@ -352,7 +404,7 @@ mod tests {
+         config.subagent.model.provider = Some("openrouter".into());
+         config.subagent.model.model = Some("test-model".into());
+         config.subagent.model.api_key = Some("test-key".into());
+-        let state = WorkState { host: ToolHost::new(&config), token: "test-capability".into() };
++        let state = WorkState { host: ToolHost::new(&config), token: "test-capability".into(), plan: None };
+         let mut headers = HeaderMap::new();
+         headers.insert("authorization", "Bearer test-capability".parse().unwrap());
+         let mut sessions = Vec::new();
+@@ -441,7 +493,7 @@ mod tests {
+     #[tokio::test]
+     async fn desktop_controls_require_capability_and_preserve_tool_policy() {
+         let config = PortalConfig::default();
+-        let state = WorkState { host: ToolHost::new(&config), token: "private-work-capability".into() };
++        let state = WorkState { host: ToolHost::new(&config), token: "private-work-capability".into(), plan: None };
+         let denied = cancel(State(state.clone()), Path("sub_unknown".into()), HeaderMap::new()).await.unwrap_err();
+         assert_eq!(denied.0, StatusCode::UNAUTHORIZED);
+         let mut headers = HeaderMap::new();
+@@ -466,7 +518,7 @@ mod tests {
+         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+         let host = ToolHost::new(&PortalConfig::default());
+         host.set_callback_config(format!("http://{address}/api/callback"), "fixture-token".into(), "Test Portal".into());
+-        let state = WorkState { host, token: "private-work-capability".into() };
++        let state = WorkState { host, token: "private-work-capability".into(), plan: None };
+         let body = || NativeResult {
+             task_id: "agent_codex_session".into(), event_id: "agent_codex_session:turn".into(),
+             scene_id: "desktop-main".into(), executor: "codex".into(), title: "Work title".into(),
+diff --git a/portal/src/tools/subagent.rs b/portal/src/tools/subagent.rs
+index f7b9e07268d6f4899776f95f39d433403f81467a..9e64ff173809c162a6e84b80e4fe1c9b6a912b05 100644
+--- a/portal/src/tools/subagent.rs
++++ b/portal/src/tools/subagent.rs
+@@ -289,7 +289,7 @@ async fn spawn(manager: &Arc<SubagentManager>, arguments: Value, images: Vec<cra
+         identity.sort_all_objects();
+         Some((id, format!("{:x}", Sha256::digest(serde_json::to_vec(&identity)?))))
+     } else { None };
+-    manager.spawn_with_images(req, images, defer_callback, launch).await
++    manager.spawn_with_images(req, images, defer_callback, launch, false).await
+ }
+
+ async fn status(manager: &Arc<SubagentManager>, arguments: Value, scene: Option<&str>) -> Result<Value> {
+diff --git a/portal/src/subagent/plan_schedule.rs b/portal/src/subagent/plan_schedule.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d15dfa2153888a44d19795cfabdcf0e1e1caa801
+--- /dev/null
++++ b/portal/src/subagent/plan_schedule.rs
+@@ -0,0 +1,340 @@
++//! Native Plan arrangements use one authenticated Portal and its execution ledger.
++//! Desktop owns the work record. The Portal owns registrations and occurrence receipts.
++use super::*;
++use sha2::{Digest, Sha256};
++use std::time::{SystemTime, UNIX_EPOCH};
++#[cfg(unix)]
++use std::os::unix::fs::OpenOptionsExt;
++
++#[derive(Clone)]
++pub(super) struct PlanSchedules {
++    root: PathBuf,
++    work: PathBuf,
++    projects: PathBuf,
++}
++
++#[derive(Clone, Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct Arrangement {
++    version: u64,
++    kind: String,
++    at: u64,
++    time_zone: String,
++    interval_ms: Option<u64>,
++    until: Option<u64>,
++    cancelled: Option<bool>,
++    directory: Option<String>,
++    project_id: Option<String>,
++    condition: Option<Condition>,
++}
++
++#[derive(Clone, Deserialize, Serialize)]
++#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
++enum Condition {
++    Task { task_id: String, plan_version: u64 },
++    Decision { question_id: String, version: u64 },
++    Material { task_id: String, material_id: String, version: u64 },
++}
++
++#[derive(Deserialize)]
++pub(super) struct Registration { version: u64 }
++
++fn time_ms() -> u64 {
++    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
++}
++
++fn read(path: &FsPath) -> Option<Value> {
++    serde_json::from_slice(&fs::read(path).ok()?).ok()
++}
++
++fn save(path: &FsPath, value: &Value) -> Result<()> {
++    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
++    let mut options = OpenOptions::new();
++    options.write(true).create_new(true);
++    #[cfg(unix)] { options.mode(0o600); }
++    let result = (|| -> Result<()> {
++        let mut file = options.open(&temporary)?;
++        file.write_all(&serde_json::to_vec(value)?)?;
++        file.sync_all()?;
++        fs::rename(&temporary, path)?;
++        Ok(())
++    })();
++    if result.is_err() { let _ = fs::remove_file(temporary); }
++    result
++}
++
++fn valid_id(id: &str) -> bool { id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) }
++fn text(value: &Value) -> &str { value.as_str().unwrap_or_default() }
++fn rows(value: &Value) -> std::slice::Iter<'_, Value> { value.as_array().map(Vec::as_slice).unwrap_or_default().iter() }
++fn revision(item: &Value) -> u64 {
++    rows(&item["planHistory"]).last().and_then(|row| row["version"].as_u64()).unwrap_or(1)
++}
++
++impl PlanSchedules {
++    pub(super) fn new(file: &FsPath, link: &str) -> Option<Self> {
++        let mut endpoint = url::Url::parse(link).ok()?;
++        endpoint.set_query(None);
++        endpoint.set_fragment(None);
++        let endpoint = endpoint.as_str().trim_end_matches('/');
++        let key = format!("{:x}", Sha256::digest(endpoint.as_bytes()));
++        let profile = file.parent()?;
++        let work = profile.join("work-projects");
++        Some(Self { root: profile.join("work-schedules").join(&key), work: work.join("items").join(format!("{key}.json")),
++            projects: work.join(format!("{key}.json")) })
++    }
++
++    fn arrangement(&self, id: &str) -> Option<(Value, Value, Arrangement)> {
++        let work = read(&self.work)?;
++        let row = rows(&work["delegations"]).find(|row| row["id"] == id)?.clone();
++        let spec = serde_json::from_value(row["schedule"].clone()).ok()?;
++        Some((work, row, spec))
++    }
++
++    fn status(&self, id: &str) -> Value {
++        let directory = self.root.join(id);
++        let mut registrations = Vec::new();
++        let mut periods = Vec::new();
++        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
++            let name = entry.file_name();
++            let name = name.to_string_lossy();
++            if let Some(value) = read(&entry.path()) {
++                if name.starts_with("registration-") && name.ends_with(".json") { registrations.push(value); }
++                else if name.starts_with("period-") && name.ends_with(".json") { periods.push(value); }
++            }
++        }
++        registrations.sort_by_key(|row| row["version"].as_u64().unwrap_or(0));
++        periods.sort_by_key(|row| (row["version"].as_u64().unwrap_or(0), row["period"].as_u64().unwrap_or(0)));
++        json!({"registrations":registrations, "periods":periods})
++    }
++
++    async fn reconciled_status(&self, state: &WorkState, id: &str) -> Result<Value> {
++        let mut status = self.status(id);
++        let Some(periods) = status["periods"].as_array_mut() else { return Ok(status); };
++        let ledger = state.host.subagent.ledger.lock().await;
++        for period in periods {
++            if !matches!(text(&period["state"]), "checking" | "started") { continue; }
++            let Some(task) = ledger.tasks.iter().find(|task| task.launch.as_ref()
++                .is_some_and(|launch| launch.request_id == text(&period["requestId"]))) else { continue; };
++            if task.status().is_open() { continue; }
++            period["runId"] = json!(task.task_id);
++            period["sessionId"] = json!(task.session);
++            period["state"] = json!("ended");
++            period["runStatus"] = json!(task.status());
++            let file = self.root.join(id).join(format!("period-{}-{}.json", period["version"], period["period"]));
++            save(&file, period)?;
++        }
++        Ok(status)
++    }
++
++    fn directory(&self, state: &WorkState, spec: &Arrangement) -> Option<PathBuf> {
++        let named = spec.directory.as_deref()?;
++        let directory = FsPath::new(named).canonicalize().ok()?;
++        let root = state.host.subagent.workspace_root.canonicalize().ok()?;
++        // A directory requiring interactive Desktop approval is not usable while it is absent.
++        if !directory.is_dir() || !directory.starts_with(root) { return None; }
++        let projects = read(&self.projects)?;
++        rows(&projects).any(|row| row["id"].as_str() == spec.project_id.as_deref() &&
++            row["directory"] == named && row["executor"].is_null() && row["archived"] != true).then_some(directory)
++    }
++
++    fn eligible(&self, state: &WorkState, work: &Value, row: &Value, spec: &Arrangement) -> Option<Option<PathBuf>> {
++        if !row["authorization"]["withdrawnAt"].is_null() || !row["pausedAt"].is_null() ||
++            text(&row["source"]["sceneId"]).is_empty() { return None; }
++        if !row["attempt"]["sessionId"].is_null() && rows(&work["executionControls"]).any(|control|
++            control["sceneId"] == row["source"]["sceneId"] && control["sessionId"] == row["attempt"]["sessionId"] && control["owner"] == "user") { return None; }
++        let task = rows(&work["items"]).find(|item| item["id"] == row["taskId"]);
++        if !row["taskId"].is_null() && task.is_none() { return None; }
++        if let Some(task) = task {
++            if task["archived"] == true || task["lifecycle"] != "open" || revision(task) != row["basis"]["planVersion"].as_u64().unwrap_or(1) ||
++                !rows(&row["basis"]["materialVersions"]).all(|version| rows(&task["materials"]).any(|item| item["id"] == version["id"] && item["at"] == version["at"])) {
++                return None;
++            }
++        }
++        if let Some(condition) = &spec.condition {
++            let satisfied = match condition {
++                Condition::Task { task_id, plan_version } => task_id != text(&row["taskId"]) && rows(&work["items"]).any(|item|
++                    item["id"] == *task_id && item["lifecycle"] == "done" && item["archived"] != true && revision(item) == *plan_version),
++                Condition::Decision { question_id, version } => row["decision"]["id"] == *question_id &&
++                    row["decision"]["version"] == *version && row["decision"]["superseded"] != true
++                    && rows(&row["decision"]["answers"]).next().is_some(),
++                Condition::Material { task_id, material_id, version } => rows(&work["items"]).find(|item| item["id"] == *task_id && item["archived"] != true)
++                    .is_some_and(|owner| rows(&owner["materials"]).any(|material| {
++                        if material["id"] != *material_id || material["at"] != *version { return false; }
++                        let Ok(file) = FsPath::new(text(&material["source"])).canonicalize() else { return false; };
++                        let Some(projects) = read(&self.projects) else { return false; };
++                        rows(&projects).any(|project| project["id"] == material["authorizedProjectId"] && project["archived"] != true &&
++                            project["executor"].is_null() && !text(&project["directory"]).is_empty() &&
++                            file.is_file() && file.starts_with(text(&project["directory"])))
++                    })),
++            };
++            if !satisfied { return None; }
++        }
++        if spec.kind == "run" {
++            if row["authorization"]["effect"] != "draft" || state.host.subagent.portal_config.security.permission_mode == crate::config::PermissionMode::FullAccess {
++                return None;
++            }
++            return self.directory(state, spec).map(Some);
++        }
++        Some(None)
++    }
++
++    async fn tick(&self, state: &WorkState, id: &str) -> Result<()> {
++        let Some((work, row, spec)) = self.arrangement(id) else { return Ok(()); };
++        let now = time_ms();
++        if spec.cancelled == Some(true) || now < spec.at || spec.until.is_some_and(|until| now > until) { return Ok(()); }
++        let directory = self.root.join(id);
++        if !directory.join(format!("registration-{}.json", spec.version)).is_file() { return Ok(()); }
++        let period = spec.interval_ms.map(|interval| (now - spec.at) / interval).unwrap_or(0);
++        let receipt = directory.join(format!("period-{}-{period}.json", spec.version));
++        let attempt = format!("{:x}", Sha256::digest(format!("{}:{id}:{}:{period}", self.root.display(), spec.version)));
++        let mut key = [0; 16];
++        for (index, byte) in key.iter_mut().enumerate() { *byte = u8::from_str_radix(&attempt[index*2..index*2+2], 16)?; }
++        let request_id = uuid::Uuid::from_bytes(key).to_string();
++        let scene = text(&row["source"]["sceneId"]);
++        let mut event = json!({"version":spec.version, "period":period, "at":now, "requestId":request_id, "hostPid":std::process::id(), "state":"checking"});
++        if receipt.is_file() {
++            let Some(mut existing) = read(&receipt) else { return Ok(()); };
++            if !matches!(text(&existing["state"]), "checking" | "started") { return Ok(()); }
++            let ledger = state.host.subagent.ledger.lock().await;
++            if let Some(task) = ledger.tasks.iter().find(|task| task.scene_id.as_deref() == Some(scene)
++                && task.launch.as_ref().is_some_and(|launch| launch.request_id == request_id)) {
++                existing["runId"] = json!(task.task_id);
++                existing["sessionId"] = json!(task.session);
++                existing["state"] = json!(if task.status().is_open() { "started" } else { "ended" });
++                existing["runStatus"] = json!(task.status());
++                save(&receipt, &existing)?;
++            }
++            return Ok(());
++        }
++
++        let Some(environment) = self.eligible(state, &work, &row, &spec) else { return Ok(()); };
++        let previous = self.status(id);
++        let ledger = state.host.subagent.ledger.lock().await;
++        let occupied = rows(&previous["periods"]).any(|old| old["version"] == spec.version
++            && matches!(text(&old["state"]), "checking" | "started")
++            && !ledger.tasks.iter().any(|task| task.launch.as_ref().is_some_and(|launch| launch.request_id == text(&old["requestId"])) && !task.status().is_open()));
++        let active_dir = environment.as_ref().is_some_and(|directory| ledger.tasks.iter().any(|task| task.status().is_open()
++            && (directory.starts_with(&task.workdir) || FsPath::new(&task.workdir).starts_with(directory))));
++        drop(ledger);
++        if active_dir && !occupied { return Ok(()); }
++
++        // create_new is the admission fence, shared by Portal processes opening the same profile.
++        let claim = receipt.with_extension("claim");
++        if !claim_dispatch(&claim, &request_id)? { return Ok(()); }
++        let Some((current, row, latest)) = self.arrangement(id) else { return Ok(()); };
++        if latest.version != spec.version || latest.cancelled == Some(true) { return Ok(()); }
++        let Some(environment) = self.eligible(state, &current, &row, &latest) else {
++            let _ = fs::remove_file(&claim);
++            return Ok(());
++        };
++        if occupied || spec.interval_ms.is_some_and(|interval| now - (spec.at + period * interval) > 30_000) {
++            event["state"] = json!("skipped");
++            event["reason"] = json!(if occupied { "上一期尚未结束" } else { "宿主上线时已错过本期" });
++            return save(&receipt, &event);
++        }
++        // Keep each missed period distinct within the supported bounded horizon.
++        if period > 0 && spec.interval_ms.is_some() {
++            for earlier in period.saturating_sub(128)..period {
++                let file = directory.join(format!("period-{}-{earlier}.json", spec.version));
++                if !file.exists() && !file.with_extension("claim").exists() {
++                    save(&file, &json!({"version":spec.version,"period":earlier,"state":"skipped","reason":"该期未办理","at":now}))?;
++                }
++            }
++        }
++        save(&receipt, &event)?;
++        if let Some(workdir) = environment {
++            let task = rows(&current["items"]).find(|task| task["id"] == row["taskId"]);
++            let requirements = task.map(|task| [text(&task["description"]), text(&task["specification"])].join("\n")).unwrap_or_default();
++            let criteria = rows(&row["step"]["criteria"]).filter_map(Value::as_str).collect::<Vec<_>>().join("；");
++            let answer = if matches!(&latest.condition, Some(Condition::Decision { .. })) {
++                rows(&row["decision"]["answers"]).last().map(|answer| text(&answer["answer"])).unwrap_or_default()
++            } else { "" };
++            let material = if let Some(Condition::Material { task_id, material_id, .. }) = &latest.condition {
++                rows(&current["items"]).find(|task| task["id"] == *task_id)
++                    .and_then(|task| rows(&task["materials"]).find(|item| item["id"] == *material_id))
++                    .map(|item| text(&item["source"])).unwrap_or_default()
++            } else { "" };
++            let brief = format!("{}\n\n原办理范围：{}\n当前要求：{requirements}\n完成条件：{criteria}\n已答复的原问题：{answer}\n指定原件：{material}\n仅交正文，不执行命令、不写文件、不外发。",
++                text(&row["step"]["outcome"]), text(&row["step"]["boundary"]));
++            event["directory"] = json!(workdir);
++            event["projectId"] = json!(latest.project_id);
++            event["planVersion"] = row["basis"]["planVersion"].clone();
++            event["materialVersions"] = row["basis"]["materialVersions"].clone();
++            event["input"] = json!(brief);
++            save(&receipt, &event)?;
++            let fingerprint = format!("{:x}", Sha256::digest(brief.as_bytes()));
++            let launch = state.host.subagent.spawn_with_images(super::super::SpawnRequest {
++                brief, session: format!("work-{request_id}"), workdir: Some(workdir.display().to_string()),
++                budget: state.host.subagent.default_budget(), model: None, thinking: None, scene_id: Some(scene.into()),
++            }, Vec::new(), false, Some((request_id.clone(), fingerprint)), true).await;
++            match launch {
++                Ok(run) => {
++                    event["state"] = json!("started");
++                    event["runId"] = run["task_id"].clone();
++                    event["sessionId"] = run["session"].clone();
++                }
++                Err(error) => {
++                    tracing::warn!(%error, schedule = id, "Plan arrangement was not dispatched");
++                    event["state"] = json!("failed");
++                    event["reason"] = json!("宿主未能启动此期，请核对原请求");
++                }
++            }
++        } else {
++            let message = if spec.kind == "reminder" { "约定的提醒时间已到。" } else { "已复核原步骤的有效条件和授权。" };
++            let result = state.host.deliver_work_result(format!("plan-{id}-{}-{period}", spec.version), json!({
++                "kind":"work_schedule", "executor":"internal", "status":"done", "scene_id":scene,
++                "source_seq":row["source"]["seq"], "step_id":id, "result":message,
++            })).await;
++            event["state"] = json!(if result.is_ok() { "notified" } else { "notification_unconfirmed" });
++            event["reason"] = json!(message);
++        }
++        save(&receipt, &event)
++    }
++}
++
++pub(super) async fn register(State(state): State<WorkState>, Path(id): Path<String>, headers: HeaderMap, Json(input): Json<Registration>) -> WorkResult {
++    authorize(&state, &headers)?;
++    let Some(plan) = state.plan.as_ref().filter(|_| valid_id(&id)) else {
++        return Err((StatusCode::BAD_REQUEST, Json(json!({"error":"Plan arrangement host is unavailable"}))));
++    };
++    let (_, _, spec) = plan.arrangement(&id).ok_or_else(|| failure("找不到原工作和安排"))?;
++    if spec.version != input.version || !matches!(spec.kind.as_str(), "reminder" | "review" | "run") || spec.time_zone.is_empty() ||
++        spec.interval_ms.is_some_and(|interval| interval < 1000 || spec.until.is_none_or(|until| until < spec.at)) {
++        return Err((StatusCode::CONFLICT, Json(json!({"error":"Invalid or outdated Plan arrangement"}))));
++    }
++    if spec.kind == "run" && spec.cancelled != Some(true) && plan.directory(&state, &spec).is_none() {
++        return Err((StatusCode::CONFLICT, Json(json!({"error":"原生宿主无法在 Desktop 退出后独立访问执行目录"}))));
++    }
++    let directory = plan.root.join(&id);
++    fs::create_dir_all(&directory).map_err(failure)?;
++    let file = directory.join(format!("registration-{}.json", spec.version));
++    if !file.exists() {
++        save(&file, &json!({"version":spec.version, "at":time_ms(), "hostPid":std::process::id(),
++            "state":if spec.cancelled == Some(true) { "cancelled" } else { "registered" }})).map_err(failure)?;
++    }
++    Ok(Json(plan.reconciled_status(&state, &id).await.map_err(failure)?))
++}
++
++pub(super) async fn status(State(state): State<WorkState>, Path(id): Path<String>, headers: HeaderMap) -> WorkResult {
++    authorize(&state, &headers)?;
++    let plan = state.plan.as_ref().filter(|_| valid_id(&id)).ok_or_else(|| failure("安排宿主不可用"))?;
++    Ok(Json(plan.reconciled_status(&state, &id).await.map_err(failure)?))
++}
++
++pub(super) async fn run(state: WorkState) {
++    let Some(plan) = state.plan.clone() else { return; };
++    // Startup reconciliation must finish before a restored arrangement can run.
++    let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
++    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
++    interval.tick().await;
++    loop {
++        interval.tick().await;
++        for entry in fs::read_dir(&plan.root).into_iter().flatten().flatten() {
++            let id = entry.file_name();
++            let id = id.to_string_lossy();
++            if valid_id(&id) {
++                if let Err(error) = plan.tick(&state, &id).await { tracing::warn!(%error, schedule = %id, "Plan arrangement check failed"); }
++            }
++        }
++    }
++}

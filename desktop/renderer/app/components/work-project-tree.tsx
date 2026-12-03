@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import type { WorkProject } from '../../../shared/types';
-import { workTaskOwner, workStages, type WorkItem } from '../../../shared/work';
+import { workActionStage, workTaskOwner, workStages, type WorkItem } from '../../../shared/work';
 import { Icon } from '../../shared/icons/icon';
 import { IconButton } from '../../shared/components/icon-button';
 import { WorkExecutorMark } from './work-executor-mark';
@@ -19,8 +19,8 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
   const needle = query.trim().toLowerCase();
   const matches = projects.flatMap(project => {
     const projectMatch = project.name.toLowerCase().includes(needle);
-    const tasks = projectMatch ? project.items : project.items.filter(task =>
-      task.title.toLowerCase().includes(needle) || task.workspace?.branch.toLowerCase().includes(needle));
+    const tasks = project.items.filter(task => !task.archived && (projectMatch ||
+      task.title.toLowerCase().includes(needle) || task.workspace?.branch.toLowerCase().includes(needle)));
     return projectMatch || tasks.length ? [{ project, tasks }] : [];
   });
   return <section className={styles.projects} aria-label="项目">
@@ -30,8 +30,9 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
       <input type="search" placeholder="查找项目或任务" aria-label="查找项目、任务或分支" value={query} onChange={event => setQuery(event.target.value)} />
     </label>
     <nav className={styles.projectTree} aria-label="项目列表">{matches.map(({ project, tasks }) => {
-      const running = project.items.filter(task => task.stage === 'in_progress');
-      const attention = project.items.filter(task => task.stage === 'blocked' || task.stage === 'review');
+      const active = project.items.filter(task => !task.archived);
+      const running = active.filter(task => task.executionFact === 'running');
+      const attention = active.filter(task => ['blocked', 'review'].includes(workActionStage(task)));
       const filter = !needle && activity?.id === project.id ? activity.stage : undefined;
       const visible = filter === 'running' ? running : filter === 'attention' ? attention : tasks;
       const expanded = needle ? tasks.length > 0 : !!filter || (expandedProjects[project.id] ?? project.items.some(task => task.id === selectedItemId));

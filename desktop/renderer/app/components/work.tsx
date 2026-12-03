@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AppModel } from '../models/app';
 import type { SceneTask, SubagentStep } from '../../../shared/types';
-import { workStages, type WorkAssignee, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
+import { workActionStage, workLifecycle, workStages, type WorkAssignee, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
 import { workImageAccept } from '../../../shared/work-attachments';
 import { workActive, workStatus, workTurnRequest } from '../models/work';
 import { useModel } from '../../shared/hooks/use-model';
@@ -23,7 +23,12 @@ import StatusMark from '../../shared/components/react-bits/status-mark/StatusMar
 import { SplitChatToggle } from './navigation';
 import { WorkImports } from './work-imports';
 import { WorkItemsPanel } from './work-items';
+import { WorkFocusPanel } from './work-focus';
+import { WorkNewTask } from './work-new-task';
 import { WorkGoalsPanel } from './work-goals';
+import { WorkProjectsPanel } from './work-projects';
+import { WorkCreationReceipt } from './work-record-fields';
+import { WorkSavedViewControls } from './work-saved-view';
 import { WorkStatusShareDialog } from './work-status-share';
 import { WorkProjectTree } from './work-project-tree';
 import { WorkExecutorMark } from './work-executor-mark';
@@ -34,7 +39,7 @@ import { WorkArtifactsPanel } from './work-artifacts';
 import styles from './work.module.scss';
 
 const filters = [['all', '全部会话'], ['active', '进行中'], ['attention', '需关注'], ['done', '已完成']] as const;
-const DEFAULT_SIDEBAR_WIDTH = 232;
+const DEFAULT_SIDEBAR_WIDTH = 208;
 type WorkMenuAction = { label: string; icon: IconName; run: () => void; danger?: boolean };
 const beingTaskActions = {
   backlog: { label: '让 Being 梳理任务', draft: (task: string) => `帮我理一理 ${task} 要做什么，做到什么样就算好。` },
@@ -156,6 +161,7 @@ export function Work({ app }: { app: AppModel }) {
     else app.navigate(view, id);
   }, [app]);
   const rootRef = useRef<HTMLDivElement>(null);
+  const splitPopover = useRef<{ element: HTMLElement; focus?: HTMLElement } | undefined>(undefined);
   const sidebarRef = useRef<HTMLElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -173,9 +179,8 @@ export function Work({ app }: { app: AppModel }) {
   const selectedProjectId = selectedItem ? selectedItem.projectId || 'unassigned' : selected ? selected.tasks[0].projectId || 'unassigned' : '';
   const managing = work.panel !== 'sessions' && !work.importing;
   const goalView = work.panel === 'goals' && !work.importing;
+  const projectsView = work.panel === 'projects' && !work.importing;
   const artifactsView = work.panel === 'artifacts';
-  const goalsEmpty = goalView && !work.goalId && !work.goals.length;
-  const sidebarAvailable = !goalsEmpty;
   const goalContext = goalView ? work.goal : work.panel === 'results' || artifactsView || work.importing ? undefined
     : work.goalForProject(work.creating ? work.newProjectId : selectedProjectId || work.projectId);
   const hasStructuredPlan = !!(goalContext || selectedItem?.goal || selectedItem?.specification || selectedItem?.acceptanceCriteria?.length);
@@ -186,7 +191,7 @@ export function Work({ app }: { app: AppModel }) {
   const sidebarReserve = managedChat && showTaskDetails ? 680
     : selected && work.panel === 'sessions' && !work.importing && showProperties ? 600 : 320;
   const compact = workWidth < 760 || workWidth - sidebarWidth < sidebarReserve;
-  const sidebarOpen = sidebarAvailable && (compact ? sidebarOverlay : !work.sidebarCollapsed);
+  const sidebarOpen = compact ? sidebarOverlay : !work.sidebarCollapsed;
   useLayoutEffect(() => {
     const root = rootRef.current!;
     setWorkWidth(root.clientWidth);
@@ -242,11 +247,21 @@ export function Work({ app }: { app: AppModel }) {
     await app.api.copyText(value);
     app.toast(`${label}已复制`, true);
   });
+  const taskRecordActions = (item: WorkItem): WorkMenuAction[] => [
+    { label: '复制链接', icon: 'chat-copy', run: () => copy(`beings://work/${item.id}`, '任务链接') },
+    { label: item.archived ? '恢复归档' : '归档任务', icon: 'chat-file',
+      run: () => void app.run(() => work.manageTask(item, item.archived ? 'restore' : 'archive')) },
+    workLifecycle(item) === 'open'
+      ? { label: '取消任务（保留已有运行）', icon: 'chat-close', run: () => void app.run(() => work.manageTask(item, 'cancel')) }
+      : { label: '重开任务', icon: 'lucide-refresh-cw', run: () => void app.run(() => work.manageTask(item, 'reopen')) },
+  ];
   const taskMenuProps = (item: WorkItem) => menuProps('任务操作', item.title, () => [
     { label: '查看任务详情', icon: 'chat-external-link', run: () => navigateSidebar(() => work.select(item.id)) },
-    { label: beingTaskActions[item.stage].label, icon: 'rail-chat', run: () => void app.run(() => discussItem(item)) },
+    { label: beingTaskActions[workActionStage(item)].label, icon: 'rail-chat', run: () => void app.run(() => discussItem(item)) },
     { label: '分享状态给其他 Being', icon: 'rail-mail', run: () => setSharing({ itemId: item.id, endpoint }) },
-    { label: '复制链接', icon: 'chat-copy', run: () => copy(`beings://work/${item.id}`, '任务链接') },
+    { label: work.snapshot?.focusWatches?.includes(item.id) ? '取消关注' : '关注任务', icon: 'rail-pin',
+      run: () => void app.run(() => work.watchTask(item, !work.snapshot?.focusWatches?.includes(item.id))) },
+    ...taskRecordActions(item),
     { label: '复制任务 ID', icon: 'chat-copy', run: () => copy(item.id, '任务 ID') },
     { label: '删除任务', icon: 'lucide-trash', danger: true, run: () => {
       setDeleteError('');
@@ -299,10 +314,10 @@ export function Work({ app }: { app: AppModel }) {
   const latest = selected?.tasks.at(-1);
   const groups = useMemo(() => filters.slice(1).map(([key, label]) => ({ key, label, threads: threads.filter(thread => {
     const task = thread.tasks.at(-1)!;
-    return key === 'active' ? workActive(task) : key === 'done' ? task.status === 'done' : !workActive(task) && task.status !== 'done';
+    return key === 'active' ? workActive(task) || task.status === 'unknown' : key === 'done' ? task.status === 'done' : !workActive(task) && task.status !== 'done' && task.status !== 'unknown';
   }) })), [threads]);
   const visible = (work.filter === 'all' ? threads : groups.find(group => group.key === work.filter)?.threads || []).filter(thread =>
-    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(work.query.toLowerCase())));
+    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''} ${task.workBinding?.taskTitle || ''} ${task.executor || 'Subagent'}`.toLowerCase().includes(work.query.toLowerCase())));
   const filterLabel = project?.name || (work.projectId === 'unassigned' ? '未分配项目' : filters.find(([key]) => key === work.filter)?.[1] || '全部工作');
   const headingExecutor = selected ? work.currentExecutor : undefined;
   const title = selectedItem?.title || selected?.tasks[0].brief?.split('\n')[0] || '子智能体工作';
@@ -321,17 +336,26 @@ export function Work({ app }: { app: AppModel }) {
     <Icon className={styles.pathArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />
   </span>);
   const taskOverview = work.panel === 'items' && !work.importing && !work.itemId;
-  const rootOverview = (goalView && !work.goalId) || (taskOverview && !work.projectId);
-  const activeProjectId = !work.importing && (work.panel === 'items' || work.panel === 'sessions')
+  const allTasks = taskOverview && !work.projectId;
+  const receipt = allTasks ? work.quickTaskReceipt : undefined;
+  const focusView = work.panel === 'focus';
+  const nextFocus = work.snapshot?.focusNextAt;
+  useEffect(() => {
+    if (!nextFocus) return;
+    const timer = setTimeout(() => void work.refresh(), Math.max(50, Math.min(nextFocus - Date.now() + 100, 2147483647)));
+    return () => clearTimeout(timer);
+  }, [nextFocus, work]);
+  const rootOverview = (goalView && !work.goalId) || (projectsView && !work.projectId) || allTasks || focusView;
+  const activeProjectId = !work.importing && (work.panel === 'items' || work.panel === 'sessions' || projectsView)
     ? (work.creating ? work.newProjectId : selectedProjectId || work.projectId) : '';
   const artifacts = work.snapshot?.recentArtifacts || [];
   const overview = !selected && !work.creating && !work.importing && !managing;
   const unread = work.snapshot?.results?.unread || 0;
-  const inDetail = !!(work.selectedId || work.itemId || work.creating || work.importing || (goalView && work.goalId));
+  const inDetail = !!(work.selectedId || work.itemId || work.creating || work.importing || (goalView && work.goalId) || (projectsView && work.projectId));
   const paneTitle = work.importing ? '导入 / 同步' : selectedItem || selected ? title
-    : work.creating ? '新建执行会话' : goalView ? work.goal?.title || '目标' : work.panel === 'results' ? '工作结果' : artifactsView ? '最近产物'
+    : work.creating ? '新建执行会话' : focusView ? 'Focus' : goalView ? work.goal?.title || '目标' : projectsView ? project?.name || 'Projects' : work.panel === 'results' ? '工作结果' : artifactsView ? '最近产物'
     : work.itemId ? '任务详情' : work.selectedId ? '执行记录'
-    : taskOverview ? project?.name || (work.projectId === 'unassigned' ? '未分配项目' : '全部任务') : overview ? '执行记录' : filterLabel;
+    : taskOverview ? work.savedView?.name || project?.name || (work.projectId === 'unassigned' ? '未分配项目' : work.taskView === 'today' ? 'Today' : 'All Tasks') : overview ? '执行记录' : filterLabel;
   const linkedItem = !selectedItem && selected ? work.snapshot?.items?.find(item => item.runIds.includes(selected.id)) : undefined;
   const conversationItem = selectedItem || linkedItem;
   const codexThread = selected?.tasks[0].executor === 'codex' ? selected.tasks[0].nativeId : undefined;
@@ -384,16 +408,16 @@ export function Work({ app }: { app: AppModel }) {
   };
   const steering = latest?.status === 'running';
   const syncing = !work.creating && latest?.status === 'unknown';
-  const archiving = !work.creating && !syncing && hasStructuredPlan && selectedItem?.stage === 'in_progress' && latest && !workActive(latest);
+  const archiving = !work.creating && !syncing && hasStructuredPlan && selectedItem?.executionFact === 'running' && latest && !workActive(latest);
   const canSubmit = !work.sending && !archiving && (!!draft.trim() || draftAttachments.length > 0) &&
     (!draftAttachments.length || !!work.attachmentMode) && (!steering || work.currentAgent?.capabilities?.steer !== false) &&
-    work.ready && (work.creating ? !!currentProject && !!sceneId : !syncing && latest?.status !== 'queued');
+    work.ready && (work.creating ? !!currentProject?.directory && !!sceneId : !syncing && latest?.status !== 'queued');
   const workScope = [
     'Work；通过 portal_exec 的 @work 命令读取目标、项目、任务和执行记录',
     goalContext && `当前目标 ${goalContext.title}，用 @work goal ${goalContext.id} 读取`,
-    contextProject && !goalView && `当前项目 ${contextProject.name}，项目 ID ${contextProject.id}，工作目录 ${contextProject.directory}`,
+    contextProject && !goalView && `当前项目 ${contextProject.name}，项目 ID ${contextProject.id}${contextProject.directory ? '，工作目录 ' + contextProject.directory : ''}`,
     work.itemId && `当前任务 ID ${work.itemId}`,
-    selectedItem && `${selectedItem.title}，状态 ${workStages[selectedItem.stage]}`,
+    selectedItem && `${selectedItem.title}，状态 ${workStages[workActionStage(selectedItem)]}`,
   ].filter(Boolean).join('；');
   const contextCount = taskOverview
     ? (projectGroups.find(row => row.id === work.projectId)?.total ?? work.snapshot?.items?.length ?? 0)
@@ -404,7 +428,7 @@ export function Work({ app }: { app: AppModel }) {
       status: work.error ? 'error' : work.loading ? 'loading' : 'ready', scope: workScope, count: contextCount,
     });
   }, [app, app.view, workScope, contextCount, work.error, work.loading]);
-  const visibleWorkId = !work.importing && (selectedItem?.id || (goalView ? work.goal?.id : taskOverview ? project?.id : selected?.id));
+  const visibleWorkId = !work.importing && (selectedItem?.id || (goalView ? work.goal?.id : taskOverview || projectsView ? project?.id : selected?.id));
   useEffect(() => {
     if (!visibleWorkId || app.view !== 'work' || !app.chatSplitOpen || !app.chatSource || app.chatLoading) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
@@ -424,7 +448,7 @@ export function Work({ app }: { app: AppModel }) {
     if (latest) void app.run(() => app.draftWorkMessage(`一起看看 ${workDraftLink(title, latest.id)} 的执行情况。`, latest.sceneId));
   };
   const discussItem = (item: WorkItem) => {
-    const { stage } = item;
+    const stage = workActionStage(item);
     const { draft } = beingTaskActions[stage];
     const execution = stage === 'done' && item.acceptedDeliveryVersion
       ? item.executions?.find(row => row.deliveryVersion === item.acceptedDeliveryVersion) : item.executions?.at(-1);
@@ -458,7 +482,12 @@ export function Work({ app }: { app: AppModel }) {
         {conversation.slice(historyStart, historyEnd).map(({ task, steps }, index) => {
           const input = task.userMessage || steps.find(step => step.kind === 'started')?.input || task.brief;
           const firstRunId = historyStart + index === 0 ? selected?.id : undefined;
-          return <WorkTurn key={task.id} task={task} steps={steps} request={workTurnRequest(input, conversationItem, firstRunId, work.goals)} detail={!work.detailLoading} endpoint={endpoint} onPlace={openPlace} />;
+          return <Fragment key={task.id}>
+            {task.workBinding?.taskId && <button type="button" className={styles.loadHistory} onClick={() => openPlace({ view: 'work', id: task.workBinding!.taskId })}>
+              {task.workBinding.taskTitle || '查看关联任务'}
+            </button>}
+            <WorkTurn task={task} steps={steps} request={workTurnRequest(input, task.workBinding ? undefined : conversationItem, firstRunId, work.goals)} detail={!work.detailLoading} endpoint={endpoint} onPlace={openPlace} />
+          </Fragment>;
         })}
         {work.resultTurnId && <button className={styles.loadHistory} onClick={() => {
           work.resultTurnId = ''; followBottom.current = true; work.changed();
@@ -528,14 +557,43 @@ export function Work({ app }: { app: AppModel }) {
       {work.connectionNotice && <p role="status" className={styles.hint}>{work.connectionNotice}</p>}
     </div>
   </div> : null;
-  return <div className={styles.work} ref={rootRef} onKeyDown={event => {
+  const openPlanSource = (source: import('../../../shared/work').WorkChatSource) => void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
+  const draftPlanReference = (title: string, id: string) => void app.run(() => app.draftWorkMessage(workDraftLink(title, id), undefined, true));
+  const taskManager = <WorkItemsPanel key={work.endpoint} work={work} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
+    beingAction={selectedItem && { label: beingTaskActions[workActionStage(selectedItem)].label, open: () => discussItem(selectedItem) }}
+    plan={planWithBeing} draft={draftPlanReference} openSource={openPlanSource} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={taskMenuProps}
+    shareStatus={item => setSharing({ itemId: item.id, endpoint })}
+    inConversation={managedChat} showDetails={showTaskDetails} compactProperties={workWidth - (compact || !sidebarOpen ? 0 : sidebarWidth) - 56 < 760 || managedChat}
+    closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />;
+  const togglePlanChat = () => {
+    const popup = splitPopover.current;
+    splitPopover.current = undefined;
+    app.toggleChatSplit();
+    if (popup) requestAnimationFrame(() => {
+      if (!popup.element.isConnected) return;
+      if (!popup.element.matches(':popover-open')) popup.element.showPopover();
+      if (popup.focus?.isConnected) popup.focus.focus({ preventScroll: true });
+    });
+  };
+  return <div className={styles.work} ref={rootRef} onPointerDownCapture={event => {
+    if (!(event.target instanceof Element) || !event.target.closest('#toggle-split-chat')) return;
+    const element = rootRef.current?.querySelector<HTMLElement>(`.${styles.taskPropertyPopover}:popover-open`);
+    const active = document.activeElement;
+    splitPopover.current = element ? {
+      element, ...(active instanceof HTMLElement && element.contains(active) && { focus: active }),
+    } : undefined;
+  }} onKeyDown={event => {
+    if (event.key.toLowerCase() === 'n' && (event.metaKey || event.ctrlKey) && event.shiftKey && allTasks && endpoint && !work.quickTask?.open) {
+      event.preventDefault();
+      work.openQuickTask();
+    }
     if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented) {
       event.preventDefault();
       dismissSidebar();
     }
   }}>
     <header className={styles.header}>
-      {endpoint && sidebarAvailable && <IconButton ref={sidebarToggle} className={styles.sidebarToggle} label={sidebarOpen ? '收起工作侧栏' : '展开工作侧栏'}
+      {endpoint && <IconButton ref={sidebarToggle} className={styles.sidebarToggle} label={sidebarOpen ? '收起工作侧栏' : '展开工作侧栏'}
         aria-expanded={sidebarOpen} aria-controls="work-session-navigation" onClick={() => {
           if (compact) {
             if (sidebarOverlay) dismissSidebar();
@@ -547,18 +605,16 @@ export function Work({ app }: { app: AppModel }) {
         }}><Icon name="panel-expand" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       {inDetail && <IconButton label="返回工作列表" onClick={() => work.back()}><Icon name="back" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       <div className={styles.breadcrumb}>
-        {endpoint && (rootOverview ? <nav className={styles.viewSwitch} aria-label="目标与任务">
-          <button type="button" aria-pressed={goalView} onClick={() => { if (!goalView) navigateSidebar(() => work.openGoals()); }}>目标</button>
-          <button type="button" aria-pressed={taskOverview} onClick={() => { if (!taskOverview) navigateSidebar(() => work.selectProject('')); }}>任务</button>
-        </nav> : <>
-          <button type="button" className={styles.workspaceLabel} aria-label="返回 Work 目标" onClick={() => navigateSidebar(() => work.openGoals())}>Work</button>
-          <Icon className={styles.breadcrumbArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        {endpoint && !rootOverview && <>
+          <button type="button" className={styles.workspaceLabel} aria-label="返回 All Tasks" onClick={() => navigateSidebar(() => work.openAllTasks())}>Plan</button>
+          {(!selectedItem || selected || ancestors.length > 0) && <Icon className={styles.breadcrumbArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />}
           {!!ancestors.length && <nav className={styles.headerPath} aria-label="上级位置">{breadcrumbLinks}</nav>}
           {!work.importing && headingExecutor !== undefined && <WorkExecutorMark executor={headingExecutor} />}
-        </>)}
-        <h1 id="view-title" className={endpoint && rootOverview ? styles.srOnly : undefined} ref={headingRef} tabIndex={-1} title={endpoint ? paneTitle : undefined}>{endpoint ? paneTitle : 'Work'}</h1>
+        </>}
+        <h1 id="view-title" className={selectedItem && !selected ? styles.recordBreadcrumbTitle : undefined} ref={headingRef} tabIndex={-1} title={endpoint ? paneTitle : undefined}>{endpoint ? paneTitle : 'Plan'}</h1>
       </div>
       <div className={styles.headerActions}>
+        {allTasks && work.taskView === 'all' && <WorkSavedViewControls key={work.endpoint} work={work} />}
         {endpoint && selected && (!managing || managedChat) && !work.importing && !work.creating &&
           <IconButton className={styles.refreshSession} label="刷新会话状态" title={work.refreshingSession ? '正在刷新会话状态…' : undefined}
             aria-busy={work.refreshingSession} aria-disabled={work.refreshingSession} onClick={() => void work.refresh({ session: true }).then(() => {
@@ -569,12 +625,15 @@ export function Work({ app }: { app: AppModel }) {
             }).catch(app.toastError)}>
             <Icon name="lucide-refresh-cw" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </IconButton>}
-        {endpoint && taskOverview && <div className={styles.taskActions}>
+        {endpoint && allTasks && <button type="button" className={styles.primaryButton} title="New Task · ⌘⇧N" aria-keyshortcuts="Meta+Shift+N Control+Shift+N" aria-haspopup="dialog" onClick={() => work.openQuickTask()}>
+          <Icon name="chat-plus" width="16" height="16" />New Task
+        </button>}
+        {endpoint && taskOverview && !allTasks && <div className={styles.taskActions}>
           <IconButton label="让 Being 安排" className={`${styles.delegate} ${styles.primaryButton}`} onClick={() => void delegate()}>
             <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>让 Being 安排</span>
           </IconButton>
         </div>}
-        {endpoint && !work.importing && <>
+        {endpoint && !work.importing && !focusView && <>
           <IconButton className={styles.displayTrigger} label="更多工作操作" popoverTarget="work-display-settings" aria-haspopup="dialog"><Icon name="chat-more" width="17" height="17" /></IconButton>
           <div id="work-display-settings" className={styles.displayMenu} popover="auto" role="dialog" aria-label="更多工作操作"
             onToggle={event => {
@@ -588,12 +647,18 @@ export function Work({ app }: { app: AppModel }) {
             </button>}
             {linkedItem && <button type="button" onClick={() => work.select(linkedItem.id)}>打开所属任务</button>}
             {managedChat && <button type="button" onClick={() => work.select(selectedItem.id)}>查看任务详情</button>}
+            {selectedItem && taskRecordActions(selectedItem).map(action => <button type="button" key={action.label} onClick={action.run}>
+              <Icon name={action.icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{action.label}
+            </button>)}
             {selected && <button type="button" disabled={work.detailLoading} onClick={conversationItem ? () => void app.run(() => discussItem(conversationItem)) : share}>
               <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              {conversationItem ? beingTaskActions[conversationItem.stage].label : '与 Being 一起看'}
+              {conversationItem ? beingTaskActions[workActionStage(conversationItem)].label : '与 Being 一起看'}
+            </button>}
+            {allTasks && <button type="button" onClick={() => void delegate()}>
+              <Icon name="rail-chat" width="16" height="16" />让 Being 安排
             </button>}
             {taskOverview && <button type="button" aria-haspopup="dialog" onClick={() => work.createItem()}>
-              <Icon name="chat-plus" width="16" height="16" />手动新建任务
+              <Icon name="chat-plus" width="16" height="16" />{allTasks ? '新建任务（高级）' : '手动新建任务'}
             </button>}
             {overview ? !project?.goalId && <button type="button" onClick={() => navigateSidebar(() => work.startNew(project?.id))}>
               <Icon name="chat-plus" width="16" height="16" />新建执行会话
@@ -605,6 +670,7 @@ export function Work({ app }: { app: AppModel }) {
             </button>}
             <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}><Icon name="chat-download" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />导入 / 同步</button>
             <button type="button" onClick={() => app.openWorkAgentSettings()}><Icon name="lucide-sliders-horizontal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />执行器连接</button>
+            <button type="button" onClick={() => app.openPlanSettings()}><Icon name="menu-settings" width="16" height="16" />Plan 设置</button>
             <button type="button" onClick={openCanvas}><Icon name="composer-subagent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />任务编排</button>
             {work.panel !== 'results' && <button type="button" onClick={() => navigateSidebar(() => work.openPanel('results'))}><Icon name="rail-mail" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />工作结果{unread > 0 && <small>{unread} 未读</small>}</button>}
           </div>
@@ -615,30 +681,53 @@ export function Work({ app }: { app: AppModel }) {
           onClick={() => managedChat ? setDetailsItemId(showTaskDetails ? '' : selectedItem.id) : setShowProperties(!showProperties)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M16 4v16" /></svg>
         </IconButton>}
-        <SplitChatToggle expanded={app.chatSplitOpen} onToggle={app.toggleChatSplit} icon="rail-chat" />
-        <IconButton label="关闭 Work" onClick={app.closePlace}><Icon name="chat-close" width="17" height="17" /></IconButton>
+        <SplitChatToggle expanded={app.chatSplitOpen} onToggle={togglePlanChat} icon="rail-chat" subject="Being" showLabel />
+        <IconButton label="关闭 Plan" onClick={app.closePlace}><Icon name="chat-close" width="17" height="17" /></IconButton>
       </div>
     </header>
     {!!ancestors.length && <nav className={styles.compactPath} aria-label="上级位置">{breadcrumbLinks}</nav>}
-    {(work.error || work.syncError || navigationError) && <div className={styles.error} role="alert">{work.error || work.syncError || navigationError}<button onClick={() => { work.error = ''; void work.refresh(); }}>重试</button></div>}
+    {(work.error || !allTasks && work.syncError || navigationError) && <div className={styles.error} role="alert">{work.error || work.syncError || navigationError}<button onClick={() => { work.error = ''; void work.refresh(); }}>重试</button></div>}
     {!endpoint ? <div className={styles.empty}><h2>连接 Being，开始工作</h2><button onClick={() => app.showSettings()}>连接 Being</button></div> : <div className={styles.columns} data-compact={compact}>
       <WorkspaceDrawer as="aside" ref={sidebarRef} edge="left" open={sidebarOpen} id="work-session-navigation" className={styles.sidebar} aria-label="工作导航"
         style={compact ? undefined : { width: sidebarWidth, flexBasis: sidebarWidth }}>
         <div className={styles.sidebarContent}>
           <nav className={styles.filters} aria-label="工作视图">
-            {!rootOverview && <>
-              <button type="button" aria-pressed={goalView} onClick={() => navigateSidebar(() => work.openGoals())}>
-                <Icon name="rail-goal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>目标</span>
-              </button>
-              <button type="button" onClick={() => navigateSidebar(() => work.selectProject(''))}>
-                <Icon name="rail-work" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>全部任务</span>
-              </button>
-            </>}
+            <button type="button" aria-pressed={allTasks && work.taskView === 'all' && !work.savedViewId} onClick={() => navigateSidebar(() => work.openAllTasks())}>
+              <Icon name="rail-work" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>All Tasks</span>
+            </button>
+            <button type="button" aria-pressed={allTasks && work.taskView === 'today'} onClick={() => navigateSidebar(() => work.openTaskView('today'))}>
+              <Icon name="chat-clock" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>Today</span>
+            </button>
+            <button type="button" aria-pressed={focusView} onClick={() => navigateSidebar(() => work.openPanel('focus'))}>
+              <Icon name="rail-pin" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>Focus</span>
+              {!!work.snapshot?.focusCount && <small aria-label={work.snapshot.focusCount + ' 个待答问题'}>{work.snapshot.focusCount}</small>}
+            </button>
+            <button type="button" aria-pressed={projectsView} onClick={() => navigateSidebar(() => work.openProjects())}>
+              <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>Projects</span>
+            </button>
+            <button type="button" aria-pressed={goalView} onClick={() => navigateSidebar(() => work.openGoals())}>
+              <Icon name="rail-goal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>目标</span>
+            </button>
+          </nav>
+          <details className={styles.savedViews} open={work.panel === 'sessions' || work.panel === 'results' || undefined}>
+            <summary>执行与结果{unread > 0 && <small> · {unread} 未读</small>}</summary>
+            <nav className={styles.filters} aria-label="执行与结果">
+            <button type="button" aria-pressed={work.panel === 'sessions' && !work.importing} onClick={() => navigateSidebar(() => work.openPanel('sessions'))}>
+              <Icon name="chat-clock" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>执行记录</span>
+            </button>
             <IconButton label="工作结果" title={unread ? `工作结果 · ${unread} 未读` : '工作结果'} aria-pressed={work.panel === 'results' && !work.importing} onClick={() => navigateSidebar(() => work.openPanel('results'))}>
               <Icon name="rail-mail" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" />
               <span>工作结果</span>{unread > 0 && <small className={styles.unreadCount}>{unread}</small>}
             </IconButton>
-          </nav>
+            </nav>
+          </details>
+          {work.savedViews.length > 0 && <details className={styles.savedViews} open>
+            <summary>Views</summary>
+            <nav aria-label="已保存的视图" className={styles.filters}>
+              {work.savedViews.map(view => <button type="button" key={view.id} aria-pressed={allTasks && view.id === work.savedViewId}
+                onClick={() => navigateSidebar(() => work.openSavedView(view.id))}>{view.name}</button>)}
+            </nav>
+          </details>}
           <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id}
             adding={work.addingProject} add={() => void work.addProject(app.api).catch(app.toastError)}
             selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
@@ -648,23 +737,25 @@ export function Work({ app }: { app: AppModel }) {
       </WorkspaceDrawer>
       {compact && sidebarOpen && <button className={styles.sidebarBackdrop} tabIndex={-1} aria-hidden="true" onClick={dismissSidebar} />}
       <section className={styles.detail} aria-label="工作对话" inert={compact && sidebarOpen}>
-        {work.loading && !work.snapshot && (!goalView || work.goalId) ? <div className={styles.empty}><p role="status">正在读取 Work…</p></div>
-          : goalView ? <WorkGoalsPanel key={work.endpoint + work.goalId} work={work} projects={projectGroups}
+        {receipt && <WorkCreationReceipt key={receipt.id} title={receipt.title} label="查看任务"
+          open={() => work.select(receipt.id)} dismiss={() => { work.quickTaskReceipt = undefined; work.changed(); }} />}
+        {work.loading && !work.snapshot && !allTasks && !selectedItem && (!goalView || work.goalId) ? <div className={styles.empty}><p role="status">正在读取 Plan…</p></div>
+          : focusView ? <WorkFocusPanel key={work.endpoint} work={work} openSource={openPlanSource} openPlace={openPlace} />
+          : goalView ? <WorkGoalsPanel key={work.endpoint} work={work} projects={projectGroups}
             api={app.api} beingId={beingId} beingName={town.displayName?.trim() || beingId || 'Being'}
             discussDecision={item => void app.run(() => app.draftWorkMessage(
               beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
             discussDecisions={() => void app.run(() => app.draftWorkMessage('/work 帮我看看各项目待审核和已阻塞的任务，哪些需要我决定？'))}
-            addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
+            addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} draft={draftPlanReference} openSource={openPlanSource} openCanvas={openCanvas}
             delegate={project => void delegate(project)} toastError={app.toastError} />
+          : projectsView ? <WorkProjectsPanel key={work.endpoint} work={work}
+            openUrl={url => void app.api.openBrowser(url)} copyLink={id => copy(`beings://work/${id}`, '项目链接')} draft={draftPlanReference} openSource={openPlanSource} delegate={() => void delegate()} />
           : artifactsView && !work.importing ? <WorkArtifactsPanel artifacts={artifacts} tasks={work.snapshot?.tasks || []}
+            deliveries={work.snapshot?.formalDeliveries} openTask={id => work.select(id)}
             openSource={(taskId, resultId) => work.select(taskId, resultId)} />
           : managing ? <div className={styles.sessionLayout}>
           {managedChat && sessionChat}
-          <WorkItemsPanel key={work.endpoint} work={work} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
-            beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
-            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={taskMenuProps}
-            shareStatus={item => setSharing({ itemId: item.id, endpoint })}
-            inConversation={managedChat} showDetails={showTaskDetails} closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />
+          {taskManager}
         </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>
           {project && <p className={styles.overviewDirectory}><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{project.directory}</p>}
           <div className={styles.sessionFilters}>
@@ -712,6 +803,7 @@ export function Work({ app }: { app: AppModel }) {
         </WorkspaceDrawer>}</div>}
       </section>
     </div>}
+    {endpoint && <WorkNewTask app={app} />}
     {sharingItem && <WorkStatusShareDialog key={sharingItem.id} item={sharingItem} self={app.town.live?.beingId}
       close={() => setSharing(undefined)} prepare={(recipient, content) => prepareStatusShare(sharingItem, recipient, content)} />}
     {orchestration?.endpoint === endpoint && orchestration.targetId === planningTarget?.id && <WorkOrchestration key={endpoint} target={planningTarget} work={work} initialProjectId={orchestration.projectId}

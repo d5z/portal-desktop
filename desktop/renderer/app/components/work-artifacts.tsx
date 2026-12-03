@@ -4,6 +4,8 @@ import { FileTypeIcon } from '../../shared/components/file-type-icon';
 import { LocalFileLink } from '../../shared/components/local-file-link';
 import { Icon } from '../../shared/icons/icon';
 import styles from './work.module.scss';
+import { WorkDeliverySummaryList } from './work-delivery-review';
+import type { WorkDeliverySummary } from '../../../shared/work-review';
 
 const deliveryTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -16,14 +18,17 @@ export function WorkArtifactFile({ file }: { file: WorkRecentArtifact['file'] })
   </div>;
 }
 
-export function WorkArtifactsPanel({ artifacts, tasks, openSource }: {
+export function WorkArtifactsPanel({ artifacts, tasks, openSource, deliveries, openTask }: {
   artifacts: WorkRecentArtifact[];
   tasks: SceneTask[];
   openSource: (taskId: string, resultId: string) => void;
+  deliveries?: WorkDeliverySummary[];
+  openTask: (taskId: string) => void;
 }) {
   const sourceIds = new Set(tasks.map(task => task.id));
 
   return <section className={styles.artifactPanel} aria-label="产物列表">
+    <WorkDeliverySummaryList rows={deliveries} open={openTask} />
     {!!artifacts.length && <header className={styles.collectionHeading}><h2>最近产物 <small>{artifacts.length} 个文件</small></h2></header>}
     {artifacts.length ? <table className={styles.artifactTable} aria-label="最近交付的产物" role="table">
       <thead role="rowgroup">
@@ -47,6 +52,6 @@ export function WorkArtifactsPanel({ artifacts, tasks, openSource }: {
           <td role="cell" className={styles.artifactTime}><time dateTime={new Date(at).toISOString()}>{deliveryTime.format(at)}</time></td>
         </tr>)}
       </tbody>
-    </table> : <div className={styles.empty}><h2>暂无产物</h2><p>任务交付的文件会显示在这里。</p></div>}
+    </table> : !deliveries?.length && <div className={styles.empty}><h2>暂无产物</h2><p>任务交付的文件会显示在这里。</p></div>}
   </section>;
 }

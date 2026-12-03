@@ -87,13 +87,14 @@ export class CodexAdapter implements AgentAdapter {
   private active = new Map<string, string>();
   private starting = new Set<string>();
   private binary = '';
+  private pagedTurns = true;
   private summaries = new Map<string, { updatedAt: number; status: SceneTask['status']; turnId?: string }>();
   constructor(private candidates = [process.env.TOWN_CODEX_CLI, '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex', ...((process.env.PATH || '').split(path.delimiter).map(dir => path.join(dir, process.platform === 'win32' ? 'codex.exe' : 'codex')))].filter((x): x is string => !!x)) {
     const fileChanges = new Map<string, unknown>();
     const pending = new Map<string | number, { turn: string; controller: AbortController }>();
     this.rpc.closed = () => {
       for (const request of pending.values()) request.controller.abort();
-      fileChanges.clear(); this.connecting = undefined; this.active.clear();
+      fileChanges.clear(); this.connecting = undefined; this.active.clear(); this.pagedTurns = true;
     };
     this.rpc.notification = (method, params) => {
       if (method === 'item/started' && params.item.type === 'fileChange' &&
@@ -219,8 +220,7 @@ export class CodexAdapter implements AgentAdapter {
     await Promise.all(threads.filter(thread => selectedIds.has(thread.id)).map(async thread => {
       const previous = this.summaries.get(thread.id);
       if (previous?.updatedAt === thread.updatedAt && previous.status !== 'running' && previous.status !== 'unknown' && !this.active.has(thread.id)) return;
-      const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', { threadId: thread.id, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded' });
-      const turn = page.data[0];
+      const turn = (await this.readTurns(thread.id, true)).at(-1);
       this.summaries.set(thread.id, { updatedAt: thread.updatedAt, status: codexTurnStatus(turn, thread.status.type), turnId: turn?.id });
     }));
     return { projects: projects.flatMap(p => p.roots.map((root, index) => ({ id: `codex_project_${p.id}_${index}`, nativeId: p.id, executor: this.id, name: p.name, directory: root.path, createdAt: p.createdAt * 1000 }))),
@@ -237,13 +237,28 @@ export class CodexAdapter implements AgentAdapter {
   async read(id: string) {
     await this.connectRPC();
     const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
-    const turns: Turn[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: { data: Turn[]; nextCursor: string | null } = await this.rpc.request('thread/turns/list', { threadId: id, limit: 100, sortDirection: 'asc', itemsView: 'full', cursor });
-      turns.push(...page.data); cursor = page.nextCursor;
-    } while (cursor);
-    return codexDetail({ ...thread, turns });
+    return codexDetail({ ...thread, turns: await this.readTurns(id) });
+  }
+  private async readTurns(id: string, latest = false): Promise<Turn[]> {
+    if (this.pagedTurns) {
+      try {
+        const turns: Turn[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: { data: Turn[]; nextCursor: string | null } = await this.rpc.request('thread/turns/list', {
+            threadId: id, limit: latest ? 1 : 100, sortDirection: latest ? 'desc' : 'asc', itemsView: latest ? 'notLoaded' : 'full', cursor,
+          });
+          turns.push(...page.data);
+          cursor = page.nextCursor;
+        } while (!latest && cursor);
+        return turns;
+      } catch (error) {
+        if (!(error instanceof AgentError) || !error.body || !/^\{"code":-32601[,}]/.test(error.body)) throw error;
+        this.pagedTurns = false;
+      }
+    }
+    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id, includeTurns: true });
+    return latest ? thread.turns.slice(-1) : thread.turns;
   }
   async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());

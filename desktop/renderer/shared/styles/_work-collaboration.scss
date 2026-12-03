@@ -1,0 +1,93 @@
+.work-collaboration-receipt {
+  border: 1px solid var(--line, var(--border, currentcolor));
+  border-radius: 8px;
+  color: inherit;
+  display: grid;
+  font-size: 13px;
+  gap: 6px;
+  margin-block: 8px;
+  min-width: 0;
+  padding: 12px;
+  text-align: start;
+}
+
+.work-collaboration-receipt :is(p, ul, fieldset) {
+  margin: 0;
+}
+
+.work-collaboration-receipt ul {
+  padding-inline-start: 18px;
+}
+
+.work-collaboration-receipt li + li {
+  margin-block-start: 8px;
+}
+
+.work-collaboration-receipt button {
+  background: transparent;
+  border: 1px solid var(--line, var(--border, currentcolor));
+  border-radius: 5px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 3px 8px;
+  width: fit-content;
+}
+
+.work-collaboration-receipt button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.work-collaboration-receipt label {
+  align-items: baseline;
+  display: flex;
+  gap: 6px;
+}
+
+.work-collaboration-receipt input:is([type='checkbox'], [type='radio']) {
+  margin: 0;
+}
+
+.work-collaboration-receipt fieldset {
+  border: 1px solid var(--line, var(--border, currentcolor));
+  border-radius: 6px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.work-collaboration-receipt input[type='text'] {
+  background: transparent;
+  border: 1px solid var(--line, var(--border, currentcolor));
+  border-radius: 5px;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  padding: 5px 8px;
+}
+
+.work-receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.work-receipt-actions:empty {
+  display: none;
+}
+
+.work-delegations {
+  flex-basis: 100%;
+  max-width: min(100%, 520px);
+}
+
+.work-schedule-form {
+  display: grid;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+.work-schedule-form label {
+  flex-wrap: wrap;
+}

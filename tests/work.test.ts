@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, realpath, writeFile, rm, symlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, realpath, writeFile, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
@@ -9,10 +10,47 @@ import { WorkItems } from '../desktop/main/portal/work-items';
 import { publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
 import { WorkModel, workThreads } from '../desktop/renderer/app/models/work';
 import type { SceneTask } from '../desktop/shared/types';
+import { defaultWorkTaskView, filterWorkTasks, localTaskDates } from '../desktop/renderer/app/models/work-task-view';
+import type { WorkItem } from '../desktop/shared/work';
 
 const rootTask: SceneTask = { id: 'sub_root', sceneId: 'scene-main', createdAt: 1, status: 'done', brief: 'Original work', session: 'default' };
 const childTask: SceneTask = { ...rootTask, id: 'sub_child', parentTaskId: 'sub_root', userMessage: 'Follow up', createdAt: 3 };
 afterEach(() => vi.unstubAllGlobals());
+
+it('reads a legacy directory project twice and preserves its source bytes during the first write', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-project-migration-')));
+  try {
+    const root = path.join(directory, 'project');
+    await mkdir(root);
+    const file = path.join(directory, createHash('sha256').update('one').digest('hex') + '.json');
+    const legacy = [{ id: 'proj_legacy', name: 'Original', directory: root, createdAt: 999, goalId: 'goal_historical', rules: { executor: 'codex' } }];
+    await writeFile(file, JSON.stringify(legacy));
+    const projects = new WorkProjects(directory);
+    const [migrated] = await projects.list('one');
+    expect(migrated).toEqual({ ...legacy[0], goalIds: ['goal_historical'] });
+    expect(await new WorkProjects(directory).list('one')).toEqual([migrated]);
+    const linked = await projects.relateGoal('one', migrated, 'goal_other', true, 'user');
+    expect(linked).toMatchObject({ id: 'proj_legacy', directory: root, goalId: 'goal_historical', goalIds: ['goal_historical', 'goal_other'] });
+    expect(JSON.parse(await readFile(file + '.pre-project-goal-views', 'utf8'))).toEqual(legacy);
+    expect(await new WorkProjects(directory).list('one')).toEqual([linked]);
+    expect(await new WorkProjects(directory).list('other')).toEqual([]);
+    await expect(projects.setGoal('one', linked, '')).rejects.toMatchObject({ status: 409 });
+    const blank = await projects.create('one', 'Unbound');
+    expect(directoryProject([blank], root)).toBeUndefined();
+    expect((await projects.registered('one')).map(row => row.id)).toEqual([linked.id]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('filters by stable project, goal, label and phase ID across property renames', () => {
+  const base: WorkItem = { id: 'work_1', title: 'Original', description: '', stage: 'todo', phaseId: 'phase_review', labels: ['Old name'],
+    labelIds: ['label_1'], goalIds: ['goal_1'], projectId: 'proj_1', executor: '', dueDate: '', parentId: '', priority: 'none', createdAt: 1, updatedAt: 1, runIds: [], artifacts: [], notes: [] };
+  const options = { ...defaultWorkTaskView('all'), filters: { project: ['proj_1', 'proj_2'], goal: ['goal_1'], label: ['label_1'], phase: ['phase_review'] } };
+  const items = [{ ...base, title: 'Renamed', labels: ['New name'] },
+    { ...base, id: 'work_2', title: 'Other project', projectId: 'proj_2' },
+    { ...base, id: 'work_3', title: 'References alone', projectId: 'proj_3', referenceProjectIds: ['proj_1'] },
+    { ...base, id: 'work_4', title: 'No direct Goal', goalIds: [] }];
+  expect(filterWorkTasks(items, 'all', options, localTaskDates()).map(row => row.id)).toEqual(['work_1', 'work_2']);
+});
 
 it('collects a receipt for a completed native turn while a later turn is running', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-native-receipt-'));
@@ -311,7 +349,7 @@ it('persists projects per Being and assigns work to the closest actual directory
     expect(directoryProject([project], path.join(root, 'product-other'))).toBeUndefined();
     const imported = { id: 'codex_project_native_0', nativeId: 'native', executor: 'codex', name: 'Native project', directory: path.join(root, 'product-other'), createdAt: 1 };
     const linked = await projects.setGoal('one', imported, 'goal_one');
-    expect(await new WorkProjects(path.join(root, 'records')).list('one')).toContainEqual({ ...imported, goalId: 'goal_one' });
+    expect(await new WorkProjects(path.join(root, 'records')).list('one')).toContainEqual({ ...imported, goalId: 'goal_one', goalIds: ['goal_one'] });
     expect(await projects.registered('one')).toEqual([project, nested]);
     await expect(projects.setGoal('one', imported, 'goal_two')).rejects.toMatchObject({ status: 409 });
     const registered = await projects.add('one', { directory: imported.directory });

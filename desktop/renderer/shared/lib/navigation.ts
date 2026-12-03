@@ -3,7 +3,7 @@ import { workStages, type WorkStage } from '../../../shared/work';
 
 export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: 'Work' } as const;
 export type PlaceView = keyof typeof placeNames;
-export interface PlaceTarget { view: PlaceView; id?: string }
+export interface PlaceTarget { view: PlaceView; id?: string; deliveryVersion?: string }
 type WorkDraftAction = { kind: 'read' | 'project' | 'plan' | 'continue' } | { kind: 'run' | 'result' | 'accept' | 'assign' | 'share'; value: string } | { kind: 'stage'; value: WorkStage };
 export const isWorkProjectId = (id: string) => /^(?:proj_|codex_project_|deepseek_project_)[a-zA-Z0-9_-]{1,160}$/.test(id);
 
@@ -25,7 +25,7 @@ export function workDraftReference(raw: string): (WorkDraftAction & { id: string
   const session = /^(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}$/.test(id);
   const goal = /^goal_[0-9a-f-]{36}$/.test(id);
   if ((kind === 'plan' || kind === 'continue') && !encoded && (item || goal)) return { id, kind };
-  if (kind === 'read' && !encoded && (item || session || goal)) return { id, kind };
+  if (kind === 'read' && !encoded && (item || session || goal || isWorkProjectId(id))) return { id, kind };
   if (kind === 'run' && item && encoded && /^[a-zA-Z0-9-]{1,80}$/.test(encoded)) return { id, kind, value: encoded };
   if (kind === 'stage' && item && encoded && Object.hasOwn(workStages, encoded)) return { id, kind, value: encoded as WorkStage };
   if ((kind === 'assign' || kind === 'share') && item && encoded?.startsWith('t_') && validTownIdentity(encoded)) return { id, kind, value: encoded };
@@ -43,7 +43,10 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
   if (!value || typeof value !== 'object') return false;
   const target = value as PlaceTarget;
   if (!Object.hasOwn(placeNames, target.view)) return false;
-  if (target.view === 'work') return target.id === undefined || typeof target.id === 'string' && (isWorkProjectId(target.id) || workTaskReferences(target.id)[0]?.id === target.id);
+  if (target.deliveryVersion !== undefined && (target.view !== 'work' || typeof target.id !== 'string' || !/^work_[0-9a-f-]{36}$/.test(target.id) ||
+    typeof target.deliveryVersion !== 'string' || !/^[0-9a-f-]{36}$/.test(target.deliveryVersion))) return false;
+  if (target.view === 'work') return target.id === undefined || typeof target.id === 'string' &&
+    (isWorkProjectId(target.id) || /^view_[0-9a-f-]{36}$/.test(target.id) || workTaskReferences(target.id)[0]?.id === target.id);
   if (target.id === undefined) return true;
   if (typeof target.id !== 'string') return false;
   return target.view === 'firesides' ? /^\d{1,16}$/.test(target.id) :
@@ -52,6 +55,8 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
 // Only established Town read routes become desktop destinations. Other links stay links.
 export function placeFromURL(raw: string): PlaceTarget | null {
   if (raw.startsWith('beings://work/')) {
+    const delivery = /^beings:\/\/work\/(work_[0-9a-f-]{36})#delivery=([0-9a-f-]{36})$/.exec(raw);
+    if (delivery) return { view: 'work', id: delivery[1], deliveryVersion: delivery[2] };
     const target = { view: 'work', id: workDraftReference(raw)?.id || raw.slice('beings://work/'.length) };
     return validPlaceTarget(target) ? target : null;
   }

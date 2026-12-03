@@ -130,7 +130,7 @@ export async function runBookExchange({
     return '签到暂缓，指南已经开始。';
   });
   await checkpoint(transcript.at(-1).message, ['blocked', 'in_progress', 'backlog']);
-  assert((await callWork('attention')).some((row) => row.id === sign.id));
+  assert(!(await callWork('attention')).some((row) => row.id === sign.id), 'a manual phase does not create an execution blocker');
   await say('一楼入口签到。海报不用做了。', async () => {
     await update(sign, { stage: 'todo', specification: '在一楼入口签到、领换书签。' });
     checkin = await run(sign);
@@ -243,7 +243,7 @@ export async function runBookExchange({
   await page.reload();
   await showGoal();
   await checkpoint('这版可以，结项。', ['done', 'done', 'cancelled']);
-  await board.getByRole('region', { name: '目标总览' }).getByText('已完成', { exact: true }).waitFor();
+  await board.getByRole('region', { name: '目标总览' }).getByText('已达成', { exact: true }).waitFor();
   await board
     .getByRole('region', { name: '目标总览' })
     .getByText('2 项已完成 · 1 项已取消', { exact: true })

@@ -40,15 +40,15 @@ export function WorkPlanLoading() {
   </section>;
 }
 
-export function WorkPlan({ plan, prepare, send, manual = false, available, scope }: {
+export function WorkPlan({ plan, prepare, send, manual = false, available, scope, proposalSeq, submitted }: {
   plan: Plan; scope?: () => string; prepare?: (message: string) => void | Promise<void>; send?: (message: string) => Promise<void>;
-  manual?: boolean; available?: string[];
+  manual?: boolean; available?: string[]; proposalSeq?: number; submitted?: boolean;
 }) {
   const [fullSummary, setFullSummary] = useState(false);
   const [editingOverview, setEditingOverview] = useState(false);
   const [title, setTitle] = useState(plan.title);
   const [summary, setSummary] = useState(plan.summary);
-  const [steps, setSteps] = useState(() => plan.steps.map(step => ({ ...step, included: true })));
+  const [steps, setSteps] = useState(() => plan.steps.map(step => ({ ...step, included: manual })));
   const [criteria, setCriteria] = useState<Criterion[]>(() => (plan.criteria || []).map(c => typeof c === 'string' ? { title: c } : c));
   const [editor, setEditor] = useState<RowEditor>();
   const [canvas, setCanvas] = useState(false);
@@ -70,20 +70,21 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
   const missing = included.find(s => s.after && !steps[s.after - 1].included);
   const valid = !!title.trim() && (!steps.length || included.length > 0) && !missing && included.every(s => s.title.trim() && s.instruction.trim());
   const incompleteGoal = !manual && plan.kind === 'goal' && (!summary.trim() || !steps.length || !criteria.some(c => c.title.trim()));
-  const sent = receipt === '已发给 Being';
+  const sent = !!submitted || receipt === '已提交，等待工作回执';
   const question = plan.questions[tab];
   const answered = answers.filter(answer => answer.value.trim()).length;
   const answerQuestion = (value: string, custom: boolean) => setAnswers(answers.map((answer, i) => i === tab ? { value, custom } : answer));
   const names = { ...executors, ...Object.fromEntries([...steps.map(s => s.executor), ...(available || [])].filter(id => id && !executors[id]).map(id => [id, id])) };
   const submit = async (direct: boolean) => {
     const accept = direct ? send : prepare;
-    if (!accept || !valid || busy || (direct && receipt === '已发给 Being')) return;
+    if (!accept || !valid || busy || sent) return;
+    const discussion = !direct && !send && !manual;
     const decisions = plan.questions.map((q, i) => [q.question, q.detail, '可选：' + q.options.join(' ／ '),
       !answers[i].value.trim() ? '已跳过' : (answers[i].custom ? '自定义：' : '已选：') + answers[i].value.trim()].filter(Boolean).join('\n'));
     const stepText = (s: Step, i: number) =>
       `${i + 1}. ${s.title}｜${names[s.executor]}｜${s.after ? '等待步骤 ' + s.after : '可独立开始'}\n${s.instruction}`;
     const reference = scope?.();
-    const message = [incompleteGoal ? `/work 请为目标「${title.trim()}」补全预期成果、可派发的任务、依赖与验收标准，返回完整计划供我确认。${reference || ''}` : reference ? `/work 我已确认 ${reference} 的执行编排：${title.trim()}`
+    const message = [discussion ? `围绕这份草案继续讨论「${title.trim()}」。${reference || ''} 请把可单独采纳的变更做成建议供我选择。` : incompleteGoal ? `/work 请为目标「${title.trim()}」补全预期成果、可派发的任务、依赖与验收标准，返回完整计划供我确认。${reference || ''}` : reference ? `/work 我已确认 ${reference} 的执行编排：${title.trim()}`
       : '/work 我已确认以下' + kind + '方案，请按此创建：' + title.trim(), reference && '【编排对象】\n' + kind, standalone ? '【任务交付】\n' + (summary.trim() || title.trim()) : summary.trim(),
       decisions.length && '【范围选择】\n' + decisions.join('\n\n'),
       !standalone && '【纳入的步骤】\n' + (steps.length ? steps.flatMap((s, i) => s.included ? [stepText(s, i)] : []).join('\n\n') : '由 Being 根据预期结果安排。'),
@@ -93,13 +94,14 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
         c.detail, c.evidence && '通过条件：' + c.evidence,
       ].filter(Boolean).join('\n')).join('\n\n'), note.trim() && '【执行约束与补充说明】\n' + note.trim(),
       reviewer && '【审核方式】\n' + (reviewer === 'human' ? '人工审核' : reviewer === 'being' ? 'Being 自动验收' : names[reviewer] || reviewer),
-      !incompleteGoal && '【执行方式】\n' + (start ? '按这个方案开工。' : '先建成待办，等我确认后再开工。')].filter(Boolean).join('\n\n');
+      !discussion && !incompleteGoal && '【执行方式】\n' + (start ? '按这个方案开工。' : '先建成待办，等我确认后再开工。'),
+      !discussion && !incompleteGoal && proposalSeq && '【原方案消息】\n' + proposalSeq].filter(Boolean).join('\n\n');
     setBusy(true);
     setError('');
     try {
       await accept(message);
       setScopeOpen(false);
-      setReceipt(direct ? '已发给 Being' : '已放入对话草稿');
+      setReceipt(direct ? '已提交，等待工作回执' : '已放入对话草稿');
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   };
@@ -249,12 +251,11 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
     {error && <p role="alert">{error}</p>}
     {receipt === '已放入对话草稿' && <small role="status">{receipt}</small>}
     <footer>{sent ? <>
-      <button type="button" onClick={() => setReceipt('')}>调整提交选项</button>
-      <span className={styles.sentReceipt} role="status"><Icon name="chat-check" width="15" height="15" />{receipt}</span>
-    </> : <>{!incompleteGoal && <label><input type="checkbox" disabled={busy || (!prepare && !send)} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
+      <span className={styles.sentReceipt} role="status"><Icon name="chat-check" width="15" height="15" />{submitted ? '已提交 · 请查看原回执' : receipt}</span>
+    </> : <>{send && !incompleteGoal && <label><input type="checkbox" disabled={busy || (!prepare && !send)} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
       {send && prepare && <button type="button" disabled={!!editor || !valid || busy || receipt === '已放入对话草稿'} onClick={() => void submit(false)}>放入草稿</button>}
       <button type="button" disabled={!!editor || !valid || busy || (!send && !prepare)} onClick={() => void submit(!!send)}>
-        {busy ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : '准备创建'}</button></>}</footer>
+        {busy ? '正在提交…' : !send ? '放入对话草稿' : incompleteGoal ? '让 Being 完善目标计划' : (start ? '创建并开工' : '创建' + kind)}</button></>}</footer>
     {manual && editor && <Dialog open onClose={() => setEditor(undefined)} className={styles.rowDialog}
       aria-label={editor.kind === 'step' ? '编辑执行步骤' : '编辑验收标准'}>{rowForm}</Dialog>}
   </section>;

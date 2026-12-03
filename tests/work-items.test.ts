@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -6,12 +7,92 @@ import os from 'node:os';
 import path from 'node:path';
 import { archiveWorkDeliveries } from '../desktop/main/portal/work-deliveries';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
-import { WorkItems } from '../desktop/main/portal/work-items';
+import { WorkItems, type WorkData } from '../desktop/main/portal/work-items';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
 import { submittedWorkSplits } from '../desktop/shared/work-split';
 import type { WorkItem, WorkItemFields } from '../desktop/shared/work';
+
+it('backs up legacy tasks and migrates twice without interpreting display stages as run facts', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-task-migration-'));
+  try {
+    const endpoint = 'migration-fixture';
+    const file = path.join(directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
+    const old: WorkData = { items: [], results: [], pending: [], since: 1 };
+    for (const [index, stage] of (['todo', 'done', 'cancelled', 'review', 'blocked', 'in_progress'] as const).entries()) {
+      old.items.push({ id: 'work_' + index, title: stage, description: '', stage, labels: ['Alpha', 'alpha'], projectId: '',
+        parentId: '', executor: '', priority: 'none', dueDate: '2026-12-02', createdAt: index + 1, updatedAt: index + 1,
+        runIds: stage === 'in_progress' ? ['agent_codex_existing'] : [], artifacts: [], notes: [],
+        ...(stage === 'done' && {
+          acceptedDeliveryVersion: 2, acceptedResultId: 'old-result', sourceSceneId: 'old-scene',
+          executions: [{ resultId: 'old-result', taskId: 'sub_existing', executor: 'internal', status: 'done', at: 2, planVersion: 1, deliveryVersion: 2 }],
+          stageHistory: [{ from: 'review', to: 'done', at: 3 }],
+        }),
+        ...(stage === 'in_progress' && { activeRun: { taskId: 'agent_codex_existing' },
+          executions: [{ resultId: 'prior-round', taskId: 'sub_prior', executor: 'internal', status: 'done', at: 3, planVersion: 1, deliveryVersion: 1 }],
+          wakeup: { id: 'old-rule', kind: 'at', status: 'armed', executor: 'codex', instruction: 'Follow up', at: 7000, sceneId: 'old-scene' } }),
+      });
+    }
+    await writeFile(file, JSON.stringify(old), { mode: 0o600 });
+    const one = await new WorkItems(directory).read(endpoint);
+    const two = await new WorkItems(directory).read(endpoint);
+    const three = await new WorkItems(directory).read(endpoint);
+    expect(three).toEqual(two);
+    expect(two).toEqual(one);
+    expect(JSON.parse(await readFile(file + '.pre-task-management', 'utf8'))).toEqual(old);
+    expect(one.items.map(item => [item.id, item.lifecycle, item.executionFact])).toEqual([
+      ['work_0', 'open', undefined], ['work_1', 'done', 'accepted'], ['work_2', 'cancelled', undefined],
+      ['work_3', 'open', undefined], ['work_4', 'open', undefined], ['work_5', 'open', 'running'],
+    ]);
+    expect(one.items[1]).toMatchObject({ acceptedDeliveryVersion: 2, acceptedResultId: 'old-result', sourceSceneId: 'old-scene',
+      executions: old.items[1].executions, stageHistory: old.items[1].stageHistory });
+    expect(one.items[3]).toMatchObject({ phaseId: 'review', labels: ['Alpha', 'alpha'] });
+    expect(new Set(one.items[3].labelIds).size).toBe(2);
+    expect(one.items[5]).toMatchObject({ dueDate: '2026-12-02', runIds: ['agent_codex_existing'], wakeup: old.items[5].wakeup });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('looks up a quick creation by its original ID and cannot repeat it across clients', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-create-receipt-'));
+  try {
+    let endpoint = 'first-being';
+    const readTasks = vi.fn();
+    const makeNetwork = () => {
+      const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+      network.readTasks = readTasks;
+      return network;
+    };
+    let network = makeNetwork();
+    const request = (resource: string, method = 'GET', data?: object) => network.handle(new Request(
+      'beings://desktop/api/work/items' + resource, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
+        body: data && JSON.stringify(data),
+      },
+    ));
+    const creationId = '15997df0-b538-4a61-8c4f-8b0476510f3f';
+    const item = { title: '周三取件', creationId };
+    const submitted = await Promise.all([request('', 'POST', item), request('', 'POST', item)]);
+    expect(submitted.map(response => response.status).sort()).toEqual([201, 409]);
+    network = makeNetwork();
+    const id = '/work_' + creationId;
+    const record = await (await request(id)).json();
+    expect(record).toMatchObject({ title: item.title, stage: 'todo', projectId: '', executor: '', runIds: [] });
+    expect(await (await request('')).json()).toEqual([record]);
+    expect((await request(id, 'PATCH', { planDate: '2026-02-30' })).status).toBe(400);
+    expect((await request(id, 'PATCH', { dueDate: '2026-12-02T00:00:00Z' })).status).toBe(400);
+    const dated = await request(id, 'PATCH', { dueDate: '2026-12-03', planDate: '2026-12-02' });
+    expect(await dated.json()).toMatchObject({ dueDate: '2026-12-03', planDate: '2026-12-02', runIds: [] });
+    endpoint = 'second-being';
+    expect((await request(id)).status).toBe(404);
+    endpoint = 'first-being';
+    expect((await request(id, 'DELETE')).ok).toBe(true);
+    expect((await request('', 'POST', item)).status).toBe(410);
+    expect(await (await request('')).json()).toEqual([]);
+    expect(readTasks).not.toHaveBeenCalled();
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 it('archives the declared output without capturing a parallel task or its reference page', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-parallel-files-')));
@@ -168,10 +249,12 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(followUp).toBe('增加标题搜索');
     expect((await request('work/items/batch', 'POST', { ids: [item.id], stage: 'done' })).status).toBe(409);
     const prematureCancel = await request('work/items/batch', 'POST', { ids: [item.id], stage: 'cancelled' });
-    expect(prematureCancel.status).toBe(409);
-    expect(await prematureCancel.text()).toContain('停止运行');
+    expect(prematureCancel.status).toBe(200);
+    expect((await prematureCancel.json())[0]).toMatchObject({ lifecycle: 'cancelled', executionFact: 'running' });
     await finish('<h1>新版议程</h1><input type="search">', true);
     const delivered: WorkItem = await (await request(`work/items/${item.id}`)).json();
+    expect(delivered).toMatchObject({ lifecycle: 'cancelled', executionFact: 'review' });
+    expect((await request(`work/items/${item.id}/management`, 'PATCH', { action: 'reopen' })).status).toBe(200);
     expect(delivered.planHistory?.map(row => row.version)).toEqual([1, 2]);
     expect(delivered.executions?.map(row => [row.planVersion, row.deliveryVersion])).toEqual([[1, 1], [2, 2]]);
     expect(delivered.executions?.map(row => row.goalRevision)).toEqual([{ goalId: goal.id, version: 1 }, { goalId: goal.id, version: 2 }]);
@@ -211,11 +294,14 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect((await request('work/attention', 'GET', undefined, { 'X-Being-Endpoint': 'other' })).status).toBe(409);
     expect(await attention.json()).toEqual(JSON.parse(await network.context('attention')));
     expect((await (await request(`work/items/${item.id}`)).json()).stage).toBe('review');
-    const [accepted, repeat] = await Promise.all([
+    await expect(network.context('accept ' + JSON.stringify({ item_id: item.id, ...accept }), undefined, 'scene')).rejects.toThrow('须由本人');
+    const [accepted, replayed] = await Promise.all([
       request(acceptance, 'POST', accept),
-      network.context('accept ' + JSON.stringify({ item_id: item.id, ...accept }), undefined, 'scene').then(JSON.parse),
+      request(acceptance, 'POST', accept),
     ]);
     expect(accepted.status).toBe(200);
+    expect(replayed.status).toBe(200);
+    const repeat = await replayed.json();
     expect(await accepted.json()).toEqual(repeat);
     expect(repeat).toMatchObject({ id: item.id, resultId: v2.resultId, stage: 'done', acceptedDeliveryVersion: 2 });
     expect(await (await request('work/attention')).json()).toEqual([]);
@@ -568,7 +654,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     network.bridge.invalidate();
     expect((await request(`subagent/tasks/${receipt.task_id}/retry`, 'POST', {})).status).toBe(201);
     expect(send).toHaveBeenLastCalledWith('fixture', '补充说明');
-    expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
+    expect((await network.snapshot()).items?.find(row => row.id === plan.id)).toMatchObject({ lifecycle: 'done', executionFact: 'running' });
     const task = { id: 'sub_html', sceneId: 'scene', status: 'done', createdAt: Date.now(), endedAt: Date.now() } as const;
     const readDetails = vi.fn().mockRejectedValueOnce(new Error('执行日志暂时不可用')).mockResolvedValue([
       { taskId: task.id, steps: [{ kind: 'message', output: '报名页已生成，移动端校验通过。' }] },
@@ -731,15 +817,26 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     const waiting = await command('create', { ...fields, title: 'Dependency' });
     const draftStep = await command('create', { ...fields, title: 'D5 官网移动端验收' });
     const timed = await command('create', { ...fields, title: 'Timed' });
+    const cancelledTimed = await command('create', { ...fields, title: 'Cancelled timer' });
     const rule = { executor: 'deepseek', instruction: 'Check the output' };
     await expect(command('automate', { item_id: primary.id, scene_id: 'unknown', handoff: rule })).rejects.toThrow('当前客户端对话');
     await command('automate', { item_id: primary.id, scene_id: 'scene', handoff: rule });
     await command('automate', { item_id: parent.id, scene_id: 'scene', wakeup: { ...rule, kind: 'children_done' } });
+    const childMove = await command('preview-ownership', { item_id: child.id, projectId: project.id });
+    expect(childMove.retainsChildRules).toContain(parent.title);
+    await command('move-ownership', { item_id: child.id, projectId: project.id, token: childMove.token });
+    expect((await network.snapshot()).items?.find(row => row.id === parent.id)?.wakeup).toMatchObject({
+      kind: 'children_done', childIds: expect.arrayContaining([child.id, otherChild.id]),
+    });
     await command('automate', { item_id: waiting.id, scene_id: 'scene', wakeup: { ...rule, kind: 'task_done', itemId: primary.id } });
     await command('automate', { item_id: draftStep.id, scene_id: 'scene', wakeup: { ...rule, kind: 'task_done', itemId: primary.id, enabled: false } });
     const initialNow = Date.now();
     await command('automate', { item_id: timed.id, scene_id: 'scene', wakeup: { ...rule, kind: 'at', at: initialNow + 60_000 } });
+    await command('automate', { item_id: cancelledTimed.id, scene_id: 'scene', wakeup: { ...rule, kind: 'at', at: initialNow + 60_000 } });
+    await command('manage-task', { item_id: cancelledTimed.id, action: 'cancel' });
+    await command('manage-task', { item_id: timed.id, action: 'phase', phaseId: 'in_progress' });
     await command('run', { item_id: primary.id, scene_id: 'scene' });
+    await command('manage-task', { item_id: primary.id, action: 'phase', phaseId: '' });
     await network.collectResults();
     expect(submitted).toHaveLength(1);
     expect(submitted[0].brief).toContain(quote);
@@ -759,8 +856,10 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await network.collectResults();
     expect(callbacks).toEqual(['scene', 'scene']);
     expect(submitted).toHaveLength(2);
-    await command('update', { ...fields, item_id: primary.id, stage: 'done' });
-    await command('update', { ...fields, item_id: child.id, title: 'Child', parentId: parent.id, stage: 'done' });
+    await expect(command('update', { ...fields, item_id: primary.id, stage: 'done' })).rejects.toThrow('有交付待审核');
+    const pendingDelivery = (await network.snapshot()).items!.find(item => item.id === primary.id)!.executions!.find(run => run.deliveryVersion)!;
+    await command('accept', { item_id: primary.id, resultId: pendingDelivery.resultId, expectedVersion: 1 });
+    await command('update', { ...fields, item_id: child.id, title: 'Child', parentId: '', stage: 'done' });
     const restarted = connect();
     const time = vi.spyOn(Date, 'now').mockReturnValue(initialNow + 60_001);
     try {
@@ -771,6 +870,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted[0].workdir).not.toBe(root);
     expect(submitted[1]).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
     const items = (await restarted.snapshot()).items!;
+    expect(items.find(item => item.id === cancelledTimed.id)).toMatchObject({ lifecycle: 'cancelled', runIds: [], wakeup: { status: 'paused' } });
+    expect(items.find(item => item.id === timed.id)).toMatchObject({ phaseId: 'in_progress', wakeup: { status: 'started' } });
     expect(items.find(item => item.id === primary.id)?.handoff).toMatchObject({ status: 'started', runId: submitted[1].id });
     expect(items.find(item => item.id === draftStep.id)?.wakeup).toMatchObject({ status: 'paused', itemId: primary.id });
     expect(items.filter(item => item.wakeup?.status === 'started')).toHaveLength(3);
@@ -851,6 +952,16 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted).toHaveLength(workerCount);
     expect(callbacks).toHaveLength(callbackCount + 1);
     expect(workflowCallbacks.at(-1)).toMatchObject({ task_id: failedWorker.id, status: 'failed', workflow: { work_id: failed.id } });
+    expect((await retry.snapshot()).items?.find(row => row.id === failed.id)).toMatchObject({ lifecycle: 'open', executionFact: 'blocked' });
+
+    const cancelledWorkerTask = JSON.parse(await retry.context('create ' + JSON.stringify({ ...fields,
+      title: 'Cancelled worker', executor: 'internal' })));
+    await retry.context('run ' + JSON.stringify({ item_id: cancelledWorkerTask.id }), undefined, 'scene');
+    const cancelledWorker = submitted.at(-1)!;
+    Object.assign(cancelledWorker, { status: 'cancelled', endedAt: Date.now() });
+    await retry.collectResults();
+    const cancelledWorkerRecord = (await retry.snapshot()).items?.find(row => row.id === cancelledWorkerTask.id);
+    expect(cancelledWorkerRecord).toMatchObject({ lifecycle: 'open', executionFact: 'cancelled', runIds: [cancelledWorker.id] });
 
     const reviewCommand = async (name: string, input: object) => JSON.parse(await retry.context(name + ' ' + JSON.stringify(input), undefined, 'scene'));
     const automatic = await reviewCommand('create', { ...fields, title: 'Being 验收', executor: 'internal', isolated: true });
@@ -869,7 +980,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       stage: 'review', handoff: { executor: 'being', callback: { delivered: true, resultId: autoWorker.id } },
     });
 
-    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked']]) {
+    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'review'], ['WORK_REVIEW_REVISE', 'blocked']]) {
       const task = await reviewCommand('create', { ...fields, title: verdict, executor: 'internal' });
       await retry.context('run ' + JSON.stringify({ item_id: task.id }), undefined, 'scene');
       const work = submitted.at(-1)!;
@@ -884,7 +995,10 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       const result = (await retry.snapshot()).items?.find(row => row.id === task.id);
       expect(result?.stage).toBe(stage);
       expect(result?.executions?.filter(run => run.deliveryVersion)).toHaveLength(1);
-      if (stage === 'done') expect(result?.acceptedDeliveryVersion).toBe(1);
+      if (stage === 'review') {
+        expect(result?.lifecycle).toBe('open');
+        expect(result?.acceptedDeliveryVersion).toBeUndefined();
+      }
       else {
         const request = (body?: object) => retry.handle(new Request('beings://desktop/api/work/blockers', {
           method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
@@ -900,6 +1014,10 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await reviewCommand('note', { item_id: child.id, value: '仅限其他任务的记录' });
     await reviewCommand('update', { ...fields, item_id: primary.id, stage: 'todo', executor: 'deepseek' });
     await reviewCommand('run', { item_id: primary.id, request_id: 'new-executor' });
+    await reviewCommand('manage-task', { item_id: primary.id, action: 'phase', phaseId: 'in_progress' });
+    expect((await retry.snapshot()).items?.find(item => item.id === primary.id)).toMatchObject({
+      lifecycle: 'open', executionFact: 'running', acceptedResultId: pendingDelivery.resultId, acceptedDeliveryVersion: 1,
+    });
     const resumed = submitted.at(-1)!;
     expect(resumed).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
     for (const fact of [quote, 'Reviewer evidence only', '保留已有交付的样式', archivedZip!.source]) expect(resumed.brief).toContain(fact);

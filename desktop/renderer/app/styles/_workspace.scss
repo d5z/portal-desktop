@@ -808,3 +808,20 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
     }
   }
 }
+
+// Plan keeps the split usable down to the available width of both panes.
+@container stage (width > 630px) and (width <= 700px) {
+  .workspace-content.plan-layout.split-chat {
+    flex-direction: row;
+  }
+  .workspace-content.plan-layout.split-chat > #chat-view {
+    min-width: 300px;
+    min-height: 0;
+    flex: 0 1 var(--chat-pane-width, 360px);
+  }
+  .workspace-content.plan-layout.split-chat > #place-panel {
+    min-width: 320px;
+    margin-left: var(--panel-gap);
+    margin-top: 0;
+  }
+}
