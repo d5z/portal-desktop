@@ -1,11 +1,8 @@
 @use './tokens';
 
 .dsh-manager-backdrop {
-  position: fixed;
-  inset: 0;
-  background: #0005;
+  background: var(--scrim-modal);
   z-index: 1000;
-  -webkit-app-region: no-drag;
 }
 
 #third-party-plugins {
@@ -19,7 +16,7 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   color: var(--text);
   background: var(--control);
   -webkit-app-region: no-drag;
@@ -56,8 +53,8 @@
   margin-left: 0;
   min-height: 36px;
   padding: 8px 12px;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
 }
 
 .dsh-manager-nav button:not(.primary) {
@@ -97,7 +94,7 @@
 .dsh-manager-heading h2 {
   flex: 1;
   margin: 0;
-  font-size: 17px;
+  font-size: var(--font-reading);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -105,7 +102,7 @@
 .dsh-manager-heading p {
   margin: 6px 0 0;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   overflow-wrap: anywhere;
 }
 
@@ -173,7 +170,7 @@
 
 #third-party-plugins .dsh-install label {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
@@ -188,7 +185,7 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--text);
   background: var(--control);
 }
@@ -207,9 +204,9 @@
 .dsh-reload {
   padding: 14px;
   background: var(--surface);
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.7;
+  border-radius: var(--radius-md);
+  font-size: var(--font-sm);
+  line-height: var(--lh-reading);
 }
 
 .dsh-reload button {
@@ -221,7 +218,7 @@
   padding: 12px 14px;
   color: var(--text);
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -231,7 +228,7 @@
   align-items: flex-start;
   gap: 10px;
   margin: 0 0 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .dsh-plugin-issue svg {
@@ -252,7 +249,7 @@
 
 .dsh-plugin-issue details {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .dsh-plugin-issue summary {
@@ -271,8 +268,8 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--secondary);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
 }
 
 .dsh-compatibility summary {
@@ -312,12 +309,12 @@
 }
 
 .dsh-settings-links strong {
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 500;
 }
 
 .dsh-settings-links small {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
@@ -339,7 +336,7 @@
     width: calc(100vw - 24px);
     height: calc(100dvh - 24px);
     max-height: calc(100dvh - 24px);
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
   }
 
   #third-party-plugins .dsh-manager-heading {
@@ -352,7 +349,7 @@
   }
 
   .dsh-manager-heading h2 {
-    font-size: 17px;
+    font-size: var(--font-reading);
   }
 }
 
@@ -431,40 +428,14 @@ body[data-town-dsh-theme] dialog {
   background: var(--control);
 }
 
-/* Wallpaper plugins can make --bg transparent; settings and switch thumbs
-   must retain their own opaque surface in both themes. */
+/* Keep settings readable when a wallpaper plugin makes the base transparent. */
 body[data-town-dsh] :is(#client-settings-dialog, #third-party-plugins) {
   --bg: var(--control);
 
   background: var(--control);
 }
 
-body[data-town-dsh]
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  )::before {
-  background: var(--control);
-}
-
-body[data-town-dsh-theme]
-  :is(
-    input[type='checkbox']:where(
-        :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-      ),
-    .being-wake-track
-  ) {
-  background: var(--selected);
-}
-
-body[data-town-dsh-theme]
-  input[type='checkbox']:where(
-    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
-  ):checked,
-body[data-town-dsh-theme] .being-wake-switch[aria-checked='true'] .being-wake-track {
-  background: var(--accent);
-}
-
-body[data-town-dsh-theme] :is(.settings-tabs, .being-tabs, .model-targets) [aria-selected='true'],
+body[data-town-dsh-theme] .settings-tabs [aria-selected='true'],
 body[data-town-dsh-theme] :is(.theme-options, .chat-session-scope) [aria-pressed='true'] {
   color: var(--text);
   background: var(--selected);
@@ -494,7 +465,7 @@ body[data-town-dsh-theme] ::selection {
   padding: 0;
   margin: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: transparent;
   color: var(--text);
   text-decoration: none;
@@ -544,7 +515,7 @@ body[data-town-dsh-theme] ::selection {
 }
 
 .workspace-rail .dsh-rail-entries [aria-hidden='true'] {
-  font-size: 22px;
+  font-size: var(--font-title);
   line-height: 1;
 }
 
@@ -555,7 +526,7 @@ body[data-town-dsh-theme] ::selection {
 }
 
 .workspace-rail .dsh-rail-entries :is(button, a[href], [role='button']):disabled {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
@@ -596,7 +567,7 @@ body[data-town-dsh-theme] ::selection {
 
 .dsh-unsaved p {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .dsh-unsaved button + button {
@@ -611,7 +582,7 @@ body[data-town-dsh-theme] ::selection {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   padding: 20px;
 }
 
@@ -677,7 +648,7 @@ body[data-town-dsh-theme] ::selection {
   min-height: 40px;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--text);
 }
@@ -737,7 +708,7 @@ body[data-town-dsh-theme] ::selection {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -748,7 +719,7 @@ body[data-town-dsh-theme] ::selection {
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 
 .dsh-rightbar-heading button:hover {
@@ -821,7 +792,7 @@ body[data-town-dsh] {
   min-height: 36px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--control);
   color: var(--text);
 }
@@ -848,17 +819,17 @@ body[data-town-dsh] {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px 12px;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .dsh-plugin-row-heading strong {
-  font-size: 14px;
+  font-size: var(--font-ui);
   overflow-wrap: anywhere;
 }
 
 .dsh-status,
 .dsh-plugin-version {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -872,8 +843,8 @@ body[data-town-dsh] {
   -webkit-line-clamp: 1;
   overflow: hidden;
   margin: 6px 0;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--font-sm);
+  line-height: var(--lh-body);
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
@@ -901,7 +872,7 @@ body[data-town-dsh] {
   padding: 48px 12px;
   text-align: center;
   color: var(--secondary);
-  line-height: 1.7;
+  line-height: var(--lh-reading);
 }
 
 .dsh-empty h3 {
@@ -920,8 +891,8 @@ body[data-town-dsh] {
 .dsh-detail-summary p,
 .dsh-services > p,
 .dsh-help p {
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: var(--font-sm);
+  line-height: var(--lh-reading);
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
@@ -948,7 +919,7 @@ body[data-town-dsh] {
 .dsh-more summary {
   cursor: pointer;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .dsh-more-actions {
@@ -960,7 +931,7 @@ body[data-town-dsh] {
 
 .dsh-more button {
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
@@ -972,7 +943,7 @@ body[data-town-dsh] {
 .dsh-help h3,
 .dsh-command-section h3 {
   margin-top: 0;
-  font-size: 15px;
+  font-size: var(--font-md);
 }
 
 .dsh-help h3:not(:first-child) {
@@ -987,7 +958,7 @@ body[data-town-dsh] {
 .dsh-detail-summary > details > summary {
   cursor: pointer;
   color: var(--secondary);
-  font-size: 13px;
+  font-size: var(--font-sm);
   padding: 6px 0;
 }
 
@@ -1023,7 +994,7 @@ body[data-town-dsh] {
 
 .dsh-list-count {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 
@@ -1035,10 +1006,10 @@ body[data-town-dsh] {
 .dsh-model-status {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
   color: var(--secondary);
 }
 
@@ -1071,7 +1042,7 @@ body[data-town-dsh] {
 .dsh-utility-section > h3,
 .dsh-utility-section > section > h3 {
   margin: 0 36px 12px 0;
-  font-size: 15px;
+  font-size: var(--font-md);
 }
 
 .dsh-utility-close {
@@ -1082,7 +1053,7 @@ body[data-town-dsh] {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .dsh-utility-close:hover {
@@ -1126,13 +1097,13 @@ body[data-town-dsh] {
 
 .dsh-help h3 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 550;
 }
 
 .dsh-help p {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 @container (min-width: 560px) {
@@ -1143,8 +1114,8 @@ body[data-town-dsh] {
 }
 
 :is(#place-panel, #client-settings-dialog) .dsh-manager-nav button {
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
 }
 
 #settings-plugin-content-town .plugin-card {
@@ -1169,7 +1140,7 @@ body[data-town-dsh] {
 }
 
 #dsh-install-dialog .dialog-heading h2 {
-  font-size: 20px;
+  font-size: var(--font-heading);
 }
 
 #dsh-install-dialog .dialog-body {
@@ -1191,8 +1162,8 @@ body[data-town-dsh] {
 
 #dsh-install-dialog .field-help {
   color: var(--secondary);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
 }
 
 .dsh-install-alternatives {
@@ -1201,7 +1172,7 @@ body[data-town-dsh] {
   flex-wrap: wrap;
   gap: 12px;
   margin: 12px 0 20px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .dsh-install-alternatives a {
@@ -1213,10 +1184,10 @@ body[data-town-dsh] {
   margin: 0 0 16px;
   padding: 10px 12px;
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
 }
 
 /* Use the same workspace slot and drawer motion as the built-in panels. */

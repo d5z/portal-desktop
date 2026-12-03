@@ -54,7 +54,7 @@ try {
       await page.locator('#options-trigger').click();
       await page.locator('#client-settings-button').click();
       await page.locator('#settings-tab-appearance').click();
-      await page.locator('#theme-dark').click();
+      await page.locator('#theme-toggle').selectOption('dark');
       await page.locator('#close-client-settings').click();
     }
     await navigate('卷轴');

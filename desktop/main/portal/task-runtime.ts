@@ -17,16 +17,20 @@ export async function portalRuntimeId(binary: string): Promise<string | undefine
 
 async function runtimeManifestId(root: string) {
   const document = JSON.parse(await readFile(path.join(root, 'runtime.json'), 'utf8')) as {
-    schema?: number; id?: string; python?: { path?: string }; node?: { path?: string };
+    schema?: number; id?: string; python?: { path?: string }; node?: { path?: string }; pi?: { path?: string };
   };
   if (document.schema !== 1 || !/^[a-f0-9]{64}$/.test(document.id || '') ||
-      !document.python?.path || !document.node?.path ||
-      !document.python.path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..') ||
-      !document.node.path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')) return undefined;
-  for (const relative of [document.python.path, document.node.path]) {
+      !document.python?.path || !document.node?.path) return undefined;
+  const paths = [document.python.path, document.node.path];
+  if (document.pi) {
+    if (!document.pi.path) return undefined;
+    paths.push(document.pi.path);
+  }
+  for (const relative of paths) {
+    if (!relative.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')) return undefined;
     const executable = path.join(root, relative);
     if (!(await stat(executable)).isFile()) return undefined;
-    await access(executable, process.platform === 'win32' ? constants.R_OK : constants.X_OK);
+    await access(executable, relative === document.pi?.path || process.platform === 'win32' ? constants.R_OK : constants.X_OK);
   }
   return document.id;
 }

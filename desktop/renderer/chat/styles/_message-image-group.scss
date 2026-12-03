@@ -83,7 +83,7 @@
     block-size: var(--chat-image-toggle-size);
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: transparent;
     color: var(--chat-secondary);
     cursor: pointer;
@@ -378,7 +378,7 @@
     min-height: 32px;
     padding: 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     color: inherit;
     background: transparent;
     font: inherit;
@@ -434,7 +434,7 @@
     min-height: 0;
     padding: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: transparent;
 
     img {
@@ -443,7 +443,7 @@
       height: auto;
       max-width: 100%;
       max-height: 480px;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       object-fit: contain;
     }
   }
@@ -469,7 +469,7 @@
   #messages .message .message-image-group .attachment-image-skeleton {
     width: 100% !important;
     height: 64px !important;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
   }
 
   .message-image-group[data-expanded='false'] .attachment-image-upload > div {
@@ -479,7 +479,7 @@
   .message-image-group[data-expanded='false'] .attachment-image-card > .chat-status-row {
     padding: 6px;
     min-height: 52px;
-    font-size: 11px;
+    font-size: var(--font-caption);
 
     :is(.chat-status-copy > span, .chat-status-actions) {
       display: none;

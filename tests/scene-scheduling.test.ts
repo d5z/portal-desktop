@@ -10,9 +10,18 @@ import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
 it('only exposes bounded, scene-scoped task status and generic auth errors', () => {
   const task = { task_id: 'task1', scene_id: 'a', status: 'failed', created_ms: 10, error: '401 secret-key', brief_head: 'private instructions' };
   expect(publicSceneTasks({ tasks: [task, {...task, scene_id:'other'}]}, new Set(['a']))).toEqual([
-    { id:'task1', sceneId:'a', status:'failed', createdAt:10, endedAt:undefined, brief:'private instructions', error:'模型鉴权失败，请检查“模型”设置中的接口凭据' },
+    { id:'task1', sceneId:'a', status:'failed', createdAt:10, endedAt:undefined, brief:'private instructions', error:'模型鉴权失败（HTTP 401），请检查“模型”设置中的接口凭据。' },
   ]);
   expect(publicSceneTasks({}, new Set(['a']))).toEqual([]);
+  const repeated = { ...task, error: 'inference stopped after detecting an exact token repetition (secret-key)' };
+  const [{ error }] = publicSceneTasks({ tasks: [repeated] }, new Set(['a']));
+  expect(error).toContain('模型服务检测到连续重复输出');
+  expect(error).not.toContain('secret-key');
+  const oversized = { ...task, error: '413 <html>Request Entity Too Large</html>' };
+  expect(publicSceneTasks({tasks:[oversized]}, new Set(['a']))[0].error).toContain('过大的请求（HTTP 413）');
+  const provider = { ...task, error: '400 {"error":{"message":"unsupported response_format; api_key=secret-key"},"request":"private-prompt"}' };
+  expect(publicSceneTasks({tasks:[provider]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 400）：unsupported response_format; api_key=[redacted]');
+  expect(publicSceneTasks({tasks:[{...task,error:'502 <html>Bad Gateway</html>'}]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 502）：Bad Gateway');
 });
 it('retains unscoped task metadata while presenting it beside the current scene turn', () => {
   const task = { task_id: 'unscoped', status: 'running', created_ms: 10 };
@@ -35,7 +44,7 @@ it('keeps a run with its preceding scene message when its timer predates the ser
   expect(output.find(item=>item.id==='current-run').scheduling.tasks).toEqual([current]);
   expect(output.map(item=>item.id)).toEqual(input.map(item=>item.id));
 });
-it('restores a redacted Pi receipt beside the dispatch reply after reload', () => {
+it('uses the existing run for task details and only attaches receipts to history without a run', () => {
   const ended = { task_id: 'sub_a', scene_id: 'a', status: 'done', callback: 'sent', created_ms: 15,
     ended_ms: 35, result_head: 'Receipt 012345. api_key=private-token',
     brief_head: '检查 private-token 的连接', user_message: '重试 api_key=private-token' };
@@ -52,8 +61,20 @@ it('restores a redacted Pi receipt beside the dispatch reply after reload', () =
   ];
   const result: any[] = withScheduling(history, tasks);
   expect(result.map(message => message.subagentReceipts?.map((task: any) => task.id))).toEqual([undefined, ['sub_a'], undefined]);
+  for (const status of ['queued', 'running'] as const) {
+    const liveTask = { ...tasks[0], status, endedAt: undefined, callback: 'pending' as const };
+    const restored: any[] = withScheduling(history, [liveTask]);
+    expect(restored[1].subagentReceipts).toEqual([liveTask]);
+    expect(restored[2].subagentReceipts).toBeUndefined();
+  }
   expect(history[1].subagentReceipts).toBeUndefined();
   const legacy = [{ ...tasks[1], id: 'sub_a' }];
+  const run = { kind: 'run' as const, id: 'thinking', sceneId: 'a', start: 12, entries: [], label: '思考中' };
+  for (const source of [[tasks[0]], legacy]) {
+    const timeline: any[] = withScheduling([history[0], run, ...history.slice(1)], source);
+    expect(timeline[1].scheduling.tasks).toEqual(source);
+    expect(timeline.some(item => item.subagentReceipts)).toBe(false);
+  }
   const oldResult: any[] = withScheduling(history, legacy);
   expect(oldResult[1].subagentReceipts).toEqual(legacy);
   expect(withScheduling([history[0], history[2]], legacy)).toEqual([history[0], history[2]]);

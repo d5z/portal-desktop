@@ -24,12 +24,12 @@ it('routes model saves through renderer fetch and preserves failures without ret
   const save = vi.fn(async (input: Parameters<DesktopAPI['save']>[0], request?: typeof fetch) => {
     if (!request) return;
     await probeSubagentModel(input.subagentSetup || { provider: 'portal-custom', model: 'glm5.3flash',
-      api: 'openai-completions', base_url: 'https://101.132.86.87/llm/alice/v1', api_key: 'private-token',
+      thinking: input.subagentDefaultThinking, api: 'openai-completions', base_url: 'https://101.132.86.87/llm/alice/v1', api_key: 'private-token',
     }, request);
   }), before = vi.fn(), after = vi.fn();
   let quitting = false;
   registerPortalIpc({ handle: (channel, fn) => handlers.set(channel, fn), exclusive: new MutationQueue().run,
-    controller: { save } as unknown as PortalController, network, isQuitting: () => quitting,
+    controller: { save, subagentConfig: async () => ({default_thinking: 'off'}) } as unknown as PortalController, network, isQuitting: () => quitting,
     beforeSave: before, afterSave: after, snapshot: () => ({ settings: { being: 'alice' } } as Snapshot),
   });
   electron.ipcRenderer.invoke.mockReset().mockImplementation((channel, ...args) => handlers.get(channel)!(...args));
@@ -46,6 +46,7 @@ it('routes model saves through renderer fetch and preserves failures without ret
   const input = { subagentInherit: true } as Parameters<DesktopAPI['save']>[0];
   expect(await api.save(input)).toMatchObject({ settings: { being: 'alice' } });
   expect(requests[0].url).toBe('beings://desktop/llm/alice/v1/chat/completions');
+  expect(JSON.parse(String(upstream.mock.calls[0][1]?.body)).reasoning_effort).toBe('none');
   expect(await requests[0].text()).toBe(upstream.mock.calls[0][1]?.body);
   expect(String(upstream.mock.calls[0][1]?.body)).not.toMatch(/subagentInherit|workspace|private-token/);
   expect(save).toHaveBeenCalledExactlyOnceWith(input, expect.any(Function));

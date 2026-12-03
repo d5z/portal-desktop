@@ -22,7 +22,7 @@
 }
 
 .client-file-viewer {
-  --panel-radius: 7px;
+  --panel-radius: var(--radius-sm);
 
   position: relative;
   display: flex;
@@ -82,7 +82,7 @@ body > .client-file-viewer {
   flex: 1;
   min-width: 0;
   margin-inline: 4px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
@@ -92,7 +92,7 @@ body > .client-file-viewer {
 .client-file-viewer button {
   -webkit-app-region: no-drag;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 7px 10px;
   background: var(--surface);
   color: inherit;
@@ -113,7 +113,7 @@ body > .client-file-viewer {
   height: 32px;
   padding: 0;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--secondary);
 }
@@ -128,27 +128,7 @@ body > .client-file-viewer {
 }
 
 .file-preview-modes {
-  display: flex;
   flex: none;
-  gap: 2px;
-}
-
-.client-file-viewer .file-preview-modes button {
-  height: 30px;
-  padding: 4px 8px;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.client-file-viewer .file-preview-modes button[aria-pressed='true'] {
-  background: var(--surface);
-  color: var(--text);
-}
-
-.client-file-viewer .file-preview-modes button:hover:not(:disabled) {
-  background: var(--hover);
 }
 
 .client-file-actions {
@@ -156,7 +136,7 @@ body > .client-file-viewer {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 20px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   flex: none;
 }
@@ -192,7 +172,7 @@ body > .client-file-viewer {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
-    13px/1.7 ui-monospace,
+    var(--font-sm) / var(--lh-reading) ui-monospace,
     monospace;
 }
 
@@ -205,7 +185,7 @@ body > .client-file-viewer {
 
 .client-file-body table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .client-file-body td,
@@ -221,13 +201,13 @@ body > .client-file-viewer {
 }
 
 .client-file-body section h3 {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
 .file-json {
   font:
-    13px/1.8 ui-monospace,
+    var(--font-sm) / var(--lh-relaxed) ui-monospace,
     monospace;
   overflow-wrap: anywhere;
 }
@@ -259,7 +239,7 @@ body > .client-file-viewer {
   position: relative;
   margin: 0 auto 16px;
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 1px 3px #0002;
 }
@@ -289,7 +269,7 @@ body > .client-file-viewer {
   border-spacing: 0;
   table-layout: fixed;
   width: max-content;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 .xlsx-grid th,
@@ -303,7 +283,7 @@ body > .client-file-viewer {
 .xlsx-grid th {
   background: var(--surface);
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 400;
   text-align: center;
 }
@@ -343,25 +323,8 @@ body > .client-file-viewer {
 }
 
 .xlsx-tabs {
-  display: flex;
+  align-self: flex-start;
   flex: none;
-  overflow-x: auto;
-  border-top: 1px solid var(--line);
-}
-
-.client-file-viewer .xlsx-tabs button {
-  flex: none;
-  border-radius: 0;
-  background: transparent;
-  padding: 12px 18px;
-  border-top: 2px solid transparent;
-  color: var(--secondary);
-}
-
-.client-file-viewer .xlsx-tabs button[aria-selected='true'] {
-  border-color: #1672df;
-  color: var(--text);
-  font-weight: 600;
 }
 
 .xlsx-cell-value {
@@ -369,7 +332,7 @@ body > .client-file-viewer {
   gap: 16px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-xs);
   max-height: 80px;
   overflow: auto;
   user-select: text;
@@ -382,7 +345,7 @@ body > .client-file-viewer {
 .xlsx-limit {
   margin: 0;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
@@ -407,10 +370,10 @@ body > .client-file-viewer {
   background: transparent;
   color: var(--secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-xs);
   cursor: pointer;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 
 .being-history-heading button:hover,
@@ -419,7 +382,7 @@ body > .client-file-viewer {
 }
 
 .being-history-heading button:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
@@ -439,8 +402,8 @@ body > .client-file-viewer {
 
 .being-info-content .being-history-date {
   margin: 0 0 12px;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--font-ui);
+  line-height: var(--lh-ui);
   font-weight: 500;
   color: var(--text);
 }
@@ -453,7 +416,7 @@ body > .client-file-viewer {
   width: 100%;
   min-width: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   text-align: left;
@@ -481,7 +444,7 @@ button.being-history-row:hover {
   flex: 0 0 36px;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--hover);
   color: var(--secondary);
 }
@@ -507,17 +470,17 @@ button.being-history-row:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .being-history-time {
   display: block;
   margin-top: 3px;
   color: var(--secondary);
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: var(--font-caption);
+  line-height: var(--lh-ui);
 }
 
 .ui-examples-frame {

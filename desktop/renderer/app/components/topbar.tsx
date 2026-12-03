@@ -1,3 +1,4 @@
+import { shortcutAria, shortcutKeys, shortcutLabel, useShortcutBindings } from '../../shared/shortcuts';
 import { ChatHistoryPicker } from '../../shared/components/chat-history-picker';
 import { AnimatePresence } from "motion/react";
 import { DropdownMenuMotion } from "../../shared/components/animate-ui/dropdown-menu-motion";
@@ -20,6 +21,7 @@ export function Topbar({ model }: { model: AppModel }) {
   return app.startup === 'ready' ? <ReadyTopbar model={app} /> : null;
 }
 function ReadyTopbar({ model: app }: { model: AppModel }) {
+  const settingsKeys = shortcutKeys('settings', useShortcutBindings());
   const town = useModel(app.town);
   const [expanded, setExpanded] = useState(false),
     [help, setHelp] = useState(false);
@@ -80,8 +82,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const sessions = app.snapshot?.chatSessions ?? [];
   const checkingUpdate = app.updateChecking || app.update?.phase === "checking";
   const updateActivity = app.update?.activity;
-  const portal = app.snapshot?.portal;
-  const localStatus = portalStatus(portal);
+  const localStatus = portalStatus(app.snapshot);
   const downloadUpdate = () => {
     toggle(false, true);
     void app.downloadClientUpdate();
@@ -188,19 +189,19 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             {!help ? <div id="options-home">
               <button type="button" id="local-portal-status" className="options-portal-status"
                 aria-label={`本机 Portal：${localStatus.label}，查看运行状态`}
-                title={`${portalDisplayName(app.snapshot)} · ${localStatus.label}${portal?.message ? `\n${portal.message}` : ''}`}
+                title={`${portalDisplayName(app.snapshot)} · ${localStatus.label}${localStatus.message ? `\n${localStatus.message}` : ''}`}
                 onClick={() => app.openPortalSettings()}>
                 <span className="options-portal-copy">
                   <strong>{portalDisplayName(app.snapshot)}</strong>
-                  <span className="options-portal-meta"><span>本机 Portal</span><PortalStatus state={portal} /></span>
+                  <span className="options-portal-meta"><span>本机 Portal</span><PortalStatus status={localStatus} /></span>
                 </span>
                 <Icon name="chevron-right-20" className="options-portal-chevron" />
               </button>
               <button
-                id="client-settings-button"
+                id="client-settings-button" aria-keyshortcuts={shortcutAria(settingsKeys)}
                 onClick={() => void app.openClientSettings()}
               >
-                <Icon name="menu-settings" className="options-icon" /><span>设置</span><small>⌘ ,</small>
+                <Icon name="menu-settings" className="options-icon" /><span>设置</span>{settingsKeys[0] && <small>{shortcutLabel(settingsKeys[0])}</small>}
               </button>
               <button
                 id="options-help"

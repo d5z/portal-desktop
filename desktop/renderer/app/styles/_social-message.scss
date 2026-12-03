@@ -10,7 +10,7 @@
   flex: none;
   width: 24px;
   height: 24px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   margin-top: 0;
 }
 
@@ -22,16 +22,16 @@
   gap: 8px;
   min-height: 24px;
   margin-bottom: 8px;
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 :is(#place-panel, .social-feed) .social-author {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 550;
 }
 
 :is(#place-panel, .social-feed) .social-meta time {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--secondary);
 }
 
@@ -41,7 +41,7 @@
   min-width: 0;
   padding: 12px 16px;
   background: var(--message-surface);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow-wrap: anywhere;
 }
 
@@ -69,8 +69,8 @@
   min-height: 32px;
   padding: 6px 10px;
   color: var(--secondary);
-  font-size: 12px;
-  border-radius: 8px;
+  font-size: var(--font-xs);
+  border-radius: var(--radius-sm);
 }
 
 :is(#place-panel, .social-feed) .social-foot .scene-select:is(:hover, :focus-visible) {
@@ -90,7 +90,7 @@
   margin: 4px 0 0;
   padding: 6px 0;
   text-align: left;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 :is(#place-panel, .social-feed) .social-expansion {

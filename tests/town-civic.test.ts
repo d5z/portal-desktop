@@ -115,7 +115,7 @@ describe('Town civic rendering and state', () => {
     expect(html).not.toContain('<img onerror');
     expect(html).not.toContain('下一页');
     town.setSearch('无匹配');
-    expect(renderToStaticMarkup(createElement(Town, { model: town }))).toContain('没有找到匹配');
+    expect(renderToStaticMarkup(createElement(Town, { model: town }))).toContain('没有匹配的联系人');
   });
   it('opens direct details, keeps content after failed refresh, and reports invalid list data', async () => {
     let fail = false;

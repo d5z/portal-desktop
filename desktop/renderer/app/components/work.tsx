@@ -1,10 +1,13 @@
+import { EmptyResults } from '../../shared/components/empty-results';
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
+import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AppModel } from '../models/app';
 import type { SceneTask, SubagentStep } from '../../../shared/types';
 import { workStages, type WorkAssignee, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
 import { workImageAccept } from '../../../shared/work-attachments';
-import { workActive, workStatus, workTurnRequest } from '../models/work';
+import { workTaskList, workActive, workStatus, workTurnRequest } from '../models/work';
 import { useModel } from '../../shared/hooks/use-model';
 import { useMenuDismiss } from '../../shared/hooks/use-menu-dismiss';
 import { Icon, type IconName } from '../../shared/icons/icon';
@@ -148,6 +151,13 @@ const WorkTurn = memo(function WorkTurn({ task, steps, request, detail, endpoint
 }, (previous, next) => previous.steps === next.steps && previous.request === next.request && previous.detail === next.detail && previous.endpoint === next.endpoint && previous.onPlace === next.onPlace && JSON.stringify(previous.task) === JSON.stringify(next.task));
 
 export function Work({ app }: { app: AppModel }) {
+  const workSendKeys = shortcutKeys('sendWork', useShortcutBindings());
+  useKeyboard(event => {
+    const input = event.target;
+    if (!(input instanceof HTMLElement) || !input.matches('#work-message:is(textarea:not(:disabled), [contenteditable="true"])') ||
+        document.querySelector('dialog[open]')) return;
+    dispatchShortcuts(event, { sendWork: () => { input.closest('form')?.requestSubmit(); } });
+  });
   const work = useModel(app.work);
   const town = useModel(app.town);
   const beingId = app.snapshot?.settings.being || '';
@@ -168,6 +178,8 @@ export function Work({ app }: { app: AppModel }) {
   const [sharing, setSharing] = useState<{ itemId: string; endpoint: string }>();
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
   const sharingItem = sharing?.endpoint === work.endpoint ? work.snapshot?.items?.find(item => item.id === sharing.itemId) : undefined;
+  const allThreads = work.threads;
+  const listedTasks = useMemo(() => workTaskList(work.snapshot, allThreads), [work.snapshot, allThreads]);
   const selected = work.selected;
   const selectedItem = work.item;
   const selectedProjectId = selectedItem ? selectedItem.projectId || 'unassigned' : selected ? selected.tasks[0].projectId || 'unassigned' : '';
@@ -233,9 +245,9 @@ export function Work({ app }: { app: AppModel }) {
       const bounds = opener.getBoundingClientRect();
       setContextMenu({ label, title, actions: actions(), opener, x: 'clientX' in event ? event.clientX : bounds.left, y: 'clientY' in event ? event.clientY : bounds.bottom });
     };
-    return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': 'Shift+F10', onContextMenu: open,
+    return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': shortcutAria(shortcuts.context.keys), onContextMenu: open,
       onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event);
+        if (isContextMenuShortcut(event.nativeEvent)) open(event);
       } };
   };
   const copy = (value: string, label: string) => void app.run(async () => {
@@ -277,12 +289,11 @@ export function Work({ app }: { app: AppModel }) {
     void work.refresh();
     return work.watch(app.api);
   }, [work, app.api, endpoint]);
-  const allThreads = work.threads;
   const threads = useMemo(() => allThreads.filter(thread => !work.projectId || (work.projectId === 'unassigned' ? !thread.tasks[0].projectId : thread.tasks[0].projectId === work.projectId)), [allThreads, work.projectId]);
   const project = work.project;
   const navigationError = work.snapshot && !work.loading && work.selectedId && !selected ? '此 Work 会话不存在或未同步，请通过「导入 / 同步」检查。' : '';
   const projectGroups = useMemo(() => {
-    const items = work.snapshot?.items || [];
+    const items = goalView ? work.snapshot?.items || [] : listedTasks;
     const projects = [...work.projects];
     if (items.some(item => !item.projectId)) {
       projects.push({ id: 'unassigned', name: '未分配项目', directory: '', createdAt: 0 });
@@ -295,14 +306,16 @@ export function Work({ app }: { app: AppModel }) {
         total: projectItems.length,
       };
     });
-  }, [work.projects, work.snapshot?.items]);
+  }, [goalView, work.projects, work.snapshot, listedTasks]);
   const latest = selected?.tasks.at(-1);
   const groups = useMemo(() => filters.slice(1).map(([key, label]) => ({ key, label, threads: threads.filter(thread => {
     const task = thread.tasks.at(-1)!;
     return key === 'active' ? workActive(task) : key === 'done' ? task.status === 'done' : !workActive(task) && task.status !== 'done';
   }) })), [threads]);
+  const sessionQuery = work.query.trim().toLowerCase();
+  const sessionFiltered = Boolean(sessionQuery) || work.filter !== 'all';
   const visible = (work.filter === 'all' ? threads : groups.find(group => group.key === work.filter)?.threads || []).filter(thread =>
-    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(work.query.toLowerCase())));
+    thread.tasks.some(task => `${task.brief || ''} ${task.userMessage || ''}`.toLowerCase().includes(sessionQuery)));
   const filterLabel = project?.name || (work.projectId === 'unassigned' ? '未分配项目' : filters.find(([key]) => key === work.filter)?.[1] || '全部工作');
   const headingExecutor = selected ? work.currentExecutor : undefined;
   const title = selectedItem?.title || selected?.tasks[0].brief?.split('\n')[0] || '子智能体工作';
@@ -396,7 +409,7 @@ export function Work({ app }: { app: AppModel }) {
     selectedItem && `${selectedItem.title}，状态 ${workStages[selectedItem.stage]}`,
   ].filter(Boolean).join('；');
   const contextCount = taskOverview
-    ? (projectGroups.find(row => row.id === work.projectId)?.total ?? work.snapshot?.items?.length ?? 0)
+    ? (projectGroups.find(row => row.id === work.projectId)?.total ?? listedTasks.length)
     : goalView ? (work.goalId ? projectGroups.reduce((sum, row) => sum + (row.goalId === work.goalId ? row.total : 0), 0) : work.goals.length)
     : threads.length;
   useEffect(() => {
@@ -496,7 +509,7 @@ export function Work({ app }: { app: AppModel }) {
             {draftAttachments.map((source, index) => <WorkAttachmentTile key={index} source={source} endpoint={endpoint} disabled={work.sending}
               remove={() => work.removeDraftAttachment(index)} />)}
           </div>}
-          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.closest('form')?.requestSubmit(); } }} />
+          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} aria-keyshortcuts={shortcutAria(workSendKeys)} />
           <div className={styles.composerActions}>{work.creating ? <div className={styles.composerSelectors}>
             <select aria-label="执行器" value={work.currentExecutor} disabled={work.sending} onChange={event => { work.executor = event.target.value; work.newModel = null; work.changed(); }}>
               {!work.currentExecutor && <option value="" disabled hidden>选择可用执行器</option>}
@@ -547,10 +560,9 @@ export function Work({ app }: { app: AppModel }) {
         }}><Icon name="panel-expand" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       {inDetail && <IconButton label="返回工作列表" onClick={() => work.back()}><Icon name="back" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
       <div className={styles.breadcrumb}>
-        {endpoint && (rootOverview ? <nav className={styles.viewSwitch} aria-label="目标与任务">
-          <button type="button" aria-pressed={goalView} onClick={() => { if (!goalView) navigateSidebar(() => work.openGoals()); }}>目标</button>
-          <button type="button" aria-pressed={taskOverview} onClick={() => { if (!taskOverview) navigateSidebar(() => work.selectProject('')); }}>任务</button>
-        </nav> : <>
+        {endpoint && (rootOverview ? <SegmentedTabs choice label="目标与任务" value={goalView ? 'goals' : 'tasks'}
+          options={[{ value: 'goals', label: '目标' }, { value: 'tasks', label: '任务' }]}
+          onChange={value => navigateSidebar(() => value === 'goals' ? work.openGoals() : work.selectProject(''))} /> : <>
           <button type="button" className={styles.workspaceLabel} aria-label="返回 Work 目标" onClick={() => navigateSidebar(() => work.openGoals())}>Work</button>
           <Icon className={styles.breadcrumbArrow} name="chat-chevron-right" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" />
           {!!ancestors.length && <nav className={styles.headerPath} aria-label="上级位置">{breadcrumbLinks}</nav>}
@@ -639,7 +651,7 @@ export function Work({ app }: { app: AppModel }) {
               <span>工作结果</span>{unread > 0 && <small className={styles.unreadCount}>{unread}</small>}
             </IconButton>
           </nav>
-          <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id}
+          <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id || selected?.id}
             adding={work.addingProject} add={() => void work.addProject(app.api).catch(app.toastError)}
             selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
         </div>
@@ -660,9 +672,9 @@ export function Work({ app }: { app: AppModel }) {
             openSource={(taskId, resultId) => work.select(taskId, resultId)} />
           : managing ? <div className={styles.sessionLayout}>
           {managedChat && sessionChat}
-          <WorkItemsPanel key={work.endpoint} work={work} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
+          <WorkItemsPanel key={work.endpoint} work={work} listedTasks={listedTasks} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
             beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
-            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={taskMenuProps}
+            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={row => row.id.startsWith('sub_') ? sessionMenuProps(row.id, row.title) : taskMenuProps(row)}
             shareStatus={item => setSharing({ itemId: item.id, endpoint })}
             inConversation={managedChat} showDetails={showTaskDetails} closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />
         </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>
@@ -676,7 +688,11 @@ export function Work({ app }: { app: AppModel }) {
               {filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          {work.loading ? <p className={styles.hint} role="status">正在读取会话…</p> : !visible.length ? <div className={styles.empty}><h3>暂无会话</h3><p>运行记录和导入的会话会显示在这里。</p></div> : groups.map(group => {
+          {work.loading ? <p className={styles.hint} role="status">正在读取会话…</p> : !visible.length ? !work.error && !work.syncError && !navigationError && <EmptyResults
+            title={sessionFiltered ? '没有匹配的会话' : '暂无会话'}
+            description={sessionFiltered ? '换个关键词，或查看所有会话状态。' : '运行记录和导入的会话会显示在这里。'}
+            action={sessionFiltered ? { label: '清除筛选', onClick: () => { work.query = ''; work.filter = 'all'; work.changed(); } } : undefined}
+          /> : groups.map(group => {
             const rows = group.threads.filter(thread => visible.includes(thread));
             return rows.length > 0 && <section className={styles.group} key={group.key} aria-label={`${group.label}工作`}>
               <h3><StatusIcon status={group.key === 'active' ? 'running' : group.key === 'done' ? 'done' : 'failed'} />{group.label}<span>{rows.length}</span></h3>
@@ -743,7 +759,7 @@ export function Work({ app }: { app: AppModel }) {
       }}><Icon name={action.icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{action.label}</button>)}
     </div>, document.body)}
     <Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
-      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)} dismissOnBackdrop>
+      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)}>
       <h2 id="work-delete-title">删除任务？</h2>
       <p className="utility-subtitle">「{deleting?.item.title}」将从项目和任务列表移除。关联的执行会话、回执和文件会保留。</p>
       {deleting && work.snapshot?.items?.some(row => row.parentId === deleting.item.id) && <p className="utility-subtitle">子任务将移到上一级。</p>}

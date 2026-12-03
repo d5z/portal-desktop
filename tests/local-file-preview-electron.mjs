@@ -225,7 +225,7 @@ try {
   assert.equal(await preview.locator('#isolation').innerText(),'undefined:isolated');
   assert.equal(await page.locator('body').getAttribute('data-compromised'),null);
   assert.equal(await chat.getByRole('textbox', {name:'继续修改'}).inputValue(),'把标题改成蓝色');
-  await page.getByRole('button', {name:'源码',exact:true}).click();
+  await page.getByRole('radio', {name:'源码',exact:true}).click();
   assert.match(await page.locator('.client-file-body').innerText(), /<h1>当前对话生成的页面<\/h1>/);
   await writeFile(file, document('同一文件修改完成'));
   await page.getByRole('button', {name:'刷新',exact:true}).click();

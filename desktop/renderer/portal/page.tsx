@@ -2,11 +2,12 @@ import { Icon } from '../shared/icons/icon';
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useModel } from "../shared/hooks/use-model";
 import type { AppModel } from "../app/models/app";
-import { PortalStatus, portalDisplayName } from './status';
+import { PortalStatus, portalDisplayName, portalStatus } from './status';
 export function Portal({ model, embedded = false, configuration }: { model: AppModel; embedded?: boolean; configuration?: ReactNode }) {
   const app = useModel(model),
     snapshot = app.snapshot,
     state = snapshot?.portal;
+  const status = portalStatus(snapshot);
   const [logsOpen, setLogsOpen] = useState(false);
   const log = useRef<HTMLPreElement>(null),
     atBottom = useRef(true);
@@ -34,10 +35,10 @@ export function Portal({ model, embedded = false, configuration }: { model: AppM
                 {portalDisplayName(snapshot)}
               </h2>
               <span id="portal-message">
-                {state?.message || "本机 Portal 尚未启动"}
+                {status.message || "本机 Portal 尚未启动"}
               </span>
             </div>
-            <PortalStatus id="portal-phase" state={state} />
+            <PortalStatus id="portal-phase" status={status} />
           </div>
           <div className="portal-details">
             {snapshot?.settings.portalName && portalDisplayName(snapshot) !== snapshot.settings.portalName && <div>

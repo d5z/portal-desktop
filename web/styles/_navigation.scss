@@ -25,7 +25,7 @@
   text-decoration: none;
   padding: 0 8px;
   font-weight: 600;
-  font-size: 17px;
+  font-size: var(--font-reading);
 }
 
 .ios-brand img {
@@ -45,9 +45,9 @@
   align-items: center;
   gap: 14px;
   padding: 14px 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--secondary);
-  font-size: 15px;
+  font-size: var(--font-md);
   text-align: left;
 }
 
@@ -74,7 +74,7 @@
 
 .ios-sidebar-profile strong {
   display: block;
-  font-size: 13px;
+  font-size: var(--font-sm);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -83,7 +83,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--ios-secondary);
   margin-top: 4px;
 }
@@ -97,7 +97,7 @@
   place-items: center;
   width: 35px;
   height: 35px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--ios-bg);
 }
 
@@ -112,7 +112,7 @@
   width: 6px;
   height: 6px;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: #aaa;
 }
 

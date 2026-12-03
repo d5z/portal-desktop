@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { useState } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import type { WorkProject } from '../../../shared/types';
@@ -58,7 +59,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
           {(needle || (!running.length && !attention.length && !filter)) && project.total > 0 && <small title={project.total + ' 项任务'}>{project.total}</small>}
         </div>
         <Collapsible.Content className={styles.projectDisclosure}>
-          {filter && !visible.length && <p className={styles.projectEmpty}>当前没有这一状态的任务</p>}
+          {filter && !visible.length && <EmptyResults compact title="当前没有这一状态的任务" description="切换状态可查看该项目的其他任务。" />}
           <ul className={styles.projectChildren}>{visible.map(task => {
             const { executor, review } = workTaskOwner(task, project.rules);
             return <li key={task.id}><button type="button" aria-current={task.id === selectedItemId ? 'page' : undefined}
@@ -72,6 +73,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
         </Collapsible.Content>
       </Collapsible.Root>;
     })}</nav>
-    {needle && !matches.length && <p className={styles.projectEmpty} role="status">没有匹配的项目或任务</p>}
+    {needle && !matches.length && <EmptyResults compact title="没有匹配的项目或任务" description="试试项目、任务或分支名称。"
+      action={{ label: '清除搜索', onClick: () => setQuery('') }} />}
   </section>;
 }

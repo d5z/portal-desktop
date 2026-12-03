@@ -1,10 +1,16 @@
 @mixin tokens {
-  --chat-reading-font: system-ui, 'PingFang SC', 'Being Noto Sans SC', sans-serif;
+  --chat-reading-font: var(
+    --theme-font-content,
+    system-ui,
+    'PingFang SC',
+    'Being Noto Sans SC',
+    sans-serif
+  );
   --chat-message-line-height: 1.5;
   --chat-reading-line-height: var(--lh-body, 1.6);
   --chat-bubble-padding-inline: 16px;
   --chat-bubble-padding-block: 10px;
-  --chat-text-bubble-radius: 22px;
+  --chat-text-bubble-radius: var(--radius-bubble);
   --chat-text-bubble-max-width: 70%;
   --chat-content-card-radius: var(--radius-sm, 8px);
 }
@@ -68,7 +74,7 @@
   :is(h1, h2, h3, h4, h5, h6) {
     margin-block: 1em 0.45em;
     font-weight: 600;
-    line-height: 1.4;
+    line-height: var(--lh-heading);
     letter-spacing: normal;
   }
 
@@ -163,7 +169,7 @@
       gap: 12px;
     }
     &::backdrop {
-      background: color-mix(in srgb, var(--chat-ink) 25%, transparent);
+      background: var(--scrim-modal);
     }
     > header {
       display: flex;
@@ -178,7 +184,7 @@
       width: max-content;
       min-width: 100%;
       border-collapse: collapse;
-      font-size: 14px;
+      font-size: var(--font-ui);
     }
     :is(th, td) {
       padding: 8px 12px;

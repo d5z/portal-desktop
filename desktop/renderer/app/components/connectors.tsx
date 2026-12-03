@@ -1,3 +1,5 @@
+import { EmptyResults } from '../../shared/components/empty-results';
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { WeixinPairing } from './weixin-pairing';
 import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
@@ -65,6 +67,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const [installations, setInstallations] = useState<HomeConnectorInstallation[]>([]);
   const installationsRef = useRef<HomeConnectorInstallation[]>([]);
   const [query, setQuery] = useState('');
+  const [catalogQuery, setCatalogQuery] = useState('');
   const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'local' | 'cloud'>('all');
   const [preparingSourceId, setPreparingSourceId] = useState<string>();
   const [selected, setSelected] = useState<HomeConnectorCatalogItem>();
@@ -299,6 +302,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       installationsRef.current = installed;
       const refreshedSelected = page.current && kits.items.find(item => item.release_id === page.current?.release_id);
       if (refreshedSelected) page.current = refreshedSelected;
+      setCatalogQuery(search);
       setCatalogEnabled(kits.enabled); setCatalog(kits.items); setInstallations(installed);
       setSelected(current => current && kits.items.find(item => item.release_id === current.release_id) || current);
       return true;
@@ -749,11 +753,13 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
 
   return <section className="connector-settings" aria-label="应用">
     {!selected && <div className="connector-toolbar">
-      <div className="connector-runtime-filter" role="tablist" aria-label="Kit 运行环境">
-        {([['all', '全部'], ['local', '本地'], ['cloud', '云端']] as const).map(([value, label]) => <button key={value} role="tab" type="button" aria-selected={runtimeFilter === value} className={runtimeFilter === value ? 'selected' : ''} onClick={() => setRuntimeFilter(value)}>{label}</button>)}
+      <SegmentedTabs choice className="connector-runtime-filter" label="Kit 运行环境" value={runtimeFilter}
+        options={([['all', '全部'], ['local', '本地'], ['cloud', '云端']] as const).map(([value, label]) => ({ value, label }))}
+        onChange={setRuntimeFilter} />
+      <div className="connector-toolbar-utilities">
+        <label className="connector-search"><Icon className="connector-line-icon" name="search-20" aria-hidden="true" /><input aria-label="搜索应用" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void load(); }} placeholder="搜索应用" /></label>
+        <button className="connector-refresh" type="button" aria-label="刷新" title="刷新应用" onClick={() => { void load(); }} disabled={catalogLoading} aria-busy={catalogLoading}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button>
       </div>
-      <label className="connector-search"><Icon className="connector-line-icon" name="search-20" aria-hidden="true" /><input aria-label="搜索应用" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void load(); }} placeholder="搜索应用" /></label>
-      <button className="connector-refresh" type="button" aria-label="刷新" title="刷新应用" onClick={() => { void load(); }} disabled={catalogLoading} aria-busy={catalogLoading}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button>
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {catalogError && <p className="form-error" role="alert">{catalogError}</p>}
@@ -770,7 +776,10 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       {usedKits.length > 0 && <ConnectorGroup title={`使用过（${usedKits.length}）`} kits={usedKits} pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
       <ConnectorGroup title="推荐" kits={availableKits} pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />
       {unavailableKits.length > 0 && <ConnectorGroup title="暂不可用" kits={unavailableKits} pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} disabled />}
-      {!catalogLoading && !catalogError && !filteredCatalog.length && <p className="field-help">暂无可用应用。</p>}
+      {!catalogLoading && !catalogError && authenticated && !filteredCatalog.length && (catalogQuery.trim() || runtimeFilter !== 'all'
+        ? <EmptyResults title="没有匹配的应用" description="换个关键词，或查看所有运行环境的应用。"
+          action={{ label: '清除筛选', onClick: () => { setQuery(''); setRuntimeFilter('all'); void load(''); } }} />
+        : <EmptyResults title="暂无可用应用" description="有可用的应用时，会显示在这里。" />)}
     </>}
   </section>;
 }
@@ -842,7 +851,9 @@ function ConnectorToolList<T>({ tools, searchText, renderTool, declared }: {
       }} />
     </label>
     {visibleTools.length > 0 ? <div className="connector-tool-list" ref={list} role={declared ? 'list' : undefined}>{visibleTools.map(renderTool)}</div>
-      : <p className="field-help" role="status">未找到匹配的工具。</p>}
+      : <EmptyResults compact title={keywords.length ? '没有匹配的工具' : '暂无工具'}
+        description={keywords.length ? '试试工具名称或描述里的其他关键词。' : '有可用工具时，会显示在这里。'}
+        action={keywords.length ? { label: '清除搜索', onClick: () => setQuery('') } : undefined} />}
   </>;
 }
 

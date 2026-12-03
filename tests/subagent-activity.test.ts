@@ -35,10 +35,12 @@ it('reads task steps, output and completion while masking credentials and ignori
       {kind:'tool',at:1,name:'bash',callId:'one',input:'python3 -V'},
       {kind:'tool-result',at:2,name:'bash',callId:'one',output:'Python 3.12\napi_key=secret-value\nAuthorization: Bearer abc'},
       {kind:'message',at:3,output:'Result: done; selected-secret sk-or-v1-private'},
+      {kind:'model-recovery',at:4,reason:'provider_token_repetition'},
     ];
     await writeFile(file, rows.map(row=>JSON.stringify(row)).join('\n')+'\n{"kind":"finished"');
     const detail = await readSubagentActivity(directory,'sub_test',['selected-secret']);
-    expect(detail.steps.map(step=>step.kind)).toEqual(['tool','tool-result','message']);
+    expect(detail.steps.map(step=>step.kind)).toEqual(['tool','tool-result','message','thinking']);
+    expect(detail.steps.at(-1)?.output).toContain('模型服务因重复输出中止');
     expect(detail.steps[0].input).toBe('python3 -V');
     expect(detail.steps[1].output).toContain('Python 3.12');
     expect(JSON.stringify(detail)).not.toMatch(/secret-value|Bearer abc|selected-secret|sk-or-v1-private/);

@@ -51,6 +51,10 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
 }
 // Only established Town read routes become desktop destinations. Other links stay links.
 export function placeFromURL(raw: string): PlaceTarget | null {
+  if (raw.startsWith('beings://subagent/sub_')) {
+    const target = { view: 'work', id: raw.slice('beings://subagent/'.length) };
+    return validPlaceTarget(target) ? target : null;
+  }
   if (raw.startsWith('beings://work/')) {
     const target = { view: 'work', id: workDraftReference(raw)?.id || raw.slice('beings://work/'.length) };
     return validPlaceTarget(target) ? target : null;

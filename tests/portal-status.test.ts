@@ -16,10 +16,14 @@ it('uses the matching running identity and distinguishes unknown identity from s
 });
 
 it('does not present local readiness as a confirmed cloud connection', () => {
-  const local = {...portalSampleState(null, true), logs: []};
-  expect(portalStatus(local)).toEqual({label: '云端连接未确认', tone: 'pending'});
-  expect(portalStatus({...local, phase: 'connected'})).toEqual({label: '已连接', tone: 'healthy'});
-  expect(portalStatus({...local, phase: 'error', message: '连接凭据已失效'})).toEqual({label: '运行异常', tone: 'error'});
+  const local = {...portalSampleState(null, true), logs: [], beingEndpoint: 'https://being/a'};
+  const settings = {endpoint: local.beingEndpoint} as Snapshot['settings'];
+  expect(portalStatus({settings, portal: local})).toMatchObject({label: '云端连接未确认', tone: 'pending'});
+  expect(portalStatus({settings, portal: {...local, phase: 'connected'}})).toMatchObject({label: '已连接', tone: 'healthy'});
+  for (const beingEndpoint of [undefined, 'https://being/b']) {
+    expect(portalStatus({settings, portal: {...local, phase: 'connected', beingEndpoint}})).toMatchObject({label: '云端连接未确认', tone: 'pending'});
+  }
+  expect(portalStatus({settings, portal: {...local, phase: 'error', message: '连接凭据已失效'}})).toMatchObject({label: '运行异常', tone: 'error'});
 });
 
 it('rejects stale, oversized and unrelated runtime status', async () => {

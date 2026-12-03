@@ -27,7 +27,7 @@ const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',snapshot:{se
   },
   beingModelCatalog:async input=>{
    window.catalogCalls.push(input.kind+':'+(input.route||''));
-   if(input.kind==='routes')return {status:200,data:{routes}};
+   if(input.kind==='routes')return {status:200,data:{routes,current:{provider:config.provider,model:config.model}}};
    if(input.kind==='keys'){window.keySaves.push(input);routes.find(r=>r.id===input.route).has_key=true;return {status:200,data:{ok:true}};}
    if(input.route==='slow')await new Promise(resolve=>setTimeout(resolve,400));
    return {status:200,data:{models: input.route==='router' ? [
@@ -35,7 +35,7 @@ const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',snapshot:{se
     {id:'vendor/new',name:'新版模型',release_date:'2026-10-01',context:262144,source:'catalog'},
     {id:'vendor/expired',name:'过期密钥模型'}, {id:'vendor/fail',name:'失败模型'}, {id:'vendor/rollback',name:'回退模型'}
    ]:[{id:input.route+'/model',name:input.route==='slow'?'过期响应':'官方模型'}]}};
-  },subagentStatus:async()=>({inheritModel:true,health:'ok'}),subagentConfig:async()=>({provider:'openai',model:'local-model',thinking:'high'})
+  },subagentStatus:async()=>({inheritModel:true,health:'ok'}),subagentConfig:async()=>({inherit_model:true,provider:'openai',model:'local-model',thinking:'high'})
  },closeSubagentSettings(){window.closeCalls=(window.closeCalls||0)+1},applySnapshot(){}
 });
 
@@ -102,9 +102,10 @@ else {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("http://127.0.0.1:" + server.address().port);
     await page
-      .getByRole("heading", { name: "vendor/original", exact: true })
+      .getByRole("heading", { name: "当前模型", exact: true })
       .waitFor();
     assert.equal(await page.getByRole("searchbox").count(), 0);
+    assert.equal(await page.evaluate(() => window.catalogCalls.filter((call) => call === "models:router").length), 1);
     assert.equal(
       await page.getByText("回答随机性", { exact: true }).count(),
       0,
@@ -138,7 +139,6 @@ else {
     await page.getByRole("button", { name: "试连并切换", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "上没有" }).waitFor();
     await page.getByRole("button", { name: "vendor/new", exact: true }).click();
-    await page.getByRole("button", { name: "试连并切换", exact: true }).click();
     await page
       .getByRole("heading", { name: "新版模型", exact: true })
       .waitFor();
@@ -217,11 +217,11 @@ else {
     await page
       .getByLabel("API 密钥", { exact: true })
       .fill("custom-fixture-key");
-    await page.getByRole("button", { name: "subagent", exact: true }).click();
+    await page.getByRole("tab", { name: "subagent", exact: true }).click();
     await page
       .getByLabel("模型来源", { exact: true })
       .waitFor();
-    await page.getByRole("button", { name: "Being 模型", exact: true }).click();
+    await page.getByRole("tab", { name: "Being 模型", exact: true }).click();
     assert.equal(
       await page.getByLabel("模型 ID", { exact: true }).inputValue(),
       "exact/model-id",

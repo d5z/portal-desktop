@@ -1,7 +1,9 @@
 # Bundled task runtimes
 
 `prepare-portal-runtime.mjs` verifies the archives in `lock.json` and assembles
-Python, Node, npm and npx at build time. Tasks do not download interpreters.
+Python, Node, npm, npx and the desktop Pi SDK at build time. The Pi dependency
+tree is pinned in `pi/package-lock.json` and included in the runtime ID.
+Desktop tasks use the packaged SDK without installing npm packages.
 
 ## Windows AppContainer compatibility
 

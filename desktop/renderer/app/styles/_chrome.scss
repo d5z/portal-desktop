@@ -18,13 +18,13 @@
 }
 
 .topbar strong {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 550;
   white-space: nowrap;
 }
 
 #conversation-name {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -32,7 +32,7 @@
 }
 
 #client-version {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -44,9 +44,9 @@
   flex-shrink: 0;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 0;
-  font-size: 19px;
+  font-size: var(--font-heading);
   line-height: 1;
   -webkit-app-region: no-drag;
 }
@@ -151,7 +151,7 @@
 .welcome-intro p {
   max-width: 32em;
   color: var(--secondary);
-  line-height: 1.7;
+  line-height: var(--lh-reading);
   text-wrap: pretty;
   margin-bottom: 24px;
 }
@@ -162,10 +162,10 @@
   align-items: center;
   min-height: 44px;
   gap: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 10px 16px;
   color: var(--button-text);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 550;
   background: var(--accent);
 }
@@ -189,10 +189,10 @@
 }
 
 .welcome-shortcuts button {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .welcome-shortcuts span {
@@ -204,35 +204,35 @@
   background: var(--accent);
   color: var(--button-text);
   padding: 9px 15px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .primary:hover:not(:disabled) {
   background: var(--accent);
-  opacity: 0.88;
+  opacity: var(--opacity-primary-hover);
 }
 
 .primary:active:not(:disabled) {
   background: var(--accent);
-  opacity: 0.75;
+  opacity: var(--opacity-primary-pressed);
 }
 
 .secondary {
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   padding: 7px 13px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   background: var(--control);
 }
 
 .text-button {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   margin-left: auto;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 
 .dot {
@@ -240,7 +240,7 @@
   flex-shrink: 0;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--muted);
 }
 
@@ -256,10 +256,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--secondary);
   white-space: nowrap;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--surface);
 }

@@ -188,7 +188,7 @@ try {
   await page.getByRole('button', { name: '连接我的 Being' }).click();
   await page.locator('#connection-link').fill(`http://127.0.0.1:${port}/willow/?token=${token}`);
   await page.getByRole('tab',{name:'Portal',exact:true}).click();
-  await page.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+  await page.getByRole('button',{name:'本机配置',exact:true}).click();
   await page.locator('#portal-name-input').fill('react-smoke');
   await page.locator('#workspace-input').fill(path.join(dir, '工作目录'));
   await page.locator('#background-input').uncheck();
@@ -329,7 +329,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   // Model settings and the compact options menu preserve the draft.
   await openClientSettings(page);
   await page.getByRole('tab',{name:'模型',exact:true}).click();
-  await page.getByRole('button', { name: 'Being 模型', exact: true }).click();
+  await page.getByRole('tab', { name: 'Being 模型', exact: true }).click();
   const modelPanel = page.locator('#subagent-model-panel #settings-panel');
   await modelPanel.waitFor();
   await modelPanel.getByRole('button', { name: /^Alternate Model/ }).click();
@@ -356,7 +356,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
   await openClientSettings(page);
   await page.locator('#settings-tab-appearance').click();
-  await page.locator('#theme-dark').click();
+  await page.locator('#theme-toggle').selectOption('dark');
   await page.locator('#close-client-settings').click();
   await childFrame.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark');
@@ -443,7 +443,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     pid = reattached.portal.pid;
     await openPlace(reopened, 'portal');
     await reopened.screenshot({ path: 'test-results/background-portal.png' });
-    await reopened.getByRole('button',{name:'本机配置 名称、工作目录、后台常驻与工具权限',exact:true}).click();
+    await reopened.getByRole('button',{name:'本机配置',exact:true}).click();
     assert.equal(await reopened.locator('#background-input').isChecked(), true);
     assert.match(await reopened.locator('#portal-startup-help').textContent(), /打开客户端时自动启动 Portal/);
     await reopened.screenshot({ path: 'test-results/background-settings.png' });

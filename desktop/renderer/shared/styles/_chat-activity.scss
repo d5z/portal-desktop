@@ -5,7 +5,7 @@
   margin: 8px 0 24px;
   min-width: 0;
   color: var(--text-dim);
-  font: 13px/1.6 var(--font-sans);
+  font: var(--font-sm) / var(--lh-body) var(--font-sans);
   letter-spacing: normal;
   text-align: left;
 }
@@ -20,7 +20,7 @@
   max-width: 100%;
   min-height: 30px;
   padding: 3px var(--chat-bubble-padding-inline, 16px);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   cursor: pointer;
   user-select: none;
 }
@@ -54,7 +54,7 @@
 .run-activity > summary:focus-visible {
   outline: 1px solid var(--text-muted);
   outline-offset: 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .run-icon,
@@ -84,7 +84,7 @@
 }
 
 .run-label {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -100,7 +100,7 @@
   flex-wrap: wrap;
   gap: 0 10px;
   margin: 2px 0 6px 29px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 20px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -130,7 +130,7 @@
   border: 1.5px solid var(--border);
   border-top-color: var(--text-dim);
   border-right-color: var(--text-dim);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   animation: run-spin 1s linear infinite;
 }
 
@@ -180,7 +180,7 @@
   min-height: 28px;
   padding: 2px 5px;
   list-style: none;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   cursor: pointer;
   user-select: none;
 
@@ -240,7 +240,7 @@
 .run-entry-title {
   flex: 0 0 auto;
   max-width: 44%;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 400;
   color: var(--text-dim);
 }
@@ -250,7 +250,7 @@
   padding: 0;
   background: transparent;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 20px;
 
   .run-entry[data-tool] & {
@@ -260,7 +260,7 @@
 
 .run-entry-heading small {
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--text-muted);
   white-space: nowrap;
 
@@ -279,7 +279,7 @@
 .run-entry-detail p {
   margin: 0;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--font-xs);
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -287,7 +287,7 @@
 
 .run-tool-details {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-dim);
 }
 
@@ -304,7 +304,7 @@
 
 .run-tool-details h5 {
   margin: 10px 0 4px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 500;
 }
 
@@ -312,13 +312,13 @@
   margin: 0;
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   max-height: 240px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: var(--font-caption);
+  line-height: var(--lh-body);
   user-select: text;
 }
 
@@ -347,8 +347,8 @@
 
 .run-empty,
 .run-hint {
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: var(--font-xs);
+  line-height: var(--lh-relaxed);
   margin: 4px 0 8px 24px;
   color: var(--text-muted);
 }
@@ -380,7 +380,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 4px 12px;
   margin: 4px 0 8px 24px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 
   dt {
     color: var(--text-muted);

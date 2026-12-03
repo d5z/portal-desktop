@@ -13,7 +13,7 @@
 
 .chat-session-context-toggle {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--font-caption);
   border: 0;
   color: var(--muted);
 }
@@ -31,9 +31,9 @@
   gap: 5px;
   flex-shrink: 0;
   color: var(--portal-tone);
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 550;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
   white-space: nowrap;
 }
 
@@ -65,7 +65,7 @@
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: currentcolor;
 }
 
@@ -80,15 +80,20 @@
 .rail-settings-menu #options-trigger {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   display: grid;
   place-items: center;
   background: transparent;
   color: var(--text);
 }
 
-.rail-settings-menu #options-trigger:hover {
-  background: var(--surface);
+.rail-settings-menu #options-trigger:hover,
+#conversation-options.rail-settings-menu[open] > #options-trigger {
+  background: var(--theme-hover-overlay, var(--hover));
+}
+
+#conversation-options.rail-settings-menu > #options-trigger:active {
+  background: var(--theme-pressed-overlay, var(--pressed));
 }
 
 .rail-settings-menu #options-trigger svg {

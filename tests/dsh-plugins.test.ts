@@ -253,8 +253,10 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    await expect(readDshPackage(root)).rejects.toThrow('insert');
    await writeFile(path.join(root,'package.json'),JSON.stringify({name:'invalid-plugin',version:'1.0.0',dsh:{},engines:{dsh:'>=99.0.0'}}));
    await expect(readDshPackage(root)).rejects.toThrow('99.0.0');
-   await writeFile(path.join(home,'outside.js'),'');await symlink(path.join(home,'outside.js'),path.join(root,'escape.js'));
-   await expect(containedFile(root,'escape.js')).rejects.toThrow('越过');
+   const outside=path.join(home,'outside');
+   await mkdir(outside);await writeFile(path.join(outside,'entry.js'),'');
+   await symlink(outside,path.join(root,'escape'),process.platform === 'win32' ? 'junction' : 'dir');
+   await expect(containedFile(root,'escape/entry.js')).rejects.toThrow('越过');
  });
  it('uses exact routes before the longest prefix regardless of registration order',async()=>{
    const {manager,make}=await fixture();
@@ -340,7 +342,7 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
      }
      for(const name of ['echo','items']){const context={kind:'method',name,static:false,private:false,addInitializer:fn=>initializers.push(fn)};if(name==='items')Remote({mode:'stream'})(Example.prototype[name],context);else Remote(Example.prototype[name],context)}
      export function apply(ctx){new Example(ctx)}`);
-   await symlink(path.resolve('node_modules'),path.join(entry.root,'node_modules'),'dir');
+   await symlink(path.resolve('node_modules'),path.join(entry.root,'node_modules'),process.platform === 'win32' ? 'junction' : 'dir');
    await manager.install(entry);expect(manager.state().plugins[0].status).toBe('active');
    const call=(method:string,args:unknown[]=[])=>manager.resource(new Request('beings://desktop/@town-dsh/rpc',{method:'POST',body:JSON.stringify({service:'fixtureRemote',method,args})}));
    expect(await (await call('echo',['test'])).json()).toEqual({ok:true,value:{echo:'test'}});
@@ -350,7 +352,7 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
  it('redacts secrets in every settings layer and keeps nested inherited configuration',async()=>{
    const {manager,make}=await fixture();
    const entry=await make('secret-fixture',`import z from '@deepseek-ai/schemastery'; export const Config=z.object({password:z.string().role('secret').default('default-secret'),nested:z.object({left:z.number().default(1),right:z.number().default(2)})});export function apply(){}`);
-   await symlink(path.resolve('node_modules'),path.join(entry.root,'node_modules'),'dir');
+   await symlink(path.resolve('node_modules'),path.join(entry.root,'node_modules'),process.platform === 'win32' ? 'junction' : 'dir');
    await manager.install(entry);await manager.configure('secret-fixture',{password:'base-secret',nested:{left:4,right:5}});
    const call=async(method:string,args:unknown[]=[])=> (await manager.resource(new Request('beings://desktop/@town-dsh/rpc',{method:'POST',body:JSON.stringify({service:'settings',method,args})}))).json();
    const changed=await call('mutate',['secret-fixture',[{op:'set',path:['nested','right'],value:8},{op:'set',path:['password'],value:'user-secret'}],0]);

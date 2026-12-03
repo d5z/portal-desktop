@@ -9,11 +9,15 @@
   scrollbar-width: thin;
   border-block-start: 1px solid var(--border, var(--line));
   background-color: light-dark(#fafbf9, #1b1e1d);
-  background-image: radial-gradient(light-dark(#c9cfcb, #38413e) .75px, transparent .95px);
+  background-image: radial-gradient(light-dark(#c9cfcb, #38413e) 0.75px, transparent 0.95px);
   background-size: 18px 18px;
   background-attachment: local;
-  &:last-child { border-radius: 0 0 10px 10px; }
-  &:focus-visible { outline-offset: -2px; }
+  &:last-child {
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
 }
 .graph {
   position: relative;
@@ -24,8 +28,12 @@
     z-index: 1;
     inset: 0;
     pointer-events: none;
-    path[data-relation] { stroke: var(--graph-line); }
-    path[data-enabled='false'] { stroke-dasharray: 3 4; }
+    path[data-relation] {
+      stroke: var(--graph-line);
+    }
+    path[data-enabled='false'] {
+      stroke-dasharray: 3 4;
+    }
     path[data-active='true'] {
       stroke: var(--graph-ink);
       stroke-width: 2;
@@ -39,7 +47,9 @@
     width: 100%;
     height: 100%;
     box-sizing: border-box;
-    box-shadow: 0 1px 2px rgb(22 34 30 / 7%), 0 3px 8px -5px rgb(22 34 30 / 15%);
+    box-shadow:
+      0 1px 2px rgb(22 34 30 / 7%),
+      0 3px 8px -5px rgb(22 34 30 / 15%);
   }
   > button:focus-visible {
     outline: 2px solid var(--graph-ink);
@@ -51,9 +61,26 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .node { transition: transform 180ms ease-out, width 180ms ease-out; }
-  .node > button { transition: border-color 140ms ease, box-shadow 140ms ease; }
-  .graph path[data-relation] { transition: d 180ms ease-out, stroke 140ms ease, stroke-width 140ms ease; }
-  .viewport:active-view-transition :is(.node, path[data-relation]) { transition: none; }
-  .viewport::view-transition-group(*) { animation-duration: 180ms; }
+  .node {
+    transition:
+      transform 180ms ease-out,
+      width 180ms ease-out;
+  }
+  .node > button {
+    transition:
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .graph path[data-relation] {
+    transition:
+      d 180ms ease-out,
+      stroke 140ms ease,
+      stroke-width 140ms ease;
+  }
+  .viewport:active-view-transition :is(.node, path[data-relation]) {
+    transition: none;
+  }
+  .viewport::view-transition-group(*) {
+    animation-duration: 180ms;
+  }
 }

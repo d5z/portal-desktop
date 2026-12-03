@@ -9,7 +9,7 @@
   height: var(--chat-attachment-menu-target, 28px);
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
   font: inherit;
@@ -30,7 +30,7 @@
   max-height: calc(100dvh - 16px);
   overflow: auto;
   color: var(--text);
-  font: 400 13px/20px var(--font-sans);
+  font: 400 var(--font-sm) / 20px var(--font-sans);
 }
 
 .attachment-file-popover:popover-open {
@@ -58,7 +58,7 @@
   }
 
   &::backdrop {
-    background: rgb(0 0 0 / 28%);
+    background: var(--scrim-modal);
   }
 
   > header {
@@ -88,7 +88,7 @@
     height: 28px;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: transparent;
     color: var(--chat-secondary);
 
@@ -176,7 +176,7 @@
   top: 0;
   inset-inline: var(--chat-menu-inset, 4px);
   height: 30px;
-  border-radius: var(--chat-menu-row-radius, 7px);
+  border-radius: var(--chat-menu-row-radius, var(--radius-sm));
   background: var(--chat-menu-hover, var(--neutral-inset));
   opacity: 0;
   pointer-events: none;
@@ -198,7 +198,7 @@
   padding: 6px 9px;
   text-align: start;
   border: 0;
-  border-radius: var(--chat-menu-row-radius, 7px);
+  border-radius: var(--chat-menu-row-radius, var(--radius-sm));
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -285,8 +285,8 @@
 :is(.audio-floating-menu, .audio-speed-viewport > :where([data-navigation-menu-content])) > button,
 .audio-floating-menu .audio-settings .audio-speed-toggle,
 .audio-floating-menu .audio-settings .audio-speed-options > button {
-  border-radius: var(--chat-menu-row-radius, 7px);
-  font-size: 13px;
+  border-radius: var(--chat-menu-row-radius, var(--radius-sm));
+  font-size: var(--font-sm);
   &:hover:not(:disabled) {
     background: transparent;
   }

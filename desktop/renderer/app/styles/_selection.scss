@@ -1,6 +1,5 @@
 /* Shared selected treatments: raised segments and clearly marked list rows. */
-#place-panel .segmented button.selected,
-:is(.settings-tabs, .being-tabs, .model-targets) button[aria-selected='true'],
+.settings-tabs button[aria-selected='true'],
 :is(.theme-options, .chat-session-scope) button[aria-pressed='true'] {
   background: var(--selection-face);
   color: var(--text);
@@ -18,20 +17,10 @@
     inset 0 0 0 1px var(--selection-edge);
 }
 
-body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
-  #place-panel
-  .feed-relations
-  button.selected {
-  background: var(--selection-row);
-  color: var(--text);
-  font-weight: 550;
-  box-shadow: inset 0 0 0 1px var(--selection-edge);
-}
-
 /* Shared feed selection never changes the message geometry or hugs its text. */
 #place-panel .social-message:is(.scene-selected, :focus-visible) {
   background: var(--feed-tint, var(--selection-row));
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   box-shadow: inset 3px 0 0 var(--feed-action, var(--selection-mark));
   border-bottom-color: transparent;
 }
@@ -49,9 +38,9 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 #place-panel .social-foot .scene-select {
   min-height: 30px;
   padding: 5px 11px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   border-color: var(--line);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 #place-panel .social-foot .scene-select:hover {
@@ -65,45 +54,51 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
 }
 
 .rail-more-panel {
+  --rail-more-top: clamp(12px, 11dvh, 86px);
+
   position: fixed;
   z-index: 180;
   left: 84px;
-  top: 86px;
+  top: var(--rail-more-top);
   width: min(300px, calc(100vw - 96px));
-  max-height: calc(100dvh - 110px);
+  max-height: calc(100dvh - var(--rail-more-top) - 16px);
   display: flex;
   flex-direction: column;
   padding: 14px;
   background: var(--bg);
   color: var(--text);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   box-shadow: var(--popover-shadow);
 }
 
 .rail-more-panel header {
   display: flex;
-  align-items: flex-start;
+  flex-shrink: 0;
+  align-items: center;
   justify-content: space-between;
   padding: 6px 6px 12px;
   gap: 12px;
 }
 
 .rail-more-panel header strong {
-  font-size: 15px;
+  font-size: var(--font-md);
 }
 
 .rail-more-panel header p {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
 }
 
 .rail-more-panel header button {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
-  font-size: 22px;
+  padding: 0;
+  border-radius: var(--radius-circle);
   color: var(--secondary);
 }
 
@@ -128,7 +123,7 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   flex: 1;
   min-width: 0;
   padding: 11px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   text-align: left;
   color: var(--text);
 }
@@ -145,23 +140,27 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   flex-shrink: 0;
 }
 
-.rail-more-destination[aria-current='page'],
-.rail-pin-button[aria-pressed='true'] {
-  background: var(--selected);
-  color: var(--text);
-}
-
 .rail-more-destination:hover,
 .rail-more-panel header button:hover,
 .rail-pin-button:hover {
-  background: var(--surface);
+  background: var(--theme-hover-overlay, var(--surface));
+}
+
+.rail-more-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+.rail-more-destination[aria-current='page'],
+.rail-pin-button[aria-pressed='true'] {
+  background: var(--theme-pressed-overlay, var(--selected));
+  color: var(--text);
 }
 
 .rail-more-destination i {
   width: 6px;
   height: 6px;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--accent, #329260);
 }
 
@@ -171,11 +170,11 @@ body:not([data-view='bonfire'], [data-view='firesides'], [data-view='mail'])
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--secondary);
   transition:
-    background 0.15s,
-    color 0.15s;
+    background-color var(--ui-motion-fast) ease,
+    color var(--ui-motion-fast) ease;
 }
 
 .rail-pin-button[aria-pressed='true'] svg {

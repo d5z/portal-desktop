@@ -12,7 +12,7 @@
     height: 30px;
     padding: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--secondary);
     cursor: pointer;
@@ -28,7 +28,7 @@
   }
 
   button:disabled {
-    opacity: 0.25;
+    opacity: var(--opacity-disabled);
     cursor: default;
   }
 

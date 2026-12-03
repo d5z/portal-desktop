@@ -37,6 +37,34 @@ try {
 
   await page.evaluate(() => {
     window.libraryCalls = []; window.historyCalls = 0;
+    window.fixtureCurrentModel = 'glm5.3';
+    const fetchUpstream = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(String(input), location.href);
+      if (url.pathname === '/api/llm/config') {
+        if (init?.method === 'PATCH') {
+          const { model } = JSON.parse(init.body);
+          window.fixtureCurrentModel = model;
+          window.fixtureModelReadGate = new Promise(resolve => { window.resumeModelReads = resolve; });
+          const config = { provider: 'self-hosted', model };
+          return Promise.resolve(Response.json({ ok: true, config }));
+        }
+        return Promise.resolve(Response.json({ provider: 'self-hosted', model: window.fixtureCurrentModel }));
+      }
+      if (url.pathname === '/api/llm/routes') {
+        return Promise.resolve(window.fixtureModelReadGate).then(() => Response.json({
+          routes: [{ id: 'self-hosted', name: '自部署', keyless_in_loom: true }],
+          current: { provider: 'self-hosted', model: window.fixtureCurrentModel },
+        }));
+      }
+      if (url.pathname === '/api/llm/models' && url.searchParams.get('route') === 'self-hosted') {
+        return Promise.resolve(Response.json({ models: [
+          { id: 'glm5.3', name: 'GLM 5.3' },
+          { id: 'glm5.3flash', name: 'deepseek-v41-flash-1017' },
+        ] }));
+      }
+      return fetchUpstream(input, init);
+    };
     const listeners = new Set();
     let home = {authenticated:true,authenticating:false,username:'fixture',binding:'matched',viewer:'closed'};
     window.setLibraryHome = patch => { home={...home,...patch}; for(const receive of listeners) receive(home); };
@@ -62,6 +90,19 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),[], 'Closed library does not fetch');
   await toggle.click();
   assert.equal(await details.getAttribute('aria-selected'),'true', 'Person action opens details by default');
+  const modelPreview = page.locator('.being-model-entry small');
+  await modelPreview.filter({ hasText: /^GLM 5\.3$/ }).waitFor();
+  await page.locator('.being-model-entry').click();
+  const settings = page.locator('#client-settings-dialog');
+  await settings.getByRole('button', { name: '更换', exact: true }).click();
+  await settings.getByRole('button', { name: /deepseek-v41-flash-1017/ }).click();
+  await settings.getByRole('button', { name: '试连并切换', exact: true }).click();
+  // The Home row must update while settings is still open and the follow-up GET is pending.
+  await modelPreview.filter({ hasText: /^deepseek-v41-flash-1017$/ }).waitFor({ state: 'attached' });
+  assert.equal(await modelPreview.getAttribute('title'), 'glm5.3flash');
+  await page.evaluate(() => window.resumeModelReads());
+  await settings.getByRole('button', { name: '关闭客户端设置' }).click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),[], 'Opening details does not load the library');
   await library.click();
   await page.getByRole('tab',{name:'工作区',exact:true}).click();

@@ -5,7 +5,7 @@
 ) {
   background: $background;
   border: $border;
-  border-radius: var(--chat-menu-radius, 12px);
+  border-radius: var(--chat-menu-radius, var(--radius-lg));
   box-shadow: $shadow;
 }
 
@@ -17,7 +17,7 @@
   min-height: 32px;
   padding: 6px var(--space-sm, 8px);
   border: 0;
-  border-radius: var(--chat-menu-row-radius, 7px);
+  border-radius: var(--chat-menu-row-radius, var(--radius-sm));
   background: transparent;
   color: var(--chat-ink, var(--text));
   font: 400 var(--chat-ui-text-size, 13px)/var(--chat-ui-line-height, 20px)

@@ -1,3 +1,5 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
+import { shortcutAria, shortcutKeys, shortcutLabel, useShortcutBindings } from '../../shared/shortcuts';
 import { NavigationIcon } from '../../shared/icons/navigation';
 import { Icon } from '../../shared/icons/icon';
 import { menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
@@ -16,7 +18,6 @@ import type { AppModel } from "../models/app";
 import { useModel } from "../../shared/hooks/use-model";
 import { BeingComputer } from "./being-computer";
 import { BeingLibrary } from "./home-library";
-import { beingModelRequest } from '../services/being-model-network';
 import { beingMonogram } from '../lib/being-monogram';
 
 const beingTabs = [["profile", "详情"], ["library", "资料库"], ["computer", "电脑"]] as const;
@@ -34,9 +35,9 @@ const destinations = [
   ["town", "小镇广场", "rail-town"],
 ] as const;
 
-function RailButton({ label, children, active, disabled, unread, onClick, className = "", plugin = false, id, expanded, navigationKey, shortcut, tooltip = true }: {
+function RailButton({ label, children, active, disabled, unread, onClick, className = "", plugin = false, id, expanded, navigationKey, shortcut, keyBindings, tooltip = true }: {
   navigationKey?: string; id?: string; expanded?: boolean; label: string; children: ReactNode; active?: boolean; disabled?: boolean; unread?: boolean;
-  onClick: () => void; className?: string; plugin?: boolean; shortcut?: string; tooltip?: boolean;
+  onClick: () => void; className?: string; plugin?: boolean; shortcut?: string; keyBindings?: readonly string[]; tooltip?: boolean;
 }) {
   const animateIcon = (button: HTMLButtonElement) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -61,6 +62,7 @@ function RailButton({ label, children, active, disabled, unread, onClick, classN
   };
   const description = label + (unread ? " · 有新动态" : "");
   return <button data-navigation-key={navigationKey} id={id} aria-expanded={expanded} className={`rail-button ${className}`} aria-label={description} aria-current={active ? "page" : undefined}
+    aria-keyshortcuts={keyBindings && shortcutAria(keyBindings)}
     data-rail-tooltip={tooltip ? description : undefined} data-rail-shortcut={tooltip ? shortcut : undefined}
     disabled={disabled} data-plugin-navigation={plugin || undefined}
     onPointerDown={event => event.currentTarget.querySelector('.rail-icon-line')?.getAnimations().forEach(animation => animation.cancel())}
@@ -82,6 +84,8 @@ function readPinnedNavigation(): string[] {
 }
 
 export function WorkspaceNavigation({ app }: { app: AppModel }) {
+  const bindings = useShortcutBindings();
+  const chatKeys = shortcutKeys('chat', bindings), searchKeys = shortcutKeys('search', bindings);
   const town = useModel(app.town), plugins = useModel(app.plugins);
   const beingId = (app.snapshot?.settings.being || "").trim();
   const name = town.displayName?.trim() || beingId || "Being";
@@ -93,28 +97,11 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
   });
   const [moreOpen, setMoreOpen] = useState(false);
   const morePanel = useRef<HTMLDivElement>(null);
-  const railLinks = useRef<HTMLDivElement>(null);
+  const railNavigation = useRef<HTMLDivElement>(null);
   const closeMore = (restoreFocus = false) => {
     setMoreOpen(false);
     if (restoreFocus) document.getElementById("rail-more-trigger")?.focus();
   };
-  useEffect(() => {
-    if (!moreOpen) return;
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!morePanel.current?.contains(target) && !document.getElementById("rail-more-trigger")?.contains(target)) setMoreOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); closeMore(true); }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    morePanel.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [moreOpen]);
   const entries = [
     ...destinations.map(([key, label, glyph]) => ({
       key, label, glyph, icon: undefined, active: app.view === key, plugin: false,
@@ -145,28 +132,34 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
       aria-label={name + ' · 返回主对话'} title="返回主对话" onClick={() => void app.returnToMainChat()}>
       <span className="rail-scene-avatar" aria-hidden="true">{avatar.initial}</span>
     </button>}
-    <DockTooltipGroup rail={railLinks}>
-    <div className="rail-links" ref={railLinks} data-warm-tooltip-scope {...sort}>
-      {orderedKeys.map(key => {
-        if (key === "chat") return <RailButton key={key} navigationKey={key} id="rail-chat-trigger" tooltip={false} label="对话" shortcut={app.api.platform === 'darwin' ? '⌘1' : 'Ctrl 1'} active={app.view === "chat"} onClick={() => void app.returnToMainChat()}><NavigationIcon name="rail-chat" /></RailButton>;
-        if (key === "work") return <RailButton key={key} navigationKey={key} id="rail-work-trigger" label="Work · 工作" active={app.view === "work"} onClick={() => app.openWork()}><NavigationIcon name="rail-work" /></RailButton>;
-        if (key === "search") return <RailButton key={key} navigationKey={key} id="toggle-chat-search" expanded={app.searchOpen} label="查找对话" shortcut={app.api.platform === 'darwin' ? '⌘F' : 'Ctrl F'} disabled={!app.snapshot?.settings.hasToken} onClick={() => app.openSearch()}><NavigationIcon name="rail-search" /></RailButton>;
-        const entry = entries.find(entry => entry.key === key)!;
-        return <RailButton key={key} navigationKey={key} label={entry.label} active={entry.active}
-
-          plugin={entry.plugin} unread={entry.unread} onClick={entry.open}>{entry.plugin ? <PluginIcon icon={entry.icon} /> : <NavigationIcon name={entry.glyph} />}</RailButton>;
-      })}
-      <div id="dsh-navigation" className="dsh-navigation" ref={dshRuntime.setNavigationHost} />
-      <RailButton id="rail-more-trigger" label={moreOpen ? "收起更多功能" : "更多功能"} expanded={moreOpen}
-        active={entries.some(entry => !pins.includes(entry.key) && entry.active)}
-        unread={entries.some(entry => !pins.includes(entry.key) && entry.unread)} onClick={() => setMoreOpen(open => !open)}>
-        <NavigationIcon name={moreOpen ? "rail-collapse" : "rail-more"} />
-      </RailButton>
-    </div>
+    <DockTooltipGroup rail={railNavigation}>
+      <div className="rail-navigation" ref={railNavigation} data-warm-tooltip-scope>
+        <div className="rail-links" {...sort}>
+          {orderedKeys.map(key => {
+            if (key === "chat") return <RailButton key={key} navigationKey={key} id="rail-chat-trigger" tooltip={false} label="对话" keyBindings={chatKeys} active={app.view === "chat"} onClick={() => void app.returnToMainChat()}><NavigationIcon name="rail-chat" /></RailButton>;
+            if (key === "work") return <RailButton key={key} navigationKey={key} id="rail-work-trigger" label="Work · 工作" active={app.view === "work"} onClick={() => app.openWork()}><NavigationIcon name="rail-work" /></RailButton>;
+            if (key === "search") return <RailButton key={key} navigationKey={key} id="toggle-chat-search" expanded={app.searchOpen} label="查找对话" keyBindings={searchKeys} shortcut={searchKeys[0] && shortcutLabel(searchKeys[0])} disabled={!app.snapshot?.settings.hasToken} onClick={() => app.openSearch()}><NavigationIcon name="rail-search" /></RailButton>;
+            const entry = entries.find(entry => entry.key === key)!;
+            return <RailButton key={key} navigationKey={key} label={entry.label} active={entry.active}
+              plugin={entry.plugin} unread={entry.unread} onClick={entry.open}>{entry.plugin ? <PluginIcon icon={entry.icon} /> : <NavigationIcon name={entry.glyph} />}</RailButton>;
+          })}
+          <div id="dsh-navigation" className="dsh-navigation" ref={dshRuntime.setNavigationHost} />
+        </div>
+        <RailButton id="rail-more-trigger" label={moreOpen ? "收起更多功能" : "更多功能"} expanded={moreOpen}
+          active={entries.some(entry => !pins.includes(entry.key) && entry.active)}
+          unread={entries.some(entry => !pins.includes(entry.key) && entry.unread)} onClick={() => setMoreOpen(open => !open)}>
+          <NavigationIcon name={moreOpen ? "rail-collapse" : "rail-more"} />
+        </RailButton>
+      </div>
     </DockTooltipGroup>
     <div className="rail-settings-placeholder" aria-hidden="true" />
-    {createPortal(<AnimatePresence>{moreOpen && <DockMorePanel key="dock-more" panel={morePanel}>
-      <header><div><strong>更多功能</strong><p>将常用功能固定到左侧</p></div><button aria-label="收起更多功能" onClick={() => closeMore(true)}>×</button></header>
+    {createPortal(<AnimatePresence>{moreOpen && <DockMorePanel key="dock-more" panel={morePanel} onClose={closeMore}>
+      <header>
+        <div><strong>更多功能</strong><p>将常用功能固定到左侧</p></div>
+        <button type="button" aria-label="收起更多功能" onClick={() => closeMore(true)}>
+          <Icon name="chat-close" />
+        </button>
+      </header>
       <div className="rail-more-list">{entries.map(entry => <div className="rail-more-row" key={entry.key}>
         <button className="rail-more-destination" aria-current={entry.active ? "page" : undefined} data-plugin-navigation={entry.plugin || undefined}
           onClick={() => { closeMore(); entry.open(); }}>{entry.plugin ? <PluginIcon icon={entry.icon} /> : <NavigationIcon name={entry.glyph} />}<span>{entry.label}</span>{entry.unread && <i aria-label="有新动态" />}</button>
@@ -204,7 +197,8 @@ export function BeingInfo({ app }: { app: AppModel }) {
   const status = !app.snapshot?.settings.hasToken ? "未连接" : ({online:"已连接",connecting:"连接中",reconnecting:"重连中",offline:"已离线",degraded:"连接不稳定"}[app.connection] || "正在确认连接");
   const hidden = !app.beingInfoOpen || app.view !== "chat" || (app.subagentSettingsOpen && !app.settingsRoute);
   const browserAvailable = app.view === "chat" && !(app.subagentSettingsOpen && !app.settingsRoute);
-  const modelKey = JSON.stringify([app.snapshot?.settings.endpoint, app.snapshot?.settings.being, app.snapshot?.settings.hasToken]);
+  const endpoint = app.snapshot?.settings.endpoint;
+  const modelKey = JSON.stringify([endpoint, app.snapshot?.settings.being, app.snapshot?.settings.hasToken]);
   const content = useRef<HTMLDivElement>(null);
   const scrollPositions = useRef<Record<string, number>>({});
   useLayoutEffect(() => { scrollPositions.current = {}; }, [modelKey]);
@@ -212,20 +206,14 @@ export function BeingInfo({ app }: { app: AppModel }) {
     if (!hidden && !privacyOpen && content.current) content.current.scrollTop = scrollPositions.current[tab] || 0;
   }, [tab, hidden, privacyOpen, modelKey]);
   const libraryActive = !hidden && !privacyOpen && tab === 'library';
-  const [modelPreview, setModelPreview] = useState({ key: '', label: '' });
-  const currentModel = modelPreview.key === modelKey ? modelPreview.label : '';
+  const model = useModel(app.beingModel);
   const connected = Boolean(app.snapshot?.settings.hasToken);
   useEffect(() => {
-    let active = true;
-    if (!hidden && connected && !app.subagentSettingsOpen) {
-      void beingModelRequest(app.snapshot?.settings.endpoint, '/api/llm/config').then(async response => {
-        const config = await response.json();
-        if (!response.ok) throw new Error(config.error || 'request failed');
-        if (active) setModelPreview({ key: modelKey, label: typeof config.model === 'string' ? config.model : '查看与配置' });
-      }).catch(() => { if (active) setModelPreview(previous => previous.key === modelKey && previous.label ? previous : { key: modelKey, label: '查看与配置' }); });
-    }
-    return () => { active = false; };
-  }, [app, hidden, connected, modelKey, app.subagentSettingsOpen]);
+    if (hidden || !connected) return;
+    app.refreshBeingModel();
+    window.addEventListener('focus', app.refreshBeingModel);
+    return () => window.removeEventListener('focus', app.refreshBeingModel);
+  }, [app, hidden, connected, model]);
 
   const closeInfo = () => { app.toggleBeingInfo(); document.getElementById("toggle-being-info")?.focus(); };
   return <WorkspaceDrawer ref={panel} open={!hidden} style={{ width, flexBasis: width }} id="being-info" className="being-info" aria-label={privacyOpen ? "隐私说明" : "Being 信息"}
@@ -247,18 +235,8 @@ export function BeingInfo({ app }: { app: AppModel }) {
       <h2>{name}</h2>
       <p className="being-status" data-online={app.connection === "online"}><span aria-hidden="true" />{status}</p>
     </div>
-    <div className="being-tabs" role="tablist" aria-label="Being 信息分类">
-      {beingTabs.map(([key,label], index) => <button type="button" key={key} id={`being-${key}-tab`} role="tab" aria-selected={tab === key} aria-controls={`being-${key}-panel`} tabIndex={tab === key ? 0 : -1}
-        onKeyDown={event => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault();
-          const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? beingTabs.length - 1
-            : (index + (event.key === "ArrowRight" ? 1 : -1) + beingTabs.length) % beingTabs.length;
-          const next = beingTabs[nextIndex][0];
-          setTab(next); document.getElementById(`being-${next}-tab`)?.focus();
-        }}
-        onClick={() => setTab(key)}>{label}</button>)}
-    </div>
+    <SegmentedTabs className="being-tabs" label="Being 信息分类" value={tab} onChange={setTab}
+      options={beingTabs.map(([value, label]) => ({ value, label, id: `being-${value}-tab`, controls: `being-${value}-panel` }))} />
     <div ref={content} className="being-info-content" onScroll={event => {
       if (!hidden && !privacyOpen) scrollPositions.current[tab] = event.currentTarget.scrollTop;
     }}>
@@ -274,7 +252,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
       <div className="being-config-actions" {...menuGlide}>
         <span className="glide-select__pill" aria-hidden="true" />
         <button className="being-action-row" onClick={() => app.openAppSettings()}><Icon name="lucide-layout-grid" /><span className="being-action-copy">应用设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
-        <button className="being-action-row being-model-entry" disabled={!connected} onClick={() => app.openModelSettings()}><Icon name="lucide-layers" /><span className="being-action-copy">模型设置</span><small>{connected ? currentModel || "正在读取模型…" : "连接后配置模型"}</small><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
+        <button className="being-action-row being-model-entry" disabled={!connected} onClick={() => app.openModelSettings()}><Icon name="lucide-layers" /><span className="being-action-copy">模型设置</span><small title={model.current?.model}>{connected ? model.label || (model.current === undefined ? "正在读取模型…" : "查看与配置") : "连接后配置模型"}</small><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button ref={privacyEntry} className="being-action-row" onClick={() => setPrivacyOpen(true)}><Icon name="lucide-shield-check" /><span className="being-action-copy">隐私说明</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button className="being-action-row being-connect" onClick={() => app.showSettings()}><Icon name="lucide-sliders-horizontal" /><span className="being-action-copy">连接设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
       </div>

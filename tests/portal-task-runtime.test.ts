@@ -38,10 +38,16 @@ it('reuses concurrent installs and repairs a damaged interpreter from the app co
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, 'bundled interpreter', { mode: 0o755 });
     }
-    await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { path: python }, node: { path: node } }));
+    const pi = 'pi/cli.js';
+    await mkdir(path.join(source, 'pi'));
+    await writeFile(path.join(source, pi), 'bundled Pi', { mode: 0o644 });
+    await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { path: python }, node: { path: node }, pi: { path: pi } }));
     const shared = path.join(profile, 'portal-runtimes', id);
     const installs = () => Promise.all(Array.from({ length: 6 }, () => ensurePortalRuntime(binary, profile)));
     expect(await installs()).toEqual(Array(6).fill(shared));
+    await rm(path.join(shared, pi));
+    expect(await ensurePortalRuntime(binary, profile)).toBe(shared);
+    expect(await readFile(path.join(shared, pi), 'utf8')).toBe('bundled Pi');
     const sharedPython = path.join(shared, python);
     if (process.platform === 'win32') {
       await rm(sharedPython);

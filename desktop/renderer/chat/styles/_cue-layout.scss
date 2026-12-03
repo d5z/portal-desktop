@@ -10,10 +10,12 @@
   /* Keep programmatic focus jumps above the floating composer and its Muse-like gap. */
   scroll-padding-bottom: max(160px, calc(var(--chat-composer-height, 99px) + 60px));
   /* Fade the transcript above the composer and keep its entire bottom area clear. */
+  --transcript-clear-edge: calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom));
+
   mask-image: linear-gradient(
     to top,
-    transparent calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom)),
-    #000 calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom) + 20px)
+    transparent var(--transcript-clear-edge),
+    #000 calc(var(--transcript-clear-edge) + var(--fade-reading-edge))
   );
 }
 
@@ -32,7 +34,7 @@
 .message.being .content,
 .message.user .content {
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   box-shadow: none;
 }
 
@@ -42,7 +44,7 @@
 
 .message.user .content {
   padding: 10px 14px;
-  color: #fff;
+  color: var(--chat-sent-foreground, #fff);
 }
 
 /* Being labels share the bubble's left edge instead of inheriting meta padding. */
@@ -91,21 +93,21 @@
 .message.user .content a,
 .message.user .content .chat-place-link,
 .message.user .content code .chat-code-link {
-  color: color-mix(in srgb, #fff 92%, var(--chat-sent) 8%);
-  text-decoration-color: color-mix(in srgb, #fff 76%, transparent);
+  color: color-mix(in srgb, var(--chat-sent-foreground, #fff) 92%, var(--chat-sent) 8%);
+  text-decoration-color: color-mix(in srgb, var(--chat-sent-foreground, #fff) 76%, transparent);
 }
 
 .message.user .content a:hover,
 .message.user .content .chat-place-link:hover,
 .message.user .content code .chat-code-link:hover {
-  color: #fff;
-  background: color-mix(in srgb, #fff 12%, transparent);
+  color: var(--chat-sent-foreground, #fff);
+  background: color-mix(in srgb, var(--chat-sent-foreground, #fff) 12%, transparent);
 }
 
 /* Rich Markdown keeps readable contrast inside a sent bubble as well. */
 .message.user .content :is(code, .code-block, .table-wrap) {
-  background: color-mix(in srgb, #fff 12%, transparent);
-  border-color: color-mix(in srgb, #fff 22%, transparent);
+  background: color-mix(in srgb, var(--chat-sent-foreground, #fff) 12%, transparent);
+  border-color: color-mix(in srgb, var(--chat-sent-foreground, #fff) 22%, transparent);
   color: inherit;
 }
 
@@ -115,12 +117,12 @@
 }
 
 .message.user .content :is(.code-lang, th, td) {
-  border-color: color-mix(in srgb, #fff 22%, transparent);
+  border-color: color-mix(in srgb, var(--chat-sent-foreground, #fff) 22%, transparent);
   color: inherit;
 }
 
 .message.user .content blockquote {
-  border-color: color-mix(in srgb, #fff 46%, transparent);
+  border-color: color-mix(in srgb, var(--chat-sent-foreground, #fff) 46%, transparent);
   color: inherit;
 }
 

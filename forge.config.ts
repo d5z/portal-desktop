@@ -7,7 +7,9 @@ import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { ignoreMacSigningFile } from './scripts/mac-signing';
+import { developmentElectron } from './scripts/development-electron';
 import signing from './desktop/macos-signing.json';
+import windowsInstaller from './desktop/windows-installer.json';
 import { macDmgIdentifier, verifyMacSignature } from './desktop/main/updates/mac-signature';
 import pkg from './package.json';
 
@@ -37,7 +39,7 @@ const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
     // Packager also derives macOS's display name from its executable name.
-    executableName: process.platform === 'darwin' ? 'Portal Desktop' : 'portal-desktop',
+    executableName: process.platform === 'darwin' ? pkg.productName : windowsInstaller.executableName,
     appBundleId: signing.clientIdentifier,
     protocols: [{ name: 'Being App', schemes: ['being-app'] }],
     ...(process.platform === 'darwin' ? {
@@ -86,9 +88,9 @@ const config: ForgeConfig = {
   },
   makers: [
     new MakerZIP({}, ['darwin', 'linux', 'win32']),
-    new MakerDMG({ title: 'Portal Desktop', icon: path.resolve('resources/branding/app.icns'), format: 'ULFO' }, ['darwin']),
+    new MakerDMG({ title: pkg.productName, icon: path.resolve('resources/branding/app.icns'), format: 'ULFO' }, ['darwin']),
   ],
-  plugins: [new VitePlugin({
+  plugins: [developmentElectron(pkg.productName, windowsInstaller.executableName, signing.clientIdentifier), new VitePlugin({
     build: [
       { entry: 'desktop/main/main.ts', config: 'vite.main.config.ts', target: 'main' },
       { entry: 'desktop/preload/preload.ts', config: 'vite.preload.config.ts', target: 'preload' },

@@ -1,3 +1,4 @@
+import { EmptyResults } from '../../shared/components/empty-results';
 import { useMemo, useState } from 'react';
 import type { WorkModel } from '../models/work';
 import type { WorkImportCatalog } from '../../../shared/types';
@@ -56,7 +57,11 @@ export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkI
           visibleTasks.filter(task => !catalog.taskIds.includes(task.id)).map(task => task.id), false,
         )}>取消当前新增选择</button>
       </div>
-      {!groups.length && <div className={styles.empty}><h3>{query ? '没有匹配的项目或会话' : '暂无可导入内容'}</h3><p>{query ? '试试其他搜索词。' : '连接 Codex 或 DeepSeek 后，刷新同步清单。'}</p><button onClick={() => void work.openImports()}>刷新清单</button></div>}
+      {!groups.length && !work.importLoading && !work.importError && (query.trim() || source !== 'all'
+        ? <EmptyResults title="没有匹配的项目或会话" description="换个关键词，或查看全部来源。"
+          action={{ label: '清除筛选', onClick: () => { setQuery(''); setSource('all'); } }} />
+        : <EmptyResults title="暂无可导入内容" description="连接 Codex 或 DeepSeek 后，刷新同步清单。"
+          action={{ label: '刷新清单', onClick: () => void work.openImports() }} />)}
       {groups.map(group => {
         const selected = group.tasks.filter(task => taskIds.has(task.id)).length;
         const checked = (!group.directory || projectIds.has(group.id)) && selected === group.tasks.length;

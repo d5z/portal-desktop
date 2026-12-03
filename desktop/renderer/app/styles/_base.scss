@@ -11,14 +11,14 @@
 
 .permission-section-heading {
   margin: 0 0 10px;
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 600;
 }
 
 .permission-note {
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: var(--font-caption);
+  line-height: var(--lh-reading);
   margin: 10px 0 0;
 }
 
@@ -27,7 +27,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.5 var(--font-sans);
+  font: var(--font-ui) / var(--lh-ui) var(--font-sans);
 }
 
 body {
@@ -69,7 +69,7 @@ button.selected:active:not(:disabled) {
 }
 
 button:disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
@@ -96,14 +96,14 @@ p {
 }
 
 h1 {
-  font-size: 24px;
-  line-height: 1.4;
+  font-size: var(--font-xl);
+  line-height: var(--lh-heading);
   letter-spacing: -0.6px;
   font-weight: 550;
 }
 
 h2 {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 550;
   margin-bottom: 0;
 }

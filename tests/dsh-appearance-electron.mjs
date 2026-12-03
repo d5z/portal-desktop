@@ -83,7 +83,7 @@ try {
     console.log('PASS',name,'reading 13/21, selection indicator, navigation, palette surfaces and reload');
   }
   // Return to a built-in palette; clearing the same light scheme must also work.
-  await appearance();await page.locator('#theme-light').click();
+  await appearance();await page.locator('#theme-toggle').selectOption('light');
   await page.waitForFunction(()=>!document.body.hasAttribute('data-town-dsh-theme'));
   await page.evaluate(()=>{const frame=document.querySelector('#chat-frame');frame.src='beings://chat/?name=fixture&revision=theme-fixture-reset';frame.hidden=false;document.querySelector('#welcome').hidden=true;});
   const resetChat=await (await page.locator('#chat-frame').elementHandle()).contentFrame();
@@ -100,7 +100,7 @@ try {
   await closeManager();
   await page.reload();await appearance();
   assert.equal(await page.evaluate(()=>document.body.hasAttribute('data-town-dsh-theme')),false);
-  assert.equal(await page.locator('#theme-light').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#theme-toggle').inputValue(),'light');
   await page.getByRole('button',{name:'关闭客户端设置',exact:true}).click();
   await manager();
   await page.getByRole('button',{name:'配置 dsh-vscode-themes2',exact:true}).click();await page.getByRole('button',{name:'启用',exact:true}).click();

@@ -263,7 +263,7 @@ try {
   await page.frameLocator('#chat-frame').locator('#input').waitFor();
   for (const modifier of ['Control', 'Meta']) {
     await page.frameLocator('#chat-frame').locator('#input').press(`${modifier}+Shift+P`);
-    await page.getByRole('searchbox', { name: '搜索插件命令' }).waitFor();
+    await page.getByRole('combobox', { name: '搜索插件命令' }).waitFor();
     await page.locator('#plugin-commands').getByRole('button', { name: '关闭', exact: true }).click();
     await page.locator('#plugin-commands').waitFor({ state: 'hidden' });
   }
@@ -328,8 +328,11 @@ try {
   assert.equal(streamed.text, 'SDK 建议'); assert.equal(streamed.reply.status, 'completed');
   const sent = await app.evaluate(() => globalThis.pluginSent); assert.equal(sent.length, 1); assert.equal(sent[0].scene_id, scene);
   await sdkFrame.getByRole('button', { name: 'Town / Being 协作', exact: true }).press('Control+Shift+P');
-  await page.getByRole('searchbox', { name: '搜索插件命令' }).fill('Being');
-  await page.getByRole('button', { name: '星图流程看板 · 打开 Being 协作', exact: true }).click();
+  const commandSearch = page.getByRole('combobox', { name: '搜索插件命令' });
+  await commandSearch.fill('Being');
+  await commandSearch.press('ArrowDown');
+  await page.getByRole('option', { name: '打开 Being 协作 星图流程看板', selected: true }).waitFor();
+  await commandSearch.press('Enter');
   await page.frameLocator('.plugin-frame:visible').getByRole('region', { name: 'Town 与 Being 协作' }).waitFor();
   await page.frameLocator('.plugin-frame:visible').getByRole('button', { name: '查找种子', exact: true }).click();
   await page.frameLocator('.plugin-frame:visible').getByRole('button', { name: 'SDK 测试种子', exact: true }).waitFor();

@@ -122,3 +122,42 @@ it('discovers and invokes scoped web tools without Home login', async () => {
     clock.mockRestore();
   }
 });
+
+it('shows every source in a long batch and opens an individual cached original', async () => {
+  const { WebReadHistory } = await import('../desktop/main/home/web-read-history');
+  const history = new WebReadHistory();
+  const results = ['a', 'b', 'c'].map(key => ({ url: 'https://example.org/' + key, title: key,
+    publishedDate: '2026-11-24', text: key.repeat(27_000) }));
+  const statuses = [{ url: 'https://example.org/d', status: 'error' }];
+  const unpack = (value: any) => JSON.parse(value.content[0].text);
+  const overview = unpack(history.record('task', { content: [{ type: 'text', text: JSON.stringify({ results, statuses }) }] }));
+  expect(overview.statuses).toEqual(statuses);
+  expect(overview.results.map((r: any) => r.title)).toEqual(['a', 'b', 'c']);
+  expect(overview.results[1].text).toBe('b'.repeat(2400));
+  expect(unpack(history.page('task'))).toEqual(overview);
+  const cursor = overview.results[1].source_cursor;
+  const middle = unpack(history.page('task', cursor));
+  expect(middle.text).toBe('b'.repeat(20_000));
+  expect(unpack(history.page('task', middle.next_cursor))).toMatchObject({ text: 'b'.repeat(7000), next_cursor: null });
+  expect(() => history.page('other', cursor)).toThrow('当前会话没有');
+});
+
+
+it('uses spare batch capacity for a long source without losing its final evidence', async () => {
+  const { WebReadHistory } = await import('../desktop/main/home/web-read-history');
+  const history = new WebReadHistory();
+  const long = 'x'.repeat(400_000) + 'end of source';
+  const results = [long, 'short'].map((text, i) => ({ url: 'https://example.org/' + i, text }));
+  const unpack = (value: any) => JSON.parse(value.content[0].text);
+  const overview = unpack(history.record('task', { content: [{ type: 'text', text: JSON.stringify({ results }) }] }));
+  expect(overview.truncated).toBe(false);
+  let cursor = overview.results[0].source_cursor;
+  let collected = '';
+  while (cursor) {
+    const page = unpack(history.page('task', cursor));
+    collected += page.text;
+    cursor = page.next_cursor;
+  }
+  expect(collected).toBe(long);
+  expect(overview.results[1].text).toBe('short');
+});

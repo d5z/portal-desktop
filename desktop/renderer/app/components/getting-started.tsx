@@ -1,6 +1,6 @@
 import type { AppModel } from '../models/app';
 import { Dialog } from '../../shared/components/dialog';
-import { PortalStatus } from '../../portal/status';
+import { PortalStatus, portalStatus } from '../../portal/status';
 import styles from './getting-started.module.scss';
 
 export function GettingStarted({ app, onClose }: { app: AppModel; onClose(): void }) {
@@ -23,7 +23,7 @@ export function GettingStarted({ app, onClose }: { app: AppModel; onClose(): voi
       <section>
         <h3>2. 使用这台电脑上的文件和工具</h3>
         <p>Portal 是 Being 使用这台电脑的连接程序。检查本机名称、工作目录和权限；只有“已连接”表示本机 Portal 的云端连接已确认。</p>
-        <p className={styles.status}>本机 Portal：<PortalStatus state={app.snapshot?.portal} /></p>
+        <p className={styles.status}>本机 Portal：<PortalStatus status={portalStatus(app.snapshot)} /></p>
         <p>执行本机任务时，电脑需要保持唤醒并联网。后台常驻不等于云端运行，本地文件也不会自动同步到另一台设备。</p>
         <button type="button" onClick={() => { onClose(); app.openPortalSettings(); }}>检查本机连接</button>
       </section>

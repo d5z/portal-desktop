@@ -1,0 +1,66 @@
+import type { IForgePlugin } from '@electron-forge/shared-types';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { access, copyFile, cp, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+export function developmentElectron(productName: string, windowsExecutable: string, bundleId: string): IForgePlugin {
+  return {
+    name: 'portal-development-electron',
+    __isElectronForgePlugin: true,
+    init() {},
+    async startLogic({ dir = process.cwd(), runAsNode }) {
+      const mac = process.platform === 'darwin';
+      if (runAsNode || (!mac && process.platform !== 'win32')) return false;
+
+      const require = createRequire(path.join(dir, 'package.json'));
+      const electron: string = require('electron');
+      const source = mac ? path.resolve(electron, '../../..') : path.dirname(electron);
+      const icon = path.join(dir, 'resources', 'branding', mac ? 'app.icns' : 'app.ico');
+      const cache = path.join(dir, 'out', 'development-electron');
+      const relativeExecutable = mac ? path.join(`${productName}.app`, 'Contents', 'MacOS', productName) : `${windowsExecutable}.exe`;
+      const key = createHash('sha256')
+        .update(JSON.stringify([source, require('electron/package.json').version, process.arch, productName, windowsExecutable, bundleId]))
+        .update(await readFile(icon))
+        .update(await readFile(path.join(dir, 'scripts', 'development-electron.ts')))
+        .digest('hex').slice(0, 16);
+      const destination = path.join(cache, key);
+      const executable = path.join(destination, relativeExecutable);
+      if (await access(executable).then(() => true, () => false)) return executable;
+
+      await mkdir(cache, { recursive: true });
+      const stage = await mkdtemp(path.join(cache, 'prepare-'));
+      try {
+        const bundle = mac ? path.join(stage, `${productName}.app`) : stage;
+        await cp(source, bundle, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+        const target = path.join(stage, relativeExecutable);
+        await rename(mac ? path.join(bundle, 'Contents', 'MacOS', path.basename(electron)) : path.join(stage, path.basename(electron)), target);
+        if (mac) {
+          const plist = path.join(bundle, 'Contents', 'Info.plist');
+          for (const [field, value] of Object.entries({
+            CFBundleName: productName, CFBundleDisplayName: productName, CFBundleExecutable: productName,
+            CFBundleIdentifier: `${bundleId}.development`, CFBundleIconFile: 'app.icns',
+          })) execFileSync('/usr/bin/plutil', ['-replace', field, '-string', value, plist]);
+          await copyFile(icon, path.join(bundle, 'Contents', 'Resources', 'app.icns'));
+          // Seal the local bundle, including Electron's linker-signed frameworks.
+          execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle]);
+        } else {
+          // Use the same PE resource editor as the pinned Electron Packager.
+          const { resedit } = require('@electron/packager/dist/resedit.js');
+          await resedit(target, { iconPath: icon, productName, win32Metadata: {
+            FileDescription: productName, InternalName: productName, OriginalFilename: relativeExecutable,
+          } });
+        }
+        await rename(stage, destination).catch(async error => {
+          // Another Forge process may have published the same finished runtime.
+          if (!await access(executable).then(() => true, () => false)) throw error;
+        });
+        return executable;
+      } finally {
+        await rm(stage, { recursive: true, force: true });
+      }
+    },
+  };
+}

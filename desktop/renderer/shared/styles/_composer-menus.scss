@@ -5,7 +5,7 @@
   box-sizing: border-box;
   padding: 5px;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text);
   box-shadow:
@@ -14,7 +14,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  font: 13px/1.5 var(--font-sans, sans-serif);
+  font: var(--font-sm) / var(--lh-ui) var(--font-sans, sans-serif);
 }
 :root[data-theme='dark'] :is(.composer-add-menu, .composer-slash-menu) {
   background: color-mix(in srgb, var(--bg) 92%, var(--text));
@@ -48,7 +48,7 @@
   min-height: 30px;
   padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -83,14 +83,14 @@
   overflow-wrap: anywhere;
 }
 .composer-menu-copy strong {
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 400;
   line-height: 20px;
   letter-spacing: normal;
 }
 .composer-menu-copy small {
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-caption);
   font-weight: 400;
   line-height: 17px;
   color: var(--text-dim);
@@ -102,7 +102,7 @@
   border-color: color-mix(in srgb, var(--text) 5%, transparent);
 }
 .composer-add-menu button:disabled {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 .composer-add-menu button:focus-visible,
@@ -117,7 +117,7 @@
 }
 @media (max-width: 520px) {
   #input-area {
-    border-radius: 18px;
+    border-radius: var(--radius-surface);
     padding: 10px 12px;
   }
 
@@ -142,7 +142,7 @@
 .composer-command-row {
   display: flex;
   align-items: center;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 .composer-command-row > .composer-command-main {
   flex: 1;
@@ -159,10 +159,10 @@
   margin-right: 4px;
   padding: 2px 4px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
-  font: 11px/18px var(--font-sans, sans-serif);
+  font: var(--font-caption) / 18px var(--font-sans, sans-serif);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -210,8 +210,4 @@
   :is(.composer-add-menu, .composer-slash-menu) button:active:not(:disabled) {
     background: var(--chat-menu-pressed);
   }
-}
-
-.composer-slash-menu {
-  transform-origin: bottom left;
 }

@@ -83,7 +83,7 @@
   }
   .message .content .code-block {
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
   }
 
   .message .content .code-lang {
@@ -168,7 +168,7 @@
   }
 
   .run-entry-heading small {
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-variant-numeric: tabular-nums;
   }
   .run-entry-title {
@@ -284,7 +284,7 @@
     .attachment-file-label small {
       color: var(--chat-file-meta);
       margin: 0;
-      font-size: 10px;
+      font-size: var(--font-2xs);
       line-height: 14px;
       opacity: 1;
     }
@@ -292,7 +292,7 @@
     > p {
       margin: 0;
       color: var(--chat-file-meta);
-      font: 10px/14px var(--chat-reading-font);
+      font: var(--font-2xs) / 14px var(--chat-reading-font);
     }
   }
 
@@ -317,7 +317,7 @@
 
   :is(.attachment-file-label, [data-slot='file-card-open']) .attachment-filename {
     font:
-      500 13px/18px 'Being Noto Sans SC',
+      500 var(--font-sm) / 18px 'Being Noto Sans SC',
       var(--chat-reading-font);
 
     > :first-child {
@@ -333,7 +333,7 @@
     appearance: none;
     height: 3px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     overflow: hidden;
     background: var(--progress-track);
 
@@ -342,16 +342,16 @@
     }
     &::-webkit-progress-value {
       background: var(--progress-fill);
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
     }
     &::-moz-progress-bar {
       background: var(--progress-fill);
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
     }
   }
 
   .attachment-image-upload progress[value] {
-    --progress-track: rgb(255 255 255 / 28%);
+    --progress-track: color-mix(in srgb, var(--chat-sent-foreground) 28%, transparent);
     --progress-fill: var(--chat-sent-foreground);
   }
 
@@ -365,7 +365,7 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     color: var(--chat-secondary);
 
     @include chat-icon-control.feedback;
@@ -390,14 +390,14 @@
     min-height: 0;
     padding: 12px;
     border: 0;
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--chat-sent);
 
     img {
       width: 100%;
       max-width: 100%;
       height: 104px;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       object-fit: cover;
     }
   }
@@ -424,9 +424,9 @@
     > div {
       inset: auto 8px 8px;
       padding: 5px 8px;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background: rgb(25 25 27 / 78%);
-      font: 400 11px/16px var(--font-sans);
+      font: 400 var(--font-caption) / 16px var(--font-sans);
     }
   }
 
@@ -458,9 +458,9 @@
   .attachment-audio-card .attachment-audio > button {
     width: 33px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--chat-audio-play);
-    color: #fff;
+    color: var(--chat-sent-foreground);
 
     > svg {
       display: block;
@@ -502,7 +502,7 @@
   .attachment-audio-filename {
     margin: 0 0 8px;
     color: var(--chat-audio-text);
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 700;
     line-height: 21px;
   }
@@ -511,7 +511,7 @@
     margin: 8px 0 0;
     padding: 8px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     background: var(--chat-audio-transcript);
     color: var(--chat-audio-text);
   }
@@ -540,7 +540,7 @@
     .attachment-audio > button {
       width: 32px;
       height: 32px;
-      border-radius: 50%;
+      border-radius: var(--radius-circle);
       background: var(--chat-action);
       color: var(--chat-sent-foreground);
 
@@ -588,7 +588,7 @@
     padding: 0;
     background: transparent;
     color: var(--chat-secondary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 18px;
   }
 
@@ -766,7 +766,7 @@
     place-items: center;
     min-height: 28px;
     padding: 0 7px;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
 
     @include chat-icon-control.feedback;
 
@@ -785,7 +785,7 @@
 :root[data-chat-host='desktop'] {
   --chat-error-icon: #d33145;
   --chat-placeholder: var(--neutral-tertiary);
-  --chat-sent-foreground: var(--neutral-0);
+  --chat-sent-foreground: var(--theme-on-accent, var(--neutral-0));
   --chat-attachment-surface: var(--chat-subtle-surface);
   --chat-attachment-secondary: var(--chat-secondary);
   &[data-theme='dark'] {
@@ -794,7 +794,7 @@
 
   .message-bubble-body .content,
   #input-area {
-    --chat-reading-text-size: var(--reading-size, 16px);
+    --chat-reading-text-size: var(--reading-size, var(--font-body));
     --chat-message-text-size: calc(var(--chat-reading-text-size) - 1px);
     --bg-soft: var(--chat-subtle-surface);
     --bg-softer: var(--chat-subtle-surface);
@@ -807,7 +807,7 @@
     --accent-border: var(--chat-link);
     --accent-tint: var(--chat-subtle-surface);
     --red: var(--chat-on-error);
-    --font-sans: var(--chat-reading-font);
+    --font-sans: var(--theme-font-ui, var(--chat-reading-font));
 
     font-family: var(--font-sans);
   }
@@ -815,6 +815,13 @@
   .message-bubble-body
     :is(.content:not(.attachment-message, .attachment-deferred), .attachment-message-copy) {
     @include chat-message.text;
+  }
+
+  &[data-custom-theme]
+    #messages
+    .message-bubble-body
+    :is(.content, .attachment-message-copy, .attachment-original-text) {
+    font-family: var(--theme-font-content);
   }
 
   #messages .message-bubble-body .content {
@@ -853,9 +860,9 @@
   .message .content {
     @include chat-message.prose;
 
-    .markdown-code-modes button {
+    .markdown-code-modes > button {
       min-height: 26px;
-      border-radius: 6px;
+      border-radius: var(--radius-compact);
 
       @include chat-icon-control.feedback;
 
@@ -914,14 +921,30 @@
     --syntax-text: var(--chat-ink);
   }
 
+  &[data-custom-theme] .message.being .content {
+    --syntax-keyword: var(--theme-skill, var(--theme-accent));
+    --syntax-string: var(--theme-diff-added, var(--chat-ink));
+    --syntax-attribute: var(--theme-accent);
+    --syntax-value: color-mix(in srgb, var(--theme-accent) 65%, var(--chat-ink));
+  }
+
   .message.user .content .code-block {
     .code-lang {
       color: var(--chat-sent-foreground);
     }
-    .markdown-code-modes {
-      background: rgb(255 255 255 / 10%);
+    .markdown-code-modes > .ui-segments {
+      --segment-ink: var(--chat-sent-foreground);
+      --segment-muted: var(--chat-sent-foreground);
+      --segment-track: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
+      --segment-selected: color-mix(in srgb, var(--chat-sent-foreground) 20%, transparent);
+
+      border-color: var(--segment-selected);
     }
-    .markdown-code-modes button {
+
+    .markdown-code-modes > .ui-segments > button:focus-visible {
+      outline-color: currentcolor;
+    }
+    .markdown-code-modes > button {
       color: var(--chat-sent-foreground);
 
       @include chat-icon-control.feedback(var(--chat-sent-foreground), 12%, 20%);
@@ -1017,7 +1040,7 @@
     img {
       height: calc(var(--chat-attachment-photo-height) - var(--space-xs));
       border: 0;
-      border-radius: 14px;
+      border-radius: var(--radius-card);
     }
   }
 
@@ -1051,7 +1074,7 @@
         flex: 0 0 28px;
         width: 28px;
         height: 28px;
-        border-radius: 50%;
+        border-radius: var(--radius-circle);
         background: var(--chat-action);
         color: var(--chat-sent-foreground);
       }
@@ -1071,7 +1094,7 @@
       border-radius: 0;
       background: transparent;
       color: inherit;
-      font-size: 12px;
+      font-size: var(--font-xs);
       line-height: 18px;
     }
   }
@@ -1232,7 +1255,7 @@
     background: var(--chat-reply-surface);
     border: 0;
     padding: var(--chat-prompt-frame-padding);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     box-shadow: var(--chat-prompt-shadow);
   }
 
@@ -1325,12 +1348,12 @@
   #input-area #input-row #input,
   #input-area #input-row [data-slot='composer-highlight'] {
     color: var(--chat-ink);
-    font-size: 13px;
+    font-size: var(--font-sm);
     line-height: 24px;
   }
 
   #input-area #input-row #input.markdown-input {
-    font-family: var(--chat-reading-font);
+    font-family: var(--theme-font-ui, var(--chat-reading-font));
     font-size: var(--chat-prompt-text-size);
   }
 
@@ -1352,7 +1375,7 @@
 
   #input-area #input-row #input::selection,
   #input-area #input-row #input *::selection {
-    background: color-mix(in srgb, var(--chat-link) 24%, transparent);
+    background: color-mix(in srgb, var(--chat-ink) 24%, transparent);
   }
 
   #input-area .markdown-input input[type='checkbox'] {
@@ -1432,7 +1455,7 @@
   #input-area .composer-add-trigger {
     @include chat-icon-control.feedback;
 
-    border-radius: 50%;
+    border-radius: var(--radius-circle);
 
     &:is(:hover, [aria-expanded='true']):not([data-active='true']) {
       color: var(--chat-secondary);
@@ -1452,10 +1475,10 @@
     min-height: 32px;
     margin: 0 0 4px;
     padding: 2px 4px 2px 8px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--chat-being-bubble);
     color: var(--chat-secondary);
-    font: 400 12px/18px var(--font-sans);
+    font: 400 var(--font-xs) / 18px var(--font-sans);
 
     > span {
       overflow: hidden;
@@ -1472,7 +1495,7 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     color: var(--chat-secondary);
 
     @include chat-icon-control.feedback;
@@ -1488,7 +1511,7 @@
 
   #input-area[data-queue-editing] #input-row [data-queue-save] {
     flex-basis: var(--chat-prompt-control-size);
-    border-radius: 50%;
+    border-radius: var(--radius-circle);
   }
 
   #input-area .composer-queue-edit-actions button[aria-busy='true'] {
@@ -1602,12 +1625,12 @@
       display: flex;
       color: var(--chat-ink);
       font:
-        500 13px/18px 'Being Noto Sans SC',
+        500 var(--font-sm) / 18px 'Being Noto Sans SC',
         var(--chat-reading-font);
     }
     small {
       color: var(--chat-attachment-secondary);
-      font-size: 11px;
+      font-size: var(--font-caption);
       line-height: 16px;
     }
     .pending-file-size {
@@ -1646,7 +1669,7 @@
       content: '';
       position: absolute;
       inset: 4px;
-      border-radius: 50%;
+      border-radius: var(--radius-circle);
       background-color: var(--chat-reply-surface);
     }
 

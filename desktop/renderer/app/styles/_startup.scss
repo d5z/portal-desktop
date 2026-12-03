@@ -23,8 +23,8 @@
 
 .startup-content p {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--font-sm);
+  line-height: var(--lh-body);
 }
 
 .startup-content button {
@@ -36,7 +36,7 @@
   height: 18px;
   border: 2px solid var(--line);
   border-top-color: var(--secondary);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   animation: startup-spin 0.9s linear infinite;
 }
 

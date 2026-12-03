@@ -168,7 +168,7 @@ try {
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 420, height: 820 });
   await page.evaluate(async () => { await window.sbsApp.toggleTheme(); document.documentElement.dataset.theme = window.sbsApp.theme; });
-  await page.waitForFunction(() => document.querySelector('#theme-dark')?.getAttribute('aria-pressed') === 'true');
+  await page.waitForFunction(() => document.querySelector('#theme-toggle')?.value === 'dark');
   assert.equal(await historyLimit.evaluate(el => { const box = el.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth; }), true);
   await page.screenshot({ path: 'test-results/chat-history-settings-dark-narrow.png' });
   await page.setViewportSize(viewport);

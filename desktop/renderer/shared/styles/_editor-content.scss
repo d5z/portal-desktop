@@ -12,9 +12,9 @@
   vertical-align: baseline;
   padding: 0 2px;
   margin: 0;
-  border-radius: 4px;
-  color: #3979b8;
-  font-size: 13px;
+  border-radius: var(--radius-xs);
+  color: var(--accent);
+  font-size: var(--font-sm);
   font-weight: 500;
   line-height: inherit;
   user-select: all;
@@ -34,26 +34,16 @@
   width: 14px;
   height: 14px;
 }
-.composer-command-token:hover,
-.composer-command-token.is-selected {
-  background: #3979b812;
+.composer-command-token:hover {
+  background: var(--theme-hover-overlay, var(--hover, var(--bg-softer)));
 }
 .composer-command-token.is-selected {
-  outline: 1px solid #3979b850;
+  background: var(--theme-pressed-overlay, var(--selected, var(--bg-softer)));
+  outline: 1px solid color-mix(in srgb, currentcolor 32%, transparent);
 }
 .message-command-token {
   white-space: nowrap;
   user-select: text;
-}
-:root[data-theme='dark'] .composer-command-token {
-  color: #91c7fa;
-}
-:root[data-theme='dark'] .composer-command-token:hover,
-:root[data-theme='dark'] .composer-command-token.is-selected {
-  background: #91c7fa14;
-}
-:root[data-theme='dark'] .composer-command-token.is-selected {
-  outline-color: #91c7fa60;
 }
 .markdown-input h1,
 .markdown-input h2,
@@ -62,7 +52,7 @@
 .markdown-input h5,
 .markdown-input h6 {
   margin: 0.7em 0 0.35em;
-  line-height: 1.4;
+  line-height: var(--lh-heading);
   font-weight: 650;
 }
 .markdown-input h1 {
@@ -113,14 +103,14 @@
 .markdown-input code {
   font: 0.9em var(--composer-mono);
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--bg-softer, var(--control));
 }
 .markdown-input pre {
   padding: 12px;
   margin: 0.6em 0;
   white-space: pre-wrap;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-softer, var(--control));
 }
 .markdown-input pre code {

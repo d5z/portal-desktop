@@ -118,6 +118,19 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect((await command(`start ${JSON.stringify({ executor: 'codex', workdir: root, brief: 'Unregistered directory' })}`)).error).toContain('请先添加此项目目录');
     expect(starts).toHaveLength(2);
     expect((await command('agent_codex_unknown')).error).toContain('不存在');
+    const overviewTask = tasks.find(task => task.id === ids[0])!;
+    overviewTask.brief = '工作详情'.repeat(25000);
+    network.bridge.invalidate();
+    for (const query of ['', `project ${projects[0].id}`]) {
+      let overview = JSON.parse((await command(query)).text!);
+      expect(overview.next).toContain('@work context ');
+      let full = overview.content;
+      while (overview.next) {
+        overview = JSON.parse((await command(overview.next.slice('@work '.length))).text!);
+        full += overview.content;
+      }
+      expect(JSON.parse(full).tasks.find((task: SceneTask) => task.id === ids[0]).brief).toBe(overviewTask.brief);
+    }
     const beforeSwitch = page;
     endpoint = 'other-being';
     expect((await command(ids[0])).error).toContain('不存在');

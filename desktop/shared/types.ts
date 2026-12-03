@@ -34,6 +34,7 @@ export interface SaveSettings {
   subagentEnabled?: boolean;
   subagentSetup?: SubagentSetup;
   subagentInherit?: boolean;
+  subagentDefaultThinking?: import('./subagent-model').DefaultThinking;
   connectionLink?: string;
   workspace: string;
   portalBinary: string;
@@ -86,6 +87,7 @@ export interface SubagentStep {
 export interface SubagentTaskDetail { records?: unknown[]; taskId: string; steps: SubagentStep[]; turns?: { task: SceneTask; steps: SubagentStep[] }[] }
 export interface SubagentConfig extends Omit<SubagentSetup, 'api_key'> {
   inherit_model: boolean;
+  default_thinking?: import('./subagent-model').DefaultThinking;
   validated_at?: number;
   api_key_configured: boolean;
 }
@@ -159,6 +161,8 @@ export interface DesktopAPI {
   updateState(): Promise<UpdateState>;
   onUpdate(callback: (state: UpdateState) => void): () => void;
   appearance(theme?: 'light' | 'dark'): Promise<'light' | 'dark'>;
+  desktopTheme?(change?: import('./desktop-theme').ThemeChange): Promise<import('./desktop-theme').ThemeState>;
+  exportDesktopTheme?(variant: import('./desktop-theme').ThemeVariant, palette: import('./desktop-theme').DesktopTheme): Promise<boolean>;
   town(query: TownQuery): Promise<TownResult>;
   townLive(): Promise<TownLiveState>;
   reconnectTown(): Promise<void>;

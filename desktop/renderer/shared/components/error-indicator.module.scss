@@ -16,7 +16,7 @@
     min-height: 0;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-compact);
     background: transparent;
     color: inherit;
     cursor: pointer;
@@ -37,7 +37,7 @@
       outline-offset: -1px;
     }
     &:disabled {
-      opacity: 0.45;
+      opacity: var(--opacity-disabled);
       cursor: default;
     }
   }
@@ -52,11 +52,11 @@
   margin: 0;
   padding: 6px 9px;
   border: var(--chat-menu-border, 1px solid var(--border, #dedede));
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--chat-menu-surface, var(--bg, #fff));
   color: var(--chat-ink, var(--text, #202020));
   box-shadow: var(--chat-menu-shadow, 0 3px 12px rgb(0 0 0 / 12%));
-  font: 12px/1.5 var(--font-sans, system-ui);
+  font: var(--font-xs) / var(--lh-ui) var(--font-sans, system-ui);
   overflow: visible;
   overflow-wrap: anywhere;
   white-space: normal;

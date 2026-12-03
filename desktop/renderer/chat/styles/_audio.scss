@@ -6,24 +6,24 @@
 .attachment-audio-card .attachment-audio {
   border: 0;
   border-radius: 30px;
-  background: #171717;
-  color: #fff;
+  background: var(--bg-softer);
+  color: var(--text);
 }
 
 .attachment-audio-card .attachment-audio > button {
   width: 34px;
   height: 34px;
-  background: #383838;
-  color: #fff;
+  background: var(--bg-soft);
+  color: var(--text);
   flex-shrink: 0;
 }
 
 .attachment-audio-card .attachment-audio > input {
-  accent-color: #eee;
+  accent-color: var(--accent);
 }
 
 .attachment-audio-card .attachment-audio > span {
-  color: #c9c9c9;
+  color: var(--text-dim);
 }
 
 .attachment-audio-card .attachment-download {
@@ -36,9 +36,9 @@
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: 50%;
-  color: #fff;
-  background: #383838;
+  border-radius: var(--radius-circle);
+  color: var(--text);
+  background: var(--bg-soft);
 }
 
 :is(.audio-menu > div, .audio-floating-menu) {
@@ -61,7 +61,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .audio-settings input {
@@ -73,7 +73,7 @@
 .audio-settings select {
   width: 90px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   padding: 4px;
   color: var(--text);
   background: var(--bg);
@@ -91,7 +91,7 @@
   )
   > button {
   height: auto;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--text);
 }
@@ -112,23 +112,21 @@
   box-sizing: border-box;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   background: var(--bg-soft);
 }
 
 .attachment-audio-card .attachment-audio {
-  background: #050505;
   padding: 10px 12px;
   gap: 10px;
   flex-wrap: nowrap;
 }
 
 .attachment-audio-card .attachment-audio > span {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 600;
   min-width: 30px;
   text-align: right;
-  color: #999;
 }
 
 .audio-waveform {
@@ -166,16 +164,16 @@
 }
 
 .audio-waveform:focus-within {
-  outline: 2px solid #aaa;
+  outline: 2px solid var(--accent);
   outline-offset: 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .audio-menu > summary {
   width: 26px;
   height: 26px;
-  background: #454545;
-  font-size: 16px;
+  background: var(--bg-soft);
+  font-size: var(--font-body);
 }
 
 :is(.audio-menu > div, .audio-floating-menu) {
@@ -184,7 +182,7 @@
   bottom: calc(100% + 8px);
   right: -2px;
   border: 0;
-  border-radius: 22px;
+  border-radius: var(--radius-bubble);
   box-shadow: 0 8px 30px #0003;
 }
 
@@ -223,18 +221,18 @@
   flex: 1;
   min-width: 0;
   height: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 0;
-  background: linear-gradient(to right, #0869d6 var(--volume), #ddd var(--volume));
+  background: linear-gradient(to right, var(--accent) var(--volume), var(--border) var(--volume));
 }
 
 .audio-volume input::-webkit-slider-thumb {
   appearance: none;
   width: 24px;
   height: 17px;
-  border-radius: 12px;
-  background: white;
-  border: 1px solid #e4e4e4;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  border: 1px solid var(--border);
   box-shadow: 0 1px 3px #0002;
 }
 
@@ -252,10 +250,10 @@
   height: auto;
   min-height: 38px;
   padding: 8px 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--font-ui);
   text-align: left;
 }
 
@@ -278,8 +276,8 @@
 .audio-settings .audio-speed-options button {
   width: auto;
   height: 30px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--radius-compact);
+  font-size: var(--font-xs);
   color: var(--text);
   background: var(--bg-soft);
 }
@@ -297,7 +295,7 @@
 .audio-settings .audio-speed-toggle > small {
   flex: 0 0 auto;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .audio-settings .audio-speed-toggle > span:first-of-type {
@@ -326,7 +324,8 @@
   max-width: 100%;
   padding: 12px 16px;
   background: var(--chat-sent);
-  border-radius: 22px 5px 22px 22px;
+  border-radius: var(--radius-bubble) var(--radius-compact) var(--radius-bubble)
+    var(--radius-bubble);
 }
 
 .attachment-message-copy:empty {
@@ -356,7 +355,7 @@
 }
 
 .attachment-transcript-error {
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 /* Legacy inline speed selection; floating menus size to their actual actions. */
@@ -375,7 +374,7 @@
   align-content: start;
   gap: 8px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .audio-settings .audio-speed-options button {
@@ -387,7 +386,7 @@
   text-align: left;
   justify-content: start;
   background: transparent;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 .audio-floating-menu[popover] {
@@ -398,12 +397,12 @@
   box-sizing: border-box;
   padding: 12px 14px;
   border: 0;
-  border-radius: 22px;
+  border-radius: var(--radius-bubble);
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 8px 30px #0003;
   overflow: visible;
-  font-size: 14px;
+  font-size: var(--font-ui);
 }
 
 .audio-floating-menu::backdrop {
@@ -417,10 +416,10 @@
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  color: #fff;
-  background: #454545;
-  font-size: 16px;
+  border-radius: var(--radius-circle);
+  color: var(--text);
+  background: var(--bg-soft);
+  font-size: var(--font-body);
   line-height: 1;
 }
 
@@ -434,7 +433,7 @@
   grid-template-rows: none;
   gap: 0;
   background: var(--bg);
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   box-shadow: 0 8px 30px #0003;
 }
 
@@ -449,11 +448,7 @@
   background: transparent;
   border: 0;
   outline: 0;
-  font-size: 14px;
-}
-
-.audio-floating-menu .audio-speed-options button[aria-pressed='true'] {
-  color: #0879ed;
+  font-size: var(--font-ui);
 }
 
 .audio-floating-menu button:hover {
@@ -502,6 +497,7 @@
 }
 
 .audio-floating-menu .audio-settings .audio-speed-options button[aria-pressed='true'] {
-  color: #0879ed;
+  color: var(--text);
+  background: var(--theme-pressed-overlay, var(--bg-softer));
   font-weight: 500;
 }

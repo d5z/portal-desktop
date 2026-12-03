@@ -7,7 +7,7 @@ body[data-view='plugins'] #place-panel.central-place .place-sheet-heading {
 }
 
 body[data-view='plugins'] #place-panel.central-place #view-title {
-  font-size: 20px;
+  font-size: var(--font-heading);
   letter-spacing: 0;
 }
 
@@ -24,7 +24,7 @@ body[data-view='plugins'] .place-sheet-actions {
 }
 
 .place-sheet-actions .plugin-slot-toolbar > button {
-  font-size: 12px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 
@@ -36,7 +36,7 @@ body[data-view='plugins'] .place-sheet-actions {
   padding: 6px;
   border: 0;
   background: transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--secondary);
   flex-shrink: 0;
 }

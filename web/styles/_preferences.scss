@@ -4,7 +4,7 @@
   gap: 20px;
   padding: 26px 22px;
   border: 1px solid var(--ios-separator);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--ios-card);
   margin-bottom: 24px;
 }
@@ -17,7 +17,7 @@
 .ios-profile-avatar {
   width: 60px;
   height: 60px;
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   background: var(--ios-bg);
   display: grid;
   place-items: center;
@@ -31,13 +31,13 @@
 }
 
 .ios-profile h2 {
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 600;
   margin-bottom: 8px;
 }
 
 .ios-profile p {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--ios-secondary);
   margin-bottom: 0;
 }
@@ -51,7 +51,7 @@
 
 .ios-preference-row strong,
 .ios-preference-row label {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 400;
 }
 
@@ -59,30 +59,8 @@
   border-top: 1px solid var(--ios-separator);
 }
 
-.ios-segment {
-  display: flex;
-  background: var(--surface);
-  padding: 3px;
-  border-radius: 9px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.ios-segment button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border-radius: 7px;
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--secondary);
-}
-
-.ios-segment button[aria-pressed='true'] {
-  background: var(--ios-card);
-  color: var(--ios-label);
-  box-shadow: 0 1px 3px #0001;
+.ios-preference-row > .ui-segments {
+  margin-inline-start: auto;
 }
 
 .ios-preference-row select {
@@ -102,7 +80,7 @@
   background: var(--ios-bg);
   color: var(--secondary);
   text-align: center;
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
 }
 
 .ios-about {
@@ -123,11 +101,11 @@
 }
 
 .ios-about strong {
-  font-size: 12px;
+  font-size: var(--font-xs);
   font-weight: 500;
 }
 
 .ios-about span,
 .ios-about small {
-  font-size: 11px;
+  font-size: var(--font-caption);
 }

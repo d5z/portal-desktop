@@ -203,6 +203,36 @@ it('still recovers a failed reader using the current stream identity', async () 
   } finally {f.runtime.dispose();}
 });
 
+it('delivers an addressed callback after the dispatch reply without another user turn', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('delegate this task');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id:'room',delta:{text:'Accepted sub_123'}});
+    f.emit('message_stop', {scene_id:'room'});
+    f.closeStream();
+    f.setActive(null);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(f.state.streaming).toBe(false);
+
+    f.setActive({stream_id:'completion', origin:'callback', scene_id:null, finished:false, next_seq:4, events:[
+      {seq:1,event:'tool_use',data:{name:'portal_subagent_log',id:'lookup'}},
+      {seq:2,event:'tool_result',data:{tool_use_id:'lookup',content:'verified outcome'}},
+      {seq:3,event:'content_block_delta',data:{scene_id:'room',delta:{text:'The verified answer is 42.'}}},
+    ]});
+    await vi.advanceTimersByTimeAsync(10020);
+    f.setActive({stream_id:'completion', origin:'callback', scene_id:null, finished:true, next_seq:5, events:[
+      {seq:4,event:'message_stop',data:{scene_id:'room'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(5000);
+    const replies = sceneItems(f.state.items, 'current', {sceneId:'room',strict:true}, false)
+      .flatMap(item => item.kind === 'message' && item.role === 'being' ? [item.text] : []);
+    expect(replies).toEqual(['Accepted sub_123', 'The verified answer is 42.']);
+    expect(f.posts).toHaveLength(1);
+    expect(f.state.streaming).toBe(false);
+  } finally { f.runtime.dispose(); }
+});
+
 it.each(['callback', 'beating'])('discovers SBS %s while idle, lets a room interrupt it, and routes its continuation back to that room', async origin => {
   const f = await fixture();
   try {

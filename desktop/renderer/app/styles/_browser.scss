@@ -27,7 +27,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
 }
 
@@ -43,7 +43,7 @@
   height: 32px;
   padding: 0 8px;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--secondary);
   white-space: nowrap;
 }
@@ -68,7 +68,7 @@
   width: 0;
   height: 32px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 #browser-viewport {
@@ -83,8 +83,8 @@
 
 #browser-message {
   padding: 32px 24px;
-  line-height: 1.7;
-  font-size: 13px;
+  line-height: var(--lh-reading);
+  font-size: var(--font-sm);
   color: var(--secondary);
   text-align: center;
 }

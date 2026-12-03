@@ -1,6 +1,6 @@
 .social-body,
 .reading-text {
-  font-size: var(--reading-size, 16px);
+  font-size: var(--reading-size, var(--font-body));
 }
 
 #town-view {
@@ -45,7 +45,7 @@
 .town-advanced-auth summary {
   cursor: pointer;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .town-advanced-auth .secondary {
@@ -69,17 +69,17 @@
 }
 
 .town-heading h1 {
-  font-size: 24px;
+  font-size: var(--font-xl);
   margin: 0 0 8px;
   font-weight: 550;
 }
 
 .town-heading p {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--secondary);
   max-width: 600px;
   margin: 0;
-  line-height: 1.7;
+  line-height: var(--lh-reading);
 }
 
 .town-header-actions {
@@ -91,7 +91,7 @@
 }
 
 .town-header-actions .secondary {
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .town-toolbar {
@@ -102,40 +102,42 @@
   padding-bottom: 12px;
 }
 
-.segmented {
+.town-toolbar-utilities:not([hidden]) {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
 }
 
-.segmented:empty {
-  display: none;
+.town-toolbar-utilities:has(> #town-search:not([hidden]), > .seed-search) {
+  flex-basis: 320px;
 }
 
-.segmented button {
-  padding: 6px 10px;
-  font-size: 12px;
-  border-radius: 6px;
-  color: var(--secondary);
-  white-space: nowrap;
-}
-
-.segmented button.selected {
-  background: var(--selected);
-  color: var(--text);
+.town-toolbar-utilities .town-header-actions {
+  margin-inline-start: auto;
 }
 
 #town-search {
-  width: 200px;
+  flex: 1;
+  width: 0;
+  min-width: 0;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   background: transparent;
+}
+
+.town-auth-icon {
+  display: none;
+  width: 16px;
+  height: 16px;
 }
 
 .list-status {
   min-height: 39px;
   display: flex;
   align-items: center;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   color: var(--muted);
 }
 
@@ -143,7 +145,7 @@
   display: flex;
   gap: 18px;
   margin: 0 0 18px;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
@@ -161,13 +163,13 @@
 }
 
 .service-card h2 {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 
 .service-card p {
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: var(--font-xs);
+  line-height: var(--lh-relaxed);
   color: var(--secondary);
   margin: 8px 0 0;
   overflow-wrap: anywhere;
@@ -186,10 +188,10 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--secondary);
-  font-size: 18px;
+  font-size: var(--font-lg);
 }
 
 .service-icon svg {
@@ -212,16 +214,16 @@
   grid-column: 2 / span 2;
   grid-row: 2;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .card-link {
   grid-column: 3;
   grid-row: 1;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   white-space: nowrap;
   align-self: center;
 }
@@ -239,7 +241,7 @@
 
 .loading-block {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .empty-symbol {
@@ -248,7 +250,7 @@
   width: 44px;
   height: 44px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--secondary);
   margin-bottom: 16px;
@@ -263,7 +265,7 @@
 }
 
 .empty-state h2 {
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 500;
   margin: 0 0 8px;
 }
@@ -271,7 +273,7 @@
 .empty-state p {
   max-width: 460px;
   line-height: 1.9;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--secondary);
   margin: 5px 0 24px;
 }
@@ -281,7 +283,7 @@
 }
 
 .empty-inline {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--muted);
   padding: 25px;
 }
@@ -306,7 +308,7 @@
 
 .catalog-item {
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 14px;
   text-align: left;
   display: flex;
@@ -321,14 +323,14 @@
 }
 
 .catalog-title {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .catalog-item p {
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--font-xs);
+  line-height: var(--lh-reading);
   color: var(--secondary);
   margin: 0;
   display: -webkit-box;
@@ -338,14 +340,14 @@
 }
 
 .card-meta {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .mini-tag {
-  font-size: 10px;
-  border-radius: 4px;
+  font-size: var(--font-2xs);
+  border-radius: var(--radius-xs);
   color: var(--muted);
   padding: 1px 5px;
   background: var(--surface);
@@ -367,12 +369,12 @@
   justify-content: center;
   min-height: 290px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .catalog-detail > p {
-  font-size: 13px;
-  line-height: 1.8;
+  font-size: var(--font-sm);
+  line-height: var(--lh-relaxed);
   color: var(--secondary);
 }
 
@@ -381,15 +383,15 @@
 }
 
 .reading-title {
-  font-size: 23px;
-  line-height: 1.5;
+  font-size: var(--font-xl);
+  line-height: var(--lh-ui);
   margin: 0 0 10px;
   font-weight: 550;
   overflow-wrap: anywhere;
 }
 
 .catalog-detail h3 {
-  font-size: 13px;
+  font-size: var(--font-sm);
   margin: 26px 0 12px;
   font-weight: 550;
 }
@@ -403,7 +405,7 @@
 }
 
 .reading-actions button {
-  font-size: 11px;
+  font-size: var(--font-caption);
   line-height: 18px;
   padding: 6px 10px;
   margin: 0;
@@ -412,12 +414,12 @@
 
 .schema-block {
   font:
-    11px/1.8 ui-monospace,
+    var(--font-caption) / var(--lh-relaxed) ui-monospace,
     SFMono-Regular,
     monospace;
   background: var(--code);
   padding: 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 250px;
@@ -431,28 +433,28 @@
 
 .tool-item summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-xs);
   overflow-wrap: anywhere;
 }
 
 .tool-item summary strong {
   font:
-    12px ui-monospace,
+    var(--font-xs) ui-monospace,
     monospace;
   color: var(--text);
 }
 
 .tool-item summary span {
   display: block;
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: var(--font-xs);
+  line-height: var(--lh-relaxed);
   color: var(--secondary);
   margin-top: 5px;
 }
 
 .requirements {
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   line-height: 1.9;
   overflow-wrap: anywhere;
@@ -467,13 +469,13 @@
 }
 
 .pagination > span {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 
 .pagination button {
   padding: 5px 10px;
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .local-kit-bar {
@@ -495,20 +497,20 @@
 .local-kit-bar code,
 .local-path {
   display: block;
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
 
 .local-kit-bar button {
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .local-kit-hint {
-  font-size: 11px;
+  font-size: var(--font-caption);
   color: var(--muted);
-  line-height: 1.8;
+  line-height: var(--lh-relaxed);
   margin: 15px 0 22px;
 }
 
@@ -530,13 +532,13 @@
   align-items: center;
   gap: 10px;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 
 .message-meta strong {
   color: var(--text);
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .message-meta time {
@@ -545,7 +547,7 @@
 }
 
 .reading-text {
-  font-size: 14px;
+  font-size: var(--font-ui);
   line-height: 1.9;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -559,7 +561,7 @@
 .reading-text h1,
 .reading-text h2,
 .reading-text h3 {
-  font-size: 18px;
+  font-size: var(--font-lg);
   margin: 24px 0 12px;
   font-weight: 550;
 }
@@ -573,12 +575,12 @@
   overflow: auto;
   background: var(--code);
   padding: 14px;
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
 }
 
 .reading-text code {
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .reading-text blockquote {
@@ -590,7 +592,7 @@
 
 .reading-text table {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-xs);
   display: block;
   overflow: auto;
 }
@@ -602,13 +604,13 @@
 }
 
 .inline-error {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #b76a46;
   line-height: 1.9;
 }
 
 .connection-description {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--secondary);
   line-height: 1.9;
 }

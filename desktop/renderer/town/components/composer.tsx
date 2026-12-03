@@ -1,3 +1,4 @@
+import { dispatchShortcuts, shortcutAria, shortcutKeys, shortcutLabel, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
 import { useEffect, useRef } from "react";
 import type { TownModel } from "../models/town";
 import { useModel } from "../../shared/hooks/use-model";
@@ -7,6 +8,13 @@ import { RichComposer, type ComposerHandle } from '../../shared/components/rich-
 import { MentionText } from './mention-text';
 export function TownComposer({ model }: { model: TownModel }) {
   const town = useModel(model);
+  const sendKeys = shortcutKeys('sendTown', useShortcutBindings());
+  useKeyboard(event => {
+    const input = event.target;
+    if (!(input instanceof HTMLElement) || !input.matches('#town-send-content:is(textarea:not(:disabled), [contenteditable="true"])') ||
+        !town.sendOpen || !input.closest('#town-send-dialog[open]')) return;
+    dispatchShortcuts(event, { sendTown: () => { if (town.canSend) input.closest('form')?.requestSubmit(); } });
+  });
   const kind = town.sendTarget?.kind;
   const count = [...town.content].length;
   const content = useRef<ComposerHandle>(null),
@@ -126,16 +134,7 @@ export function TownComposer({ model }: { model: TownModel }) {
             town.content = value;
             town.changed();
           }}
-          onKeyDown={(event) => {
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.key === "Enter" &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              if (town.canSend) event.currentTarget.closest('form')?.requestSubmit();
-            }
-          }}
+          aria-keyshortcuts={shortcutAria(sendKeys)}
         />
         <p className="field-help town-being-send-help">
           {town.sendTarget?.reply
@@ -155,7 +154,7 @@ export function TownComposer({ model }: { model: TownModel }) {
             aria-live="polite"
             className={count > town.sendLimit ? "over-limit" : ""}
           >{`${count.toLocaleString()} / ${town.sendLimit.toLocaleString()} 字`}</span>
-          <span className="send-shortcut">⌘ / Ctrl + Enter 发送</span>
+          {sendKeys[0] && <span className="send-shortcut">{shortcutLabel(sendKeys[0])} 发送</span>}
           <div className="town-send-actions">
             <button
               id="town-ask-being"

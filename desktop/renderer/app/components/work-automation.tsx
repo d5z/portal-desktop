@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { WorkGoal, WorkItem, WorkProjectRules, WorkRule, WorkWakeupTrigger } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
@@ -264,10 +265,9 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
           <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
             {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label>
-          {!target && <nav className={styles.viewSwitch} aria-label="编排模式">
-            <button type="button" aria-pressed={!custom} onClick={() => setCustom(false)}>项目规则</button>
-            <button type="button" aria-pressed={custom} onClick={() => setCustom(true)}>自定义任务</button>
-          </nav>}
+          {!target && <SegmentedTabs choice label="编排模式" value={custom ? 'custom' : 'rules'}
+            options={[{ value: 'rules', label: '项目规则' }, { value: 'custom', label: '自定义任务' }]}
+            onChange={value => setCustom(value === 'custom')} />}
           <div hidden={!custom}><WorkPlan key={project.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
             plan={{ kind: target && !item ? 'goal' : 'task', title: target?.title || '',
               summary: target && 'outcome' in target ? target.outcome : '', criteria: target?.acceptanceCriteria, questions: [],

@@ -5,18 +5,18 @@
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   overflow: auto;
 }
 
 .utility-dialog h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--font-heading);
   font-weight: 500;
 }
 
 .utility-subtitle {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -39,7 +39,7 @@
   gap: 10px;
   padding: 13px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .diagnostic-row strong {

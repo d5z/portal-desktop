@@ -37,7 +37,7 @@
   margin: 15px 0 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--font-ui);
   font-weight: 550;
   line-height: 30px;
   text-overflow: ellipsis;
@@ -67,7 +67,7 @@
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: transparent;
   border: 0;
   box-shadow: none;

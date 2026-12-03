@@ -4,7 +4,7 @@
   flex: none;
   width: 40px;
   height: 44px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, currentcolor 10%, transparent);
 }
 
@@ -34,8 +34,12 @@
   height: 18px;
   background: transparent;
 }
-.web { color: light-dark(#b84625, #f49a77); }
-.media { color: light-dark(#6754a2, #c8b7f1); }
+.web {
+  color: light-dark(#b84625, #f49a77);
+}
+.media {
+  color: light-dark(#6754a2, #c8b7f1);
+}
 
 :global(:root[data-theme='dark']) {
   .slides {

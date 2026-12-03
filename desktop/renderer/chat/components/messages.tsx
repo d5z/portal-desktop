@@ -76,6 +76,16 @@ function SubagentActivity({ tasks, onOpen }: { tasks?: SceneTask[]; onOpen?: (ta
     <Icon name="chat-chevron-right" />
   </button>;
 }
+export function HistoricalSubagentActivity({ tasks, onOpen }: { tasks: SceneTask[]; onOpen?: (taskIds: string[], selectedId?: string) => void }) {
+  return <div className="chat-run"><details className="run-activity">
+    <summary>
+      <span className="run-icon" aria-hidden="true" />
+      <span className="run-caption"><span className="run-label">执行过程</span></span>
+      <span className="run-chevron" aria-hidden="true"><Icon name="chat-chevron-right" /></span>
+    </summary>
+    <div className="run-body">{onOpen ? <SubagentActivity tasks={tasks} onOpen={onOpen} /> : <SceneScheduling tasks={tasks} hint="" />}</div>
+  </details></div>;
+}
 export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
   run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
 }) {
