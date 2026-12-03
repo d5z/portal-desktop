@@ -28,7 +28,7 @@ export function ChatStatusRow({ title, detail, tone = 'neutral', retry, children
   }
   const icon = tone === 'stopped' ? 'chat-stop' : 'chat-info';
   return <div className={className} data-tone={tone} data-copy-group>
-    <Icon name={icon} />
+    <Icon name={icon} width="16" height="16" />
     <div className="chat-status-copy" role="status">
       <strong>{title}</strong>
       {detail && <span>{detail}</span>}

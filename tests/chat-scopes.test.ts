@@ -1,3 +1,4 @@
+import { ordinaryTurnText } from './support/chat-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState, type ChatItem } from "../desktop/renderer/chat/models/chat";
 import { inCurrentScene, messageScene, sceneItems, sceneName, sceneTransitionNotice, stripSceneTransition, withSceneTransition } from "../desktop/renderer/chat/models/scenes";
@@ -190,7 +191,7 @@ describe("scene history refresh", () => {
       expect(sceneItems(state.items, "current", state.currentScene).some(item => item.kind === "message" && item.text === "其他场景上下文")).toBe(false);
       const sending = runtime.send(state.draft);
       await new Promise(resolve => setTimeout(resolve, 30));
-      expect(requests).toEqual([expect.objectContaining({
+      expect(requests.map(r => ({ ...r, message: ordinaryTurnText(r.message) }))).toEqual([expect.objectContaining({
         scene_id: current.sceneId,
         message: "【新消息来自 scene「桌面·测试机 · ID: desktop-test」】\n\n继续当前场景",
       })]);
@@ -248,7 +249,7 @@ describe("scene history refresh", () => {
       await vi.advanceTimersByTimeAsync(20);
       await retrying;
       const expected = "【新消息来自 scene「桌面·测试机 · ID: desktop-test」】\n\n保留正文";
-      expect(requests).toEqual([expected, expected, expected, expected, expected]);
+      expect(requests.map(ordinaryTurnText)).toEqual([expected, expected, expected, expected, expected]);
       expect(state.items.filter(item => item.kind === "message" && item.role === "user" && item.text === "保留正文")).toHaveLength(1);
       expect(state.items.some(item => item.kind === "message" && item.role === "user" && item.text === expected)).toBe(false);
     } finally { runtime.dispose(); }
@@ -285,7 +286,7 @@ describe("scene history refresh", () => {
       await runtime.send("B 独立任务");
       await runtime.selectScene({ sceneId: "desktop-c", strict: true });
       await runtime.send("C 独立任务");
-      expect(requests.map(r => r.message)).toEqual(["A 独立任务"]);
+      expect(requests.map(r => ordinaryTurnText(r.message))).toEqual(["A 独立任务"]);
       expect(state.items.filter(i => i.kind === "message" && i.queued).map(i => i.sceneId))
         .toEqual(["desktop-b", "desktop-c"]);
       expect(state.items.filter(i => i.kind === "run").map(i => i.sceneId)).toEqual(["desktop-test"]);
@@ -294,7 +295,7 @@ describe("scene history refresh", () => {
       emit(0, "message_stop", { scene_id: "desktop-test" });
       streams[0].close();
       await vi.advanceTimersByTimeAsync(2100);
-      expect(requests.map(r => [r.scene_id, r.message])).toEqual([
+      expect(requests.map(r => [r.scene_id, ordinaryTurnText(r.message)])).toEqual([
         ["desktop-test", "A 独立任务"], ["desktop-b", "【新消息来自 scene「ID: desktop-b」】\n\nB 独立任务"],
       ]);
       expect(state.items.filter(i => i.kind === "message" && i.queued).map(i => i.sceneId)).toEqual(["desktop-c"]);
@@ -302,7 +303,7 @@ describe("scene history refresh", () => {
       emit(1, "message_stop", { scene_id: "desktop-b" });
       streams[1].close();
       await vi.advanceTimersByTimeAsync(2100);
-      expect(requests[2]).toMatchObject({ scene_id: "desktop-c", message: "【新消息来自 scene「ID: desktop-c」】\n\nC 独立任务" });
+      expect({ ...requests[2], message: ordinaryTurnText(requests[2].message) }).toMatchObject({ scene_id: "desktop-c", message: "【新消息来自 scene「ID: desktop-c」】\n\nC 独立任务" });
       emit(2, "content_block_delta", { scene_id: "desktop-c", delta: { text: "C 完成" } });
       emit(2, "message_stop", { scene_id: "desktop-c" });
       streams[2].close();
@@ -601,7 +602,7 @@ describe("scene history refresh", () => {
       await vi.advanceTimersByTimeAsync(20);
       await runtime.selectScene({ sceneId: "desktop-c", strict: true });
       await runtime.send("C 输入");
-      expect(requests.map(r => r.message)).toEqual(["B 输入"]);
+      expect(requests.map(r => ordinaryTurnText(r.message))).toEqual(["B 输入"]);
       expect(state.items.find(i => i.kind === "run" && i.sceneId === "desktop-b"))
         .toMatchObject({ label: "消息已接收" });
       expect(state.items.find(i => i.kind === "message" && i.text === "C 输入"))
@@ -609,7 +610,7 @@ describe("scene history refresh", () => {
       history.push({ seq: 1, role: "user", content: "B 输入", scene_id: "desktop-b" },
         { seq: 2, role: "being", content: "B 排队回复", scene_id: "desktop-b" });
       await vi.advanceTimersByTimeAsync(4100);
-      expect(requests.map(r => r.message)).toEqual([
+      expect(requests.map(r => ordinaryTurnText(r.message))).toEqual([
         "B 输入", "【新消息来自 scene「ID: desktop-c」】\n\nC 输入",
       ]);
       expect(state.items.filter(i => i.kind === "message" && i.text === "B 输入")).toHaveLength(1);
@@ -646,18 +647,18 @@ describe("scene history refresh", () => {
       await vi.advanceTimersByTimeAsync(20);
       await runtime.selectScene({ sceneId: "desktop-b", strict: true });
       await runtime.send("B 输入");
-      expect(requests.map(r => r.message)).toEqual(["A 输入"]);
+      expect(requests.map(r => ordinaryTurnText(r.message))).toEqual(["A 输入"]);
       history.push({ seq: 1, role: "being", content: "A 旧格式回复", ...(replyScene ? { scene_id: replyScene } : {}) });
       await vi.advanceTimersByTimeAsync(4100);
       expect(state.items.some(item => item.kind === "message" && item.text === "A 旧格式回复")).toBe(true);
       if (strict) {
-        expect(requests.map(r => r.message)).toEqual(["A 输入"]);
+        expect(requests.map(r => ordinaryTurnText(r.message))).toEqual(["A 输入"]);
         expect(state.items.find(item => item.kind === "run" && item.sceneId === "desktop-test")).toMatchObject({ label: "消息已接收", waitingForReply: true });
         history.push({ seq: 2, role: "being", content: "A 场景回复", scene_id: "desktop-test" });
         await vi.advanceTimersByTimeAsync(4100);
       }
       expect(state.items.find(item => item.kind === "run" && item.sceneId === "desktop-test")).toMatchObject({ outcome: "done", label: "已回复" });
-      expect(requests.map(r => r.message)).toEqual([
+      expect(requests.map(r => ordinaryTurnText(r.message))).toEqual([
         "A 输入",
         replyScene || strict ? "【新消息来自 scene「ID: desktop-b」】\n\nB 输入" : "B 输入",
       ]);

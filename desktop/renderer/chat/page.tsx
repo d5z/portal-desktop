@@ -1,4 +1,6 @@
 import { dispatchShortcuts, shortcutAria, shortcutKeys, shortcutLabel, shortcuts, useKeyboard, useShortcutBindings } from '../shared/shortcuts';
+import { thingsCopy } from '../shared/lib/things-copy';
+import { WorkDelegations } from '../shared/components/work-delegation';
 import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
 import { chatConnectorResources } from '../shared/services/connector-resources';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
@@ -37,9 +39,11 @@ import { ConversationSearch, searchEntries } from "./services/conversation-searc
 import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRuns } from "./models/reply-bubbles";
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
-import { workDraftLink } from '../shared/lib/navigation';
+import { isWorkProjectId, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
+import type { WorkChatSource } from '../../shared/work';
+import { submittedWorkSplits } from '../../shared/work-split';
 import { ScheduledMessage } from './components/scheduling';
-import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
+import { splitSchedulingHint, withScheduling } from './models/scheduling';
 import {
   Component,
   Fragment,
@@ -238,8 +242,6 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
-  const progress = state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits?.progress : undefined;
-  const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
   const visibleItems=historyWindow.items;
   const progressRuns = quietProgressRuns(timelineItems);
@@ -281,7 +283,6 @@ export function ChatView({
     id: item.id, identity: String(item.historySeq ?? item.id), scope: surfaceScope(item.sceneId), text: splitSchedulingHint(item.text).text, streaming: item.streaming,
   })));
   const surfaceContext = useMemo(() => ({ blocks: surfaceBlocks }), [surfaceBlocks]);
-  const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, workContext?.id, ...(workContext?.stepIds?.slice(0, 1) || [])]);
   const currentSceneName = sceneName(state.currentScene, state.currentScene, state.sceneNames);
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
   const pendingList = useRef<HTMLDivElement>(null);
@@ -523,12 +524,41 @@ export function ChatView({
       bridge.send({ type: "beings:open-place", ...target }),
     [bridge],
   );
-  const [peek, setPeek] = useState<{ id: string; sceneId?: string }>();
-  const peekTask = peek && peek.sceneId === state.currentScene.sceneId ? progress?.targets.find(row => row.id === peek.id) : undefined;
-  const openFromFlow = useMemoizedFn((target: import('../shared/lib/navigation').PlaceTarget) => {
-    if (target.view === 'work' && target.id?.startsWith('work_') && progress?.targets.some(row => row.id === target.id))
-      setPeek({ id: target.id, sceneId: state.currentScene.sceneId });
+  const [peek, setPeek] = useState<{ id: string; sceneId: string; version?: string }>();
+  const openFromFlow = useMemoizedFn((target: PlaceTarget) => {
+    if (location.protocol === 'beings:' && historyEndpoint && state.currentScene.sceneId && target.view === 'work' && target.id
+      && (/^(work|goal)_/.test(target.id) || isWorkProjectId(target.id)))
+      setPeek({ id: target.id, sceneId: state.currentScene.sceneId, version: target.deliveryVersion });
     else openPlace(target);
+  });
+  const appendWorkDraft = useMemoizedFn((text: string) => {
+    state.draft = appendComposerDraft(state.draft, text);
+    state.changed();
+    composer.current?.focus();
+  });
+  const [workSourceError, setWorkSourceError] = useState('');
+  useEffect(() => { setWorkSourceError(''); }, [state.currentScene.sceneId]);
+  const openWorkSource = useMemoizedFn(async ({ seq, sceneId }: WorkChatSource) => {
+    setWorkSourceError('');
+    if (sceneId !== state.currentScene.sceneId) return;
+    if (!await runtime.loadHistoryTarget(seq, sceneId)) {
+      if (sceneId === state.currentScene.sceneId) setWorkSourceError(thingsCopy.missingMessage);
+      return;
+    }
+    if (sceneId === state.currentScene.sceneId) {
+      pendingReveal.current = { seq, sceneId };
+      state.changed();
+      // The history collections can be unchanged when the target was already loaded.
+      const target = historyTargetBubble(state.items, timelineItems, seq);
+      if (target) historyWindow.reveal(target.id);
+      if (target && messageElements.current.has(target.id)) {
+        releaseAnchor();
+        scrollLock.current = false;
+        messageElements.current.get(target.id)?.scrollIntoView({ block: 'center', behavior: 'instant' });
+        setHighlighted(target.id);
+        pendingReveal.current = null;
+      }
+    }
   });
   const [showIntelligentUI, setShowIntelligentUI] = useState(false);
   const [uiExample, setUIExample] = useState<UIExampleId>("bicycle");
@@ -640,8 +670,12 @@ export function ChatView({
               : "包含未标记场景的历史对话"}
           </span>
         </div>}
-        {progress && workContext && <WorkRunDock key={workCardKey}
-          contextId={workContext.id} messageId={workContext.messageId} stepIds={workContext.stepIds} record={workContext.record} cardKey={workCardKey} progress={progress} intervene={id => setPeek({ id, sceneId: state.currentScene.sceneId })} open={id => openPlace({ view: 'work', id })} />}
+        {historyEndpoint && state.currentScene.sceneId && location.protocol === 'beings:' &&
+          <WorkRunDock key={JSON.stringify([historyEndpoint, state.currentScene.sceneId])}
+            endpoint={historyEndpoint} sceneId={state.currentScene.sceneId} tasks={state.sceneTasks} openPlace={openFromFlow}
+            openPlan={() => openPlace({ view: 'work' })} openSource={openWorkSource}
+            openRun={id => bridge.send({ type: 'beings:subagent-tasks-open', taskIds: [id], selectedId: id })} />}
+        {workSourceError && <ChatStatusRow title={workSourceError} />}
         {(() => {
           const viewportProps: ComponentProps<'div'> = {
             id: 'messages', ref: messages, tabIndex: 0, 'aria-label': '对话消息',
@@ -749,6 +783,30 @@ export function ChatView({
             const dateTime = instant && Number.isFinite(instant.getTime()) ? instant.toISOString() : undefined;
             const exactTime = fullMessageTime(info.time, info.fallbackTime);
             const shortTime = exactTime.match(/\d{1,2}:\d{2}/)?.[0];
+            const sceneSplits = state.workSplits?.sceneId === item.sceneId ? state.workSplits?.progress?.records : undefined;
+            let legacyPlan: { proposalSeq?: number; submitted?: boolean; send?: (text: string) => Promise<void> } | undefined;
+            let planningScope = '';
+            if (item.role === 'being' && item.text.includes('```work-plan')) {
+              const index = state.items.findIndex(entry => entry.id === item.id || item.sourceMessageIds?.includes(entry.id));
+              for (let i = index - 1; i >= 0; i--) {
+                const entry = state.items[i];
+                if (entry.kind !== 'message' || entry.role !== 'user' || entry.queued || entry.sceneId !== item.sceneId) continue;
+                const references = composerWorkReferences(entry.text);
+                planningScope = references.filter(ref => ref.kind === 'plan' || ref.kind === 'project').map(ref => ref.markdown).join(' ');
+                if (parseComposerCommands(entry.text).commands.includes('work') || references.some(ref => ref.kind === 'plan')) {
+                  const proposalSeq = item.historySeq;
+                  const submitted = !!proposalSeq && (!!sceneSplits?.some(row => row.proposalSeq === proposalSeq) ||
+                    state.items.slice(index + 1).some(row => row.kind === 'message' && row.role === 'user' && !row.queued &&
+                      row.sceneId === item.sceneId && submittedWorkSplits(row.text).some(split => split.proposalSeq === proposalSeq)));
+                  legacyPlan = { proposalSeq, submitted, send: inCurrentScene(item, state.currentScene) && !submitted ? message =>
+                    new Promise<void>((resolve, reject) => {
+                      void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() :
+                        reject(new Error('提交待核对，请查看原对话。')) }).catch(reject);
+                    }) : undefined };
+                }
+                break;
+              }
+            }
             return (
               <Fragment key={item.id}>
               {timeGroups.has(item.id)&&item.createdAt!==undefined&&<time className="message-time-divider" dateTime={new Date(item.createdAt).toISOString()}>{messageTimeLabel(item.createdAt)}</time>}
@@ -812,23 +870,14 @@ export function ChatView({
                     >{(text, blockId) => <ScheduledMessage
                       text={item.role === 'being' ? text : item.text}
                       messageId={item.id}
-                      sendWorkPlan={message => new Promise<void>((resolve, reject) => {
-                        const failed = () => reject(new Error('方案未能提交，请重试。'));
-                        void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() : failed() }).catch(reject);
-                      })}
-                      workScope={() => {
-                        const at = state.items.findIndex(entry => entry.id === item.id || item.sourceMessageIds?.includes(entry.id));
-                        for (let i = at - 1; i >= 0; i--) {
-                          const entry = state.items[i];
-                          if (entry.kind === 'message' && entry.role === 'user' && !entry.queued && entry.sceneId === item.sceneId)
-                            return composerWorkReferences(entry.text).filter(ref => ref.kind === 'plan' || ref.kind === 'project').map(ref => ref.markdown).join(' ');
-                        }
-                        return '';
-                      }}
+                      workScope={planningScope ? () => planningScope : undefined}
+                      legacyPlan={legacyPlan}
+                      splitRecords={sceneSplits}
+                      collaborationOrigin={historyEndpoint && item.sceneId && item.role === 'being' ? { endpoint: historyEndpoint, sceneId: item.sceneId } : undefined}
                       intelligentUI={item.role === "being"}
                       commandLabels={item.role === 'user'}
                       storageKey={JSON.stringify([historyEndpoint || location.origin, state.soul.being_id || state.name, item.sceneId || 'global', item.historySeq ?? item.id]) + (blockId ? `:${blockId}` : '')}
-                      onContinue={text => { state.draft = appendComposerDraft(state.draft, text); state.changed(); composer.current?.focus(); }}
+                      onContinue={appendWorkDraft}
                       onEdit={inCurrentScene(item, state.currentScene) ? () => {
                         state.setIntelligentUIEnabled(true);
                         state.setIntelligentUIForMessage(true);
@@ -842,6 +891,8 @@ export function ChatView({
                 </>}
               </div>
               {item.role === 'user' && historicalActivity}
+              {item.role === 'user' && historyEndpoint && item.sceneId && item.historySeq && location.protocol === 'beings:' &&
+                <WorkDelegations endpoint={historyEndpoint} sceneId={item.sceneId} messageSeq={item.historySeq} openPlace={openFromFlow} onDraft={inCurrentScene(item, state.currentScene) ? appendWorkDraft : undefined} />}
               </Fragment>
             );
           };
@@ -856,13 +907,14 @@ export function ChatView({
             curve="bezier" exponential={false} tint="var(--chat-edge-tint)" duration={0} zIndex={2} />
         </>}
 
-        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} close={() => setPeek(undefined)}
-          openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
-          send={(message, onAdmission, acceptResult) => {
-            releaseAnchor();
-            scrollLock.current = true;
-            void runtime.send(`${workDraftLink(peekTask.title, peekTask.id, acceptResult ? { kind: 'accept', value: acceptResult } : { kind: 'continue' })} ${message}`, [], { preserveComposer: true, onAdmission });
-          }} />}
+        {peek && peek.sceneId === state.currentScene.sceneId &&
+          <WorkTaskPreview key={JSON.stringify([peek.sceneId, peek.id, peek.version])} id={peek.id} endpoint={historyEndpoint}
+            sceneId={peek.sceneId} initialVersion={peek.version} close={() => setPeek(undefined)} openRelated={openFromFlow}
+            openWork={version => { setPeek(undefined); openPlace({ view: 'work', id: peek.id, deliveryVersion: version }); }}
+            draft={record => {
+              setPeek(undefined);
+              requestAnimationFrame(() => appendWorkDraft(workDraftLink(record.title, record.id, { kind: record.kind === 'project' ? 'project' : 'read' })));
+            }} />}
         {!toastHosted && <Toast message={connectionNotice} />}
         <ChatIndex items={visibleTimeline.map(item=>item.kind==='message' && hasAttachmentMessage(item) ? {...item,text:originalMessageText(item) || '附件消息'} : item)} container={messages} elements={messageElements} scrollLock={scrollLock} clearAnchor={releaseAnchor} highlight={setHighlighted} />
         <div id="composer-dock" ref={composerDock}>
@@ -947,9 +999,10 @@ export function ChatView({
                   requestAnimationFrame(() => composer.current?.focus());
                 }} />}
               <ChatComposer
+                openWork={id => openFromFlow({ view: 'work', id })}
                 state={state}
                 onExamples={openExamples}
-                loadWorkTitles={location.protocol === 'beings:' ? bridge.loadWorkTitles : undefined}
+                loadWorkReferences={location.protocol === 'beings:' ? bridge.loadWorkReferences : undefined}
                 key={state.currentScene.sceneId || "global"}
                 textareaRef={composer}
                 id="input"

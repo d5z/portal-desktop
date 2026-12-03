@@ -12,7 +12,9 @@ import { Tabs, Breakdown } from './explorers';
 import { ContentImage, Checklist } from './content';
 import { LocalApp } from './app-host';
 import { ErrorIndicator } from '../components/error-indicator';
+import { placeFromURL, type PlaceTarget } from '../lib/navigation';
 export interface UIActions {
+  onWorkReference?: (target: PlaceTarget) => void;
   onActivate?: () => void;
   onEdit?: () => void;
   storageKey?: string;
@@ -79,12 +81,15 @@ export const IntelligentUI = memo(function IntelligentUI({ source, streaming = f
     }
   }}>
     <header className="iui-toolbar">
+      {doc && doc.body[0]?.type !== 'hero' && <h3>{doc.title}</h3>}
       <span className="iui-status" role="status">{streaming && <><span className="iui-status-dot" />正在生成</>}</span>
       <div className="iui-toolbar-actions">
         {!showSource && actions.onEdit && <button type="button" disabled={streaming || actions.submitDisabled}
-          title="将此界面及当前选择带入下一条消息" onClick={() => { setExpanded(false); actions.onEdit?.(); }}>修改</button>}
+          aria-label="修改" title="修改此界面" onClick={() => { setExpanded(false); actions.onEdit?.(); }}><Icon name="lucide-pencil" width="15" height="15" /></button>}
         <button type="button" onClick={() => setExpanded(v => !v)}
-          aria-label={expanded ? '收起界面' : '展开界面'}>{expanded ? '收起' : '展开'}</button>
+          aria-label={expanded ? '收起界面' : '展开界面'} title={expanded ? '收起界面' : '展开界面'}>
+          <Icon name={expanded ? 'close' : 'lucide-maximize-2'} width="15" height="15" />
+        </button>
         <button ref={more} className="iui-menu-trigger" type="button" aria-label="界面更多选项" popoverTarget={menuId} aria-expanded={menuOpen}
           onClick={event => {
             const popup = menu.current!;
@@ -123,7 +128,7 @@ export const IntelligentUI = memo(function IntelligentUI({ source, streaming = f
       retry={repair && { label: '让 Being 修正', run: () => { setExpanded(false); repair(`请修正刚才生成的智能界面「${doc?.title || '交互界面'}」。客户端报告：${notice}。请优先按上述错误中的节点、字段和层级修正，不要猜测删除其他合法属性。node 事件的 parent 必须与 op、node 同级，不能写入 node 对象；section.value、slider.value 和 list/checklist 项目的 description 都是合法字段。保留原需求和有效内容，重新输出完整的 intelligent-ui 界面；联动结果必须实际引用绑定状态。JSON 能解析不等于客户端校验通过，未经实际验证不要声称通过。`); } }} /></div>}
   </dialog>;
 });
-export function UIRuntime({ doc, storageKey, onContinue, onEdit, onSnapshot, submitDisabled, onEvent, embedded = false }: UIActions & { embedded?: boolean; doc: UIDocument; onEvent?: (key: string, value: Value) => void }) {
+export function UIRuntime({ doc, storageKey, onContinue, onEdit, onSnapshot, submitDisabled, onEvent, onWorkReference, embedded = false }: UIActions & { embedded?: boolean; doc: UIDocument; onEvent?: (key: string, value: Value) => void }) {
   const prefix = useId();
   const copyText = useContext(CodeClipboard);
   const { notify, toast } = useUIToast();
@@ -253,7 +258,12 @@ export function UIRuntime({ doc, storageKey, onContinue, onEdit, onSnapshot, sub
       case 'stack': case 'row': return <div key={n.id} className={`iui-${n.type}`}>{n.children?.map(node)}</div>;
       case 'image': return <ContentImage key={n.id} src={n.src!} label={n.label} caption={n.value === undefined ? undefined : value} />;
       case 'section': case 'card': return <section key={n.id} className={`iui-${n.type}`}>{n.label && <h4>{n.label}</h4>}{n.value !== undefined && <p>{value}</p>}{n.children?.map(node)}</section>;
-      case 'text': return <p key={n.id} className="iui-text">{n.label && <strong>{n.label} </strong>}{value}</p>;
+      case 'text': {
+        const reference = typeof n.value === 'string' && /^\[([^\]\r\n]{1,250})\]\((beings:\/\/work\/[^\s()]+)\)$/.exec(n.value);
+        const target = reference && onWorkReference && placeFromURL(reference[2]);
+        return <p key={n.id} className="iui-text">{n.label && <strong>{n.label} </strong>}
+          {target && target.view === 'work' ? <button type="button" className="iui-reset" onClick={() => onWorkReference?.(target)}>{reference && reference[1]}</button> : value}</p>;
+      }
       case 'metric': return <div key={n.id} className="iui-metric"><span>{n.label}</span><output>{value}{n.unit && <small>{n.unit}</small>}</output>{n.description && <p>{n.description}</p>}</div>;
       case 'slider': case 'number': return <div key={n.id} className={`iui-field${n.type === 'slider' ? ' iui-range-field' : ''}`}><label htmlFor={id}>{n.label || n.id}{n.type === 'slider' && <output>{n.value === undefined ? displayValue(bound) : value}</output>}</label><input id={id} type={n.type === 'slider' ? 'range' : 'number'} min={n.min} max={n.max} step={n.step ?? 1} value={Number(bound)} onChange={e => { const number = e.target.valueAsNumber; if (Number.isFinite(number)) update(n.bind!, Math.max(n.min!, Math.min(n.max!, number))); }} />{n.type === 'slider' && <div className="iui-range-scale" aria-hidden="true"><span>{n.min}</span><span>{Number(((n.min! + n.max!) / 2).toFixed(4))}</span><span>{n.max}</span></div>}</div>;
       case 'input': return <div key={n.id} className="iui-field"><label htmlFor={id}>{n.label || n.id}</label><input id={id} type="text" maxLength={10000} value={String(bound)} onChange={e => update(n.bind!, e.target.value)} /></div>;
@@ -271,5 +281,5 @@ export function UIRuntime({ doc, storageKey, onContinue, onEdit, onSnapshot, sub
       }} submitDisabled={submitDisabled} onEvent={event} />} />;
     }
   }
-  return <div className="iui-body">{toast}{!embedded && doc.body[0]?.type !== 'hero' && <h3>{doc.title}</h3>}{doc.body.map(node)}{fallbackContinue && <div className="iui-continue"><button type="button" className="iui-reset iui-button-primary" disabled={submitDisabled} onClick={continueWithSelections}>用当前选择继续</button></div>}{actionStatus && <p className="iui-action-status" role="status">{actionStatus}</p>}</div>;
+  return <div className="iui-body">{toast}{doc.body.map(node)}{fallbackContinue && <div className="iui-continue"><button type="button" className="iui-reset iui-button-primary" disabled={submitDisabled} onClick={continueWithSelections}>用当前选择继续</button></div>}{actionStatus && <p className="iui-action-status" role="status">{actionStatus}</p>}</div>;
 }

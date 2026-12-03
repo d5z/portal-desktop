@@ -113,10 +113,12 @@ export class AgentBridge {
 }
 /** Local registrations win. Native projects with the same canonical directory share one group. */
 export function mergeProjects(local: WorkProject[], imported: WorkProject[]) {
-  const projects = new Map<string, WorkProject>();
-  for (const project of [...local, ...imported]) {
-    const key = workDirectoryKey(project.directory);
-    if (!projects.has(key)) projects.set(key, project);
-  }
-  return [...projects.values()];
+  const ids = new Set(local.map(project => project.id));
+  const directories = new Set(local.flatMap(project => project.directory ? [workDirectoryKey(project.directory)] : []));
+  return [...local, ...imported.filter(project => {
+    if (ids.has(project.id) || project.directory && directories.has(workDirectoryKey(project.directory))) return false;
+    ids.add(project.id);
+    if (project.directory) directories.add(workDirectoryKey(project.directory));
+    return true;
+  })];
 }

@@ -1,0 +1,432 @@
+// Agent Router, Light and Dark boards from the supplied Pencil export.
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  height: 20px;
+}
+
+.heading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: light-dark(#000, #fff);
+}
+
+.count {
+  font-size: 12px;
+  line-height: 16px;
+  color: light-dark(#006dcbf2, #6cbcff);
+}
+
+.muted,
+.foot,
+.meter,
+.number,
+.empty {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--secondary);
+}
+
+.incoming,
+.router,
+.agent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 10px 9px;
+  background: light-dark(#fff, #1c1c1e);
+  border-radius: 8px;
+  box-shadow:
+    0 0 0.5px light-dark(#0000000f, #ffffff14),
+    0 1px 2px light-dark(#0000000d, #0006);
+  height: 115px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: light-dark(#fff, #1c1c1e);
+  box-shadow:
+    0 0 0.5px light-dark(#0000000f, #ffffff14),
+    0 1px 2px light-dark(#0000000d, #0006);
+  flex-shrink: 0;
+}
+
+.name {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: light-dark(#000, #fff);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px 0 4px;
+  background: light-dark(#008ff519, #4fb0fe24);
+  border-radius: 4px;
+}
+
+.message {
+  font-size: 12px;
+  line-height: 16px;
+  color: light-dark(#0000009c, #ffffff9e);
+}
+
+.badge {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: light-dark(#0000000f, #ffffff12);
+  border-radius: 4px;
+}
+
+.foot {
+  height: 18px;
+  display: flex;
+  align-items: center;
+  padding: 2px 0 0;
+}
+
+.queue {
+  height: clamp(100px, calc(100dvh - 666px), 204px);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: light-dark(#f4f4f5, #161618);
+  border-radius: 14px;
+}
+
+.queueHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px 0 8px;
+  height: 28px;
+}
+
+.queueLabel {
+  font-size: 11.5px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--secondary);
+}
+
+.number,
+.tag {
+  height: 18px;
+  display: flex;
+  justify-content: center;
+  padding: 0 5px;
+  background: light-dark(#0000000f, #ffffff12);
+  border-radius: 6px;
+}
+
+.ticket {
+  box-shadow:
+    0 0 1px light-dark(#0000000f, #ffffff14),
+    0 1px 2px light-dark(#0000000a, #0000000a);
+  background: light-dark(#fff, #1c1c1e);
+  border-radius: 10px;
+}
+
+.ticketTitle {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: light-dark(#000000e0, #ffffffe6);
+}
+
+.empty {
+  height: 58px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 18px 0 20px;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: start;
+  padding: 16px;
+  border-radius: 7px;
+  background: light-dark(#fafafa, #1f1f21);
+  min-width: 0;
+
+  --wire: light-dark(#80c8fe, #36668e);
+  --ink: light-dark(#0060e2c7, #4d8dffd9);
+
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.viewport {
+  overflow-x: auto;
+  min-width: 0;
+}
+.canvas {
+  display: grid;
+  position: relative;
+  min-width: max(308px, calc(var(--lanes) * 172px + (var(--lanes) - 1) * 12px));
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  row-gap: 40px;
+}
+.incoming,
+.router,
+.agent {
+  min-width: 0;
+}
+.incoming,
+.router {
+  width: 224px;
+  position: relative;
+}
+.incoming {
+  height: 96px;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    height: 40px;
+    left: 50%;
+    border-left: 1px dashed var(--wire);
+  }
+}
+.routerRow {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 50% 0 auto calc(50% + 112px);
+    border-top: 1px dashed var(--wire);
+  }
+}
+.board button {
+  font-family: inherit;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+}
+.board button:focus-visible,
+.viewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.board button:disabled {
+  cursor: default;
+}
+.board :is(.agent, .router):enabled:hover {
+  background-image: linear-gradient(var(--hover), var(--hover));
+}
+.board .agent[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.board .review {
+  position: absolute;
+  left: calc(75% + 56px);
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  max-width: calc(50% - 112px);
+  border-radius: 5px;
+  background: light-dark(#e4f1fb, #243749);
+  color: light-dark(#006dcb, #6cbcff);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(var(--lanes), minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 100%;
+    height: 40px;
+    border-left: 1px dashed var(--wire);
+  }
+}
+.lane {
+  min-width: 0;
+  position: relative;
+
+  --ink: #a651f0d9;
+  &:nth-child(3n + 2) {
+    --ink: #14b3f0d9;
+  }
+  &:nth-child(3n) {
+    --ink: #5fc88ae6;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    height: 20px;
+    width: calc(100% + 12px);
+    border-top: 1px dashed var(--wire);
+    border-left: 1px dashed var(--wire);
+    border-top-left-radius: 6px;
+    pointer-events: none;
+  }
+  &:last-child::before {
+    width: 0;
+    border-top-left-radius: 0;
+  }
+  &:only-child::before {
+    display: none;
+  }
+}
+.agent {
+  width: 100%;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.identity {
+  width: 100%;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.name,
+.muted,
+.message,
+.foot {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.state,
+.badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+.foot {
+  margin-top: auto;
+  display: block;
+  width: 100%;
+}
+.meter {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+
+  i {
+    flex: 1;
+    height: 3px;
+    background: var(--line);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  i::before {
+    content: '';
+    display: block;
+    height: 100%;
+    width: calc(var(--share, 0) * 100%);
+    background: var(--ink);
+  }
+  small {
+    font: inherit;
+  }
+}
+.queue {
+  margin-top: 10px;
+  overflow: hidden;
+}
+.queueHeading {
+  flex-shrink: 0;
+}
+.empty {
+  width: 100%;
+}
+.tickets {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.ticket {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 4px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.ticketTitle {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.ticket > small,
+.ticket > .muted {
+  width: 100%;
+}
+.tag {
+  max-width: 100%;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+
+// The three-way connector path is taken directly from the supplied SVG.
+// Other executor counts use the same ports, positioned by their actual columns.
+.canvas[data-three-lanes] {
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 95px calc((100% - 24px) / 6) auto;
+    height: 196px;
+    background: var(--wire);
+    mask: url('./agent-router-branches.svg') center / 100% 100% no-repeat;
+    opacity: 0.8;
+    pointer-events: none;
+  }
+  :is(.incoming, .lanes, .lane)::before,
+  .incoming::after {
+    display: none;
+  }
+}

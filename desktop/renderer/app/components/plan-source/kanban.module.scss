@@ -1,0 +1,297 @@
+// Pencil exports: Kanban Board / Inbox and Arc UI / Kanban board.
+// Dimensions are in logical pixels. The Electron window supplies available height.
+.tabs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.tabs > button {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--work-control-radius);
+  background: transparent;
+  color: var(--secondary);
+  font-size: 12px;
+  white-space: nowrap;
+
+  &[aria-pressed='true'] {
+    background: var(--selected);
+    color: var(--text);
+  }
+}
+.tabs {
+  margin-inline-end: auto;
+  > button {
+    min-height: 28px;
+  }
+  small {
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.canvas {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: max(230px, calc(100dvh - 185px));
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 0 0 12px;
+  box-sizing: border-box;
+}
+.lane {
+  display: flex;
+  flex: 1 0 244px;
+  min-width: 0;
+  flex-direction: column;
+  padding: 4px 0;
+  border-radius: 14px;
+  background: var(--work-subtle-surface);
+
+  &[data-over] .laneBody {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+}
+.laneHeader {
+  display: flex;
+  flex: none;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--secondary);
+
+  h3 {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: start;
+  }
+  small {
+    min-width: 20px;
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  button {
+    display: grid;
+    width: 26px;
+    min-height: 26px;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--secondary);
+    place-items: center;
+  }
+}
+.laneBody {
+  flex: 1;
+  min-height: 60px;
+  padding: 2px 4px 8px;
+  border-radius: inherit;
+}
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cards > li {
+  min-width: 0;
+}
+.card[data-plan-source='board-card'] {
+  --board-card-control-size: 24px;
+
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 10px;
+  border-radius: 10px;
+  background: var(--control);
+  box-shadow: var(--work-elevation);
+}
+.card:has(.cardHandle) {
+  padding-inline-start: calc(var(--board-card-control-size) + 12px);
+}
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text);
+  .cardPriority {
+    display: inline-flex;
+    flex: none;
+    align-self: flex-start;
+    margin-block-start: 2px;
+    color: var(--secondary);
+  }
+  > button,
+  > span:not(.cardPriority) {
+    display: -webkit-box;
+    min-width: 0;
+    min-height: 20px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: start;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+.excerpt {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: 12.5px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.cardFooter {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--secondary);
+
+  > small {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+.cardTags {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  > [data-plan-source='task-tag'] {
+    flex-shrink: 1;
+  }
+}
+.status,
+.issueLine > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.status {
+  flex: none;
+  font-size: 12.5px;
+  line-height: 19px;
+}
+.status svg {
+  width: 13px;
+  height: 13px;
+}
+.issueLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 17px;
+  letter-spacing: -0.13px;
+}
+.cardHandle,
+.cardActions {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  border-radius: 6px;
+  background: var(--control);
+
+  > button,
+  > span {
+    display: grid;
+    width: var(--board-card-control-size);
+    height: var(--board-card-control-size);
+    min-height: var(--board-card-control-size);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--secondary);
+    place-items: center;
+  }
+  > button:hover:enabled {
+    background: var(--hover);
+  }
+  > button:active:enabled {
+    background: var(--pressed);
+  }
+}
+.cardHandle {
+  margin-inline-start: calc(-8px - var(--board-card-control-size));
+}
+.cardActions {
+  margin-inline-start: auto;
+}
+@media (hover: hover) {
+  .card:not(:hover, :focus-within) :is(.cardHandle, .cardActions) {
+    opacity: 0;
+  }
+  .preview .card .cardHandle {
+    opacity: 1;
+  }
+}
+.grip {
+  cursor: grab;
+  touch-action: none;
+}
+.more {
+  cursor: pointer;
+}
+.preview .card {
+  box-shadow: var(--ui-floating-control-shadow);
+}
+.cards > li[data-dragging] .card {
+  opacity: 0.35;
+}
+@media (pointer: coarse) {
+  .laneHeader {
+    height: auto;
+    min-height: 44px;
+  }
+  .laneHeader button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .card[data-plan-source='board-card'] {
+    --board-card-control-size: 44px;
+  }
+}

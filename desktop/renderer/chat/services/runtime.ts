@@ -1221,7 +1221,7 @@ function createStreamRuntime(state: any, options: any): any {
         message.text = "请切换回这条消息所属的场景后重试。"; changed(); return;
       }
       removeMessage(message);
-      return send(text, files?.length ? files : null, { isManualRetry: true, requestMessage, queuedMessage: target });
+      return send(text, files?.length ? files : null, { isManualRetry: true, requestMessage, queuedMessage: target, workSend: target?.workSend });
     };
     message.retryLabel = "重试";
     changed();
@@ -1942,8 +1942,9 @@ function createStreamRuntime(state: any, options: any): any {
     if (!spliceMsg && !files.length) return;
     timedOutReply = null;
     spliceMsg = options.prepareMessage?.(spliceMsg || `[${files.length} file(s)]`) ?? spliceMsg;
-    const requestMessage = stripLocalFileContext(withComposerCommandContext((sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, state.currentScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(state.currentScene.sceneId), state.visibleWorkCommand));
+    const requestMessage = stripLocalFileContext(withComposerCommandContext((sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, state.currentScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(state.currentScene.sceneId), sendOptions.workSend?.visible ?? state.visibleWorkCommand));
     const localMessage = ensureUserMessage(sendOptions.queuedMessage, spliceMsg || `[${files.length} file(s)]`);
+    if (localMessage) localMessage.workSend = sendOptions.workSend;
     noteLocalEcho("user", requestMessage, state.currentScene, localMessage, [spliceMsg]);
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer) clearComposer();
     let res;
@@ -1954,6 +1955,7 @@ function createStreamRuntime(state: any, options: any): any {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: requestMessage,
+          portal_work_user_text: spliceMsg, portal_work_visible: sendOptions.workSend?.visible, portal_work_send_id: sendOptions.workSend?.id,
           session_id: sessionId,
           ...browserScenePayload(),
           ...(files.length
@@ -2011,6 +2013,8 @@ function createStreamRuntime(state: any, options: any): any {
 
   async function send(text: any, filesOverride: any = null, sendOptions: any = {}) {
     if (disposed || preparingSend) return;
+    if (location.protocol === 'beings:' && !sendOptions.workSend)
+      sendOptions = { ...sendOptions, workSend: { id: crypto.randomUUID(), visible: state.visibleWorkCommand } };
     try { validateIntelligentUIContext(usesIntelligentUICommand(text || "") || !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction); }
     catch (error) { addMessage('system', error instanceof Error ? error.message : '智能 UI 上下文无效，未发送'); return; }
 
@@ -2053,7 +2057,7 @@ function createStreamRuntime(state: any, options: any): any {
     if (!msg && !filesToSend.length) return;
     if (!isManualRetry) msg = options.prepareMessage?.(msg || `[${filesToSend.length} file(s)]`) ?? msg;
     const requestMessage = stripLocalFileContext(isManualRetry && typeof sendOptions.requestMessage === "string" ? sendOptions.requestMessage : withComposerCommandContext(sendOptions.requestMessage ??
-      options.prepareRequestMessage?.(msg || `[${filesToSend.length} file(s)]`, sendingScene, sendOptions) ?? msg, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, sendingScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(sendingScene.sceneId), state.visibleWorkCommand));
+      options.prepareRequestMessage?.(msg || `[${filesToSend.length} file(s)]`, sendingScene, sendOptions) ?? msg, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, sendingScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(sendingScene.sceneId), sendOptions.workSend?.visible ?? state.visibleWorkCommand));
     turnContext = sceneTransitionNotice(requestMessage);
     // Recovery identities belong to one request. A failed new POST (or reader
     // before its first meta event) must not probe the previous completed turn.
@@ -2070,6 +2074,7 @@ function createStreamRuntime(state: any, options: any): any {
 
     const localMessage = isManualRetry ? sendOptions.queuedMessage
       : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
+    if (localMessage && sendOptions.workSend) localMessage.workSend = sendOptions.workSend;
     if (!isManualRetry) {
       // Servers may persist the user body without the transport-only scene cue.
       noteLocalEcho("user", requestMessage || `[${filesToSend.length} file(s)]`, sendingScene, localMessage, [stripSceneTransition(stripClientMessageContext(requestMessage))]);
@@ -2082,7 +2087,7 @@ function createStreamRuntime(state: any, options: any): any {
     isStreaming = true;
     updateSendButton();
 
-    const body: any = { message: requestMessage || `[Sent ${filesToSend.length} file(s)]`, ...browserScenePayload(sendingScene) };
+    const body: any = { message: requestMessage || `[Sent ${filesToSend.length} file(s)]`, portal_work_user_text: msg, portal_work_visible: sendOptions.workSend?.visible, portal_work_send_id: sendOptions.workSend?.id, ...browserScenePayload(sendingScene) };
     if (sessionId) body.session_id = sessionId;
     if (filesToSend.length) {
       body.attachments = filesToSend.map((f) => ({
@@ -3882,7 +3887,7 @@ function createStreamRuntime(state: any, options: any): any {
         turnId: `turn-${options.nextId()}`, role: "user", text: msg || `[发送了 ${files.length} 个文件: ${files.map(f => f.name).join(", ")}]`,
         streaming: false, timestamp: formatTime(), createdAt: Date.now(), label: "you", consecutive: false, queued: true };
       state.items.push(message);
-      const entry = { text: msg, files, message, sendOptions: { intelligentUI: sendOptions.intelligentUI ?? (state.intelligentUIEnabled && state.intelligentUIForMessage), uiAction: sendOptions.uiAction, uiSnapshot: sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], workDispatch: sendOptions.workDispatch } };
+      const entry = { text: msg, files, message, sendOptions: { intelligentUI: sendOptions.intelligentUI ?? (state.intelligentUIEnabled && state.intelligentUIForMessage), uiAction: sendOptions.uiAction, uiSnapshot: sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], workDispatch: sendOptions.workDispatch, workSend: sendOptions.workSend } };
       if (!Array.isArray(filesOverride)) clearComposer();
       return entry;
     },

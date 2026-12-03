@@ -1,3 +1,4 @@
+import { ordinaryTurnText } from './support/chat-transport';
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatState } from "../desktop/renderer/chat/models/chat";
 import { createChatRuntime } from "../desktop/renderer/chat/services/runtime";
@@ -58,7 +59,7 @@ it.each([
     for (const request of sent) expect(request).toMatchObject({
       scene_id: sceneId, scene_meta: { client: "loom/1.8.2", scene_label: label },
     });
-    expect(sent.map(request => request.message)).toEqual(["first", "first", "follow-up"]);
+    expect(sent.map(request => ordinaryTurnText(request.message))).toEqual(["first", "first", "follow-up"]);
     expect(state.items.filter(item => item.kind === "message" && item.role === "system")).toEqual([]);
     const replyScene = "id" in status && status.id === "ignored" ? `loom-${status.being_name}` : sceneId;
     stream!.enqueue(new TextEncoder().encode(`event: content_block_delta\ndata: ${JSON.stringify({ scene_id: replyScene, delta: { text: "reply" } })}\n\n`));

@@ -55,6 +55,7 @@ async function waitUntil(check, description) {
   while (!check() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
   assert.ok(check(), description);
 }
+const draftText = message => message?.split('\n\n[客户端斜杠功能上下文]\n')[0];
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const json = (data, status = 200) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(data)); };
@@ -95,22 +96,23 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/api/chat/stream') {
     let body = ''; for await (const chunk of request) body += chunk;
     const input = JSON.parse(body); requests.push(input); append('user', input.message, input.scene_id);
+    const message = draftText(input.message);
     if (heldResponse) return json({ spliced: true }, 202);
-    if (input.message === 'http-error') return json({ error: 'fixture request failed' }, 400);
+    if (message === 'http-error') return json({ error: 'fixture request failed' }, 400);
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     liveStream = { response, stream_id: 'stream-' + requests.length, scene_id: input.scene_id,
       origin: 'human', finished: false, events: [], next_seq: 1 };
     response.once('close', () => { if (liveStream?.response === response) liveStream = null; });
     event(response, 'meta', { stream_id: 'stream-' + requests.length });
-    if (input.message === 'markdown-stream') {
+    if (message === 'markdown-stream') {
       markdownResponse = response;
       event(response, 'content_block_delta', { delta: { text: '````md\n' + markdownPrefix } });
       return;
     }
     event(response, 'thinking', { text: '检查 React 状态与协议' });
-    if (input.message === 'hold') { heldResponse = response; return; }
+    if (message === 'hold') { heldResponse = response; return; }
     event(response, 'content_block_delta', { delta: { text: '开始回复。' } });
-    const continuation = input.message === 'continuation';
+    const continuation = message === 'continuation';
     if (continuation) {
       event(response, 'message_stop', {});
       append('being', '开始回复。', input.scene_id);
@@ -118,7 +120,7 @@ const server = createServer(async (request, response) => {
     setTimeout(() => {
       event(response, 'tool_use', { name: 'read_file', input: { path: '/tmp/fixture.txt' } });
       event(response, 'tool_result', { name: 'read_file', summary: 'fixture file read', content: 'Full tool output\n<script>window.toolInjected = true</script>\nfinal diagnostic', is_error: false, exit_code: 0, duration_ms: 1250, total_output_bytes: 240 });
-      if (input.message === 'activity summary layout') {
+      if (message === 'activity summary layout') {
         event(response, 'tool_use', { id: 'failed-tool', name: 'read_file' });
         event(response, 'tool_result', { toolCallId: 'failed-tool', is_error: true, content: 'fixture permission denied' });
         event(response, 'tool_use', { id: 'pending-tool', name: 'read_file' });
@@ -177,6 +179,19 @@ try {
     return [bounds.top-el.previousElementSibling.getBoundingClientRect().bottom,el.nextElementSibling.getBoundingClientRect().top-bounds.bottom];
   });
   assert(gaps.every(gap=>gap>=14),JSON.stringify(gaps));
+  assert.equal(await plan.getByRole('list', {name:'计划步骤'}).getByRole('listitem').count(),2);
+  await page.emulateMedia({contrast:'more'});
+  const strongContrast=await plan.evaluate(el=>getComputedStyle(el.querySelector('header > div')).color===getComputedStyle(el).color &&
+    getComputedStyle(el.querySelector('li > span')).color===getComputedStyle(el.querySelector('li')).color);
+  assert(strongContrast,'plan metadata and step numbers follow the increased contrast preference');
+  await page.emulateMedia({contrast:'no-preference'});
+  await plan.getByRole('button',{name:'取消',exact:true}).click();
+  await plan.getByRole('button',{name:'恢复计划'}).click();
+  await plan.getByRole('button',{name:'运行计划'}).click();
+  assert(await plan.getByLabel('创建后开工').isChecked());
+  await plan.getByRole('button',{name:'预览计划'}).click();
+  await plan.getByRole('button',{name:'搭建 D5 渲染器官网',exact:true}).click();
+  assert(!(await plan.getByLabel('创建后开工').isChecked()));
   const sectionButton=plan.getByRole('button',{name:/^执行步骤/});
   const scopeButton=plan.getByRole('button',{name:/^范围选择/});
   assert(await sectionButton.isVisible());
@@ -249,7 +264,12 @@ try {
   await criterionForm.getByRole('button',{name:'删除此项'}).click();
   assert.equal(await plan.getByRole('button',{name:/临时标准/}).count(),0);
   await page.setViewportSize({width:1100,height:850});
-  await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
+  const preparePlan = plan.getByRole('button',{name:'放入草稿',exact:true});
+  assert.equal(await preparePlan.isEnabled(), false, 'A new step must not implicitly include earlier steps');
+  await plan.getByRole('checkbox',{name:'纳入步骤 2 检查布局',exact:true}).check();
+  assert.equal(await preparePlan.isEnabled(), false, 'A prerequisite must still be selected');
+  await plan.getByRole('checkbox',{name:'纳入步骤 1 制作官网',exact:true}).check();
+  await preparePlan.click();
   await plan.getByRole('status').waitFor();
   const preparedPlan = await frame.locator('#input').innerText();
   assert.match(preparedPlan,/搭建 D5 渲染器官网/);
@@ -640,7 +660,7 @@ try {
   await child().waitForFunction(() => !document.querySelector('#send-btn').disabled);
   assert.equal(await frame.locator('#send-btn').isEnabled(), true, 'Attachments can be sent without text after reading completes');
   await pasteDraft('additional input'); await frame.locator('#send-btn').click();
-  await waitUntil(() => requests.at(-1)?.message === 'additional input', 'The interrupting message reaches the server');
+  await waitUntil(() => draftText(requests.at(-1)?.message) === 'additional input', 'The interrupting message reaches the server');
   assert.equal(requests.at(-1).attachments[0].data, Buffer.from('splice attachment').toString('base64'));
   assert.equal(await frame.getByText(/消息已送达/).count(), 0, 'Interrupting a reply does not add a system bubble to the conversation');
   rejectStop = true;
@@ -761,8 +781,8 @@ try {
   await frame.locator('#send-btn').click();
   await jsonBubble.waitFor();
   assert.equal(await jsonBubble.locator('.content').textContent(), expectedJSONMessage);
-  await waitUntil(() => requests.at(-1)?.message === expectedJSONMessage, 'JSON is sent without rewriting');
-  const jsonSeq = history.find(row => row.content === expectedJSONMessage).seq;
+  await waitUntil(() => draftText(requests.at(-1)?.message) === expectedJSONMessage, 'JSON is sent without rewriting');
+  const jsonSeq = history.find(row => draftText(row.content) === expectedJSONMessage).seq;
   const replySeq = jsonSeq + 1;
   await waitUntil(() => history.some(row => row.seq === replySeq && row.role === 'being'), 'JSON reply is persisted');
   await frame.locator('.message.being').filter({ hasText: 'React 回复完成' }).last().waitFor();
@@ -801,7 +821,9 @@ try {
   assert.equal(await failedRun.locator('.run-entry').count(), 1);
   await input.fill('follow up after failed tool');
   await frame.locator('#send-btn').click();
-  await waitUntil(() => history.some(row => row.content === 'follow up after failed tool' && history.some(reply => reply.seq === row.seq + 1 && reply.role === 'being')), 'Follow-up reply is persisted');
+  const hasFollowUp = row => draftText(row.content) === 'follow up after failed tool' &&
+    history.some(reply => reply.seq === row.seq + 1 && reply.role === 'being');
+  await waitUntil(() => history.some(hasFollowUp), 'Follow-up reply is persisted');
   await frame.locator('.message.being').filter({hasText:'React 回复完成'}).last().waitFor();
   await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
 

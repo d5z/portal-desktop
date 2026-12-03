@@ -25,7 +25,7 @@ import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, v
 import { LocalHistoryReader } from './local-history';
 import { isWorkProjectId } from '../../shared/lib/navigation';
 
-type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
+type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents" | "plan";
 
 export class AppModel extends Store {
   permissionSettingsOpen = false;
@@ -55,17 +55,20 @@ export class AppModel extends Store {
   private themeWrites?: Promise<void>;
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
-  readonly work = new WorkModel();
-  openWork = (taskId?: string, alongsideChat = false) => {
-    if (alongsideChat || this.view !== "work") this.chatSplitOpen = true;
+  readonly work = new WorkModel(message => this.toast(message));
+  openWork = (taskId?: string, alongsideChat = false, deliveryVersion?: string) => {
+    if (alongsideChat) this.chatSplitOpen = true;
+    else if (this.view !== "work") {
+      try { this.chatSplitOpen = localStorage.getItem("beings:plan-show-chat") === "true"; }
+      catch { this.chatSplitOpen = false; }
+    }
     this.work.configure(this.snapshot?.settings.endpoint || "");
     if (taskId) {
-      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
-      if (isWorkProjectId(taskId)) this.work.selectProject(taskId);
+      if (isWorkProjectId(taskId)) this.work.openProjects(taskId);
+      else if (deliveryVersion) this.work.openDelivery(taskId, deliveryVersion);
       else this.work.select(taskId);
       if (this.view === 'work') void this.work.refresh();
-    } else if (!alongsideChat) this.work.openGoals();
-    else if (this.view !== 'work') this.work.openPanel('items');
+    }
     this.closeSubagentTasks();
     this.navigate("work");
   };
@@ -78,7 +81,14 @@ export class AppModel extends Store {
     this.post({ type: 'beings:ui-examples-return', text, revision: new URL(this.chatSource || 'https://invalid').searchParams.get('revision') });
   };
   chatSplitOpen = true;
-  toggleChatSplit = () => { this.chatSplitOpen = !this.chatSplitOpen; this.changed(); };
+  toggleChatSplit = () => {
+    this.chatSplitOpen = !this.chatSplitOpen;
+    if (this.view === 'work') {
+      try { localStorage.setItem("beings:plan-show-chat", String(this.chatSplitOpen)); }
+      catch { /* Keep the session preference. */ }
+    }
+    this.changed();
+  };
   beingInfoOpen = false;
   toggleBeingInfo = () => {
     this.beingInfoOpen = !this.beingInfoOpen;
@@ -90,6 +100,11 @@ export class AppModel extends Store {
     const main = this.snapshot?.chatSessions?.[0];
     if (main && (main.scene_id !== this.snapshot?.chatScene?.scene_id || this.chatHistoryScope !== "current"))
       await this.run(() => this.changeChatSession("select", main.scene_id));
+  };
+
+  openChat = () => {
+    if (this.view === 'work') this.closePlace();
+    else void this.returnToMainChat();
   };
 
   chatSource = "";
@@ -253,15 +268,16 @@ export class AppModel extends Store {
   private defaultsTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};
-  async draftWorkMessage(text: string, originSceneId?: string) {
+  async draftWorkMessage(text: string, originSceneId?: string, alongsidePlan = false) {
     const source = this.chatSource;
     const currentSceneId = this.snapshot?.chatScene?.scene_id;
     const sceneId = originSceneId || currentSceneId || this.snapshot?.chatSessions?.[0]?.scene_id;
     if (!sceneId || !source || this.chatLoading) throw new Error('Being 对话正在连接，请稍后再试。');
-    if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId);
+    if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId, undefined, alongsidePlan);
     if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
       throw new Error('Being 对话已切换，请重新加入草稿。');
-    this.navigate('chat');
+    if (alongsidePlan && this.view === 'work') { this.chatSplitOpen = true; this.changed(); }
+    else this.navigate('chat');
     this.workspace.compose({ text, sceneId, append: true });
   }
   readonly workspace = new WorkspaceModel(
@@ -514,7 +530,7 @@ export class AppModel extends Store {
     this.historyTarget = undefined;
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
-  async changeChatSession(operation: "select", value: string, historySeq?: number) {
+  async changeChatSession(operation: "select", value: string, historySeq?: number, alongsidePlan = false) {
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
@@ -524,7 +540,9 @@ export class AppModel extends Store {
     this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
       ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
     this.chatHistoryScope = "current";
-    this.navigate("chat");
+    if (alongsidePlan && this.view === 'work') {
+      if (!this.chatSplitOpen) this.toggleChatSplit();
+    } else this.navigate("chat");
     this.postCurrentSession();
   }
   private postCurrentSession() {
@@ -709,6 +727,7 @@ export class AppModel extends Store {
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
   openAppSettings() { this.beginSettingsRoute("apps"); }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
+  openPlanSettings() { this.beginSettingsRoute("plan"); }
   openPortalSettings(configure = false) {
     if (configure) {
       this.connectionSettingsSection = 'portal';
@@ -760,6 +779,7 @@ export class AppModel extends Store {
     else if (route === "plugins") this.openPluginSettings();
     else if (route === "apps") this.openAppSettings();
     else if (route === "work-agents") this.openWorkAgentSettings();
+    else if (route === "plan") this.openPlanSettings();
   };
   closeClientSettings = () => {
     this.closeSettings();

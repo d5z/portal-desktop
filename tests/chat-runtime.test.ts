@@ -1,3 +1,4 @@
+import { stripComposerCommandContext } from '../desktop/renderer/chat/services/composer-command-context';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState } from "../desktop/renderer/chat/models/chat";
 import { createChatRuntime } from "../desktop/renderer/chat/services/runtime";
@@ -282,7 +283,11 @@ describe("React chat runtime lifecycle", () => {
       state.historyScope = initialScope;
       await runtime.send("再补充一点", [], { mode: 'interrupt' });
       await flush();
-      expect(sent).toEqual([
+      const sourceRefs = sent.map(({ message }) => String(message).match(/Plan 来源标识 ([a-f0-9-]{36})/)?.[1]);
+      expect(sourceRefs.every(Boolean)).toBe(true);
+      expect(sourceRefs[1]).toBe(sourceRefs[2]);
+      expect(new Set(sourceRefs).size).toBe(3);
+      expect(sent.map(({ message, ...metadata }) => ({ message: stripComposerCommandContext(String(message)), ...metadata }))).toEqual([
         { message: "第一条", ...scene },
         { message: "继续讨论", session_id: "session-fixture", ...scene },
         { message: "继续讨论", session_id: "session-fixture", ...scene },

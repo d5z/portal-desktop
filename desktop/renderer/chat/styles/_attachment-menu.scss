@@ -1,3 +1,4 @@
+@use '../../shared/styles/react-bits-glide-select';
 @use '../../shared/styles/chat-menu';
 @use '../../shared/styles/chat-icon-control';
 
@@ -164,27 +165,6 @@
   }
 }
 
-:where([data-attachment-glide]) {
-  isolation: isolate;
-}
-
-// React Bits GlideSelect-TS-CSS pill, with Being row geometry and tokens.
-/* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
-:where([data-attachment-glide]) > .glide-select__pill {
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  inset-inline: var(--chat-menu-inset, 4px);
-  height: 30px;
-  border-radius: var(--chat-menu-row-radius, var(--radius-sm));
-  background: var(--chat-menu-hover, var(--neutral-inset));
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    transform var(--ui-motion-surface) var(--attachment-menu-ease),
-    opacity 150ms ease;
-}
-
 :root[data-chat-host='desktop']
   :is(.composer-add-menu, [aria-label='消息操作'][role='menu'])[data-gliding]
   > button:hover:not(:disabled, :active) {
@@ -317,12 +297,5 @@
   :is(.audio-floating-menu, .audio-speed-viewport > :where([data-navigation-menu-content]))
     > button {
     min-height: 44px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
-  :where([data-attachment-glide]) > .glide-select__pill {
-    transition-property: none;
   }
 }

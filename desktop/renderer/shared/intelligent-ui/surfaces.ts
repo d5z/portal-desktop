@@ -25,14 +25,16 @@ export interface SurfaceBlock {
   pending: boolean;
   error: string;
 }
-export interface AnswerBlock { type: 'text' | 'ui'; content: string; id: string }
-export function answerBlocks(text: string): AnswerBlock[] {
+export type AnswerBlock = { type: 'text' | 'ui'; content: string; id: string }
+  | { type: 'extension'; language: string; content: string; id: string };
+export function answerBlocks(text: string, extensions?: ReadonlySet<string>): AnswerBlock[] {
   const blocks: AnswerBlock[] = [];
   let count = 0;
-  for (const token of marked.lexer(text, { gfm: true, breaks: true })) {
+  for (const [index, token] of marked.lexer(text, { gfm: true, breaks: true }).entries()) {
     if (token.type === 'code' && token.lang?.trim().toLowerCase() === 'intelligent-ui') blocks.push({ type: 'ui', content: token.text, id: `ui-${count++}` });
+    else if (token.type === 'code' && token.lang && extensions?.has(token.lang)) blocks.push({ type: 'extension', language: token.lang, content: token.text, id: `extension-${index}` });
     else if (blocks.at(-1)?.type === 'text') blocks.at(-1)!.content += token.raw;
-    else blocks.push({ type: 'text', content: token.raw, id: `text-${count}` });
+    else blocks.push({ type: 'text', content: token.raw, id: `text-${index}` });
   }
   return blocks;
 }

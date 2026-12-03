@@ -1,0 +1,46 @@
+/* Arc UI registry: https://uiarc.dev/r/dropdown-menu.json */
+.menu {
+  --menu-x: 0px;
+  --menu-y: -5px;
+
+  position: relative;
+  z-index: 60;
+  min-width: min(12rem, var(--radix-dropdown-menu-content-available-width));
+  max-width: var(--radix-dropdown-menu-content-available-width);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-floating);
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+  transition:
+    opacity var(--duration-fast) var(--ease-enter),
+    transform var(--duration-spring) var(--ease-spring);
+}
+.item {
+  position: relative;
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border-radius: calc(var(--radius-panel) - 6px);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  outline: none;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-standard) var(--ease-enter) calc(min(var(--i, 0), 4) * 35ms),
+    transform var(--duration-standard) var(--ease-enter) calc(min(var(--i, 0), 4) * 35ms);
+}
+.icon {
+  display: inline-flex;
+  width: 17px;
+  color: var(--text-secondary);
+}
+.separator {
+  height: 1px;
+  margin: var(--space-1) calc(var(--space-1) * -1);
+  background: var(--border-subtle);
+}

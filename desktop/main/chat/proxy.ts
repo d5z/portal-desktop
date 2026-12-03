@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { WorkChatSource } from '../../shared/work';
 import { ATTACHMENT_TRANSFER_TIMEOUT_MS } from '../../shared/attachment-limits';
 import {attachmentError} from '../../shared/attachment-error';
 import { attachmentRoute, handleAttachment } from './attachments';
@@ -39,7 +41,37 @@ export class ChatProxy {
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   onAttachmentUploaded?: (token:string, endpoint:string, id:string, checksum:string) => Promise<void>;
   private requests = new Set<AbortController>();
+  private workTurns = new Map<string, { endpoint: string; being: string; sceneId: string; at: number; message: string; visible?: string; sendId?: string; legacy: boolean; source?: WorkChatSource }>();
+  ordinaryWorkTurn(endpoint: string, sceneId: string) {
+    const found = [...this.workTurns.values()].reverse().find(turn => turn.endpoint === endpoint && turn.sceneId === sceneId);
+    return !!found && found.being === this.getConnection()?.being && !found.legacy;
+  }
+  async workChatIntent(endpoint: string, sceneId: string, reference: string, signal?: AbortSignal) {
+    const source = await this.workChatSource(endpoint, sceneId, reference, signal);
+    const turn = this.workTurns.get(reference);
+    if (source && turn) return { source, message: turn.message, visible: turn.visible };
+  }
   private noticeSequence = 0;
+  async workChatSource(endpoint: string, sceneId: string, reference: string, signal?: AbortSignal): Promise<WorkChatSource | undefined> {
+    const turn = this.workTurns.get(reference);
+    const connection = this.getConnection();
+    if (!turn || turn.endpoint !== endpoint || turn.sceneId !== sceneId || connection?.endpoint !== endpoint || turn.being !== connection.being ||
+        Date.now() - turn.at > 3_600_000) return;
+    if (turn.source) return turn.source;
+    const history = upstreamRequest(new Request('beings://chat/api/history?limit=100'), connection);
+    try {
+      const response = await this.fetchUpstream(history.url, {
+        headers: history.headers, redirect: 'error', credentials: 'omit', cache: 'no-store',
+        signal: AbortSignal.any([AbortSignal.timeout(2500), ...(signal ? [signal] : [])]),
+      });
+      if (!response.ok) return;
+      const data = await response.json() as { messages?: { role?: string; scene_id?: string; seq: number; content?: string }[] };
+      const matches = Array.isArray(data.messages) ? data.messages.filter(row => row?.role === 'user' &&
+        row.scene_id === sceneId && Number.isSafeInteger(row.seq) && row.seq > 0 &&
+        typeof row.content === 'string' && row.content.includes('Plan 来源标识 ' + reference)) : [];
+      if (matches.length) return turn.source = { sceneId, seq: Math.min(...matches.map(row => row.seq)) };
+    } catch { /* An unavailable history cannot establish the origin of a write. */ }
+  }
   private portalRevision = 0;
   private acceptedNotice?: { key: string; sequence: number };
   constructor(private getConnection: () => Connection | null, private fetchUpstream: typeof fetch, private scene?: ChatScene | (() => ChatScene | undefined), private resolveScene?: (id: string) => ChatScene | undefined, private notifyScenePortal = false) {}
@@ -168,11 +200,32 @@ export class ChatProxy {
             message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () => '\n' + hint + ' 任务的 quote 字段逐字引用确认方案正文中对应本任务的交付要求，最多 2000 字；你的补充写入 description 或 specification。\n[/客户端斜杠功能上下文]');
           }
         }
+        if (scene && typeof message.message === 'string' && message.message.includes('\n[/客户端斜杠功能上下文]')) {
+          const original = typeof message.portal_work_user_text === 'string' ? message.portal_work_user_text : '';
+          const visible = typeof message.portal_work_visible === 'string' ? /^(?:@work )(?:(?:goal|project) )?([a-zA-Z0-9_-]{1,180})$/.exec(message.portal_work_visible)?.[1] : undefined;
+          const legacy = /(?:^|\s)\/(?:work|subagent)(?=\s|$)|beings:\/\/work\/[a-zA-Z0-9_-]+#(?:run=|accept=|continue\b|stage=|assign=|share=)/.test(original);
+          const sendId = typeof message.portal_work_send_id === 'string' && /^[0-9a-f-]{36}$/.test(message.portal_work_send_id) ? message.portal_work_send_id : undefined;
+          const prior = sendId && [...this.workTurns.entries()].find(([, turn]) => turn.sendId === sendId
+            && turn.endpoint === connection.endpoint && turn.being === connection.being && turn.sceneId === scene!.scene_id);
+          if (prior && (prior[1].message !== original || prior[1].visible !== visible)) {
+            clearTimeout(timeout); cleanup();
+            return Response.json({ error: '原消息发送范围已变化，请重新提交。' }, { status: 409 });
+          }
+          const reference = prior ? prior[0] : randomUUID();
+          if (!prior) this.workTurns.set(reference, { endpoint: connection.endpoint, being: connection.being, sceneId: scene.scene_id,
+            at: Date.now(), message: original, visible, sendId, legacy });
+          if (this.workTurns.size > 200) this.workTurns.delete(this.workTurns.keys().next().value!);
+          message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () =>
+            `\nPlan 来源标识 ${reference}。仅在本条消息明确要求写入 Plan 时，把这个标识作为 sourceRef 传给 @work；不展示在回复。\n[/客户端斜杠功能上下文]`);
+        }
         if (this.notifyScenePortal && scene && typeof message.message === 'string') {
           notice = { key: JSON.stringify([connection.endpoint, scene, this.portalRevision]), sequence: ++this.noticeSequence };
           message.message = stripScenePortalNotice(message.message);
           if (notice.key !== this.acceptedNotice?.key) message.message = withScenePortalNotice(message.message, scene);
         }
+        delete message.portal_work_user_text;
+        delete message.portal_work_visible;
+        delete message.portal_work_send_id;
         body = JSON.stringify({ ...message, ...scene });
         upstream.headers.set('content-type', 'application/json');
       }

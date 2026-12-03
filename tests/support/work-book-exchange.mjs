@@ -75,7 +75,7 @@ export async function runBookExchange({
   const current = (item) => callWork('item', { item_id: item.id });
   const update = (item, changes) => callWork('update', { item_id: item.id, ...changes });
   const run = (item) => callWork('run', { item_id: item.id });
-  const board = page.getByRole('region', { name: 'Work 目标', exact: true });
+  const board = page.locator('section[aria-label="目标"]');
   const showGoal = async () => {
     await page.evaluate(async (id) => {
       const app = window.workApp;
@@ -87,6 +87,10 @@ export async function runBookExchange({
   };
   const events = [];
   const checkpoint = async (message, states) => {
+    for (const toggle of await board.locator('button[aria-expanded="false"][aria-controls]').all()) {
+      const controls = await toggle.getAttribute('aria-controls');
+      if (await board.locator('ul[id="' + controls + '"]').count()) await toggle.click();
+    }
     const capture = String(events.length + 1).padStart(2, '0') + '.png';
     for (const [i, item] of [sign, book, poster].entries()) {
       const row = board
@@ -115,11 +119,20 @@ export async function runBookExchange({
   const accept = async (item) => {
     const saved = await current(item);
     const latest = saved.executions.at(-1);
-    return callWork('accept', {
+    await assert.rejects(callWork('accept', {
       item_id: item.id,
       resultId: latest.resultId,
       expectedVersion: saved.planHistory.at(-1).version,
-    });
+    }), /本人明确确认/);
+    await page.evaluate(id => window.workApp.work.select(id), item.id);
+    const action = page.getByRole('button', { name: '采用此版并完成任务', exact: true });
+    const [receipt] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/' + item.id + '/acceptance') && r.request().method() === 'POST'),
+      action.click(),
+    ]);
+    assert.equal(receipt.status(), 200);
+    assert.equal((await current(item)).acceptedDeliveryVersion, latest.deliveryVersion);
+    await showGoal();
   };
   await showGoal();
   await checkpoint('就按这三项建吧。', ['todo', 'todo', 'backlog']);
@@ -130,7 +143,7 @@ export async function runBookExchange({
     return '签到暂缓，指南已经开始。';
   });
   await checkpoint(transcript.at(-1).message, ['blocked', 'in_progress', 'backlog']);
-  assert((await callWork('attention')).some((row) => row.id === sign.id));
+  assert(!(await callWork('attention')).some((row) => row.id === sign.id), 'a manual phase does not create an execution blocker');
   await say('一楼入口签到。海报不用做了。', async () => {
     await update(sign, { stage: 'todo', specification: '在一楼入口签到、领换书签。' });
     checkin = await run(sign);
@@ -180,8 +193,8 @@ export async function runBookExchange({
   };
   const v1 = await inspect(book, '一楼多功能厅', '手机首版.png');
   const before = await current(book);
+  await accept(sign);
   await say('签到可以了。换书改到二楼阅览室。', async () => {
-    await accept(sign);
     await update(book, { specification: '换书改在二楼阅览室，签到仍在一楼入口。' });
     next = await callWork('send', { task_id: first.task_id, message: '换书改到二楼阅览室。签到还是一楼。' });
     return '签到已验收。指南在原任务里改第二版。';
@@ -230,8 +243,8 @@ export async function runBookExchange({
   assert((await readFile(v1, 'utf8')).includes('一楼多功能厅'));
   assert(!(await readFile(v2, 'utf8')).includes('一楼多功能厅'));
   await preview.close();
+  await accept(book);
   await say('这版可以，结项。', async () => {
-    await accept(book);
     assert.deepEqual(await callWork('attention'), []);
     await callWork('update-goal', { goal_id: goal.id, status: 'done', expectedVersion: goal.version });
     return '第二版已验收，交换会目标已结项。';
@@ -243,10 +256,10 @@ export async function runBookExchange({
   await page.reload();
   await showGoal();
   await checkpoint('这版可以，结项。', ['done', 'done', 'cancelled']);
-  await board.getByRole('region', { name: '目标总览' }).getByText('已完成', { exact: true }).waitFor();
+  await board.getByLabel('目标属性', { exact: true }).getByText('已达成', { exact: true }).waitFor();
   await board
-    .getByRole('region', { name: '目标总览' })
-    .getByText('2 项已完成 · 1 项已取消', { exact: true })
+    .getByRole('region', { name: '目标下的项目' })
+    .getByLabel('2 项已完成 · 1 项已取消', { exact: true })
     .waitFor();
   const closed = await callWork('goal ' + goal.id);
   assert.equal(closed.status, 'done');
