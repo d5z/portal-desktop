@@ -56,7 +56,7 @@ describe('local preview capabilities', () => {
     const showItem = vi.fn();
     const file = path.join(workspace, '奇门遁甲 demo.html');
     await writeFile(file, 'a'.repeat(2 * 1024 * 1024 + 1));
-    expect(await previews.available([file])).toEqual([false]);
+    expect(await previews.available([file])).toEqual(['too-large']);
     expect(await previews.reveal(pathToFileURL(file).href, showItem)).toEqual({ ok: true });
     expect(showItem).toHaveBeenLastCalledWith(await realpath(file));
     await writeFile(path.join(workspace, 'config.toml'), '');
@@ -75,9 +75,9 @@ describe('local preview capabilities', () => {
     await writeFile(path.join(workspace,'.portal-connection.url'),'not-previewable');
     await writeFile(path.join(workspace,'large.txt'),'a'.repeat(2*1024*1024+1));
     await symlink(path.join(workspace,'missing.html'),path.join(workspace,'broken.html'));
-    expect(await previews.available(['exists.html','missing.html','folder.html','.portal-connection.url','large.txt','broken.html','https://example.com/file.html'])).toEqual([true,false,false,false,false,false,false]);
+    expect(await previews.available(['exists.html','missing.html','folder.html','.portal-connection.url','large.txt','broken.html','https://example.com/file.html'])).toEqual([true,'missing','invalid-path','unsupported','too-large','missing','invalid-path']);
     await rm(path.join(workspace,'exists.html'));
-    expect(await previews.available(['exists.html'])).toEqual([false]);
+    expect(await previews.available(['exists.html'])).toEqual(['missing']);
     await writeFile(path.join(workspace,'exists.html'),'New file');
     expect(await previews.available(['exists.html'])).toEqual([true]);
     await expect(previews.available(Array(65).fill('exists.html'))).rejects.toThrow();
@@ -115,5 +115,6 @@ describe('local preview capabilities', () => {
     await expect(previews.preview('large.txt')).rejects.toThrow('过大');
     await writeFile(path.join(workspace, 'app.exe'), 'fake');
     await expect(previews.preview('app.exe')).rejects.toThrow('暂不支持');
+    expect(await previews.available(['missing.html', 'large.txt', 'app.exe', 'https://example.com/a.html'])).toEqual(['missing', 'too-large', 'unsupported', 'invalid-path']);
   });
 });

@@ -2,11 +2,12 @@ import { Icon } from '../shared/icons/icon';
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useModel } from "../shared/hooks/use-model";
 import type { AppModel } from "../app/models/app";
-import { PortalStatus } from './status';
+import { PortalStatus, portalDisplayName, portalStatus } from './status';
 export function Portal({ model, embedded = false, configuration }: { model: AppModel; embedded?: boolean; configuration?: ReactNode }) {
   const app = useModel(model),
     snapshot = app.snapshot,
     state = snapshot?.portal;
+  const status = portalStatus(snapshot);
   const [logsOpen, setLogsOpen] = useState(false);
   const log = useRef<HTMLPreElement>(null),
     atBottom = useRef(true);
@@ -23,6 +24,7 @@ export function Portal({ model, embedded = false, configuration }: { model: AppM
           <div>
             {!embedded && <h1>Portal 设置</h1>}
             <p>连接这台电脑，供 Being 使用文件、命令和工具。</p>
+            <p className="field-hint">本机任务需要这台电脑保持唤醒并联网；后台常驻不能让任务在关机或睡眠后继续。本地文件不会自动同步到其他设备。</p>
           </div>
         </div>
         <div className="portal-card">
@@ -30,15 +32,18 @@ export function Portal({ model, embedded = false, configuration }: { model: AppM
             <Icon name="monitor" className="portal-symbol" />
             <div>
               <h2 id="portal-name">
-                {snapshot?.settings.portalName || "Heart Portal"}
+                {portalDisplayName(snapshot)}
               </h2>
               <span id="portal-message">
-                {state?.message || "本机 Portal 尚未启动"}
+                {status.message || "本机 Portal 尚未启动"}
               </span>
             </div>
-            <PortalStatus id="portal-phase" state={state} />
+            <PortalStatus id="portal-phase" status={status} />
           </div>
           <div className="portal-details">
+            {snapshot?.settings.portalName && portalDisplayName(snapshot) !== snapshot.settings.portalName && <div>
+              <small>配置名称</small><span>{snapshot.settings.portalName}</span>
+            </div>}
             <div>
               <small>工作目录</small>
               <span id="workspace-label">
