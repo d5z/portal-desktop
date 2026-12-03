@@ -603,7 +603,7 @@ describe("React desktop state lifecycle", () => {
     expect(app.chatSource).toBe("");
   });
   it.each([['connected', '已连接'], ['starting', '启动中'], ['running', '云端连接未确认'], ['reconnecting', '重连中'], ['error', '运行异常']] as const)('reports the returned %s phase after saving connection settings', async (phase, label) => {
-    const next = state(); next.portal.phase = phase;
+    const next = state(); next.portal.phase = phase; next.portal.beingEndpoint = next.settings.endpoint;
     const app = new AppModel(api({save: async () => next}).value);
     app.applySnapshot(state());
     app.openConnectionSettings('portal');

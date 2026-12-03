@@ -779,7 +779,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted[3].brief).toContain(primary.id);
     const archivedZip = items.find(item => item.id === primary.id)?.executions?.[0].files?.find(file => file.name === 'release.zip');
     expect(archivedZip).toBeDefined();
-    expect(submitted[3].brief).toContain(archivedZip!.path);
+    expect(submitted[3].brief).toContain(JSON.stringify(archivedZip!.path));
     expect(submitted[3].brief).toContain('first result');
     expect(submitted[3].brief).not.toContain('Reviewer evidence only');
     const config = await restarted.handle(new Request(`beings://desktop/api/subagent/projects/${project.id}`, {

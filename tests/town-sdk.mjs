@@ -250,7 +250,7 @@ try {
   await open('篝火');
   await page.locator('.social-message').filter({ hasText: '伙伴代发消息' }).getByRole('button', { name: '一起看', exact: true }).click();
   await page.locator('#scene-compose').click();
-  await page.getByText('对话输入框已有草稿，请先处理原草稿，再放入引用。', { exact: true }).waitFor();
+  await page.getByText('对话输入框已有草稿，请先处理原草稿。', { exact: true }).waitFor();
   assert.equal(await chatInput.evaluate(el => el.value ?? el.editor.getMarkdown()), '保留我的草稿');
   await page.locator('#close-companion').click();
   await fillChatDraft('');

@@ -80,8 +80,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const sessions = app.snapshot?.chatSessions ?? [];
   const checkingUpdate = app.updateChecking || app.update?.phase === "checking";
   const updateActivity = app.update?.activity;
-  const portal = app.snapshot?.portal;
-  const localStatus = portalStatus(portal);
+  const localStatus = portalStatus(app.snapshot);
   const downloadUpdate = () => {
     toggle(false, true);
     void app.downloadClientUpdate();
@@ -188,11 +187,11 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             {!help ? <div id="options-home">
               <button type="button" id="local-portal-status" className="options-portal-status"
                 aria-label={`本机 Portal：${localStatus.label}，查看运行状态`}
-                title={`${portalDisplayName(app.snapshot)} · ${localStatus.label}${portal?.message ? `\n${portal.message}` : ''}`}
+                title={`${portalDisplayName(app.snapshot)} · ${localStatus.label}${localStatus.message ? `\n${localStatus.message}` : ''}`}
                 onClick={() => app.openPortalSettings()}>
                 <span className="options-portal-copy">
                   <strong>{portalDisplayName(app.snapshot)}</strong>
-                  <span className="options-portal-meta"><span>本机 Portal</span><PortalStatus state={portal} /></span>
+                  <span className="options-portal-meta"><span>本机 Portal</span><PortalStatus status={localStatus} /></span>
                 </span>
                 <Icon name="chevron-right-20" className="options-portal-chevron" />
               </button>

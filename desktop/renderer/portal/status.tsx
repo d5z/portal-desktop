@@ -1,4 +1,4 @@
-import type { PortalState, Snapshot } from '../../shared/types';
+import type { Snapshot } from '../../shared/types';
 
 const phases = {
   running: {label:'云端连接未确认', tone:'pending'},
@@ -11,8 +11,13 @@ const phases = {
   error: {label:'运行异常', tone:'error'},
 } as const;
 
-export function portalStatus(state?: PortalState) {
-  return state ? phases[state.phase] : {label:'读取中', tone:'neutral'};
+export function portalStatus(snapshot?: Pick<Snapshot, 'settings' | 'portal'>) {
+  const state = snapshot?.portal;
+  if (!state) return { label: '读取中', tone: 'neutral', message: '' };
+  if (state.phase === 'connected' && (!state.beingEndpoint || state.beingEndpoint !== snapshot.settings.endpoint)) {
+    return { ...phases.running, message: '尚未确认本机 Portal 已连接到当前 Being。' };
+  }
+  return { ...phases[state.phase], message: state.message };
 }
 
 export function portalDisplayName(snapshot?: Snapshot) {
@@ -22,8 +27,7 @@ export function portalDisplayName(snapshot?: Snapshot) {
   return '本机 Portal（名称待确认）';
 }
 
-export function PortalStatus({state, id}: {state?: PortalState; id?: string}) {
-  const status = portalStatus(state);
+export function PortalStatus({status, id}: {status: ReturnType<typeof portalStatus>; id?: string}) {
   return <span id={id} className="portal-status" data-tone={status.tone}>
     <span className="portal-status-dot" aria-hidden="true" />{status.label}
   </span>;

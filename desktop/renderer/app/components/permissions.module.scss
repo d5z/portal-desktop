@@ -296,7 +296,9 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
-    &:hover { background: var(--hover); }
+    &:hover {
+      background: var(--hover);
+    }
     &[data-state='checked'] {
       border-color: var(--secondary);
       background: var(--selected);
@@ -319,11 +321,17 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .decisions button { transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+  .decisions button {
+    transition:
+      background-color 120ms ease-out,
+      border-color 120ms ease-out;
+  }
 }
 
 .body textarea {
   width: 100%;
   min-height: 60px;
 }
-.header h2:focus { outline: none; }
+.header h2:focus {
+  outline: none;
+}
