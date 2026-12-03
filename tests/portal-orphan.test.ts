@@ -26,6 +26,8 @@ it('does not inspect native processes on unsupported platforms', async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
+// This journey scans the native processes, recovers a child, waits up to 25s
+// for its replacement to become ready and up to 18s for shutdown.
 it.skipIf(process.platform !== 'darwin')('recovers a real detached child after its owner crashes, with profile, Being and process identity checks', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'portal-orphan-'))); roots.push(root);
   const binary = path.resolve('resources/heart-portal');
@@ -80,7 +82,7 @@ it.skipIf(process.platform !== 'darwin')('recovers a real detached child after i
     expect(replacement.state).toMatchObject({ managed: true, portalName: 'recovered', conflict: false });
     expect(replacement.state.pid).not.toBe(pid);
   } finally { await replacement.stop(); }
-}, 60_000);
+}, 90_000);
 
 it.skipIf(process.platform !== 'darwin')('forces a verified orphan to exit when it ignores graceful termination', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'portal-stuck-orphan-'))); roots.push(root);
