@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAttentionEntry, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
@@ -62,7 +62,16 @@ export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProje
   return [...items, ...directTasks];
 }
 
+export type WorkTaskLayout = 'list' | 'board' | 'graph';
+
 export class WorkModel extends Store {
+  private taskLayouts = new Map<string, WorkTaskLayout>();
+  get taskLayout() { return this.taskLayouts.get(this.panel === 'goals' ? this.goalId : this.projectId) || 'list'; }
+  setTaskLayout(layout: WorkTaskLayout) {
+    this.taskLayouts.set(this.panel === 'goals' ? this.goalId : this.projectId, layout);
+    this.changed();
+  }
+
   endpoint = '';
   snapshot?: Omit<WorkSnapshot, 'projects'> & { projects?: WorkProject[] };
   executor = 'internal';
@@ -71,7 +80,9 @@ export class WorkModel extends Store {
   details: SubagentTaskDetail[] = [];
   selectedId = '';
   resultTurnId = '';
-  panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' = 'goals';
+  panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' | 'attention' = 'goals';
+  attentionStage: 'all' | WorkAttentionEntry['stage'] = 'all';
+  attentionReturnItem = '';
   private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
   goalId = '';
   itemId = '';
@@ -93,6 +104,7 @@ export class WorkModel extends Store {
   syncError = '';
   submissionIssue?: { id: string; executor: string; title: string; reason: string; taskId?: string; retry?: () => Promise<void> };
   sidebarCollapsed = false;
+  readonly collapsedTaskProjects = new Set<string>();
   readonly taskStageExpansion = new Map<WorkStage, boolean>();
   importing = false;
   importLoading = false;
@@ -186,7 +198,11 @@ export class WorkModel extends Store {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.submissionIssue = undefined;
+    this.collapsedTaskProjects.clear();
     this.taskStageExpansion.clear();
+    this.taskLayouts.clear();
+    this.attentionStage = 'all';
+    this.attentionReturnItem = '';
     this.requestRevision++; this.selectionRevision++;
     this.pendingTask = undefined; this.syncError = '';
     this.detailCache.clear(); this.detailRequests.clear();
@@ -207,11 +223,11 @@ export class WorkModel extends Store {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok && resource === 'tasks' && body) {
-      const message = `Work 请求失败（${response.status}）：${await workFailureReason(response)}`;
+      const message = `事项请求失败（${response.status}）：${await workFailureReason(response)}`;
       if ([401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
       throw new Error(message);
     }
-    if (!response.ok) throw new Error(resource === 'projects' ? `项目目录添加失败（${response.status}），请确认目录存在并可访问。` : `Work 请求失败（${response.status}），请检查执行器连接或在 Network 查看详情。`);
+    if (!response.ok) throw new Error(resource === 'projects' ? `项目目录添加失败（${response.status}），请确认目录存在并可访问。` : `事项请求失败（${response.status}），请检查执行器连接或在 Network 查看详情。`);
     return response.json();
   }
   async openImports() {
@@ -325,7 +341,11 @@ export class WorkModel extends Store {
     this.detailLoading = !!this.selected && this.details.length < this.selected.tasks.length;
     this.error = ''; this.changed(); void this.loadDetails();
   }
-  openPanel(panel: WorkModel['panel']) {
+  openPanel(panel: WorkModel['panel'], returnItem = '') {
+    if (panel === 'attention') {
+      this.projectId = ''; this.goalId = '';
+      this.attentionReturnItem = returnItem;
+    }
     this.select('');
     this.panel = panel;
     this.changed();
@@ -335,7 +355,7 @@ export class WorkModel extends Store {
     if (this.panel === 'goals') { this.openGoals(); return; }
     if (this.selectedId && this.itemId) { this.select(this.itemId); return; }
     this.projectId = this.overview.projectId;
-    this.openPanel(this.overview.panel);
+    this.openPanel(this.overview.panel, this.itemId);
   }
   async workRequest<T>(path: string, method = 'GET', body?: object, resource: 'work' | 'subagent' = 'work', sceneId?: string): Promise<T> {
     const response = await fetch(`beings://desktop/api/${resource}/${path}`, {
@@ -344,8 +364,8 @@ export class WorkModel extends Store {
     });
     const value = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : { error: await response.text() };
     if (!response.ok) {
-      if (response.status === 404 && value.error === 'Not found') throw new Error('Work 接口未找到（404），请重启客户端后重试。');
-      throw new Error(value.error || `Work 请求失败（${response.status}）`);
+      if (response.status === 404 && value.error === 'Not found') throw new Error('事项接口未找到（404），请重启客户端后重试。');
+      throw new Error(value.error || `事项请求失败（${response.status}）`);
     }
     return value;
   }
@@ -374,17 +394,19 @@ export class WorkModel extends Store {
     } };
     this.changed();
   }
-  async moveItems(ids: string[], stage: WorkStage) {
+  async acceptDelivery(item: WorkItem, resultId: string) {
     const endpoint = this.endpoint;
+    await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
+      resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
+    });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
+  async moveItems(ids: string[], stage: WorkStage) {
     const item = stage === 'done' && ids.length === 1 ? this.snapshot?.items?.find(row => row.id === ids[0]) : undefined;
     const latest = item?.executions?.at(-1);
-    if (item?.stage === 'review' && latest) {
-      await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
-        resultId: latest.resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
-      });
-    } else {
-      await this.workRequest('items/batch', 'POST', { ids, stage });
-    }
+    if (item?.stage === 'review' && latest) return this.acceptDelivery(item, latest.resultId);
+    const endpoint = this.endpoint;
+    await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();
   }
   startNew(projectId = this.project?.id) {
@@ -428,7 +450,7 @@ export class WorkModel extends Store {
         this.submissionIssue = { id: crypto.randomUUID(), executor, title: draft.trim().split('\n')[0] || project.name, reason: (error as Error).message,
           retry: error instanceof WorkSubmissionRejected ? async () => {
             if (!this.creating || this.draftProject?.id !== project.id || this.executor !== executor || this.newDraft !== draft || !this.ready)
-              throw new Error('任务草稿或执行器状态已变化，请返回 Work 检查。');
+              throw new Error('任务草稿或执行器状态已变化，请返回事项检查。');
             await this.createTask(sceneId);
           } : undefined };
         throw error;
@@ -524,7 +546,7 @@ export class WorkModel extends Store {
         this.submissionIssue = { id: crypto.randomUUID(), executor: task.executor || 'internal', title: this.item?.title || task.brief || '执行会话', taskId: task.id, reason: (error as Error).message,
           retry: !cancel && error instanceof WorkSubmissionRejected ? async () => {
             if (this.selected?.tasks.at(-1)?.id !== task.id || this.drafts[selected.id] !== submittedDraft)
-              throw new Error('会话或草稿已变化，请返回 Work 检查。');
+              throw new Error('会话或草稿已变化，请返回事项检查。');
             await this.send(false, sceneId);
           } : undefined };
         throw error;

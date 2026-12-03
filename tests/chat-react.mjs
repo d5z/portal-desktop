@@ -14,6 +14,8 @@ const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
 for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
 const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
+history[15].content = '```work-plan\n' + JSON.stringify({kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',questions:[],steps:[]}) + '\n```';
+history[16].content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
 history[18].content = `/work 请为 [@D5 官网](beings://work/${d5PlanId}#plan) 安排任务`;
 history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
   kind: 'goal', title: '搭建 D5 渲染器官网', summary: '交付可直接在浏览器预览的官网原型。', criteria: ['可离线打开'],
@@ -169,6 +171,9 @@ try {
   await deliveredFile.screenshot({animations:'disabled',path:'test-results/chat-being-files.png'});
 
   const plan = frame.getByRole('region',{name:'Being 工作计划'});
+  const submittedPlan = frame.getByRole('region',{name:'已提交的方案'});
+  await submittedPlan.getByRole('heading',{name:'河岸开放日手册'}).waitFor();
+  assert.equal(await submittedPlan.getByRole('button',{name:/创建/}).count(),0);
   await frame.getByText('先确认交付范围。',{exact:true}).waitFor();
   await frame.getByText('确定后我来安排执行。',{exact:true}).waitFor();
   await plan.scrollIntoViewIfNeeded();
@@ -179,9 +184,27 @@ try {
   assert(gaps.every(gap=>gap>=14),JSON.stringify(gaps));
   const sectionButton=plan.getByRole('button',{name:/^执行步骤/});
   const scopeButton=plan.getByRole('button',{name:/^范围选择/});
+  const detailsMode=plan.getByRole('button',{name:'编辑目标',exact:true});
+  const briefMode=plan.getByRole('button',{name:'返回简要',exact:true});
+  assert.equal(await detailsMode.getAttribute('aria-expanded'),'false');
+  assert(await sectionButton.isHidden());
+  assert.equal(await plan.getByRole('textbox').count(),0);
+  await plan.getByText('交付可直接在浏览器预览的官网原型。',{exact:true}).waitFor();
+  assert.deepEqual(await plan.getByRole('list',{name:'执行步骤预览'}).getByRole('listitem').allTextContents(),['1制作官网','2检查布局']);
+  await plan.screenshot({path:'test-results/work-plan-goal-brief.png'});
+  await page.setViewportSize({width:390,height:720});
+  assert(await plan.evaluate(el=>el.scrollWidth===el.clientWidth));
+  await plan.screenshot({path:'test-results/work-plan-goal-brief-narrow.png'});
+  await page.setViewportSize({width:1100,height:1200});
+  await detailsMode.press('Enter');
+  assert.equal(await briefMode.getAttribute('aria-expanded'),'true');
+  assert(await briefMode.evaluate(button=>document.activeElement===button));
+  assert.equal(await plan.getByLabel('目标名称',{exact:true}).inputValue(),'搭建 D5 渲染器官网');
+  assert.equal(await plan.getByLabel('预期结果').inputValue(),'交付可直接在浏览器预览的官网原型。');
   assert(await sectionButton.isVisible());
   const originalFooter=await plan.getByRole('button',{name:'创建目标',exact:true}).elementHandle();
-  await plan.screenshot({path:'test-results/work-plan-inline-d5.png'});
+  await plan.screenshot({path:'test-results/work-plan-inline-d5.png',animations:'disabled'});
+  await page.setViewportSize({width:1100,height:850});
   assert(await plan.getByRole('button',{name:'下一题 · Q2'}).isDisabled());
   await plan.getByRole('button',{name:/单页落地页/}).click();
   await plan.getByRole('button',{name:'下一题 · Q2'}).click();
@@ -205,15 +228,22 @@ try {
   assert(await savedAnswer.isVisible());
   assert(await plan.getByRole('button',{name:'创建目标',exact:true}).evaluate((el,footer)=>el===footer,originalFooter));
   await plan.locator('..').screenshot({animations:'disabled',path:'test-results/work-plan-conversation.png'});
-  await plan.getByRole('button',{name:'编辑目标'}).click();
   await plan.getByLabel('预期结果').fill('交付可离线浏览的 D5 官网。');
-  await plan.getByRole('button',{name:'完成编辑'}).click();
+  await briefMode.click();
+  await plan.getByText('交付可离线浏览的 D5 官网。',{exact:true}).waitFor();
+  assert.equal(await plan.getByRole('textbox').count(),0);
+  await detailsMode.click();
+  assert(await savedAnswer.isVisible());
   await plan.getByRole('button',{name:/2. 检查布局/}).click();
   const stepForm=plan.getByRole('form',{name:'编辑执行步骤'});
   assert.equal(await frame.locator('dialog[open]').count(),0);
   assert(await stepForm.evaluate(form=>form.closest('li')?.textContent.includes('检查布局')));
   await stepForm.getByLabel('执行器',{exact:true}).selectOption('codex');
   await stepForm.getByLabel('执行指令',{exact:true}).fill('检查手机和桌面布局并附截图');
+  await briefMode.click();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isDisabled());
+  await detailsMode.click();
+  assert.equal(await stepForm.getByLabel('执行指令',{exact:true}).inputValue(),'检查手机和桌面布局并附截图');
   await plan.getByRole('region',{name:'执行步骤'}).screenshot({path:'test-results/work-plan-inline-edit.png'});
   await stepForm.getByRole('button',{name:'保存',exact:true}).click();
   await plan.getByRole('button',{name:/添加步骤/}).click();
@@ -249,6 +279,14 @@ try {
   await criterionForm.getByRole('button',{name:'删除此项'}).click();
   assert.equal(await plan.getByRole('button',{name:/临时标准/}).count(),0);
   await page.setViewportSize({width:1100,height:850});
+  await plan.getByLabel('创建后开工').check();
+  await briefMode.click();
+  assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
+  assert(await plan.getByRole('list',{name:'执行步骤预览'}).getByText('发布预览',{exact:false}).isVisible());
+  await detailsMode.click();
+  assert(await plan.getByLabel('创建后开工').isChecked());
+  await plan.getByLabel('创建后开工').uncheck();
+  await briefMode.click();
   await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
   await plan.getByRole('status').waitFor();
   const preparedPlan = await frame.locator('#input').innerText();

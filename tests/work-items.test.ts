@@ -739,7 +739,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     for (const title of ['Copy', 'Cases', 'Offline assets']) {
       extraChildren.push(await command('create', { ...fields, title, parentId: parent.id, stage: 'done' }));
     }
-    const waiting = await command('create', { ...fields, title: 'Dependency' });
+    const waiting = JSON.parse(await network.context('create ' + JSON.stringify({ ...fields, title: 'Dependency' }), undefined, 'scene'));
     const draftStep = await command('create', { ...fields, title: 'D5 官网移动端验收' });
     const timed = await command('create', { ...fields, title: 'Timed' });
     const rule = { executor: 'deepseek', instruction: 'Check the output' };
@@ -747,6 +747,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await command('automate', { item_id: primary.id, scene_id: 'scene', handoff: rule });
     await command('automate', { item_id: parent.id, scene_id: 'scene', wakeup: { ...rule, kind: 'children_done' } });
     await command('automate', { item_id: waiting.id, scene_id: 'scene', wakeup: { ...rule, kind: 'task_done', itemId: primary.id } });
+    const progress = JSON.parse(await network.context('progress', undefined, 'scene'));
+    expect(progress.targets.find((row: WorkItem) => row.id === waiting.id)).toMatchObject({ stage: 'todo', waitingFor: '等待「Primary」验收完成。' });
     await command('automate', { item_id: draftStep.id, scene_id: 'scene', wakeup: { ...rule, kind: 'task_done', itemId: primary.id, enabled: false } });
     const initialNow = Date.now();
     await command('automate', { item_id: timed.id, scene_id: 'scene', wakeup: { ...rule, kind: 'at', at: initialNow + 60_000 } });

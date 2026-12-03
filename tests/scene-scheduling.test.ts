@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { SceneTaskObserver, publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
-import { currentWorkContext, splitSchedulingHint, withScheduling } from '../desktop/renderer/chat/models/scheduling';
+import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from '../desktop/renderer/chat/models/scheduling';
 import { createSceneRuntime } from '../desktop/renderer/chat/services/scene-runtime';
 import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
 
@@ -447,6 +447,16 @@ it.each(['queued','thinking','replying','working','waiting','reconnecting'])('pr
     expect(activity.mock.lastCall?.[0].a).toBe(status);
     expect(state.sceneTasks).toHaveLength(2);
   } finally {runtime.dispose();}
+});
+
+it('restores a submitted plan after a clarification without consuming a draft or a different scene', () => {
+  const proposal = { kind:'message', role:'being', id:'plan', sceneId:'river', text:'```work-plan\n{}\n```',
+    timestamp:'', label:'', streaming:false, consecutive:false } as const;
+  const confirm = { ...proposal, id:'confirmation', role:'user', text:'/work 我已确认以下目标方案，请按此创建：河岸手册\n【纳入的步骤】\n制作日程\n【执行方式】\n开工' } as const;
+  const messages = [proposal, {...proposal,id:'other-plan',sceneId:'exhibition'}, {...confirm,id:'question',text:'几点开始？'},
+    {...confirm,id:'queued',queued:true}];
+  expect(submittedPlanReceipts(messages).size).toBe(0);
+  expect([...submittedPlanReceipts([...messages,confirm]).keys()]).toEqual(['plan']);
 });
 
 it('follows a newly named Work task even when its dispatch receipt has no link', () => {

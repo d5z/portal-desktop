@@ -8,7 +8,7 @@ import styles from './work.module.scss';
 export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true, ...button }: {
   item: WorkItem; rules?: WorkProjectRules; parentTitle?: string; notice?: string; showStage?: boolean;
 } & ComponentProps<'button'>) {
-  const { review, executor } = workTaskOwner(item, rules);
+  const { worker, review, executor } = workTaskOwner(item, rules);
   return <li data-task-stage={item.stage}>
     <button type="button" data-work-item={item.id} {...button}>
       <span className={styles.taskListName}>
@@ -16,8 +16,10 @@ export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true
         {item.workspace && <small className={styles.branchName} title={item.workspace.directory}>{item.workspace.branch}</small>}
         {(parentTitle || notice) && <small>{[parentTitle && `上级任务 · ${parentTitle}`, notice].filter(Boolean).join(' · ')}</small>}
       </span>
-      {(executor || review) && <span className={styles.taskListExecutor}>{executor
-        ? <>{review && '审核 · '}<WorkExecutorMark executor={executor} showName /></> : '人工验收'}</span>}
+      {(worker || review) && <span className={styles.taskListExecutor}>
+        {worker && <WorkExecutorMark executor={worker} showName />}
+        {review && <span>{executor ? <>审核 · <WorkExecutorMark executor={executor} showName /></> : '人工验收'}</span>}
+      </span>}
       {showStage && <span className={styles.taskRowStage}><WorkStageMark stage={item.stage} /><WorkStateText value={workStages[item.stage]} /></span>}
     </button>
   </li>;

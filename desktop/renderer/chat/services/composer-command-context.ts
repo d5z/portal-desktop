@@ -112,20 +112,20 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   const { commands } = parseComposerCommands(stripSceneTransition(clean));
   const context: string[] = [];
   const scopedWork = scopedWorkInstructions(clean);
-  if (scopedWork.length) context.push('按用户实际请求处理本条引用。通过 portal_exec 调用下列 Work 命令；用户只要求查看时只读。用普通语言回复。', ...scopedWork);
+  if (scopedWork.length) context.push('按用户实际请求处理本条引用。通过 portal_exec 调用下列事项命令；用户只要求查看时只读。用普通语言回复。', ...scopedWork);
   if (commands.includes('work') && !scopedWork.includes(workPlanningInstructions)) context.push(workPlanningInstructions);
   if (visibleWorkCommand && !dispatch && !scopedWork.length && (!commands.length || commands.includes('work')))
-    context.push(`用户和你正并排查看 Work。仅当用户提及当前页面或询问它的进度时，通过 portal_exec 调用 ${visibleWorkCommand} 读取当前对象。按最新状态回答，查看页面本身不会派发任务。用户指定其他事项时按其请求处理。`);
+    context.push(`用户和你正并排查看事项。仅当用户提及当前页面或询问它的进度时，通过 portal_exec 调用 ${visibleWorkCommand} 读取当前对象。按最新状态回答，查看页面本身不会派发任务。用户指定其他事项时按其请求处理。`);
   if (dispatch) context.push(
-    `这是用户在 Work 发起的接管请求。通过 portal_exec 调用 @work ${dispatch.itemId} 读取任务，再调用 @work agents 查询当前可执行的执行器。`,
+    `这是用户在事项发起的接管请求。通过 portal_exec 调用 @work ${dispatch.itemId} 读取任务，再调用 @work agents 查询当前可执行的执行器。`,
     `保留任务已指定的执行器；否则用 @work project <项目 ID> 查看项目默认执行器，适合且可用时优先选用，其余情况自行选择。调用 @work run ${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, executor: '<选定的执行器 ID>' })} 启动这个现有任务。`,
-    `只有确认执行器拒绝派发时，才通过 @work decline ${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, error: '<简短原因>' })} 报告给 Work。收到 starting 就报告正在启动。派发超时可用 @work status ${dispatch.itemId} 查询一次原派发，重发须使用原 dispatch_id。${workDispatchReply}`,
+    `只有确认执行器拒绝派发时，才通过 @work decline ${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, error: '<简短原因>' })} 报告给事项。收到 starting 就报告正在启动。派发超时可用 @work status ${dispatch.itemId} 查询一次原派发，重发须使用原 dispatch_id。${workDispatchReply}`,
   );
   if (commands.includes('work')) context.push(
     '通过本机 Portal 的 portal_exec 调用 @work。直接在命令名后放 JSON 对象。只发 /work 时，简短说明用法并给出自然语言示例。',
     '用户想直接在项目开工时，选择或添加项目即可，goal_id 可省略。用户要按目标管理时，用 @work goals 查找已有目标，或用 @work create-goal {"title":"标题","outcome":"预期结果","acceptanceCriteria":["目标验收条件"],"status":"active"} 新建。用 @work link-project {"project_id":"项目 ID","goal_id":"目标 ID"} 关联已有项目，或添加目录时传入 goal_id。',
     '1. 建待办。用 @work projects 找项目，用 @work project <project_id> 找已有任务。新建用 @work create {"title":"标题","description":"背景","specification":"规格","acceptanceCriteria":["本次交付的验收条件"],"projectId":"项目 ID"}。新任务默认待办，省略未指定的属性。修改已有任务用 @work update，仅提交 item_id、要改的字段及核对时的 expectedVersion。用户指定执行器时加 executor，子任务用 parentId 指向同项目父任务。只在用户要求开工时派发。',
-    '用户明确指定状态时，按 Work 状态保存：待规划 backlog、待办 todo、进行中 in_progress、待审核 review、已阻塞 blocked、已完成 done、已取消 cancelled。真正开工后由执行回执更新状态。',
+    '用户明确指定状态时，按事项状态保存：待规划 backlog、待办 todo、进行中 in_progress、待审核 review、已阻塞 blocked、已完成 done、已取消 cancelled。真正开工后由执行回执更新状态。',
     '2. 选执行器。用 @work agents 读取当前项目可用的执行器。保留用户指定的执行器；未指定时选择 available 且 canExecute 的执行器，优先项目默认。',
     `3. 派发。用 @work run {"item_id":"work_…","executor":"执行器 ID"} 启动原任务，独立任务可并行。${workLaunchInstructions}`,
     `4. 查结果和结案。${workResultInstructions}${workCloseInstructions}需要详情时用 @work <work_id> 或 @work <task_id>，按 next 翻页并按 offset 拼接。`,
@@ -133,7 +133,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     '按需用 @work add-project {"directory":"绝对路径"} 让用户确认目录；用 @work send、@work steer、@work cancel、@work retry 续聊、追加、停止和重试。交接或唤醒用 @work automate（item_id 加 handoff 或 wakeup；填 executor、instruction，唤醒 kind 为 at、task_done 或 children_done）。',
   );
   if (!commands.includes('work') && !dispatch && !scopedWork.length && workFollowup) context.push(
-    '通过 portal_exec 处理本对话已链接的 Work 任务。',
+    '通过 portal_exec 处理本对话已链接的事项任务。',
     workReviewerInstructions,
     '涉及长期目标时，用 @work goal <goal_id> 查询它的项目与任务，再按任务收集交付。',
     workResultInstructions,

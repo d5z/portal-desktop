@@ -550,6 +550,8 @@ it('exposes project creation and context through real resources and authorizes o
     await expect(network.context('add-project', aborted.signal)).rejects.toThrow('取消');
     expect(snapshot.tasks.map((task: SceneTask) => task.projectId)).toEqual([project.id, undefined]);
     expect(JSON.parse(await network.context('projects')).projects).toEqual([project]);
+    await expect(network.context('link-task {"item_id":"work_example"}')).rejects.toThrow('请用 @work help');
+    await expect(network.context('results work_example 2>&1 | head')).rejects.toThrow('单独执行一条 @work 命令');
     expect(JSON.parse(await network.context(`project ${project.id}`)).tasks.map((task: SceneTask) => task.id)).toEqual([rootTask.id]);
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(projectDirectory)}`))).toEqual({ allowed: true });
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: false });

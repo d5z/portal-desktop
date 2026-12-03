@@ -12,10 +12,11 @@ const nextAction: Record<WorkStage, string> = {
   blocked: '排查阻塞', done: '总结结果', cancelled: '查看取消原因',
 };
 
-export function WorkTaskPreview({ task, close, openWork, send }: {
-  task: WorkTaskOverview; close: () => void; openWork: () => void; send: (message: string, admitted: (ok: boolean) => void, acceptResult?: string) => void;
+export function WorkTaskPreview({ task, willQueue, close, openWork, send }: {
+  task: WorkTaskOverview; willQueue: boolean; close: () => void; openWork: () => void; send: (message: string, admitted: (ok: boolean) => void, acceptResult?: string) => void;
 }) {
   const isGoal = task.id.startsWith('goal_');
+  const action = isGoal ? '查看目标进度' : task.waitingFor ? '查看前置任务' : nextAction[task.stage];
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
@@ -35,19 +36,20 @@ export function WorkTaskPreview({ task, close, openWork, send }: {
     <h2>{task.title}</h2>
     {task.executor && <small>执行器　{({internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness'})[task.executor] || task.executor}</small>}
     {task.description && <p>{task.description}</p>}
+    {task.waitingFor && <p>{task.waitingFor}</p>}
     {task.decision && <section><h3>需要你决定</h3><p>{task.decision}</p></section>}
     {(task.result || !!task.criteria?.length) && <section className={styles.previewReview}>
       {task.result && <><h3>最近一次执行结果</h3><div className={styles.receiptText}><Markdown content={task.result.summary} /></div>
         {!!task.result.files.length && <ul>{task.result.files.map(file => <li key={file.path}><LocalFileLink path={file.path}>{file.name}</LocalFileLink></li>)}</ul>}</>}
       {!!task.criteria?.length && <details open={task.stage === 'review'}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
       {task.stage === 'review' && task.result?.status === 'done' && <button type="button" disabled={sending}
-        onClick={() => submit('我已核对这次交付，验收通过。', task.result!.id)}>验收通过</button>}
+        onClick={() => submit('我已核对这次交付，验收通过。', task.result!.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
     </section>}
     <div className={styles.followUp}>
       <label>{isGoal ? '补充目标要求' : '继续这项任务'}<textarea aria-label="给 Being 的补充" rows={2} placeholder="告诉 Being 接下来怎么做…" value={note} onChange={event => setNote(event.target.value)} /></label>
       {error && <p role="alert">未能发送，补充内容已保留。</p>}
-      <footer><button type="button" disabled={sending} onClick={openWork}>在 Work 中打开</button>
-        <button className={styles.sendFollowUp} type="button" disabled={sending} onClick={() => submit(note.trim() || (isGoal ? '查看目标进度' : nextAction[task.stage]))}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : isGoal ? '查看目标进度' : nextAction[task.stage]}</button></footer>
+      <footer><button type="button" disabled={sending} onClick={openWork}>在事项中打开</button>
+        <button className={styles.sendFollowUp} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button></footer>
     </div>
   </Dialog>;
 }

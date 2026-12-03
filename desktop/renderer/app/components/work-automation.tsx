@@ -223,7 +223,7 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
           : <Icon name="rail-work" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />, reviewEnabled)}
       </div>
       <div className={styles.orchestrationSide}>
-        {node('return', portalReturn ? 'Portal 回执' : '工作结果', portalReturn ? '回到来源对话' : '在 Work 查看交付',
+        {node('return', portalReturn ? 'Portal 回执' : '工作结果', portalReturn ? '回到来源对话' : '在事项查看交付',
           <Icon name={portalReturn ? 'rail-mail' : 'rail-work'} width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" />, reviewEnabled)}
       </div>
       <svg className={styles.orchestrationWires} aria-hidden="true">
@@ -279,7 +279,7 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
         </> : <p className={styles.hint}>{item ? '请先编辑任务并选择项目。' : target ? '请先在这个目标下添加或关联项目。' : '添加项目目录后，就可以配置任务编排。'}</p>}
       </div>
       <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
-        <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project ? '关闭' : '返回 Work'}</button>
+        <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project ? '关闭' : '返回事项'}</button>
         {project && !custom && <button type="submit" form="work-orchestration-form" className={styles.primaryButton} disabled={saving}>{saving ? '保存中…' : '保存编排'}</button>}
       </footer>
     </div>

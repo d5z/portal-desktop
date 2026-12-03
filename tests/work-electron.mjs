@@ -284,7 +284,7 @@ workTest: try {
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
       network.chooseProject=async()=>${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
-      network.confirmCommand=(title,detail,signal)=>commands.approvalDialogs.request({title,message:'允许 Being 执行此 Work 操作？',detail,focusDialog:true,signal});
+      network.confirmCommand=(title,detail,signal)=>commands.approvalDialogs.request({title,message:'允许 Being 执行此事项操作？',detail,focusDialog:true,signal});
       const registration=JSON.parse(await (await import('node:fs/promises')).readFile(${JSON.stringify(path.join(root,'.portal-client.json'))},'utf8'));
       globalThis.beingWorkCommand=async args=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{
@@ -315,7 +315,7 @@ workTest: try {
   cdp.on('Network.responseReceived',({response})=>{if(response.url.includes('/api/subagent/')||response.url.includes('/api/work/')||response.url.endsWith('/api/contacts')||response.url.startsWith('beings://codex/')||response.url.startsWith('beings://deepseek/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.reload();
-  await page.getByRole('button',{name:'Work · 工作',exact:true}).waitFor();
+  await page.getByRole('button',{name:'事项',exact:true}).waitFor();
   if (bookExchange) {
     const {runBookExchange} = await import('./support/work-book-exchange.mjs');
     await runBookExchange({app, page, bookModel, callWork, projectDirectory, output, tasks, details});
@@ -339,28 +339,38 @@ workTest: try {
     await approval.waitFor({state:'hidden'});
   }
   const header=page.locator('header').filter({has:page.locator('#view-title')});
-  const sidebar=page.getByRole('complementary',{name:'工作导航',exact:true});
-  const expandSidebar=page.getByRole('button',{name:'展开工作侧栏',exact:true});
-  const collapseSidebar=page.getByRole('button',{name:'收起工作侧栏',exact:true});
+  const sidebar=page.getByRole('complementary',{name:'事项导航',exact:true});
+  const expandSidebar=page.getByRole('button',{name:'展开事项侧栏',exact:true});
+  const collapseSidebar=page.getByRole('button',{name:'收起事项侧栏',exact:true});
   const openSidebar=async()=>{
     if(!await sidebar.isVisible()) await expandSidebar.click();
     await sidebar.waitFor();
   };
-  const more=page.getByRole('button',{name:'更多工作操作',exact:true});
+  const more=page.getByRole('button',{name:'更多事项操作',exact:true});
   const moreAction=async name=>{
     await more.click();
-    await page.getByRole('dialog',{name:'更多工作操作',exact:true}).getByRole('button',{name,exact:true}).click();
+    await page.getByRole('dialog',{name:'更多事项操作',exact:true}).getByRole('button',{name,exact:true}).click();
   };
-  const openWork=()=>page.getByRole('button',{name:'Work · 工作',exact:true}).click();
-  const workViews=header.getByRole('radiogroup',{name:'目标与任务',exact:true});
-  const tasksView=workViews.getByRole('radio',{name:'任务',exact:true});
-  const goalsView=workViews.getByRole('radio',{name:'目标',exact:true});
+  const layoutMenu=page.getByRole('dialog',{name:'更多事项操作',exact:true});
+  const viewMode=layoutMenu.getByRole('radiogroup',{name:'任务展示方式'});
+  const chooseLayout=async name=>{
+    await more.click();
+    await viewMode.getByRole('radio',{name,exact:true}).click();
+    await layoutMenu.waitFor({state:'hidden'});
+  };
+  const openWork=()=>page.getByRole('button',{name:'事项',exact:true}).click();
+  const workViews=sidebar.getByRole('navigation',{name:'事项视图',exact:true});
+  const tasksView=workViews.getByRole('button',{name:'全部任务',exact:true});
+  const goalsView=workViews.getByRole('button',{name:'目标',exact:true});
+  const checkNavigation=async current=>{
+    await openSidebar();
+    assert.deepEqual(await workViews.locator('button > span').allTextContents(),['目标','全部任务','待你判断','工作结果']);
+    assert.equal(await workViews.locator('[aria-current="page"]').count(),1);
+    assert.equal(await workViews.getByRole('button',{name:current,exact:true}).getAttribute('aria-current'),'page');
+  };
   const openAllTasks=async()=>{
-    if (await tasksView.isVisible()) await tasksView.click();
-    else {
-      await openSidebar();
-      await sidebar.getByRole('button',{name:'全部任务',exact:true}).click();
-    }
+    await openSidebar();
+    await tasksView.click();
   };
   const openImports=()=>moreAction('导入 / 同步');
   const openSessions=()=>moreAction('执行记录');
@@ -368,21 +378,39 @@ workTest: try {
   const newItem=()=>moreAction('手动新建任务');
   assert.equal(await header.evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'drag');
   assert.equal(await page.locator('#view-title').evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'drag');
-  const emptyGoals=page.getByRole('region',{name:'Work 目标',exact:true});
+  const emptyGoals=page.getByRole('region',{name:'事项目标',exact:true});
   await emptyGoals.getByRole('heading',{name:'先定一个目标',exact:true}).waitFor();
   assert.equal(await emptyGoals.getByRole('textbox').count(),0);
-  assert.equal(await sidebar.isVisible(),false);
   await page.screenshot({path:path.join(output,'goals-empty-wide.png')});
+  await moreAction('打开任务看板');
+  const allBoard=page.getByRole('region',{name:'任务看板',exact:true});
+  await allBoard.locator('[data-work-item="sub_failed"]').waitFor();
+  assert.equal(await allBoard.locator('[data-board-lane]').count(),7);
+  assert.equal(await allBoard.locator('[data-work-item="sub_failed"]').locator('..').getByRole('combobox').count(),0);
+  await chooseLayout('列表');
+  await openSidebar();
+  await goalsView.click();
   await page.setViewportSize({width:460,height:720});
-  assert.equal(await goalsView.getAttribute('aria-checked'),'true');
+  await checkNavigation('目标');
+  const projectNav=sidebar.getByRole('navigation',{name:'项目列表'});
+  const projectLabels=()=>projectNav.locator('button[aria-label][title][aria-pressed]').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+  const goalProjectLabels=await projectLabels();
+  assert(goalProjectLabels.includes('未分配项目'));
+  assert(await emptyGoals.getByRole('region',{name:'待你判断',exact:true}).isHidden());
+  await workViews.getByRole('button',{name:'待你判断',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'当前没有待审核或已阻塞的任务。'}).waitFor();
+  await checkNavigation('待你判断');
   await tasksView.click();
   await page.getByRole('searchbox',{name:'搜索任务',exact:true}).waitFor();
-  assert.equal(await tasksView.getAttribute('aria-checked'),'true');
+  await checkNavigation('全部任务');
+  assert.deepEqual(await projectLabels(),goalProjectLabels);
+  await collapseSidebar.click();
   await page.getByRole('combobox',{name:'筛选项目'}).selectOption('unassigned');
   const directRow=page.locator('[data-work-item="sub_failed"]');
   await directRow.click();
   await page.waitForFunction(()=>window.workApp.work.selectedId==='sub_failed' && window.workApp.work.details.some(detail=>detail.taskId==='sub_failed'));
   await openAllTasks();
+  await openSidebar();
   await goalsView.click();
   await emptyGoals.waitFor();
   await page.screenshot({path:path.join(output,'goals-empty-narrow.png')});
@@ -419,7 +447,7 @@ workTest: try {
   await page.screenshot({path:path.join(output,'work-beside-being.png')});
   await page.locator('#toggle-split-chat').click();
   await more.click();
-  await page.getByRole('dialog',{name:'更多工作操作',exact:true}).getByRole('button',{name:'执行器连接',exact:true}).click();
+  await page.getByRole('dialog',{name:'更多事项操作',exact:true}).getByRole('button',{name:'执行器连接',exact:true}).click();
   const connectionSettings=page.getByRole('tabpanel',{name:'执行器连接',exact:true});
   const connections=connectionSettings.getByRole('group',{name:'执行器列表'});
   await connections.getByRole('button',{name:/内置 Subagent.*可执行/}).waitFor();
@@ -464,7 +492,7 @@ workTest: try {
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Town-Client',exact:true}).waitFor();
   const openOrchestration=async()=>{
     await more.click();
-    await page.getByRole('dialog',{name:'更多工作操作',exact:true}).getByRole('button',{name:'任务编排',exact:true}).click();
+    await page.getByRole('dialog',{name:'更多事项操作',exact:true}).getByRole('button',{name:'任务编排',exact:true}).click();
   };
   const orchestration=page.getByRole('dialog',{name:'任务编排',exact:true});
   await page.emulateMedia({reducedMotion:'no-preference'});
@@ -580,12 +608,13 @@ workTest: try {
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('button',{name:/整理本周用户反馈/}).count(),0);
   await page.reload();
   await page.locator('#toggle-split-chat').click();
+  await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Design-System',exact:true}).waitFor();
   await collapseSidebar.click();
   await sidebar.waitFor({state:'hidden'});
   await expandSidebar.click();
-  const resizeSidebar=sidebar.getByRole('separator',{name:'调整工作侧栏宽度',exact:true});
+  const resizeSidebar=sidebar.getByRole('separator',{name:'调整事项侧栏宽度',exact:true});
   const sidebarWidth=(await sidebar.boundingBox()).width;
   await resizeSidebar.press('ArrowRight');
   assert.equal((await sidebar.boundingBox()).width,sidebarWidth+24);
@@ -682,7 +711,7 @@ workTest: try {
   await page.waitForTimeout(350);
   await page.screenshot({path:path.join(output,'wide-dark.png')});
   await page.setViewportSize({width:520,height:900});
-  await page.getByRole('button',{name:'返回工作列表',exact:true}).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'返回列表',exact:true}).waitFor({state:'visible'});
   await expandSidebar.waitFor();
   await properties.waitFor({state:'hidden'});
   assert.equal(await header.getByRole('heading',{name:'整理本周用户反馈，生成产品改进建议',exact:true}).isVisible(),true);
@@ -697,7 +726,7 @@ workTest: try {
   await header.getByRole('button',{name:'收起任务信息',exact:true}).click();
   await properties.waitFor({state:'hidden'});
   await page.screenshot({path:path.join(output,'narrow-detail.png')});
-  await page.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await page.getByRole('button',{name:'返回列表',exact:true}).click();
   await openSidebar();
   await sidebar.getByRole('button',{name:'Design-System',exact:true}).click();
   await sidebar.waitFor({state:'hidden'});
@@ -716,7 +745,7 @@ workTest: try {
   assert(network.some(row=>row.url===steerUrl && row.status===200));
   await page.getByRole('button',{name:'停止工作',exact:true}).click();
   await page.getByLabel('工作对话',{exact:true}).getByText(/已取消/).first().waitFor();
-  await page.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await page.getByRole('button',{name:'返回列表',exact:true}).click();
   await openWork();
   await openSessions();
   await page.getByLabel('筛选会话状态',{exact:true}).selectOption('attention');
@@ -965,7 +994,7 @@ workTest: try {
   assert.equal(await picker.getByLabel('长会话性能检查',{exact:false}).isChecked(),true);
   assert.equal(await picker.getByLabel('准备下次发布',{exact:false}).isChecked(),false);
   await picker.getByLabel('长会话性能检查',{exact:false}).uncheck();
-  await picker.getByText('将从 Work 移出 0 个项目、1 个会话',{exact:true}).waitFor();
+  await picker.getByText('将从事项移出 0 个项目、1 个会话',{exact:true}).waitFor();
   await picker.getByRole('button',{name:'同步并移出',exact:true}).waitFor();
   await picker.getByLabel('长会话性能检查',{exact:false}).check();
   await page.evaluate(()=>{window.workApp.theme='dark';window.workApp.changed()});
@@ -979,7 +1008,7 @@ workTest: try {
   assert.equal(await header.getByRole('button',{name:'让 Being 安排',exact:true}).isVisible(),true);
   assert.equal(await header.getByRole('button',{name:'新建执行会话',exact:true}).count(),0);
   await more.click();
-  const compactOperations=page.getByRole('dialog',{name:'更多工作操作',exact:true});
+  const compactOperations=page.getByRole('dialog',{name:'更多事项操作',exact:true});
   const compactMenuBox=await compactOperations.boundingBox();
   assert(compactMenuBox.x>=0 && compactMenuBox.x+compactMenuBox.width<=390);
   await page.keyboard.press('Escape');
@@ -1010,7 +1039,7 @@ workTest: try {
   assert.equal(sentInCodex.status(),200);
   assert.deepEqual(sentInCodex.request().postDataJSON().input,[{type:'image',url:'data:image/png;base64,'+fixturePng}]);
   await pendingFiles.waitFor({state:'hidden'});
-  await header.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
   assert(network.some(r=>r.url==='beings://desktop/api/work/imports'&&r.status===200));
   await page.setViewportSize({width:1280,height:860});
   const manager=page.getByRole('region',{name:'工作任务',exact:true});
@@ -1063,7 +1092,7 @@ workTest: try {
   assert.equal(await todoGroup.getAttribute('aria-expanded'),'true');
   await card.press('Enter');
   await manager.getByRole('region',{name:'任务详情',exact:true}).waitFor();
-  await header.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
   assert.equal(await findTask.inputValue(),'待办验收');
   assert(await card.evaluate(row=>document.activeElement===row));
   await findTask.clear();
@@ -1073,13 +1102,20 @@ workTest: try {
   await page.screenshot({path:path.join(output,'task-list-light.png')});
   await card.click();
   assert.equal(await page.getByRole('textbox',{name:'继续与子智能体对话',exact:true}).count(),0);
+  const stagePicker=manager.getByRole('combobox',{name:'任务状态',exact:true});
+  await stagePicker.click();
+  assert.deepEqual(await stagePicker.locator('optgroup').evaluateAll(groups=>groups.map(group=>[
+    group.label,Array.from(group.children,option=>option.value)
+  ])),[['计划与执行',['backlog','todo','in_progress']],['需要判断',['review','blocked']],['已结束',['done','cancelled']]]);
+  await page.screenshot({path:path.join(output,'work-stage-picker.png'),animations:'disabled'});
   const moveResponse=page.waitForResponse(response=>response.url()==='beings://desktop/api/work/items/batch');
-  await manager.getByLabel('任务状态',{exact:true}).selectOption('blocked');
+  await stagePicker.getByRole('option',{name:'已阻塞',exact:true}).click();
   const moved=await moveResponse;
   assert.equal(moved.status(),200);
   assert.deepEqual(moved.request().postDataJSON(),{ids:[createdItem.id],stage:'blocked'});
   await page.reload();
   await page.locator('#toggle-split-chat').click();
+  await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
   await blocked.getByRole('button',{name:/待办验收/}).click();
   assert.equal(await manager.getByLabel('任务状态',{exact:true}).inputValue(),'blocked');
@@ -1139,7 +1175,7 @@ workTest: try {
   await page.waitForFunction(()=>document.querySelector('select[aria-label="任务状态"]').value==='review');
   const [accepted]=await Promise.all([
     page.waitForResponse(res=>res.url()===`beings://desktop/api/work/items/${createdItem.id}/acceptance`),
-    manager.getByLabel('任务状态',{exact:true}).selectOption('done'),
+    managedDetails.getByRole('button',{name:'验收 v1',exact:true}).click(),
   ]);
   assert.equal(accepted.status(),200);
   assert.equal(accepted.request().method(),'POST');
@@ -1265,7 +1301,7 @@ workTest: try {
   const copyInChat=page.getByRole('article',{name:'对话轮次'}).getByRole('button',{name:'复制代码',exact:true});
   await copyInChat.click();
   assert.equal(await app.evaluate(()=>globalThis.workCopied),'fixture result');
-  await header.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
   await openSidebar();
   await sidebar.getByRole('button',{name:'工作结果',exact:true}).click();
   await results.waitFor();
@@ -1356,6 +1392,7 @@ workTest: try {
   assert.equal(received.filter(r=>r.path==='/api/subagent/tasks').length,startedRuns);
   await page.reload();
   await page.locator('#toggle-split-chat').click();
+  await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
   await progress.getByRole('button',{name:/待办验收/}).waitFor();
   assert(network.some(r=>r.url==='beings://desktop/api/work/items'&&r.status===201));
@@ -1393,6 +1430,7 @@ workTest: try {
   await progress.getByRole('button',{name:/待办验收/}).waitFor({state:'detached'});
   await page.reload();
   await page.locator('#toggle-split-chat').click();
+  await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
   assert.equal(await taskList.getByRole('button',{name:/待办验收/}).count(),0);
   const retained=await page.evaluate(()=>window.workApp.work.request());
@@ -1457,7 +1495,7 @@ workTest: try {
   assert.equal((await retryReply.json()).task_id,'sub_retry');
   assert.equal(tasks.filter(task=>task.brief?.startsWith('未接收恢复验收')).length,1);
   await openWork();
-  const goalView=page.getByRole('region',{name:'Work 目标',exact:true});
+  const goalView=page.getByRole('region',{name:'事项目标',exact:true});
   await goalView.getByRole('button',{name:'去主对话创建',exact:true}).waitFor();
   // The linked Being tool writes to the same Work API. Seed its result for the UI fixture.
   const goal = await page.evaluate(async()=>{
@@ -1650,7 +1688,7 @@ workTest: try {
   const missingProjectResponse=await missingProjectRoute;
   assert.equal(missingProjectResponse.status(),404);
   assert.equal(await missingProjectResponse.text(),'Not found');
-  await errorToast.filter({hasText:'Work 接口未找到（404），请重启客户端后重试。'}).waitFor();
+  await errorToast.filter({hasText:'事项接口未找到（404），请重启客户端后重试。'}).waitFor();
   assert.equal(await goalView.getByRole('alert').count(),0);
   assert.equal(await existingProjects.inputValue(),'codex-project');
   await app.evaluate(()=>{globalThis.hideImportedProjectRoute=false;});
@@ -1867,6 +1905,24 @@ workTest: try {
   await command('update',{...d5Fields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'blocked',executor:'deepseek'});
   await page.clock.runFor(100);
   await d5List.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
+  const d5GroupToggle=d5List.getByRole('heading').getByRole('button');
+  const townGroup=taskList.getByRole('region',{name:'Town-Client',exact:true});
+  await d5GroupToggle.press('Space');
+  assert.equal(await d5GroupToggle.getAttribute('aria-expanded'),'false');
+  assert(await d5List.getByRole('list').isHidden());
+  assert(await townGroup.getByRole('list').isVisible());
+  await taskSearch.fill('整理案例展示');
+  await d5List.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
+  await d5GroupToggle.click();
+  assert(await d5List.getByRole('list').isHidden());
+  await taskSearch.fill('');
+  assert.equal(await d5GroupToggle.getAttribute('aria-expanded'),'false');
+  await d5List.getByRole('button',{name:'单独查看「D5 官网」的任务',exact:true}).click();
+  assert.equal(await manager.getByLabel('筛选项目').inputValue(),d5.id);
+  await openAllTasks();
+  assert.equal(await d5GroupToggle.getAttribute('aria-expanded'),'false');
+  await d5GroupToggle.press('Enter');
+  await d5List.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
   await openSidebar();
   const projectToggle=sidebar.getByRole('button',{name:'展开 D5 官网 的任务',exact:true});
   const filterProjects=sidebar.getByRole('searchbox',{name:'查找项目、任务或分支'});
@@ -1897,12 +1953,50 @@ workTest: try {
   await taskList.getByRole('region',{name:'已阻塞',exact:true}).getByRole('button',{name:/^整理案例展示/}).waitFor();
   await command('automate',{item_id:download.id,wakeup:{kind:'task_done',itemId:home.id,enabled:true,executor:'internal',instruction:'首页完成后核对下载入口'}});
   await page.clock.runFor(100);
-  const viewMode=manager.getByRole('radiogroup',{name:'任务展示方式'});
-  await viewMode.getByRole('radio',{name:'列表',exact:true}).focus();
+  await taskSearch.fill('离线预览');
+  await chooseLayout('看板');
+  const board=manager.getByRole('region',{name:'任务看板',exact:true});
+  await board.locator('[data-work-item="'+home.id+'"]').waitFor();
+  assert.equal(await board.locator('[data-work-item]').count(),1);
+  assert.equal(await taskSearch.inputValue(),'离线预览');
+  assert.equal(await manager.getByLabel('筛选项目').inputValue(),d5.id);
+  await taskSearch.fill('');
+  const todoLane=board.getByRole('region',{name:'待办',exact:true});
+  const homeCard=board.locator('[data-work-item="'+home.id+'"]');
+  await homeCard.click();
+  await taskDetail.getByRole('heading',{name:home.title,exact:true}).waitFor();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
+  await todoLane.locator('[data-work-item="'+home.id+'"]').waitFor();
+  await todoLane.getByRole('button',{name:'在「待办」列新建任务'}).click();
+  const laneEditor=page.getByRole('dialog',{name:'新建任务'});
+  assert.equal(await laneEditor.getByLabel('状态',{exact:true}).inputValue(),'todo');
+  assert.equal(await laneEditor.getByLabel('项目',{exact:true}).inputValue(),d5.id);
+  await laneEditor.getByRole('button',{name:'取消',exact:true}).click();
+  const boardUpdate=page.waitForResponse(res=>res.url()==='beings://desktop/api/work/items/batch' && res.request().method()==='POST');
+  await homeCard.dragTo(board.locator('[data-board-lane="in_progress"] > header'));
+  const boardMove=await boardUpdate;
+  assert.equal(boardMove.status(),200);
+  assert.deepEqual(boardMove.request().postDataJSON(),{ids:[home.id],stage:'in_progress'});
+  await board.locator('[data-board-lane="in_progress"] [data-work-item="'+home.id+'"]').waitFor();
+  await board.getByRole('combobox',{name:'移动「'+home.title+'」到其他状态'}).selectOption('review');
+  const reviewCard=board.locator('[data-board-lane="review"] [data-work-item="'+home.id+'"]');
+  await reviewCard.locator('[data-executor="internal"]').first().waitFor();
+  await reviewCard.getByText(/人工验收|审核 ·/).waitFor();
+  await board.getByRole('combobox',{name:'移动「'+home.title+'」到其他状态'}).selectOption('todo');
+  await todoLane.locator('[data-work-item="'+home.id+'"]').waitFor();
+  await page.screenshot({path:path.join(output,'work-board-project.png'),animations:'disabled'});
+  await page.evaluate(()=>{window.workApp.theme='dark';window.workApp.changed();});
+  await page.locator('html[data-theme="dark"]').waitFor({state:'attached'});
+  await board.screenshot({path:path.join(output,'work-board-dark.png'),animations:'disabled'});
+  await page.evaluate(()=>{window.workApp.theme='light';window.workApp.changed();});
+  await more.click();
+  await layoutMenu.screenshot({path:path.join(output,'work-board-menu.png')});
+  await viewMode.getByRole('radio',{name:'看板',exact:true}).focus();
   await page.keyboard.down('ArrowRight');
   await page.clock.runFor(50);
   await page.keyboard.up('ArrowRight');
   assert.equal(await viewMode.getByRole('radio',{name:'拓扑',exact:true}).getAttribute('aria-checked'),'true');
+  await page.keyboard.press('Escape');
   const graph=manager.getByRole('region',{name:'任务拓扑',exact:true});
   await graph.getByRole('button',{name:/制作下载入口.*前置任务.*制作 D5 首页/}).waitFor();
   assert.equal(await graph.locator('path[data-relation=dependency]').count(),1);
@@ -1966,7 +2060,7 @@ workTest: try {
   assert.equal(await graph.getByRole('button',{name:'父子任务',exact:true}).count(),0);
   await graph.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
   await graph.screenshot({path:path.join(output,'d5-task-topology.png')});
-  await manager.getByRole('radio',{name:'列表',exact:true}).click();
+  await chooseLayout('列表');
   await manager.getByLabel('筛选项目').selectOption('');
   await d5List.getByRole('button',{name:/^制作 D5 首页/}).click();
   const splitChat=page.locator('#toggle-split-chat');
@@ -2033,7 +2127,7 @@ workTest: try {
   const scope=await page.evaluate(()=>window.workApp.workspace.scenes.current.scope);
   assert(scope.includes(d5.id) && scope.includes(home.id) && scope.includes('状态 进行中'));
   await header.getByRole('button',{name:d5Goal.title,exact:true}).click();
-  await goalView.getByRole('radio',{name:'拓扑',exact:true}).click();
+  await chooseLayout('拓扑');
   const goalGraph=goalView.getByRole('region',{name:'任务拓扑',exact:true});
   await goalGraph.getByRole('button',{name:/整理案例展示.*待审核/}).waitFor();
   await command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'blocked'});
@@ -2044,6 +2138,8 @@ workTest: try {
   await command('update',{...d5Fields,item_id:download.id,title:download.title,stage:'todo'});
   await page.clock.runFor(100);
   await header.getByRole('button',{name:d5Goal.title,exact:true}).click();
+  await goalGraph.waitFor();
+  await chooseLayout('列表');
   const d5GoalTasks=goalView.getByRole('list',{name:'D5 官网的任务',exact:true});
   assert.equal(await d5GoalTasks.getByRole('button').count(),3);
   await goalView.getByRole('button',{name:'让 Being 编排',exact:true}).click();
@@ -2055,6 +2151,11 @@ workTest: try {
   const stageFilter=goalView.getByRole('group',{name:'按任务状态筛选',exact:true});
   await stageFilter.getByRole('button',{name:/待审核/}).click();
   assert.equal(await d5GoalTasks.getByRole('button').count(),1);
+  await chooseLayout('看板');
+  const goalBoard=goalView.getByRole('region',{name:'任务看板'});
+  assert.equal(await goalBoard.locator('[data-board-lane]').count(),1);
+  await goalBoard.getByRole('region',{name:'待审核',exact:true}).getByRole('button',{name:cases.title,exact:true}).waitFor();
+  await chooseLayout('列表');
   await goalView.getByRole('button',{name:'与 Being 一起看',exact:true}).click();
   assert((await lastDraft()).text.includes('待审核'));
   assert((await lastDraft()).text.includes(d5Goal.id+'#read'));
@@ -2067,13 +2168,21 @@ workTest: try {
   await goalView.getByRole('region',{name:'目标总览'}).getByText('1 / 3 项已完成',{exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'d5-goal-tasks.png')});
   await d5GoalTasks.getByRole('button',{name:/整理案例展示/}).click();
-  await header.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
   await d5GoalTasks.waitFor();
   await splitChat.click();
   await page.setViewportSize({width:460,height:800});
   assert(await goalView.evaluate(element=>element.scrollWidth===element.clientWidth));
-  const narrowMode=goalView.getByRole('radiogroup',{name:'任务展示方式'});
-  assert(await narrowMode.evaluate(el=>el.scrollWidth===el.clientWidth));
+  await chooseLayout('看板');
+  assert(await goalBoard.evaluate(el=>el.scrollWidth>el.clientWidth));
+  assert(await goalView.evaluate(el=>el.scrollWidth===el.clientWidth));
+  assert(await goalBoard.evaluate(el=>{
+    const lane=el.querySelector('section:has([data-work-item])').getBoundingClientRect();
+    const bounds=el.getBoundingClientRect();
+    return lane.left>=bounds.left-1 && lane.right<=bounds.right+1;
+  }));
+  await goalBoard.screenshot({path:path.join(output,'work-board-narrow.png')});
+  await chooseLayout('列表');
   await page.clock.resume();
   await page.locator('#work-session-navigation').waitFor({state:'hidden'});
   await page.screenshot({path:path.join(output,'d5-goal-narrow.png')});
@@ -2100,32 +2209,64 @@ workTest: try {
   assert.equal(await completion.getAttribute('value'),'1');
   assert.equal(await completion.getAttribute('max'),'3');
   await indexedGoal.getByText('1 项待审核',{exact:true}).waitFor();
-  const queue=goalView.getByRole('region',{name:'跨项目待处理'});
-  const expandQueue=queue.getByRole('button',{name:/查看全部/});
-  if(await expandQueue.count()) await expandQueue.click();
+  const queue=goalView.getByRole('region',{name:'待你判断',exact:true});
   const attentionItems=await app.evaluate(()=>globalThis.beingWorkCommand('attention'));
   assert.deepEqual(await attentionResponse.json(),attentionItems);
   await queue.getByRole('button',{name:'让 Being 核对「整理案例展示」'}).click();
   assert((await lastDraft()).text.includes(cases.id+'#stage=review'));
-  assert.deepEqual(await queue.locator('[data-work-item]').evaluateAll(rows=>rows.map(row=>row.dataset.workItem)),attentionItems.map(row=>row.id));
+  assert.deepEqual(await queue.locator('[data-work-item]').evaluateAll(rows=>rows.map(row=>row.dataset.workItem)),attentionItems.slice(0,5).map(row=>row.id));
   await queue.getByRole('button',{name:'与 Being 一起看'}).click();
   assert.match((await lastDraft()).text,/各项目待审核和已阻塞/);
   await queue.getByRole('button',{name:/整理案例展示.*待审核/}).click();
   await taskDetail.getByText('确认方案原文',{exact:true}).waitFor();
   await taskDetail.locator('blockquote').getByText('首页、案例、下载',{exact:true}).waitFor();
-  await header.getByRole('button',{name:'返回工作列表',exact:true}).click();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
   await goalView.screenshot({path:path.join(output,'d5-goal-index.png')});
   await page.emulateMedia({reducedMotion:'reduce'});
   if(await splitChat.getAttribute('aria-expanded')==='true') await splitChat.click();
   await page.setViewportSize({width:1800,height:900});
   await page.clock.runFor(800);
   await page.waitForFunction(()=>{
-    const pending=document.querySelector('[aria-label="跨项目待处理"]')?.getBoundingClientRect();
+    const pending=document.querySelector('section[aria-label="待你判断"]')?.getBoundingClientRect();
     const goals=document.querySelector('section[aria-label="全部目标"]')?.getBoundingClientRect();
     return pending && goals && goals.left>=pending.right && Math.abs(pending.top-goals.top)<2;
   });
   await page.screenshot({path:path.join(output,'being-work-wide.png'),animations:'disabled'});
+  await queue.getByRole('button',{name:/打开待判断列表|查看全部/}).click();
+  const judgments=page.getByRole('region',{name:'待判断任务列表',exact:true});
+  const judgmentFilter=judgments.getByRole('radiogroup',{name:'筛选待判断任务'});
+  await judgments.locator('[data-work-item]').first().waitFor();
+  assert.deepEqual(await judgments.locator('[data-work-item]').evaluateAll(rows=>rows.map(row=>row.dataset.workItem)),attentionItems.map(row=>row.id));
+  const blockedJudgment=judgments.locator('[data-work-item="'+download.id+'"]');
+  await page.evaluate(id=>window.workApp.work.moveItems([id],'blocked'),download.id);
+  await blockedJudgment.waitFor();
+  await page.screenshot({path:path.join(output,'work-attention-wide.png'),animations:'disabled'});
+  await judgmentFilter.getByRole('radio',{name:/已阻塞/}).click();
+  await blockedJudgment.waitFor();
+  await page.evaluate(id=>window.workApp.work.moveItems([id],'done'),download.id);
+  await blockedJudgment.waitFor({state:'hidden'});
+  assert.deepEqual(await judgments.locator('[data-work-item]').evaluateAll(rows=>rows.map(row=>row.dataset.workItem)),attentionItems.filter(row=>row.stage==='blocked').map(row=>row.id));
+  await judgmentFilter.getByRole('radio',{name:/待审核/}).click();
+  await judgments.getByRole('button',{name:'与 Being 一起看'}).click();
+  assert.match((await lastDraft()).text,/各项目待审核的任务/);
+  await judgments.locator('[data-work-item="'+cases.id+'"]').click();
+  await taskDetail.getByRole('heading',{name:cases.title,exact:true}).waitFor();
+  await header.getByRole('button',{name:'返回列表',exact:true}).click();
+  assert.equal(await judgmentFilter.getByRole('radio',{name:/待审核/}).getAttribute('aria-checked'),'true');
+  await page.waitForFunction(id=>document.activeElement?.getAttribute('data-work-item')===id,cases.id);
   await page.setViewportSize({width:390,height:740});
+  await page.screenshot({path:path.join(output,'work-attention-narrow.png'),animations:'disabled'});
+  assert(await judgments.evaluate(el=>el.scrollWidth===el.clientWidth));
+  await checkNavigation('待你判断');
+  await sidebar.screenshot({path:path.join(output,'work-attention-navigation.png'),animations:'disabled'});
+  await workViews.getByRole('button',{name:'工作结果',exact:true}).click();
+  await checkNavigation('工作结果');
+  await sidebar.getByRole('button',{name:'全部任务',exact:true}).click();
+  await openSidebar();
+  await sidebar.getByRole('button',{name:'待你判断',exact:true}).click();
+  await judgments.locator('[data-work-item="'+cases.id+'"]').waitFor();
+  await openSidebar();
+  await sidebar.getByRole('button',{name:'目标',exact:true}).click();
   assert(await goalView.evaluate(el=>el.scrollWidth===el.clientWidth));
   await page.clock.runFor(800);
   await page.screenshot({path:path.join(output,'being-work-narrow.png'),animations:'disabled'});
@@ -2221,6 +2362,32 @@ workTest: try {
   assert.equal((await callWork('item',target)).title,scratch.title);
   assert.deepEqual(await confirmed('delete',target),{id:scratch.id});
   await assert.rejects(callWork('item',target),/工作不存在/);
+  const longName='work-chain-cua-20261203-desktop-layout-verification';
+  const longDirectory=path.join(root,longName);
+  await mkdir(longDirectory);
+  const longProject=await page.evaluate(directory=>window.workApp.work.request('',{directory},'projects'),longDirectory);
+  const longTask=await callWork('create',{projectId:longProject.id,title:'验收桌面布局'});
+  await callWork('move',{ids:[longTask.id],stage:'review'});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:1440,height:900});
+  if(await splitChat.getAttribute('aria-expanded')==='true') await splitChat.click();
+  await page.locator('[data-compact="false"] > #work-session-navigation').waitFor({state:'attached'});
+  await openAllTasks();
+  await openSidebar();
+  await resizeSidebar.press('Home');
+  const longProjectRow=projectNav.getByRole('button',{name:longName,exact:true});
+  const longCount=longProjectRow.locator('..').getByRole('button',{name:'1 项需关注',exact:true});
+  await longCount.waitFor();
+  assert(await longProjectRow.locator('span').evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis'));
+  assert(await projectNav.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  assert(await longCount.evaluate(el=>el.getBoundingClientRect().right<=el.closest('nav').getBoundingClientRect().right));
+  assert(await longCount.locator('span').isHidden());
+  await longCount.click();
+  await projectNav.getByRole('button',{name:/验收桌面布局.*待审核/}).waitFor();
+  await townGroup.getByRole('heading').getByRole('button').click();
+  await page.screenshot({path:path.join(output,'all-tasks-project-groups.png'),animations:'disabled'});
+  await resizeSidebar.press('End');
+  assert(await longCount.locator('span').isVisible());
   await writeFile(path.join(output,'network.json'),JSON.stringify(network,null,2));
   console.log('Work projects, persistence, delegation context, continuation, dispatch recovery and Network checks passed.');
 } finally {await app?.close();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}

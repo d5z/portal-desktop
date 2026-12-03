@@ -84,7 +84,7 @@ function workCommandPayload(raw: string) {
   const json = raw.trim();
   const value = JSON.parse(json.startsWith("'") && json.endsWith("'") ? json.slice(1, -1) : json);
   const payload = typeof value === 'string' ? JSON.parse(value) : value;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new AgentError('请在 Work 命令后传入 JSON 对象。', 400);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new AgentError('请在事项命令后传入 JSON 对象。', 400);
   return payload;
 }
 
@@ -395,7 +395,7 @@ export class WorkNetwork {
       const reviewError = flow.reviewError;
       if (worker.status === 'done' && !review && !reviewError) return [];
       const title = item.title.slice(0, 200);
-      const summary = [`[查看 Work 任务](beings://work/${item.id})`,
+      const summary = [`[查看事项任务](beings://work/${item.id})`,
         `执行（${worker.executor}）：${worker.summary.slice(-600) || worker.status}`,
         review ? `审核（${review.executor}）：${review.summary.slice(-600) || review.status}` : reviewError && `审核派发失败：${reviewError.slice(0, 240)}`,
       ].filter(Boolean).join('\n\n');
@@ -414,9 +414,9 @@ export class WorkNetwork {
       const worker = results.find(result => result.id === run.resultId);
       if (!worker) return [];
       const summary = run.status !== 'done'
-        ? `[查看 Work 任务](beings://work/${item.id})\n执行结束（${run.status}）：${worker.summary.slice(-1500) || run.status}`
+        ? `[查看事项任务](beings://work/${item.id})\n执行结束（${run.status}）：${worker.summary.slice(-1500) || run.status}`
         : [
-        'Work 自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
+        '事项自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
         `执行 @work ${item.id} 和 @work results ${item.id}。核对交付 v${run.deliveryVersion}、必选标准、文件与证据；本次回执 ${worker.id}。`,
         ...(item.workspace ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`] : []),
         `审核要求：${rule.instruction}`,
@@ -681,7 +681,7 @@ export class WorkNetwork {
   }
   private async portalRequest(runtime: ReturnType<WorkNetwork['runtime']>, pathname: string, input: object, signal: AbortSignal, headers: Record<string, string>, launch?: LaunchTransport) {
     const capability = await this.portalCapability(runtime);
-    if (!capability) return Response.json({ error: '当前 Portal 未提供 Work 接口，请重启 Portal。' }, { status: 503, headers });
+    if (!capability) return Response.json({ error: '当前 Portal 未提供事项接口，请重启 Portal。' }, { status: 503, headers });
     if (launch?.onPortalSend) await launch.onPortalSend(typeof capability.launchAdmission === 'string' && capability.launchAdmission || undefined);
     const current = this.runtime();
     if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid) return Response.json({ error: 'Portal 已切换，请重试。' }, { status: 409, headers });
@@ -782,7 +782,7 @@ export class WorkNetwork {
       if (input.projectId || input.executor) {
         const snapshot = await this.snapshot();
         if (input.projectId && !snapshot.projects.some(project => project.id === input.projectId))
-          throw new AgentError('请选择可用的 Work 项目。', 400);
+          throw new AgentError('请选择可用的事项项目。', 400);
         if (input.executor && !snapshot.agents?.some(agent => agent.id === input.executor)) throw new AgentError('请选择执行器。', 400);
       }
       if (!id) {
@@ -1246,6 +1246,7 @@ export class WorkNetwork {
         return { ...workSplitTarget(row), sourceSceneId: row.sourceSceneId, project: project?.name, goalId: 'projectId' in row ? project?.goalId || '' : undefined, execution,
           parent: 'parentId' in row ? taskNames.get(row.parentId) : undefined, description: ('description' in row ? row.description || row.specification : row.outcome)?.slice(0, 600),
           criteria: row.acceptanceCriteria, decision: blockers.get(row.id),
+          waitingFor: 'stage' in row && (row.stage === 'todo' || row.stage === 'backlog') && row.wakeup ? workDependencyWait(row, data.items) : undefined,
           deliveries: 'executions' in row ? row.executions?.map(run => ({ id: run.resultId, at: run.at })) : undefined,
           result: result && { id: result.id, at: result.at, status: result.status, summary: result.summary.slice(0, 1200), files: result.files?.map(({ name, path }) => ({ name, path })) || [] } };
       });
@@ -1385,7 +1386,7 @@ export class WorkNetwork {
   private async projectGoal(endpoint: string, goalId: unknown) {
     if (goalId === '' || goalId === undefined) return undefined;
     const goal = (await this.items.read(endpoint)).goals?.find(row => row.id === goalId);
-    if (!goal) throw new AgentError('请选择当前 Work 中的目标。', 400);
+    if (!goal) throw new AgentError('请选择当前事项中的目标。', 400);
     return goal.id;
   }
 
@@ -1418,13 +1419,15 @@ export class WorkNetwork {
       return this.contextPage(page.snapshot, page.offset, endpoint);
     }
     if (id === 'plan') return workPlanningInstructions;
-    if (id.startsWith('status ')) {
-      const item = (await this.items.read(endpoint)).items.find(row => row.id === id.slice('status '.length));
-      if (!item) throw new Error('Work 任务不存在或不属于当前 Being。');
-      return JSON.stringify(await this.recoverLaunch(endpoint, item));
-    }
     const separator = id.indexOf(' ');
     const command = separator < 0 ? id : id.slice(0, separator);
+    if (separator >= 0 && ['status', 'results', 'result', 'goal', 'project'].includes(command) && /[|<>&;]/.test(id))
+      throw new AgentError('请在 portal_exec 中单独执行一条 @work 命令，移除管道、重定向和拼接的 shell 命令。', 400);
+    if (id.startsWith('status ')) {
+      const item = (await this.items.read(endpoint)).items.find(row => row.id === id.slice('status '.length));
+      if (!item) throw new Error('事项任务不存在或不属于当前 Being。');
+      return JSON.stringify(await this.recoverLaunch(endpoint, item));
+    }
     if (id === 'goals' || id.startsWith('goal ') || /^goal_[0-9a-f-]{36}$/.test(id)) {
       const goalId = command === 'goal' ? id.slice(separator + 1).trim() : id === 'goals' ? '' : id;
       const response = await this.handle(new Request(`beings://desktop/api/work/goals${goalId ? '/' + encodeURIComponent(goalId) : ''}`, {
@@ -1434,7 +1437,7 @@ export class WorkNetwork {
       return response.text();
     }
     if (id === 'help') return JSON.stringify({
-      syntax: '@work 命令名 + JSON 对象。路径中的 :item_id 等占位符是必填 JSON 字段。无参数命令直接调用。',
+      syntax: '在 portal_exec 中单独执行一条 @work 命令，不加 shell 管道或重定向。写操作使用命令名 + JSON 对象，路径中的 :item_id 等占位符是必填字段。无参数命令直接调用。',
       commands: workCommands,
       context: ['plan', 'progress', 'goals', 'goal <goal_id>', 'projects', 'project <project_id>', 'agents', 'add-project {"directory":"…","goal_id":"…"}',
         'status <work_id>', 'result <result_id>', 'results [work_id …]', '<work_id or task_id> (linked history)', 'context {snapshot,offset}',
@@ -1472,7 +1475,7 @@ export class WorkNetwork {
       const task = starting ? undefined : snapshot.tasks.find(row => row.id === input.task_id);
       if (!starting && !task) throw new AgentError('执行会话不存在。', 404);
       const project = starting ? snapshot.projects.find(row => row.id === input.project_id) : undefined;
-      if (starting && !project) throw new AgentError('请选择当前 Being 的 Work 项目。', 404);
+      if (starting && !project) throw new AgentError('请选择当前 Being 的事项项目。', 404);
       const executor = starting ? input.executor || 'internal' : task?.executor || 'internal';
       const agent = snapshot.agents?.find(row => row.id === executor);
       const mode = agent?.capabilities?.attachments;
@@ -1524,7 +1527,7 @@ export class WorkNetwork {
       const body = { ...input };
       const pathname = spec.path.replace(/:(\w+)/g, (_match, key: string) => {
         const value = body[key];
-        if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new AgentError('Work 命令需要有效的 ' + key, 400);
+        if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new AgentError('事项命令需要有效的 ' + key, 400);
         delete body[key];
         return value;
       });
@@ -1560,7 +1563,7 @@ export class WorkNetwork {
         return spec.method === 'GET' || command === 'file-diff' ? this.pagedContext(endpoint, command, text) : text;
       }
       const item = (await this.items.read(endpoint)).items.find(row => row.id === input.item_id);
-      if (!item) throw new Error('Work 任务不存在或不属于当前 Being。');
+      if (!item) throw new Error('事项任务不存在或不属于当前 Being。');
       const launchId = input.dispatch_id || input.request_id || 'initial';
       const status = this.launchStatus(endpoint, item, launchId);
       const stillStarting = status.status === 'not_started' && this.startingItems.get(endpoint + ':' + item.id) === launchId;
@@ -1587,7 +1590,7 @@ export class WorkNetwork {
       else {
         const ids = new Set(id.slice(separator + 1).trim().split(/\s+/));
         const items = data.items.filter(item => ids.has(item.id));
-        if (items.length !== ids.size) throw new Error('Work 任务不存在或不属于当前 Being。');
+        if (items.length !== ids.size) throw new Error('事项任务不存在或不属于当前 Being。');
         const runs = new Map(tasks.map(task => [task.id, task]));
         const blockers = this.openBlockers(data).filter(row => !sceneId || row.sceneId === sceneId);
         entries = items.map(item => ({
@@ -1619,7 +1622,7 @@ export class WorkNetwork {
     if (command === 'open-codex') {
       const { task_id } = workCommandPayload(id.slice(separator + 1));
       const task = snapshot.tasks.find(row => row.id === task_id && row.executor === 'codex');
-      if (!task?.nativeId) throw new AgentError('找不到当前 Work 中的 Codex 会话。', 404);
+      if (!task?.nativeId) throw new AgentError('找不到当前事项中的 Codex 会话。', 404);
       await this.openCodexThread(task.nativeId);
       return JSON.stringify({ task_id });
     }
@@ -1633,8 +1636,9 @@ export class WorkNetwork {
       if (!project) throw new Error('项目不存在或不属于当前 Being。');
       return this.pagedContext(endpoint, id, JSON.stringify({ project, goal: snapshot.goals?.find(goal => goal.id === project.goalId), items: snapshot.items?.filter(item => item.projectId === project.id), tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task), usage }));
     }
+    if (separator >= 0) throw new AgentError('未识别的事项命令「' + command + '」。请用 @work help 查看命令与参数。', 400);
     const item = snapshot.items?.find(row => row.id === id);
-    if (!item && !snapshot.tasks.some(task => task.id === id)) throw new Error('Work 任务不存在或不属于当前 Being。');
+    if (!item && !snapshot.tasks.some(task => task.id === id)) throw new Error('事项任务不存在或不属于当前 Being。');
     const tasks = snapshot.tasks;
     const byId = new Map(tasks.map(task => [task.id, task]));
     const roots = new Set(item?.runIds || []);
@@ -1720,7 +1724,7 @@ export class WorkNetwork {
     if (!this.matches(url.pathname)) return new Response(null, { status: 404, headers });
     const runtime = this.runtime();
     const agent = workAgentPath.exec(url.pathname);
-    if ((!runtime.endpoint && !agent) || request.headers.get('X-Being-Endpoint') !== runtime.endpoint) return Response.json({ error: 'Being 连接已变化，请重新打开 Work。' }, { status: 409, headers });
+    if ((!runtime.endpoint && !agent) || request.headers.get('X-Being-Endpoint') !== runtime.endpoint) return Response.json({ error: 'Being 连接已变化，请重新打开事项。' }, { status: 409, headers });
     try {
       if (url.pathname === '/api/work/attention') {
         if (request.method !== 'GET') return new Response(null, { status: 405, headers });
@@ -1763,7 +1767,7 @@ export class WorkNetwork {
         }
         if (id && !connect && request.method === 'PATCH') {
           const body = await request.json().catch(() => null);
-          if (typeof body?.enabled !== 'boolean') throw new AgentError('请选择是否允许此执行器在 Work 中执行。', 400);
+          if (typeof body?.enabled !== 'boolean') throw new AgentError('请选择是否允许此执行器在事项中执行。', 400);
           const saved = await this.bridge.setExecutionEnabled(id, body.enabled);
           this.onChanged?.(runtime.endpoint);
           return Response.json(saved, { headers });
@@ -1780,7 +1784,7 @@ export class WorkNetwork {
         const input = await request.json();
         if (typeof input?.projectVisible !== 'boolean') throw new AgentError('请选择会话是否在项目列表中显示。', 400);
         const { endpoint, tasks } = await this.snapshot();
-        if (endpoint !== runtime.endpoint) throw new AgentError('Being 连接已变化，请重新打开 Work。', 409);
+        if (endpoint !== runtime.endpoint) throw new AgentError('Being 连接已变化，请重新打开事项。', 409);
         const byId = new Map(tasks.map(task => [task.id, task]));
         if (!byId.has(id) || rootTaskId(id, byId) !== id) throw new AgentError('执行会话不存在。', 404);
         await this.items.update(endpoint, data => {
@@ -1801,7 +1805,7 @@ export class WorkNetwork {
           const goalId = await this.projectGoal(runtime.endpoint, rules.goalId);
           const project = (await this.projects.list(runtime.endpoint)).find(row => row.id === id)
             || (await this.snapshot()).projects.find(row => row.id === id);
-          if (!project) throw new AgentError('此项目尚未同步到 Work。', 404);
+          if (!project) throw new AgentError('此项目尚未同步到事项。', 404);
           return Response.json(await this.projects.setGoal(runtime.endpoint, project, goalId || '', rules.expectedGoalId), { headers });
         }
         const { agents, projects, portalWorkflowCallbacks } = await this.snapshot();
@@ -1813,7 +1817,7 @@ export class WorkNetwork {
           throw new AgentError('请选择可用的项目执行器，并填写审核指令。', 400);
         if ((rules.portalCallback || rules.handoff?.executor === 'being') && !portalWorkflowCallbacks) throw new AgentError('当前 Portal 版本不支持编排回执。', 503);
         const project = projects.find(row => row.id === id);
-        if (!project) throw new AgentError('此项目尚未同步到 Work。', 404);
+        if (!project) throw new AgentError('此项目尚未同步到事项。', 404);
         const saved = await this.projects.setRules(runtime.endpoint, project, {
           executor: rules.executor, instruction: rules.instruction?.trim() || undefined, handoff: rules.handoff && { executor: rules.handoff.executor, instruction: rules.handoff.instruction.trim() },
           portalCallback: rules.portalCallback || undefined,
@@ -1921,7 +1925,7 @@ export class WorkNetwork {
         if (action === 'cancel') await this.bridge!.cancel(task);
         else {
           const input = await request.json();
-          if (input?.attachments !== undefined) throw new AgentError('请使用执行器原生附件接口或 Work 的选文件命令。', 400);
+          if (input?.attachments !== undefined) throw new AgentError('请使用执行器原生附件接口或事项的选文件命令。', 400);
           if (typeof input?.message !== 'string' || !input.message.trim() || input.message.length > 16000) return Response.json({ error: '请提供续聊内容。' }, { status: 400, headers });
           if (action === 'steer') {
             if (task.status !== 'running') throw new AgentError('这次运行已经结束，请改用续聊。', 409);
@@ -1958,7 +1962,7 @@ export class WorkNetwork {
     } catch (error) {
       if (error instanceof AgentError) return new Response(error.body, { status: error.status, headers: { ...headers, 'Content-Type': error.contentType } });
       const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      return Response.json({ error: missing ? '当前 Portal 不支持 Work 续聊，请更新并重启 Portal。' : 'Work 请求失败，请检查 Portal 状态后重试。' }, { status: missing ? 503 : 502, headers });
+      return Response.json({ error: missing ? '当前 Portal 不支持事项续聊，请更新并重启 Portal。' : '事项请求失败，请检查 Portal 状态后重试。' }, { status: missing ? 503 : 502, headers });
     }
   }
 }

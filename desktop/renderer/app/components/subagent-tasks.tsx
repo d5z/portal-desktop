@@ -114,7 +114,7 @@ export function SubagentTaskPanel({ tasks, details, error, onRetry, onClose, ini
           <span>{elapsed(selected)}{selected.turns ? ` · ${selected.turns} 轮` : ''}</span>
         </div>
         <details className={styles.brief}><summary><span>任务说明</span><ActivityIcon name="chevron" /></summary><p>{steps.find(step => step.kind === 'started')?.input || selected.brief}</p></details>
-        {onWork && <button type="button" onClick={() => onWork(selected.id)}>在 Work 中继续对话</button>}
+        {onWork && <button type="button" onClick={() => onWork(selected.id)}>在事项中继续对话</button>}
         {selected.error && <p className={styles.error} role="alert">{selected.error}</p>}
         <details className={styles.steps} aria-label="子智能体思考过程">
           <summary className={styles.processSummary}>

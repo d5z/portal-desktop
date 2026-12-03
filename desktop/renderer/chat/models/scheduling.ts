@@ -1,4 +1,4 @@
-import type { WorkSceneProgress } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work-split';
 import { workTaskReferences } from '../../shared/lib/navigation';
 import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatItem, Message, Run } from './chat';
@@ -6,6 +6,26 @@ import type { SceneTask } from '../../../shared/types';
 import type { MessageScene } from './scenes';
 
 export const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Keep the latest proposal in each scene available across follow-up questions. */
+export function submittedPlanReceipts(items: ChatItem[]) {
+  const proposals = new Map<string, string>();
+  const receipts = new Map<string, SubmittedWorkSplit[]>();
+  for (const item of items) {
+    if (item.kind !== 'message' || item.queued) continue;
+    const scene = item.sceneId || '';
+    if (item.role === 'being' && item.text.includes('```work-plan')) proposals.set(scene, item.id);
+    if (item.role !== 'user') continue;
+    const proposal = proposals.get(scene);
+    if (!proposal) continue;
+    const splits = submittedWorkSplits(item.text);
+    if (splits.length) {
+      receipts.set(proposal, splits);
+      proposals.delete(scene);
+    }
+  }
+  return receipts;
+}
 
 /** Keep the wire text intact for history matching; separate Desktop metadata only for presentation. */
 export function splitSchedulingHint(text: string) {

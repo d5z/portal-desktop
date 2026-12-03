@@ -75,7 +75,7 @@ export async function runBookExchange({
   const current = (item) => callWork('item', { item_id: item.id });
   const update = (item, changes) => callWork('update', { item_id: item.id, ...changes });
   const run = (item) => callWork('run', { item_id: item.id });
-  const board = page.getByRole('region', { name: 'Work 目标', exact: true });
+  const board = page.getByRole('region', { name: '事项目标', exact: true });
   const showGoal = async () => {
     await page.evaluate(async (id) => {
       const app = window.workApp;

@@ -1,5 +1,6 @@
 import { EmptyResults } from '../../shared/components/empty-results';
 import { motion, useReducedMotion } from 'motion/react';
+import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
@@ -22,10 +23,16 @@ import { WorkStageMark } from './work-stage-mark';
 import { WorkTopology } from './work-topology';
 import { WorkFileHistory } from './work-file-history';
 import { WorkArtifactFile } from './work-artifacts';
-import { WorkViewSwitch } from './work-view-switch';
+import { WorkTaskBoard } from './work-task-board';
 import styles from './work.module.scss';
 
-const stages = Object.keys(workStages) as WorkStage[];
+const stageOptions = ([
+  ['计划与执行', ['backlog', 'todo', 'in_progress']],
+  ['需要判断', ['review', 'blocked']],
+  ['已结束', ['done', 'cancelled']],
+] as const).map(([label, stages]) => <optgroup key={label} label={label}>
+  {stages.map(stage => <option key={stage} value={stage}><WorkStageMark stage={stage} />{workStages[stage]}</option>)}
+</optgroup>);
 const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];
 const priorities = Object.keys(workPriorities) as WorkItemFields['priority'][];
 const date = (value: number) => new Date(value).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -114,11 +121,12 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
     panel.scrollTop = origin.top;
     const row = panel.querySelector<HTMLButtonElement>(`[data-work-item="${CSS.escape(origin.id)}"]`);
     const target = row?.closest('ul')?.hidden ? row.closest('section')?.querySelector<HTMLButtonElement>('h3 button') : row;
+    if (target && work.taskLayout === 'board') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     target?.focus({ preventScroll: true });
   }, [work.panel, work.itemId, project]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [topology, setTopology] = useState(false);
+  const topology = work.taskLayout === 'graph';
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
   const [historyItemId, setHistoryItemId] = useState('');
@@ -220,12 +228,13 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
     setError('');
     work.select(row.id);
   };
+  const openFromList = (row: WorkItem) => {
+    listOrigin.current = { id: row.id, project, top: panelRef.current!.scrollTop };
+    openItem(row);
+  };
   const listRow = (row: WorkItem) => <WorkTaskRow key={row.id} item={row} showStage={!project} parentTitle={titles.get(row.parentId)}
     rules={projects.get(row.projectId)?.rules} notice={dispatchStatus(row)}
-    {...taskMenuProps(row)} onClick={() => {
-      listOrigin.current = { id: row.id, project, top: panelRef.current!.scrollTop };
-      openItem(row);
-    }} />;
+    {...taskMenuProps(row)} onClick={() => openFromList(row)} />;
   const update = (fields: Partial<WorkItemFields>) => {
     work.itemEditor = { ...editor!, fields: { ...editing!, ...fields } };
     work.changed();
@@ -326,35 +335,52 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
           <IconButton label="关闭创建提示" onClick={() => setCreated(undefined)}><Icon name="chat-close" width="14" height="14" /></IconButton>
         </div>}
         {work.itemId && !item && !work.loading && <p role="alert" className={styles.itemError}>此任务不存在或属于其他 Being。</p>}
-        <div className={styles.taskListHeading}><h2>{project ? projectLabel(project) : '全部任务'}</h2>
-          <span>{rows.length} 项任务</span>
-          <WorkViewSwitch topology={topology} onChange={setTopology} />
-        </div>
-        <div className={styles.taskListToolbar}>
-          <select aria-label="筛选项目" value={project} onChange={event => work.selectProject(event.target.value)}>
-            <option value="">全部项目</option>
-            {[...new Set([...projects.keys(), ...listedTasks.map(row => row.projectId || 'unassigned')])].map(id =>
-              <option key={id} value={id}>{projectLabel(id)}</option>)}
-          </select>
-          {!topology && <label className={styles.searchField}>
-            <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <input type="search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => { work.query = event.target.value; work.changed(); }} />
-          </label>}
-        </div>
-        {topology && rows.length ? <WorkTopology items={rows} projects={work.projects} open={id => work.select(id)} /> : rows.length ? <div className={styles.taskGroups} role="region" aria-label="任务列表">
+        <header className={styles.taskListHeader}>
+          <div className={styles.taskListHeading}><h2>{project ? projectLabel(project) : '全部任务'}</h2>
+            <span>{rows.length} 项任务</span>
+          </div>
+          <div className={styles.taskListToolbar}>
+            <select aria-label="筛选项目" value={project} onChange={event => work.selectProject(event.target.value)}>
+              <option value="">全部项目</option>
+              {[...new Set([...projects.keys(), ...listedTasks.map(row => row.projectId || 'unassigned')])].map(id =>
+                <option key={id} value={id}>{projectLabel(id)}</option>)}
+            </select>
+            {!topology && <label className={styles.searchField}>
+              <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <input type="search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => { work.query = event.target.value; work.changed(); }} />
+            </label>}
+          </div>
+        </header>
+        {work.taskLayout === 'board' && (rows.length > 0 || !search) ? <WorkTaskBoard key={project} rows={rows} projects={work.projects}
+          showProject={!project} open={openFromList} menu={taskMenuProps} create={stage => work.createItem({ stage })}
+          move={(row, stage) => perform(() => work.moveItems([row.id], stage))} busy={busy} />
+          : topology && rows.length ? <WorkTopology items={rows} projects={work.projects} open={id => work.select(id)} /> : rows.length ? <div className={styles.taskGroups} role="region" aria-label="任务列表">
           {!project ? Array.from(byProject, ([id, group]) => {
             const goal = work.goalForProject(id);
-            return <section key={id} className={styles.projectTaskGroup} aria-label={projectLabel(id)}>
-              <h3><button type="button" onClick={() => work.selectProject(id)}>
-                <Icon name="lucide-folder" width="16" height="16" strokeWidth="1.5" />
-                <span className={styles.projectIdentity}><strong>{projectLabel(id)}</strong>
-                  {goal && <small title={goal.title}>{goal.title}</small>}
-                </span>
-                <small>{group.length} 项</small>
-                <Icon name="chat-chevron-right" width="14" height="14" strokeWidth="1.5" />
-              </button></h3>
-              <ul className={styles.taskList}>{group.map(listRow)}</ul>
-            </section>;
+            const name = projectLabel(id);
+            return <Collapsible.Root key={id + ':' + search} asChild defaultOpen={!!search || !work.collapsedTaskProjects.has(id)}
+              onOpenChange={open => {
+                if (search) return;
+                if (open) work.collapsedTaskProjects.delete(id);
+                else work.collapsedTaskProjects.add(id);
+              }}>
+              <section className={styles.projectTaskGroup} aria-label={name}>
+                <div className={styles.projectGroupHeading}>
+                  <h3><Collapsible.Trigger type="button" title={name}>
+                    <Icon name="chat-chevron-right" width="14" height="14" />
+                    <Icon name="lucide-folder" width="16" height="16" strokeWidth="1.5" />
+                    <span className={styles.projectIdentity}><strong>{name}</strong>
+                      {goal && <small title={goal.title}>{goal.title}</small>}
+                    </span>
+                    <small>{group.length} 项</small>
+                  </Collapsible.Trigger></h3>
+                  <IconButton label={'单独查看「' + name + '」的任务'} onClick={() => work.selectProject(id)}>
+                    <span>单独查看</span><Icon name="chat-chevron-right" width="13" height="13" />
+                  </IconButton>
+                </div>
+                <Collapsible.Content asChild><ul className={styles.taskList}>{group.map(listRow)}</ul></Collapsible.Content>
+              </section>
+            </Collapsible.Root>;
           }) : taskListStages.map(stage => {
             const group = rows.filter(row => row.stage === stage);
             const expanded = !!search || (work.taskStageExpansion.get(stage) ?? (stage !== 'done' && stage !== 'cancelled'));
@@ -395,10 +421,10 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
           <div className={styles.itemDetailToolbar} role="group" aria-label="任务操作">
             <label className={styles.itemStageControl} data-stage={item.stage}>
               <WorkStageMark stage={item.stage} />
-              <select aria-label="任务状态" value={item.stage} disabled={busy} onChange={event => {
+              <select className={styles.stageSelect} aria-label="任务状态" value={item.stage} disabled={busy} onChange={event => {
                 const stage = event.target.value as WorkStage;
                 void perform(() => work.moveItems([item.id], stage));
-              }}>{stages.map(stage => <option key={stage} value={stage}>{workStages[stage]}</option>)}</select>
+              }}>{stageOptions}</select>
             </label>
             <div className={styles.itemDetailActions}>
               {beingAction && <button className={styles.primaryButton} type="button" disabled={busy} aria-label={beingAction.label}
@@ -488,6 +514,11 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
               <WorkDeliveryRow run={latestDelivery} review={latestDelivery.taskId === workflow?.reviewTaskId}
                 open={threads.some(thread => thread.id === latestDelivery.taskId || thread.tasks.some(task => task.id === latestDelivery.taskId))
                   ? () => work.select(latestDelivery.taskId, latestDelivery.resultId) : undefined} />
+              {item.stage === 'review' && latestDelivery.status === 'done' && latestDelivery === executions.at(-1) &&
+                <button type="button" className={styles.secondaryButton} disabled={busy}
+                  onClick={() => void perform(() => work.acceptDelivery(item, latestDelivery.resultId))}>
+                  验收{latestDelivery.deliveryVersion ? ' v' + latestDelivery.deliveryVersion : '这次交付'}
+                </button>}
               {latestSummary && <details className={styles.deliverySummary} key={latestResult.id}>
                 <summary className={styles.detailDisclosure}>
                   <Icon name="chat-file" width="14" height="14" strokeWidth="1.5" />
@@ -612,8 +643,8 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
             <label>验收标准<textarea rows={3} placeholder="每行一项" value={editing.acceptanceCriteria?.join('\n') || ''}
               onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
             <div className={styles.itemFields}>
-              <label>状态<select aria-label="状态" value={editing.stage} onChange={event => update({ stage: event.target.value as WorkStage })}>
-                {stages.map(stage => <option key={stage} value={stage}>{workStages[stage]}</option>)}</select></label>
+              <label>状态<select className={styles.stageSelect} aria-label="状态" value={editing.stage} onChange={event => update({ stage: event.target.value as WorkStage })}>
+                {stageOptions}</select></label>
               <label>优先级<select value={editing.priority} onChange={event => update({ priority: event.target.value as WorkItemFields['priority'] })}>
                 {priorities.map(priority => <option key={priority} value={priority}>{workPriorities[priority]}</option>)}</select></label>
               <label>截止日期<input type="date" value={editing.dueDate} onChange={event => update({ dueDate: event.target.value })} /></label>
@@ -637,5 +668,5 @@ export function WorkItemsPanel({ work, listedTasks, sceneId, openArtifact, copyD
   </>;
   if (inConversation) return <WorkspaceDrawer as="section" className={styles.itemsPanel} aria-label="工作任务" aria-busy={busy}
     data-conversation="true" open={showDetails}>{content}</WorkspaceDrawer>;
-  return <section ref={panelRef} className={styles.itemsPanel} aria-label={work.panel === 'results' ? '工作结果' : '工作任务'} aria-busy={busy}>{content}</section>;
+  return <section ref={panelRef} className={styles.itemsPanel} data-layout={work.panel === 'items' && !work.itemId ? work.taskLayout : undefined} aria-label={work.panel === 'results' ? '工作结果' : '工作任务'} aria-busy={busy}>{content}</section>;
 }

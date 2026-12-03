@@ -1,7 +1,7 @@
 import { validTownIdentity } from '../../../shared/town-identity';
 import { workStages, type WorkStage } from '../../../shared/work';
 
-export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: 'Work' } as const;
+export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: '事项' } as const;
 export type PlaceView = keyof typeof placeNames;
 export interface PlaceTarget { view: PlaceView; id?: string }
 type WorkDraftAction = { kind: 'read' | 'project' | 'plan' | 'continue' } | { kind: 'run' | 'result' | 'accept' | 'assign' | 'share'; value: string } | { kind: 'stage'; value: WorkStage };

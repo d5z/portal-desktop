@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { WorkGraph } from './work-graph';
 import { Dialog } from './dialog';
 import { Icon } from '../icons/icon';
+import type { SubmittedWorkSplit } from '../../../shared/work-split';
+import { WorkConfirmation } from './work-split';
 import styles from './work-plan.module.scss';
 
 type Question = { question: string; detail?: string; options: string[] };
@@ -40,11 +42,13 @@ export function WorkPlanLoading() {
   </section>;
 }
 
-export function WorkPlan({ plan, prepare, send, manual = false, available, scope }: {
-  plan: Plan; scope?: () => string; prepare?: (message: string) => void | Promise<void>; send?: (message: string) => Promise<void>;
+export function WorkPlan({ plan, confirmed, prepare, send, manual = false, available, scope }: {
+  plan: Plan; confirmed?: SubmittedWorkSplit; scope?: () => string; prepare?: (message: string) => void | Promise<void>; send?: (message: string) => Promise<void>;
   manual?: boolean; available?: string[];
 }) {
+  const writable = !!(prepare || send);
   const [fullSummary, setFullSummary] = useState(false);
+  const detailId = useId();
   const [editingOverview, setEditingOverview] = useState(false);
   const [title, setTitle] = useState(plan.title);
   const [summary, setSummary] = useState(plan.summary);
@@ -54,17 +58,20 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
   const [canvas, setCanvas] = useState(false);
   const [answers, setAnswers] = useState(() => plan.questions.map(() => ({ value: '', custom: false })));
   const [scopeOpen, setScopeOpen] = useState(true);
-  const [stepsOpen, setStepsOpen] = useState(manual || !plan.questions.length || (!send && !prepare));
+  const [stepsOpen, setStepsOpen] = useState(manual || !plan.questions.length || !writable);
   const [tab, setTab] = useState(0);
   const stepsToggle = useRef<HTMLButtonElement>(null);
   const [reviewer, setReviewer] = useState(plan.reviewer || '');
   const [note, setNote] = useState(plan.constraints || '');
   const [start, setStart] = useState(false);
   const [receipt, setReceipt] = useState('');
+  const sentHere = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { setReceipt(''); }, [title, summary, steps, criteria, answers, note, start, reviewer]);
   const kind = plan.kind === 'goal' ? '目标' : '任务';
+  const chatGoal = !manual && plan.kind === 'goal';
+  const brief = chatGoal && !editingOverview;
   const standalone = plan.kind === 'task' && !manual && !steps.length && editor?.kind !== 'step';
   const included = steps.filter(s => s.included);
   const missing = included.find(s => s.after && !steps[s.after - 1].included);
@@ -93,11 +100,13 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
         c.detail, c.evidence && '通过条件：' + c.evidence,
       ].filter(Boolean).join('\n')).join('\n\n'), note.trim() && '【执行约束与补充说明】\n' + note.trim(),
       reviewer && '【审核方式】\n' + (reviewer === 'human' ? '人工审核' : reviewer === 'being' ? 'Being 自动验收' : names[reviewer] || reviewer),
+      !manual && !incompleteGoal && title.trim() !== plan.title.trim() && '【原草案名称】\n' + plan.title.trim(),
       !incompleteGoal && '【执行方式】\n' + (start ? '按这个方案开工。' : '先建成待办，等我确认后再开工。')].filter(Boolean).join('\n\n');
     setBusy(true);
     setError('');
     try {
       await accept(message);
+      if (direct) sentHere.current = true;
       setScopeOpen(false);
       setReceipt(direct ? '已发给 Being' : '已放入对话草稿');
     } catch (failure) { setError((failure as Error).message); }
@@ -149,22 +158,49 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
           <button type="button" onClick={() => setEditor(undefined)}>取消</button>
           <button type="button" onClick={saveRow} disabled={!editor.value.title.trim() || (editor.kind === 'step' && !editor.value.instruction.trim())}>保存</button></footer>
     </form>;
-  return <section data-work-plan="" data-inline={!manual} className={styles.plan} aria-label="Being 工作计划">
+  if (confirmed && !busy && !sentHere.current) return <WorkConfirmation split={confirmed} fromProposal />;
+  return <section data-work-plan="" data-inline={!manual} data-goal-brief={brief && !sent || undefined} className={styles.plan} aria-label="Being 工作计划">
+    {chatGoal && !sent && <header className={styles.goalPlanHeader}>
+      <div><span className={styles.goalPlanMeta}><Icon name="rail-goal" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {brief ? '目标草案' : '目标详情'}{brief && included.length > 0 && ` · ${included.length} 个步骤`}</span>
+        {brief && <h3>{title.trim() || '未命名目标'}</h3>}
+      </div>
+      <button type="button" aria-expanded={!brief} aria-controls={detailId} onClick={() => setEditingOverview(brief)}>
+        <Icon name={brief ? 'chat-edit' : 'back'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {!brief ? '返回简要' : writable ? '编辑目标' : '查看详情'}
+      </button>
+    </header>}
     {sent && !manual && <div className={styles.confirmedPlan}><strong>{title}</strong>
       <small>{[!standalone && included.length + ' 个执行步骤', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
     </div>}
-    <fieldset hidden={sent && !manual} className={styles.planBody} disabled={busy || (!prepare && !send)}>
-      {!manual && <header className={styles.overviewHead}>
-        <div className={styles.overviewTitle}><span className={styles.planMark}><Icon name={plan.kind === 'goal' ? 'rail-goal' : 'rail-work'} width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" /></span><h3>{editingOverview ? '编辑' + kind : title}</h3></div>
-        <button type="button" disabled={!!editor || busy || (!prepare && !send)} aria-expanded={editingOverview} onClick={() => setEditingOverview(!editingOverview)}>
+    {brief && !sent && <div className={styles.goalBrief}>
+      {summary.trim() && <p className={styles.goalSummary}>{summary}</p>}
+      {included.length > 0 && <ol aria-label="执行步骤预览">{included.slice(0, 3).map(step => {
+        const number = steps.indexOf(step) + 1;
+        return <li key={number} value={number}><span aria-hidden="true">{number}</span><span className={styles.stepTitle}>{step.title}</span></li>;
+      })}</ol>}
+      {(included.length > 3 || criteria.length > 0 || plan.questions.length > 0) && <small>{[
+        included.length > 3 && `另有 ${included.length - 3} 个步骤`,
+        criteria.length > 0 && `${criteria.length} 项验收标准`,
+        plan.questions.length > 0 && `范围问题已答 ${answered}/${plan.questions.length}`,
+      ].filter(Boolean).join(' · ')}</small>}
+      {!title.trim() && <p role="status">请在详情中填写目标名称。</p>}
+      {missing ? <p role="status">「{missing.title}」依赖步骤 {missing.after}，请在详情中勾选前置步骤或修改依赖。</p>
+        : steps.length > 0 && !included.length && <p role="status">请在详情中选择至少一个执行步骤。</p>}
+      {editor && <p role="status">请在详情中保存或取消正在编辑的内容。</p>}
+    </div>}
+    <fieldset id={chatGoal ? detailId : undefined} hidden={brief || (sent && !manual)} className={styles.planBody} disabled={busy || !writable}>
+      {!manual && !chatGoal && <header className={styles.overviewHead}>
+        <div className={styles.overviewTitle}><span className={styles.planMark}><Icon name="rail-work" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" /></span><h3>{editingOverview ? '编辑' + kind : title}</h3></div>
+        <button type="button" disabled={!!editor || busy || !writable} aria-expanded={editingOverview} onClick={() => setEditingOverview(!editingOverview)}>
           {editingOverview ? '完成编辑' : '编辑' + kind}</button>
       </header>}
-      {!manual && !editingOverview && summary && <div className={styles.overviewSummary}>
+      {!manual && !chatGoal && !editingOverview && summary && <div className={styles.overviewSummary}>
         <p data-folded={!fullSummary && summary.length > 140}>{summary}</p>
         {summary.length > 140 && <button type="button" aria-expanded={fullSummary} onClick={() => setFullSummary(!fullSummary)}>{fullSummary ? '收起预期结果' : '展开预期结果'}</button>}
       </div>}
       {(manual || editingOverview) && <>
-      <label className={styles.planTitle}>{kind}名称<input aria-label="计划标题" value={title} onChange={e => setTitle(e.target.value)} /></label>
+      <label className={styles.planTitle}>{kind}名称<input aria-label={chatGoal ? undefined : '计划标题'} value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label>预期结果<textarea aria-label="预期结果" rows={3} value={summary} placeholder="完成后应该交付什么？" onChange={e => setSummary(e.target.value)} /></label></>}
       {question && <section className={styles.questionnaire} aria-label="范围选择">
         <button type="button" className={styles.disclosure} aria-expanded={scopeOpen} onClick={() => setScopeOpen(!scopeOpen)}>
@@ -249,11 +285,11 @@ export function WorkPlan({ plan, prepare, send, manual = false, available, scope
     {error && <p role="alert">{error}</p>}
     {receipt === '已放入对话草稿' && <small role="status">{receipt}</small>}
     <footer>{sent ? <>
-      <button type="button" onClick={() => setReceipt('')}>调整提交选项</button>
+      <button type="button" onClick={() => { if (chatGoal) setEditingOverview(true); setReceipt(''); }}>调整提交选项</button>
       <span className={styles.sentReceipt} role="status"><Icon name="chat-check" width="15" height="15" />{receipt}</span>
-    </> : <>{!incompleteGoal && <label><input type="checkbox" disabled={busy || (!prepare && !send)} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
+    </> : <>{!brief && !incompleteGoal && <label><input type="checkbox" disabled={busy || !writable} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
       {send && prepare && <button type="button" disabled={!!editor || !valid || busy || receipt === '已放入对话草稿'} onClick={() => void submit(false)}>放入草稿</button>}
-      <button type="button" disabled={!!editor || !valid || busy || (!send && !prepare)} onClick={() => void submit(!!send)}>
+      <button type="button" disabled={!!editor || !valid || busy || !writable} onClick={() => void submit(!!send)}>
         {busy ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : '准备创建'}</button></>}</footer>
     {manual && editor && <Dialog open onClose={() => setEditor(undefined)} className={styles.rowDialog}
       aria-label={editor.kind === 'step' ? '编辑执行步骤' : '编辑验收标准'}>{rowForm}</Dialog>}

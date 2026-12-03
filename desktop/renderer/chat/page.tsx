@@ -39,7 +39,7 @@ import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { workDraftLink } from '../shared/lib/navigation';
 import { ScheduledMessage } from './components/scheduling';
-import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
+import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from './models/scheduling';
 import {
   Component,
   Fragment,
@@ -238,6 +238,7 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
+  const planReceipts = submittedPlanReceipts(timelineItems);
   const progress = state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits?.progress : undefined;
   const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
@@ -812,6 +813,7 @@ export function ChatView({
                     >{(text, blockId) => <ScheduledMessage
                       text={item.role === 'being' ? text : item.text}
                       messageId={item.id}
+                      planReceipts={planReceipts.get(item.id)}
                       sendWorkPlan={message => new Promise<void>((resolve, reject) => {
                         const failed = () => reject(new Error('方案未能提交，请重试。'));
                         void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() : failed() }).catch(reject);
@@ -856,7 +858,7 @@ export function ChatView({
             curve="bezier" exponential={false} tint="var(--chat-edge-tint)" duration={0} zIndex={2} />
         </>}
 
-        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} close={() => setPeek(undefined)}
+        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} willQueue={state.sendWillQueue} close={() => setPeek(undefined)}
           openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
           send={(message, onAdmission, acceptResult) => {
             releaseAnchor();

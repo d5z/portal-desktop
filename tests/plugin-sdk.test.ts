@@ -171,8 +171,8 @@ describe('SDK 1.2 workspace, contributions, events and tasks', () => {
   });
   it('accepts the Work surface without exposing local task resources to plugins', () => {
     const workspace = new PluginWorkspace(() => ({ key: 'a', endpoint: 'test', sceneId: 'a', townGeneration: 1 }), vi.fn());
-    workspace.update({ ...input, context: { revision: 1, view: 'work', title: 'Work 工作', status: 'ready' } });
-    expect(workspace.read(publicManifest)).toMatchObject({ view: 'work', title: 'Work 工作' });
+    workspace.update({ ...input, context: { revision: 1, view: 'work', title: '事项', status: 'ready' } });
+    expect(workspace.read(publicManifest)).toMatchObject({ view: 'work', title: '事项' });
     expect(workspace.read(publicManifest).resource).toBeUndefined();
   });
   it('validates slot targets, resource filters, quotas and UI capabilities', () => {

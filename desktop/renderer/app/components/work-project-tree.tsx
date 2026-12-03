@@ -45,7 +45,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
             disabled={!project.total || !!needle}>
             <Icon name="chat-chevron-right" width="12" height="12" />
           </Collapsible.Trigger>
-          <button type="button" className={styles.projectName} aria-label={project.name} title={project.directory || project.name} aria-pressed={project.id === activeProjectId}
+          <button type="button" className={styles.projectName} aria-label={project.name} title={[project.name, project.directory].filter(Boolean).join('\n')} aria-pressed={project.id === activeProjectId}
             onClick={() => selectProject(project.id)}>
             <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <span>{project.name}</span>
@@ -54,7 +54,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
             {(running.length > 0 || filter === 'running') && <button type="button" title={running.length + ' 项进行中'} aria-label={running.length + ' 项进行中'} aria-pressed={filter === 'running'} onClick={() =>
               setActivity(filter === 'running' ? undefined : { id: project.id, stage: 'running' })}><Icon name="activity-wait" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" />{running.length}</button>}
             {(attention.length > 0 || filter === 'attention') && <button type="button" data-attention title={attention.length + ' 项需关注（待审核或已阻塞）'} aria-label={attention.length + ' 项需关注'} aria-pressed={filter === 'attention'} onClick={() =>
-              setActivity(filter === 'attention' ? undefined : { id: project.id, stage: 'attention' })}><Icon name="activity-error" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" />需关注 {attention.length}</button>}
+              setActivity(filter === 'attention' ? undefined : { id: project.id, stage: 'attention' })}><Icon name="activity-error" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" /><span>需关注</span>{attention.length}</button>}
           </div>}
           {(needle || (!running.length && !attention.length && !filter)) && project.total > 0 && <small title={project.total + ' 项任务'}>{project.total}</small>}
         </div>
