@@ -65,9 +65,10 @@ function WorkPlanContent({ plan }: { plan: WorkPlanFields }) {
   </>;
 }
 
-function WorkDeliveryRow({ run, review, open, children }: { run: WorkExecutionVersion; review: boolean; open?: () => void; children?: ReactNode }) {
+function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecutionVersion; review: boolean; open?: () => void; lead?: string; children?: ReactNode }) {
   const Files = (run.files?.length || 0) > 1 ? 'details' : 'div';
   return <div className={styles.deliveryReceipt}>
+    {lead && <p className={detailStyles.resultLead}>{lead}</p>}
     <div className={styles.deliveryHeading}>
       <WorkExecutorMark executor={run.executor} />
       <div>
@@ -436,9 +437,15 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
       </>}
       {item && <motion.div key={item.id} initial={reduceMotion ? false : { opacity: 0.55, x: 10 }}
         animate={{ opacity: 1, x: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} id="work-item-details" className={styles.itemDetail} role="region" aria-label="任务详情">
-        <div className={styles.taskSummary}>
-          <header className={styles.itemDetailHeader}>
-            <h2 title={item.title}>{item.title}</h2>
+        <header className={styles.taskSummary} role="group" aria-label="任务操作">
+          <div className={styles.itemDetailHeader}>
+            <label className={styles.itemStageControl} data-stage={item.stage}>
+              <WorkStageMark stage={item.stage} />
+              <select className={styles.stageSelect} aria-label="任务状态" value={item.stage} disabled={busy} onChange={event => {
+                const stage = event.target.value as WorkStage;
+                void perform(() => work.moveItems([item.id], stage));
+              }}>{stageOptions}</select>
+            </label>
             <div className={styles.itemHeaderActions}>
               <IconButton className={styles.shareStatus} label="分享状态给其他 Being" onClick={() => shareStatus(item)}>
                 <Icon name="rail-mail" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>分享状态</span>
@@ -448,32 +455,24 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
               }}><Icon name="chat-edit" width="16" height="16" strokeWidth="1.5" /></IconButton>
               {inConversation && <IconButton label="关闭任务详情" onClick={() => { closeDetails(); setError(''); }}><Icon name="chat-close" width="16" height="16" /></IconButton>}
             </div>
-          </header>
-          <div className={styles.itemDetailToolbar} role="group" aria-label="任务操作">
-            <label className={styles.itemStageControl} data-stage={item.stage}>
-              <WorkStageMark stage={item.stage} />
-              <select className={styles.stageSelect} aria-label="任务状态" value={item.stage} disabled={busy} onChange={event => {
-                const stage = event.target.value as WorkStage;
-                void perform(() => work.moveItems([item.id], stage));
-              }}>{stageOptions}</select>
-            </label>
-            <div className={styles.itemDetailActions}>
-              {beingAction && <button className={canReviewDelivery ? styles.secondaryButton : styles.primaryButton} type="button" disabled={busy} aria-label={beingAction.label}
-                title="加入 Being 对话草稿" onClick={() => void perform(beingAction.open)}>
-                <Icon name="chat-agent" width="15" height="15" strokeWidth="1.5" />
-                <span className={styles.beingActionLabel}>{beingAction.label}</span>
-                <span className={styles.beingActionCompact}>{beingAction.label.replace(/^让 /, '')}</span>
-              </button>}
-              {showDirectStart && <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => start(item))}>
-                <Icon name={item.runIds.length ? 'lucide-refresh-cw' : 'play-20'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                {item.runIds.length ? '重新执行' : '开始执行'}
-              </button>}
-              {(item.chatSource || item.sourceSceneId) && <button type="button" className={styles.sourceAction} onClick={() => openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)}>
-                {item.chatSource ? '查看原消息' : '打开来源对话'}
-              </button>}
-            </div>
           </div>
-        </div>
+          <h2 title={item.title}>{item.title}</h2>
+          <div className={styles.itemDetailActions}>
+            {beingAction && <button className={canReviewDelivery ? styles.secondaryButton : styles.primaryButton} type="button" disabled={busy} aria-label={beingAction.label}
+              title="加入 Being 对话草稿" onClick={() => void perform(beingAction.open)}>
+              <Icon name="chat-agent" width="15" height="15" strokeWidth="1.5" />
+              <span className={styles.beingActionLabel}>{beingAction.label}</span>
+              <span className={styles.beingActionCompact}>{beingAction.label.replace(/^让 /, '')}</span>
+            </button>}
+            {showDirectStart && <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => start(item))}>
+              <Icon name={item.runIds.length ? 'lucide-refresh-cw' : 'play-20'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              {item.runIds.length ? '重新执行' : '开始执行'}
+            </button>}
+            {(item.chatSource || item.sourceSceneId) && <button type="button" className={styles.sourceAction} onClick={() => openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)}>
+              {item.chatSource ? '查看原消息' : '打开来源对话'}
+            </button>}
+          </div>
+        </header>
         {currentRun && (workActive(currentRun) || !latestDelivery || (currentRun.error && !latestSummary)) && <p className={styles.itemRunNotice} aria-label="当前执行">
           <WorkExecutorMark executor={currentRun.executor || item.executor || 'internal'} showName />
           <span>{workStatus[currentRun.status]}</span>{currentRun.error && <span>{currentRun.error}</span>}
@@ -493,11 +492,10 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
             <header><h3 className={styles.detailSectionTitle}>交付与验收</h3>{item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><Icon name="chat-check" width="13" height="13" strokeWidth="1.7" />{item.stage === 'done' ? '已验收' : '上次验收'} v{item.acceptedDeliveryVersion}</span>}</header>
             {(workflow?.reviewError || workflow?.callback?.error || item.handoff?.callback?.error) && <p role="alert" className={styles.itemError}>{[workflow?.reviewError, workflow?.callback?.error, item.handoff?.callback?.error].filter(Boolean).join(' · ')}</p>}
             {latestDelivery && <div className={styles.latestDelivery}>
-              <WorkDeliveryRow run={latestDelivery} review={latestDelivery.taskId === workflow?.reviewTaskId}
+              <WorkDeliveryRow lead={resultLead} run={latestDelivery} review={latestDelivery.taskId === workflow?.reviewTaskId}
                 open={deliveryThread
                   ? () => work.select(latestDelivery.taskId, latestDelivery.resultId) : undefined}>
-                {resultLead && <p className={detailStyles.resultLead}>{resultLead}</p>}
-                {latestSummary && latestSummary !== resultLead && <details className={styles.deliverySummary} key={latestResult.id}>
+                {latestSummary && latestSummary !== resultLead && <details className={`${styles.deliverySummary} ${detailStyles.fullResult}`} key={latestResult.id}>
                   <summary className={styles.detailDisclosure}>
                     <Icon name="chat-file" width="14" height="14" strokeWidth="1.5" />
                     <span>完整结果</span><Icon name="chat-chevron-right" width="14" height="14" />

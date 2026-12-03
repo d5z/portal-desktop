@@ -1,15 +1,17 @@
 .trailingChevron {
   margin-inline-start: auto;
 }
-
 .resultLead {
-  margin: 0;
+  max-width: 65ch;
+  margin: 0 0 4px;
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--work-divider);
   color: var(--text);
-  font-size: var(--font-ui);
+  font-size: var(--font-body);
   line-height: var(--lh-reading);
   overflow-wrap: anywhere;
 
-  &:has(+ details[open]) {
+  &:has(~ .fullResult[open]) {
     display: none;
   }
 }

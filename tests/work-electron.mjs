@@ -1095,6 +1095,18 @@ workTest: try {
   await page.screenshot({path:path.join(output,'import-selection-dark.png')});
   await picker.getByRole('button',{name:'取消',exact:true}).click();
   await openAllTasks();
+  await page.setViewportSize({width:390,height:700});
+  const narrowNewTask=header.getByRole('button',{name:'手动新建任务',exact:true});
+  await narrowNewTask.focus();
+  await page.setViewportSize({width:320,height:700});
+  const narrowTitle=header.getByRole('heading',{name:'全部任务',exact:true});
+  assert(await narrowTitle.evaluate(el=>el.clientWidth>0 && el.clientWidth>=el.scrollWidth));
+  assert(await narrowNewTask.evaluate(el=>document.activeElement===el));
+  await page.keyboard.press('Enter');
+  const narrowEditor=page.getByRole('dialog',{name:'新建任务',exact:true});
+  await narrowEditor.waitFor();
+  await page.keyboard.press('Escape');
+  await narrowEditor.waitFor({state:'hidden'});
   await page.setViewportSize({width:390,height:420});
   await expandSidebar.waitFor();
   await openSidebar();
@@ -1349,7 +1361,9 @@ workTest: try {
   const managedDetails=manager.getByRole('region',{name:'任务详情',exact:true});
   const detailTitleBox=await managedDetails.getByRole('heading',{name:'待办验收',exact:true}).boundingBox();
   const detailEditBox=await managedDetails.getByRole('button',{name:'编辑任务',exact:true}).boundingBox();
-  assert(Math.abs(detailTitleBox.y+detailTitleBox.height/2-detailEditBox.y-detailEditBox.height/2)<1);
+  const detailStateBox=await managedDetails.getByRole('combobox',{name:'任务状态',exact:true}).boundingBox();
+  assert(Math.abs(detailStateBox.y+detailStateBox.height/2-detailEditBox.y-detailEditBox.height/2)<1);
+  assert(detailStateBox.y+detailStateBox.height<=detailTitleBox.y);
   await page.waitForFunction(()=>document.querySelector('select[aria-label="任务状态"]').value==='review');
   const [accepted]=await Promise.all([
     page.waitForResponse(res=>res.url()===`beings://desktop/api/work/items/${createdItem.id}/acceptance`),
@@ -1597,7 +1611,12 @@ workTest: try {
       await page.setViewportSize({width,height:860});
       await primary.scrollIntoViewIfNeeded();
       assert(await toolbar.evaluate(el=>el.scrollWidth<=el.clientWidth+1),stage+' toolbar overflows '+layout);
-      await toolbar.locator('..').screenshot({path:path.join(output,'stage-'+stage+'-'+layout+'.png'),animations:'disabled'});
+      assert(await taskState.evaluate(select=>{
+        const heading=select.closest('header').querySelector('h2');
+        return (select.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+          select.getBoundingClientRect().bottom<=heading.getBoundingClientRect().top;
+      }),stage+' status must precede the task title on '+layout);
+      await toolbar.screenshot({path:path.join(output,'stage-'+stage+'-'+layout+'.png'),animations:'disabled'});
     }
     await page.setViewportSize({width:1800,height:860});
     await primary.click();
@@ -2565,6 +2584,8 @@ workTest: try {
   await goalView.screenshot({path:path.join(output,'d5-goal-index.png')});
   await page.emulateMedia({reducedMotion:'reduce'});
   if(await splitChat.getAttribute('aria-expanded')==='true') await splitChat.click();
+  await page.setViewportSize({width:320,height:680});
+  assert(await queue.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Attention rows fit a narrow goal dashboard');
   await page.setViewportSize({width:1800,height:900});
   await page.clock.runFor(800);
   await page.waitForFunction(()=>{
@@ -2742,7 +2763,11 @@ workTest: try {
   const longProjectRow=projectNav.getByRole('button',{name:longName,exact:true});
   const longCount=longProjectRow.locator('..').getByRole('button',{name:'1 项需关注',exact:true});
   await longCount.waitFor();
-  assert(await longProjectRow.locator('span').evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis'));
+  assert(await longProjectRow.locator('span').evaluate(el=>{
+    const line=parseFloat(getComputedStyle(el).lineHeight);
+    return el.clientHeight>line && el.clientHeight<=line*2+1 && el.scrollWidth<=el.clientWidth+1;
+  }),'A long project name uses two lines without pushing the attention count out of view');
+  assert((await longProjectRow.getAttribute('title')).includes(longName));
   assert(await projectNav.evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert(await longCount.evaluate(el=>el.getBoundingClientRect().right<=el.closest('nav').getBoundingClientRect().right));
   assert(await longCount.locator('span').isHidden());

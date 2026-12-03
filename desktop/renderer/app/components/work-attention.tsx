@@ -81,7 +81,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
           <button type="button" data-work-item={item.id} onClick={() => work.select(item.id)}>
             <strong>{item.title}</strong>
             <small className={styles.attentionMeta}><span><WorkStageMark stage={item.stage} />{workStages[item.stage]}</span>
-              <span>{item.project || (item.projectId ? '未同步项目' : '未分配项目')}</span></small>
+              <span title={item.project}>{item.project || (item.projectId ? '未同步项目' : '未分配项目')}</span></small>
             {item.stage === 'review' && item.deliveryVersion && <small>待核对交付 v{item.deliveryVersion}</small>}
             {!full && item.questions?.some(q => q.status === 'open') && <small className={styles.attentionReason}>{item.questions.find(q => q.status === 'open')?.prompt}</small>}
             {item.reason && <small className={styles.attentionReason} title={item.reason}>{item.reason}</small>}

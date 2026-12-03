@@ -571,6 +571,14 @@ export function Work({ app }: { app: AppModel }) {
         </>}
         <h1 id="view-title" ref={headingRef} tabIndex={-1} title={endpoint ? paneTitle : undefined}>{endpoint ? paneTitle : '事项'}</h1>
       </div>
+      {endpoint && taskOverview && <div className={styles.taskActions}>
+        <IconButton label="手动新建任务" aria-haspopup="dialog" onClick={() => work.createItem()}>
+          <Icon name="chat-plus" width="16" height="16" /><span>新建任务</span>
+        </IconButton>
+        <IconButton label="让 Being 安排" className={styles.primaryButton} onClick={() => void delegate()}>
+          <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>让 Being 安排</span>
+        </IconButton>
+      </div>}
       <div className={styles.headerActions}>
         {endpoint && selected && (!managing || managedChat) && !work.importing && !work.creating &&
           <IconButton className={styles.refreshSession} label="刷新会话状态" title={work.refreshingSession ? '正在刷新会话状态…' : undefined}
@@ -582,14 +590,6 @@ export function Work({ app }: { app: AppModel }) {
             }).catch(app.toastError)}>
             <Icon name="lucide-refresh-cw" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </IconButton>}
-        {endpoint && taskOverview && <div className={styles.taskActions}>
-          <IconButton label="手动新建任务" aria-haspopup="dialog" onClick={() => work.createItem()}>
-            <Icon name="chat-plus" width="16" height="16" /><span>新建任务</span>
-          </IconButton>
-          <IconButton label="让 Being 安排" className={styles.primaryButton} onClick={() => void delegate()}>
-            <Icon name="rail-chat" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>让 Being 安排</span>
-          </IconButton>
-        </div>}
         {endpoint && !work.importing && <>
           <IconButton className={styles.displayTrigger} label="更多事项操作" popoverTarget="work-display-settings" aria-haspopup="dialog"><Icon name="chat-more" width="17" height="17" /></IconButton>
           <div id="work-display-settings" className={styles.displayMenu} popover="auto" role="dialog" aria-label="更多事项操作"
@@ -627,10 +627,12 @@ export function Work({ app }: { app: AppModel }) {
             {!artifactsView && <button type="button" onClick={() => navigateSidebar(() => work.openPanel('artifacts'))}>
               <Icon name="chat-file" width="16" height="16" strokeWidth="1.5" />最近产物
             </button>}
-            <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}><Icon name="chat-download" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />导入 / 同步</button>
-            <button type="button" onClick={() => app.openWorkAgentSettings()}><Icon name="lucide-sliders-horizontal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />执行器连接</button>
-            <button type="button" onClick={openCanvas}><Icon name="composer-subagent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />任务编排</button>
             {work.panel !== 'results' && <button type="button" onClick={() => navigateSidebar(() => work.openPanel('results'))}><Icon name="rail-mail" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />工作结果{unread > 0 && <small>{unread} 未读</small>}</button>}
+            <div className={styles.menuTools}>
+              <button type="button" onClick={openCanvas}><Icon name="composer-subagent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />任务编排</button>
+              <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}><Icon name="chat-download" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />导入 / 同步</button>
+              <button type="button" onClick={() => app.openWorkAgentSettings()}><Icon name="lucide-sliders-horizontal" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />执行器连接</button>
+            </div>
           </div>
         </>}
         {selected && (!managing || managedChat) && <IconButton className={styles.propertiesToggle}

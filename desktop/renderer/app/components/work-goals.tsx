@@ -108,7 +108,6 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
             </div>
           </div>
           <header className={styles.goalIdentity}>
-            <span className={styles.goalGlyph}><Icon name="rail-goal" fill="none" stroke="currentColor" width="22" height="22" strokeWidth="1.6" /></span>
             <h2>{goal.title}</h2>
             <button type="button" className={styles.goalEdit} aria-label="编辑目标" title="编辑目标" aria-haspopup="dialog" onClick={() => begin(goal)}>
               <Icon name="chat-edit" width="16" height="16" />
@@ -200,7 +199,6 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
             const decisions = linked.flatMap(project => project.items).filter(item => item.stage === 'review' || item.stage === 'blocked');
             return <li key={row.id}>
               <button type="button" className={styles.goalListRow} onClick={() => { setProjectId(''); work.openGoals(row.id); }}>
-                <span className={styles.goalGlyph}><Icon name="rail-goal" fill="none" stroke="currentColor" width="18" height="18" strokeWidth="1.5" /></span>
                 <span className={styles.goalListName}><strong>{row.title}</strong>
                   {row.outcome && <small>{row.outcome}</small>}
                   {!!linked.length && <small className={styles.goalProjectNames} title={projectNames}><Icon name="lucide-folder" width="13" height="13" /><span>{projectNames}</span></small>}

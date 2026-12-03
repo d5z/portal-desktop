@@ -57,7 +57,8 @@ export function WorkTaskBoard({ rows, allItems = rows, projects, showProject, st
           const project = projectById.get(row.projectId);
           const projectName = showProject && (project?.name || (row.projectId ? '未同步项目' : '未分配项目'));
           const { worker, review, executor } = workTaskOwner(row, project?.rules);
-          const excerpt = workTaskWait(row, allItems) || row.description;
+          const wait = workTaskWait(row, allItems);
+          const excerpt = wait || row.description;
           return <li key={row.id} className={styles.card} draggable={editable && !busy} data-dragging={dragging?.id === row.id || undefined}
             onDragStart={!editable || busy ? undefined : event => {
               event.dataTransfer.effectAllowed = 'move';
@@ -67,9 +68,9 @@ export function WorkTaskBoard({ rows, allItems = rows, projects, showProject, st
             onDragEnd={() => { setDragging(undefined); setOver(undefined); }}>
             <button type="button" data-work-item={row.id} {...menu?.(row)} aria-label={row.title} title={row.title} onClick={() => open(row)}>
               <strong>{row.title}</strong>
-              {excerpt && <span className={styles.excerpt} title={excerpt}>{excerpt}</span>}
-              {(projectName || worker || review || row.priority !== 'none' || row.dueDate || row.assignee || row.labels.length > 0) && <span className={styles.meta}>
-                {projectName && <span><Icon name="lucide-folder" width="12" height="12" />{projectName}</span>}
+              {excerpt && <span className={styles.excerpt} data-wait={wait ? true : undefined} title={excerpt}>{excerpt}</span>}
+              {projectName && <span className={styles.project}><Icon name="lucide-folder" width="14" height="14" /><span title={projectName}>{projectName}</span></span>}
+              {(worker || review || row.priority !== 'none' || row.dueDate || row.assignee || row.labels.length > 0) && <span className={styles.meta}>
                 {worker && <WorkExecutorMark executor={worker} showName />}
                 {review && <span>{executor ? <>审核 · <WorkExecutorMark executor={executor} showName /></> : '人工验收'}</span>}
                 {row.priority !== 'none' && <span>{workPriorities[row.priority]}优先级</span>}

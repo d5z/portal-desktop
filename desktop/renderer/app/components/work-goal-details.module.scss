@@ -8,12 +8,12 @@
   gap: 8px 12px;
 }
 .status {
-  justify-content: space-between;
-  margin-bottom: 16px;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 .completion {
   color: var(--secondary);
-  font-size: var(--font-xs);
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 
   progress {
@@ -33,13 +33,11 @@
 }
 .actions {
   justify-content: flex-start;
-  margin-top: 16px;
+  margin-top: 20px;
 }
 .sections {
   min-width: 0;
-  border: 1px solid var(--work-divider);
-  border-radius: var(--work-panel-radius);
-  background: var(--bg);
+  padding-inline: clamp(16px, 3cqi, 28px);
 }
 .section {
   min-width: 0;
@@ -53,13 +51,13 @@
   .trigger {
     display: flex;
     width: 100%;
-    min-height: 48px;
+    min-height: 54px;
     align-items: center;
     gap: 10px;
-    padding: 10px 16px;
+    padding: 12px 0;
     border: 0;
     background: transparent;
-    font-size: var(--font-ui);
+    font-size: var(--font-md);
     font-weight: 600;
     text-align: start;
 
@@ -76,7 +74,7 @@
     }
     small {
       margin-inline-start: auto;
-      font-size: var(--font-xs);
+      font-size: var(--font-sm);
       font-weight: 400;
       font-variant-numeric: tabular-nums;
     }
@@ -90,9 +88,10 @@
 }
 .body {
   min-width: 0;
-  padding: 0 16px 16px;
+  padding: 0 0 20px;
   > p {
     margin: 0;
+    max-width: 65ch;
   }
 }
 @container (max-width: 340px) {

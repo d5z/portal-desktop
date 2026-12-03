@@ -19,12 +19,12 @@
 .toolbar h3,
 .inspector h3 {
   margin: 0;
-  font-size: var(--font-ui);
+  font-size: var(--font-body);
   font-weight: 600;
 }
 
 .inspector h3 {
-  font-size: var(--font-body);
+  font-size: var(--font-heading);
   overflow-wrap: anywhere;
 }
 
@@ -62,7 +62,7 @@
 .list button {
   display: grid;
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-md);
@@ -93,7 +93,7 @@
 
 .status {
   color: var(--secondary);
-  font-size: var(--font-xs);
+  font-size: var(--font-sm);
   white-space: nowrap;
 }
 
@@ -111,6 +111,16 @@
   align-content: start;
   gap: var(--space-lg);
   padding: var(--space-lg);
+}
+
+:global(#client-settings-dialog) .inspector > label[for='work-agent-enabled'] {
+  margin: 0;
+  padding: var(--space-md) 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  &:not(:hover, :focus-within) {
+    background: transparent;
+  }
 }
 
 .inspector p,
