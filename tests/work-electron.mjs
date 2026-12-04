@@ -2764,9 +2764,9 @@ workTest: try {
   const longCount=longProjectRow.locator('..').getByRole('button',{name:'1 项需关注',exact:true});
   await longCount.waitFor();
   assert(await longProjectRow.locator('span').evaluate(el=>{
-    const line=parseFloat(getComputedStyle(el).lineHeight);
-    return el.clientHeight>line && el.clientHeight<=line*2+1 && el.scrollWidth<=el.clientWidth+1;
-  }),'A long project name uses two lines without pushing the attention count out of view');
+    const style=getComputedStyle(el);
+    return style.whiteSpace==='nowrap' && style.textOverflow==='ellipsis' && el.scrollWidth>el.clientWidth;
+  }),'A long project name is truncated on one line');
   assert((await longProjectRow.getAttribute('title')).includes(longName));
   assert(await projectNav.evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert(await longCount.evaluate(el=>el.getBoundingClientRect().right<=el.closest('nav').getBoundingClientRect().right));
