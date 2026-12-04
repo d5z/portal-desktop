@@ -121,6 +121,8 @@ export interface Run extends MessageScene {
   arg: string;
   /** Keep live activity next to the latest visible message in this run. */
   progressMessageId?: string;
+  /** Keep the activity after a reply whose commentary was already on screen. */
+  progressAfterMessage?: boolean;
   waitingForReply?: boolean;
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */

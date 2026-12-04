@@ -285,6 +285,7 @@ function createStreamRuntime(state: any, options: any): any {
       : -1;
     const messageIndex = state.items.indexOf(message);
     if (messageIndex > previous) currentRun.progressMessageId = message.id;
+    if (currentRun.progressMessageId === message.id && message.interim) currentRun.progressAfterMessage = true;
   }
   function splitStreamProgress(type: string, data: any) {
     const reasoning = (type === "thinking" || type === "reasoning") &&

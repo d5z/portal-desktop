@@ -68,11 +68,19 @@ export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
     }
     return true;
   });
-  return remaining.flatMap<ChatItem>(item => {
-    if (item.kind !== 'message') return [item];
-    const runs = activity.get(item) || [];
-    return item.role === 'being' && !item.interim ? [...runs, item] : [item, ...runs];
-  });
+  const timeline: ChatItem[] = [];
+  for (const item of remaining) {
+    const runs = item.kind === 'message' ? activity.get(item) : undefined;
+    if (runs && item.kind === 'message' && item.role === 'being' && !item.interim) {
+      for (const run of runs) if (!run.progressAfterMessage) timeline.push(run);
+      timeline.push(item);
+      for (const run of runs) if (run.progressAfterMessage) timeline.push(run);
+    } else {
+      timeline.push(item);
+      if (runs) timeline.push(...runs);
+    }
+  }
+  return timeline;
 }
 
 /** A durable fragment may be displayed inside a combined reply bubble. */
