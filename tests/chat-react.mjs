@@ -568,16 +568,20 @@ try {
   assert.match(await frame.locator('#soul-stats').innerText(), /7/);
   await frame.getByRole('button', { name: '关闭 Being 信息' }).click();
   await post({ type: 'beings:chat-action', action: 'privacy' }); await frame.locator('#privacy-panel.active').waitFor(); await frame.getByRole('button', { name: '关闭隐私说明' }).click();
+  await frame.locator('#input:focus').waitFor();
   assert.equal(await frame.locator('#input').evaluate(el => el instanceof HTMLTextAreaElement ? el.value : el.textContent), '保留草稿');
   await frame.locator('#file-input').setInputFiles(['first.txt', 'second.txt', 'third.txt'].map(name => ({
     name, mimeType: 'text/plain', buffer: Buffer.from(name),
   })));
+  const removeThirdFile = frame.getByRole('button', { name: '移除 third.txt', exact: true });
+  await removeThirdFile.waitFor();
   await frame.getByRole('button', { name: '移除 second.txt', exact: true }).press('Enter');
-  assert.equal(await child().evaluate(() => document.activeElement?.getAttribute('aria-label')), '移除 third.txt');
+  await removeThirdFile.and(frame.locator(':focus')).waitFor();
   await page.keyboard.press('Enter');
-  assert.equal(await child().evaluate(() => document.activeElement?.getAttribute('aria-label')), '移除 first.txt');
+  await frame.getByRole('button', { name: '移除 first.txt', exact: true }).and(frame.locator(':focus')).waitFor();
   await page.keyboard.press('Enter');
-  assert.equal(await child().evaluate(() => document.activeElement?.id), 'input');
+  await frame.locator('#input:focus').waitFor();
+  assert.equal(await frame.locator('#pending-files .pending-file').count(), 0);
   await child().evaluate(() => {
     const readAsDataURL = FileReader.prototype.readAsDataURL;
     FileReader.prototype.readAsDataURL = function (file) {

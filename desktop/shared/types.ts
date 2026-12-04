@@ -63,7 +63,12 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
   error: '本轮执行遇到异常。打开场景查看错误详情；修正原因后再重试。',
   timeout: '尚未收到回复。打开场景核对执行记录和连接状态，确认后再重试。',
 };
-export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules }
+export interface WorkProject {
+  executor?: string; nativeId?: string; id: string; name: string;
+  /** Empty for projects used to organize goals and tasks without a filesystem workspace. */
+  directory: string;
+  createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules;
+}
 export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
 export interface WorkSnapshot extends SceneTaskSnapshot {

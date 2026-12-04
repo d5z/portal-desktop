@@ -18,7 +18,7 @@ import { WorkViewSwitch } from './work-view-switch';
 import { WorkTaskRow } from './work-task-row';
 import { WorkStageMark } from './work-stage-mark';
 import { WorkTaskBoard } from './work-task-board';
-import { WorkArtifactFile } from './work-artifacts';
+import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import styles from './work.module.scss';
 import detail from './work-goal-details.module.scss';
 
@@ -93,7 +93,7 @@ function GoalTaskDelivery({ delivery, openArtifact, onPlace }: {
 
 type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
 
-export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addDirectory, discuss, plan, openCanvas, delegate,
+export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addProject, discuss, plan, openCanvas, delegate,
   onPlace, openArtifact, toastError, goalMenu, projectMenu, taskMenu, deleteGoal }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel;
@@ -101,7 +101,7 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
   beingName: string;
   beingId: string;
   projects: Array<WorkProject & { total: number; items: WorkItem[] }>;
-  addDirectory: (goalId: string) => void;
+  addProject: (goalId: string) => void;
   discuss: (goal?: WorkGoal, stage?: WorkStage) => void;
   plan: (goal: WorkGoal) => void;
   openCanvas: () => void;
@@ -212,8 +212,8 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
               <div className={styles.goalActions}>
                 {!!viewDeliveries.length && <button type="button" onClick={() => deliveryHeading.current?.focus()}>查看交付</button>}
                 {!!goalProjects.length && <button type="button" onClick={openCanvas}>编排画布</button>}
-                <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
-                  <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
+                <button type="button" aria-haspopup="dialog" onClick={() => addProject(goal.id)}>
+                  <Icon name="chat-plus" width="14" height="14" />新建项目
                 </button>
               </div>
             </div>

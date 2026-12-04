@@ -25,7 +25,7 @@ import { WorkQuestionCard } from '../../shared/components/work-question';
 import { WorkDeliveryChecks } from './work-delivery-checks';
 import { WorkTaskFilters } from './work-task-filters';
 import { WorkFileHistory } from './work-file-history';
-import { WorkArtifactFile } from './work-artifacts';
+import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { WorkTaskBoard } from './work-task-board';
 import styles from './work.module.scss';
 import detailStyles from './work-item-details.module.scss';
@@ -96,7 +96,7 @@ function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecu
   </div>;
 }
 
-export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, draftRework, onPlace, sendResult, taskMenuProps, deleteTask }: {
+export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, draftRework, onPlace, sendResult, taskMenuProps, deleteTask, attachProjectDirectory }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel; listedTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
   shareStatus: (item: WorkItem) => void;
@@ -109,6 +109,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   sendResult: (result: WorkResult, title: string) => Promise<unknown>;
   taskMenuProps: (item: WorkItem) => TaskMenuProps;
   deleteTask: (item: WorkItem) => void;
+  attachProjectDirectory: (id: string) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const items = work.snapshot?.items || [];
@@ -218,8 +219,9 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const executor = showDirectStart ? assignedExecutor : currentRun?.executor || assignedExecutor;
   const waitingForDependency = showDirectStart && !item.runIds.length && workDependencyWait(item, items);
   const canStart = showDirectStart && !waitingForDependency && !busy && !arranging(item) && item.launches?.at(-1)?.status !== 'unconfirmed' &&
-    sceneId && itemProject && !runs?.some(row => row.task && workActive(row.task));
-  const setupNotice = waitingForDependency || showDirectStart && (!itemProject ? '选择项目目录后即可开始执行。' : !ready
+    sceneId && itemProject?.directory && !runs?.some(row => row.task && workActive(row.task));
+  const setupNotice = waitingForDependency || showDirectStart && (!itemProject ? '为任务选择项目后即可安排执行。'
+    : !itemProject.directory ? '关联文件夹后即可用执行器运行此任务。' : !ready
     ? assignedExecutor ? '已指定的执行器当前不可用，可在任务设置中更换。' : '暂无可用执行器，请先连接执行器。' : '');
   const timeline: { key: string; at: number; text: string; icon: IconName; result?: WorkResult }[] = item ? [
     { key: 'created', at: item.createdAt, text: '创建任务', icon: 'chat-plus' as const },
@@ -485,6 +487,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
         </p>}
         {(launchNotice || setupNotice || launchCheck?.itemId === item.id) && <div className={styles.itemRunNotice}>
           {(launchNotice || setupNotice) && <p role="status">{launchNotice || setupNotice}</p>}
+          {showDirectStart && itemProject && !itemProject.directory && <button type="button" onClick={() => attachProjectDirectory(itemProject.id)}>关联文件夹</button>}
           {['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') && <button type="button" disabled={busy} onClick={() => void perform(async () => {
             const reply = await work.workRequest<{ status: string }>(`items/${item.id}/dispatch`);
             setLaunchCheck({ itemId: item.id, text: reply.status === 'started' ? '已找到原执行会话。' : reply.status === 'starting' ? '原派发正在启动。'

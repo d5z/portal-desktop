@@ -222,6 +222,13 @@ review: try {
   const picker = page.getByRole('combobox',{name:'查看历史对话'});
   assert.equal(await picker.inputValue(),original);
   assert.equal(await page.getByRole('button',{name:'新建场景',exact:true}).count(),0);
+  await page.getByRole('button',{name:'SBS 状态与显示设置',exact:true}).click();
+  const sbsContent = page.getByRole('switch',{name:'显示 SBS 消息正文'});
+  await sbsContent.check();
+  const sbsPush = chat.locator('.message.being').filter({hasText:'SBS 全局测试消息'});
+  await sbsPush.getByText('主动推送',{exact:true}).waitFor();
+  await sbsContent.uncheck();
+  await page.getByRole('button',{name:'关闭 SBS 设置',exact:true}).click();
   await chat.locator('#input').fill('原会话草稿');
   await application.evaluate(()=>globalThis.fixture.history.push({seq:2,role:'user',scene_id:'feishu-shared',content:'升级前的旧消息'}));
   await picker.selectOption('feishu-shared');
@@ -414,9 +421,11 @@ review: try {
   await page.keyboard.press('Escape');
   await detail.waitFor({state:'hidden'});
   await frame.evaluate((el,width)=>{el.style.width=width;},frameWidth);
-  await split.getByText('查看拆分详情与选择').click();
-  assert.match(await split.innerText(),/已选：单页/);
-  assert.match(await split.innerText(),/未纳入的步骤[\s\S]*制作下载页/);
+  const splitDisclosure = split.locator('summary').filter({hasText:'查看拆分详情与选择'});
+  await splitDisclosure.press('Enter');
+  const splitRequirements = split.locator('details[open]');
+  await splitRequirements.getByText('已选：单页',{exact:false}).waitFor();
+  assert.match(await splitRequirements.innerText(),/未纳入的步骤[\s\S]*制作下载页/);
   assert.equal(await split.getByRole('list',{name:'关联目标和任务'}).count(),0);
   await application.evaluate(async (_,scene)=>{
     const {work,splitTask}=globalThis.fixture;
@@ -672,6 +681,19 @@ review: try {
   await restored;
   await split.getByText('查看拆分详情与选择').waitFor();
   assert.equal(await dock.count(),0);
+  const submitted = chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'D5 官网交付'});
+  const messageCount = await chat.locator('.message.user').count();
+  await submitted.getByRole('button',{name:'编辑原草案'}).click();
+  const reopened = chat.getByRole('region',{name:'Being 工作计划'}).filter({has:chat.getByRole('button',{name:'返回提交记录'})});
+  const goalName = reopened.getByLabel('目标名称');
+  assert.equal(await goalName.inputValue(),'D5 官网交付');
+  await goalName.fill('D5 可预览官网');
+  await reopened.getByRole('button',{name:'返回提交记录'}).click();
+  await submitted.getByRole('heading',{name:'D5 官网交付'}).waitFor();
+  assert.equal(await chat.locator('.message.user').count(),messageCount);
+  await submitted.getByRole('button',{name:'编辑原草案'}).click();
+  assert.equal(await goalName.inputValue(),'D5 可预览官网');
+  await reopened.getByRole('button',{name:'返回提交记录'}).click();
   await compose.fill('/work 整理访谈纪要');
   await chat.locator('#send-btn').click();
   const interview=chat.getByRole('region',{name:'Being 工作计划'}).last();

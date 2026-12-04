@@ -34,7 +34,7 @@ import { SurfaceTimeline } from '../shared/intelligent-ui/surfaces';
 import { useMessageScroll } from "./hooks/use-message-scroll";
 import { IntelligentUIExamples, type UIExampleId } from "./components/intelligent-ui-examples";
 import { ConversationSearch, searchEntries } from "./services/conversation-search";
-import { replyBubbles, historyTargetBubble, placeReplyActivity, quietProgressRuns } from "./models/reply-bubbles";
+import { replyBubbles, historyTargetBubble, inferredPushMessages, placeReplyActivity, quietProgressRuns } from "./models/reply-bubbles";
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { workDraftLink } from '../shared/lib/navigation';
@@ -60,6 +60,7 @@ import {
   type ChatPanel,
   type ChatItem,
   type Message,
+  type Run,
   type RuntimeOptions,
 } from "./models/chat";
 import { inCurrentScene, isGlobalBeingMessage, sceneItems, sceneName, type HistoryScope } from "./models/scenes";
@@ -238,6 +239,9 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
+  const isMainChat = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
+  const inferredPushes = isMainChat && state.currentScene.sceneId
+    ? inferredPushMessages(timelineItems, state.currentScene.sceneId) : undefined;
   const planReceipts = submittedPlanReceipts(timelineItems);
   const progress = state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits?.progress : undefined;
   const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
@@ -259,11 +263,23 @@ export function ChatView({
     attachedNoticeIds.add(item.id);
   }
   const visibleTimeline = attachedNoticeIds.size ? visibleItems.filter(item => !attachedNoticeIds.has(item.id)) : visibleItems;
-  const timeGroups=new Set<string>();
-  let previousMessageTime:number|undefined;
-  for(const item of visibleTimeline) if(item.kind==='message') {
-    if(startsTimeGroup(item.createdAt,previousMessageTime))timeGroups.add(item.id);
-    if(item.createdAt!==undefined&&Number.isFinite(item.createdAt))previousMessageTime=item.createdAt;
+  const timeGroups = new Map<string, number>();
+  let previousMessageTime: number | undefined;
+  let precedingRuns: Run[] = [];
+  for (const item of visibleTimeline) {
+    if (item.kind === 'run') {
+      precedingRuns.push(item);
+      continue;
+    }
+    if (item.kind === 'message' && item.createdAt !== undefined && Number.isFinite(item.createdAt)) {
+      if (startsTimeGroup(item.createdAt, previousMessageTime)) {
+        const replyRun = item.role === 'being' ? precedingRuns.find(run => run.progressMessageId &&
+          (run.progressMessageId === item.id || item.sourceMessageIds?.includes(run.progressMessageId))) : undefined;
+        timeGroups.set(replyRun?.id || item.id, item.createdAt);
+      }
+      previousMessageTime = item.createdAt;
+    }
+    precedingRuns = [];
   }
   const pendingReveal=useRef<{seq:number;sceneId?:string}|null>(null);
   const queuedMessages = state.items.filter((item): item is Message => item.kind === 'message' && !!item.queued &&
@@ -686,6 +702,9 @@ export function ChatView({
             ? (taskIds: string[], selectedId?: string) => bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId }) : undefined;
           const renderItem = (item: ChatItem, index: number) => {
             const previous = visibleItems[index - 1];
+            const groupTime = timeGroups.get(item.id);
+            const timeDivider = groupTime === undefined ? null :
+              <time className="message-time-divider" dateTime={new Date(groupTime).toISOString()}>{messageTimeLabel(groupTime)}</time>;
             if (item.kind === 'separator' && item.stopMarker) return (
               <ChatStatusRow key={item.id} title="已停止" tone="stopped" />
             );
@@ -697,9 +716,9 @@ export function ChatView({
                 {item.text}
               </div>
             );
-            if (item.kind === "run") return (
+            if (item.kind === "run") return <Fragment key={item.id}>
+              {timeDivider}
               <ChatActivity
-                key={item.id}
                 run={item}
                 showDetails={showReasoning}
                 showProgress={progressRuns.has(item.id)}
@@ -709,8 +728,11 @@ export function ChatView({
                 onOpenSubagents={openSubagents}
                 sceneLabel={state.historyScope === "all" ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
               />
-            );
+            </Fragment>;
             if (attachedNoticeIds.has(item.id)) return null;
+            const globalBeingMessage = isGlobalBeingMessage(item);
+            const showPushLabel = isMainChat && item.role === 'being' &&
+              (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
             const attachment = hasAttachmentMessage(item);
             const processing = attachment ? attachmentProcessing(item) : null;
             const notices = (item.sourceMessageIds || [item.id]).flatMap(id => bubbleNotices.get(id) || []);
@@ -763,7 +785,7 @@ export function ChatView({
             const shortTime = exactTime.match(/\d{1,2}:\d{2}/)?.[0];
             return (
               <Fragment key={item.id}>
-              {timeGroups.has(item.id)&&item.createdAt!==undefined&&<time className="message-time-divider" dateTime={new Date(item.createdAt).toISOString()}>{messageTimeLabel(item.createdAt)}</time>}
+              {timeDivider}
               {item.role === 'being' && historicalActivity}
               <div
                 ref={(el) => {
@@ -782,9 +804,9 @@ export function ChatView({
                   <CopyMessage appearance="chat" text={item.text} copy={bridge.copyText} />
                 </SystemStatusRow> : <>
                 <div className={`meta${item.consecutive ? " time-only" : ""}`}>
-                  {state.historyScope === "all" && !isGlobalBeingMessage(item) && <span className="message-scene" title={item.sceneId || "这条历史消息未提供场景标记"}>{sceneName(item, state.currentScene, state.sceneNames)}</span>}
+                  {state.historyScope === "all" && !globalBeingMessage && <span className="message-scene" title={item.sceneId || "这条历史消息未提供场景标记"}>{sceneName(item, state.currentScene, state.sceneNames)}</span>}
                 </div>
-                <MessageHoverRow sent={item.role === 'user'}
+                <MessageHoverRow sent={item.role === 'user'} showPushLabel={showPushLabel}
                   bodyProps={hasExtraActions => ({ className: 'message-bubble-body', tabIndex: 0, role: 'group',
                     'aria-label': `${item.role === 'user' ? '你' : item.label}的消息`, 'aria-haspopup': 'menu',
                     'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),

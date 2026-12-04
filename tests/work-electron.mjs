@@ -413,6 +413,13 @@ workTest: try {
   const openSessions=()=>moreAction('执行记录');
   const newSession=()=>moreAction('新建执行会话');
   const newItem=()=>header.getByRole('button',{name:'手动新建任务',exact:true}).click();
+  const createFolderProject=async button=>{
+    await button.click();
+    const dialog=page.getByRole('dialog',{name:'新建项目',exact:true});
+    await dialog.getByRole('button',{name:'选择文件夹',exact:true}).click();
+    await dialog.getByRole('button',{name:'创建项目',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+  };
   assert.equal(await header.evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'drag');
   assert.equal(await page.locator('#view-title').evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region')),'drag');
   const emptyGoals=page.getByRole('region',{name:'事项目标',exact:true});
@@ -556,11 +563,12 @@ workTest: try {
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole('button',{name:'关闭客户端设置',exact:true}).click();
   await connectionSettings.waitFor({state:'hidden'});
-  assert(await sidebar.getByRole('button',{name:'添加项目目录',exact:true}).evaluate(button=>{
+  const newSidebarProject = sidebar.getByRole('button',{name:'新建项目',exact:true});
+  assert(await newSidebarProject.evaluate(button=>{
     const {width,height}=button.getBoundingClientRect();
     return width===height && getComputedStyle(button).borderTopWidth==='1px';
   }));
-  await page.getByRole('button',{name:'添加项目目录',exact:true}).click();
+  await createFolderProject(newSidebarProject);
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Town-Client',exact:true}).waitFor();
   const openOrchestration=async()=>{
     await more.click();
@@ -695,7 +703,7 @@ workTest: try {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:1280,height:900});
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('button',{name:/核对桌面客户端/}).count(),0);
-  await page.getByRole('button',{name:'添加项目目录',exact:true}).click();
+  await createFolderProject(newSidebarProject);
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Design-System',exact:true}).waitFor();
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('button',{name:/整理本周用户反馈/}).count(),0);
   await page.reload();
@@ -885,6 +893,12 @@ workTest: try {
   await openSessions();
   await newSession();
   await page.getByLabel('发送消息开始工作',{exact:true}).fill('独立工作：整理后续行动');
+  await page.getByRole('button',{name:'新建项目',exact:true}).filter({visible:true}).last().click();
+  const executionProject = page.getByRole('dialog',{name:'新建项目',exact:true});
+  await executionProject.getByLabel('项目名称').fill('执行项目需要关联目录');
+  assert.equal(await executionProject.getByRole('button',{name:'创建项目',exact:true}).isEnabled(),false);
+  await executionProject.getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await page.getByLabel('发送消息开始工作',{exact:true}).innerText(),'独立工作：整理后续行动');
   await page.getByRole('button',{name:'发送',exact:true}).click();
   await page.getByText('独立任务已完成。',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('article',{name:'对话轮次'}).count(),1);
@@ -1817,10 +1831,10 @@ workTest: try {
   await goalOverview.waitFor();
   await page.evaluate(directory=>window.chooseWorkProject(directory),goalDirectory);
   const addingGoalProject=page.waitForResponse(response=>response.url()==='beings://desktop/api/subagent/projects'&&response.request().method()==='POST');
-  await goalView.getByRole('button',{name:'添加项目目录',exact:true}).click();
+  await createFolderProject(goalView.getByRole('button',{name:'新建项目',exact:true}));
   const goalProject=await addingGoalProject;
   assert.equal(goalProject.status(),201);
-  assert.deepEqual(goalProject.request().postDataJSON(),{directory:goalDirectory,goalId:goal.id});
+  assert.deepEqual(goalProject.request().postDataJSON(),{name:'Open-Day',directory:goalDirectory,goalId:goal.id});
   assert.equal((await goalProject.json()).goalId,goal.id);
   const goalCreate=goalView.getByRole('button',{name:'让 Being 在 Open-Day 中安排任务',exact:true});
   await goalCreate.waitFor();
@@ -2989,6 +3003,38 @@ workTest: try {
   assert(!afterCascade.goals.some(goal=>goal.id===cascadeGoal.goal.id));
   assert(!afterCascade.projects.some(project=>project.id===cascadeGoal.project.id));
   assert(!afterCascade.items.some(item=>item.id===cascadeGoal.item.id));
+  const fitness = await reopened.evaluate(async ()=>{
+    const work=window.workApp.work;
+    const goal=await work.workRequest('goals','POST',{title:'保持锻炼',outcome:'每周锻炼三次',acceptanceCriteria:[],status:'active'});
+    await work.refresh();
+    work.openGoals(goal.id);
+    return goal;
+  });
+  const fitnessView=reopened.getByRole('region',{name:'事项目标',exact:true});
+  const projectEditor=reopened.getByRole('dialog',{name:'新建项目',exact:true});
+  await fitnessView.getByRole('button',{name:'新建项目',exact:true}).click();
+  await projectEditor.getByRole('button',{name:'选择文件夹',exact:true}).waitFor();
+  assert(await projectEditor.getByRole('button',{name:'创建项目',exact:true}).isDisabled());
+  await projectEditor.getByLabel('项目名称',{exact:true}).fill('健身');
+  await projectEditor.screenshot({path:path.join(output,'project-editor-optional-folder.png'),animations:'disabled'});
+  const fitnessCreated=reopened.waitForResponse(response=>response.url()==='beings://desktop/api/subagent/projects'&&response.request().method()==='POST');
+  await projectEditor.getByRole('button',{name:'创建项目',exact:true}).click();
+  const fitnessResponse=await fitnessCreated;
+  assert.equal(fitnessResponse.status(),201);
+  assert.match(fitnessResponse.headers()['content-type'],/^application\/json/);
+  assert.deepEqual(fitnessResponse.request().postDataJSON(),{name:'健身',goalId:fitness.id});
+  const fitnessProject=await fitnessResponse.json();
+  assert.equal(fitnessProject.directory,'');
+  await fitnessView.getByRole('button',{name:'健身',exact:true}).waitFor();
+  await fitnessView.getByRole('button',{name:'健身',exact:true}).click();
+  await reopened.getByRole('button',{name:'手动新建任务',exact:true}).click();
+  const fitnessEditor=reopened.getByRole('dialog',{name:'新建任务',exact:true});
+  await fitnessEditor.getByLabel('标题',{exact:true}).fill('周三力量训练');
+  await fitnessEditor.getByRole('button',{name:'创建任务',exact:true}).click();
+  await reopened.getByRole('button',{name:/周三力量训练/}).click();
+  await reopened.getByRole('heading',{name:'周三力量训练',exact:true}).last().waitFor();
+  await reopened.getByRole('combobox',{name:'任务状态',exact:true}).selectOption('done');
+  await reopened.waitForFunction(()=>window.workApp.work.item?.stage==='done');
   assert.deepEqual(errors,[]);
   console.log('Work projects, persistence, delegation context, continuation, dispatch recovery and Network checks passed.');
 } finally {await app?.close();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}

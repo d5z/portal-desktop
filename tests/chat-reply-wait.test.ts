@@ -238,7 +238,9 @@ it('does not settle a retry with delayed old history or a persisted yielded part
     ]}));
     await vi.advanceTimersByTimeAsync(2100);
     expect(f.runs()[0]).toMatchObject({status: 'queued', waitingForReply: true});
-    expect(f.state.items.some(i => i.kind === 'message' && i.role === 'user' && i.text === 'long task')).toBe(true);
+    const request = f.state.items.find(i => i.kind === 'message' && i.role === 'user' && i.text === 'long task');
+    expect(request).toBeDefined();
+    expect(f.runs()[0].progressMessageId).toBe(request?.id);
     expect(f.state.items.filter(i => i.kind === 'separator' && !i.marker)).toHaveLength(0);
     // A delayed marker's old timestamp must not override durable seq order.
     // The unconfirmed user bubble remains intact until its own history arrives.
@@ -248,7 +250,9 @@ it('does not settle a retry with delayed old history or a persisted yielded part
       {seq: 4, role: 'being', content: 'final reply', from: 'final', scene_id: 'desktop-test', at: new Date().toISOString()},
     ]}));
     await vi.advanceTimersByTimeAsync(4100);
-    expect(f.runs()[0]).toMatchObject({status: 'done', outcome: 'done'});
+    const answer = f.state.items.find(i => i.kind === 'message' && i.historySeq === 4);
+    expect(answer).toBeDefined();
+    expect(f.runs()[0]).toMatchObject({status: 'done', outcome: 'done', progressMessageId: answer?.id});
   } finally { f.close(); }
 });
 

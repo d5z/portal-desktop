@@ -166,8 +166,8 @@ export class WorkNetwork {
     for (const task of tasks) if (task.projectId) projectIds.add(task.projectId);
     const workspaceDirs = new Set(data.items.flatMap(item => item.workspace ? [workDirectoryKey(item.workspace.directory)] : []));
     const local = await this.projects.list(snapshot.endpoint, data);
-    const registered = local.filter(project => !project.executor);
-    const removed = data.removedProjects || [];
+    const registered = local.filter(project => !project.executor && project.directory);
+    const removed = (data.removedProjects || []).filter(project => project.directory);
     const removedDirs = new Set(removed.map(row => workDirectoryKey(row.directory)));
     const registeredRoots = [...registered, ...removed];
     const inferredParents = new Map<string, string>();
@@ -190,10 +190,11 @@ export class WorkNetwork {
     const projects = mergeProjects(local, imported.filter(project =>
       projectIds.has(project.id) && !inferredParents.has(project.id) && !worktreeParents.has(project.id)
       && !removedDirs.has(workDirectoryKey(project.directory)) && !workspaceDirs.has(workDirectoryKey(project.directory))));
-    const projectByDirectory = new Map(projects.map(project => [workDirectoryKey(project.directory), project]));
+    const projectByDirectory = new Map(projects.filter(project => project.directory).map(project => [workDirectoryKey(project.directory), project]));
     const resolvedProjectIds = new Map(projects.map(project => [project.id, project.id]));
     const itemAliases = new Map<string, string>();
     for (const native of [...local, ...imported]) {
+      if (!native.directory) continue;
       const project = projectByDirectory.get(workDirectoryKey(native.directory));
       if (!project) continue;
       resolvedProjectIds.set(native.id, project.id);
@@ -1054,7 +1055,7 @@ export class WorkNetwork {
           const snapshot = await this.snapshot();
           const projectId = snapshot.items?.find(owner => owner.id === id)?.projectId;
           const project = snapshot.projects.find(row => row.id === projectId);
-          if (!project) throw new AgentError('请先选择项目目录。', 400);
+          if (!project?.directory) throw new AgentError('请先选择项目目录。', 400);
           const directory = item.workspace?.directory || project.directory;
           const file = await realpath(path.resolve(directory, value)).catch(() => '');
           if (!file || !directoryProject([{ directory }], file) || !(await stat(file)).isFile())
@@ -1092,7 +1093,9 @@ export class WorkNetwork {
           throw new AgentError('任务已在安排或执行中。', 409);
         if (['starting', 'unconfirmed'].includes(saved.launches?.at(-1)?.status || ''))
           throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
-        if (!snapshot.projects.some(project => project.id === saved.projectId)) throw new AgentError('请先为任务选择项目目录。', 400);
+        const project = snapshot.projects.find(project => project.id === saved.projectId);
+        if (!project) throw new AgentError('请先为任务选择项目目录。', 400);
+        if (!project.directory) throw new AgentError('请先为任务所在项目关联文件夹。', 400);
         if (!snapshot.agents?.some(agent => agent.available && agent.canExecute !== false && (!saved.executor || agent.id === saved.executor)))
           throw new AgentError(saved.executor ? '指定的执行器当前不可用。' : '当前没有可用的执行器。', 409);
         const roots = new Set(saved.runIds);
@@ -1167,6 +1170,7 @@ export class WorkNetwork {
       const projectId = snapshot.items?.find(item => item.id === current.id)?.projectId ?? current.projectId;
       const project = snapshot.projects.find(row => row.id === projectId);
       if (!project) throw new AgentError('请先为工作选择项目目录。', 400);
+      if (!project.directory) throw new AgentError('请先为任务所在项目关联文件夹。', 400);
       const executor = automatic?.rule.executor || current.executor || selection?.executor || project.rules?.executor;
       selectedExecutor = executor || '';
       if (!executor) throw new AgentError('请先为任务选择执行器。', 400);
@@ -1639,7 +1643,7 @@ export class WorkNetwork {
     if (id === 'help') return JSON.stringify({
       syntax: '在 portal_exec 中单独执行一条 @work 命令，不加 shell 管道或重定向。写操作使用命令名 + JSON 对象，路径中的 :item_id 等占位符是必填字段。无参数命令直接调用。',
       commands: workCommands,
-      context: ['plan', 'progress', 'goals', 'goal <goal_id>', 'projects', 'project <project_id>', 'agents', 'add-project {"directory":"…","goal_id":"…"}',
+      context: ['plan', 'progress', 'goals', 'goal <goal_id>', 'projects', 'project <project_id>', 'agents', 'add-project {"name":"…","goal_id":"…"} or {"directory":"…","goal_id":"…"}',
         'status <work_id>', 'result <result_id>', 'results [work_id …]', '<work_id or task_id> (linked history)', 'context {snapshot,offset}',
         'models {executor}', 'share {item_id} (status draft; send via Town only when requested)',
         'start-with-files {project_id,executor?,modelSelection?,message?}; user selects attachments in the client',
@@ -1676,6 +1680,7 @@ export class WorkNetwork {
       if (!starting && !task) throw new AgentError('执行会话不存在。', 404);
       const project = starting ? snapshot.projects.find(row => row.id === input.project_id) : undefined;
       if (starting && !project) throw new AgentError('请选择当前 Being 的事项项目。', 404);
+      if (starting && !project?.directory) throw new AgentError('请先为项目关联文件夹。', 400);
       const executor = starting ? input.executor || 'internal' : task?.executor || 'internal';
       const agent = snapshot.agents?.find(row => row.id === executor);
       const mode = agent?.capabilities?.attachments;
@@ -1807,10 +1812,15 @@ export class WorkNetwork {
       const input = id === 'add-project' ? {} : workCommandPayload(id.slice('add-project '.length));
       if (input.directory !== undefined && (typeof input.directory !== 'string' || !path.isAbsolute(input.directory))) throw new Error('请提供绝对项目目录。');
       const goalId = await this.projectGoal(endpoint, input.goal_id);
+      if (input.directory === undefined && input.name !== undefined) {
+        if (signal?.aborted || this.runtime().endpoint !== endpoint) throw new Error('项目添加已取消或 Being 已切换。');
+        return JSON.stringify({ project: await this.projects.add(endpoint, { name: input.name }, goalId),
+          usage: 'Use @work create with the returned projectId to organize tasks. A project directory is needed to run an executor.' });
+      }
       const directory = await this.chooseProject(input.directory, signal ?? new AbortController().signal);
       if (signal?.aborted || this.runtime().endpoint !== endpoint) throw new Error('项目添加已取消或 Being 已切换。');
       if (!directory) return JSON.stringify({ cancelled: true });
-      return JSON.stringify({ project: await this.projects.add(endpoint, { directory }, goalId), usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
+      return JSON.stringify({ project: await this.projects.add(endpoint, { directory, name: input.name }, goalId), usage: 'Use @work create with the returned projectId, then @work run for each independent task.' });
     }
     if (id.startsWith('directory ')) {
       const directory: unknown = JSON.parse(id.slice('directory '.length));
@@ -1829,7 +1839,7 @@ export class WorkNetwork {
     if (id === 'recent-artifacts') return this.pagedContext(endpoint, id, JSON.stringify(snapshot.recentArtifacts || []));
     if (id === 'sessions') return this.pagedContext(endpoint, id, JSON.stringify(snapshot.tasks.map(({ userMessage: _message, ...task }) => task)));
     if (id === 'agents') return JSON.stringify(snapshot.agents);
-    const usage = `@work help lists atomic operations, parameters and resource paths. ${workReviewerInstructions} ${workDispatchReply} @work plan 读取对话编排与确认格式；@work progress 读取当前对话的任务、审核与交付。@work attention 读取当前 Being 各项目待审核和已阻塞的任务。@work accept {item_id,resultId,expectedVersion} 验收指定回执。 ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","goal_id":"optional"} asks the user to approve the specified existing directory in the client; omit directory to open a folder chooser. If approval is denied or expires, report the directory and wait for the user. Only register directories through the Work client approval flow. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. On a completion callback or a later user query, use @work results <work_id> [<work_id> ...] for the latest result and stage of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Reuse its request when repeating a command. Desktop-submitted native runs publish results through Portal callbacks. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,isolated?,stage,priority,labels,dueDate,parentId}. For independent changes in a Git repository use isolated:true to start from committed HEAD in a task-specific worktree; execution and review share that worktree. Dependent tasks that need unmerged files should share the project directory or integrate branches first; @work update accepts item_id, only the changed fields, and optional expectedVersion. @work run {item_id,executor?,instruction?,request_id?} starts a task and returns a launch receipt immediately. A new round on the same item after a completed run needs a fresh request_id. Reuse that ID on retries of the same launch. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory.';
+    const usage = `@work help lists atomic operations, parameters and resource paths. ${workReviewerInstructions} ${workDispatchReply} @work plan 读取对话编排与确认格式；@work progress 读取当前对话的任务、审核与交付。@work attention 读取当前 Being 各项目待审核和已阻塞的任务。@work accept {item_id,resultId,expectedVersion} 验收指定回执。 ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"name":"project name","goal_id":"optional"} creates a project for organizing tasks without a directory. Use {"directory":"absolute path","name":"optional","goal_id":"optional"} to ask the user to approve an existing directory. With neither name nor directory, it opens the folder chooser. Only start an executor for a project with a directory. If approval is denied or expires, report the directory and wait for the user. Only register directories through the Work client approval flow. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. On a completion callback or a later user query, use @work results <work_id> [<work_id> ...] for the latest result and stage of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Reuse its request when repeating a command. Desktop-submitted native runs publish results through Portal callbacks. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,isolated?,stage,priority,labels,dueDate,parentId}. For independent changes in a Git repository use isolated:true to start from committed HEAD in a task-specific worktree; execution and review share that worktree. Dependent tasks that need unmerged files should share the project directory or integrate branches first; @work update accepts item_id, only the changed fields, and optional expectedVersion. @work run {item_id,executor?,instruction?,request_id?} starts a task and returns a launch receipt immediately. A new round on the same item after a completed run needs a fresh request_id. Reuse that ID on retries of the same launch. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory.';
     if (!id || id === 'projects') return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: id ? undefined : snapshot.items, tasks: id ? undefined : snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage }));
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));
@@ -2005,7 +2015,10 @@ export class WorkNetwork {
           return await this.deleteProject(runtime.endpoint, id, deleteTasks === 'true', headers);
         }
         if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
-        const rules = (await request.json()) as (WorkProjectRules & { goalId?: unknown; expectedGoalId?: unknown }) | null;
+        const rules = (await request.json()) as (WorkProjectRules & { directory?: unknown; goalId?: unknown; expectedGoalId?: unknown }) | null;
+        if (rules && Object.hasOwn(rules, 'directory')) {
+          return Response.json(await this.projects.attachDirectory(runtime.endpoint, id, rules.directory), { headers });
+        }
         if (rules && Object.hasOwn(rules, 'goalId')) {
           if (typeof rules.goalId !== 'string' || (rules.expectedGoalId !== undefined && typeof rules.expectedGoalId !== 'string'))
             throw new AgentError('请选择有效的所属目标。', 400);
@@ -2043,10 +2056,10 @@ export class WorkNetwork {
             const aliases = codexProjectAliases(catalog);
             const selected = new Set(added.map(id => aliases.get(id) || id));
             const restored = new Set(catalog.filter(project => selected.has(project.id)).map(project => workDirectoryKey(project.directory)));
-            if (removed.some(project => restored.has(workDirectoryKey(project.directory)))) {
+            if (removed.some(project => project.directory && restored.has(workDirectoryKey(project.directory)))) {
               await this.projects.pruneRemoved(runtime.endpoint);
               await this.items.update(runtime.endpoint, data => {
-                data.removedProjects = data.removedProjects?.filter(project => !restored.has(workDirectoryKey(project.directory)));
+                data.removedProjects = data.removedProjects?.filter(project => !project.directory || !restored.has(workDirectoryKey(project.directory)));
               });
             }
           }
@@ -2060,7 +2073,7 @@ export class WorkNetwork {
         const taskIds = selection.taskIds.filter(id => !managed.has(id));
         const external = await this.bridge?.snapshot(taskIds);
         const projects = external?.projects || [];
-        const removedDirs = new Set(data.removedProjects?.map(row => workDirectoryKey(row.directory)));
+        const removedDirs = new Set(data.removedProjects?.filter(row => row.directory).map(row => workDirectoryKey(row.directory)));
         const removedIds = new Set(projects.filter(project => removedDirs.has(workDirectoryKey(project.directory))).map(project => project.id));
         const projectIds = (await this.imports.reconcileProjects(runtime.endpoint, selection, codexProjectAliases(projects))).filter(id => !removedIds.has(id));
         return Response.json({ projectIds, taskIds, projects,
@@ -2128,7 +2141,7 @@ export class WorkNetwork {
         const directoryKey = workDirectoryKey(workdir);
         const workspaceOwner = snapshot.items?.find(item => item.workspace && workDirectoryKey(item.workspace.directory) === directoryKey);
         const ownerProject = workspaceOwner ? snapshot.projects.find(row => row.id === workspaceOwner.projectId)
-          : snapshot.projects.find(row => workDirectoryKey(row.directory) === directoryKey);
+          : snapshot.projects.find(row => row.directory && workDirectoryKey(row.directory) === directoryKey);
         await this.projects.add(runtime.endpoint, { directory: ownerProject?.directory || workdir }, undefined, ownerProject?.id);
       }
       if (id && !snapshot.tasks.some(task => task.id === id)) return Response.json({ error: '任务不存在。' }, { status: 404, headers });

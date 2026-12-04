@@ -30,6 +30,7 @@ import { WorkAttention } from './work-attention';
 import { WorkGoalsPanel } from './work-goals';
 import { WorkStatusShareDialog } from './work-status-share';
 import { WorkProjectTree } from './work-project-tree';
+import { WorkProjectEditor } from './work-project-editor';
 import { WorkExecutorMark } from './work-executor-mark';
 import { WorkOrchestration } from './work-automation';
 import { WorkModelPicker } from './work-model-picker';
@@ -194,6 +195,7 @@ export function Work({ app }: { app: AppModel }) {
   const [narrowProperties, setNarrowProperties] = useState(false);
   const [sharing, setSharing] = useState<{ itemId: string; endpoint: string }>();
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
+  const [projectEditor, setProjectEditor] = useState<{ endpoint: string; goalId?: string; directoryRequired?: boolean }>();
   const sharingItem = sharing?.endpoint === work.endpoint ? work.snapshot?.items?.find(item => item.id === sharing.itemId) : undefined;
   const allThreads = work.threads;
   const projectEntries = useMemo(() => workTaskList(work.snapshot, allThreads, true), [work.snapshot, allThreads]);
@@ -242,6 +244,8 @@ export function Work({ app }: { app: AppModel }) {
     }
   };
   const endpoint = app.snapshot?.settings.endpoint || '';
+  const openProjectEditor = (goalId?: string) => setProjectEditor({ endpoint, goalId });
+  const attachProjectDirectory = (id: string) => void work.attachProjectDirectory(app.api, id).catch(app.toastError);
   const menuRef = useRef<HTMLDivElement>(null);
   const [contextMenu, setContextMenu] = useState<{ label: string; title: string; actions: WorkMenuAction[]; opener: HTMLButtonElement; x: number; y: number; openedAt: number }>();
   const [deleting, setDeleting] = useState<{ kind: keyof typeof deleteCopy; id: string; title: string; endpoint: string; removeRelated: boolean }>();
@@ -301,6 +305,7 @@ export function Work({ app }: { app: AppModel }) {
       if (toggle) actions.push({ label: toggle.expanded ? '收起项目' : '展开项目',
         icon: toggle.expanded ? 'chat-chevron-right' : 'chat-chevron-down', run: toggle.run });
       if (project.directory) actions.push({ label: '复制项目路径', icon: 'chat-copy', run: () => copy(project.directory, '项目路径') });
+      else if (project.id !== 'unassigned') actions.push({ label: '关联文件夹', icon: 'lucide-folder', run: () => attachProjectDirectory(project.id) });
       if (project.id !== 'unassigned') actions.push({ label: '删除项目', icon: 'lucide-trash', danger: true,
         run: () => confirmDelete('project', project.id, project.name) });
       return actions;
@@ -338,6 +343,7 @@ export function Work({ app }: { app: AppModel }) {
     work.configure(endpoint);
     setContextMenu(undefined);
     setDeleting(undefined);
+    setProjectEditor(undefined);
     void work.refresh();
     return work.watch(app.api);
   }, [work, app.api, endpoint]);
@@ -438,11 +444,11 @@ export function Work({ app }: { app: AppModel }) {
   const archiving = !work.creating && !syncing && hasStructuredPlan && selectedItem?.stage === 'in_progress' && latest && !workActive(latest);
   const canSubmit = !work.sending && !archiving && (!!draft.trim() || draftAttachments.length > 0) &&
     (!draftAttachments.length || !!work.attachmentMode) && (!steering || work.currentAgent?.capabilities?.steer !== false) &&
-    work.ready && (work.creating ? !!currentProject && !!sceneId : !syncing && latest?.status !== 'queued');
+    work.ready && (work.creating ? !!currentProject?.directory && !!sceneId : !syncing && latest?.status !== 'queued');
   const workScope = [
     '事项；通过 portal_exec 的 @work 命令读取目标、项目、任务和执行记录',
     goalContext && `当前目标 ${goalContext.title}，用 @work goal ${goalContext.id} 读取`,
-    contextProject && !goalView && `当前项目 ${contextProject.name}，项目 ID ${contextProject.id}，工作目录 ${contextProject.directory}`,
+    contextProject && !goalView && `当前项目 ${contextProject.name}，项目 ID ${contextProject.id}${contextProject.directory ? `，工作目录 ${contextProject.directory}` : ''}`,
     work.itemId && `当前任务 ID ${work.itemId}`,
     selectedItem && `${selectedItem.title}，状态 ${workStages[selectedItem.stage]}`,
   ].filter(Boolean).join('；');
@@ -527,7 +533,7 @@ export function Work({ app }: { app: AppModel }) {
             {!currentProject && <option value="" disabled>选择项目</option>}{work.draftProjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             : <span>{currentProject?.name || (work.creating ? '尚未选择项目' : '未分配项目')}</span>}
           {!work.creating && latest && <span className={styles.sessionState} role="status" aria-label="运行状态"><StatusIcon status={latest.status} />{workStatus[latest.status]}</span>}
-          {work.creating && <IconButton label="添加项目目录" disabled={work.addingProject || work.sending} onClick={() => void work.addProject(app.api).catch(app.toastError)}><Icon name="chat-plus" width="15" height="15" /></IconButton>}
+          {work.creating && <IconButton label="新建项目" aria-haspopup="dialog" disabled={work.sending} onClick={() => setProjectEditor({ endpoint, directoryRequired: true })}><Icon name="chat-plus" width="15" height="15" /></IconButton>}
         </div>
         <form className={styles.composer} onPasteCapture={event => {
           if (!event.clipboardData.files.length) return;
@@ -576,6 +582,7 @@ export function Work({ app }: { app: AppModel }) {
       {work.creating && work.sending && <p role="status" className={styles.hint}>正在发送…</p>}
       {archiving && <p role="status" className={styles.hint}>正在收集上一轮交付，完成后可继续。</p>}
       {syncing && <p role="status" className={styles.hint}>正在同步运行状态，草稿可继续编辑。</p>}
+      {work.creating && !work.draftProjects.length && <p className={styles.hint}>执行会话需要选择关联了文件夹的项目。</p>}
       {!work.ready && <p className={styles.hint}>{work.currentAgent?.message || '执行器尚未就绪。'}{work.currentExecutor === 'internal' && <button type="button" onClick={() => app.openSubagentSettings()}>查看配置</button>}{work.currentAgent?.capabilities?.connect && !work.currentAgent.available && <button type="button" onClick={() => void work.connectAgent(work.currentExecutor)}>连接 {work.currentAgent.name}</button>}</p>}
       {work.connectionNotice && <p role="status" className={styles.hint}>{work.connectionNotice}</p>}
     </div>
@@ -585,7 +592,7 @@ export function Work({ app }: { app: AppModel }) {
       beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
     discussAll={prompt => void app.run(() => app.draftWorkMessage('/work ' + prompt))} />;
   return <div className={styles.work} ref={rootRef} onKeyDown={event => {
-    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented) {
+    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]')) {
       event.preventDefault();
       dismissSidebar();
     }
@@ -671,6 +678,9 @@ export function Work({ app }: { app: AppModel }) {
             {taskOverview && project && <button type="button" data-danger aria-haspopup="dialog" onClick={() => confirmDelete('project', project.id, project.name)}>
               <Icon name="lucide-trash" width="16" height="16" />删除项目
             </button>}
+            {taskOverview && project && !project.directory && <button type="button" onClick={() => attachProjectDirectory(project.id)}>
+              <Icon name="lucide-folder" width="16" height="16" />关联文件夹
+            </button>}
             <div className={styles.menuTools}>
               <button type="button" onClick={openCanvas}><Icon name="composer-subagent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />任务编排</button>
               <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}><Icon name="chat-download" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />导入 / 同步</button>
@@ -711,7 +721,7 @@ export function Work({ app }: { app: AppModel }) {
             </IconButton>
           </nav>
           <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id || selected?.id}
-            adding={work.addingProject} add={() => void work.addProject(app.api).catch(app.toastError)} projectMenu={projectMenuProps}
+            add={() => openProjectEditor(goalView ? work.goalId || undefined : undefined)} projectMenu={projectMenuProps}
             taskMenu={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
             selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
         </div>
@@ -724,7 +734,7 @@ export function Work({ app }: { app: AppModel }) {
           : attentionView ? <div className={styles.itemsPanel}>{attention}</div>
           : goalView ? <WorkGoalsPanel openSource={openSource} key={work.endpoint + work.goalId} work={work} projects={goalProjects}
             beingId={beingId} beingName={town.displayName?.trim() || beingId || 'Being'}
-            addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
+            addProject={openProjectEditor} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
             delegate={project => void delegate(project)} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)}
             goalMenu={goalMenuProps} projectMenu={projectMenuProps} taskMenu={taskMenuProps} deleteGoal={goal => confirmDelete('goal', goal.id, goal.title)}
             toastError={app.toastError}>{attention}</WorkGoalsPanel>
@@ -736,6 +746,7 @@ export function Work({ app }: { app: AppModel }) {
             beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
             plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
             deleteTask={item => confirmDelete('item', item.id, item.title)}
+            attachProjectDirectory={attachProjectDirectory}
             shareStatus={item => setSharing({ itemId: item.id, endpoint })}
             draftRework={(threadId, message) => {
               const draft = work.drafts[threadId] || '';
@@ -746,7 +757,7 @@ export function Work({ app }: { app: AppModel }) {
             }}
             inConversation={managedChat} showDetails={showTaskDetails} closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />
         </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} onSynced={app.toast} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>
-          {project && <p className={styles.overviewDirectory}><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{project.directory}</p>}
+          {project?.directory && <p className={styles.overviewDirectory}><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{project.directory}</p>}
           <div className={styles.sessionFilters}>
             <label className={styles.searchField}>
               <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -799,6 +810,11 @@ export function Work({ app }: { app: AppModel }) {
         </WorkspaceDrawer>}</div>}
       </section>
     </div>}
+    {projectEditor?.endpoint === endpoint && <WorkProjectEditor directoryRequired={projectEditor.directoryRequired} choose={() => app.api.choose('project')}
+      create={async input => {
+        await work.createProject(input, projectEditor.goalId);
+        if (projectEditor.endpoint === work.endpoint) setSidebarOverlay(false);
+      }} close={() => setProjectEditor(current => current === projectEditor ? undefined : current)} />}
     {sharingItem && <WorkStatusShareDialog key={sharingItem.id} item={sharingItem} self={app.town.live?.beingId}
       close={() => setSharing(undefined)} prepare={(recipient, content) => prepareStatusShare(sharingItem, recipient, content)} />}
     {orchestration?.endpoint === endpoint && orchestration.targetId === planningTarget?.id && <WorkOrchestration key={endpoint} target={planningTarget} work={work} initialProjectId={orchestration.projectId}

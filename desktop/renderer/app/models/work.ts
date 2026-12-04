@@ -104,7 +104,6 @@ export class WorkModel extends Store {
   filter = 'all';
   query = '';
   projectId = '';
-  addingProject = false;
   creating = false;
   newProjectId = '';
   newDraft = '';
@@ -144,7 +143,7 @@ export class WorkModel extends Store {
     return this.executorChoices.some(agent => agent.id === this.executor) ? this.executor : '';
   }
   get currentAgent() { return this.agents.find(agent => agent.id === this.currentExecutor); }
-  get draftProjects() { return this.projects.filter(project => !project.goalId); }
+  get draftProjects() { return this.projects.filter(project => !project.goalId && project.directory); }
   get draftProject() { return this.draftProjects.find(project => project.id === this.newProjectId); }
   get attachmentMode() {
     const capabilities = this.currentAgent?.capabilities;
@@ -232,7 +231,7 @@ export class WorkModel extends Store {
     this.snapshot = undefined; this.details = []; this.selectedId = ''; this.drafts = {}; this.attachmentDrafts = {}; this.error = ''; this.sending = false;
     this.panel = 'goals'; this.itemId = ''; this.goalId = ''; this.itemEditor = undefined;
     this.overview = { panel: 'goals', projectId: '' };
-    this.filter = 'all'; this.query = ''; this.projectId = ''; this.addingProject = false; this.loading = false; this.refreshingSession = false; this.detailLoading = false;
+    this.filter = 'all'; this.query = ''; this.projectId = ''; this.loading = false; this.refreshingSession = false; this.detailLoading = false;
     this.creating = false; this.newProjectId = ''; this.newDraft = '';
     this.newModel = null;
     this.changed();
@@ -303,24 +302,23 @@ export class WorkModel extends Store {
     await this.workRequest(`projects/${projectId}`, 'PATCH', { goalId, expectedGoalId }, 'subagent');
     if (endpoint === this.endpoint) await this.refresh();
   }
-  async addProject(api: DesktopAPI, goalId?: string) {
-    if (this.addingProject || !this.endpoint) return;
+  async createProject(input: { name: string; directory?: string }, goalId?: string) {
     const endpoint = this.endpoint;
-    this.addingProject = true; this.error = ''; this.changed();
-    try {
-      const wasCreating = this.creating;
-      const directory = await api.choose('project');
-      if (!directory || endpoint !== this.endpoint) return;
-      const project = goalId ? await this.workRequest<WorkProject>('projects', 'POST', { directory, goalId }, 'subagent')
-        : await this.request<WorkProject>('', { directory }, 'projects');
-      if (endpoint !== this.endpoint) return;
-      await this.refresh();
-      if (endpoint === this.endpoint && !goalId) {
-        if (wasCreating) this.selectDraftProject(project.id);
-        else this.selectProject(project.id);
-      }
-    } catch (error) { if (endpoint === this.endpoint) throw error; }
-    finally { if (endpoint === this.endpoint) { this.addingProject = false; this.changed(); } }
+    const project = await this.workRequest<WorkProject>('projects', 'POST', { ...input, goalId }, 'subagent');
+    if (endpoint !== this.endpoint) return;
+    await this.refresh();
+    if (endpoint === this.endpoint && !goalId) {
+      if (this.creating) {
+        if (project.directory) this.selectDraftProject(project.id);
+      } else this.selectProject(project.id);
+    }
+  }
+  async attachProjectDirectory(api: DesktopAPI, projectId: string) {
+    const endpoint = this.endpoint;
+    const directory = await api.choose('project');
+    if (!directory || endpoint !== this.endpoint) return;
+    await this.workRequest(`projects/${projectId}`, 'PATCH', { directory }, 'subagent');
+    if (endpoint === this.endpoint) await this.refresh();
   }
   async refresh({ session = false, afterImport = false } = {}) {
     if (!this.endpoint || (session && this.refreshingSession) || (this.importSaving && !afterImport)) return;
@@ -482,7 +480,7 @@ export class WorkModel extends Store {
     const message = draft.trim();
     const files = this.draftAttachments;
     const attachmentKey = this.attachmentKey;
-    if (this.sending || !this.ready || !project || (!message && !files.length) || !sceneId) return;
+    if (this.sending || !this.ready || !project?.directory || (!message && !files.length) || !sceneId) return;
     if (files.length && !this.attachmentMode) throw new Error('此会话暂时无法发送附件。');
     const executor = this.executor;
     const endpoint = this.endpoint;

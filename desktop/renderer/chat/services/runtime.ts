@@ -11,9 +11,9 @@ import { MAX_ATTACHMENT_BYTES, LEGACY_WEB_ATTACHMENT_BYTES } from '../../../shar
 import { messageReferences } from './attachment-messages';
 import { validateIntelligentUIContext } from "../../shared/intelligent-ui/context";
 import { createSceneRuntime } from "./scene-runtime";
-import { HistoryCache, normalizeHistoryRows } from "./history-cache";
+import { HistoryCache, normalizeHistoryRows, type HistoryMessage } from "./history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
-import { inCurrentScene, messageScene, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
+import { inCurrentScene, messageScene, MESSAGE_GROUP_GAP_MS, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
 import type { ActivityEntry, ChatItem, ChatRuntime, ChatState, ConfigResult, LlmConfig, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
 /**
@@ -236,7 +236,7 @@ function createStreamRuntime(state: any, options: any): any {
     }
   }
   let currentRun: any = null;
-  type PendingReply = { baseline: Set<any>; submittedAt: number; phase: "queued" | "processing" | "reply"; diagnostics: ReplyWaitDiagnostics; waitDeadline?: number; autonomousOrigin?: string; interrupted?: boolean; idleSince?: number; idleObservedAt?: number; terminalObservedAt?: number };
+  type PendingReply = { baseline: Set<any>; submittedAt: number; requestMessageId?: string; phase: "queued" | "processing" | "reply"; diagnostics: ReplyWaitDiagnostics; waitDeadline?: number; autonomousOrigin?: string; interrupted?: boolean; idleSince?: number; idleObservedAt?: number; terminalObservedAt?: number };
   let pendingReply: PendingReply | null = null;
   // A local timeout releases the queue; it does not prove the reply was lost.
   let timedOutReply: { reply: PendingReply; run: any } | null = null;
@@ -244,6 +244,7 @@ function createStreamRuntime(state: any, options: any): any {
   let replayTransportOnly = false;
   let autonomousStream = false;
   let autonomousOrigin: string | undefined;
+  let proactiveReplay = false;
   let autonomousHandedOff = false;
   let replayingSettledReply = false;
   let replayingInitialEvents = false;
@@ -277,13 +278,13 @@ function createStreamRuntime(state: any, options: any): any {
   let progressBubbles: SpeechFragment[] = [];
   const handledPersisted = new Set<number>();
   const pendingPersistedGroups = new Map<number, { fragments: SpeechFragment[]; persisted: any }>();
-  function anchorRunAfter(message: Message) {
+  function anchorRunToMessage(message: Message) {
     if (!currentRun || currentRun.end || currentRun.sceneId !== message.sceneId) return;
-    const previous = currentRun.progressAfterMessageId
-      ? state.items.findIndex((item: ChatItem) => item.id === currentRun.progressAfterMessageId)
-      : state.items.indexOf(currentRun);
+    const previous = currentRun.progressMessageId
+      ? state.items.findIndex((item: ChatItem) => item.id === currentRun.progressMessageId)
+      : -1;
     const messageIndex = state.items.indexOf(message);
-    if (messageIndex > previous) currentRun.progressAfterMessageId = message.id;
+    if (messageIndex > previous) currentRun.progressMessageId = message.id;
   }
   function splitStreamProgress(type: string, data: any) {
     const reasoning = (type === "thinking" || type === "reasoning") &&
@@ -300,7 +301,7 @@ function createStreamRuntime(state: any, options: any): any {
         updateMessage(streamMessage, visible);
         streamMessage.interim = true;
         progressBubbles.push({ message: streamMessage, text: streamText });
-        anchorRunAfter(streamMessage);
+        anchorRunToMessage(streamMessage);
         setMessageStreaming(streamMessage, false);
         noteLocalEcho("being", streamText, state.activeScene, streamMessage);
         streamReplyPrefix += streamText;
@@ -346,6 +347,7 @@ function createStreamRuntime(state: any, options: any): any {
         autonomousOrigin: autonomousStream ? autonomousOrigin : undefined,
         streamId: currentStreamId || undefined,
         id: `run-${options.nextId()}`,
+        progressMessageId: pendingReply?.requestMessageId,
         entries: [],
         start: replayRunStartedAt ?? Date.now(),
         label: "思考中",
@@ -834,6 +836,7 @@ function createStreamRuntime(state: any, options: any): any {
     isoTime: any = null,
     scene: any = role === "being" ? state.activeScene : state.currentScene,
     statusMessageId?: string,
+    proactive?: boolean,
   ) {
     if (disposed) return null;
     if (!streaming && role !== "system") text = visibleMessageText(role, text);
@@ -859,7 +862,7 @@ function createStreamRuntime(state: any, options: any): any {
     let breaksRoleGroup = false;
     if (prevMessageTime && msgTime) {
       const gap = msgTime - prevMessageTime;
-      breaksRoleGroup = gap > 60000;
+      breaksRoleGroup = gap > MESSAGE_GROUP_GAP_MS;
       if (gap > 300000) {
         hasTimeGap = true;
       }
@@ -880,6 +883,7 @@ function createStreamRuntime(state: any, options: any): any {
       replyId: role === "being" && streaming ? (progressBubbles[0]?.message.replyId || messageId) : undefined,
       turnId: role === "user" ? `turn-${options.nextId()}` : undefined,
       role,
+      proactive,
       text,
       streaming,
       timestamp: ts,
@@ -889,6 +893,7 @@ function createStreamRuntime(state: any, options: any): any {
       statusMessageId,
     };
     state.items.push(message);
+    if (role === 'being' && streaming && !replayingSettledReply) anchorRunToMessage(message);
     changed();
     return message;
   }
@@ -967,7 +972,7 @@ function createStreamRuntime(state: any, options: any): any {
 
   /** Both SSE and replay share one visual writer. After the first bubble,
    * token bursts update the store only once per animation frame. */
-  function appendStreamText(text: string) {
+  function appendStreamText(text: string, proactive?: boolean) {
     streamText += text;
     if (!streamMessage) {
       const visible = cleanContent(streamText, true);
@@ -976,7 +981,7 @@ function createStreamRuntime(state: any, options: any): any {
       removeThinkingIndicator();
       tuiClear();
       if (currentRun?.status !== 'replying') updateRun();
-      streamMessage = addMessage("being", visible, true);
+      streamMessage = addMessage("being", visible, true, undefined, undefined, state.activeScene, undefined, proactive);
     } else if (!renderTimer) {
       const rafEpoch = writerEpoch;
       renderTimer = requestAnimationFrame(() => {
@@ -1736,7 +1741,7 @@ function createStreamRuntime(state: any, options: any): any {
               const text = data.delta?.text || "";
               if (!text) continue;
               if (myEpoch !== writerEpoch) continue; // F2: 已被 poller 接管，静默丢弃
-              appendStreamText(text);
+              appendStreamText(text, false);
             }
 
             if (eventType === "thinking" || eventType === "reasoning") {
@@ -1826,7 +1831,7 @@ function createStreamRuntime(state: any, options: any): any {
       // 走到这里我可能已经被 cutover 接管了（abort 和"字节流刚好读完"赛跑，
       // reader 有可能不抛 AbortError 就正常结束）。这种情况下收尾归新写者管，
       // 绝不能让 finalizeSendCleanup 把 isStreaming 打回 false —— 那会顺手杀掉 poller。
-      if (myEpoch === writerEpoch && findPendingReply()) finishPendingReply();
+      if (myEpoch === writerEpoch) finishPendingReplyIfAnswered();
       const staleWriter = myEpoch !== writerEpoch;
       if (staleWriter) externalCutover = null;
       if (!staleWriter) traceNetwork('sse-exit', {reason: 'eof', streamId: currentStreamId || lastStreamId,
@@ -1979,9 +1984,9 @@ function createStreamRuntime(state: any, options: any): any {
       // need their own visible wait, without inheriting the completed tool log.
       if (currentRun?.end) actionLogClear();
       replyRunSettled = false;
-      pendingReply = { baseline: replyBaseline, submittedAt, phase: res.status === 202 ? "queued" : "processing",
+      pendingReply = { baseline: replyBaseline, submittedAt, requestMessageId: localMessage?.id, phase: res.status === 202 ? "queued" : "processing",
         diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin, interrupted: true };
-      anchorRunAfter(localMessage);
+      anchorRunToMessage(localMessage);
     }
     if (res.status === 202) {
       // Heart accepted this input for splice/yield. The Being decides whether
@@ -2061,15 +2066,16 @@ function createStreamRuntime(state: any, options: any): any {
     lastServerError = undefined;
     replyRunSettled = false;
     resetLiveProgress();
-    pendingReply = { baseline: replyBaseline, submittedAt, phase: "processing", diagnostics: {} };
     timedOutReply = null;
     autonomousStream = false;
     autonomousOrigin = undefined;
+    proactiveReplay = false;
     replayTransportOnly = false;
     setStreamScene(state.currentScene);
 
     const localMessage = isManualRetry ? sendOptions.queuedMessage
       : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
+    pendingReply = { baseline: replyBaseline, submittedAt, requestMessageId: localMessage?.id, phase: "processing", diagnostics: {} };
     if (!isManualRetry) {
       // Servers may persist the user body without the transport-only scene cue.
       noteLocalEcho("user", requestMessage || `[${filesToSend.length} file(s)]`, sendingScene, localMessage, [stripSceneTransition(stripClientMessageContext(requestMessage))]);
@@ -2134,7 +2140,7 @@ function createStreamRuntime(state: any, options: any): any {
     if (res.status === 202) {
       // Accepted is not completed: release the POST reader, retain this scene's run.
       res.body?.cancel().catch(() => {});
-      pendingReply = { baseline: replyBaseline, submittedAt, phase: "queued", diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin };
+      pendingReply = { baseline: replyBaseline, submittedAt, requestMessageId: localMessage?.id, phase: "queued", diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin };
       removeThinkingIndicator();
       tuiClear();
       finalizeSendCleanup();
@@ -2208,7 +2214,10 @@ function createStreamRuntime(state: any, options: any): any {
     } else if (streamMessage) {
       removeMessage(streamMessage);
       streamMessage = null;
-    } else if (completed && visibleText) streamMessage = addMessage("being", visibleText);
+    } else if (completed && visibleText) {
+      streamMessage = addMessage("being", visibleText);
+      if (streamMessage && !replayingSettledReply) anchorRunToMessage(streamMessage);
+    }
   }
 
   function currentReplyBubble(): Message | undefined {
@@ -2610,7 +2619,16 @@ function createStreamRuntime(state: any, options: any): any {
   let historyCacheSeeded = false;
   let historyCachePending: any[] = [];
   const recentHistory = new Map<number, any>();
-  function cacheHistory(messages: any, cursor: any) {
+  function cacheHistory(messages: HistoryMessage[], cursor: number) {
+    const sources = new Map<number, boolean>();
+    for (const item of state.items as ChatItem[]) {
+      if (item.kind === 'message' && item.historySeq && item.proactive !== undefined)
+        sources.set(item.historySeq, item.proactive);
+    }
+    messages = messages.map(row => {
+      const proactive = sources.get(row.seq);
+      return proactive === undefined ? row : { ...row, proactive };
+    });
     for (const message of messages) recentHistory.set(Number(message.seq), message);
     while (recentHistory.size > 1000) recentHistory.delete(recentHistory.keys().next().value!);
     if (disposed) return;
@@ -2723,9 +2741,7 @@ function createStreamRuntime(state: any, options: any): any {
     const first = fragments[0].message;
     const members = new Set(fragments.map(fragment => fragment.message));
     const fragmentIds = new Set(fragments.map(fragment => fragment.message.id));
-    for (const item of state.items) {
-      if (item.kind === 'message' && item.statusMessageId && fragmentIds.has(item.statusMessageId)) item.statusMessageId = first.id;
-    }
+    moveMessageReferences(fragmentIds, first.id);
     for (const message of members) {
       // Detached references can still be touched by the pending animation/stop;
       // give them their identity too so they cannot register another local echo.
@@ -2744,9 +2760,15 @@ function createStreamRuntime(state: any, options: any): any {
     if (owner) return owner.bindPersisted(message, seq);
     const existing = state.items.find((item: any) => item !== message && item.kind === "message" && item.historySeq === seq);
     message.historySeq = seq;
-    if (existing) state.items = state.items.filter((item: any) => item !== existing);
+    if (existing) {
+      moveMessageReferences(new Set([existing.id]), message.id);
+      state.items = state.items.filter((item: any) => item !== existing);
+    }
     const row = recentHistory.get(seq);
-    if (row) mergePersistedHistory(row);
+    if (row) {
+      mergePersistedHistory(row);
+      if (message.proactive !== undefined && row.proactive !== message.proactive) cacheHistory([row], lastHistorySeq);
+    }
     else if (existing) {
       applyHistoryIdentity(message, existing);
       message.persistedText = existing.text;
@@ -2802,6 +2824,7 @@ function createStreamRuntime(state: any, options: any): any {
     const history = historyEchoFor(role, texts, scene, message);
     if (history && message) {
       applyHistoryIdentity(message, history);
+      moveMessageReferences(new Set([history.id]), message.id);
       state.items = state.items.filter((item: any) => item !== history);
       changed();
       return;
@@ -2809,12 +2832,22 @@ function createStreamRuntime(state: any, options: any): any {
     localEchoes.push({ role, texts, scene: { ...scene }, message, notedAt: Date.now(), historyFloor: lastHistorySeq });
     if (localEchoes.length > 40) localEchoes.shift();
   }
+  function moveMessageReferences(from: Set<string>, to: string) {
+    for (const item of state.items as ChatItem[]) {
+      if (item.kind === 'run' && item.progressMessageId && from.has(item.progressMessageId)) {
+        item.progressMessageId = to;
+      } else if (item.kind === 'message' && item.statusMessageId && from.has(item.statusMessageId)) {
+        item.statusMessageId = to;
+      }
+    }
+  }
   function echoScenesMatch(a: any = {}, b: any = {}) {
     if (!a.sceneId || !b.sceneId || a.sceneId === b.sceneId) return true;
     return a.legacySceneId === b.sceneId || b.legacySceneId === a.sceneId;
   }
   function applyHistoryIdentity(message: any, history: any) {
     if (!message || !history) return;
+    if (message.proactive === undefined && typeof history.proactive === 'boolean') message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
     if (history.persistedFrom) {
       message.persistedFrom = history.persistedFrom;
@@ -2917,6 +2950,7 @@ function createStreamRuntime(state: any, options: any): any {
     const time = message.at ? new Date(message.at).getTime() : undefined;
     return {
       ...scene,
+      proactive: message.proactive,
       interim: message.from === "partial" || message.from === "act_talk",
       persistedFrom: ["final", "partial", "act_talk"].includes(message.from) ? message.from : undefined,
       historySeq: Number(message.seq) || undefined,
@@ -3219,21 +3253,23 @@ function createStreamRuntime(state: any, options: any): any {
   function settleReplyBoundary(boundary: NonNullable<ReplyWaitDiagnostics['boundary']>) {
     if (!pendingReply) return;
     if (pendingReply.phase !== 'queued') pendingReply.diagnostics.boundary = boundary;
-    if (findPendingReply()) { finishPendingReply(); return; }
+    if (finishPendingReplyIfAnswered()) return;
     // Heart can end a breath during a scene switch without emitting a reply.
     // Keep the submitted request unresolved instead of showing a success check.
     pendingReply.phase = "reply";
     startCatchUpWatcher();
     updateSendButton();
   }
-  function finishPendingReply(failed = false, idle = false) {
+  function finishPendingReply(answer?: Message, idle = false) {
     if (!pendingReply) return;
+    const failed = !answer;
     logReplyWait(failed ? "timeout" : "replied", pendingReply, failed ? idle ? 'server-idle' : 'deadline' : undefined);
     timedOutReply = failed && currentRun ? {reply: pendingReply, run: currentRun} : null;
     pendingReply = null;
     stopCatchUpWatcher();
     actionLogFinalizePending();
     if (currentRun && !currentRun.end) {
+      if (answer) currentRun.progressMessageId = answer.id;
       currentRun.entries = actionLog.map(entry => ({ ...entry }));
       currentRun.end = Date.now();
       currentRun.waitingForReply = false;
@@ -3249,9 +3285,15 @@ function createStreamRuntime(state: any, options: any): any {
   }
   function findPendingReply(reply = pendingReply): Message | undefined {
     return reply ? state.items.find((item: Message) => item.kind === "message" && item.role === "being"
-      && inCurrentScene(item, state.currentScene) && !item.streaming && !item.interim && !reply.baseline.has(item)
+      && !item.proactive && inCurrentScene(item, state.currentScene) && !item.streaming && !item.interim && !reply.baseline.has(item)
       && !options.restoredHistory?.has(item)
       && (!Number.isFinite(item.createdAt) || item.createdAt! >= Math.floor(reply.submittedAt / 1000) * 1000)) : undefined;
+  }
+  function finishPendingReplyIfAnswered() {
+    const answer = findPendingReply();
+    if (!answer) return false;
+    finishPendingReply(answer);
+    return true;
   }
   function startCatchUpWatcher() {
     stopCatchUpWatcher();
@@ -3270,13 +3312,13 @@ function createStreamRuntime(state: any, options: any): any {
       // Progress, cancellation, or a new wait may arrive while history loads.
       if (generation !== catchUpGeneration || pendingReply !== reply) return;
       reply.diagnostics.history = {at: Date.now(), failed: !!state.historyLoadFailed};
-      if (findPendingReply()) { finishPendingReply(); return; }
+      if (finishPendingReplyIfAnswered()) return;
       const active = await checkActiveStream();
       if (generation !== catchUpGeneration || pendingReply !== reply) return;
       reply.diagnostics.active = active;
       changed();
       if (!pendingReply || catchUpTimer) return;
-      if (Date.now() >= deadline) { finishPendingReply(true); return; }
+      if (Date.now() >= deadline) { finishPendingReply(); return; }
       // A live stream may belong to an earlier turn; keep watching queued work.
       delay = Math.min(delay * 2, CATCH_UP_MAX_INTERVAL_MS);
       catchUpTimer = setTimeout(tick, Math.min(delay, Math.max(0, deadline - Date.now())));
@@ -3359,8 +3401,8 @@ function createStreamRuntime(state: any, options: any): any {
       }
       traceNetwork('reset-stale-stream', {streamId: id || null, reason: !data ? 'gone' : data.finished ? 'finished' : 'superseded'});
       await recoverViaHistory(drainingReader);
-    } else if (findPendingReply()) {
-      finishPendingReply();
+    } else {
+      finishPendingReplyIfAnswered();
     }
     const reply = pendingReply;
     if (!reply || reply.phase !== 'queued' || isStreaming || pendingRecovery) return;
@@ -3377,9 +3419,9 @@ function createStreamRuntime(state: any, options: any): any {
     reply.diagnostics.history = {at: Date.now(), failed: !!state.historyLoadFailed};
     reply.diagnostics.active = {at: now, status, state: data ? 'finished' : 'idle',
       streamId: data?.stream_id, sceneId: data ? messageScene(data).sceneId : undefined};
-    if (findPendingReply()) { finishPendingReply(); return; }
+    if (finishPendingReplyIfAnswered()) return;
     traceNetwork('reset-orphaned-wait', {reason: 'server-idle-without-reply', idleMs: now - reply.idleSince!});
-    finishPendingReply(true, true);
+    finishPendingReply(undefined, true);
     updateSendButton();
   }
 
@@ -3393,6 +3435,7 @@ function createStreamRuntime(state: any, options: any): any {
     replayTransportOnly = true;
     autonomousStream = !!data.origin && data.origin !== 'human' && !messageScene(data).sceneId;
     autonomousOrigin = autonomousStream ? data.origin : undefined;
+    proactiveReplay = typeof data.origin === 'string' && !!data.origin && data.origin !== 'human';
     autonomousHandedOff = false;
     replyRunSettled = false;
     if (Object.hasOwn(data, "scene_id")) setStreamScene(messageScene(data));
@@ -3622,16 +3665,19 @@ function createStreamRuntime(state: any, options: any): any {
       persistedFrom: data.persisted?.from, continuation: data.continuation === true,
       ...(type === 'content_block_delta' ? {textLength: typeof data.delta?.text === 'string' ? data.delta.text.length : 0} : {})});
   }
-  function processReplayEvent(eventType: any, eventData: any, seq?: number, settled = false, source: 'sse' | 'replay' = 'replay') {
+  function processReplayEvent(eventType: any, eventData: any, seq?: number, settled = false, source: 'sse' | 'replay' = 'replay', routedPush?: boolean) {
     const previous = replayingSettledReply;
     replayingSettledReply = settled;
-    try { applyReplayEvent(eventType, eventData, seq, source); }
+    // A continuation can switch this transport from autonomous work to a human reply.
+    if (routedPush === undefined && eventType === 'meta' && eventData.continuation === true) proactiveReplay = false;
+    const proactive = (routedPush ?? proactiveReplay) && !pendingReply;
+    try { applyReplayEvent(eventType, eventData, seq, source, proactive); }
     finally { replayingSettledReply = previous; }
   }
-  function applyReplayEvent(eventType: any, eventData: any, seq: number | undefined, source: 'sse' | 'replay') {
+  function applyReplayEvent(eventType: any, eventData: any, seq: number | undefined, source: 'sse' | 'replay', proactive: boolean) {
     if (PROGRESS_EVENTS.has(eventType)) lastTransportProgressTime = Date.now();
     traceStreamEvent(seq === undefined ? 'routed' : 'replay', eventType, eventData, seq);
-    if (options.routeEvent?.(eventType, eventData, replayingSettledReply, source)) {
+    if (options.routeEvent?.(eventType, eventData, replayingSettledReply, source, proactive)) {
       // SBS may hand the same transport to a room. Close the previous activity
       // segment without stopping the shared reader or the room's pending reply.
       if (autonomousStream && !autonomousHandedOff && PROGRESS_EVENTS.has(eventType) && eventType !== 'message_stop' && eventType !== 'error' &&
@@ -3667,7 +3713,7 @@ function createStreamRuntime(state: any, options: any): any {
       case "content_block_delta": {
         const text = eventData.delta?.text || "";
         if (!text) break;
-        appendStreamText(text);
+        appendStreamText(text, proactive || undefined);
         break;
       }
       case "thinking":
@@ -3759,6 +3805,7 @@ function createStreamRuntime(state: any, options: any): any {
     settleReplyBoundary('stream-finished');
 
     isStreaming = false;
+    proactiveReplay = false;
     if (currentStreamId) lastStreamId = currentStreamId;
     currentStreamId = null;
     streamMessage = null;
@@ -3851,10 +3898,13 @@ function createStreamRuntime(state: any, options: any): any {
     activeAutonomousOrigin: () => isStreaming && !autonomousHandedOff ? autonomousOrigin : undefined,
     autonomousPhase: () => livePhase === "tool" ? "working" : livePhase === "text" ? "replying" : "thinking",
     settleHistoryReply: () => {
-      if (findPendingReply()) finishPendingReply();
-      else if (!pendingReply && timedOutReply && currentRun === timedOutReply.run && currentRun.outcome === 'timeout' && findPendingReply(timedOutReply.reply)) {
+      if (finishPendingReplyIfAnswered()) return;
+      if (!pendingReply && timedOutReply && currentRun === timedOutReply.run && currentRun.outcome === 'timeout') {
+        const answer = findPendingReply(timedOutReply.reply);
+        if (!answer) return;
         // Only reconcile the latest unresolved request. A newer send clears
         // this reference, so its answer cannot retroactively finish this run.
+        currentRun.progressMessageId = answer.id;
         currentRun.end = Date.now();
         currentRun.outcome = currentRun.status = 'done';
         currentRun.replyConfirmed = true;
@@ -3946,7 +3996,7 @@ function createStreamRuntime(state: any, options: any): any {
     recoverConnection: onReconnected,
     syncConnection: (next: any) => { connState = next; applyDotClass(); },
     acceptReplay: replayStream,
-    acceptSceneEvent: (type: any, data: any, settled: boolean, source: 'sse' | 'replay') => {
+    acceptSceneEvent: (type: any, data: any, settled: boolean, source: 'sse' | 'replay', proactive = false) => {
       if (type === "meta" && !data.persisted) { lastServerError = undefined; return; }
       if (type === "usage") return;
       // A boundary is not the start of another run. Shared streams may replay
@@ -3957,7 +4007,7 @@ function createStreamRuntime(state: any, options: any): any {
         updateSendButton();
       }
       if (type === "message_stop" && data.session_id) sessionId = data.session_id;
-      processReplayEvent(type, data, undefined, settled, source);
+      processReplayEvent(type, data, undefined, settled, source, proactive);
       if (!settled && routedStreaming && (type === "message_stop" || type === "error")) {
         routedStreaming = false;
         isStreaming = false;

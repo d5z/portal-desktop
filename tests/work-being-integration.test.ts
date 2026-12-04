@@ -131,6 +131,17 @@ it('lets Being discover projects, launch independent executors, continue, cancel
       }
       expect(JSON.parse(full).tasks.find((task: SceneTask) => task.id === ids[0]).brief).toBe(overviewTask.brief);
     }
+    const fitness = JSON.parse((await command('create-goal {"title":"健身","outcome":"建立持续锻炼的习惯","acceptanceCriteria":[],"status":"active"}')).text!);
+    const { project: fitnessProject } = JSON.parse((await command(`add-project ${JSON.stringify({ name: '健身', goal_id: fitness.id })}`)).text!);
+    expect(fitnessProject).toMatchObject({ name: '健身', directory: '', goalId: fitness.id });
+    const fitnessTitles = ['一周健身目标', '一个月健身目标', '三个月健身目标', '每日训练计划', '饮食计划'];
+    for (const title of fitnessTitles) {
+      const item = JSON.parse((await command(`create ${JSON.stringify({ title, projectId: fitnessProject.id })}`)).text!);
+      expect(item).toMatchObject({ stage: 'todo', executor: '', runIds: [] });
+    }
+    const savedFitness = JSON.parse((await command(`goal ${fitness.id}`)).text!);
+    expect(savedFitness.projects).toMatchObject([{ id: fitnessProject.id, tasks: fitnessTitles.map(title => ({ title })) }]);
+    expect((await command(`start-with-files ${JSON.stringify({ project_id: fitnessProject.id })}`)).error).toBe('请先为项目关联文件夹。');
     const beforeSwitch = page;
     endpoint = 'other-being';
     expect((await command(ids[0])).error).toContain('不存在');

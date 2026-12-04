@@ -2,8 +2,9 @@ import { safePolygon, useFloating, useHover, useInteractions } from '@floating-u
 import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageActionSlot, MessageCaptionSlot } from '../../shared/components/message-action-slot';
+import { Icon } from '../../shared/icons/icon';
 
-export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy, mixedMedia, menu, feedback }: {
+export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy, mixedMedia, menu, feedback, showPushLabel }: {
   sent: boolean;
   bodyProps: (hasExtraActions: boolean) => ComponentProps<'div'>;
   children: ReactNode;
@@ -13,6 +14,7 @@ export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy
   mixedMedia: boolean;
   menu: HTMLElement | null;
   feedback: ReactNode;
+  showPushLabel?: boolean;
 }) {
   const desktop = document.documentElement.dataset.chatHost === 'desktop';
   const [hovered, setHovered] = useState(false);
@@ -63,7 +65,12 @@ export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy
   const { getReferenceProps, getFloatingProps } = useInteractions([hover]);
   return <MessageActionSlot.Provider value={slot}><div className="message-bubble-row" data-message-hover data-actions-hovered={hovered || undefined}>
     <div ref={refs.setReference} {...getReferenceProps(bodyProps(hasExtraActions))}>
-      <MessageCaptionSlot.Provider value={captionSlot}>{children}</MessageCaptionSlot.Provider>
+      <MessageCaptionSlot.Provider value={captionSlot}>
+        {showPushLabel ? <div className="content message-push-bubble">
+          <div className="message-push-label"><Icon name="sparkles" width="16" height="16" fill="none" />主动推送</div>
+          {children}
+        </div> : children}
+      </MessageCaptionSlot.Provider>
     </div>
     {captionTarget && createPortal(<div className="message-hover-actions" data-message-actions>
       {time}<div className="message-hover-buttons">{copy}</div>

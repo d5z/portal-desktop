@@ -13,6 +13,7 @@ export interface HistoryMessage {
   type?: string;
   scene_id?: string;
   scene_label?: string;
+  proactive?: boolean;
 }
 
 /** A history page is an upsert, never a replacement for the local transcript. */
@@ -20,6 +21,8 @@ export function mergeHistoryRow(previous: HistoryMessage | undefined, incoming: 
   // An empty snapshot is not a deletion: retain the last readable copy.
   const row: HistoryMessage = { seq: Number(incoming.seq), role: incoming.role,
     content: incoming.content.trim() ? incoming.content : previous?.content || incoming.content };
+  const proactive = incoming.proactive ?? previous?.proactive;
+  if (typeof proactive === "boolean") row.proactive = proactive;
   for (const key of ["at", "from", "type", "scene_id", "scene_label"] as const) {
     const value = key === "scene_label" ? messageScene(incoming).sceneLabel : incoming[key];
     // Older servers and partial snapshots can omit scene metadata. Do not move

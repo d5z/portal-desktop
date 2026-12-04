@@ -276,7 +276,7 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
             prepare={message => prepare(message, project).then(close)} /></div>
           {!target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
             notify={notify} reportError={reportError} /></div>}
-        </> : <p className={styles.hint}>{item ? '请先编辑任务并选择项目。' : target ? '请先在这个目标下添加或关联项目。' : '添加项目目录后，就可以配置任务编排。'}</p>}
+        </> : <p className={styles.hint}>{item ? '请先编辑任务并选择项目。' : target ? '请先在这个目标下添加或关联项目。' : '创建项目后，就可以配置任务编排。'}</p>}
       </div>
       <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
         <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project ? '关闭' : '返回事项'}</button>

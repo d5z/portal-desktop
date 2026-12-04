@@ -50,6 +50,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   const [fullSummary, setFullSummary] = useState(false);
   const detailId = useId();
   const [editingOverview, setEditingOverview] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [title, setTitle] = useState(plan.title);
   const [summary, setSummary] = useState(plan.summary);
   const [steps, setSteps] = useState(() => plan.steps.map(step => ({ ...step, included: true })));
@@ -158,17 +159,20 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
           <button type="button" onClick={() => setEditor(undefined)}>取消</button>
           <button type="button" onClick={saveRow} disabled={!editor.value.title.trim() || (editor.kind === 'step' && !editor.value.instruction.trim())}>保存</button></footer>
     </form>;
-  if (confirmed && !busy && !sentHere.current) return <WorkConfirmation split={confirmed} fromProposal />;
+  if (confirmed && !reopening && !busy && !sentHere.current) return <WorkConfirmation split={confirmed} fromProposal
+    onEdit={chatGoal && writable ? () => { setReopening(true); setEditingOverview(true); } : undefined} />;
   return <section data-work-plan="" data-inline={!manual} data-goal-brief={brief && !sent || undefined} className={styles.plan} aria-label="Being 工作计划">
     {chatGoal && !sent && <header className={styles.goalPlanHeader}>
       <div><span className={styles.goalPlanMeta}><Icon name="rail-goal" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
         {brief ? '目标草案' : '目标详情'}{brief && included.length > 0 && ` · ${included.length} 个步骤`}</span>
         {brief && <h3>{title.trim() || '未命名目标'}</h3>}
       </div>
-      <button type="button" aria-expanded={!brief} aria-controls={detailId} onClick={() => setEditingOverview(brief)}>
+      {reopening && confirmed && !sentHere.current ? <button type="button" disabled={busy} onClick={() => setReopening(false)}>
+        <Icon name="back" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />返回提交记录
+      </button> : <button type="button" aria-expanded={!brief} aria-controls={detailId} onClick={() => setEditingOverview(brief)}>
         <Icon name={brief ? 'chat-edit' : 'back'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
         {!brief ? '返回简要' : writable ? '编辑目标' : '查看详情'}
-      </button>
+      </button>}
     </header>}
     {sent && !manual && <div className={styles.confirmedPlan}><strong>{title}</strong>
       <small>{[!standalone && included.length + ' 个执行步骤', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
@@ -200,7 +204,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
         {summary.length > 140 && <button type="button" aria-expanded={fullSummary} onClick={() => setFullSummary(!fullSummary)}>{fullSummary ? '收起预期结果' : '展开预期结果'}</button>}
       </div>}
       {(manual || editingOverview) && <>
-      <label className={styles.planTitle}>{kind}名称<input aria-label={chatGoal ? undefined : '计划标题'} value={title} onChange={e => setTitle(e.target.value)} /></label>
+      <label className={styles.planTitle}>{kind}名称<input autoFocus={reopening} aria-label={chatGoal ? undefined : '计划标题'} value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label>预期结果<textarea aria-label="预期结果" rows={3} value={summary} placeholder="完成后应该交付什么？" onChange={e => setSummary(e.target.value)} /></label></>}
       {question && <section className={styles.questionnaire} aria-label="范围选择">
         <button type="button" className={styles.disclosure} aria-expanded={scopeOpen} onClick={() => setScopeOpen(!scopeOpen)}>

@@ -56,6 +56,32 @@
   margin-inline-start: 0;
 }
 
+.message.being .message-push-bubble {
+  max-width: 100%;
+
+  .content {
+    --chat-bubble-padding-inline: 0px;
+    --chat-bubble-padding-block: 0px;
+
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+  }
+}
+
+.message .message-push-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-block-end: var(--space-sm);
+  color: var(--text-dim);
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
+}
+
 .message-scene {
   opacity: 0;
   pointer-events: none;

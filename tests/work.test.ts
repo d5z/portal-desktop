@@ -315,6 +315,52 @@ it('keeps a task while its native session is running outside Work', async () => 
   } finally { bridge.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+it('creates independent named projects without granting directory access', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-named-projects-')));
+  const endpoint = 'fixture', scene = 'scene-main';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  network.sceneIds = () => [scene];
+  network.chooseProject = vi.fn();
+  const api = (resource: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/' + resource, {
+    method, headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const goal = await (await api('work/goals', 'POST', { title: '保持锻炼', outcome: '', acceptanceCriteria: [], status: 'active' })).json();
+    const created = await api('subagent/projects', 'POST', { name: ' 健身 ', goalId: goal.id });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('content-type')).toBe('application/json');
+    const first = await created.json();
+    expect(first).toMatchObject({ name: '健身', directory: '', goalId: goal.id });
+    const { project: second } = JSON.parse(await network.context('add-project {"name":"读书"}'));
+    expect(network.chooseProject).not.toHaveBeenCalled();
+    expect(second.id).not.toBe(first.id);
+    expect((await network.snapshot()).projects).toEqual([first, second]);
+    expect(await api('subagent/projects', 'POST', { name: ' ' }).then(response => response.status)).toBe(400);
+    expect((await api('subagent/projects/' + second.id, 'PATCH', { goalId: goal.id })).status).toBe(200);
+    expect((await network.snapshot()).projects.map(project => project.goalId)).toEqual([goal.id, goal.id]);
+    const item = await (await api('work/items', 'POST', { title: '周三力量训练', projectId: first.id })).json();
+    const dispatch = await api(`work/items/${item.id}/dispatch`, 'POST', { scene_id: scene, before: '' });
+    expect(dispatch.status).toBe(400);
+    expect(await dispatch.json()).toEqual({ error: '请先为任务所在项目关联文件夹。' });
+    expect((await api(`work/items/${item.id}`, 'PATCH', { stage: 'done' })).status).toBe(200);
+    expect(JSON.parse(await network.context(`directory ${JSON.stringify(root)}`))).toEqual({ allowed: false });
+    const folder = path.join(root, 'records');
+    const another = path.join(root, 'library');
+    await mkdir(folder);
+    await mkdir(another);
+    const attached = await api('subagent/projects/' + first.id, 'PATCH', { directory: folder });
+    expect(attached.status).toBe(200);
+    expect(await attached.json()).toMatchObject({ id: first.id, name: '健身', directory: folder, goalId: goal.id });
+    expect(JSON.parse(await network.context(`directory ${JSON.stringify(folder)}`))).toEqual({ allowed: true });
+    expect((await api('subagent/projects/' + second.id, 'PATCH', { directory: folder })).status).toBe(409);
+    const namedFolder = await api('subagent/projects', 'POST', { name: '阅读笔记', directory: another });
+    expect(namedFolder.status).toBe(201);
+    expect(await namedFolder.json()).toMatchObject({ name: '阅读笔记', directory: another });
+    expect((await network.snapshot()).items).toMatchObject([{ id: item.id, projectId: first.id, stage: 'done' }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it('removes goals without deleting projects and lets project deletion keep or remove tasks', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-deletions-')));
   const endpoint = 'fixture';

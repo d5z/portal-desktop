@@ -11,9 +11,9 @@ import styles from './work.module.scss';
 
 type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
 
-export function WorkProjectTree({ projects, activeProjectId, selectedItemId, adding, add, selectTask, selectProject, projectMenu, taskMenu }: {
+export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add, selectTask, selectProject, projectMenu, taskMenu }: {
   projects: Array<WorkProject & { items: WorkItem[]; total: number }>;
-  activeProjectId: string; selectedItemId?: string; adding: boolean;
+  activeProjectId: string; selectedItemId?: string;
   add: () => void; selectTask: (id: string) => void; selectProject: (id: string) => void;
   projectMenu: (project: WorkProject, toggle?: { expanded: boolean; run: () => void }) => MenuProps;
   taskMenu: (task: WorkItem) => MenuProps;
@@ -30,7 +30,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
     return projectMatch || tasks.length ? [{ project, tasks }] : [];
   });
   return <section className={styles.projects} aria-label="项目">
-    <header><h2 className={styles.sectionHeading}>项目</h2><IconButton className={styles.secondaryButton} label={adding ? '正在添加项目' : '添加项目目录'} disabled={adding} onClick={add}><Icon name="chat-plus" width="16" height="16" /></IconButton></header>
+    <header><h2 className={styles.sectionHeading}>项目</h2><IconButton className={styles.secondaryButton} label="新建项目" aria-haspopup="dialog" onClick={add}><Icon name="chat-plus" width="16" height="16" /></IconButton></header>
     <label className={`${styles.searchField} ${styles.projectSearch}`}>
       <Icon name="rail-search" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
       <input ref={searchInput} type="search" placeholder="查找项目或任务" aria-label="查找项目、任务或分支" value={query} onChange={event => setQuery(event.target.value)} />

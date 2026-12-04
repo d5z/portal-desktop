@@ -2475,6 +2475,23 @@
 .itemDialog {
   width: min(560px, calc(100vw - 32px));
 }
+.projectDirectoryField {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-block-end: 6px;
+    padding: 0;
+  }
+
+  p {
+    margin: 0 0 8px;
+    color: var(--secondary);
+    overflow-wrap: anywhere;
+  }
+}
 .itemEditor {
   --item-editor-inset: clamp(14px, 4vw, 24px);
 
@@ -4356,31 +4373,6 @@ details[open] > .detailDisclosure > svg:last-child {
   }
 }
 
-.artifactFile {
-  min-width: 0;
-}
-.artifactFile > span,
-.work .artifactFile > button[class~='chat-local-file-link'] {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 30px;
-  align-items: center;
-  gap: 8px;
-  padding: 4px var(--work-file-inset, 8px);
-  color: var(--text);
-  text-align: start;
-  text-decoration: none;
-}
-.work .artifactFile > button[class~='chat-local-file-link'] {
-  &:hover {
-    background: var(--hover);
-    opacity: 1;
-  }
-  &:focus-visible {
-    outline-offset: -2px;
-  }
-}
 .artifactLabel {
   display: block;
   min-width: 0;
@@ -4552,8 +4544,7 @@ details[open] > .detailDisclosure > svg:last-child {
   .header button,
   .sidebar button,
   .goalRows button,
-  .itemsPanel button,
-  .work .artifactFile > button[class~='chat-local-file-link'] {
+  .itemsPanel button {
     transition:
       background-color 140ms ease,
       border-color 140ms ease,
