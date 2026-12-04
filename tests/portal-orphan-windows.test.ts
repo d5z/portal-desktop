@@ -12,7 +12,12 @@ import { foregroundRecordFile, saveForegroundRecord, type ForegroundRecord } fro
 import { PortalSupervisor } from '../desktop/main/portal/supervisor';
 
 const roots: string[] = [];
-afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+afterEach(async () => {
+  // Windows can take longer to release files after the fixture processes exit.
+  for (const root of roots.splice(0)) {
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}, 60_000);
 const connection = parseConnection('http://127.0.0.1:1/windows-orphan/?token=fixture');
 const proof = 'a'.repeat(64);
 const entry = { pid: 123, binary: 'C:\\client\\heart-portal.exe', identity: '127.0.0.1:1/windows-orphan', proof };
