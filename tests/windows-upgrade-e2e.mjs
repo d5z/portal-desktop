@@ -21,7 +21,9 @@ import { processIdentity, replacementProcess } from './support/windows-processes
 if (process.platform !== 'win32') throw new Error('Run this test on Windows.');
 const execute = promisify(execFile), sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function runProcess(file, args, env, timeout = 150_000) {
+// Setup was still running at 150 seconds while replacing the published installation on CI.
+const setupTimeout = 300_000;
+async function runProcess(file, args, env, timeout = setupTimeout) {
   await new Promise((resolve, reject) => {
     // Explorer/NSIS descendants may retain pipes after the installer exits.
     const child = spawn(file, args, { env, windowsHide: false, stdio: 'ignore' });
@@ -189,7 +191,7 @@ try {
   app = undefined;
   console.log('Old client exited; waiting for the independent installer and new client.');
   // Give the independent installer the same budget as a direct Setup invocation.
-  upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed(pkg.version) && p.ProcessId !== oldClientPid)?.ProcessId, 150_000);
+  upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed(pkg.version) && p.ProcessId !== oldClientPid)?.ProcessId, setupTimeout);
   const state = await until('new bundled Portal connects', async () => {
     const service = await json(path.join(profile, 'portal-service.json')).catch(() => null);
     if (service?.bundleId !== bundle.id) return false;
@@ -296,8 +298,10 @@ try {
     clients: await clients().catch(failure => ({ error: String(failure) })),
     installerProcesses: JSON.parse(await powershell(`
       ConvertTo-Json -InputObject @(Get-CimInstance Win32_Process | Where-Object {
-        $_.Name -eq 'portal-desktop.exe' -or $_.Name -like '*Setup*' -or $_.Name -eq 'powershell.exe'
-      } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) -Compress
+        $_.Name -eq 'portal-desktop.exe' -or $_.Name -like '*Setup*' -or $_.Name -like '*Uninstall*' -or $_.Name -eq 'powershell.exe'
+      } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,@{Name='WindowTitle';Expression={
+        (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle
+      }}) -Compress
     `)),
     portals: await Promise.all([...ownedProcesses.values()].map(async before => ({ before, after: await processIdentity(before.pid) }))),
     profileCreated: await access(profile).then(() => true, () => false),
