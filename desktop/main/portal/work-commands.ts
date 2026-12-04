@@ -37,7 +37,7 @@ export const workCommands: Record<string, WorkCommand> = {
   connections: { method: 'GET', path: '/api/work/agents' },
   'connect-agent': { method: 'POST', path: '/api/work/agents/:agent_id/connect', confirm: '配置本机执行器连接' },
   'set-agent': { method: 'PATCH', path: '/api/work/agents/:agent_id', args: 'enabled', confirm: '更改本机执行器开关' },
-  start: { method: 'POST', path: '/api/subagent/tasks', args: 'executor?, workdir, brief, modelSelection?, attachments? (internal)' },
+  start: { method: 'POST', path: '/api/subagent/tasks', args: 'executor?, workdir, brief, modelSelection?, attachments? (internal), stop_on_error? (internal boolean)' },
   send: { method: 'POST', path: '/api/subagent/tasks/:task_id/messages', args: 'message, attachments? (internal)' },
   steer: { method: 'POST', path: '/api/subagent/tasks/:task_id/steer', args: 'message' },
   retry: { method: 'POST', path: '/api/subagent/tasks/:task_id/retry' },
