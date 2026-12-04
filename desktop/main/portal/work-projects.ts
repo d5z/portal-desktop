@@ -2,8 +2,21 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { WorkProject } from '../../shared/types';
-import type { WorkProjectRules } from '../../shared/work';
+import { workDirectoryKey, type WorkProjectRules } from '../../shared/work';
 import { AgentError } from '../agent-bridge/types';
+import type { WorkData } from './work-items';
+
+export function codexDirectoryProjectId(directory: string) {
+  return 'codex_project_cwd_' + createHash('sha256').update(workDirectoryKey(directory)).digest('hex').slice(0, 32);
+}
+
+export function codexProjectAliases(projects: WorkProject[]) {
+  const aliases = new Map<string, string>();
+  for (const project of projects) {
+    if (project.executor === 'codex' && project.nativeId) aliases.set(codexDirectoryProjectId(project.directory), project.id);
+  }
+  return aliases;
+}
 
 export function directoryProject<T extends Pick<WorkProject, 'directory'>>(projects: T[], directory: string) {
   return projects.filter(project => {
@@ -16,13 +29,18 @@ export function directoryProject<T extends Pick<WorkProject, 'directory'>>(proje
 /** Work projects belong to one Being. Imported project metadata carries no directory permission. */
 export class WorkProjects {
   private writing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string, private onSaved?: (endpoint: string) => void) {}
+  constructor(private directory: string, private onSaved?: (endpoint: string) => void,
+    private workData?: (endpoint: string) => Promise<WorkData>) {}
   private file(endpoint: string) { return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`); }
-  async list(endpoint: string): Promise<WorkProject[]> {
+  async list(endpoint: string, data?: WorkData): Promise<WorkProject[]> {
     try {
       const value: unknown = JSON.parse(await readFile(this.file(endpoint), 'utf8'));
       if (!Array.isArray(value) || !value.every(p => p && typeof p.id === 'string' && typeof p.name === 'string' && typeof p.directory === 'string' && path.isAbsolute(p.directory) && Number.isFinite(p.createdAt))) throw new Error('项目记录格式错误。');
-      return value;
+      data ??= await this.workData?.(endpoint);
+      const removed = new Set(data?.removedProjects?.map(project => project.id));
+      const removedGoals = new Set(data?.removedGoalIds);
+      return (value as WorkProject[]).filter(project => !removed.has(project.id)).map(project =>
+        project.goalId && removedGoals.has(project.goalId) ? { ...project, goalId: undefined } : project);
     } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   }
   async registered(endpoint: string) { return (await this.list(endpoint)).filter(project => !project.executor); }
@@ -31,8 +49,9 @@ export class WorkProjects {
     if (!value || typeof value.directory !== 'string' || !path.isAbsolute(value.directory)) throw new Error('请选择项目目录。');
     const directory = await realpath(value.directory);
     if (!(await stat(directory)).isDirectory()) throw new Error('请选择文件夹作为项目目录。');
-    return this.update(endpoint, projects => {
-      const existing = projects.find(project => project.directory === directory);
+    return this.update(endpoint, (projects, data) => {
+      if (goalId && data?.removedGoalIds?.includes(goalId)) throw new AgentError('目标不存在。', 404);
+      const existing = projects.find(project => workDirectoryKey(project.directory) === workDirectoryKey(directory));
       if (existing) {
         if (goalId && existing.goalId && existing.goalId !== goalId) throw new AgentError('该项目已关联其他目标。', 409);
         if (goalId) existing.goalId = goalId;
@@ -46,8 +65,11 @@ export class WorkProjects {
     });
   }
   setGoal(endpoint: string, project: WorkProject, goalId: string, expectedGoalId?: string) {
-    return this.update(endpoint, projects => {
-      const existing = projects.find(row => row.directory === project.directory);
+    return this.update(endpoint, (projects, data) => {
+      if (goalId && data?.removedGoalIds?.includes(goalId)) throw new AgentError('目标不存在。', 404);
+      if (data?.removedProjects?.some(removed => removed.id === project.id))
+        throw new AgentError('此项目尚未同步到事项。', 404);
+      const existing = projects.find(row => workDirectoryKey(row.directory) === workDirectoryKey(project.directory));
       if (existing?.goalId && existing.goalId !== goalId && existing.goalId !== expectedGoalId)
         throw new AgentError('该项目已关联其他目标。', 409);
       if (existing) {
@@ -62,8 +84,10 @@ export class WorkProjects {
     });
   }
   setRules(endpoint: string, project: WorkProject, rules: WorkProjectRules) {
-    return this.update(endpoint, projects => {
-      const existing = projects.find(row => row.directory === project.directory);
+    return this.update(endpoint, (projects, data) => {
+      if (data?.removedProjects?.some(removed => removed.id === project.id))
+        throw new AgentError('此项目尚未同步到事项。', 404);
+      const existing = projects.find(row => workDirectoryKey(row.directory) === workDirectoryKey(project.directory));
       if (existing) {
         existing.rules = rules;
         return existing;
@@ -73,10 +97,20 @@ export class WorkProjects {
       return saved;
     });
   }
-  private update(endpoint: string, change: (projects: WorkProject[]) => WorkProject) {
+  pruneRemoved(endpoint: string) {
+    return this.update(endpoint, () => {});
+  }
+  withProjects<T>(endpoint: string, operation: (projects: WorkProject[], data?: WorkData) => T | Promise<T>) {
     const saved = this.writing.then(async () => {
-      const projects = await this.list(endpoint);
-      const project = change(projects);
+      const data = await this.workData?.(endpoint);
+      return operation(await this.list(endpoint, data), data);
+    });
+    this.writing = saved.catch(() => {});
+    return saved;
+  }
+  private update<T>(endpoint: string, change: (projects: WorkProject[], data?: WorkData) => T) {
+    return this.withProjects(endpoint, async (projects, data) => {
+      const project = change(projects, data);
       await mkdir(this.directory, { recursive: true });
       const file = this.file(endpoint);
       await writeFile(`${file}.tmp`, JSON.stringify(projects), { mode: 0o600 });
@@ -84,7 +118,5 @@ export class WorkProjects {
       this.onSaved?.(endpoint);
       return project;
     });
-    this.writing = saved.catch(() => {});
-    return saved;
   }
 }

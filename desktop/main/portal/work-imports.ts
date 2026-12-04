@@ -5,12 +5,36 @@ import type { WorkImportSelection } from '../../shared/types';
 
 /** Import choices belong to a Being; selecting a project never grants execution access. */
 export class WorkImports {
-  private writing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string) {}
+  private saving: Promise<unknown> = Promise.resolve();
+  private accessing: Promise<unknown> = Promise.resolve();
+  constructor(private directory: string, private projectAliases: () => Promise<Map<string, string>>) {}
   private file(endpoint: string) { return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`); }
-  async read(endpoint: string): Promise<WorkImportSelection> {
+  private accessFile<T>(operation: () => Promise<T>) {
+    // Windows cannot replace a selection file while another request is reading it.
+    const access = this.accessing.then(operation);
+    this.accessing = access.catch(() => {});
+    return access;
+  }
+  read(endpoint: string) { return this.accessFile(() => this.load(endpoint)); }
+  private async load(endpoint: string): Promise<WorkImportSelection> {
     const text = await readFile(this.file(endpoint), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     return text === null ? { projectIds: [], taskIds: [] } : JSON.parse(text);
+  }
+  private async persist(endpoint: string, selection: WorkImportSelection) {
+    await mkdir(this.directory, { recursive: true });
+    const file = this.file(endpoint);
+    await writeFile(`${file}.tmp`, JSON.stringify(selection), { mode: 0o600 });
+    await rename(`${file}.tmp`, file);
+  }
+  reconcileProjects(endpoint: string, selection: WorkImportSelection, aliases: Map<string, string>) {
+    if (!selection.projectIds.some(id => aliases.has(id))) return selection.projectIds;
+    // Re-read inside the write queue so discovery cannot restore a concurrent deselection.
+    return this.accessFile(async () => {
+      const current = await this.load(endpoint);
+      current.projectIds = [...new Set(current.projectIds.map(id => aliases.get(id) || id))];
+      await this.persist(endpoint, current);
+      return current.projectIds;
+    });
   }
   async save(endpoint: string, input: unknown, patch = false): Promise<WorkImportSelection> {
     const selection = (value: unknown) => {
@@ -25,21 +49,24 @@ export class WorkImports {
     const added = patch ? delta?.add : input;
     const add = !patch || added !== undefined ? selection(added) : undefined;
     const remove = patch && delta?.remove !== undefined ? selection(delta.remove) : undefined;
-    const write = this.writing.then(async () => {
-      const current = patch ? await this.read(endpoint) : { projectIds: [], taskIds: [] };
-      for (const key of ['projectIds', 'taskIds'] as const) {
-        const selected = new Set(current[key]);
-        for (const id of add?.[key] || []) selected.add(id);
-        for (const id of remove?.[key] || []) selected.delete(id);
-        current[key] = [...selected];
-      }
-      await mkdir(this.directory, { recursive: true });
-      const file = this.file(endpoint);
-      await writeFile(`${file}.tmp`, JSON.stringify(current), { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
-      return current;
+    // Preserve edit order while allowing history reads during executor discovery.
+    const write = this.saving.then(async () => {
+      const changedProjects = [...(add?.projectIds ?? []), ...(remove?.projectIds ?? [])];
+      const aliases = patch && changedProjects.some(id => id.startsWith('codex_project_')) ? await this.projectAliases() : undefined;
+      return this.accessFile(async () => {
+        const current = patch ? await this.load(endpoint) : { projectIds: [], taskIds: [] };
+        for (const key of ['projectIds', 'taskIds'] as const) {
+          const resolve = (id: string) => key === 'projectIds' ? aliases?.get(id) ?? id : id;
+          const selected = new Set(current[key].map(resolve));
+          for (const id of add?.[key] || []) selected.add(resolve(id));
+          for (const id of remove?.[key] || []) selected.delete(resolve(id));
+          current[key] = [...selected];
+        }
+        await this.persist(endpoint, current);
+        return current;
+      });
     });
-    this.writing = write.catch(() => {});
+    this.saving = write.catch(() => {});
     return write;
   }
 }

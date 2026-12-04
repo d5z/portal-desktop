@@ -24,7 +24,7 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
     const turn = turns.at(-1);
     if (!turn) continue;
     const text = (content: { type: string; text?: string }[] = []) => content.filter(c => c.type === 'text').map(c => c.text || '').join('\n');
-    if (type === 'user/message' && data.source?.kind === 'user') {
+    if (type === 'user/message' && (data.source?.kind === 'user' || data.source?.kind === 'retry')) {
       const input = text(data.content);
       const content: { type: string; attachment?: DeepSeekImageRef }[] = data.content || [];
       const attachments = content.flatMap<WorkAttachment>(part => {
@@ -45,7 +45,7 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
     if (type === 'tool/result') turn.steps.push({ at, kind: 'tool-result', callId: data.message.toolCallId, output: text(data.message.content), failed: data.message.isError });
     if (type === 'turn/end') { turn.task.endedAt = at; turn.task.status = data.reason.kind === 'completed' ? 'done' : data.reason.kind === 'error' ? 'failed' : 'interrupted'; turn.task.error = data.reason.error?.message; }
   }
-  return { taskId, steps: [], turns, records: records.filter(({ event }) => event.type === 'user/message' ? event.data.source?.kind === 'user' : ['assistant/message', 'tool/call', 'tool/result', 'turn/start', 'turn/end', 'command/run', 'command/done', 'sandbox/mode', 'approval/policy'].includes(event.type)) };
+  return { taskId, steps: [], turns, records: records.filter(({ event }) => event.type === 'user/message' ? ['user', 'retry'].includes(event.data.source?.kind) : ['assistant/message', 'tool/call', 'tool/result', 'turn/start', 'turn/end', 'command/run', 'command/done', 'sandbox/mode', 'approval/policy'].includes(event.type)) };
 }
 
 /** Connects to the existing native Harness host, never through the Codex adapter. */
@@ -279,17 +279,24 @@ export class DeepSeekAdapter implements AgentAdapter {
     await this.send(sessionId, message);
     return sessionId;
   }
-  async steer(id: string, message: string) { await this.send(id, message, 'steer'); }
-  async send(id: string, message: string, mode: 'queue' | 'steer' = 'queue') {
+  async steer(id: string, message: string) { await this.send(id, message, undefined, 'steer'); }
+  async send(id: string, message: string, replayTurnId?: string, mode: 'queue' | 'steer' = 'queue') {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.starting.has(id)) throw new AgentError('消息正在提交。', 409);
     this.starting.add(id);
     try {
+      let content = [{ type: 'text', text: message }];
+      if (replayTurnId) {
+        const last = (await this.read(id)).turns?.at(-1);
+        if (last?.task.id !== replayTurnId) throw new AgentError('原运行已变化，请刷新后重试。', 409);
+        // Native retry keeps attachments in the session's original input.
+        if (!message || last.steps.some(step => step.kind === 'started' && step.attachments?.length)) content = [];
+      }
       const permission = await this.call<{ result: { kind: string; text?: string } } | null>('commands/execute', { agentId: id, line: '/permission workspace-write', submittedAttachments: [] });
       if (permission?.result.kind !== 'success') throw new AgentError(permission?.result.text || 'DeepSeek 无法同步客户端权限。', 409);
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
       const requestId = randomUUID();
-      await this.withWorkSession(id, requestId, () => this.call('session/prompt', { sessionId: id, requestId, mode, content: [{ type: 'text', text: message }] }));
+      await this.withWorkSession(id, requestId, () => this.call('session/prompt', { sessionId: id, requestId, mode, content }));
       return { requestId };
     } finally { this.starting.delete(id); }
   }

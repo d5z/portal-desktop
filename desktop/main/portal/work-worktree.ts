@@ -1,11 +1,27 @@
 import { execFile } from 'node:child_process';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AgentError } from '../agent-bridge/types';
-import type { WorkItem } from '../../shared/work';
+import { workDirectoryKey, type WorkItem } from '../../shared/work';
 
 const exec = promisify(execFile);
+
+export async function linkedWorktreeCommonDir(directory: string) {
+  const gitFile = path.join(directory, '.git');
+  const pointer = await readFile(gitFile, 'utf8').catch(() => '');
+  const target = /^gitdir: (.+)$/.exec(pointer.trimEnd())?.[1];
+  if (!target) return;
+  const admin = path.resolve(directory, target);
+  const [common, backlink] = await Promise.all([
+    readFile(path.join(admin, 'commondir'), 'utf8').catch(() => ''),
+    readFile(path.join(admin, 'gitdir'), 'utf8').catch(() => ''),
+  ]);
+  if (!common.trim() || !backlink.trim()) return;
+  const root = path.resolve(admin, common.trim());
+  if (workDirectoryKey(path.dirname(admin)) === workDirectoryKey(path.join(root, 'worktrees')) &&
+      workDirectoryKey(path.resolve(admin, backlink.trim())) === workDirectoryKey(gitFile)) return root;
+}
 
 export async function prepareTaskWorktree(project: string, item: Pick<WorkItem, 'id' | 'title' | 'workspace'>) {
   const git = async (...args: string[]) => (await exec('git', ['-C', project, ...args], { windowsHide: true })).stdout;

@@ -161,7 +161,6 @@
   padding: 10px 0 24px;
 }
 
-.workspace-rail .rail-being,
 #being-info .being-avatar {
   --avatar-ink: light-dark(#3c6467, #a2c4c2);
 
@@ -211,6 +210,10 @@
 #being-info .being-tabs {
   align-self: center;
   width: min(240px, 100%);
+
+  > button {
+    flex-basis: 0;
+  }
 }
 
 #being-info .being-info-content {
@@ -238,7 +241,7 @@
 #being-info :is(.being-details, .being-config-actions) {
   margin: 0;
   border-radius: var(--utility-radius);
-  background: var(--neutral-card);
+  background: var(--utility-group);
 }
 
 #being-info .being-details {
@@ -287,7 +290,7 @@
   inset-inline: 16px;
   top: 0;
   height: 1px;
-  background: var(--line);
+  background: var(--utility-divider);
   pointer-events: none;
 }
 
@@ -323,6 +326,8 @@
 }
 
 #being-info .being-config-actions {
+  --hover: color-mix(in srgb, var(--text) 5%, transparent);
+
   position: relative;
   isolation: isolate;
 }
@@ -334,7 +339,7 @@
   top: 0;
   inset-inline: 0;
   border-radius: var(--utility-radius);
-  background: var(--neutral-inset);
+  background: var(--hover);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -386,7 +391,7 @@
 #being-info #being-library-panel > p {
   min-height: 120px;
   border-radius: var(--utility-radius);
-  background: var(--neutral-card);
+  background: var(--utility-group);
   margin: 0;
   padding: 34px 12px;
   color: var(--secondary);
@@ -397,7 +402,7 @@
 #being-info #being-computer-panel .being-computer-preview {
   border: 0;
   border-radius: var(--utility-radius);
-  background: var(--neutral-card);
+  background: var(--utility-group);
   box-shadow: none;
 }
 
@@ -488,8 +493,8 @@
 }
 
 #client-settings-dialog .permission-settings-section {
-  background: var(--control);
-  border-color: var(--line);
+  background: var(--settings-card);
+  border-color: var(--utility-divider);
 }
 
 #client-settings-dialog .appearance-settings-group > .reading-setting {

@@ -13,7 +13,7 @@ const job: ImageGenerationJob = {index:1,title:'暹罗猫',submission:'accepted'
 const receipt = {type:'being.image-generation',version:1,being_id:'alice',jobs:[job]};
 const connection = parseConnection('https://echo.beings.town/alice/?token=private-heart-token');
 const headers = {'X-Portal-Being-Endpoint':connection.endpoint,'X-Portal-Generation-Being':'alice'};
-const request = (path = 'gen_one', options: RequestInit = {}) => new Request('beings://chat/api/image-generations/' + path,{headers,...options});
+const request = (path = 'gen_one', options: RequestInit = {}) => new Request('beings://chat/api/being-service/v1/generations/' + path,{headers,...options});
 const raw = (changes: Record<string,unknown> = {}) => ({id:'gen_one',client_request_id:'cat-one',status:'running',stage:'generating',deadline:Date.now()+60000,poll_after_ms:2000,required_action:null,error_code:null,availability:'pending',manifest:null,...changes});
 const output = {id:'out_one',attachment:{source:'being-service',attachment_id:'att_one'},mime:'image/png',view_url:'https://beings.town/api/being-service/v1/assets/att_one/view?token=v1.signature-3a_original'};
 const success = () => raw({status:'succeeded',stage:'complete',availability:'available',manifest:{version:1,kind:'image',outputs:[output]}});
@@ -58,6 +58,18 @@ describe('read-only generation gateway',()=>{
     expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer private-heart-token');
     expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('X-Being-Id')).toBe('alice');
   });
+  it('recovers an accepted receipt with a stale label using the connected owner and preserves gateway error details', async()=>{
+    const alias = {...headers,'X-Portal-Generation-Being':'actual_being_id'};
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(success()))
+      .mockResolvedValueOnce(new Response('{"code":"not_found"}', {status:404,headers:{'Content-Type':'application/problem+json'}}));
+    const proxy = new ChatProxy(()=>connection,fetcher);
+    expect((await proxy.handle(request('gen_one',{headers:alias}))).status).toBe(200);
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('X-Being-Id')).toBe('alice');
+    const missing = await proxy.handle(request('gen_foreign',{headers:alias}));
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('Content-Type')).toBe('application/problem+json');
+    expect(await missing.text()).toBe('{"code":"not_found"}');
+  });
   it('recovers by request key and verifies upstream identity',async()=>{
     const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(raw())).mockResolvedValueOnce(Response.json(raw({client_request_id:'other'})));
     const proxy=new ChatProxy(()=>connection,fetcher);
@@ -67,7 +79,7 @@ describe('read-only generation gateway',()=>{
   });
   it('rejects mutation, arbitrary URL, missing/stale identity and self-hosted token leakage',async()=>{
     const fetcher=vi.fn(); const proxy=new ChatProxy(()=>connection,fetcher);
-    for(const req of [request('gen_one',{method:'POST'}),request('gen_one?url=https://evil.test'),request('by-request/bad%2Fkey'),request('gen_one',{headers:{}}),request('gen_one',{headers:{...headers,'X-Portal-Generation-Being':'bob'}})]) expect((await proxy.handle(req)).status).toBeGreaterThanOrEqual(400);
+    for(const req of [request('gen_one',{method:'POST'}),request('gen_one?url=https://evil.test'),request('by-request/bad%2Fkey'),request('gen_one',{headers:{}}),request('by-request/cat-one',{headers:{...headers,'X-Portal-Generation-Being':'bob'}}), request('gen_one',{headers:{...headers,'X-Portal-Being-Endpoint':'https://echo.beings.town/bob'}})]) expect((await proxy.handle(req)).status).toBeGreaterThanOrEqual(400);
     const own=parseConnection('https://private.example/alice/?token=private');
     expect((await new ChatProxy(()=>own,fetcher).handle(request('gen_one',{headers:{...headers,'X-Portal-Being-Endpoint':own.endpoint}}))).status).toBe(409);
     expect(fetcher).not.toHaveBeenCalled();
@@ -79,7 +91,7 @@ describe('read-only generation gateway',()=>{
     expect((await new ChatProxy(()=>own,fetcher).handle(request('gen_one',{headers:{...headers,'X-Portal-Being-Endpoint':own.endpoint}}))).status).toBe(200);
     expect(fetcher.mock.calls[0][0]).toBe('https://gateway.example/api/being-service/v1/generations/gen_one');
   });
-  it('never returns upstream error bodies or follows credential-bearing redirects',async()=>{
+  it('redacts an echoed credential and refuses credential-bearing redirects',async()=>{
     const fetcher=vi.fn<typeof fetch>().mockResolvedValue(Response.json({error:'private-heart-token'},{status:401}));
     const response=await new ChatProxy(()=>connection,fetcher).handle(request());
     expect(response.status).toBe(401);expect(await response.text()).not.toContain('private-heart-token');
@@ -105,13 +117,13 @@ describe('generation polling lifecycle',()=>{
     await vi.advanceTimersByTimeAsync(1);expect(query).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(2000);expect(states.at(-1)?.snapshot?.status).toBe('succeeded');
     await vi.advanceTimersByTimeAsync(120000);expect(query).toHaveBeenCalledTimes(3);
-    expect(query.mock.calls.every(([path])=>path==='/api/image-generations/gen_one')).toBe(true);watch.stop();
+    expect(query.mock.calls.every(([path])=>path==='/api/being-service/v1/generations/gen_one')).toBe(true);watch.stop();
   });
   it('recovers an unknown submission using its key, then polls the discovered id',async()=>{
     vi.useFakeTimers();const query=vi.fn().mockResolvedValue(snapshot());
     const watch=watchImageGeneration({...job,submission:'unknown',generation_id:null},query,()=>{});
     await vi.advanceTimersByTimeAsync(2000);
-    expect(query.mock.calls.map(([path])=>path)).toEqual(['/api/image-generations/by-request/cat-one','/api/image-generations/gen_one']);watch.stop();
+    expect(query.mock.calls.map(([path])=>path)).toEqual(['/api/being-service/v1/generations/by-request/cat-one','/api/being-service/v1/generations/gen_one']);watch.stop();
   });
   it.each(['uncertain','failed','cancelled'] as const)('stops on %s without generating again',async status=>{
     vi.useFakeTimers();const query=vi.fn().mockResolvedValue(snapshot({status}));

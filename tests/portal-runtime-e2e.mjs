@@ -213,7 +213,10 @@ try {
   assert.equal(await frame.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown()), '保留未发送草稿');
   assert.equal(await frame.locator('#pending-files.active').count(), 1);
   assert.equal(chatRequests.length, 0);
-  await frame.locator('#input').fill('');
+  const draftInput = frame.locator('#input');
+  await draftInput.press('ControlOrMeta+a');
+  await draftInput.press('Backspace');
+  assert.equal(await draftInput.evaluate(el => el.value ?? el.editor.getMarkdown()), '');
   await frame.locator('#pending-files .pending-file').hover();
   await frame.getByRole('button', { name: '移除 draft.txt', exact: true }).click();
   await page.locator('#companion-panel').waitFor({ state: 'hidden' });

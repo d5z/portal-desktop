@@ -26,12 +26,14 @@ it('does not inspect native processes on unsupported platforms', async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
+// This journey scans the native processes, recovers a child, waits up to 25s
+// for its replacement to become ready and up to 18s for shutdown.
 it.skipIf(process.platform !== 'darwin')('recovers a real detached child after its owner crashes, with profile, Being and process identity checks', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'portal-orphan-'))); roots.push(root);
   const binary = path.resolve('resources/heart-portal');
   const config = path.join(root, 'portal.toml');
   await writeFile(config, `name = "orphan-fixture"\nworkspace = ${JSON.stringify(root)}\nkits_enabled = false\n[tools]\nexec = false\n`);
-  const env = { ...process.env, HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1',
+  const env = { ...process.env, main_stack: 'fixture user setting', HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1',
     HEART_PORTAL_CLIENT_FILE: path.join(root, '.portal-client.json'),
     HEART_PORTAL_STATUS_FILE: path.join(root, '.portal-connection-status.json'),
     HEART_PORTAL_STATUS_NONCE: 'native-orphan-test', PORTAL_CONNECT_LINK: connection.link };
@@ -52,6 +54,8 @@ it.skipIf(process.platform !== 'darwin')('recovers a real detached child after i
   const exited = once(parent, 'exit'); parent.kill('SIGKILL'); await exited;
   const inspected = JSON.parse(await command('/usr/bin/python3', ['-c', macLaunch, String(pid), binary, root, 'inspect']));
   expect(inspected.environment.PORTAL_CONNECT_LINK).toBe(connection.link);
+  expect(inspected.environment.main_stack).toBe('fixture user setting');
+  expect(Object.keys(inspected.environment).sort()).toEqual(Object.keys(env).sort());
   expect(inspected.proof).toMatch(/^[a-f0-9]{64}$/);
   const listed = await command('/bin/ps', ['-axo', 'pid=,uid=,comm=']);
   expect(listed.split('\n').find(line => Number(line.trim().split(/\s+/)[0]) === pid)).toContain(binary);
@@ -78,7 +82,7 @@ it.skipIf(process.platform !== 'darwin')('recovers a real detached child after i
     expect(replacement.state).toMatchObject({ managed: true, portalName: 'recovered', conflict: false });
     expect(replacement.state.pid).not.toBe(pid);
   } finally { await replacement.stop(); }
-}, 60_000);
+}, 90_000);
 
 it.skipIf(process.platform !== 'darwin')('forces a verified orphan to exit when it ignores graceful termination', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'portal-stuck-orphan-'))); roots.push(root);

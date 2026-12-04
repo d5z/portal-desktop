@@ -713,9 +713,9 @@ body:not([data-view='chat'], [data-view='portal']) #view-title {
   gap: 6px;
   min-height: 34px;
   padding: 7px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--control);
+  background: transparent;
   color: var(--secondary);
   font-size: var(--font-xs);
   line-height: 18px;

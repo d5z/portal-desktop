@@ -7,10 +7,10 @@ import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
 import { WorkConfirmation } from '../../shared/components/work-split';
-import { submittedWorkSplits } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
 
-export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan }: UIActions & { sendWorkPlan?: (text: string) => Promise<void>; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
+export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan, planReceipts }: UIActions & { planReceipts?: SubmittedWorkSplit[]; sendWorkPlan?: (text: string) => Promise<void>; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);
   if (intelligentUI && content.text.includes('```work-plan')) {
     const blocks = marked.lexer(content.text);
@@ -25,8 +25,9 @@ export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = fal
       }
       const plan = block.type === 'code' && block.lang === 'work-plan' && readWorkPlan(block.text);
       if (!plan) { prose += block.raw; continue; }
+      const confirmed = planReceipts?.find(split => (split.body.match(/^【原草案名称】\n([^\n]+)/m)?.[1] || split.title) === plan.title.trim());
       parts.push(<Fragment key={index}>{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}
-        <WorkPlan plan={plan} scope={workScope} send={onEdit && sendWorkPlan} prepare={onEdit && onContinue} /></Fragment>);
+        <WorkPlan plan={plan} confirmed={confirmed} scope={workScope} send={onEdit && sendWorkPlan} prepare={onEdit && onContinue} /></Fragment>);
       prose = '';
     }
     if (parts.length) return <>{parts}{prose.trim() && <ChatMessageMarkdown content={prose} className="content" onPlace={onPlace} />}</>;

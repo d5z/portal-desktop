@@ -11,7 +11,7 @@ import { workDraftLink } from '../desktop/renderer/shared/lib/navigation';
 import type { WorkStage } from '../desktop/shared/work';
 
 it('sends the Work handover instructions with the selected scene and keeps the visible message short', () => {
-  const text = '请接管这项 Work 任务。';
+  const text = '请接管这项任务。';
   const request = withComposerCommandContext(text, false, undefined, undefined, 'dispatch-scene', { itemId: 'work_fixture', id: 'dispatch-fixture' });
   expect(request).toContain('@work work_fixture');
   expect(request).toContain('@work agents');

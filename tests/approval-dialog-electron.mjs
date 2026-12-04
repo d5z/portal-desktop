@@ -72,6 +72,9 @@ try {
   chatAvailable = true;
   await page.reload();
   await waitForChatReady(page);
+  const input = page.frameLocator('#chat-frame').locator('#input');
+  await waitFor(() => input.evaluate(element => element === document.activeElement),
+    'Chat did not receive initial keyboard focus');
 
   const { port, token } = JSON.parse(await readFile(path.join(profile, '.portal-client.json'), 'utf8'));
   const requestApproval = async (livePermissionMode = false) => {
@@ -91,7 +94,6 @@ try {
   const settingsButton = dialog.getByRole('button', { name: '调整权限…', exact: true });
   const close = dialog.getByRole('button', { name: '关闭', exact: true });
   const permissionMenu = page.getByRole('menu', { name: '电脑操作权限' });
-  const input = page.frameLocator('#chat-frame').locator('#input');
   const pendingId = () => page.evaluate(async () => (await window.beings.toolApprovalPending())?.id);
   const focusByTab = async (control, key = 'Tab') => {
     for (let step = 0; step < 8; step++) {
@@ -262,7 +264,10 @@ try {
   assert(recoveredId);
   await page.reload();
   await allow.waitFor();
+  await waitForChatReady(page);
   assert.equal(await pendingId(), recoveredId);
+  assert(await allow.evaluate(button => button === document.activeElement),
+    'Loading the chat frame moved keyboard focus out of the recovered approval');
   await page.keyboard.press('Escape');
   assert.deepEqual(await reloaded, { text: 'deny' });
 

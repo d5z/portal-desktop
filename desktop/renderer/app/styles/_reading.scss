@@ -46,7 +46,7 @@ body:has(.rail-update:not(:empty)) .rail-settings-placeholder {
 /* Feed actions use the active palette; the bonfire identity keeps its own tint. */
 body:is([data-view='bonfire'], [data-view='firesides'], [data-view='mail']) {
   --feed-action: var(--accent);
-  --feed-tint: var(--theme-pressed-overlay, var(--selected));
+  --feed-tint: color-mix(in srgb, var(--text) 7%, transparent);
   --fire-ink: #9b562b;
   --fire-tint: #f7ecdf;
 }

@@ -126,18 +126,18 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
     setOrder(next);
     try { localStorage.setItem("beings:navigation-order", JSON.stringify(next)); } catch { /* Keep session order. */ }
   });
-  const avatar = beingMonogram(name, beingId);
+  const { initial } = beingMonogram(name, beingId);
   return <nav className="workspace-rail" aria-label="主导航">
-    {app.startup === 'ready' && <button type="button" className="rail-button rail-being" data-palette={avatar.palette}
+    {app.startup === 'ready' && <button type="button" className="rail-button rail-being"
       aria-label={name + ' · 返回主对话'} title="返回主对话" onClick={() => void app.returnToMainChat()}>
-      <span className="rail-scene-avatar" aria-hidden="true">{avatar.initial}</span>
+      <span className="rail-scene-avatar" aria-hidden="true">{initial}</span>
     </button>}
     <DockTooltipGroup rail={railNavigation}>
       <div className="rail-navigation" ref={railNavigation} data-warm-tooltip-scope>
         <div className="rail-links" {...sort}>
           {orderedKeys.map(key => {
             if (key === "chat") return <RailButton key={key} navigationKey={key} id="rail-chat-trigger" tooltip={false} label="对话" keyBindings={chatKeys} active={app.view === "chat"} onClick={() => void app.returnToMainChat()}><NavigationIcon name="rail-chat" /></RailButton>;
-            if (key === "work") return <RailButton key={key} navigationKey={key} id="rail-work-trigger" label="Work · 工作" active={app.view === "work"} onClick={() => app.openWork()}><NavigationIcon name="rail-work" /></RailButton>;
+            if (key === "work") return <RailButton key={key} navigationKey={key} id="rail-work-trigger" label="事项" active={app.view === "work"} onClick={() => app.openWork()}><NavigationIcon name="rail-work" /></RailButton>;
             if (key === "search") return <RailButton key={key} navigationKey={key} id="toggle-chat-search" expanded={app.searchOpen} label="查找对话" keyBindings={searchKeys} shortcut={searchKeys[0] && shortcutLabel(searchKeys[0])} disabled={!app.snapshot?.settings.hasToken} onClick={() => app.openSearch()}><NavigationIcon name="rail-search" /></RailButton>;
             const entry = entries.find(entry => entry.key === key)!;
             return <RailButton key={key} navigationKey={key} label={entry.label} active={entry.active}
@@ -243,7 +243,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
     <section id="being-profile-panel" role="tabpanel" tabIndex={0} aria-labelledby="being-profile-tab" hidden={tab !== "profile"}>
       <h3>当前状态</h3>
       <dl className="being-details">
-        <div><dt><Icon name="lucide-message-circle" />当前对话</dt><dd>{app.snapshot?.chatScene?.scene_id === app.snapshot?.chatSessions?.[0]?.scene_id ? "主对话" : app.snapshot?.chatScene?.scene_meta.scene_label || "主对话"}</dd></div>
+        <div><dt><Icon name="lucide-message-circle" />当前对话</dt><dd>{app.snapshot?.chatScene?.scene_meta.scene_label ?? "—"}</dd></div>
         <div><dt><Icon name="lucide-sun" />自主醒来</dt><dd><button className="being-wake-switch" type="button" role="switch" aria-label="自主醒来" aria-checked={app.sbsKnown && app.sbsEnabled} disabled={!app.snapshot?.settings.hasToken || !app.sbsKnown || app.chatLoading} onClick={() => app.toggleSbs()}>
           <span>{app.sbsKnown ? app.sbsEnabled ? "已开启" : "已关闭" : "待同步"}</span><span className="being-wake-track" aria-hidden="true" />
         </button></dd></div>

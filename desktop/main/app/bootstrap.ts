@@ -191,10 +191,15 @@ export function createDesktopApplication(options: DesktopOptions) {
         return net.fetch(request, { bypassCustomProtocolHandlers: true });
       });
     }
-    const workNetwork = new WorkNetwork(shellURL, () => ({ directory: portal.state.runtimePath || directory, pid: portal.state.pid, endpoint: store.connection?.endpoint || '' }), (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
+    const workNetwork = new WorkNetwork(shellURL, () => {
+      const endpoint = store.connection?.endpoint || '';
+      const state = portal.state;
+      return { directory: state.runtimePath || directory, endpoint, pid: state.beingEndpoint === endpoint ? state.pid : undefined };
+    }, (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
     workNetwork.contactDirectory = signal => town.contactDirectory(signal);
     workNetwork.openCodexThread = openCodexThread;
     workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
+    workNetwork.resolveChatSource = (endpoint, scene, ref, signal) => proxy.workChatSource(endpoint, scene, ref, signal);
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
     workNetwork.onChanged = endpoint => {
       if (endpoint === store.connection?.endpoint) lifecycle.window?.webContents.send('beings:work-changed', endpoint);
@@ -235,7 +240,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     };
     workNetwork.confirmCommand = (title, detail, signal) => {
       showWindow();
-      return approvalDialogs.request({ title, message: '允许 Being 执行此 Work 操作？', detail, focusDialog: true, signal });
+      return approvalDialogs.request({ title, message: '允许 Being 执行此事项操作？', detail, focusDialog: true, signal });
     };
     workNetwork.chooseProject = async (suggestedDirectory, signal) => {
       showWindow();
@@ -244,11 +249,11 @@ export function createDesktopApplication(options: DesktopOptions) {
         return undefined;
       });
       if (proposed) {
-        const allowed = await approvalDialogs.request({ title: '登记 Work 项目', message: '允许 Being 将这个目录登记为 Work 项目？',
+        const allowed = await approvalDialogs.request({ title: '登记事项项目', message: '允许 Being 将这个目录登记为事项项目？',
           detail: proposed + '\n\n登记后，项目中的任务可以使用这个目录。', focusDialog: true, signal });
         return allowed ? proposed : null;
       }
-      const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加 Work 项目', message: '选择任务将要使用的项目目录。', defaultPath: suggestedDirectory, properties: ['openDirectory', 'createDirectory'] });
+      const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加事项项目', message: '选择任务将要使用的项目目录。', defaultPath: suggestedDirectory, properties: ['openDirectory', 'createDirectory'] });
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();

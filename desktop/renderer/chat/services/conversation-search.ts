@@ -9,7 +9,8 @@ export function searchEntries(rows: HistoryMessage[], query: string): SearchEntr
     const text = stripSceneTransition(row.role === 'user' ? stripClientMessageContext(row.content || '') : row.content || ''), position = text.toLocaleLowerCase().indexOf(needle);
     if (position < 0) return [];
     const scene = messageScene(row), start = Math.max(0, position - 55);
-    return [{id:`history-${row.seq}`, text:(start ? '…' : '') + text.slice(start, start + Math.max(220, needle.length)) + (text.length > start + Math.max(220,needle.length) ? '…' : ''), sceneId:scene.sceneId || '', sceneLabel:scene.sceneLabel || '', role:row.role, at:row.at || ''}];
+    const end = Math.max(start + 220, position + needle.length);
+    return [{id:`history-${row.seq}`, text:(start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : ''), sceneId:scene.sceneId || '', sceneLabel:scene.sceneLabel || '', role:row.role, at:row.at || ''}];
   }).reverse().slice(0,200);
 }
 export class ConversationSearch {

@@ -37,7 +37,7 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
   const term = townId.toLocaleLowerCase();
   const exact = contacts.find(contact => contact.townId === townId);
   const eligible = townId.startsWith('t_') && validTownIdentity(townId) && townId !== self;
-  const matches = eligible ? [] : contacts
+  const matches = exact ? [] : contacts
     .filter(contact => contact.townId !== self && [contact.display, contact.townId].some(value => value?.toLocaleLowerCase().includes(term)))
     .slice(0, 5);
   const canPrepare = eligible && content.trim() && content.length <= messageLimit;

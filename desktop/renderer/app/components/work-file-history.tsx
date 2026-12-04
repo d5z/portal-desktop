@@ -1,91 +1,173 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { parsePatch } from 'diff';
 import type { WorkDeliveryFile, WorkExecutionVersion, WorkFileDiff, WorkItem } from '../../../shared/work';
+import { FileTypeIcon } from '../../shared/components/file-type-icon';
+import { IconButton } from '../../shared/components/icon-button';
 import { LocalFileLink } from '../../shared/components/local-file-link';
+import { Icon } from '../../shared/icons/icon';
 import type { WorkModel } from '../models/work';
 import styles from './work.module.scss';
 
+type FileVersion = { run: WorkExecutionVersion; file: WorkDeliveryFile };
+
 export function WorkFileHistory({ work, item, directory }: { work: WorkModel; item: WorkItem; directory?: string }) {
   const [open, setOpen] = useState(false);
-  const [source, setSource] = useState('');
-  const files = new Map<string, WorkExecutionVersion[]>();
-  for (const run of item.executions || []) {
-    for (const file of run.files || []) {
-      if (!files.has(file.source)) files.set(file.source, []);
-      files.get(file.source)!.push(run);
+  const [selected, setSelected] = useState<string>();
+  const files = useMemo(() => {
+    const history = new Map<string, FileVersion[]>();
+    for (const run of item.executions || []) {
+      for (const file of run.files || []) {
+        const versions = history.get(file.source);
+        if (versions) versions.push({ run, file });
+        else history.set(file.source, [{ run, file }]);
+      }
     }
-  }
-  const selected = files.has(source) ? source : files.keys().next().value;
-  if (!selected) return null;
-  const prefix = directory?.replace(/[/\\]+$/, '').replaceAll('\\', '/') + '/';
-  return <details className={styles.fileHistory} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>文件版本 <small>{files.size} 个文件</small></summary>
-    {open && <><label>交付文件<select value={selected} onChange={event => setSource(event.target.value)}>
-      {[...files.keys()].map(path => <option key={path} value={path}>{path.replaceAll('\\', '/').startsWith(prefix) ? path.replaceAll('\\', '/').slice(prefix.length) : path}</option>)}
-    </select></label>
-    <FileVersions key={selected} work={work} id={item.id} source={selected} runs={files.get(selected)!} /></>}
+    return history;
+  }, [item.executions]);
+  if (!files.size) return null;
+  const prefix = directory && directory.replaceAll('\\', '/').replace(/\/+$/, '') + '/';
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className={styles.detailDisclosure}>
+      <Icon name="lucide-layers" width="15" height="15" />
+      <span>文件版本 <small>{files.size} 个文件</small></span><Icon name="chat-chevron-right" width="14" height="14" />
+    </summary>
+    {open && <ul className={styles.reviewFiles} aria-label="交付文件">{[...files].map(([source, versions]) => {
+      const path = source.replaceAll('\\', '/');
+      const expanded = selected === source || (selected === undefined && files.size === 1);
+      return <FileVersions key={source} work={work} id={item.id} versions={versions}
+        path={prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path}
+        expanded={expanded} toggle={() => setSelected(expanded ? '' : source)} />;
+    })}</ul>}
   </details>;
 }
 
-function FileVersions({ work, id, source, runs }: { work: WorkModel; id: string; source: string; runs: WorkExecutionVersion[] }) {
+function FileVersions({ work, id, versions, path, expanded, toggle }: {
+  work: WorkModel; id: string; versions: FileVersion[]; path: string; expanded: boolean; toggle: () => void;
+}) {
+  const panelId = useId();
   const [version, setVersion] = useState('');
   const [base, setBase] = useState<string>();
-  const current = runs.find(run => run.resultId === version) || runs.at(-1)!;
-  const earlier = runs.slice(0, runs.indexOf(current));
-  const from = base === '' ? undefined : earlier.find(run => run.resultId === base) || earlier.at(-1);
-  const file = current.files!.find(row => row.source === source)!;
-  return <>
-    <div className={styles.fileCompareControls}>
-      <label>比较基准<select value={from?.resultId || ''} onChange={event => setBase(event.target.value)}>
-        <option value="">空白文件</option>
-        {earlier.map(run => <option key={run.resultId} value={run.resultId}>v{run.deliveryVersion}</option>)}
-      </select></label>
-      <label>查看版本<select value={current.resultId} onChange={event => { setVersion(event.target.value); setBase(undefined); }}>
-        {runs.map(run => <option key={run.resultId} value={run.resultId}>v{run.deliveryVersion}</option>)}
-      </select></label>
+  const current = versions.find(entry => entry.run.resultId === version) || versions.at(-1)!;
+  const earlier = versions.slice(0, versions.indexOf(current));
+  const from = base === '' ? undefined : earlier.find(entry => entry.run.resultId === base) || earlier.at(-1);
+  const change = !from ? '新增' : from.file.sha256 === current.file.sha256 ? '无变化' : '修改';
+  const directory = path.slice(0, path.lastIndexOf('/') + 1);
+  return <li>
+    <button type="button" className={styles.reviewFileRow} aria-label={`${path}，${change}`} title={path}
+      aria-expanded={expanded} aria-controls={panelId} onClick={toggle}>
+      <Icon name="chat-chevron-right" width="13" height="13" />
+      <FileTypeIcon compact path={path} />
+      <span className={styles.reviewPath}><span>{directory}</span><strong>{current.file.name}</strong></span>
+      <small data-file-change={change}>{change}</small><small>v{current.run.deliveryVersion}</small>
+    </button>
+    <div id={panelId} className={styles.fileDiff} hidden={!expanded}>
+      {expanded && <>
+        <div className={styles.comparePair} role="group" aria-label="版本比较">
+          {versions.length === 1 ? <span>首次交付</span> : <>
+            {earlier.length ? <select aria-label="比较基准" title="比较基准" value={from?.run.resultId || ''} onChange={event => setBase(event.target.value)}>
+              <option value="">空白文件</option>
+              {earlier.map(({ run }) => <option key={run.resultId} value={run.resultId}>v{run.deliveryVersion}</option>)}
+            </select> : <span>空白文件</span>}
+            <span aria-hidden="true">→</span>
+            <select aria-label="查看版本" title="查看版本" value={current.run.resultId} onChange={event => { setVersion(event.target.value); setBase(undefined); }}>
+              {versions.map(({ run }) => <option key={run.resultId} value={run.resultId}>v{run.deliveryVersion}</option>)}
+            </select>
+          </>}
+        </div>
+        <VersionDiff key={JSON.stringify([from?.run.resultId, current.run.resultId])} work={work} id={id} current={current} from={from} />
+      </>}
     </div>
-    <VersionDiff key={JSON.stringify([from?.resultId, current.resultId])} work={work} id={id} file={file} run={current} from={from} />
-  </>;
+  </li>;
 }
 
-function VersionDiff({ work, id, file, run, from }: {
-  work: WorkModel; id: string; file: WorkDeliveryFile; run: WorkExecutionVersion; from?: WorkExecutionVersion;
+function VersionDiff({ work, id, current, from }: {
+  work: WorkModel; id: string; current: FileVersion; from?: FileVersion;
 }) {
   const [diff, setDiff] = useState<WorkFileDiff>();
-  const [error, setError] = useState('');
+  const [diffError, setDiffError] = useState('');
+  const [copyError, setCopyError] = useState('');
   const [copyPath, setCopyPath] = useState('');
   const [saving, setSaving] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const { resultId } = run;
-  const { source } = file;
-  const fromId = from?.resultId || null;
+  const menuId = useId();
+  const { resultId, deliveryVersion } = current.run;
+  const { source } = current.file;
+  const fromId = from?.run.resultId || null;
   useEffect(() => {
-    let current = true;
+    let active = true;
     void work.workRequest<WorkFileDiff>('items/' + id + '/file-diff', 'POST', { source, resultId, from: fromId })
-      .then(reply => { if (current) setDiff(reply); }, failure => { if (current) setError(failure.message); });
-    return () => { current = false; };
+      .then(reply => { if (active) setDiff(reply); }, failure => { if (active) setDiffError(failure.message); });
+    return () => { active = false; };
   }, [work, id, resultId, fromId, source]);
   const copy = async () => {
     setSaving(true);
-    setError('');
+    setCopyError('');
     try {
       const reply = await work.workRequest<{ path: string }>('items/' + id + '/file-copy', 'POST', { source, resultId });
       setCopyPath(reply.path);
-    } catch (failure) { setError((failure as Error).message); }
+    } catch (failure) { setCopyError((failure as Error).message); }
     finally { setSaving(false); }
   };
-  return <div className={styles.fileDiff}>
-    <div className={styles.fileDiffActions}>
-      <LocalFileLink path={file.path}>打开 v{run.deliveryVersion}</LocalFileLink>
-      {from && <LocalFileLink path={from.files!.find(row => row.source === source)!.path}>打开 v{from.deliveryVersion}</LocalFileLink>}
-      <button type="button" disabled={saving || !!copyPath} onClick={() => void copy()}>另存此版到项目</button>
+  return <>
+    <div className={styles.reviewToolbar}>
+      {diff && 'lines' in diff && <span className={styles.diffStats}>
+        <span title={`新增 ${diff.added} 行`}>+{diff.added}</span>
+        <span title={`删除 ${diff.removed} 行`}>−{diff.removed}</span>
+      </span>}
+      <IconButton label="版本操作" aria-haspopup="dialog" popoverTarget={menuId}>
+        <Icon name="chat-more" width="16" height="16" />
+      </IconButton>
+      <div id={menuId} popover="auto" role="dialog" aria-label="版本操作" className={`${styles.displayMenu} ${styles.versionMenu}`}
+        onClick={event => { if ((event.target as Element).closest('button')) event.currentTarget.hidePopover(); }}>
+        <LocalFileLink path={current.file.path}>打开 v{deliveryVersion}</LocalFileLink>
+        {from && <LocalFileLink path={from.file.path}>打开 v{from.run.deliveryVersion}</LocalFileLink>}
+        <button type="button" disabled={saving || !!copyPath} onClick={() => void copy()}>另存此版到项目</button>
+      </div>
     </div>
     {copyPath && <p role="status">已另存为 <LocalFileLink path={copyPath}>{copyPath.split(/[/\\]/).at(-1)}</LocalFileLink></p>}
-    {error && <p role="alert">{error}</p>}
-    {diff && 'lines' in diff ? <>
-      <p>新增 {diff.added} 行 · 删除 {diff.removed} 行</p>
-      {!!diff.lines.length && <pre aria-label="文件差异" tabIndex={0}>{(expanded ? diff.lines : diff.lines.slice(0, 300)).map((line, index) =>
-        <span key={index} data-change={line[0]}>{line}</span>)}</pre>}
-      {diff.lines.length > 300 && !expanded && <button type="button" onClick={() => setExpanded(true)}>显示全部 {diff.lines.length} 行</button>}
-    </> : <p role="status">{diff && 'message' in diff ? diff.message : !error && '正在读取文件差异…'}</p>}
+    {copyError && <p role="alert">{copyError}</p>}
+    {diffError ? <p role="alert">{diffError}</p> : !diff ? <p role="status">正在读取文件差异…</p>
+      : 'message' in diff ? <p role="status">{diff.message}</p>
+      : diff.lines.length ? <DiffLines lines={diff.lines} /> : <p role="status">文件为空。</p>}
+  </>;
+}
+
+const previewLines = 16;
+
+function DiffLines({ lines }: { lines: string[] }) {
+  const hunks = useMemo(() => parsePatch(lines.join('\n') + '\n')[0].hunks, [lines]);
+  const [index, setIndex] = useState(0);
+  const [limit, setLimit] = useState(previewLines);
+  const hunk = hunks[index];
+  const rows = useMemo(() => {
+    let oldLine = hunk.oldStart;
+    let newLine = hunk.newStart;
+    return hunk.lines.flatMap((line, i) => {
+      const mark = line[0];
+      if (mark === '\\') return [];
+      return [{ mark, before: mark === '+' ? undefined : oldLine++, after: mark === '-' ? undefined : newLine++,
+        text: line.slice(1), noNewline: hunk.lines[i + 1]?.startsWith('\\') }];
+    });
+  }, [hunk]);
+  const go = (next: number) => { setIndex(next); setLimit(previewLines); };
+  return <div className={styles.diffLines} role="region" aria-label="文件差异">
+    <div className={styles.hunkBar}>
+      <span title="原版本行号">旧</span><span title="查看版本行号">新</span>
+      <div>
+        <span>{hunks.length > 1 ? `第 ${index + 1} / ${hunks.length} 处修改` : '行级差异'}</span>
+        {hunks.length > 1 && <>
+          <IconButton label="上一处修改" disabled={!index} onClick={() => go(index - 1)}><Icon name="chevron-left-20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" /></IconButton>
+          <IconButton label="下一处修改" disabled={index === hunks.length - 1} onClick={() => go(index + 1)}><Icon name="chevron-right-20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" /></IconButton>
+        </>}
+      </div>
+    </div>
+    {rows.slice(0, limit).map((row, i) => <div key={i} data-change={row.mark} className={styles.diffRow}>
+      <span className={styles.lineNumber}>{row.before}</span><span className={styles.lineNumber}>{row.after}</span>
+      <span className={styles.lineSign}>{row.mark}</span><code>{row.text}{row.noNewline && <small>末尾无换行</small>}</code>
+    </div>)}
+    {rows.length > previewLines && <div className={styles.diffPaging}>
+      {limit < rows.length && <button type="button" onClick={() => setLimit(limit + 100)}>再显示 {Math.min(rows.length - limit, 100)} 行</button>}
+      {limit > previewLines && <button type="button" onClick={() => setLimit(previewLines)}>收起</button>}
+      <small>{Math.min(limit, rows.length)} / {rows.length} 行</small>
+    </div>}
   </div>;
 }

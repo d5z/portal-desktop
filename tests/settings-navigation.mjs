@@ -15,8 +15,7 @@ try {
   });
   browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:960},reducedMotion:'reduce'});
-  await page.goto(origin);
-  await page.locator('#chat-frame').waitFor();
+  await page.goto(origin + '/?startup=loading');
   const settings=page.locator('#client-settings-dialog');
   const assertAlignedPage = async () => {
     const panel = settings.locator('.settings-inline-body > [role="tabpanel"]:not([hidden])');
@@ -29,18 +28,29 @@ try {
     const title = await settings.locator('.settings-page-title').textContent();
     assert.ok(offsets.every(offset => Math.abs(offset) < 1), `${title} fills the shared settings content area: ${offsets}`);
   };
-  for (const startup of ['loading', 'error', 'loading']) {
-    await page.evaluate(value => { fixtureApp.startup = value; fixtureApp.changed(); }, startup);
+  const assertStartupShortcuts = async () => {
     await page.locator('#startup-screen').waitFor({ state: 'visible' });
     assert.equal(await page.locator('.rail-settings-menu,.rail-update').count(), 0);
     await page.keyboard.press('Meta+,');
     await page.keyboard.press('Control+,');
     assert.equal(await settings.isVisible(), false, 'Startup must not open settings through shortcuts');
-  }
-  await page.evaluate(() => { fixtureApp.startup = 'ready'; fixtureApp.changed(); });
+  };
+  await assertStartupShortcuts();
+  await page.evaluate(() => {
+    fixtureApp.startup = 'error';
+    fixtureApp.changed();
+    const retry = new Promise(resolve => { window.finishStartup = resolve; });
+    fixtureApp.api.snapshot = async () => { await retry; return fixtureApp.snapshot; };
+    fixtureApp.api.takeNotificationTarget = async () => null;
+  });
+  await page.getByRole('button', {name: '重试'}).waitFor();
+  await assertStartupShortcuts();
+  await page.getByRole('button', {name: '重试'}).click();
+  await page.locator('#startup-screen[aria-busy="true"]').waitFor();
+  await assertStartupShortcuts();
+  await page.evaluate(() => window.finishStartup());
   await page.locator('#options-trigger').waitFor({ state: 'visible' });
-  await page.evaluate(() => fixtureApp.closeClientSettings());
-  await page.locator('.client-settings-backdrop').waitFor({state: 'detached'});
+  assert.equal(await settings.isVisible(), false, 'Finishing startup must not replay startup shortcuts');
   for (const [button, route] of [['Being 连接', 'connection'], ['检查本机连接', 'portal'], ['管理应用连接', 'apps']]) {
     await page.locator('#options-trigger').click();
     await page.locator('#options-help').click();

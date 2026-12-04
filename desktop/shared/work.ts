@@ -42,8 +42,26 @@ export interface WorkGoalFields {
   status: 'active' | 'done';
 }
 
+export interface WorkChatSource { sceneId: string; seq: number }
+
+export interface WorkQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  status: 'open' | 'deferred' | 'answered';
+  answer?: string;
+}
+
+export const workVerdicts = { pass: '通过', fail: '退回', unverified: '未核实' } as const;
+export interface WorkCriterionReview {
+  index: number;
+  verdict: keyof typeof workVerdicts;
+  evidence: string;
+}
+
 export interface WorkGoal extends WorkGoalFields {
   sourceSceneId?: string;
+  chatSource?: WorkChatSource;
   id: string;
   version: number;
   createdAt: number;
@@ -72,6 +90,16 @@ export interface WorkPlanVersion extends WorkPlanFields {
 }
 
 export interface WorkDeliveryFile { source: string; path: string; name: string; sha256: string; bytes: number }
+export interface WorkTaskDelivery {
+  summary: string;
+  files: Pick<WorkDeliveryFile, 'path' | 'name'>[];
+  artifacts: string[];
+  acceptance?: {
+    accepted: boolean;
+    deliveryVersion?: number;
+    checks: { criterion: string; review?: WorkCriterionReview }[];
+  };
+}
 export type WorkFileDiff = { lines: string[]; added: number; removed: number } | { message: string };
 export interface WorkRecentArtifact {
   file: Pick<WorkDeliveryFile, 'path' | 'name'>;
@@ -91,6 +119,7 @@ export interface WorkExecutionVersion {
   goalRevision?: WorkGoalRevision;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
+  reviews?: WorkCriterionReview[];
 }
 
 export interface WorkItemFields extends WorkPlanFields {
@@ -115,12 +144,14 @@ export interface WorkAssignee {
 export interface WorkItem extends WorkItemFields {
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
+  chatSource?: WorkChatSource;
   id: string;
   createdAt: number;
   updatedAt: number;
   runIds: string[];
   artifacts: string[];
   notes: { text: string; at: number }[];
+  questions?: WorkQuestion[];
   assignee?: WorkAssignee;
   stageHistory?: { from: WorkStage; to: WorkStage; at: number }[];
   planHistory?: WorkPlanVersion[];
@@ -142,7 +173,9 @@ export interface WorkItem extends WorkItemFields {
 export interface WorkAttentionEntry {
   id: string;
   title: string;
-  stage: 'review' | 'blocked';
+  stage: WorkStage;
+  questions?: WorkQuestion[];
+  deliveryVersion?: number;
   projectId: string;
   project?: string;
   sourceSceneId?: string;
@@ -150,8 +183,22 @@ export interface WorkAttentionEntry {
   latestResultId?: string;
 }
 
+export function workReviewExecution(item: WorkItem | undefined) {
+  const latest = item?.executions?.at(-1);
+  // A successful reviewer produces a report. The user accepts the worker's delivery.
+  if (latest?.status === 'done' && !latest.deliveryVersion)
+    return item?.executions?.filter(run => run.deliveryVersion).at(-1) ?? latest;
+  return latest;
+}
+
+export function workNeedsAttention(item: Pick<WorkItem, 'stage' | 'questions'>, includeDeferred = false) {
+  if (item.stage === 'done' || item.stage === 'cancelled') return false;
+  return item.stage === 'review' || item.stage === 'blocked' ||
+    !!item.questions?.some(q => q.status === 'open' || (includeDeferred && q.status === 'deferred'));
+}
+
 export function workAttentionItems(items: WorkItem[]) {
-  return items.filter((item): item is WorkItem & Pick<WorkAttentionEntry, 'stage'> => item.stage === 'review' || item.stage === 'blocked')
+  return items.filter(item => workNeedsAttention(item, true))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -168,6 +215,17 @@ export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | 
   }
 }
 
+export function workTaskWait(item: WorkItem, items: WorkItem[]) {
+  if (item.stage === 'done' || item.stage === 'cancelled') return;
+  const question = item.questions?.find(row => row.status === 'open');
+  if (question) return '待你答复 · ' + question.prompt;
+  if (item.stage === 'todo' || item.stage === 'backlog') return workDependencyWait(item, items);
+  if (item.stage === 'review') {
+    const delivery = item.executions?.filter(run => run.deliveryVersion).at(-1);
+    if (delivery) return '待核对交付 v' + delivery.deliveryVersion;
+  }
+}
+
 export interface WorkLaunch {
   id: string;
   sceneId: string;
@@ -181,9 +239,9 @@ export type WorkWakeupTrigger = { kind: 'children_done' } | { kind: 'task_done';
 export type WorkRuleInput = { executor: string; instruction: string };
 export function workTaskOwner(task: WorkItem, rules?: WorkProjectRules) {
   const review = task.stage === 'review' || (task.stage === 'in_progress' && !!task.activeRun && task.activeRun.taskId === task.handoff?.runId);
-  const executor = review ? task.handoff?.executor || (!task.projectHandoffDisabled ? rules?.handoff?.executor : undefined)
-    : task.executor || task.wakeup?.executor || rules?.executor;
-  return { review, executor };
+  const worker = task.executor || task.wakeup?.executor || rules?.executor;
+  const executor = review ? task.handoff?.executor || (!task.projectHandoffDisabled ? rules?.handoff?.executor : undefined) : worker;
+  return { review, executor, worker };
 }
 
 export interface WorkProjectRules { executor: string; instruction?: string; handoff?: WorkRuleInput; portalCallback?: boolean }
@@ -196,6 +254,15 @@ export interface WorkRule extends WorkRuleInput {
 }
 
 export class WorkSubmissionRejected extends Error {}
+
+/** Compare project paths without changing the path sent to the executor. */
+export function workDirectoryKey(directory: string): string {
+  if (/^(?:[a-z]:[\\/]|\\\\)/i.test(directory)) {
+    return directory.replaceAll('/', '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\')
+      .replace(/^\\\\\?\\/, '').replace(/\\+$/, '').toLowerCase();
+  }
+  return directory.replace(/\/+$/, '') || '/';
+}
 
 export async function workFailureReason(response: Response): Promise<string> {
   const text = await response.text();

@@ -6,7 +6,7 @@ import { TableKit } from '@tiptap/extension-table';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { safeLink } from './markdown';
-import { EditorState } from '@tiptap/pm/state';
+import { EditorState, Selection } from '@tiptap/pm/state';
 import type { Extensions } from '@tiptap/core';
 import { detectStructuredText, hasStructuredTextSuffix } from '../lib/structured-text';
 
@@ -113,7 +113,17 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
     },
   });
   useImperativeHandle(inputRef, () => ({
-    focus: () => { wantsFocus.current = true; editor?.commands.focus('end'); },
+    focus: () => {
+      wantsFocus.current = true;
+      if (!editor) return;
+      if (editor.view.hasFocus()) {
+        // A queued focus on the next frame would take focus back from the next control.
+        const { tr } = editor.state;
+        const end = Selection.atEnd(tr.doc);
+        if (!tr.selection.eq(end)) tr.setSelection(end);
+        editor.view.dispatch(tr.scrollIntoView());
+      } else editor.commands.focus('end');
+    },
     appendText: (text: string) => {
       if (!editor || !text.trim()) return;
       // Explicit text nodes keep Markdown-looking selections literal and preserve undo history.
@@ -139,8 +149,9 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
     lastValue.current = value;
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
     editor.view.dom.dataset.empty = String(isBlankParagraph(editor));
-    // External draft replacement (including send/scene changes) starts fresh undo history.
-    editor.view.updateState(EditorState.create({ schema: editor.schema, doc: editor.state.doc, plugins: editor.state.plugins }));
+    // External drafts start fresh undo history with the caret ready to append.
+    const { doc, plugins } = editor.state;
+    editor.view.updateState(EditorState.create({ doc, plugins, selection: Selection.atEnd(doc) }));
   }, [editor, value]);
   useLayoutEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
   useLayoutEffect(() => {

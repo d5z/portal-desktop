@@ -39,7 +39,7 @@ import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { workDraftLink } from '../shared/lib/navigation';
 import { ScheduledMessage } from './components/scheduling';
-import { currentWorkContext, splitSchedulingHint, withScheduling } from './models/scheduling';
+import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from './models/scheduling';
 import {
   Component,
   Fragment,
@@ -238,6 +238,7 @@ export function ChatView({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const timelineItems = replyBubbles(sceneItems(withScheduling(state.items.filter(item => item.kind !== "message" || !item.queued), state.sceneTasks, state.currentScene), state.historyScope, state.currentScene, state.showSbsMessages));
+  const planReceipts = submittedPlanReceipts(timelineItems);
   const progress = state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits?.progress : undefined;
   const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
@@ -282,9 +283,19 @@ export function ChatView({
   })));
   const surfaceContext = useMemo(() => ({ blocks: surfaceBlocks }), [surfaceBlocks]);
   const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, workContext?.id, ...(workContext?.stepIds?.slice(0, 1) || [])]);
-  const currentSceneName = state.mainSceneId === state.currentScene.sceneId ? "主对话" : sceneName(state.currentScene, state.currentScene);
+  const currentSceneName = sceneName(state.currentScene, state.currentScene, state.sceneNames);
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
   const pendingList = useRef<HTMLDivElement>(null);
+  const removedFileIndex = useRef<number | null>(null);
+  // Restore focus to the updated list before another surface can receive the next click.
+  useLayoutEffect(() => {
+    const index = removedFileIndex.current;
+    if (index === null) return;
+    removedFileIndex.current = null;
+    if (!document.hasFocus()) return;
+    const controls = pendingList.current?.querySelectorAll<HTMLButtonElement>('.pending-file .remove');
+    (controls?.[index] ?? controls?.[index - 1] ?? document.getElementById('input'))?.focus();
+  }, [state.files]);
   const queueTooltipRoot = useRef<HTMLDivElement>(null);
   const pendingImages = state.files.flatMap(file => {
     if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return [];
@@ -473,7 +484,8 @@ export function ChatView({
       scope: changeScope,
     });
     void runtime.start();
-    composer.current?.focus();
+    if (parent === window) composer.current?.focus();
+    else bridge.send({ type: 'beings:chat-autofocus-request' });
     return () => abort.abort();
   }, [bridge, runtime, state, releaseAnchor, scrollLock, changeScope]);
   useEffect(() => {
@@ -812,6 +824,7 @@ export function ChatView({
                     >{(text, blockId) => <ScheduledMessage
                       text={item.role === 'being' ? text : item.text}
                       messageId={item.id}
+                      planReceipts={planReceipts.get(item.id)}
                       sendWorkPlan={message => new Promise<void>((resolve, reject) => {
                         const failed = () => reject(new Error('方案未能提交，请重试。'));
                         void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() : failed() }).catch(reject);
@@ -856,7 +869,7 @@ export function ChatView({
             curve="bezier" exponential={false} tint="var(--chat-edge-tint)" duration={0} zIndex={2} />
         </>}
 
-        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} close={() => setPeek(undefined)}
+        {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} answerQuestion={(id, action, answer) => bridge.answerQuestion(peekTask.id, id, action, answer)} willQueue={state.sendWillQueue} close={() => setPeek(undefined)}
           openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
           send={(message, onAdmission, acceptResult) => {
             releaseAnchor();
@@ -925,13 +938,9 @@ export function ChatView({
                             <small className={file.loading ? undefined : 'pending-file-size'} role={file.loading ? 'status' : undefined}>{file.loading ? '正在读取…' : formatBytes(file.size)}</small>
                           </span>
                         </>}
-                      <button className="remove" type="button" aria-label={`移除 ${file.name}`} title="" data-warm-tooltip="移除附件" onClick={event => {
-                        const list = event.currentTarget.closest('#pending-files');
+                      <button className="remove" type="button" aria-label={`移除 ${file.name}`} title="" data-warm-tooltip="移除附件" onClick={() => {
+                        removedFileIndex.current = i;
                         runtime.removePending(i);
-                        requestAnimationFrame(() => {
-                          const controls = list?.querySelectorAll<HTMLButtonElement>('.pending-file .remove');
-                          (controls?.[i] ?? controls?.[i - 1] ?? composer.current)?.focus();
-                        });
                       }}>
                         <Icon name="chat-close" width="14" height="14" />
                       </button>

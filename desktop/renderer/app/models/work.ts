@@ -1,7 +1,7 @@
 import { workExecutors, workPromptImages } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { workReviewExecution, WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
@@ -43,26 +43,45 @@ export function workThreads(tasks: SceneTask[]) {
     .sort((a, b) => b.tasks.at(-1)!.createdAt - a.tasks.at(-1)!.createdAt);
 }
 
-export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined, threads: ReturnType<typeof workThreads>): WorkItem[] {
+export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined, threads: ReturnType<typeof workThreads>, includeNativeSessions = false): WorkItem[] {
   const items = snapshot?.items || [];
   const hidden = new Set([...items.flatMap(item => item.runIds), ...(snapshot?.hiddenProjectSessionIds || []), ...(snapshot?.removedItemRunIds || [])]);
   const directTasks: WorkItem[] = [];
   for (const thread of threads) {
-    if (!thread.id.startsWith('sub_') || thread.tasks.some(task => hidden.has(task.id))) continue;
+    const native = includeNativeSessions && thread.id.startsWith('agent_');
+    if ((!native && !thread.id.startsWith('sub_')) || thread.tasks.some(task => hidden.has(task.id))) continue;
     const root = thread.tasks.find(task => task.id === thread.id)!;
     // Portal reserves work-<launch UUID> for the Work API, including launches awaiting a receipt.
-    if (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || '')) continue;
+    if (!native && (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || ''))) continue;
     const latest = thread.tasks.at(-1)!;
     const description = root.userMessage || root.brief || '';
-    directTasks.push({ id: root.id, title: workTitleFromMessage(description) || '子智能体任务', description,
-      stage: workSessionStages[latest.status], projectId: root.projectId || '', executor: 'internal', sourceSceneId: root.sceneId,
+    directTasks.push({ id: root.id, title: workTitleFromMessage(description) || (native ? '未命名会话' : '子智能体任务'), description,
+      stage: workSessionStages[latest.status], projectId: root.projectId || '', executor: root.executor || 'internal', sourceSceneId: root.sceneId,
       createdAt: root.createdAt, updatedAt: latest.endedAt || latest.createdAt, runIds: [root.id],
       priority: 'none', labels: [], dueDate: '', parentId: '', notes: [], artifacts: [] });
   }
   return [...items, ...directTasks];
 }
 
+export type WorkTaskLayout = 'list' | 'board' | 'graph';
+
+export interface WorkSavedView {
+  name: string;
+  query: string;
+  projectId: string;
+  stage: WorkStage | '';
+  priority: WorkItemFields['priority'] | '';
+  layout: WorkTaskLayout;
+}
+
 export class WorkModel extends Store {
+  private taskLayouts = new Map<string, WorkTaskLayout>();
+  get taskLayout() { return this.taskLayouts.get(this.panel === 'goals' ? this.goalId : this.projectId) || 'list'; }
+  setTaskLayout(layout: WorkTaskLayout) {
+    this.taskLayouts.set(this.panel === 'goals' ? this.goalId : this.projectId, layout);
+    this.changed();
+  }
+
   endpoint = '';
   snapshot?: Omit<WorkSnapshot, 'projects'> & { projects?: WorkProject[] };
   executor = 'internal';
@@ -71,11 +90,17 @@ export class WorkModel extends Store {
   details: SubagentTaskDetail[] = [];
   selectedId = '';
   resultTurnId = '';
-  panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' = 'goals';
+  panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' | 'attention' = 'goals';
+  attentionStage: 'all' | 'questions' | 'review' | 'blocked' | 'deferred' = 'all';
+  attentionReturnItem = '';
   private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
   goalId = '';
   itemId = '';
-  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number };
+  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number; draftKey?: string };
+  private manualTaskDrafts = new Map<string, WorkItemFields>();
+  savedViews: WorkSavedView[] = [];
+  taskStage: WorkSavedView['stage'] = '';
+  taskPriority: WorkSavedView['priority'] = '';
   filter = 'all';
   query = '';
   projectId = '';
@@ -93,6 +118,7 @@ export class WorkModel extends Store {
   syncError = '';
   submissionIssue?: { id: string; executor: string; title: string; reason: string; taskId?: string; retry?: () => Promise<void> };
   sidebarCollapsed = false;
+  readonly collapsedTaskProjects = new Set<string>();
   readonly taskStageExpansion = new Map<WorkStage, boolean>();
   importing = false;
   importLoading = false;
@@ -186,7 +212,19 @@ export class WorkModel extends Store {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.submissionIssue = undefined;
+    this.collapsedTaskProjects.clear();
     this.taskStageExpansion.clear();
+    this.taskLayouts.clear();
+    this.manualTaskDrafts.clear();
+    this.savedViews = [];
+    try {
+      this.manualTaskDrafts = new Map(JSON.parse(globalThis.localStorage?.getItem('beings:work-drafts:' + endpoint) || '[]'));
+      const views = JSON.parse(globalThis.localStorage?.getItem('beings:work-views:' + endpoint) || '[]');
+      if (Array.isArray(views)) this.savedViews = views;
+    } catch { /* Local preferences may be unavailable during startup. */ }
+    this.taskStage = ''; this.taskPriority = '';
+    this.attentionStage = 'all';
+    this.attentionReturnItem = '';
     this.requestRevision++; this.selectionRevision++;
     this.pendingTask = undefined; this.syncError = '';
     this.detailCache.clear(); this.detailRequests.clear();
@@ -207,11 +245,11 @@ export class WorkModel extends Store {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok && resource === 'tasks' && body) {
-      const message = `Work 请求失败（${response.status}）：${await workFailureReason(response)}`;
+      const message = `事项请求失败（${response.status}）：${await workFailureReason(response)}`;
       if ([401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
       throw new Error(message);
     }
-    if (!response.ok) throw new Error(resource === 'projects' ? `项目目录添加失败（${response.status}），请确认目录存在并可访问。` : `Work 请求失败（${response.status}），请检查执行器连接或在 Network 查看详情。`);
+    if (!response.ok) throw new Error(resource === 'projects' ? `项目目录添加失败（${response.status}），请确认目录存在并可访问。` : `事项请求失败（${response.status}），请检查执行器连接或在 Network 查看详情。`);
     return response.json();
   }
   async openImports() {
@@ -232,16 +270,22 @@ export class WorkModel extends Store {
         projectIds: left.projectIds.filter(id => !right.projectIds.includes(id)),
         taskIds: left.taskIds.filter(id => !right.taskIds.includes(id)),
       });
-      await this.workRequest('imports', 'PATCH', { add: difference(selection, original), remove: difference(original, selection) });
+      const add = difference(selection, original);
+      await this.workRequest('imports', 'PATCH', { add, remove: difference(original, selection) });
+      if (endpoint !== this.endpoint) return;
+      await this.refresh({ afterImport: true });
       if (endpoint !== this.endpoint) return;
       this.importing = false;
-      await this.refresh();
       if (this.projectId !== 'unassigned' && !this.projects.some(project => project.id === this.projectId)) this.projectId = '';
       if (!this.selected) this.select('');
+      if (!add.taskIds.length) return '同步范围已更新。';
+      const synced = this.snapshot?.tasks.filter(task => add.taskIds.includes(task.id)).length || 0;
+      return synced === add.taskIds.length ? `已同步 ${synced} 个会话，可在所属项目中查看。`
+        : `已读取 ${synced} / ${add.taskIds.length} 个新增会话，请检查执行器连接。`;
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importSaving = false; this.changed(); } }
   }
-  selectProject(id: string) { this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
+  selectProject(id: string) { this.taskStage = ''; this.taskPriority = ''; this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
   openGoals(id = '') {
     this.projectId = ''; this.filter = 'all'; this.query = '';
     this.goalId = id;
@@ -278,8 +322,8 @@ export class WorkModel extends Store {
     } catch (error) { if (endpoint === this.endpoint) throw error; }
     finally { if (endpoint === this.endpoint) { this.addingProject = false; this.changed(); } }
   }
-  async refresh({ session = false } = {}) {
-    if (!this.endpoint || (session && this.refreshingSession)) return;
+  async refresh({ session = false, afterImport = false } = {}) {
+    if (!this.endpoint || (session && this.refreshingSession) || (this.importSaving && !afterImport)) return;
     const endpoint = this.endpoint;
     const revision = ++this.requestRevision;
     if (session) { this.refreshingSession = true; this.error = ''; this.syncError = ''; }
@@ -301,7 +345,7 @@ export class WorkModel extends Store {
         latest.createdAt !== prior.createdAt || latest.turns !== prior.turns || workActive(latest) || latest.status === 'unknown')))) await this.loadDetails(session);
     } catch (error) {
       if (revision !== this.requestRevision) return;
-      if (session) throw error;
+      if (session || afterImport) throw error;
       this.syncError = (error as Error).message;
     } finally {
       if (revision === this.requestRevision) this.loading = false;
@@ -325,7 +369,11 @@ export class WorkModel extends Store {
     this.detailLoading = !!this.selected && this.details.length < this.selected.tasks.length;
     this.error = ''; this.changed(); void this.loadDetails();
   }
-  openPanel(panel: WorkModel['panel']) {
+  openPanel(panel: WorkModel['panel'], returnItem = '') {
+    if (panel === 'attention') {
+      this.projectId = ''; this.goalId = '';
+      this.attentionReturnItem = returnItem;
+    }
     this.select('');
     this.panel = panel;
     this.changed();
@@ -335,7 +383,7 @@ export class WorkModel extends Store {
     if (this.panel === 'goals') { this.openGoals(); return; }
     if (this.selectedId && this.itemId) { this.select(this.itemId); return; }
     this.projectId = this.overview.projectId;
-    this.openPanel(this.overview.panel);
+    this.openPanel(this.overview.panel, this.itemId);
   }
   async workRequest<T>(path: string, method = 'GET', body?: object, resource: 'work' | 'subagent' = 'work', sceneId?: string): Promise<T> {
     const response = await fetch(`beings://desktop/api/${resource}/${path}`, {
@@ -344,47 +392,77 @@ export class WorkModel extends Store {
     });
     const value = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : { error: await response.text() };
     if (!response.ok) {
-      if (response.status === 404 && value.error === 'Not found') throw new Error('Work 接口未找到（404），请重启客户端后重试。');
-      throw new Error(value.error || `Work 请求失败（${response.status}）`);
+      if (response.status === 404 && value.error === 'Not found') throw new Error('事项接口未找到（404），请重启客户端后重试。');
+      throw new Error(value.error || `事项请求失败（${response.status}）`);
     }
     return value;
   }
   async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
+    const draftKey = this.itemEditor?.draftKey;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
+      if (draftKey) this.storeItemDraft(draftKey);
       this.itemEditor = undefined;
       await this.refresh();
     }
     return item;
   }
-  async deleteItem(id: string) {
+  async deleteEntry(kind: 'project' | 'goal' | 'item', id: string, removeRelated: boolean) {
     const endpoint = this.endpoint;
-    await this.workRequest(`items/${id}`, 'DELETE');
+    const resource = kind === 'project' ? 'projects' : kind === 'goal' ? 'goals' : 'items';
+    const query = removeRelated ? (kind === 'goal' ? '?deleteProjects=true' : kind === 'project' ? '?deleteTasks=true' : '') : '';
+    await this.workRequest(`${resource}/${id}${query}`, 'DELETE', undefined, kind === 'project' ? 'subagent' : 'work');
     if (endpoint !== this.endpoint) return;
-    if (this.itemId === id) this.openPanel('items');
+    if (kind === 'goal' && this.goalId === id && this.panel === 'goals') this.openGoals();
+    if (kind === 'project') {
+      if (this.overview.projectId === id) this.overview.projectId = '';
+      if (this.projectId === id || (removeRelated && this.item?.projectId === id)) this.selectProject('');
+    }
+    if (kind === 'item' && this.itemId === id) this.openPanel('items');
     await this.refresh();
   }
   createItem(defaults: Partial<WorkItemFields> = {}) {
     if (this.panel !== 'items') this.openPanel('items');
     const executor = this.executorChoices.find(agent => agent.id === defaults.executor)?.id || '';
-    this.itemEditor = { id: '', fields: {
+    const draftKey = JSON.stringify([defaults.projectId ?? this.projectId, defaults.parentId || '', defaults.stage || '']);
+    this.itemEditor = { id: '', draftKey, fields: this.manualTaskDrafts.get(draftKey) ?? {
       title: '', description: '', projectId: this.project?.id || '', stage: 'todo',
       priority: 'none', labels: [], dueDate: '', parentId: '', ...defaults, executor,
     } };
+
     this.changed();
   }
-  async moveItems(ids: string[], stage: WorkStage) {
+  storeItemDraft(key: string, fields?: WorkItemFields) {
+    if (fields) this.manualTaskDrafts.set(key, fields);
+    else this.manualTaskDrafts.delete(key);
+    globalThis.localStorage?.setItem('beings:work-drafts:' + this.endpoint, JSON.stringify([...this.manualTaskDrafts]));
+  }
+  saveViews(views: WorkSavedView[]) {
+    globalThis.localStorage?.setItem('beings:work-views:' + this.endpoint, JSON.stringify(views));
+    this.savedViews = views;
+    this.changed();
+  }
+  keepItemDraft() {
+    const editor = this.itemEditor;
+    if (!editor?.draftKey) return;
+    this.storeItemDraft(editor.draftKey, editor.fields);
+    this.itemEditor = undefined;
+    this.changed();
+  }
+  async acceptDelivery(item: WorkItem, resultId: string) {
     const endpoint = this.endpoint;
+    await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
+      resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
+    });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
+  async moveItems(ids: string[], stage: WorkStage) {
     const item = stage === 'done' && ids.length === 1 ? this.snapshot?.items?.find(row => row.id === ids[0]) : undefined;
-    const latest = item?.executions?.at(-1);
-    if (item?.stage === 'review' && latest) {
-      await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
-        resultId: latest.resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
-      });
-    } else {
-      await this.workRequest('items/batch', 'POST', { ids, stage });
-    }
+    const latest = workReviewExecution(item);
+    if (item?.stage === 'review' && latest) return this.acceptDelivery(item, latest.resultId);
+    const endpoint = this.endpoint;
+    await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();
   }
   startNew(projectId = this.project?.id) {
@@ -428,7 +506,7 @@ export class WorkModel extends Store {
         this.submissionIssue = { id: crypto.randomUUID(), executor, title: draft.trim().split('\n')[0] || project.name, reason: (error as Error).message,
           retry: error instanceof WorkSubmissionRejected ? async () => {
             if (!this.creating || this.draftProject?.id !== project.id || this.executor !== executor || this.newDraft !== draft || !this.ready)
-              throw new Error('任务草稿或执行器状态已变化，请返回 Work 检查。');
+              throw new Error('任务草稿或执行器状态已变化，请返回事项检查。');
             await this.createTask(sceneId);
           } : undefined };
         throw error;
@@ -524,7 +602,7 @@ export class WorkModel extends Store {
         this.submissionIssue = { id: crypto.randomUUID(), executor: task.executor || 'internal', title: this.item?.title || task.brief || '执行会话', taskId: task.id, reason: (error as Error).message,
           retry: !cancel && error instanceof WorkSubmissionRejected ? async () => {
             if (this.selected?.tasks.at(-1)?.id !== task.id || this.drafts[selected.id] !== submittedDraft)
-              throw new Error('会话或草稿已变化，请返回 Work 检查。');
+              throw new Error('会话或草稿已变化，请返回事项检查。');
             await this.send(false, sceneId);
           } : undefined };
         throw error;

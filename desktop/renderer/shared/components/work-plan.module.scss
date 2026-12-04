@@ -57,12 +57,12 @@
     border-top: 1px solid var(--border, var(--line));
     padding: 10px 16px;
   }
-  footer label,
-  label.check {
+  footer label.check,
+  .planBody label.check {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-right: auto;
+    gap: var(--space-sm);
+    margin-inline-end: auto;
   }
   footer button:last-child {
     background: var(--text);
@@ -375,13 +375,16 @@
     color: var(--text-muted, var(--secondary));
   }
 }
+.plan[data-inline='true'],
+.confirmation:not([data-work-confirmation]) {
+  margin-block: var(--space-lg);
+}
 .plan[data-inline='true'] {
   --inline-plan-radius: var(--radius-lg);
 
   width: 100%;
   box-sizing: border-box;
   container-type: inline-size;
-  margin-block: 16px;
   border: 1px solid var(--border);
   border-radius: var(--inline-plan-radius);
   padding: 16px clamp(12px, 2.5%, 20px) 0;
@@ -539,6 +542,97 @@
   align-items: center;
   gap: 10px;
 }
+.plan[data-goal-brief] {
+  width: min(440px, 100%);
+  padding-inline: 16px;
+
+  > footer {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+}
+.goalPlanHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+
+  > div {
+    min-width: 0;
+  }
+  h3 {
+    margin-top: 4px;
+    font-size: var(--font-heading);
+    line-height: var(--lh-heading);
+    overflow-wrap: anywhere;
+  }
+  > button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    border: 1px solid var(--border, var(--line));
+    font-size: var(--font-xs);
+  }
+}
+.goalPlanMeta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  color: var(--text-muted, var(--secondary));
+  font-size: var(--font-xs);
+}
+.goalBrief {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 6px;
+
+  .goalSummary {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text);
+    line-height: var(--lh-reading);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  ol {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: var(--font-sm);
+    line-height: var(--lh-reading);
+    overflow-wrap: anywhere;
+  }
+  .stepTitle {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  li > [aria-hidden] {
+    flex: none;
+    min-width: 20px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-soft, var(--surface));
+    color: var(--text-muted, var(--secondary));
+    font-size: var(--font-xs);
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
 .overviewHead {
   justify-content: space-between;
   button {
@@ -565,7 +659,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg-soft, var(--surface));
 }
-.planBody label.reviewSetting {
+.plan > .planBody > label.reviewSetting {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

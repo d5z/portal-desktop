@@ -42,6 +42,25 @@ describe('scene Portal identity', () => {
     expect((await send(a.scene_id)).scene_meta).toMatchObject({ scene_label: 'A', portal_name: 'new-laptop' });
   });
 
+  it('resolves a Work origin by its hidden reference and scene, including identical visible requests', async () => {
+    const ref = 'f203f66f-eecc-4ac4-becc-b29fedd9dd73';
+    const content = '做同一件事\n\n[客户端斜杠功能上下文]\n事项消息标识 ' + ref + '。';
+    const messages = [
+      { role: 'user', seq: 8, scene_id: a.scene_id, content: '做同一件事' },
+      { role: 'user', seq: 9, scene_id: b.scene_id, content },
+      { role: 'user', seq: 10, scene_id: a.scene_id, content },
+    ];
+    let reads = 0;
+    const proxy = new ChatProxy(() => connection, async () => { reads++; return Response.json({ messages }); });
+    const signal = new AbortController().signal;
+    expect(await proxy.workChatSource('another', a.scene_id, ref, signal)).toBeUndefined();
+    expect(await proxy.workChatSource(connection.endpoint, a.scene_id, ref, signal)).toEqual({ sceneId: a.scene_id, seq: 10 });
+    expect(await proxy.workChatSource(connection.endpoint, a.scene_id, ref, signal)).toEqual({ sceneId: a.scene_id, seq: 10 });
+    expect(reads).toBe(1);
+    messages.push({ ...messages[1], seq: 11 });
+    expect(await proxy.workChatSource(connection.endpoint, b.scene_id, ref, signal)).toBeUndefined();
+  });
+
   it('announces first send, scene changes and Portal changes, retries failed announcements, and hides the cue in history', async () => {
     let current = a;
     let runtime = portal;

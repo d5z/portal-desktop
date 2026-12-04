@@ -127,7 +127,7 @@
   min-width: 0;
   height: 34px;
   padding: 7px 10px 7px 32px;
-  background: var(--neutral-card);
+  background: var(--utility-group, var(--neutral-card));
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text);

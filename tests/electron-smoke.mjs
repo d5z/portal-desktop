@@ -401,7 +401,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     backgroundTest = true;
     const beforeBackground = handshakeCount;
     await restored.evaluate(async () => { const { settings } = await window.beings.snapshot(); await window.beings.save({ ...settings, backgroundEnabled: true, permissionMode: 'full-access' }); });
-    await restored.waitForFunction(() => document.querySelector('#portal-phase').textContent === '已连接', { timeout: 25000 });
+    await restored.waitForFunction(async () => (await window.beings.snapshot()).portal.phase === 'connected', null, { timeout: 25000 });
     const backgroundSnapshot = await restored.evaluate(() => window.beings.snapshot());
     assert.equal(backgroundSnapshot.background.enabled, true);
     pid = backgroundSnapshot.portal.pid;
@@ -437,7 +437,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     app = await launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile } });
     const reopened = await app.firstWindow();
     await waitForChatReady(reopened);
-    await reopened.waitForFunction(() => document.querySelector('#portal-phase').textContent === '已连接', { timeout: 15000 });
+    await reopened.waitForFunction(async () => (await window.beings.snapshot()).portal.phase === 'connected', null, { timeout: 15000 });
     const reattached = await reopened.evaluate(() => window.beings.snapshot());
     assert.notEqual(reattached.portal.pid, pid);
     pid = reattached.portal.pid;
@@ -445,7 +445,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     await reopened.screenshot({ path: 'test-results/background-portal.png' });
     await reopened.getByRole('button',{name:'本机配置',exact:true}).click();
     assert.equal(await reopened.locator('#background-input').isChecked(), true);
-    assert.match(await reopened.locator('#portal-startup-help').textContent(), /打开客户端时自动启动 Portal/);
+    await reopened.getByText(/打开客户端时自动启动 Portal/).waitFor();
     await reopened.screenshot({ path: 'test-results/background-settings.png' });
     await reopened.locator('#close-client-settings').click();
     const stableHandshakes = handshakeCount;
@@ -460,7 +460,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     app = await launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile } });
     const disabledWindow = await app.firstWindow();
     await waitForChatReady(disabledWindow);
-    await disabledWindow.locator('#conversation-name').getByText('willow', { exact: true }).waitFor();
+    await disabledWindow.getByRole('button', { name: /^willow · 返回主对话$/i }).waitFor();
     assert.equal((await disabledWindow.evaluate(() => window.beings.snapshot())).background.enabled, false);
     assert.throws(() => process.kill(pid, 0), /ESRCH/);
     console.log('PASS: real LaunchAgent install, tool call after client quit, SIGKILL recovery, login registration reload without client, reattach without restart, stop disables login startup across client restarts.');

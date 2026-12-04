@@ -6,6 +6,15 @@ import { AgentError } from './types';
 
 type Frame = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Connection = { write(frame: string): void; close(): void };
+
+export class JsonRpcError extends AgentError {
+  readonly code: number;
+  constructor(error: NonNullable<Frame['error']>) {
+    super(error.message, 502, JSON.stringify(error));
+    this.code = error.code;
+  }
+}
+
 /** Request correlation for local stdio and the native app-server control socket. */
 export class JsonRpcProcess {
   private connection?: Connection;
@@ -45,7 +54,7 @@ export class JsonRpcProcess {
       const pending = this.pending.get(frame.id);
       if (!pending) return;
       clearTimeout(pending.timer); this.pending.delete(frame.id);
-      if (frame.error) pending.reject(new AgentError(frame.error.message, 502, JSON.stringify(frame.error)));
+      if (frame.error) pending.reject(new JsonRpcError(frame.error));
       else pending.resolve(frame.result);
     }
   }

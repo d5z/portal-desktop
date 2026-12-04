@@ -1,5 +1,5 @@
-import { codexWorkSandbox } from './work-executor';
-import { workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './work';
+import { codexWorkSandbox, isUnsupportedCodexMethod } from './work-executor';
+import { workDirectoryKey, workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './work';
 import { deepseekUploadPath, workImageMime } from './work-attachments';
 
 export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };
@@ -37,6 +37,8 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
       signal,
     });
     if (!response.ok) {
+      if (agent === 'codex' && response.status === 502 && ['project/list', 'project/create', 'thread/backgroundTerminals/clean'].includes(method) &&
+        isUnsupportedCodexMethod(method, await response.clone().json().catch(() => undefined))) return null;
       const body = await workFailureReason(response);
       if (agent === 'codex' && method === 'thread/resume' && response.status === 502 &&
         body.includes('already has an active writer')) {
@@ -88,14 +90,18 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
       },
       async start(directory, message, modelSelection, files = []) {
         const input = await codexInput(message, files);
-        let project: { id: string; roots: { path: string }[] } | undefined;
+        let projectId: string | undefined;
+        let hasProjectAPI = true;
+        const key = workDirectoryKey(directory);
         let cursor: string | null = null;
         do {
           const page = await codex('project/list', { limit: 100, cursor });
-          project = page.data.find((p: { roots: { path: string }[] }) => p.roots.some(root => root.path === directory)); cursor = page.nextCursor;
-        } while (!project && cursor);
-        project ??= (await codex('project/create', { name: directory.split(/[\\/]/).at(-1) || directory, roots: [{ path: directory }], idempotencyKey: `town:${directory}` })).project;
-        const { thread } = await codex('thread/start', { cwd: directory, projectId: project!.id, ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
+          if (page === null) { hasProjectAPI = false; break; }
+          projectId = page.data.find((p: { roots: { path: string }[] }) => p.roots.some(root => workDirectoryKey(root.path) === key))?.id;
+          cursor = page.nextCursor;
+        } while (!projectId && cursor);
+        if (!projectId && hasProjectAPI) projectId = (await codex('project/create', { name: directory.split(/[\\/]/).at(-1) || directory, roots: [{ path: directory }], idempotencyKey: `town:${key}` }))?.project.id;
+        const { thread } = await codex('thread/start', { cwd: directory, ...(projectId && { projectId }), ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
         await codexSend(thread.id, input); return thread.id;
       },
       async send(id, message, { planVersion, files = [] } = {}) {

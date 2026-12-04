@@ -1,4 +1,4 @@
-import type { WorkSceneProgress } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work-split';
 import { workTaskReferences } from '../../shared/lib/navigation';
 import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatItem, Message, Run } from './chat';
@@ -6,6 +6,26 @@ import type { SceneTask } from '../../../shared/types';
 import type { MessageScene } from './scenes';
 
 export const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Keep the latest proposal in each scene available across follow-up questions. */
+export function submittedPlanReceipts(items: ChatItem[]) {
+  const proposals = new Map<string, string>();
+  const receipts = new Map<string, SubmittedWorkSplit[]>();
+  for (const item of items) {
+    if (item.kind !== 'message' || item.queued) continue;
+    const scene = item.sceneId || '';
+    if (item.role === 'being' && item.text.includes('```work-plan')) proposals.set(scene, item.id);
+    if (item.role !== 'user') continue;
+    const proposal = proposals.get(scene);
+    if (!proposal) continue;
+    const splits = submittedWorkSplits(item.text);
+    if (splits.length) {
+      receipts.set(proposal, splits);
+      proposals.delete(scene);
+    }
+  }
+  return receipts;
+}
 
 /** Keep the wire text intact for history matching; separate Desktop metadata only for presentation. */
 export function splitSchedulingHint(text: string) {
@@ -119,8 +139,19 @@ export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[
       }
     }
     // A direct creation without a plan can be identified by Being's receipt for this turn.
-    reference = replyIds.find(id => progress.targets.some(target => target.id === id && target.createdAt >= (message.createdAt ?? Infinity)));
-    reference ??= composerWorkReferences(message.text).find(ref => progress.targets.some(task => task.id === ref.id))?.id;
+    const requestedAt = message.createdAt ?? Infinity;
+    const created = replyIds.map(id => progress.targets.find(target => target.id === id))
+      .find(target => target && target.createdAt >= requestedAt);
+    const addressed = composerWorkReferences(message.text).find(ref => progress.targets.some(task => task.id === ref.id));
+    reference = created?.id ?? addressed?.id;
+    // A reply can link just the first task of a goal created by this same request.
+    const source = created?.chatSource;
+    if (!addressed && created?.goalId && source && source.sceneId === sceneId &&
+        (!message.historySeq || message.historySeq === source.seq) && created.createdAt < nextTurnAt) {
+      const goals = progress.targets.filter(row => row.id.startsWith('goal_') && row.chatSource?.sceneId === source.sceneId &&
+        row.chatSource.seq === source.seq && row.createdAt >= requestedAt && row.createdAt < nextTurnAt);
+      if (goals.length === 1 && goals[0].id === created.goalId) reference = goals[0].id;
+    }
     if (!reference && message.createdAt !== undefined) {
       // A direct request can name its task before Being returns a clickable receipt.
       const requestedAt = message.createdAt;
