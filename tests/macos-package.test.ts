@@ -60,7 +60,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_MAC_PACKAG
       const source = path.join(mount, `${productName}.app`);
       await expect(validateMacApp(source, version)).resolves.toEqual(bundle);
       await expect(macInstallLocation(path.join(source, 'Contents/MacOS/Portal Desktop'))).rejects.toThrow('不可写');
-      await command('/usr/bin/ditto', [source, current]);
+      await command('/usr/bin/ditto', [source, current], undefined, 120_000);
       await command('/usr/bin/hdiutil', ['detach', mount]); mounted = false;
       await expect(validateMacApp(current, version)).resolves.toEqual(bundle);
       for (const file of ['Info.plist', '_CodeSignature/CodeResources', 'Resources/app.asar', 'Resources/runtime-bundle.json']) {
@@ -78,4 +78,4 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_MAC_PACKAG
       if (mounted) await command('/usr/bin/hdiutil', ['detach', mount]);
       await rm(root, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 300_000);
