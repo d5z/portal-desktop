@@ -124,6 +124,7 @@ export interface WorkExecutionVersion {
 
 export interface WorkItemFields extends WorkPlanFields {
   isolated?: boolean;
+  stop_on_error?: boolean;
   title: string;
   description: string;
   projectId: string;
@@ -160,7 +161,7 @@ export interface WorkItem extends WorkItemFields {
   executions?: WorkExecutionVersion[];
   acceptedResultId?: string;
   acceptedDeliveryVersion?: number;
-  dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
+  dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string; stop_on_error?: boolean };
   launches?: WorkLaunch[];
   activeRun?: { taskId: string; submittedAt?: number };
   handoff?: WorkRule & { kind: 'review'; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
@@ -228,6 +229,8 @@ export function workTaskWait(item: WorkItem, items: WorkItem[]) {
 
 export interface WorkLaunch {
   id: string;
+  stop_on_error?: boolean;
+  instruction?: string;
   sceneId: string;
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;

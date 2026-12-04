@@ -115,6 +115,12 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const plan = { title: '会议议程', description: '', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
       goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'] };
     const item = await (await request('work/items', 'POST', plan)).json();
+    if (executor === 'codex') {
+      const rejected = await request(`work/items/${item.id}/dispatch`, 'POST', { scene_id: 'scene', before: '', stop_on_error: true });
+      expect(rejected.status).toBe(400);
+      expect(await rejected.text()).toContain('stop_on_error');
+      expect((await (await request('work/items/' + item.id)).json()).dispatch).toBeUndefined();
+    }
     const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
@@ -318,11 +324,61 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
+it('passes the Work stop policy to the internal executor on dispatch and later rounds', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-stop-policy-')));
+  const endpoint = 'fixture';
+  const tasks: SceneTask[] = [];
+  const policies: Array<boolean | undefined> = [];
+  const connect = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async (_url, init) => {
+      const { stop_on_error } = JSON.parse(String(init?.body));
+      policies.push(stop_on_error);
+      const id = 'sub_policy' + policies.length;
+      tasks.push({ id, status: 'failed', createdAt: Date.now(), endedAt: Date.now(), sceneId: 'scene', workdir: directory });
+      return Response.json({ task_id: id });
+    });
+    network.sceneIds = () => ['scene'];
+    network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+    network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [] }));
+    network.chooseProject = async dir => dir || null;
+    return network;
+  };
+  let network = connect();
+  const command = async (name: string, args: object) => JSON.parse(await network.context(name + ' ' + JSON.stringify(args), undefined, 'scene'));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const { project } = await command('add-project', { directory });
+    const fields = { title: '读取文件', projectId: project.id, executor: 'internal' };
+    await expect(command('create', { ...fields, stop_on_error: 'true' })).rejects.toThrow(/stop_on_error/);
+    const item = await command('create', { ...fields, stop_on_error: true });
+    network = connect();
+    const run = { item_id: item.id };
+    await command('run', run);
+    await network.collectResults();
+    await command('run', { ...run, request_id: 'next-round', stop_on_error: false });
+    await network.collectResults();
+    await command('update', { ...run, stop_on_error: false });
+    const dispatch = await command('dispatch', { ...run, before: '', stop_on_error: true });
+    await command('run', { ...run, dispatch_id: dispatch.id, executor: 'internal' });
+    await network.collectResults();
+    await command('run', { ...run, request_id: 'ordinary' });
+    expect(policies).toEqual([true, true, true, undefined]);
+    const unassigned = await command('create', { ...fields, executor: '' });
+    const snapshot = await network.snapshot();
+    const onlyExternal = vi.spyOn(network, 'snapshot').mockResolvedValue({ ...snapshot,
+      agents: [{ id: 'codex', name: 'Codex', available: true, canExecute: true }] });
+    await expect(command('dispatch', { item_id: unassigned.id, before: '', stop_on_error: true })).rejects.toThrow('执行器当前不可用');
+    onlyExternal.mockRestore();
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['flag', 'instruction'])('recovers the original %s policy only after Portal proves the dispatch was never accepted', async policy => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-missing-admission-')));
   const endpoint = 'fixture';
   const runtime = () => ({ directory, pid: 7, endpoint });
   const keys: string[] = [];
+  const instruction = '再按原任务完整执行，遇任何问题立即停止问用户，不自动重试或续跑。';
   let verified = false;
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const route = new URL(String(url)).pathname;
@@ -331,6 +387,9 @@ it('allows a fresh launch only after the original Portal admission is proven abs
       expect(JSON.parse(String(init?.body))).toEqual({ admission: 'fixture-epoch' });
       return Response.json({ status: verified ? 'not_accepted' : 'unconfirmed' });
     }
+    const body = JSON.parse(String(init?.body));
+    expect(body.stop_on_error).toBe(policy === 'flag' ? true : undefined);
+    if (policy === 'instruction') expect(body.brief).toContain(instruction);
     keys.push(new Headers(init?.headers).get('X-Work-Launch')!);
     return keys.length === 1 ? new Response('not connected', { status: 408 }) : Response.json({ task_id: 'sub_retried' });
   });
@@ -346,13 +405,14 @@ it('allows a fresh launch only after the original Portal admission is proven abs
     const project = await (await request('subagent/projects', 'POST', { directory })).json();
     const item = await (await request('work/items', 'POST', { title: '生成 HTML', description: '', stage: 'todo', executor: 'internal',
       projectId: project.id, priority: 'none', labels: [], dueDate: '', parentId: '' })).json();
-    const launch = () => request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
-    expect((await launch()).status).toBe(408);
+    const launch = (options = {}) => request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene', ...options });
+    expect((await launch(policy === 'flag' ? { stop_on_error: true } : { instruction })).status).toBe(408);
     expect(await (await launch()).json()).toMatchObject({ status: 'unconfirmed' });
     expect(keys).toHaveLength(1);
     verified = true;
     expect(await (await request(`work/items/${item.id}/dispatch`)).json()).toMatchObject({ status: 'failed' });
-    expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried' });
+    const [blocker] = await (await request('work/blockers')).json();
+    expect((await request('work/blockers', 'POST', { id: blocker.id, action: 'retry', note: '保留现场' })).ok).toBe(true);
     expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried', status: 'started' });
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);

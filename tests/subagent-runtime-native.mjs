@@ -248,6 +248,10 @@ const server=createServer(async(req,res)=>{
    batch=[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'missing-policy-file.txt'}],
     ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
   }
+  if (name==='workDev' && index===0) {
+   batch=[['portal_file_read',{path:'missing-policy-file.txt'}],
+    ['portal_file_write',{path:'workDev-after-failure.txt',content:'unexpected'}]];
+  }
   if (name==='strictSize') step=steps.imageHistory[index];
   if (['imageHistory','strictSize'].includes(name) && index===2) {
    const images = (text.match(/data:image\/png;base64,/g) || []).length;
@@ -579,6 +583,15 @@ async function runFailurePolicyCases() {
  }));
  assert.equal(images.result_head,'CASE_DONE:imageHistory');
  assert.equal(requests.filter(r=>r.case==='imageHistory').length,3);
+ const devBrief=await readFile(new URL('./fixtures/work-dev-arco-brief.txt',import.meta.url),'utf8');
+ const devTask=await workTask('CASE:workDev\n'+devBrief);
+ assert.equal((await finish(devTask)).status,'failed');
+ const devCallback=await until(()=>callbacks.find(item=>item.task_id===devTask.task_id));
+ assert.equal(devCallback.result.status,'failed');
+ assert.match(devCallback.result.error,/Last completed tool: none.*Failure: portal_file_read:.*missing-policy-file/s);
+ assert.equal(requests.filter(r=>r.case==='workDev').length,1);
+ await assert.rejects(readFile(path.join(workspace,'workDev-after-failure.txt')),{code:'ENOENT'});
+ console.log('PASS workDev first failure reported and subsequent write skipped');
  for (const [name,options,count,error] of [
   ['strictBatch',{stop_on_error:'true'},1,/Failure: portal_file_read:.*missing-policy-file/s],
   ['workBrief',{},1,/missing-policy-file/],

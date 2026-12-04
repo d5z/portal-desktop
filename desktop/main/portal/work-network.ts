@@ -31,7 +31,7 @@ function setWorkStage(item: WorkItem, stage: WorkStage) {
 
 function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
   const { id, title, stage, parentId, acceptedDeliveryVersion, wakeup } = item;
-  return { id, title, stage, workspace: item.workspace, isolated: item.isolated, parentId: parentId || undefined, acceptedDeliveryVersion, work_url: `beings://work/${id}`,
+  return { id, title, stage, workspace: item.workspace, isolated: item.isolated, stop_on_error: item.stop_on_error, parentId: parentId || undefined, acceptedDeliveryVersion, work_url: `beings://work/${id}`,
     executor: item.executor || item.wakeup?.executor || rules?.executor || undefined,
     reviewer: item.handoff?.executor || (!item.projectHandoffDisabled ? rules?.handoff?.executor : undefined),
     wakeup: wakeup && { kind: wakeup.kind, status: wakeup.status, executor: wakeup.executor,
@@ -1083,6 +1083,7 @@ export class WorkNetwork {
     }
     if (action === 'automation') return await this.saveAutomation(endpoint, item, input, headers);
     if (typeof input?.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id)) throw new AgentError('请选择当前客户端对话。', 400);
+    if (input.stop_on_error !== undefined && typeof input.stop_on_error !== 'boolean') throw new AgentError('stop_on_error 须为布尔值。', 400);
     if (action === 'dispatch') {
       if (typeof input.before !== 'string' || input.before === id) throw new AgentError('请选择有效的任务位置。', 400);
       const snapshot = await this.snapshot();
@@ -1093,19 +1094,23 @@ export class WorkNetwork {
         if (['starting', 'unconfirmed'].includes(saved.launches?.at(-1)?.status || ''))
           throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
         if (!snapshot.projects.some(project => project.id === saved.projectId)) throw new AgentError('请先为任务选择项目目录。', 400);
-        if (!snapshot.agents?.some(agent => agent.available && agent.canExecute !== false && (!saved.executor || agent.id === saved.executor)))
-          throw new AgentError(saved.executor ? '指定的执行器当前不可用。' : '当前没有可用的执行器。', 409);
+        const strict = saved.stop_on_error || input.stop_on_error;
+        if (strict && saved.executor && saved.executor !== 'internal') throw new AgentError('stop_on_error 仅适用于内置执行器。', 400);
+        const requiredExecutor = strict ? 'internal' : saved.executor;
+        if (!snapshot.agents?.some(agent => agent.available && agent.canExecute !== false && (!requiredExecutor || agent.id === requiredExecutor)))
+          throw new AgentError(requiredExecutor ? '指定的执行器当前不可用。' : '当前没有可用的执行器。', 409);
         const roots = new Set(saved.runIds);
         const byId = new Map(snapshot.tasks.map(task => [task.id, task]));
         if (state.pending.some(row => roots.has(row.taskId)) || snapshot.tasks.some(task =>
           (task.status === 'queued' || task.status === 'running') && roots.has(rootTaskId(task.id, byId))))
           throw new AgentError('已有运行尚未结束。', 409);
-        saved.dispatch = { id: randomUUID(), sceneId: input.scene_id, before: input.before, expiresAt: Date.now() + 10_000 };
+        saved.dispatch = { id: randomUUID(), sceneId: input.scene_id, before: input.before, expiresAt: Date.now() + 10_000,
+          ...(input.stop_on_error && { stop_on_error: true }) };
         return saved.dispatch;
       });
       return Response.json(dispatch, { status: 201, headers });
     }
-    const { dispatch_id, executor, request_id, instruction } = input;
+    const { dispatch_id, executor, request_id, instruction, stop_on_error } = input;
     if (dispatch_id !== undefined && (typeof dispatch_id !== 'string' || executor === undefined))
       throw new AgentError('请提供接管请求 ID 和执行器。', 400);
     if (executor !== undefined && (typeof executor !== 'string' || !executor))
@@ -1114,10 +1119,10 @@ export class WorkNetwork {
       throw new AgentError('运行请求 ID 无效。', 400);
     if (instruction !== undefined && typeof instruction !== 'string') throw new AgentError('补充指令必须是文本。', 400);
     return this.startItem(endpoint, id, input.scene_id, request.signal, headers, undefined,
-      { dispatchId: dispatch_id, requestId: request_id, executor, instruction: instruction?.trim() });
+      { dispatchId: dispatch_id, requestId: request_id, executor, instruction: instruction?.trim(), stop_on_error });
   }
 
-  private async startItem(endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: { dispatchId?: string; requestId?: string; executor?: string; instruction?: string }) {
+  private async startItem(endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: { dispatchId?: string; requestId?: string; executor?: string; instruction?: string; stop_on_error?: boolean }) {
     const dispatchId = selection?.dispatchId;
     const key = endpoint + ':' + id;
     const data = await this.items.read(endpoint);
@@ -1153,9 +1158,15 @@ export class WorkNetwork {
     this.startingItems.set(key, launchId);
     let launch: WorkLaunch | undefined;
     let submitted = false;
+    const priorLaunch = launchId ? current.launches?.find(row => row.id === launchId) : undefined;
+    const instruction = selection?.instruction ?? priorLaunch?.instruction;
     let selectedExecutor = automatic?.rule.executor || current.executor || selection?.executor || '';
     try {
-      if (launchId) launch = { id: launchId, sceneId, status: 'starting' };
+      // Retrying a failed dispatch reuses its policy. A fresh round inherits the item policy.
+      const stopOnError = (automatic?.key !== 'handoff' && current.stop_on_error) || selection?.stop_on_error ||
+        (dispatchId && current.dispatch?.stop_on_error) ||
+        priorLaunch?.stop_on_error;
+      if (launchId) launch = { id: launchId, sceneId, status: 'starting', instruction, ...(stopOnError && { stop_on_error: true }) };
       const snapshot = await this.snapshot();
       if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
       const previousRun = current.runIds.at(-1);
@@ -1167,11 +1178,12 @@ export class WorkNetwork {
       const projectId = snapshot.items?.find(item => item.id === current.id)?.projectId ?? current.projectId;
       const project = snapshot.projects.find(row => row.id === projectId);
       if (!project) throw new AgentError('请先为工作选择项目目录。', 400);
-      const executor = automatic?.rule.executor || current.executor || selection?.executor || project.rules?.executor;
+      const executor = automatic?.rule.executor || current.executor || selection?.executor || (stopOnError ? 'internal' : project.rules?.executor);
       selectedExecutor = executor || '';
       if (!executor) throw new AgentError('请先为任务选择执行器。', 400);
+      if (stopOnError && executor !== 'internal') throw new AgentError('stop_on_error 仅适用于内置执行器。', 400);
       const agent = snapshot.agents?.find(row => row.id === executor);
-      if (selection?.executor && (!agent?.available || agent.canExecute === false))
+      if ((selection?.executor || stopOnError) && (!agent?.available || agent.canExecute === false))
         throw new ExecutorUnavailable(agent?.message || `${executor} 执行环境当前不可用。`, 409);
       const reviewer = current.handoff || (!current.projectHandoffDisabled ? project.rules?.handoff : undefined);
       const beingReview = reviewer?.executor === 'being';
@@ -1186,7 +1198,7 @@ export class WorkNetwork {
       const goalRevision = workGoalRevision(goal);
       const descriptionIncludesTitle = current.description === current.title || current.description.startsWith(current.title + '\n') || workTitleFromMessage(current.description) === current.title;
       const requirements = workTaskRequirements(current);
-      let brief = [!descriptionIncludesTitle && current.title, current.description, requirements, project.rules?.instruction, selection?.instruction].filter(Boolean).join('\n\n');
+      let brief = [!descriptionIncludesTitle && current.title, current.description, requirements, project.rules?.instruction, instruction].filter(Boolean).join('\n\n');
       if (automatic) {
         await this.items.update(endpoint, state => {
           const item = state.items.find(row => row.id === id);
@@ -1247,6 +1259,7 @@ export class WorkNetwork {
       const response = await this.handle(new Request('beings://desktop/api/subagent/tasks', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
         body: JSON.stringify({ brief, workdir, executor, scene_id: sceneId,
+          ...(stopOnError && { stop_on_error: true }),
           modelSelection: !automatic && current.executor === executor ? current.modelSelection : undefined }),
         // A confirmed launch continues if the caller stops waiting for its receipt.
         signal: launch ? AbortSignal.timeout(60_000) : signal,
@@ -1269,7 +1282,7 @@ export class WorkNetwork {
           const status = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
           const reason = await workFailureReason(response.clone());
           await this.saveLaunch(endpoint, id, { ...launch, status, error: reason },
-            automatic ? undefined : { executor, instruction: selection?.instruction });
+            automatic ? undefined : { executor, instruction });
         }
         return response;
       }
@@ -1279,7 +1292,7 @@ export class WorkNetwork {
       return new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
     } catch (error) {
       if (launch) await this.saveLaunch(endpoint, id, { ...launch, status: submitted ? 'unconfirmed' : 'failed', error: (error as Error).message },
-        automatic || (error instanceof AgentError && error.status === 409 && !(error instanceof ExecutorUnavailable)) ? undefined : { executor: selectedExecutor, instruction: selection?.instruction });
+        automatic || (error instanceof AgentError && error.status === 409 && !(error instanceof ExecutorUnavailable)) ? undefined : { executor: selectedExecutor, instruction });
       throw error;
     } finally { this.startingItems.delete(key); }
   }
@@ -1480,7 +1493,7 @@ export class WorkNetwork {
         if (saved && original && original.status !== 'started') {
           Object.assign(original, { status: 'failed', error: '已确认原派发未被执行器接收，可以重试。' });
           queueBlocker(data, { itemId: saved.id, launchId: original.id, title: saved.title, executor: recovery.executor,
-            sceneId: original.sceneId, reason: original.error! });
+            sceneId: original.sceneId, reason: original.error!, instruction: original.instruction ?? data.blockers?.find(row => row.launchId === original.id && row.itemId === saved.id)?.instruction });
           if (saved.dispatch?.id === original.id) saved.dispatch.error = original.error;
         }
         return saved;
@@ -1829,7 +1842,7 @@ export class WorkNetwork {
     if (id === 'recent-artifacts') return this.pagedContext(endpoint, id, JSON.stringify(snapshot.recentArtifacts || []));
     if (id === 'sessions') return this.pagedContext(endpoint, id, JSON.stringify(snapshot.tasks.map(({ userMessage: _message, ...task }) => task)));
     if (id === 'agents') return JSON.stringify(snapshot.agents);
-    const usage = `@work help lists atomic operations, parameters and resource paths. ${workReviewerInstructions} ${workDispatchReply} @work plan 读取对话编排与确认格式；@work progress 读取当前对话的任务、审核与交付。@work attention 读取当前 Being 各项目待审核和已阻塞的任务。@work accept {item_id,resultId,expectedVersion} 验收指定回执。 ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For internal tasks set stop_on_error to true when the user requires stopping on the first tool error or HTTP 413. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","goal_id":"optional"} asks the user to approve the specified existing directory in the client; omit directory to open a folder chooser. If approval is denied or expires, report the directory and wait for the user. Only register directories through the Work client approval flow. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. On a completion callback or a later user query, use @work results <work_id> [<work_id> ...] for the latest result and stage of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Reuse its request when repeating a command. Desktop-submitted native runs publish results through Portal callbacks. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,isolated?,stage,priority,labels,dueDate,parentId}. For independent changes in a Git repository use isolated:true to start from committed HEAD in a task-specific worktree; execution and review share that worktree. Dependent tasks that need unmerged files should share the project directory or integrate branches first; @work update accepts item_id, only the changed fields, and optional expectedVersion. @work run {item_id,executor?,instruction?,request_id?} starts a task and returns a launch receipt immediately. A new round on the same item after a completed run needs a fresh request_id. Reuse that ID on retries of the same launch. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory.';
+    const usage = `@work help lists atomic operations, parameters and resource paths. ${workReviewerInstructions} ${workDispatchReply} @work plan 读取对话编排与确认格式；@work progress 读取当前对话的任务、审核与交付。@work attention 读取当前 Being 各项目待审核和已阻塞的任务。@work accept {item_id,resultId,expectedVersion} 验收指定回执。 ` + '@work agents lists executors and readiness. @work start {"executor":"codex|deepseek|internal","workdir":"absolute project directory","brief":"task"} starts an independent session for work without a goal. For internal tasks set stop_on_error:true on start or create when the user requires stopping on the first tool error or HTTP 413. A run or dispatch can also enable it for that round. For a goal-linked project use @work create and @work run to link the execution to the goal in Work. Dispatch independent tasks in parallel. @work send {"task_id":"id","message":"follow-up"} continues the same native session; @work cancel {"task_id":"id"} stops it. Codex and DeepSeek are independent native gateways. When reporting a specific session, link its title as [task title](beings://work/<complete task_id>); use the actual returned ID. @work goals lists Work goals. @work goal <goal_id> reads the goal, projects, and progress. Use @work create-goal {title,outcome,acceptanceCriteria,status:"active"}, @work update-goal {goal_id,title,outcome,acceptanceCriteria,status,expectedVersion?}, and @work link-project {project_id,goal_id}. @work add-project {"directory":"absolute path","goal_id":"optional"} asks the user to approve the specified existing directory in the client; omit directory to open a folder chooser. If approval is denied or expires, report the directory and wait for the user. Only register directories through the Work client approval flow. Projects can work without a goal. @work projects lists local projects; @work project <project_id> reads a project and its tasks. @work <task_id> reads the full session, including every follow-up, tool input/output, errors and native conversation records. On a completion callback or a later user query, use @work results <work_id> [<work_id> ...] for the latest result and stage of each selected task, or @work results for recent outcomes. Use @work <work_id> for the plan and linked runs. Use @work <task_id> for the latest follow-up and artifacts. If a launch times out, use @work status <work_id> to recover the original dispatch. Reuse its request when repeating a command. Desktop-submitted native runs publish results through Portal callbacks. @work create accepts {title,description,specification,acceptanceCriteria,projectId,executor,isolated?,stop_on_error?,stage,priority,labels,dueDate,parentId}. For independent changes in a Git repository use isolated:true to start from committed HEAD in a task-specific worktree; execution and review share that worktree. Dependent tasks that need unmerged files should share the project directory or integrate branches first; @work update accepts item_id, only the changed fields, and optional expectedVersion. @work run {item_id,executor?,instruction?,request_id?,stop_on_error?} starts a task and returns a launch receipt immediately. A new round on the same item after a completed run needs a fresh request_id. Reuse that ID on retries of the same launch. Work sends the filled task fields. Include relevant goal context or delivery format in instruction when needed for this run. If the task has no executor, choose an available project default or an available suitable executor, and pass its ID to run. @work note or @work artifact accepts {item_id,value}; register the source project file for an artifact. @work <work_id> reads requirements history and linked executions. Each latest result can include goalRevision, planVersion, deliveryVersion and archived files[].path. @work steer {task_id,message} supplements supported running sessions; @work retry {task_id} retries the latest failed run. Verify internal Portal completion callbacks by task_id in the actual inbox; if a source filter only returns old items, recheck without that filter before declaring delivery failed. Ledger callback=sent alone is not proof of receipt. Large histories return an immutable JSON text page; follow next until null, concatenate content by offset to obtain the full context (do not treat the first page as the complete history); portal_subagent_control action=continue continues a finished task in its original directory.';
     if (!id || id === 'projects') return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: id ? undefined : snapshot.items, tasks: id ? undefined : snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage }));
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));
