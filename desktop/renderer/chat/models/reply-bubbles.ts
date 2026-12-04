@@ -46,7 +46,7 @@ export function quietProgressRuns(items: ChatItem[]): Set<string> {
   }));
 }
 
-/** Show activity above its reply, or below the question while waiting. */
+/** Show activity above its reply, or after the question and interim commentary while waiting. */
 export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
   if (!items.some(item => item.kind === 'run' && item.progressMessageId)) return items;
   const messages = new Map<string, Message>();
@@ -71,7 +71,7 @@ export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
   return remaining.flatMap<ChatItem>(item => {
     if (item.kind !== 'message') return [item];
     const runs = activity.get(item) || [];
-    return item.role === 'being' ? [...runs, item] : [item, ...runs];
+    return item.role === 'being' && !item.interim ? [...runs, item] : [item, ...runs];
   });
 }
 
