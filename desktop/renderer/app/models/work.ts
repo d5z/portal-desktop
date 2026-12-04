@@ -43,19 +43,20 @@ export function workThreads(tasks: SceneTask[]) {
     .sort((a, b) => b.tasks.at(-1)!.createdAt - a.tasks.at(-1)!.createdAt);
 }
 
-export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined, threads: ReturnType<typeof workThreads>): WorkItem[] {
+export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined, threads: ReturnType<typeof workThreads>, includeNativeSessions = false): WorkItem[] {
   const items = snapshot?.items || [];
   const hidden = new Set([...items.flatMap(item => item.runIds), ...(snapshot?.hiddenProjectSessionIds || []), ...(snapshot?.removedItemRunIds || [])]);
   const directTasks: WorkItem[] = [];
   for (const thread of threads) {
-    if (!thread.id.startsWith('sub_') || thread.tasks.some(task => hidden.has(task.id))) continue;
+    const native = includeNativeSessions && thread.id.startsWith('agent_');
+    if ((!native && !thread.id.startsWith('sub_')) || thread.tasks.some(task => hidden.has(task.id))) continue;
     const root = thread.tasks.find(task => task.id === thread.id)!;
     // Portal reserves work-<launch UUID> for the Work API, including launches awaiting a receipt.
-    if (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || '')) continue;
+    if (!native && (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || ''))) continue;
     const latest = thread.tasks.at(-1)!;
     const description = root.userMessage || root.brief || '';
-    directTasks.push({ id: root.id, title: workTitleFromMessage(description) || '子智能体任务', description,
-      stage: workSessionStages[latest.status], projectId: root.projectId || '', executor: 'internal', sourceSceneId: root.sceneId,
+    directTasks.push({ id: root.id, title: workTitleFromMessage(description) || (native ? '未命名会话' : '子智能体任务'), description,
+      stage: workSessionStages[latest.status], projectId: root.projectId || '', executor: root.executor || 'internal', sourceSceneId: root.sceneId,
       createdAt: root.createdAt, updatedAt: latest.endedAt || latest.createdAt, runIds: [root.id],
       priority: 'none', labels: [], dueDate: '', parentId: '', notes: [], artifacts: [] });
   }
@@ -269,12 +270,18 @@ export class WorkModel extends Store {
         projectIds: left.projectIds.filter(id => !right.projectIds.includes(id)),
         taskIds: left.taskIds.filter(id => !right.taskIds.includes(id)),
       });
-      await this.workRequest('imports', 'PATCH', { add: difference(selection, original), remove: difference(original, selection) });
+      const add = difference(selection, original);
+      await this.workRequest('imports', 'PATCH', { add, remove: difference(original, selection) });
+      if (endpoint !== this.endpoint) return;
+      await this.refresh({ afterImport: true });
       if (endpoint !== this.endpoint) return;
       this.importing = false;
-      await this.refresh();
       if (this.projectId !== 'unassigned' && !this.projects.some(project => project.id === this.projectId)) this.projectId = '';
       if (!this.selected) this.select('');
+      if (!add.taskIds.length) return '同步范围已更新。';
+      const synced = this.snapshot?.tasks.filter(task => add.taskIds.includes(task.id)).length || 0;
+      return synced === add.taskIds.length ? `已同步 ${synced} 个会话，可在所属项目中查看。`
+        : `已读取 ${synced} / ${add.taskIds.length} 个新增会话，请检查执行器连接。`;
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importSaving = false; this.changed(); } }
   }
@@ -315,8 +322,8 @@ export class WorkModel extends Store {
     } catch (error) { if (endpoint === this.endpoint) throw error; }
     finally { if (endpoint === this.endpoint) { this.addingProject = false; this.changed(); } }
   }
-  async refresh({ session = false } = {}) {
-    if (!this.endpoint || (session && this.refreshingSession)) return;
+  async refresh({ session = false, afterImport = false } = {}) {
+    if (!this.endpoint || (session && this.refreshingSession) || (this.importSaving && !afterImport)) return;
     const endpoint = this.endpoint;
     const revision = ++this.requestRevision;
     if (session) { this.refreshingSession = true; this.error = ''; this.syncError = ''; }
@@ -338,7 +345,7 @@ export class WorkModel extends Store {
         latest.createdAt !== prior.createdAt || latest.turns !== prior.turns || workActive(latest) || latest.status === 'unknown')))) await this.loadDetails(session);
     } catch (error) {
       if (revision !== this.requestRevision) return;
-      if (session) throw error;
+      if (session || afterImport) throw error;
       this.syncError = (error as Error).message;
     } finally {
       if (revision === this.requestRevision) this.loading = false;
@@ -401,11 +408,18 @@ export class WorkModel extends Store {
     }
     return item;
   }
-  async deleteItem(id: string) {
+  async deleteEntry(kind: 'project' | 'goal' | 'item', id: string, removeRelated: boolean) {
     const endpoint = this.endpoint;
-    await this.workRequest(`items/${id}`, 'DELETE');
+    const resource = kind === 'project' ? 'projects' : kind === 'goal' ? 'goals' : 'items';
+    const query = removeRelated ? (kind === 'goal' ? '?deleteProjects=true' : kind === 'project' ? '?deleteTasks=true' : '') : '';
+    await this.workRequest(`${resource}/${id}${query}`, 'DELETE', undefined, kind === 'project' ? 'subagent' : 'work');
     if (endpoint !== this.endpoint) return;
-    if (this.itemId === id) this.openPanel('items');
+    if (kind === 'goal' && this.goalId === id && this.panel === 'goals') this.openGoals();
+    if (kind === 'project') {
+      if (this.overview.projectId === id) this.overview.projectId = '';
+      if (this.projectId === id || (removeRelated && this.item?.projectId === id)) this.selectProject('');
+    }
+    if (kind === 'item' && this.itemId === id) this.openPanel('items');
     await this.refresh();
   }
   createItem(defaults: Partial<WorkItemFields> = {}) {

@@ -375,13 +375,16 @@
     color: var(--text-muted, var(--secondary));
   }
 }
+.plan[data-inline='true'],
+.confirmation:not([data-work-confirmation]) {
+  margin-block: var(--space-lg);
+}
 .plan[data-inline='true'] {
   --inline-plan-radius: var(--radius-lg);
 
   width: 100%;
   box-sizing: border-box;
   container-type: inline-size;
-  margin-block: 16px;
   border: 1px solid var(--border);
   border-radius: var(--inline-plan-radius);
   padding: 16px clamp(12px, 2.5%, 20px) 0;

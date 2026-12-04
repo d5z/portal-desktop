@@ -21,6 +21,9 @@ export interface WorkData {
   splits?: WorkSplitRecord[];
   blockers?: WorkBlocker[];
   goals?: WorkGoal[];
+  // Commit removals with their tasks before the next project or import refresh.
+  removedGoalIds?: string[];
+  removedProjects?: Array<{ id: string; directory: string }>;
   items: WorkItem[];
   results: WorkResult[];
   pending: PendingWorkResult[];
@@ -207,6 +210,8 @@ export class WorkItems {
   }
   create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource']) {
     return this.update(endpoint, data => {
+      if (data.removedProjects?.some(project => project.id === fields.projectId))
+        throw new AgentError('项目已删除，请重新选择项目。', 409);
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
       const now = Date.now();

@@ -5,7 +5,7 @@ import { WorkExecutorMark } from './work-executor-mark';
 import { WorkStageMark } from './work-stage-mark';
 import styles from './work.module.scss';
 
-export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true, ...button }: {
+export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true, children, ...button }: {
   item: WorkItem; rules?: WorkProjectRules; parentTitle?: string; notice?: string; showStage?: boolean;
 } & ComponentProps<'button'>) {
   const { worker, review, executor } = workTaskOwner(item, rules);
@@ -23,5 +23,6 @@ export function WorkTaskRow({ item, rules, parentTitle, notice, showStage = true
       </span>}
       {showStage && <span className={styles.taskRowStage}><WorkStateText value={workStages[item.stage]} /></span>}
     </button>
+    {children}
   </li>;
 }

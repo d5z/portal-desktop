@@ -5,7 +5,7 @@ import type { WorkImportCatalog } from '../../../shared/types';
 import { Icon } from '../../shared/icons/icon';
 import styles from './work.module.scss';
 
-export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkImportCatalog }) {
+export function WorkImports({ work, catalog, onSynced }: { work: WorkModel; catalog: WorkImportCatalog; onSynced: (message: string) => void }) {
   const [projectIds, setProjectIds] = useState(() => new Set(catalog.projectIds));
   const [taskIds, setTaskIds] = useState(() => new Set(catalog.taskIds));
   const [query, setQuery] = useState('');
@@ -69,7 +69,7 @@ export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkI
           const checked = (!group.directory || projectIds.has(group.id)) && selected === group.tasks.length;
           return <section key={group.id} className={styles.importGroup} aria-label={`${group.executor} ${group.name}`}>
             <label className={styles.importProject}><input type="checkbox" checked={checked} ref={el => { if (el) el.indeterminate = !checked && (selected > 0 || projectIds.has(group.id)); }} onChange={event => change(group.directory ? [group.id] : [], group.tasks.map(task => task.id), event.target.checked)} /><Icon name="lucide-folder" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /><span><strong>{group.name}</strong><small>{group.directory || group.executor}</small></span><span>{group.executor === 'codex' ? 'Codex' : 'DeepSeek'} · {selected}/{group.tasks.length}</span></label>
-            {group.tasks.slice(0, expanded[group.id] || 60).map(task => <label key={task.id} className={styles.importTask}><input type="checkbox" checked={taskIds.has(task.id)} onChange={event => change(event.target.checked && group.directory ? [group.id] : [], [task.id], event.target.checked)} /><span title={task.brief}>{task.brief || '未命名会话'}</span><time>{new Date(task.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</time></label>)}
+            {group.tasks.slice(0, expanded[group.id] || 60).map(task => <label key={task.id} className={styles.importTask}><input type="checkbox" checked={taskIds.has(task.id)} onChange={event => change([], [task.id], event.target.checked)} /><span title={task.brief}>{task.brief || '未命名会话'}</span><time>{new Date(task.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</time></label>)}
             {group.tasks.length > (expanded[group.id] || 60) && <button className={styles.showMore} onClick={() => setExpanded(current => ({ ...current, [group.id]: (current[group.id] || 60) + 60 }))}>显示更多会话（还有 {group.tasks.length - (expanded[group.id] || 60)} 个）</button>}
             {!group.tasks.length && <p className={styles.projectEmpty}>项目中暂无会话</p>}
           </section>;
@@ -79,7 +79,10 @@ export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkI
     <footer className={styles.importFooter}>
       <span aria-live="polite">{removing ? `将从事项移出 ${removedProjects} 个项目、${removedTasks} 个会话`
         : `已选择 ${catalog.projects.filter(project => projectIds.has(project.id)).length} 个项目、${selectedCount} 个会话`}</span>
-      <button className={styles.primaryButton} disabled={work.importSaving} onClick={() => void work.saveImports({ projectIds: [...projectIds], taskIds: [...taskIds] })}>
+      <button className={styles.primaryButton} disabled={work.importSaving} onClick={async () => {
+        const message = await work.saveImports({ projectIds: [...projectIds], taskIds: [...taskIds] });
+        if (message) onSynced(message);
+      }}>
         {work.importSaving ? '正在同步…' : removing ? '同步并移出' : '同步所选内容'}
       </button>
     </footer>

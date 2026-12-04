@@ -40,6 +40,11 @@ import styles from './work.module.scss';
 const filters = [['all', '全部会话'], ['active', '进行中'], ['attention', '需关注'], ['done', '已完成']] as const;
 const DEFAULT_SIDEBAR_WIDTH = 232;
 type WorkMenuAction = { label: string; icon: IconName; run: () => void; danger?: boolean };
+const deleteCopy = {
+  project: { label: '项目', detail: '执行会话、交付记录和本地文件会保留。' },
+  goal: { label: '目标', detail: '执行会话、交付记录和本地文件会保留。' },
+  item: { label: '任务', detail: '任务将从项目和任务列表移除。关联的执行会话、回执和文件会保留。' },
+};
 const beingTaskActions = {
   backlog: { label: '让 Being 梳理任务', draft: (task: string) => `帮我理一理 ${task} 要做什么，做到什么样就算好。` },
   todo: { label: '让 Being 安排执行', draft: (task: string) => `开始做 ${task} 吧。` },
@@ -191,7 +196,8 @@ export function Work({ app }: { app: AppModel }) {
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
   const sharingItem = sharing?.endpoint === work.endpoint ? work.snapshot?.items?.find(item => item.id === sharing.itemId) : undefined;
   const allThreads = work.threads;
-  const listedTasks = useMemo(() => workTaskList(work.snapshot, allThreads), [work.snapshot, allThreads]);
+  const projectEntries = useMemo(() => workTaskList(work.snapshot, allThreads, true), [work.snapshot, allThreads]);
+  const listedTasks = useMemo(() => projectEntries.filter(row => !row.id.startsWith('agent_')), [projectEntries]);
   const selected = work.selected;
   const selectedItem = work.item;
   const selectedProjectId = selectedItem ? selectedItem.projectId || 'unassigned' : selected ? selected.tasks[0].projectId || 'unassigned' : '';
@@ -237,11 +243,25 @@ export function Work({ app }: { app: AppModel }) {
   };
   const endpoint = app.snapshot?.settings.endpoint || '';
   const menuRef = useRef<HTMLDivElement>(null);
-  const [contextMenu, setContextMenu] = useState<{ label: string; title: string; actions: WorkMenuAction[]; opener: HTMLButtonElement; x: number; y: number }>();
-  const [deleting, setDeleting] = useState<{ item: WorkItem; endpoint: string }>();
+  const [contextMenu, setContextMenu] = useState<{ label: string; title: string; actions: WorkMenuAction[]; opener: HTMLButtonElement; x: number; y: number; openedAt: number }>();
+  const [deleting, setDeleting] = useState<{ kind: keyof typeof deleteCopy; id: string; title: string; endpoint: string; removeRelated: boolean }>();
+  const deletion = deleting && deleteCopy[deleting.kind];
+  const linkedProjects = deleting?.kind === 'goal' ? work.projects.filter(project => project.goalId === deleting.id) : [];
+  const relatedProjectIds = new Set(deleting?.kind === 'project' ? [deleting.id] : linkedProjects.map(project => project.id));
+  const relatedTaskCount = relatedProjectIds.size ? work.snapshot?.items?.filter(item => relatedProjectIds.has(item.projectId)).length || 0 : 0;
+  const deleteOption = linkedProjects.length ? '同时删除关联的项目和任务' : relatedTaskCount ? '同时删除项目下的任务' : '';
+  const deleteImpact = linkedProjects.length
+    ? deleting?.removeRelated
+      ? `${linkedProjects.length} 个关联项目和 ${relatedTaskCount} 项任务也将删除。`
+      : `${linkedProjects.length} 个关联项目会解除关联，项目和任务会保留。`
+    : relatedTaskCount && (deleting?.removeRelated
+      ? `${relatedTaskCount} 项任务也将删除。` : `${relatedTaskCount} 项任务将移到「未分配项目」。`);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  useMenuDismiss(!!contextMenu, menuRef, () => setContextMenu(undefined), () => setContextMenu(undefined));
+  useMenuDismiss(!!contextMenu, menuRef, () => setContextMenu(undefined), event => {
+    // A scroll that exposed the row can reach its listeners after the menu opens.
+    if (contextMenu && event.timeStamp > contextMenu.openedAt && event.target !== menuRef.current) setContextMenu(undefined);
+  });
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu || !contextMenu) return;
@@ -255,7 +275,8 @@ export function Work({ app }: { app: AppModel }) {
       event.stopPropagation();
       const opener = event.currentTarget;
       const bounds = opener.getBoundingClientRect();
-      setContextMenu({ label, title, actions: actions(), opener, x: 'clientX' in event ? event.clientX : bounds.left, y: 'clientY' in event ? event.clientY : bounds.bottom });
+      setContextMenu({ label, title, actions: actions(), opener, openedAt: event.timeStamp,
+        x: 'clientX' in event ? event.clientX : bounds.left, y: 'clientY' in event ? event.clientY : bounds.bottom });
     };
     return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': shortcutAria(shortcuts.context.keys), onContextMenu: open,
       onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -266,16 +287,35 @@ export function Work({ app }: { app: AppModel }) {
     await app.api.copyText(value);
     app.toast(`${label}已复制`, true);
   });
+  const confirmDelete = (kind: keyof typeof deleteCopy, id: string, title: string) => {
+    setDeleteError('');
+    setDeleting({ kind, id, title, endpoint, removeRelated: false });
+  };
+  const projectMenuProps = (project: WorkProject, toggle?: { expanded: boolean; run: () => void }) =>
+    menuProps('项目操作', project.name, () => {
+      const open = () => work.selectProject(project.id);
+      const actions: WorkMenuAction[] = [
+        { label: '打开项目', icon: 'lucide-folder', run: () => navigateSidebar(open) },
+        { label: '新建任务', icon: 'chat-plus', run: () => navigateSidebar(() => { open(); work.createItem(); }) },
+      ];
+      if (toggle) actions.push({ label: toggle.expanded ? '收起项目' : '展开项目',
+        icon: toggle.expanded ? 'chat-chevron-right' : 'chat-chevron-down', run: toggle.run });
+      if (project.directory) actions.push({ label: '复制项目路径', icon: 'chat-copy', run: () => copy(project.directory, '项目路径') });
+      if (project.id !== 'unassigned') actions.push({ label: '删除项目', icon: 'lucide-trash', danger: true,
+        run: () => confirmDelete('project', project.id, project.name) });
+      return actions;
+    });
+  const goalMenuProps = (goal: WorkGoal) => menuProps('目标操作', goal.title, () => [
+    { label: '打开目标', icon: 'rail-goal', run: () => work.openGoals(goal.id) },
+    { label: '删除目标', icon: 'lucide-trash', danger: true, run: () => confirmDelete('goal', goal.id, goal.title) },
+  ]);
   const taskMenuProps = (item: WorkItem) => menuProps('任务操作', item.title, () => [
     { label: '查看任务详情', icon: 'chat-external-link', run: () => navigateSidebar(() => work.select(item.id)) },
     { label: beingTaskActions[item.stage].label, icon: 'rail-chat', run: () => void app.run(() => discussItem(item)) },
     { label: '分享状态给其他 Being', icon: 'rail-mail', run: () => setSharing({ itemId: item.id, endpoint }) },
     { label: '复制链接', icon: 'chat-copy', run: () => copy(`beings://work/${item.id}`, '任务链接') },
     { label: '复制任务 ID', icon: 'chat-copy', run: () => copy(item.id, '任务 ID') },
-    { label: '删除任务', icon: 'lucide-trash', danger: true, run: () => {
-      setDeleteError('');
-      setDeleting({ item, endpoint });
-    } },
+    { label: '删除任务', icon: 'lucide-trash', danger: true, run: () => confirmDelete('item', item.id, item.title) },
   ]);
   const sessionMenuProps = (id: string, title: string) => menuProps('会话操作', title, () => [
     { label: '打开执行记录', icon: 'chat-external-link', run: () => navigateSidebar(() => work.select(id)) },
@@ -283,14 +323,14 @@ export function Work({ app }: { app: AppModel }) {
     { label: '复制会话 ID', icon: 'chat-copy', run: () => copy(id, '会话 ID') },
   ]);
 
-  async function deleteTask() {
+  async function deleteEntry() {
     if (!deleting || deleting.endpoint !== endpoint || deleteBusy) return;
     setDeleteBusy(true);
     setDeleteError('');
     try {
-      await work.deleteItem(deleting.item.id);
+      await work.deleteEntry(deleting.kind, deleting.id, !!deleteOption && deleting.removeRelated);
       setDeleting(undefined);
-      headingRef.current?.focus({ preventScroll: true });
+      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
     } catch (error) { setDeleteError((error as Error).message); }
     finally { setDeleteBusy(false); }
   }
@@ -304,7 +344,7 @@ export function Work({ app }: { app: AppModel }) {
   const threads = useMemo(() => allThreads.filter(thread => !work.projectId || (work.projectId === 'unassigned' ? !thread.tasks[0].projectId : thread.tasks[0].projectId === work.projectId)), [allThreads, work.projectId]);
   const project = work.project;
   const navigationError = work.snapshot && !work.loading && work.selectedId && !selected ? '此事项会话不存在或未同步，请通过「导入 / 同步」检查。' : '';
-  const projectGroups = useMemo(() => groupProjectTasks(work.projects, listedTasks), [work.projects, listedTasks]);
+  const projectGroups = useMemo(() => groupProjectTasks(work.projects, projectEntries), [work.projects, projectEntries]);
   const goalProjects = useMemo(() => goalView ? groupProjectTasks(work.projects, work.snapshot?.items || []) : [], [goalView, work.projects, work.snapshot?.items]);
   const latest = selected?.tasks.at(-1);
   const groups = useMemo(() => filters.slice(1).map(([key, label]) => ({ key, label, threads: threads.filter(thread => {
@@ -485,7 +525,7 @@ export function Work({ app }: { app: AppModel }) {
           <Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />
           {work.creating && work.draftProjects.length > 0 ? <select aria-label="会话项目" value={currentProject?.id || ''} disabled={work.sending} onChange={event => work.selectDraftProject(event.target.value)}>
             {!currentProject && <option value="" disabled>选择项目</option>}{work.draftProjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-            : <span title={currentProject?.directory || latest?.workdir}>{currentProject?.name || (work.creating ? '尚未选择项目' : '未分配项目')}</span>}
+            : <span>{currentProject?.name || (work.creating ? '尚未选择项目' : '未分配项目')}</span>}
           {!work.creating && latest && <span className={styles.sessionState} role="status" aria-label="运行状态"><StatusIcon status={latest.status} />{workStatus[latest.status]}</span>}
           {work.creating && <IconButton label="添加项目目录" disabled={work.addingProject || work.sending} onClick={() => void work.addProject(app.api).catch(app.toastError)}><Icon name="chat-plus" width="15" height="15" /></IconButton>}
         </div>
@@ -628,6 +668,9 @@ export function Work({ app }: { app: AppModel }) {
               <Icon name="chat-file" width="16" height="16" strokeWidth="1.5" />最近产物
             </button>}
             {work.panel !== 'results' && <button type="button" onClick={() => navigateSidebar(() => work.openPanel('results'))}><Icon name="rail-mail" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />工作结果{unread > 0 && <small>{unread} 未读</small>}</button>}
+            {taskOverview && project && <button type="button" data-danger aria-haspopup="dialog" onClick={() => confirmDelete('project', project.id, project.name)}>
+              <Icon name="lucide-trash" width="16" height="16" />删除项目
+            </button>}
             <div className={styles.menuTools}>
               <button type="button" onClick={openCanvas}><Icon name="composer-subagent" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />任务编排</button>
               <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}><Icon name="chat-download" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />导入 / 同步</button>
@@ -668,7 +711,8 @@ export function Work({ app }: { app: AppModel }) {
             </IconButton>
           </nav>
           <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedItem?.id || selected?.id}
-            adding={work.addingProject} add={() => void work.addProject(app.api).catch(app.toastError)}
+            adding={work.addingProject} add={() => void work.addProject(app.api).catch(app.toastError)} projectMenu={projectMenuProps}
+            taskMenu={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
             selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
         </div>
         <PanelResizeHandle panel={sidebarRef} label="调整事项侧栏宽度" edge="right" width={sidebarWidth} onResize={resizeSidebar}
@@ -681,14 +725,17 @@ export function Work({ app }: { app: AppModel }) {
           : goalView ? <WorkGoalsPanel openSource={openSource} key={work.endpoint + work.goalId} work={work} projects={goalProjects}
             beingId={beingId} beingName={town.displayName?.trim() || beingId || 'Being'}
             addDirectory={goalId => void work.addProject(app.api, goalId).catch(app.toastError)} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
-            delegate={project => void delegate(project)} toastError={app.toastError}>{attention}</WorkGoalsPanel>
+            delegate={project => void delegate(project)} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)}
+            goalMenu={goalMenuProps} projectMenu={projectMenuProps} taskMenu={taskMenuProps} deleteGoal={goal => confirmDelete('goal', goal.id, goal.title)}
+            toastError={app.toastError}>{attention}</WorkGoalsPanel>
           : artifactsView && !work.importing ? <WorkArtifactsPanel artifacts={artifacts} tasks={work.snapshot?.tasks || []}
             openSource={(taskId, resultId) => work.select(taskId, resultId)} />
           : managing ? <div className={styles.sessionLayout}>
           {managedChat && sessionChat}
-          <WorkItemsPanel openSource={openSource} key={work.endpoint} work={work} listedTasks={listedTasks} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
+          <WorkItemsPanel openSource={openSource} key={work.endpoint} work={work} listedTasks={work.projectId ? projectEntries : listedTasks} sceneId={sceneId} copyDirectory={directory => copy(directory, '工作树目录')}
             beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
-            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={row => row.id.startsWith('sub_') ? sessionMenuProps(row.id, row.title) : taskMenuProps(row)}
+            plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
+            deleteTask={item => confirmDelete('item', item.id, item.title)}
             shareStatus={item => setSharing({ itemId: item.id, endpoint })}
             draftRework={(threadId, message) => {
               const draft = work.drafts[threadId] || '';
@@ -698,7 +745,7 @@ export function Work({ app }: { app: AppModel }) {
               requestAnimationFrame(() => composerRef.current?.focus());
             }}
             inConversation={managedChat} showDetails={showTaskDetails} closeDetails={() => setDetailsItemId('')} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url)} />
-        </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>
+        </div> : work.importing ? work.importCatalog ? <WorkImports key={work.endpoint} work={work} catalog={work.importCatalog} onSynced={app.toast} /> : <div className={styles.empty}><h2>{work.importLoading ? '正在读取同步清单…' : '无法读取同步清单'}</h2>{work.importError && <p role="alert">{work.importError}</p>}<button onClick={() => navigateSidebar(() => void work.openImports())} disabled={work.importLoading}>重试</button><button onClick={() => { work.importing = false; work.changed(); }}>返回</button></div> : !work.creating && (!selected || !latest) ? <div className={styles.overview}>
           {project && <p className={styles.overviewDirectory}><Icon name="lucide-folder" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />{project.directory}</p>}
           <div className={styles.sessionFilters}>
             <label className={styles.searchField}>
@@ -783,14 +830,21 @@ export function Work({ app }: { app: AppModel }) {
       }}><Icon name={action.icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{action.label}</button>)}
     </div>, document.body)}
     <Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
-      aria-labelledby="work-delete-title" onClose={() => setDeleting(undefined)}>
-      <h2 id="work-delete-title">删除任务？</h2>
-      <p className="utility-subtitle">「{deleting?.item.title}」将从项目和任务列表移除。关联的执行会话、回执和文件会保留。</p>
-      {deleting && work.snapshot?.items?.some(row => row.parentId === deleting.item.id) && <p className="utility-subtitle">子任务将移到上一级。</p>}
+      aria-labelledby="work-delete-title" aria-describedby="work-delete-description" onClose={() => setDeleting(undefined)}>
+      <h2 id="work-delete-title">删除{deletion?.label}？</h2>
+      <p id="work-delete-description" className="utility-subtitle">
+        删除「{deleting?.title}」后，{deleteImpact || ''}{deletion?.detail}
+      </p>
+      {deleteOption && <label className={styles.deleteOption}>
+        <input type="checkbox" checked={deleting?.removeRelated} disabled={deleteBusy}
+          onChange={event => { if (deleting) setDeleting({ ...deleting, removeRelated: event.target.checked }); }} />
+        {deleteOption}
+      </label>}
+      {deleting?.kind === 'item' && work.snapshot?.items?.some(row => row.parentId === deleting.id) && <p className="utility-subtitle">子任务将移到上一级。</p>}
       {deleteError && <p className={styles.itemError} role="alert">{deleteError}</p>}
       <div className={styles.deleteActions}>
         <button type="button" className={styles.secondaryButton} autoFocus disabled={deleteBusy} onClick={() => setDeleting(undefined)}>取消</button>
-        <button type="button" className={`${styles.secondaryButton} ${styles.deleteTask}`} disabled={deleteBusy} onClick={() => void deleteTask()}>{deleteBusy ? '删除中…' : '确认删除'}</button>
+        <button type="button" className={`${styles.secondaryButton} ${styles.deleteTask}`} disabled={deleteBusy} onClick={() => void deleteEntry()}>{deleteBusy ? '删除中…' : '确认删除'}</button>
       </div>
     </Dialog>
   </div>;

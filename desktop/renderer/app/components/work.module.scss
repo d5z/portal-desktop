@@ -497,6 +497,10 @@
     border-radius: var(--radius-compact);
     color: var(--text);
     font-size: var(--font-sm);
+
+    &[data-danger] {
+      color: var(--error);
+    }
   }
   small {
     margin-inline-start: auto;
@@ -559,10 +563,6 @@
   button {
     background: transparent;
 
-    &[data-danger] {
-      color: var(--error);
-    }
-
     &:hover,
     &:focus-visible {
       background: var(--hover);
@@ -596,6 +596,21 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+.deleteOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 32px;
+  margin-top: 8px;
+  font-size: var(--font-sm);
+  cursor: pointer;
+
+  input {
+    appearance: auto;
+    accent-color: var(--accent);
+  }
 }
 .work .deleteTask {
   color: var(--error);
@@ -1761,6 +1776,13 @@
     color: var(--secondary);
   }
 }
+.goalPanel:has(> .goalContent[data-home='true']) {
+  padding-inline: max(4px, calc(var(--work-inset) - 12px));
+}
+.goalPanel:has(> .goalContent > .goalOverview) {
+  padding-inline: max(8px, calc(var(--work-inset) - 8px));
+  scrollbar-gutter: stable;
+}
 .goalContent {
   display: grid;
   gap: 28px;
@@ -1768,13 +1790,14 @@
   max-width: 1120px;
   margin-inline: auto;
 
+  &[data-home='true'] {
+    max-width: 1144px;
+    padding-inline: 12px;
+  }
   &:has(> .goalOverview) {
-    max-width: 920px;
+    max-width: 880px;
     gap: 0;
-    border: 1px solid var(--work-divider);
-    border-radius: var(--work-panel-radius);
-    background: var(--bg);
-    box-shadow: var(--work-elevation);
+    padding-inline: 8px;
   }
   > .collectionHeading {
     margin-bottom: 0;
@@ -2015,9 +2038,14 @@
 }
 .goalOverview {
   min-width: 0;
-  padding: clamp(16px, 3cqi, 28px);
+  padding: 4px 0 22px;
   border-bottom: 1px solid var(--work-divider);
+
   .goalPill {
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--work-divider);
     white-space: normal;
   }
 }
@@ -2032,6 +2060,10 @@
   line-height: 1.3;
   letter-spacing: -0.02em;
   text-wrap: balance;
+}
+.goalIdentityActions {
+  display: flex;
+  gap: 4px;
 }
 .goalGlyph,
 .goalPill,
@@ -2228,25 +2260,42 @@
   padding: 0;
   list-style: none;
   > li {
+    padding-block: 3px;
     border-bottom: 1px solid var(--work-divider);
+  }
+  > li:has(> .goalListRow:hover:enabled),
+  > li:has(+ li > .goalListRow:hover:enabled) {
+    border-bottom-color: transparent;
   }
 }
 .goalPanel .goalListRow {
   display: grid;
-  width: 100%;
+  width: calc(100% + 24px);
+  max-width: none;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 10px 16px;
-  padding: 16px 0;
+  margin-inline: -12px;
+  padding: 13px 12px;
   border: 0;
   border-radius: var(--work-control-radius);
   background: transparent;
   text-align: start;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: background-color 140ms ease;
+  }
   &:focus-visible {
     outline-offset: -2px;
   }
   &:hover:enabled {
-    background: var(--work-subtle-surface);
+    background: var(--hover);
+  }
+  &:active:enabled {
+    background: var(--pressed);
+  }
+  &:is(:hover, :active):enabled > .goalPill {
+    background: var(--selection-face);
+    box-shadow: inset 0 0 0 1px var(--work-divider);
   }
   > .goalPill {
     grid-area: 1 / 2;
@@ -2331,28 +2380,52 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 4px 8px;
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--work-divider);
+  padding: 6px 8px;
+  border: 1px solid var(--work-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: 0 1px 2px light-dark(#20243b06, #0003);
 
+  &:has(> .taskList) {
+    padding-bottom: 0;
+  }
   > span {
     color: var(--secondary);
     font-size: var(--font-xs);
     font-variant-numeric: tabular-nums;
   }
+  > button:last-of-type {
+    min-height: 28px;
+    padding: 4px 8px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+
+    &:hover:enabled {
+      background: var(--hover);
+      color: var(--text);
+    }
+  }
 }
 .goalPanel .goalRowTitle {
   display: inline-flex;
+  justify-self: start;
   min-width: 0;
+  min-height: 30px;
   align-items: center;
-  gap: 6px;
-  padding-inline: 8px;
+  gap: 7px;
+  padding: 4px 6px;
   border: 0;
   background: transparent;
+  font-size: var(--font-ui);
+  font-weight: 600;
   text-align: left;
   overflow-wrap: anywhere;
 
   svg {
     flex: none;
+    color: var(--secondary);
   }
   span {
     min-width: 0;
@@ -2363,7 +2436,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     > span {
       grid-area: 2 / 1;
-      padding-inline-start: 30px;
+      padding-inline-start: 29px;
     }
     > button:last-of-type {
       grid-area: 1 / 2 / span 2;
@@ -2371,7 +2444,11 @@
   }
 }
 .goalAttach {
-  margin-top: 12px;
+  margin-top: 14px;
+
+  :is(select, button) {
+    min-height: 32px;
+  }
 }
 .goalAttach select {
   max-width: min(250px, 100%);
@@ -2696,23 +2773,34 @@
   }
 }
 .itemRunNotice {
-  margin-top: 8px;
+  margin-inline: 8px;
+  margin-top: 0;
+  padding-block: var(--space-md);
+  border-bottom: 1px solid var(--work-divider);
   color: var(--secondary);
 
   p {
     margin: 0;
   }
 }
+.itemsPanel:has(> .itemDetail) {
+  padding-inline: max(8px, calc(var(--work-inset) - 8px));
+}
 .itemsPanel[data-conversation='true'] {
   flex: 0 0 min(336px, 44%);
   padding: 12px 14px 16px;
   border-inline-start: 1px solid var(--work-divider);
   background: color-mix(in srgb, var(--surface) 34%, var(--bg));
+
+  &:has(> .itemDetail) {
+    padding-inline: 6px;
+  }
 }
 .taskSummary {
   display: grid;
-  gap: var(--space-sm);
-  padding-bottom: var(--space-lg);
+  gap: var(--space-md);
+  margin-inline: 8px;
+  padding-bottom: 20px;
   border-bottom: 1px solid var(--work-divider);
 
   h2 {
@@ -2722,6 +2810,17 @@
     letter-spacing: -0.025em;
     overflow-wrap: anywhere;
     text-wrap: balance;
+  }
+}
+.itemDetailLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin-inline: 8px;
+  margin-top: 20px;
+
+  &:has(> .detailTools:first-child) {
+    margin-top: 0;
   }
 }
 @container task-detail (min-width: 440px) {
@@ -2734,31 +2833,38 @@
     font-size: var(--font-display);
   }
 }
-.itemDetailLayout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
-  margin-top: var(--space-lg);
-}
 .detailTools {
-  border-block-start: 1px solid var(--work-divider);
+  position: relative;
+  margin-inline: -8px;
+
+  &:not(:first-child)::before,
+  > * + *::before {
+    position: absolute;
+    inset: 0 8px auto;
+    border-block-start: 1px solid var(--work-divider);
+    content: '';
+    pointer-events: none;
+  }
   > * {
+    position: relative;
     min-width: 0;
     margin-block: 0;
-    padding-block: 0;
+    padding: 4px 8px;
     border: 0;
   }
-
-  > * + * {
-    border-block-start: 1px solid var(--work-divider);
-  }
-  > [open] {
-    padding-bottom: var(--space-md);
+  > :is([open], [data-state='open']) {
+    padding-bottom: var(--space-lg);
   }
   > details > summary,
   .addArtifact > summary {
-    min-height: 40px;
-    padding-inline: 0;
+    min-height: 38px;
+    margin-inline: -8px;
+    padding: 7px 8px;
+    font-size: var(--font-sm);
+    font-weight: 500;
+  }
+  > details[open] > summary {
+    color: var(--text);
   }
 }
 @container (max-width: 340px) {
@@ -2835,9 +2941,6 @@
 }
 .itemPlan {
   min-width: 0;
-  .resultRow:last-child {
-    border-block-end: 0;
-  }
 
   > header {
     display: flex;
@@ -2868,12 +2971,15 @@
 
   button {
     display: flex;
-    width: 100%;
-    min-height: 32px;
+    width: calc(100% + 16px);
+    max-width: none;
+    min-height: 38px;
     align-items: center;
     gap: var(--space-sm);
-    padding: 0;
+    margin-inline: -8px;
+    padding: 7px 8px;
     border: 0;
+    border-radius: var(--radius-compact);
     background: transparent;
     text-align: start;
     font-size: var(--font-md);
@@ -3124,10 +3230,13 @@ details[open] > .detailDisclosure > svg:last-child {
     white-space: nowrap;
   }
 }
+.itemProperties > section {
+  margin-top: 4px;
+}
 .itemAutomation {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-block-start: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 6px;
+  border-block-start: 1px solid var(--work-divider);
 
   > details:last-child {
     border-block-end: 0;
@@ -3505,7 +3614,7 @@ details[open] > .detailDisclosure > svg:last-child {
     color: var(--secondary);
   }
 }
-.itemsPanel .taskList button {
+.itemsPanel .taskList > li > button {
   display: grid;
   width: 100%;
   min-height: 48px;
@@ -3571,7 +3680,6 @@ details[open] > .detailDisclosure > svg:last-child {
   font-size: var(--font-sm);
   white-space: nowrap;
 }
-.goalProjectRow > .taskList,
 .projectTaskGroup .taskList {
   margin-inline-start: 16px;
   padding-inline-start: 6px;
@@ -3579,6 +3687,20 @@ details[open] > .detailDisclosure > svg:last-child {
 }
 .goalProjectRow > .taskList {
   grid-column: 1 / -1;
+  margin: 4px -8px 0;
+  padding: 0;
+  border-top: 1px solid var(--work-divider);
+
+  > li > button {
+    padding: 11px 14px;
+    border-radius: 0;
+  }
+  > li:last-child:not(:has(> div)) > button {
+    border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+  }
+  > li[data-task-stage='done']:has(> div) .taskListName strong {
+    color: var(--text);
+  }
 }
 .taskListExecutor {
   display: flex;
@@ -3591,7 +3713,7 @@ details[open] > .detailDisclosure > svg:last-child {
   overflow-wrap: anywhere;
 }
 @container (max-width: 440px) {
-  .itemsPanel .taskList button {
+  .itemsPanel .taskList > li > button {
     grid-template-columns: 16px auto minmax(0, 1fr);
     align-items: center;
     gap: 4px 8px;
@@ -3613,18 +3735,33 @@ details[open] > .detailDisclosure > svg:last-child {
     }
   }
 }
+@container (max-width: 340px) {
+  .goalProjectRow > .taskList > li > button .taskListExecutor {
+    grid-area: 3 / 2 / auto / -1;
+  }
+}
 .resultRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
 
+  & + & {
+    border-top: 1px solid var(--work-divider);
+  }
   button {
+    margin-inline-start: -8px;
+    padding: 4px 8px;
     border-color: transparent;
+    background: transparent;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+  button:disabled {
+    opacity: 1;
+    color: var(--secondary);
   }
   span {
     color: var(--secondary);
@@ -3785,20 +3922,25 @@ details[open] > .detailDisclosure > svg:last-child {
     -webkit-line-clamp: 2;
   }
 }
-.inlineItemForm {
-  margin: 10px 0 0;
+.itemsPanel .inlineItemForm {
+  margin: 8px 0 0;
 
   input {
     flex: 1;
     min-width: 0;
+    min-height: 34px;
+    padding: 6px 11px;
+    background: var(--bg);
   }
   button {
     flex-shrink: 0;
+    min-height: 34px;
+    padding: 6px 12px;
   }
 }
 .automationRule {
   padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--work-divider);
 
   summary {
     cursor: pointer;
@@ -4439,49 +4581,35 @@ button.orchestrationLabel {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin-block: 12px;
+  gap: 6px;
+  margin-block: 0 14px;
 
   button {
     display: inline-flex;
+    min-height: 28px;
     align-items: center;
-    gap: 4px;
-    border: 0;
+    gap: 5px;
+    padding: 3px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
     background: transparent;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+  button:hover:enabled {
+    background: var(--hover);
+    color: var(--text);
   }
   button[aria-pressed='true'] {
-    background: var(--pressed);
+    border-color: var(--work-divider);
+    background: var(--bg);
+    color: var(--text);
+    font-weight: 550;
+    box-shadow: 0 1px 2px light-dark(#20243b0a, #0004);
   }
   span {
+    color: var(--secondary);
     font-variant-numeric: tabular-nums;
-  }
-}
-.stageBar {
-  display: flex;
-  flex-basis: 100%;
-  height: 4px;
-  gap: 2px;
-  margin-bottom: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-
-  i {
-    background: var(--muted);
-  }
-  [data-stage='todo'] {
-    background: var(--secondary);
-  }
-  [data-stage='in_progress'] {
-    background: var(--work-running);
-  }
-  [data-stage='blocked'] {
-    background: var(--error);
-  }
-  [data-stage='review'] {
-    background: var(--work-review);
-  }
-  [data-stage='done'] {
-    background: var(--green);
   }
 }
 .canvasTarget {
@@ -4503,7 +4631,9 @@ button.orchestrationLabel {
   }
 }
 .routeFacts {
-  margin: var(--space-sm) 0 0;
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
   font-size: var(--font-sm);
 
   > div {
@@ -4511,9 +4641,8 @@ button.orchestrationLabel {
     grid-template-columns: 5em minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-xs) var(--space-md);
-    min-height: 40px;
-    padding-block: var(--space-xs);
-    border-bottom: 1px solid var(--work-divider);
+    min-height: 34px;
+    padding-block: 3px;
   }
   dt,
   small {
@@ -4533,10 +4662,11 @@ button.orchestrationLabel {
   }
   .routeAction {
     justify-self: end;
+    margin-inline-end: -8px;
   }
   .routeAction button,
   .dependencyLink {
-    min-height: 32px;
+    min-height: 30px;
     padding: 4px 8px;
     border: 0;
     background: transparent;
@@ -4563,6 +4693,7 @@ button.orchestrationLabel {
   .routeFacts .routeAction {
     grid-column: 2;
     justify-self: start;
+    margin-inline-end: 0;
 
     button {
       padding-inline: 0;
@@ -5386,7 +5517,6 @@ button.orchestrationLabel {
 @container task-detail (max-width: 400px) {
   .itemDetailLayout {
     gap: var(--space-lg);
-    margin-top: var(--space-lg);
   }
   .deliveryChecks form {
     grid-template-columns: minmax(0, 1fr);

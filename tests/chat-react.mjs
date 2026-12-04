@@ -14,7 +14,7 @@ const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
 for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
 const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
-history[15].content = '```work-plan\n' + JSON.stringify({kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',questions:[],steps:[]}) + '\n```';
+history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',questions:[],steps:[]}) + '\n```\n\n首页和议程页可以并行制作。';
 history[16].content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
 history[18].content = `/work 请为 [@D5 官网](beings://work/${d5PlanId}#plan) 安排任务`;
 history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
@@ -177,11 +177,14 @@ try {
   await frame.getByText('先确认交付范围。',{exact:true}).waitFor();
   await frame.getByText('确定后我来安排执行。',{exact:true}).waitFor();
   await plan.scrollIntoViewIfNeeded();
-  const gaps=await plan.evaluate(el=>{
+  const bubbleGaps=card=>card.evaluate(el=>{
     const bounds=el.getBoundingClientRect();
     return [bounds.top-el.previousElementSibling.getBoundingClientRect().bottom,el.nextElementSibling.getBoundingClientRect().top-bounds.bottom];
   });
+  const gaps=await bubbleGaps(plan);
   assert(gaps.every(gap=>gap>=14),JSON.stringify(gaps));
+  await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing.png'});
+  assert.deepEqual(await bubbleGaps(submittedPlan),gaps);
   const sectionButton=plan.getByRole('button',{name:/^执行步骤/});
   const scopeButton=plan.getByRole('button',{name:/^范围选择/});
   const detailsMode=plan.getByRole('button',{name:'编辑目标',exact:true});
@@ -193,6 +196,8 @@ try {
   assert.deepEqual(await plan.getByRole('list',{name:'执行步骤预览'}).getByRole('listitem').allTextContents(),['1制作官网','2检查布局']);
   await plan.screenshot({path:'test-results/work-plan-goal-brief.png'});
   await page.setViewportSize({width:390,height:720});
+  assert.deepEqual(await bubbleGaps(submittedPlan),await bubbleGaps(plan));
+  await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing-narrow.png'});
   assert(await plan.evaluate(el=>el.scrollWidth===el.clientWidth));
   await plan.screenshot({path:'test-results/work-plan-goal-brief-narrow.png'});
   await page.setViewportSize({width:1100,height:1200});

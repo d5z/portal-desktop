@@ -90,6 +90,16 @@ export interface WorkPlanVersion extends WorkPlanFields {
 }
 
 export interface WorkDeliveryFile { source: string; path: string; name: string; sha256: string; bytes: number }
+export interface WorkTaskDelivery {
+  summary: string;
+  files: Pick<WorkDeliveryFile, 'path' | 'name'>[];
+  artifacts: string[];
+  acceptance?: {
+    accepted: boolean;
+    deliveryVersion?: number;
+    checks: { criterion: string; review?: WorkCriterionReview }[];
+  };
+}
 export type WorkFileDiff = { lines: string[]; added: number; removed: number } | { message: string };
 export interface WorkRecentArtifact {
   file: Pick<WorkDeliveryFile, 'path' | 'name'>;

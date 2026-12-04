@@ -88,9 +88,7 @@ export async function runBookExchange({
     await sidebar.getByRole('button', { name: '目标', exact: true }).click();
     await board.getByRole('region', { name: '全部目标' }).getByRole('button').filter({ hasText: goal.title }).click();
     await board.getByRole('heading', { name: goal.title, exact: true }).waitFor();
-    const projects = board.getByRole('button', { name: /^项目与任务/ });
-    assert.equal(await projects.getAttribute('aria-expanded'), 'false');
-    await projects.click();
+    await board.getByRole('heading', { name: /^项目进展/ }).waitFor();
   };
   const events = [];
   const checkpoint = async (message, states) => {

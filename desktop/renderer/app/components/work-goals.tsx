@@ -2,9 +2,13 @@ import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkStateText } from '../../shared/components/work-state-text';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { LocalFileAction } from '../../shared/components/local-file-link';
+import { ChatMessageMarkdown } from '../../shared/components/markdown';
+import { cleanContent } from '../../shared/lib/clean-content';
+import type { PlaceTarget } from '../../shared/lib/navigation';
+import { useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../shared/icons/icon';
-import { workTaskWait, workCompletion, workStages, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem } from '../../../shared/work';
+import { workTaskWait, workCompletion, workStages, workVerdicts, type WorkStage, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkTaskDelivery } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { beingMonogram } from '../lib/being-monogram';
@@ -14,14 +18,15 @@ import { WorkViewSwitch } from './work-view-switch';
 import { WorkTaskRow } from './work-task-row';
 import { WorkStageMark } from './work-stage-mark';
 import { WorkTaskBoard } from './work-task-board';
+import { WorkArtifactFile } from './work-artifacts';
 import styles from './work.module.scss';
 import detail from './work-goal-details.module.scss';
 
-function GoalSection({ title, label = title, summary, icon, children }: {
-  title: string; label?: string; summary?: string; icon: IconName; children: ReactNode;
+function GoalSection({ title, summary, icon, defaultOpen, children }: {
+  title: string; summary?: string; icon: IconName; defaultOpen?: boolean; children: ReactNode;
 }) {
-  return <Collapsible.Root asChild>
-    <section aria-label={label} className={detail.section}>
+  return <Collapsible.Root asChild defaultOpen={defaultOpen}>
+    <section aria-label={title} className={detail.section}>
       <h3><Collapsible.Trigger className={detail.trigger} type="button">
         <Icon name={icon} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" />
         <span>{title}</span>{summary && <small>{summary}</small>}
@@ -32,7 +37,64 @@ function GoalSection({ title, label = title, summary, icon, children }: {
   </Collapsible.Root>;
 }
 
-export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addDirectory, discuss, plan, openCanvas, delegate, toastError }: {
+function GoalTaskDelivery({ delivery, openArtifact, onPlace }: {
+  delivery: WorkTaskDelivery;
+  openArtifact: (url: string) => void;
+  onPlace: (target: PlaceTarget) => void;
+}) {
+  const { files, artifacts, acceptance } = delivery;
+  const summary = cleanContent(delivery.summary).trim();
+  const hasFiles = files.length + artifacts.length > 0;
+  if (!hasFiles && !acceptance && !summary) return null;
+  const fileLabel = artifacts.some(value => value.startsWith('https://')) ? '交付文件与链接' : '交付文件';
+  return <div className={detail.taskDelivery}>
+    {hasFiles && <div className={detail.resultFiles}>
+      <strong>{fileLabel}</strong>
+      <ul aria-label={fileLabel}>
+        {files.map(file => <li key={file.path}><WorkArtifactFile file={file} /></li>)}
+        {artifacts.map(value => <li key={value}>{value.startsWith('https://')
+          ? <button type="button" className={styles.inlineMark} onClick={() => openArtifact(value)}>
+            <Icon name="chat-external-link" width="14" height="14" strokeWidth="1.5" /><span>{value}</span>
+          </button>
+          : <WorkArtifactFile file={{ path: value, name: value.split(/[\\/]/).at(-1) || value }} />}</li>)}
+      </ul>
+    </div>}
+    {acceptance && <details className={detail.resultDetail}>
+      <summary className={styles.detailDisclosure}>
+        <Icon name="rail-work" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <span>验收详情</span>
+        <small data-accepted={acceptance.accepted || undefined}>
+          {acceptance.accepted ? '已验收' : '未确认'}{acceptance.deliveryVersion ? ' · v' + acceptance.deliveryVersion : ''}
+        </small>
+        <Icon name="chat-chevron-right" width="14" height="14" />
+      </summary>
+      <div className={`${styles.deliveryChecks} ${detail.resultDetailBody}`}>
+        {acceptance.checks.length ? <ol aria-label="分项验收">{acceptance.checks.map(({ criterion, review }, index) =>
+          <li key={index} data-verdict={review?.verdict}>
+            <div className={styles.reviewCriterion}><span>{criterion}</span>
+              <small>{review ? workVerdicts[review.verdict] : '未记录'}</small></div>
+            {review && <p>{review.evidence}</p>}
+          </li>)}</ol> : <p className={styles.hint}>暂无分项验收记录。</p>}
+      </div>
+    </details>}
+    {summary && <details className={detail.resultDetail} open={!hasFiles}>
+      <summary className={styles.detailDisclosure}>
+        <Icon name="chat-file" width="14" height="14" /><span>执行说明</span>
+        <Icon name="chat-chevron-right" width="14" height="14" />
+      </summary>
+      <div className={detail.resultDetailBody}>
+        <LocalFileAction.Provider value={undefined}>
+          <ChatMessageMarkdown content={summary} className={styles.resultBody} onPlace={onPlace} />
+        </LocalFileAction.Provider>
+      </div>
+    </details>}
+  </div>;
+}
+
+type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
+
+export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addDirectory, discuss, plan, openCanvas, delegate,
+  onPlace, openArtifact, toastError, goalMenu, projectMenu, taskMenu, deleteGoal }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel;
   children: ReactNode;
@@ -44,17 +106,34 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
   plan: (goal: WorkGoal) => void;
   openCanvas: () => void;
   delegate: (project: WorkProject) => void;
+  onPlace: (target: PlaceTarget) => void;
+  openArtifact: (url: string) => void;
   toastError: (error: unknown) => void;
+  goalMenu: (goal: WorkGoal) => MenuProps;
+  projectMenu: (project: WorkProject) => MenuProps;
+  taskMenu: (task: WorkItem) => MenuProps;
+  deleteGoal: (goal: WorkGoal) => void;
 }) {
   const goal = work.goal;
   const home = !work.goalId;
   const avatar = beingMonogram(beingName, beingId);
   const goalProjects = goal ? projects.filter(project => project.goalId === goal.id) : [];
   const goalTasks = goalProjects.flatMap(project => project.items);
+  const deliveries = work.snapshot?.goalTaskDeliveries;
   const completion = workCompletion(goalTasks);
   const splits = goal ? work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id)) : undefined;
+  const list = work.taskLayout === 'list';
   const topology = work.taskLayout === 'graph';
   const [stage, setStage] = useState<WorkStage>();
+  const visibleProjects = list ? goalProjects.flatMap(project => {
+    const items = project.items.filter(item => !stage || item.stage === stage || deliveries?.[item.id]);
+    return items.length || !stage ? [{ project, items }] : [];
+  }) : [];
+  const viewDeliveries = list ? [] : goalProjects.flatMap(project => project.items.flatMap(item => {
+    const delivery = deliveries?.[item.id];
+    return delivery ? [{ item, project, delivery }] : [];
+  }));
+  const deliveryHeading = useRef<HTMLHeadingElement>(null);
   const counts = new Map<WorkStage, number>();
   for (const item of goalTasks) counts.set(item.stage, (counts.get(item.stage) || 0) + 1);
   const stages = (Object.keys(workStages) as WorkStage[]).filter(key => counts.has(key) || key === stage);
@@ -109,9 +188,14 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
           </div>
           <header className={styles.goalIdentity}>
             <h2>{goal.title}</h2>
-            <button type="button" className={styles.goalEdit} aria-label="编辑目标" title="编辑目标" aria-haspopup="dialog" onClick={() => begin(goal)}>
-              <Icon name="chat-edit" width="16" height="16" />
-            </button>
+            <div className={styles.goalIdentityActions}>
+              <button type="button" className={styles.goalEdit} aria-label="编辑目标" title="编辑目标" aria-haspopup="dialog" onClick={() => begin(goal)}>
+                <Icon name="chat-edit" width="16" height="16" />
+              </button>
+              <button type="button" className={styles.goalEdit} aria-label="删除目标" title="删除目标" aria-haspopup="dialog" onClick={() => deleteGoal(goal)}>
+                <Icon name="lucide-trash" width="16" height="16" />
+              </button>
+            </div>
           </header>
           <div className={`${styles.goalActions} ${detail.actions}`}>
             <button type="button" className={styles.primaryButton} onClick={() => plan(goal)}>让 Being 编排</button>
@@ -122,10 +206,11 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
           </div>
         </section>
         <div className={detail.sections}>
-          <GoalSection title="项目与任务" label="目标下的项目" summary={goalProjects.length + ' 个项目 · ' + completion.total + ' 项任务'} icon="lucide-folder">
+          <GoalSection title="项目进展" defaultOpen summary={goalProjects.length + ' 个项目 · ' + completion.total + ' 项任务'} icon="lucide-folder">
             <div className={detail.projectTools}>
               {!!goalProjects.length && <WorkViewSwitch value={work.taskLayout} onChange={value => work.setTaskLayout(value)} />}
               <div className={styles.goalActions}>
+                {!!viewDeliveries.length && <button type="button" onClick={() => deliveryHeading.current?.focus()}>查看交付</button>}
                 {!!goalProjects.length && <button type="button" onClick={openCanvas}>编排画布</button>}
                 <button type="button" disabled={work.addingProject} onClick={() => addDirectory(goal.id)}>
                   <Icon name="chat-plus" width="14" height="14" />{work.addingProject ? '正在添加…' : '添加项目目录'}
@@ -133,33 +218,43 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
               </div>
             </div>
             {!topology && !!stages.length && <div className={styles.stageOverview} role="group" aria-label="按任务状态筛选">
-              <div className={styles.stageBar} aria-hidden="true">{stages.map(key => counts.has(key) &&
-                <i key={key} data-stage={key} style={{ flexGrow: counts.get(key) }} />)}</div>
               <button type="button" aria-pressed={!stage} onClick={() => setStage(undefined)}>全部</button>
               {stages.map(key => <button key={key} type="button" aria-pressed={stage === key} onClick={() => setStage(key)}>
                 <WorkStageMark stage={key} />{workStages[key]} <span>{counts.get(key) || 0}</span>
               </button>)}
             </div>}
-            {work.taskLayout === 'board' && goalProjects.length ? <WorkTaskBoard rows={goalTasks}
-              projects={goalProjects} showProject stageFilter={stage} open={row => work.select(row.id)}
-              move={(row, next) => perform(() => work.moveItems([row.id], next))} busy={busy} />
-              : topology && goalProjects.length ? <WorkTopology items={goalTasks} projects={goalProjects} open={id => work.select(id)} /> : goalProjects.length ? <ul className={styles.goalRows}>{goalProjects.map(project => {
-              const visible = stage ? project.items.filter(item => item.stage === stage) : project.items;
-              if (stage && !visible.length) return null;
-              return <li key={project.id} className={styles.goalProjectRow}>
-                <button type="button" className={styles.goalRowTitle} title={project.directory} onClick={() => work.selectProject(project.id)}>
+            {visibleProjects.length > 0 && <ul className={styles.goalRows}>
+              {visibleProjects.map(({ project, items }) => <li key={project.id} className={styles.goalProjectRow}>
+                <button type="button" className={styles.goalRowTitle} {...projectMenu(project)} onClick={() => work.selectProject(project.id)}>
                   <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" /><span>{project.name}</span>
                 </button>
                 <span>{workCompletion(project.items).label}</span>
                 <button type="button" aria-label={`让 Being 在 ${project.name} 中安排任务`} onClick={() => delegate(project)}>让 Being 安排</button>
-                {!!visible.length && <ul aria-label={`${project.name}的任务`} className={styles.taskList}>
-                  {visible.map(item => <WorkTaskRow key={item.id} item={item} rules={project.rules} notice={workTaskWait(item, project.items)}
-                    parentTitle={item.parentId ? project.items.find(parent => parent.id === item.parentId)?.title : undefined}
-                    onClick={() => work.select(item.id)} />)}
+                {!!items.length && <ul aria-label={`${project.name}的任务`} className={styles.taskList}>
+                  {items.map(item => {
+                    const delivery = deliveries?.[item.id];
+                    return <WorkTaskRow key={item.id} item={item} rules={project.rules} notice={workTaskWait(item, project.items)}
+                      parentTitle={item.parentId ? project.items.find(parent => parent.id === item.parentId)?.title : undefined}
+                      {...taskMenu(item)} onClick={() => work.select(item.id)}>
+                      {delivery && <GoalTaskDelivery delivery={delivery} onPlace={onPlace} openArtifact={openArtifact} />}
+                    </WorkTaskRow>;
+                  })}
                 </ul>}
-              </li>;
-            })}</ul> : <p className={styles.hint}>这个目标下还没有项目。</p>}
+              </li>)}
+            </ul>}
+            {!goalProjects.length && <p className={styles.hint}>这个目标下还没有项目。</p>}
             {!topology && stage && !counts.has(stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
+            {!list && !!goalProjects.length && (topology
+              ? <WorkTopology items={goalTasks} projects={goalProjects} open={id => work.select(id)} />
+                : <WorkTaskBoard rows={goalTasks} projects={goalProjects} showProject stageFilter={stage} open={row => work.select(row.id)} menu={taskMenu}
+                  move={(row, next) => perform(() => work.moveItems([row.id], next))} busy={busy} />)}
+            {!!viewDeliveries.length && <section aria-label="交付成果" className={detail.viewDeliveries}>
+              <h4 ref={deliveryHeading} tabIndex={-1}>交付成果</h4>
+              <ul>{viewDeliveries.map(({ item, project, delivery }) => <li key={item.id}>
+                <header><h5>{item.title}</h5><small>{project.name}</small></header>
+                <GoalTaskDelivery delivery={delivery} onPlace={onPlace} openArtifact={openArtifact} />
+              </li>)}</ul>
+            </section>}
             {!!available.length && <form className={styles.goalAttach} onSubmit={event => {
               event.preventDefault();
               if (selectedProject) void perform(async () => { await work.linkProject(selectedProject.id, goal.id); setProjectId(''); });
@@ -198,7 +293,7 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
             const projectNames = linked.map(project => project.name).join('、');
             const decisions = linked.flatMap(project => project.items).filter(item => item.stage === 'review' || item.stage === 'blocked');
             return <li key={row.id}>
-              <button type="button" className={styles.goalListRow} onClick={() => { setProjectId(''); work.openGoals(row.id); }}>
+              <button type="button" className={styles.goalListRow} {...goalMenu(row)} onClick={() => { setProjectId(''); work.openGoals(row.id); }}>
                 <span className={styles.goalListName}><strong>{row.title}</strong>
                   {row.outcome && <small>{row.outcome}</small>}
                   {!!linked.length && <small className={styles.goalProjectNames} title={projectNames}><Icon name="lucide-folder" width="13" height="13" /><span>{projectNames}</span></small>}

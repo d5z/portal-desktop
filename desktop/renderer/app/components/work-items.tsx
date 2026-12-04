@@ -96,7 +96,7 @@ function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecu
   </div>;
 }
 
-export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, draftRework, onPlace, sendResult, taskMenuProps }: {
+export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, draftRework, onPlace, sendResult, taskMenuProps, deleteTask }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel; listedTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
   shareStatus: (item: WorkItem) => void;
@@ -108,6 +108,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   onPlace: (target: PlaceTarget) => void;
   sendResult: (result: WorkResult, title: string) => Promise<unknown>;
   taskMenuProps: (item: WorkItem) => TaskMenuProps;
+  deleteTask: (item: WorkItem) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const items = work.snapshot?.items || [];
@@ -237,6 +238,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
     (topology || (!work.taskStage || row.stage === work.taskStage) && (!work.taskPriority || row.priority === work.taskPriority)) &&
     (topology || [row.title, row.description, ...row.labels].some(value => value.toLowerCase().includes(search)))
   ) : [];
+  const sessionCount = rows.filter(row => row.id.startsWith('agent_')).length;
 
   const byProject = new Map<string, WorkItem[]>();
   for (const row of rows) {
@@ -265,7 +267,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
     openItem(row);
   };
   const listRow = (row: WorkItem) => <WorkTaskRow key={row.id} item={row} showStage={!project} parentTitle={titles.get(row.parentId)}
-    rules={projects.get(row.projectId)?.rules} notice={dispatchStatus(row) || workTaskWait(row, items)}
+    rules={projects.get(row.projectId)?.rules} notice={row.id.startsWith('agent_') ? '执行会话' : dispatchStatus(row) || workTaskWait(row, items)}
     {...taskMenuProps(row)} onClick={() => openFromList(row)} />;
   const update = (fields: Partial<WorkItemFields>) => {
     work.itemEditor = { ...editor!, fields: { ...editing!, ...fields } };
@@ -370,7 +372,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
         {work.itemId && !item && !work.loading && <p role="alert" className={styles.itemError}>此任务不存在或属于其他 Being。</p>}
         <header className={styles.taskListHeader}>
           <div className={styles.taskListHeading}><h2>{project ? projectLabel(project) : '全部任务'}</h2>
-            <span>{rows.length} 项任务</span>
+            <span>{rows.length - sessionCount} 项任务{sessionCount > 0 && ` · ${sessionCount} 个会话`}</span>
           </div>
           <div className={styles.taskListToolbar}>
             <select aria-label="筛选项目" value={project} onChange={event => work.selectProject(event.target.value)}>
@@ -418,7 +420,8 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
             </Collapsible.Root>;
           }) : taskListStages.map(stage => {
             const group = rows.filter(row => row.stage === stage);
-            const expanded = filtering || (work.taskStageExpansion.get(stage) ?? (stage !== 'done' && stage !== 'cancelled'));
+            const expanded = filtering || (work.taskStageExpansion.get(stage) ??
+              (group.some(row => row.id.startsWith('agent_')) || (stage !== 'done' && stage !== 'cancelled')));
             const groupId = 'work-task-group-' + stage;
             return group.length > 0 && <section key={stage} aria-label={workStages[stage]}>
               <h3><button type="button" aria-expanded={expanded} aria-controls={groupId} disabled={filtering} onClick={() => {
@@ -453,6 +456,9 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
               <IconButton label="编辑任务" disabled={busy} onClick={() => {
                 setError(''); work.itemEditor = { id: item.id, fields: item, original: item, expectedVersion: item.planHistory?.at(-1)?.version || 1 }; work.changed();
               }}><Icon name="chat-edit" width="16" height="16" strokeWidth="1.5" /></IconButton>
+              <IconButton label="删除任务" aria-haspopup="dialog" disabled={busy} onClick={() => deleteTask(item)}>
+                <Icon name="lucide-trash" width="16" height="16" />
+              </IconButton>
               {inConversation && <IconButton label="关闭任务详情" onClick={() => { closeDetails(); setError(''); }}><Icon name="chat-close" width="16" height="16" /></IconButton>}
             </div>
           </div>

@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, copyFile, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, WorkSnapshot } from '../../shared/types';
+import type { SceneTask, SceneTaskSnapshot, SubagentStep, SubagentTaskDetail, WorkProject, WorkSnapshot } from '../../shared/types';
 import { pathToFileURL } from 'node:url';
 import { localFileReference, type LocalFileRevealResult } from '../../shared/local-file';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
 import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { workPlanningInstructions, workReviewerInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
-import { prepareTaskWorktree } from './work-worktree';
+import { linkedWorktreeCommonDir, prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, codexProjectAliases, directoryProject } from './work-projects';
 import { workExecutors, workPromptImages } from '../../shared/work-executors';
 import { checkWorkFiles } from '../../shared/work-attachments';
@@ -139,7 +139,6 @@ export class WorkNetwork {
     return { work_id: item.id, request_id: launch?.id, status, stage: item.stage, task_id: taskId, error: launch?.error };
   }
   constructor(private shellURL: () => string, private runtime: () => { directory: string; pid?: number; endpoint: string }, private fetcher: typeof fetch = fetch, private projectDirectory = path.join(runtime().directory, 'work-projects')) {
-    this.projects = new WorkProjects(projectDirectory, endpoint => this.onChanged?.(endpoint));
     this.imports = new WorkImports(path.join(projectDirectory, 'imports'), async () => codexProjectAliases((await this.bridge?.snapshot())?.projects || []));
     this.items = new WorkItems(path.join(projectDirectory, 'items'), (endpoint, previous, current) => {
       this.onChanged?.(endpoint);
@@ -149,6 +148,7 @@ export class WorkNetwork {
       const added = after.some(id => !before.includes(id));
       if (added || before.length !== after.length) this.onBlockersChanged(endpoint, added);
     });
+    this.projects = new WorkProjects(projectDirectory, endpoint => this.onChanged?.(endpoint), endpoint => this.items.read(endpoint));
   }
   saveSplit(...args: Parameters<WorkItems['saveSplit']>) { return this.items.saveSplit(...args); }
   matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|notes|artifacts|automation|assignee|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
@@ -160,19 +160,36 @@ export class WorkNetwork {
     const external = await this.bridge?.snapshot([...taskIds]);
     const imported = external?.projects || [];
     const aliases = codexProjectAliases(imported);
-    const projectIds = new Set(await this.imports.reconcileProjects(snapshot.endpoint, selection, aliases));
+    const selectedProjects = new Set(await this.imports.reconcileProjects(snapshot.endpoint, selection, aliases));
+    const projectIds = new Set(selectedProjects);
     const tasks = external?.tasks.filter(task => taskIds.has(task.id)) || [];
     for (const task of tasks) if (task.projectId) projectIds.add(task.projectId);
     const workspaceDirs = new Set(data.items.flatMap(item => item.workspace ? [workDirectoryKey(item.workspace.directory)] : []));
-    const local = await this.projects.list(snapshot.endpoint);
+    const local = await this.projects.list(snapshot.endpoint, data);
     const registered = local.filter(project => !project.executor);
+    const removed = data.removedProjects || [];
+    const removedDirs = new Set(removed.map(row => workDirectoryKey(row.directory)));
+    const registeredRoots = [...registered, ...removed];
     const inferredParents = new Map<string, string>();
     for (const project of imported) {
       if (project.executor !== 'codex' || project.nativeId) continue;
-      const parent = directoryProject(registered, project.directory);
+      const parent = directoryProject(registeredRoots, project.directory);
       if (parent) inferredParents.set(project.id, parent.id);
     }
-    const projects = mergeProjects(local, imported.filter(project => projectIds.has(project.id) && !inferredParents.has(project.id) && !workspaceDirs.has(workDirectoryKey(project.directory))));
+    const worktreeParents = new Map<string, string>();
+    const rootProjects = new Map([...removed, ...registered, ...imported.filter(project => project.nativeId && projectIds.has(project.id)
+      && !removedDirs.has(workDirectoryKey(project.directory)) && !workspaceDirs.has(workDirectoryKey(project.directory)))]
+      .map(project => [workDirectoryKey(path.join(project.directory, '.git')), project.id]));
+    if (rootProjects.size) await Promise.all(imported.map(async project => {
+      if (project.executor !== 'codex' || !projectIds.has(project.id) || selectedProjects.has(project.id)
+        || inferredParents.has(project.id) || local.some(row => row.id === project.id) || data.items.some(item => item.projectId === project.id)) return;
+      const common = await linkedWorktreeCommonDir(project.directory);
+      const parent = common && rootProjects.get(workDirectoryKey(common));
+      if (parent) worktreeParents.set(project.id, parent);
+    }));
+    const projects = mergeProjects(local, imported.filter(project =>
+      projectIds.has(project.id) && !inferredParents.has(project.id) && !worktreeParents.has(project.id)
+      && !removedDirs.has(workDirectoryKey(project.directory)) && !workspaceDirs.has(workDirectoryKey(project.directory))));
     const projectByDirectory = new Map(projects.map(project => [workDirectoryKey(project.directory), project]));
     const resolvedProjectIds = new Map(projects.map(project => [project.id, project.id]));
     const itemAliases = new Map<string, string>();
@@ -184,10 +201,14 @@ export class WorkNetwork {
     }
     for (const [inferred, parent] of inferredParents) {
       // A locally saved project at this exact directory retains its own goal and rules.
-      if (!resolvedProjectIds.has(inferred)) {
+      if (!resolvedProjectIds.has(inferred) && resolvedProjectIds.has(parent)) {
         resolvedProjectIds.set(inferred, parent);
         itemAliases.set(inferred, parent);
       }
+    }
+    for (const [worktree, parent] of worktreeParents) {
+      const id = resolvedProjectIds.get(parent);
+      if (id && !resolvedProjectIds.has(worktree)) resolvedProjectIds.set(worktree, id);
     }
     for (const [inferred, native] of aliases) {
       const id = resolvedProjectIds.get(native);
@@ -195,7 +216,10 @@ export class WorkNetwork {
     }
     const savedItems = data.items.some(item => itemAliases.has(item.projectId))
       ? await this.items.update(snapshot.endpoint, state => {
-        for (const item of state.items) item.projectId = itemAliases.get(item.projectId) || item.projectId;
+        for (const item of state.items) {
+          const id = itemAliases.get(item.projectId);
+          if (id && !state.removedProjects?.some(project => project.id === id)) item.projectId = id;
+        }
         return state.items;
       }) : data.items;
     const associated = nativeSourceScenes(data);
@@ -219,7 +243,45 @@ export class WorkNetwork {
       }
       if (recentArtifacts.size === 50) break;
     }
-    return { ...snapshot, items, splits: workSplitViews(data.splits?.filter(row => row.targetIds.length), savedItems, data.goals), recentArtifacts: [...recentArtifacts.values()], goals: data.goals || [], removedItemRunIds: data.removedItemRunIds, hiddenProjectSessionIds: data.hiddenProjectSessionIds, results: this.resultPage(data.results),
+    const goalProjectIds = new Set(projects.filter(project => project.goalId).map(project => project.id));
+    const deliveredGoalTasks = items.filter(item => (item.stage === 'done' || item.stage === 'review') && goalProjectIds.has(item.projectId));
+    const goalTaskDeliveries: NonNullable<WorkSnapshot['goalTaskDeliveries']> = {};
+    if (deliveredGoalTasks.length) {
+      const runs = new Map([...snapshot.tasks, ...tasks].map(task => [task.id, task]));
+      const owners = new Map(deliveredGoalTasks.flatMap(item => item.runIds.map(id => [id, item.id] as const)));
+      const resultsById = new Map<string, WorkResult>();
+      const latestByItem = new Map<string, WorkResult>();
+      for (const result of data.results) {
+        if (result.status !== 'done') continue;
+        resultsById.set(result.id, result);
+        const itemId = result.workItemId || owners.get(rootTaskId(result.taskId, runs));
+        if (itemId && (latestByItem.get(itemId)?.at ?? -Infinity) < result.at) latestByItem.set(itemId, result);
+      }
+      for (const item of deliveredGoalTasks) {
+        const acceptedResultId = item.stage === 'done' ? item.acceptedResultId : undefined;
+        const acceptedVersion = item.stage === 'done' ? item.acceptedDeliveryVersion : undefined;
+        const execution = acceptedResultId ? item.executions?.find(run => run.resultId === acceptedResultId)
+          : acceptedVersion ? item.executions?.find(run => run.deliveryVersion === acceptedVersion)
+            : workReviewExecution(item);
+        const resultId = acceptedResultId || execution?.resultId;
+        const result = resultId ? resultsById.get(resultId) : latestByItem.get(item.id);
+        const summary = result?.summary.trim() || '';
+        const archived = result?.files || execution?.files || [];
+        const files = archived.map(({ path, name }) => ({ path, name }));
+        const artifacts = item.artifacts.filter(value => !archived.some(file => file.source === value || file.path === value));
+        const planVersion = execution?.planVersion ?? result?.planVersion;
+        const criteria = item.planHistory?.find(plan => plan.version === planVersion)?.acceptanceCriteria || [];
+        const accepted = !!(acceptedResultId || acceptedVersion);
+        const acceptance = accepted || criteria.length ? {
+          accepted, deliveryVersion: acceptedVersion ?? execution?.deliveryVersion ?? result?.deliveryVersion,
+          checks: criteria.map((criterion, index) => ({ criterion, review: execution?.reviews?.find(row => row.index === index) })),
+        } : undefined;
+        if (summary || files.length || artifacts.length || acceptance) {
+          goalTaskDeliveries[item.id] = { summary, files, artifacts, acceptance };
+        }
+      }
+    }
+    return { ...snapshot, items, splits: workSplitViews(data.splits?.filter(row => row.targetIds.length), savedItems, data.goals), recentArtifacts: [...recentArtifacts.values()], goals: data.goals || [], removedItemRunIds: data.removedItemRunIds, hiddenProjectSessionIds: data.hiddenProjectSessionIds, results: this.resultPage(data.results), goalTaskDeliveries,
       portalWorkflowCallbacks: workCapability?.workflowCallbacks === true,
       agents: [{ id: 'internal', name: '内置 Subagent', available: internalReady, canExecute: internalReady,
         ...(internalReady ? { capabilities: { steer: workCapability?.steerAttachments !== false, ...(workCapability?.images === true ? { attachments: 'image' as const, steerAttachments: workCapability.steerAttachments === true } : {}) } } : {}) }, ...(external?.agents || [])], projects,
@@ -704,30 +766,18 @@ export class WorkNetwork {
     if (id?.startsWith('work_') && !action && request.method === 'DELETE') {
       const item = data.items.find(row => row.id === id);
       if (!item) throw new AgentError('工作不存在。', 404);
-      const tasks = item.runIds.some(run => run.startsWith('sub_')) ? (await this.readTasks()).tasks : [];
-      const byId = new Map(tasks.map(task => [task.id, task]));
+      const nativeIds = item.runIds.filter(run => run.startsWith('agent_'));
+      const [internal, native] = await Promise.all([
+        item.runIds.some(run => run.startsWith('sub_')) ? this.readTasks() : undefined,
+        nativeIds.length ? this.bridge?.snapshot(nativeIds) : undefined,
+      ]);
+      const activeRuns = this.activeRunRoots([...(internal?.tasks || []), ...(native?.tasks || [])]);
       await this.items.update(endpoint, current => {
         const saved = current.items.find(row => row.id === id);
         if (!saved) throw new AgentError('工作不存在。', 404);
-        const runs = new Set(saved.runIds);
-        const launch = saved.launches?.at(-1);
-        const dispatch = saved.dispatch;
-        if (this.startingItems.has(endpoint + ':' + id) || launch?.status === 'starting' || launch?.status === 'unconfirmed' ||
-          (dispatch && !dispatch.error && dispatch.expiresAt > Date.now()) || current.pending.some(row => runs.has(row.taskId)) ||
-          tasks.some(task => (task.status === 'running' || task.status === 'queued') && runs.has(rootTaskId(task.id, byId))))
+        if (this.deletionBlocked(endpoint, saved, current, activeRuns))
           throw new AgentError('请等派发或执行结束后再删除任务。', 409);
-        for (const row of current.items) {
-          if (row.parentId === id) {
-            row.parentId = saved.parentId;
-            row.updatedAt = Date.now();
-          }
-          if (row.wakeup?.kind === 'task_done' && row.wakeup.itemId === id && ['armed', 'paused'].includes(row.wakeup.status)) {
-            row.wakeup.status = 'failed';
-            row.wakeup.error = '作为唤醒条件的任务已删除。';
-          }
-        }
-        current.items.splice(current.items.indexOf(saved), 1);
-        if (runs.size) current.removedItemRunIds = [...new Set([...(current.removedItemRunIds || []), ...runs])];
+        this.removeItems(current, [saved]);
       });
       return Response.json({ id }, { headers });
     }
@@ -799,6 +849,8 @@ export class WorkNetwork {
         const item = current.items.find(row => row.id === id);
         if (!item) throw new AgentError('工作不存在。', 404);
         const fields = workItemFields({ ...item, ...(input.executor !== undefined && input.executor !== item.executor && { modelSelection: undefined }), ...input });
+        if (current.removedProjects?.some(project => project.id === fields.projectId))
+          throw new AgentError('项目已删除，请重新选择项目。', 409);
         if (input.expectedResultId !== undefined) {
           const latest = this.resultPage(current.results.filter(result => result.workItemId === id)).entries[0];
           if (!latest || latest.id !== input.expectedResultId || latest.status !== 'done')
@@ -1459,6 +1511,63 @@ export class WorkNetwork {
     return goal.id;
   }
 
+  private activeRunRoots(tasks: SceneTask[]) {
+    const byId = new Map(tasks.map(task => [task.id, task]));
+    return new Set(tasks.filter(task => task.status === 'running' || task.status === 'queued').map(task => rootTaskId(task.id, byId)));
+  }
+
+  private deletionBlocked(endpoint: string, item: WorkItem, data: WorkData, activeRuns: Set<string>) {
+    const launch = item.launches?.at(-1);
+    const dispatch = item.dispatch;
+    return this.startingItems.has(endpoint + ':' + item.id) || launch?.status === 'starting' || launch?.status === 'unconfirmed'
+      || (dispatch && !dispatch.error && dispatch.expiresAt > Date.now())
+      || item.runIds.some(id => activeRuns.has(id) || data.pending.some(row => row.taskId === id));
+  }
+
+  private removeItems(data: WorkData, items: WorkItem[]) {
+    const removed = new Map(items.map(item => [item.id, item]));
+    data.items = data.items.filter(item => !removed.has(item.id));
+    for (const row of data.items) {
+      const parent = removed.get(row.parentId);
+      if (parent) {
+        row.parentId = parent.parentId;
+        row.updatedAt = Date.now();
+      }
+      if (row.wakeup?.kind === 'task_done' && removed.has(row.wakeup.itemId) && ['armed', 'paused'].includes(row.wakeup.status)) {
+        row.wakeup.status = 'failed';
+        row.wakeup.error = '作为唤醒条件的任务已删除。';
+      }
+    }
+    const runs = items.flatMap(item => item.runIds);
+    if (runs.length) data.removedItemRunIds = [...new Set([...(data.removedItemRunIds || []), ...runs])];
+  }
+
+  private removeProjects(endpoint: string, data: WorkData, projects: WorkProject[], deleteTasks: boolean, activeRuns: Set<string>) {
+    const ids = new Set(projects.map(project => project.id));
+    const items = data.items.filter(item => ids.has(item.projectId));
+    if (items.some(item => this.deletionBlocked(endpoint, item, data, activeRuns)))
+      throw new AgentError('请等项目中的任务派发或执行结束后再删除。', 409);
+    if (deleteTasks) this.removeItems(data, items);
+    else for (const item of items) {
+      item.projectId = '';
+      item.updatedAt = Date.now();
+    }
+    (data.removedProjects ??= []).push(...projects.map(({ id, directory }) => ({ id, directory })));
+  }
+
+  private async deleteProject(endpoint: string, id: string, deleteTasks: boolean, headers: Record<string, string>) {
+    const snapshot = await this.snapshot();
+    if (snapshot.endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新打开事项。', 409);
+    const project = snapshot.projects.find(row => row.id === id);
+    if (!project) throw new AgentError('此项目尚未同步到事项。', 404);
+    const activeRuns = this.activeRunRoots(snapshot.tasks);
+    await this.items.update(endpoint, data => {
+      if (data.removedProjects?.some(row => row.id === id)) throw new AgentError('此项目尚未同步到事项。', 404);
+      this.removeProjects(endpoint, data, [project], deleteTasks, activeRuns);
+    });
+    return Response.json({ id }, { headers });
+  }
+
   private async goalRequest(request: Request, endpoint: string, id: string | undefined, headers: Record<string, string>) {
     if (request.method === 'GET') {
       const data = await this.items.read(endpoint);
@@ -1469,6 +1578,26 @@ export class WorkNetwork {
       return Response.json({ ...goal, splits: data.splits?.filter(row => row.targetIds.includes(goal.id)), work_url: `beings://work/${id}`, projects: projects.map(project => ({ ...project,
         tasks: data.items.filter(item => item.projectId === project.id).map(item => workTaskSummary(item, project.rules)),
       })) }, { headers });
+    }
+    if (id && request.method === 'DELETE') {
+      const deleteProjects = new URL(request.url).searchParams.get('deleteProjects');
+      if (deleteProjects !== null && deleteProjects !== 'true' && deleteProjects !== 'false')
+        throw new AgentError('请选择是否同时删除关联的项目和任务。', 400);
+      const snapshot = deleteProjects === 'true' ? await this.snapshot() : undefined;
+      if (snapshot && snapshot.endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新打开事项。', 409);
+      const activeRuns = this.activeRunRoots(snapshot?.tasks || []);
+      const removeGoal = (projects: WorkProject[]) => this.items.update(endpoint, data => {
+        const index = data.goals?.findIndex(row => row.id === id) ?? -1;
+        if (index < 0) throw new AgentError('目标不存在。', 404);
+        const linked = projects.filter(project => project.goalId === id && !data.removedProjects?.some(row => row.id === project.id));
+        if (linked.length) this.removeProjects(endpoint, data, linked, true, activeRuns);
+        data.goals!.splice(index, 1);
+        (data.removedGoalIds ??= []).push(id);
+      });
+      // Keep goal association edits ordered with the ledger commit.
+      if (deleteProjects === 'true') await this.projects.withProjects(endpoint, removeGoal);
+      else await removeGoal([]);
+      return Response.json({ id }, { headers });
     }
     if (request.method !== (id ? 'PATCH' : 'POST')) return new Response(null, { status: 405, headers });
     const body = await request.json();
@@ -1868,8 +1997,14 @@ export class WorkNetwork {
         return Response.json({ id, projectVisible: input.projectVisible }, { headers });
       }
       if (url.pathname.startsWith('/api/subagent/projects/')) {
-        if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
         const id = url.pathname.split('/').at(-1)!;
+        if (request.method === 'DELETE') {
+          const deleteTasks = url.searchParams.get('deleteTasks');
+          if (deleteTasks !== null && deleteTasks !== 'true' && deleteTasks !== 'false')
+            throw new AgentError('请选择是否同时删除项目任务。', 400);
+          return await this.deleteProject(runtime.endpoint, id, deleteTasks === 'true', headers);
+        }
+        if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
         const rules = (await request.json()) as (WorkProjectRules & { goalId?: unknown; expectedGoalId?: unknown }) | null;
         if (rules && Object.hasOwn(rules, 'goalId')) {
           if (typeof rules.goalId !== 'string' || (rules.expectedGoalId !== undefined && typeof rules.expectedGoalId !== 'string'))
@@ -1899,8 +2034,25 @@ export class WorkNetwork {
       if (url.pathname === '/api/work/imports') {
         if (request.method === 'POST' || request.method === 'PATCH') {
           const input = await request.json();
-          try { const selection = await this.imports.save(runtime.endpoint, input, request.method === 'PATCH'); this.bridge?.invalidate(); this.onChanged?.(runtime.endpoint); return Response.json(selection, { headers }); }
-          catch (error) { return Response.json({ error: (error as Error).message }, { status: 400, headers }); }
+          const patch = request.method === 'PATCH';
+          const selection = await this.imports.save(runtime.endpoint, input, patch).catch(error => { throw new AgentError(error.message, 400); });
+          const added: string[] = (patch ? input.add : input)?.projectIds || [];
+          const removed = added.length ? (await this.items.read(runtime.endpoint)).removedProjects : undefined;
+          if (added.length && removed?.length) {
+            const catalog = (await this.bridge?.snapshot(selection.taskIds))?.projects || [];
+            const aliases = codexProjectAliases(catalog);
+            const selected = new Set(added.map(id => aliases.get(id) || id));
+            const restored = new Set(catalog.filter(project => selected.has(project.id)).map(project => workDirectoryKey(project.directory)));
+            if (removed.some(project => restored.has(workDirectoryKey(project.directory)))) {
+              await this.projects.pruneRemoved(runtime.endpoint);
+              await this.items.update(runtime.endpoint, data => {
+                data.removedProjects = data.removedProjects?.filter(project => !restored.has(workDirectoryKey(project.directory)));
+              });
+            }
+          }
+          this.bridge?.invalidate();
+          this.onChanged?.(runtime.endpoint);
+          return Response.json(selection, { headers });
         }
         if (request.method !== 'GET') return new Response(null, { status: 405, headers });
         const [selection, data] = await Promise.all([this.imports.read(runtime.endpoint), this.items.read(runtime.endpoint)]);
@@ -1908,7 +2060,9 @@ export class WorkNetwork {
         const taskIds = selection.taskIds.filter(id => !managed.has(id));
         const external = await this.bridge?.snapshot(taskIds);
         const projects = external?.projects || [];
-        const projectIds = await this.imports.reconcileProjects(runtime.endpoint, selection, codexProjectAliases(projects));
+        const removedDirs = new Set(data.removedProjects?.map(row => workDirectoryKey(row.directory)));
+        const removedIds = new Set(projects.filter(project => removedDirs.has(workDirectoryKey(project.directory))).map(project => project.id));
+        const projectIds = (await this.imports.reconcileProjects(runtime.endpoint, selection, codexProjectAliases(projects))).filter(id => !removedIds.has(id));
         return Response.json({ projectIds, taskIds, projects,
           tasks: external?.tasks.filter(task => !managed.has(task.id)) || [], agents: external?.agents || [] }, { headers });
       }

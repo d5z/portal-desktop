@@ -1,5 +1,5 @@
 import { EmptyResults } from '../../shared/components/empty-results';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import type { WorkProject } from '../../../shared/types';
 import { workNeedsAttention, workTaskOwner, workStages, type WorkItem } from '../../../shared/work';
@@ -9,10 +9,14 @@ import { WorkExecutorMark } from './work-executor-mark';
 import { WorkStageMark } from './work-stage-mark';
 import styles from './work.module.scss';
 
-export function WorkProjectTree({ projects, activeProjectId, selectedItemId, adding, add, selectTask, selectProject }: {
+type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
+
+export function WorkProjectTree({ projects, activeProjectId, selectedItemId, adding, add, selectTask, selectProject, projectMenu, taskMenu }: {
   projects: Array<WorkProject & { items: WorkItem[]; total: number }>;
   activeProjectId: string; selectedItemId?: string; adding: boolean;
   add: () => void; selectTask: (id: string) => void; selectProject: (id: string) => void;
+  projectMenu: (project: WorkProject, toggle?: { expanded: boolean; run: () => void }) => MenuProps;
+  taskMenu: (task: WorkItem) => MenuProps;
 }) {
   const [activity, setActivity] = useState<{ id: string; stage: 'running' | 'attention' }>();
   const [query, setQuery] = useState('');
@@ -33,20 +37,23 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
     </label>
     <nav className={styles.projectTree} aria-label="项目列表">{matches.map(({ project, tasks }) => {
       const running = project.items.filter(task => task.stage === 'in_progress');
-      const attention = project.items.filter(task => workNeedsAttention(task));
+      const attention = project.items.filter(task => !task.id.startsWith('agent_') && workNeedsAttention(task));
       const filter = !needle && activity?.id === project.id ? activity.stage : undefined;
       const visible = filter === 'running' ? running : filter === 'attention' ? attention : tasks;
       const expanded = needle ? tasks.length > 0 : !!filter || (expandedProjects[project.id] ?? project.items.some(task => task.id === selectedItemId));
-      return <Collapsible.Root key={project.id} open={expanded} onOpenChange={open => {
+      const setExpanded = (open: boolean) => {
         if (filter) setActivity(undefined);
         setExpandedProjects(previous => ({ ...previous, [project.id]: open }));
-      }}>
+      };
+      return <Collapsible.Root key={project.id} open={expanded} onOpenChange={setExpanded}>
         <div className={styles.projectTreeHeader} data-selected={project.id === activeProjectId}>
           <Collapsible.Trigger type="button" aria-label={`${expanded ? '收起' : '展开'} ${project.name} 的任务`}
             disabled={!project.total || !!needle}>
             <Icon name="chat-chevron-right" width="12" height="12" />
           </Collapsible.Trigger>
-          <button type="button" className={styles.projectName} aria-label={project.name} title={[project.name, project.directory].filter(Boolean).join('\n')} aria-pressed={project.id === activeProjectId}
+          <button type="button" className={styles.projectName} aria-label={project.name}
+            {...projectMenu(project, !needle && project.total ? { expanded, run: () => setExpanded(!expanded) } : undefined)}
+            aria-pressed={project.id === activeProjectId}
             onClick={() => selectProject(project.id)}>
             <Icon name="lucide-folder" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <span>{project.name}</span>
@@ -64,9 +71,9 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, add
           <ul className={styles.projectChildren}>{visible.map(task => {
             const { executor, review } = workTaskOwner(task, project.rules);
             return <li key={task.id}><button type="button" aria-current={task.id === selectedItemId ? 'page' : undefined}
-              title={task.title} onClick={() => selectTask(task.id)}>
+              title={task.title} {...taskMenu(task)} onClick={() => selectTask(task.id)}>
               <WorkStageMark stage={task.stage} /><span><strong>{task.title}</strong><small title={task.workspace?.branch}>
-                {workStages[task.stage]}{review && (executor ? ' · 审核' : ' · 人工验收')}{task.workspace && ` · ${task.workspace.branch}`}
+                {workStages[task.stage]}{task.id.startsWith('agent_') && ' · 执行会话'}{review && (executor ? ' · 审核' : ' · 人工验收')}{task.workspace && ` · ${task.workspace.branch}`}
               </small></span>
               {executor && <WorkExecutorMark executor={executor} />}
             </button></li>;
