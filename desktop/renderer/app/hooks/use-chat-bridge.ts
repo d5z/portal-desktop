@@ -93,6 +93,21 @@ export function useChatBridge(
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
     return () => { sequence++; stop?.(); };
   }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
+  useEffect(() => {
+    const close = () => {
+      app.floatingComposerOpen = false;
+      app.post({ type: 'beings:floating-composer-close' });
+      app.changed();
+    };
+    const stopClosed = app.api.onFloatingComposerClosed?.(close);
+    const stopPlacement = app.api.onFloatingComposerPlacement?.(placement => {
+      if (!app.floatingComposerOpen || !app.chatSource) return;
+      const revision = new URL(app.chatSource).searchParams.get('revision');
+      app.post({ type: 'beings:floating-composer-placement', placement, revision });
+    });
+    return () => { stopClosed?.(); stopPlacement?.(); };
+  }, [app]);
+  useEffect(() => () => { if (app.floatingComposerOpen) void app.setFloatingComposer(false); }, [app, app.chatSource]);
   useEffect(() => subscribeShortcutBindings(() => {
     app.post({ type: 'beings:shortcut-bindings', bindings: getShortcutBindings() });
   }), [app]);
@@ -111,6 +126,29 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:floating-composer-failed' && app.floatingComposerOpen) {
+        void app.setFloatingComposer(false);
+        app.toast('无法打开桌面悬浮输入。');
+        return;
+      }
+      if (message.type === 'beings:floating-composer-focus' && app.floatingComposerOpen) {
+        void app.run(async () => { await app.api.floatingComposer?.(true); });
+        return;
+      }
+      if (message.type === 'beings:floating-composer-move' && app.floatingComposerOpen) {
+        void app.api.moveFloatingComposer?.(message.dx, message.dy).catch(() => {});
+        return;
+      }
+      if (message.type === 'beings:floating-composer-layout' && app.floatingComposerOpen &&
+        typeof message.expanded === 'boolean' && Number.isSafeInteger(message.height)) {
+        const source = target.src;
+        void app.api.layoutFloatingComposer?.(message.expanded, message.height).then(placement => {
+          if (placement && app.floatingComposerOpen && frame.current === target && target.src === source) {
+            app.post({ type: 'beings:floating-composer-placement', placement, revision: message.revision });
+          }
+        }).catch(() => {});
+        return;
+      }
       if (message.type === 'beings:work-titles-request' && app.work.endpoint) {
         const source = target.src;
         void Promise.all([app.work.workRequest<WorkItem[]>('items'), app.work.workRequest<WorkGoal[]>('goals')]).then(([items, goals]) => {
@@ -257,6 +295,7 @@ export function useChatBridge(
       }
       if (message.type === 'beings:ui-examples-open') {
         app.openUIExamples();
+        if (message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
         return;
       }
       if (message.type === "beings:subagent-settings") {
@@ -302,6 +341,7 @@ export function useChatBridge(
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
         if (message.view === 'work') app.openWork(message.id, true);
         else app.navigate(message.view, message.id);
+        if (message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
         return;
       }
       if (message.type === "beings:search-index") {

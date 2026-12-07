@@ -3,7 +3,7 @@ import type { OsxSignOptions } from '@electron/packager';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { MakerDMG } from '@electron-forge/maker-dmg';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { ignoreMacSigningFile } from './scripts/mac-signing';
@@ -14,7 +14,9 @@ import { macDmgIdentifier, verifyMacSignature } from './desktop/main/updates/mac
 import pkg from './package.json';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
+const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
 const extraResource = [binary, path.resolve('resources/portal-runtime'), path.resolve('resources/HEART-PORTAL-LICENSE'), path.resolve('resources/branding'), path.resolve('resources/runtime-bundle.json'), path.resolve('node_modules/npm'), path.resolve('resources/node-bin')];
+if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
 const rendererName = 'main_window';
 const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
 const macIdentity = macLocalTest ? '-' : signing.identity;
@@ -51,6 +53,14 @@ const config: ForgeConfig = {
     extraResource,
   },
   hooks: {
+    generateAssets: async () => {
+      if (process.platform !== 'darwin') return;
+      const nodeHeaders = path.resolve(path.dirname(realpathSync(process.execPath)), '../include/node');
+      execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
+        '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit',
+        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-floating-window.m', '-o', macFloatingWindow,
+      ], { stdio: 'inherit' });
+    },
     preStart: async () => {
       execFileSync(process.execPath, ['scripts/check-desktop-dependencies.mjs'], { stdio: 'inherit' });
     },

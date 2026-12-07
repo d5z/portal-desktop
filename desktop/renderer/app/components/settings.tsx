@@ -423,6 +423,19 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {app.clientError && <p className="form-error" id="client-settings-error" role="alert">
                 {app.clientError}
               </p>}
+              <SettingsItem label="桌面悬浮输入" htmlFor="floating-composer-input"
+                descriptionId="floating-composer-help" description={
+                  !app.api.floatingComposer
+                    ? '当前客户端未加载悬浮输入功能，请更新或重新启动桌面客户端。'
+                    : app.floatingComposerOpen || (app.chatSource && !app.chatLoading)
+                    ? '在桌面置顶显示快捷输入和本轮活动。'
+                    : 'Being 对话就绪后可开启。'
+                }>
+                <input id="floating-composer-input" type="checkbox" role="switch" aria-describedby="floating-composer-help"
+                  checked={app.floatingComposerOpen}
+                  disabled={!app.api.floatingComposer || (!app.floatingComposerOpen && (!app.chatSource || app.chatLoading))}
+                  onChange={event => void app.setFloatingComposer(event.target.checked)} />
+              </SettingsItem>
               <button id="open-diagnostics" className="settings-page-link" onClick={() => app.openDiagnostics()}><span><strong>连接诊断</strong><small>检查本机服务与连接，导出诊断报告</small></span><Icon name="chevron-right-20" /></button>
             </div>
           </section>

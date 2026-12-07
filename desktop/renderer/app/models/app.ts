@@ -708,6 +708,26 @@ export class AppModel extends Store {
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
   openAppSettings() { this.beginSettingsRoute("apps"); }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
+  floatingComposerOpen = false;
+  async setFloatingComposer(enabled: boolean) {
+    if (!this.api.floatingComposer || this.floatingComposerOpen === enabled) return;
+    const source = this.chatSource;
+    this.floatingComposerOpen = enabled;
+    this.changed();
+    try {
+      const name = await this.api.floatingComposer(enabled);
+      if (!enabled || !this.floatingComposerOpen) return;
+      if (name && source && this.chatSource === source) {
+        this.post({ type: 'beings:floating-composer-open', name, revision: new URL(source).searchParams.get('revision') });
+      } else {
+        this.floatingComposerOpen = false;
+        this.changed();
+      }
+    } catch (error) {
+      this.floatingComposerOpen = false;
+      this.toast(error);
+    }
+  }
   openPortalSettings(configure = false) {
     if (configure) {
       this.connectionSettingsSection = 'portal';

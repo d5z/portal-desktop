@@ -114,6 +114,7 @@ export interface DiagnosticReport { version: string; build: string; platform: st
 export interface BrowserBounds { x: number; y: number; width: number; height: number; visible: boolean }
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'external' | 'close';
 export type ChatEditCommand = 'cut' | 'copy' | 'paste';
+export type FloatingComposerPlacement = { growUp: boolean; growLeft: boolean; glass: boolean };
 export interface DesktopAPI {
   home?: import('./home').HomeAPI;
   dshPlugins?: import("./dsh-plugins").DshPluginAPI;
@@ -142,6 +143,12 @@ export interface DesktopAPI {
   takeNotificationTarget(): Promise<NotificationTarget | null>;
   onNotificationOpen(callback: () => void): () => void;
   quit(): Promise<void>;
+  floatingComposer?(enabled: boolean): Promise<string | undefined>;
+  layoutFloatingComposer?(expanded: boolean, height: number): Promise<FloatingComposerPlacement | undefined>;
+  moveFloatingComposer?(dx: number, dy: number): Promise<void>;
+  showFloatingComposerChat?(): Promise<void>;
+  onFloatingComposerPlacement?(callback: (placement: FloatingComposerPlacement) => void): () => void;
+  onFloatingComposerClosed?(callback: () => void): () => void;
   browserState(): Promise<BrowserState>;
   openBrowser(url?: string): Promise<void>;
   openCodexThread(id: string): Promise<void>;

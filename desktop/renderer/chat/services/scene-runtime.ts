@@ -679,7 +679,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             }
           };
           await persist();
-          if (onAdmission && !queued.persisted) {
+          if (onAdmission && args[2].preserveComposer && !queued.persisted) {
             detachQueued(queued);
             state.items = state.items.filter((item: any) => item !== entry.message);
           }

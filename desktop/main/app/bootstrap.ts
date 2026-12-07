@@ -1,3 +1,4 @@
+import { layoutFloatingComposer, moveFloatingComposer, requestFloatingComposer, showComposerChat } from './floating-composer';
 import { permissionMode } from '../../shared/security';
 import { WorkNetwork } from '../portal/work-network';
 import { AgentBridge } from '../agent-bridge/registry';
@@ -46,7 +47,7 @@ import { configureLocalSession, registerLocalProtocol } from './protocol';
 import { SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
-import { bundledNpmCLI, nativeResource } from './resources';
+import { bundledNpmCLI, isPackagedClient, nativeResource } from './resources';
 import { createApplicationTray, installApplicationMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
@@ -265,6 +266,18 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
       recoveryBlocked: () => portalController.recoveryBlocked, errorLog
     });
+    handle('beings:floating-composer', (enabled: unknown) => {
+      if (typeof enabled !== 'boolean') throw new Error('无效的悬浮输入设置。');
+      return requestFloatingComposer(lifecycle.window, enabled);
+    });
+    handle('beings:floating-composer-layout', (expanded: unknown, height: unknown) => {
+      if (typeof expanded !== 'boolean' || typeof height !== 'number' || !Number.isSafeInteger(height)) return;
+      return layoutFloatingComposer(lifecycle.window, expanded, height);
+    });
+    handle('beings:floating-composer-move', (dx: number, dy: number) => {
+      if (Number.isSafeInteger(dx) && Number.isSafeInteger(dy)) moveFloatingComposer(lifecycle.window, dx, dy);
+    });
+    handle('beings:floating-composer-show-chat', () => showComposerChat(lifecycle.window));
     const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, window: () => lifecycle.window, handle, network: connectorNetwork, palette: () => appearance.palette,
       log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })) });
     home = desktopHome.home;
@@ -327,7 +340,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     lifecycle.openWhenReady();
     await exclusive(() => portalController.restoreStartup());
     stopBackgroundPoll = portalController.startPolling();
-    if (app.isPackaged && !process.env.PORTAL_DESKTOP_USER_DATA) {
+    if (isPackagedClient() && !process.env.PORTAL_DESKTOP_USER_DATA) {
       void updates.check();
       updatePoll = setInterval(() => { void updates.check(); }, 6 * 60 * 60 * 1000);
       updatePoll.unref();

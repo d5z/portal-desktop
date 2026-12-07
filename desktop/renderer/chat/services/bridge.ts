@@ -1,7 +1,7 @@
 import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from "../models/chat";
 import type { HistoryScope } from "../models/scenes";
-import type { ChatEditCommand } from "../../../shared/types";
+import type { ChatEditCommand, FloatingComposerPlacement } from "../../../shared/types";
 import { validChatHistoryLimit } from '../../../shared/chat-history';
 import { HistoryCache } from './history-cache';
 import { localActivityHistory } from './activity-history';
@@ -115,6 +115,8 @@ export function createChatBridge(state: ChatState) {
   function start(
     runtime: ChatRuntime,
     ui: {
+      floatingComposer?(name: string | null): void;
+      floatingComposerPlacement?(placement: FloatingComposerPlacement): void;
       panel(value: ChatPanel, returnToSettings?: boolean): void;
       theme(value: "light" | "dark"): void;
       reading(value: number): void;
@@ -157,6 +159,15 @@ export function createChatBridge(state: ChatState) {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       switch (data.type) {
+        case 'beings:floating-composer-open':
+          if (data.revision === revision && typeof data.name === 'string' && /^portal-composer-[a-f0-9-]{36}$/.test(data.name)) ui.floatingComposer?.(data.name);
+          return;
+        case 'beings:floating-composer-placement':
+          if (data.revision === revision && data.placement) ui.floatingComposerPlacement?.(data.placement);
+          return;
+        case 'beings:floating-composer-close':
+          ui.floatingComposer?.(null);
+          return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
           activityCache ||= new HistoryCache(historyEndpoint);

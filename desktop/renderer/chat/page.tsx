@@ -65,9 +65,10 @@ import {
 import { inCurrentScene, isGlobalBeingMessage, sceneItems, sceneName, type HistoryScope } from "./models/scenes";
 import { useModel } from "../shared/hooks/use-model";
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
-import { CodeClipboard, isImageOnlyMarkdown, WorkTaskTitles } from "../shared/components/markdown";
+import { CodeClipboard, isImageOnlyMarkdown, markdownText, WorkTaskTitles } from "../shared/components/markdown";
 import { type ComposerHandle } from "../shared/components/rich-composer";
 import { ChatComposer } from "./components/composer";
+import { FloatingComposer, useFloatingComposer, type FloatingActivity } from './components/floating-composer';
 import { MessageHoverRow } from './components/message-hover-row';
 import { ComposerSend } from "./components/composer-send";
 import { ComposerAddMenu } from './components/composer-add-menu';
@@ -185,6 +186,45 @@ function QueueRow({ item, index, reorderable, allowInterrupt, onEdit }: {
     </div>
   </div>;
 }
+function summarizeFloatingTurn(state: ChatState): FloatingActivity {
+  const items = state.items.filter(item => inCurrentScene(item, state.currentScene));
+  const submitted = items.findLastIndex(item => item.kind === 'message' && item.role === 'user' && !item.queued);
+  const turn = submitted >= 0 ? items.slice(submitted) : items;
+  const prompt = items[submitted];
+  const reply = turn.findLast(item => item.kind === 'message' && item.role === 'being' && !item.interim && item.text.trim());
+  const run = turn.findLast(item => item.kind === 'run');
+  const running = state.streaming || state.thinking || state.attachmentPending;
+  const phase = running || state.stopping ? 'running'
+    : run?.outcome === 'error' || run?.outcome === 'timeout' ? 'failed'
+    : run?.outcome === 'stopped' ? 'stopped' : reply || run?.end ? 'completed' : 'idle';
+  const status = state.stopping ? '正在停止' : state.attachmentPending ? '正在处理附件'
+    : phase === 'running' ? '进行中' : phase === 'failed' ? '执行失败'
+    : phase === 'stopped' ? '已停止' : phase === 'completed' ? '已完成' : '就绪';
+  const steps: FloatingActivity['steps'] = [];
+  if (prompt?.kind === 'message') {
+    steps.push({ id: prompt.id, kind: 'prompt', title: '你的消息', text: originalMessageText(prompt) || '附件消息' });
+  }
+  for (const item of turn) {
+    if (item.kind !== 'run') continue;
+    item.entries.forEach((entry, index) => {
+      const id = `${item.id}:${entry.id ?? `${entry.ts ?? ''}:${index}`}`;
+      if (entry.type === 'think') {
+        const text = entry.text || entry.preview;
+        if (text?.trim()) steps.push({ id, kind: 'thought', title: '思考过程', text });
+      } else if (entry.type === 'tool') {
+        const label = entry.label || entry.name || '工具';
+        const stepStatus = entry.error ? '失败' : entry.done ? '完成' : item.end ? '结果未确认' : '进行中';
+        steps.push({ id, kind: 'tool', title: '执行过程', text: label, status: stepStatus });
+      }
+    });
+  }
+  if (reply?.kind === 'message' && (phase !== 'running' || reply.streaming)) {
+    steps.push({ id: reply.id, kind: 'reply', title: phase === 'running' ? '正在回复' : '结论',
+      text: splitSchedulingHint(originalMessageText(reply)).text });
+  }
+  return { status, phase, steps };
+}
+
 export function ChatView({
   state,
   runtime,
@@ -199,6 +239,12 @@ export function ChatView({
   mobileWeb: boolean;
 }) {
   useModel(state);
+  const floating = useFloatingComposer(bridge);
+  const [floatingAcceptedSend, setFloatingAcceptedSend] = useState(0);
+  const floatingDocument = floating.expanded ? floating.popup?.document : undefined;
+  const floatingLayout = useCallback((expanded: boolean, height: number) => {
+    bridge.send({ type: 'beings:floating-composer-layout', expanded, height });
+  }, [bridge]);
   const toastHosted = state.toastHosted || (parent !== window && location.protocol === 'beings:');
   const [connectionNotice, setConnectionNotice] = useState('');
   useEffect(() => {
@@ -284,6 +330,7 @@ export function ChatView({
   const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, workContext?.id, ...(workContext?.stepIds?.slice(0, 1) || [])]);
   const currentSceneName = state.mainSceneId === state.currentScene.sceneId ? "主对话" : sceneName(state.currentScene, state.currentScene);
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
+  const previewOwner = useRef<Document | undefined>(undefined);
   const pendingList = useRef<HTMLDivElement>(null);
   const queueTooltipRoot = useRef<HTMLDivElement>(null);
   const pendingImages = state.files.flatMap(file => {
@@ -302,10 +349,18 @@ export function ChatView({
     composerDock = useRef<HTMLDivElement>(null),
     composerArea = useRef<HTMLDivElement>(null),
     fileInput = useRef<HTMLInputElement>(null);
+  const popupComposer = useRef<ComposerHandle>(null);
+  const popupComposerArea = useRef<HTMLDivElement>(null);
+  const popupFileInput = useRef<HTMLInputElement>(null);
+  const popupPendingList = useRef<HTMLDivElement>(null);
+  const queueFocus = useRef(composer);
+  useLayoutEffect(() => {
+    if (floating.expanded) popupComposer.current?.focus();
+  }, [floating.expanded]);
   const editingQueueItem = editingQueued?.item;
   const editingWasActive = useRef(false);
   useLayoutEffect(() => {
-    if (!editingQueued?.saving && (editingQueueItem || editingWasActive.current)) composer.current?.focus();
+    if (!editingQueued?.saving && (editingQueueItem || editingWasActive.current)) queueFocus.current.current?.focus();
     editingWasActive.current = Boolean(editingQueueItem);
   }, [editingQueueItem, editingQueued?.saving]);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
@@ -327,35 +382,38 @@ export function ChatView({
     return () => observer.disconnect();
   }, [scrollLock, releaseAnchor]);
   useLayoutEffect(() => {
-    const area = composerArea.current;
-    const row = area?.querySelector<HTMLElement>('#input-row');
-    if (!area || !row) return;
-    const syncLayout = () => {
-      const input = row.querySelector<HTMLElement>('#input');
-      if (!input) return;
-      const paragraph = input.firstElementChild;
-      const isSingleParagraph = input.childElementCount === 1 && paragraph?.tagName === 'P' &&
-        !paragraph.querySelector('br:not(.ProseMirror-trailingBreak)');
-      let expanded = !isSingleParagraph;
-      if (isSingleParagraph && paragraph.textContent) {
-        const range = document.createRange();
-        range.selectNodeContents(paragraph);
-        const text = range.getBoundingClientRect();
-        const style = getComputedStyle(input);
-        const actions = Array.from(row.children).filter(child => !child.classList.contains('chat-composer'));
-        const available = row.clientWidth - actions.reduce((width, child) => width + child.getBoundingClientRect().width, 0)
-          - actions.length * parseFloat(getComputedStyle(row).columnGap)
-          - 2 * (parseFloat(style.getPropertyValue('--chat-prompt-inline-text-inset')) || 0);
-        expanded = text.height > parseFloat(style.lineHeight) + 2 || text.width > available;
-      }
-      area.toggleAttribute('data-long-draft', expanded);
+    const observe = (area: HTMLDivElement) => {
+      const row = area?.querySelector<HTMLElement>('#input-row');
+      if (!row) return;
+      const syncLayout = () => {
+        const input = row.querySelector<HTMLElement>('#input');
+        if (!input) return;
+        const paragraph = input.firstElementChild;
+        const isSingleParagraph = input.childElementCount === 1 && paragraph?.tagName === 'P' &&
+          !paragraph.querySelector('br:not(.ProseMirror-trailingBreak)');
+        let expanded = input.matches('textarea') ? (input as HTMLTextAreaElement).value.includes('\n') : !isSingleParagraph;
+        if (isSingleParagraph && paragraph.textContent) {
+          const range = row.ownerDocument.createRange();
+          range.selectNodeContents(paragraph);
+          const text = range.getBoundingClientRect();
+          const style = getComputedStyle(input);
+          const actions = Array.from(row.children).filter(child => !child.classList.contains('chat-composer'));
+          const available = row.clientWidth - actions.reduce((width, child) => width + child.getBoundingClientRect().width, 0)
+            - actions.length * parseFloat(getComputedStyle(row).columnGap)
+            - 2 * (parseFloat(style.getPropertyValue('--chat-prompt-inline-text-inset')) || 0);
+          expanded = text.height > parseFloat(style.lineHeight) + 2 || text.width > available;
+        }
+        area.toggleAttribute('data-long-draft', expanded);
+      };
+      syncLayout();
+      const resize = new ResizeObserver(syncLayout);
+      resize.observe(row);
+      const draft = new MutationObserver(syncLayout);
+      draft.observe(row, { childList: true, subtree: true, characterData: true });
+      return () => { resize.disconnect(); draft.disconnect(); };
     };
-    syncLayout();
-    const resize = new ResizeObserver(syncLayout);
-    resize.observe(row);
-    const draft = new MutationObserver(syncLayout);
-    draft.observe(row, { childList: true, subtree: true, characterData: true });
-    return () => { resize.disconnect(); draft.disconnect(); };
+    const area = composerArea.current;
+    if (area) return observe(area);
   }, []);
   const scopeScroll = useRef<Partial<Record<HistoryScope, { top: number; locked: boolean }>>>({});
   const bindings = useShortcutBindings();
@@ -369,14 +427,22 @@ export function ChatView({
     : canChooseFollowUp ? 'steer' : hasDraft && state.sendWillQueue ? 'queue' : 'send';
   const sendLabel = state.stopping ? '正在停止' : action === 'stop' ? '停止处理' : readingFiles ? '正在读取附件'
     : action === 'steer' ? '引导' : action === 'queue' ? '排队' : '发送消息';
-  function sendDraft(mode?: "interrupt") {
+  function sendDraft(mode?: "interrupt", inPopup = false) {
     if (state.stopping || readingFiles) return;
     const { commands } = parseComposerCommands(state.draft);
     if (!commands.every(command => canUseComposerCommand(command, state))) return;
-    if (location.protocol === 'beings:' && commands.includes('work')) openPlace({ view: 'work' });
+    if (location.protocol === 'beings:' && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();
     scrollLock.current = true;
-    void runtime.send(state.draft, null, { mode });
+    const floatingInput = inPopup ? popupComposerArea.current : null;
+    void runtime.send(state.draft, null, {
+      mode,
+      onAdmission: floatingInput ? accepted => {
+        if (accepted && popupComposerArea.current === floatingInput && !state.draft.trim() && !state.files.length) {
+          setFloatingAcceptedSend(count => count + 1);
+        }
+      } : undefined,
+    });
   }
   const changeScope = useMemoizedFn((scope: HistoryScope) => {
     if (scope === state.historyScope || (scope === "current" && !state.currentScene.sceneId)) return;
@@ -412,15 +478,16 @@ export function ChatView({
   const attachmentMenuMessageId = messageMenu.attachmentOpener?.closest('[data-message-id]')?.getAttribute('data-message-id');
   const { selection, setSelection, addToChat } = useMessageSelection(messages, composer, nativeTouch);
   useChatShortcuts(bridge, !contextMenuOpen && !messageMenu.isOpen && !nativeTouch ? selection?.text : undefined, addToChat);
-  useKeyboard(event => {
-    const input = event.target;
-    if (!(input instanceof HTMLElement) || !input.matches('#input:is(textarea:not(:disabled), [contenteditable="true"])') ||
-        composing.current || Date.now() - compositionEnd.current < 50 || document.querySelector('dialog[open]')) return;
+  const handleComposerKey = (event: KeyboardEvent) => {
+    const input = event.target as HTMLElement | null;
+    if (!input?.matches?.('#input:is(textarea:not(:disabled), [contenteditable="true"])') ||
+        composing.current || Date.now() - compositionEnd.current < 50 || input.ownerDocument.querySelector('dialog[open]')) return;
     // Suggestions own their unmodified navigation and confirmation keys.
     if (input.hasAttribute('aria-activedescendant') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) return;
     const submit = (queue: boolean) => {
       if (editingQueued) { void saveQueueEdit(); return; }
-      if (hasDraft) sendDraft(canChooseFollowUp && !queue ? 'interrupt' : undefined);
+      const inPopup = input.ownerDocument !== document;
+      if (hasDraft) sendDraft(canChooseFollowUp && !queue ? 'interrupt' : undefined, inPopup);
     };
     dispatchShortcuts(event, {
       send: () => submit(false),
@@ -428,16 +495,22 @@ export function ChatView({
       editQueued: () => {
         if (editingQueued || hasDraft) return false;
         const last = visibleQueue.at(-1);
-        return !!last && !last.queueBusy && canEditQueuedMessage(last) && beginQueueEdit(last);
+        if (!last || last.queueBusy || !canEditQueuedMessage(last)) return false;
+        queueFocus.current = input.ownerDocument === document ? composer : popupComposer;
+        return beginQueueEdit(last);
       },
     });
-  });
+  };
+  useKeyboard(handleComposerKey);
+  useKeyboard(event => { if (floatingDocument) handleComposerKey(event); }, floatingDocument ?? null);
   useEffect(() => {
     const search = new ConversationSearch((path, init) => runtime.request(path, init));
     const abort = new AbortController();
     let searchQuery = '';
     const publishSearch = (loading: boolean, error = '') => bridge.send({type:'beings:search-index', query:searchQuery, entries:searchEntries(search.rows,searchQuery), loading, error});
     bridge.start(runtime, {
+      floatingComposer: floating.connect,
+      floatingComposerPlacement: floating.setPlacement,
       panel: (value, returnToSettings = false) => {
         setPanel((current) => (current === value ? null : value));
         setPanelReturnsToSettings(Boolean(value && returnToSettings));
@@ -519,8 +592,9 @@ export function ChatView({
     if (pending.sceneId) bridge.send({type:'beings:history-target-result', sceneId:pending.sceneId, seq:pending.seq, ok:true});
   }, [state.historyLoading, state.currentScene.sceneId, state.items, timelineItems, releaseAnchor, scrollLock, bridge, historyWindow]);
   const openPlace = useCallback(
-    (target: import("../shared/lib/navigation").PlaceTarget) =>
-      bridge.send({ type: "beings:open-place", ...target }),
+    (target: import("../shared/lib/navigation").PlaceTarget, inPopup = false) => {
+      bridge.send({ type: "beings:open-place", ...target, fromFloatingComposer: inPopup });
+    },
     [bridge],
   );
   const [peek, setPeek] = useState<{ id: string; sceneId?: string }>();
@@ -532,9 +606,10 @@ export function ChatView({
   });
   const [showIntelligentUI, setShowIntelligentUI] = useState(false);
   const [uiExample, setUIExample] = useState<UIExampleId>("bicycle");
-  const openExamples = () => {
-    if (parent !== window && location.protocol === 'beings:') bridge.send({ type: 'beings:ui-examples-open' });
-    else setShowIntelligentUI(true);
+  const openExamples = (inPopup = false) => {
+    if (parent !== window && location.protocol === 'beings:') {
+      bridge.send({ type: 'beings:ui-examples-open', fromFloatingComposer: inPopup });
+    } else setShowIntelligentUI(true);
   };
   const closeExamples = () => {
     setShowIntelligentUI(false);
@@ -547,6 +622,179 @@ export function ChatView({
     setPanelReturnsToSettings(false);
     composer.current?.focus();
   };
+  const renderComposer = (inPopup: boolean) => {
+    const editor = inPopup ? popupComposer : composer;
+    const area = inPopup ? popupComposerArea : composerArea;
+    const chooser = inPopup ? popupFileInput : fileInput;
+    const pending = inPopup ? popupPendingList : pendingList;
+    return (
+    <div id="composer-dock" ref={inPopup ? undefined : composerDock}>
+      {!inPopup && !state.historyLoading && <JumpToLatest trimHistory={historyWindow.toLatest} status={reader} container={messages} scrollLock={scrollLock} clearAnchor={releaseAnchor} />}
+      {!inPopup && visibleQueue.length > 0 && <ChatTooltipGroup anchorRoot={queueTooltipRoot}><div ref={queueTooltipRoot} className="composer-queue-wrap" data-warm-tooltip-scope>
+        <DndContext sensors={queueSensors} collisionDetection={closestCenter}
+          modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
+          accessibility={{ screenReaderInstructions: { draggable: '按空格键提起，使用上下方向键移动。按空格键放下，按 Esc 取消。' } }}
+          onDragEnd={({ active, over }) => {
+            if (over && active.id !== over.id && sortableIds.includes(String(over.id))) {
+              void sortableQueue.find(item => item.id === active.id)?.reorderQueued?.(String(over.id));
+            }
+          }}>
+          <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+            <div className="composer-queue" role="list" aria-label={`待发送消息，共 ${visibleQueue.length} 条`}>
+              {visibleQueue.map((item, index) => <QueueRow key={item.id} item={item} index={index}
+                reorderable={sortableIds.includes(item.id)} allowInterrupt={canSteer && !state.stopping}
+                onEdit={editingQueued ? undefined : message => {
+                  queueFocus.current = editor;
+                  beginQueueEdit(message);
+                }} />)}
+            </div>
+          </SortableContext>
+        </DndContext>
+      </div></ChatTooltipGroup>}
+      <ChatTooltipGroup anchorRoot={area}><div id="input-area" ref={area} data-warm-tooltip-scope data-queue-editing={editingQueued ? '' : undefined}
+        onKeyDown={event => {
+          if (!editingQueued || event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!editingQueued.saving) endQueueEdit(editingQueued.item);
+        }} onWheel={event => {
+          if (inPopup || event.deltaY >= 0 || !messages.current) return;
+          if (event.target instanceof Element && event.target.closest('#pending-files')) return;
+          const input = event.target instanceof HTMLElement ? event.target.closest('#input') as HTMLElement | null : null;
+          if (input && input.scrollTop > 0) return;
+          event.preventDefault();
+          messages.current.scrollBy({ top: event.deltaY, behavior: 'auto' });
+        }}>
+        {!editingQueued && state.intelligentUIForMessage && state.intelligentUITargetTitle && <div className="iui-context-target" role="status"><Icon name="chat-spark" width="16" height="16" /><span title={`修改「${state.intelligentUITargetTitle}」`}>修改「{state.intelligentUITargetTitle}」</span><button type="button" aria-label="取消本条界面修改" data-warm-tooltip="取消本条界面修改" onClick={() => state.setIntelligentUIForMessage(false)}><Icon name="chat-close" width="14" height="14" /></button></div>}
+        <div
+          id="pending-files"
+          className={!editingQueued && state.files.length ? "active" : ""}
+          hidden={!!editingQueued}
+          role="group"
+          aria-label="待发送附件"
+        >
+          <ChatTooltipGroup anchorRoot={pending}><div className="pending-files-list" ref={pending} data-warm-tooltip-scope>
+            {state.files.map((file, i) => {
+              const preview = pendingImages.find(image => image.file === file)?.src;
+              const mediaType = file.type.split('/', 1)[0];
+              const icon = mediaType === 'audio' ? 'chat-audio' : mediaType === 'image' ? 'chat-image' : 'chat-file';
+              return <div className={`pending-file${preview ? " pending-file-image" : ""}`} key={`${file.name}-${i}`}>
+                <div className="pending-file-content" title={!preview && !file.loading ? `${file.name} · ${formatBytes(file.size)}` : undefined}>
+                  {preview ? <button className="pending-file-open" type="button" aria-label={`预览 ${file.name}`}
+                    data-warm-tooltip="预览图片" onClick={event => {
+                        previewOwner.current = event.currentTarget.ownerDocument;
+                        setPendingPreview(file);
+                      }}>
+                    <img className="pending-file-preview" src={preview} alt="" draggable={false} />
+                  </button>
+                    : <>
+                      <Icon className="pending-file-icon" name={icon} width="18" height="18" />
+                      <span className="pending-file-label">
+                        <FileName name={file.name} />
+                        <small className={file.loading ? undefined : 'pending-file-size'} role={file.loading ? 'status' : undefined}>{file.loading ? '正在读取…' : formatBytes(file.size)}</small>
+                      </span>
+                    </>}
+                  <button className="remove" type="button" aria-label={`移除 ${file.name}`} title="" data-warm-tooltip="移除附件" onClick={event => {
+                    const list = event.currentTarget.closest('#pending-files');
+                    runtime.removePending(i);
+                    (event.currentTarget.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
+                      const controls = list?.querySelectorAll<HTMLButtonElement>('.pending-file .remove');
+                      (controls?.[i] ?? controls?.[i - 1] ?? editor.current)?.focus();
+                    });
+                  }}>
+                    <Icon name="chat-close" width="14" height="14" />
+                  </button>
+                </div>
+              </div>;
+            })}
+          </div></ChatTooltipGroup>
+        </div>
+        <div id="input-row">
+          {!editingQueued && <ComposerAddMenu state={state} floating={inPopup}
+            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined} onUpload={() => chooser.current?.click()}
+            onSelect={command => {
+              if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' }, inPopup);
+              editor.current?.focus();
+            }} />}
+          <ChatComposer
+            state={state}
+            onExamples={() => openExamples(inPopup)}
+            loadWorkTitles={location.protocol === 'beings:' ? bridge.loadWorkTitles : undefined}
+            key={state.currentScene.sceneId || "global"}
+            textareaRef={editor}
+            id="input"
+            rows={1}
+            className={state.queued ? "queued" : ""}
+            placeholder={inPopup ? undefined : "消息"}
+            syncDraft={floating.expanded}
+            queueEdit={editingQueued ? { text: editingQueued.text, onChange: text =>
+              setEditingQueued(edit => edit?.item === editingQueued.item && !edit.saving ? { ...edit, text } : edit) } : undefined}
+            disabled={editingQueued?.saving}
+            aria-label={editingQueued ? "编辑待发消息" : "消息输入框"}
+            aria-keyshortcuts={shortcutAria([
+              ...sendKeys, ...queueKeys, 'Shift+Enter',
+              ...(editingQueued ? ['Escape'] : !hasDraft && visibleQueue.length ? shortcutKeys('editQueued', bindings) : []),
+            ])}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+              compositionEnd.current = Date.now();
+            }}
+          />
+          {editingQueued ? <div className="composer-queue-edit-actions">
+            {editingQueued.item.queueNoticeTone === 'error' && editingQueued.item.queueNotice &&
+              <ErrorIndicator description={editingQueued.item.queueNotice} />}
+            <button type="button" className="btn-icon" data-queue-save aria-busy={editingQueued.saving}
+              aria-label={editingQueued.saving ? '正在保存修改' : '保存修改'} data-warm-tooltip="保存修改" data-warm-tooltip-shortcut={sendKeys[0] && shortcutLabel(sendKeys[0])}
+              disabled={editingQueued.saving || !editingQueued.text.trim()} onClick={() => void saveQueueEdit()}>
+              <Icon name={editingQueued.saving ? 'chat-busy' : 'chat-check'} width="18" height="18" />
+            </button>
+          </div> :
+            <ComposerSend label={inPopup && action === 'stop' ? '发送消息' : sendLabel}
+              action={inPopup && action === 'stop' ? 'send' : action} mobileWeb={mobileWeb} arrowIcon={inPopup}
+              disabled={state.stopping || ((inPopup || action !== 'stop') && (!hasDraft || readingFiles))} stopping={!inPopup && state.stopping}
+              keys={sendKeys}
+              alternate={canChooseFollowUp ? {
+                label: '排队', keys: queueKeys,
+                run: () => { sendDraft(undefined, inPopup); editor.current?.focus(); },
+              } : undefined}
+              onSubmit={() => {
+                if (action === 'stop') void runtime.stopCurrentTurn();
+                else sendDraft(action === 'steer' ? 'interrupt' : undefined, inPopup);
+                editor.current?.focus();
+              }} />
+          }
+        </div>
+        <input
+          ref={chooser}
+          type="file"
+          id="file-input"
+          multiple
+          hidden
+          onChange={(event) => {
+            if (event.target.files) runtime.handleFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
+      </div></ChatTooltipGroup>
+    </div>
+  );
+  };
+  const previewDocument = previewOwner.current === floatingDocument ? floatingDocument : undefined;
+  const preview = activePendingImage && (
+    <ImageViewer key={previewDocument ? 'floating-preview' : 'main-preview'} src={activePendingImage.src} name={activePendingImage.name}
+          onClose={() => setPendingPreview(null)} actions={null} ownerDocument={previewDocument}
+          navigation={pendingImages.length > 1 ? {
+            index: pendingImageIndex,
+            total: pendingImages.length,
+            items: pendingImages,
+            select: index => setPendingPreview(pendingImages[index].file),
+            previous: () => setPendingPreview(pendingImages[pendingImageIndex - 1].file),
+            next: () => setPendingPreview(pendingImages[pendingImageIndex + 1].file),
+          } : undefined} />
+  );
   return (
     <SurfaceContext.Provider value={surfaceContext}>
     <ChatTooltipGroup>
@@ -863,161 +1111,17 @@ export function ChatView({
           }} />}
         {!toastHosted && <Toast message={connectionNotice} />}
         <ChatIndex items={visibleTimeline.map(item=>item.kind==='message' && hasAttachmentMessage(item) ? {...item,text:originalMessageText(item) || '附件消息'} : item)} container={messages} elements={messageElements} scrollLock={scrollLock} clearAnchor={releaseAnchor} highlight={setHighlighted} />
-        <div id="composer-dock" ref={composerDock}>
-          {!state.historyLoading && <JumpToLatest trimHistory={historyWindow.toLatest} status={reader} container={messages} scrollLock={scrollLock} clearAnchor={releaseAnchor} />}
-          {visibleQueue.length > 0 && <ChatTooltipGroup anchorRoot={queueTooltipRoot}><div ref={queueTooltipRoot} className="composer-queue-wrap" data-warm-tooltip-scope>
-            <DndContext sensors={queueSensors} collisionDetection={closestCenter}
-              modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
-              accessibility={{ screenReaderInstructions: { draggable: '按空格键提起，使用上下方向键移动。按空格键放下，按 Esc 取消。' } }}
-              onDragEnd={({ active, over }) => {
-                if (over && active.id !== over.id && sortableIds.includes(String(over.id))) {
-                  void sortableQueue.find(item => item.id === active.id)?.reorderQueued?.(String(over.id));
-                }
-              }}>
-              <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
-                <div className="composer-queue" role="list" aria-label={`待发送消息，共 ${visibleQueue.length} 条`}>
-                  {visibleQueue.map((item, index) => <QueueRow key={item.id} item={item} index={index}
-                    reorderable={sortableIds.includes(item.id)} allowInterrupt={canSteer && !state.stopping}
-                    onEdit={editingQueued ? undefined : beginQueueEdit} />)}
-                </div>
-              </SortableContext>
-            </DndContext>
-          </div></ChatTooltipGroup>}
-          <ChatTooltipGroup anchorRoot={composerArea}><div id="input-area" ref={composerArea} data-warm-tooltip-scope data-queue-editing={editingQueued ? '' : undefined}
-            onKeyDown={event => {
-              if (!editingQueued || event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (!editingQueued.saving) endQueueEdit(editingQueued.item);
-            }} onWheel={event => {
-              if (event.deltaY >= 0 || !messages.current) return;
-              if (event.target instanceof Element && event.target.closest('#pending-files')) return;
-              const input = event.target instanceof HTMLElement ? event.target.closest('#input') as HTMLElement | null : null;
-              if (input && input.scrollTop > 0) return;
-              event.preventDefault();
-              messages.current.scrollBy({ top: event.deltaY, behavior: 'auto' });
-            }}>
-            {!editingQueued && state.intelligentUIForMessage && state.intelligentUITargetTitle && <div className="iui-context-target" role="status"><Icon name="chat-spark" width="16" height="16" /><span title={`修改「${state.intelligentUITargetTitle}」`}>修改「{state.intelligentUITargetTitle}」</span><button type="button" aria-label="取消本条界面修改" data-warm-tooltip="取消本条界面修改" onClick={() => state.setIntelligentUIForMessage(false)}><Icon name="chat-close" width="14" height="14" /></button></div>}
-            <div
-              id="pending-files"
-              className={!editingQueued && state.files.length ? "active" : ""}
-              hidden={!!editingQueued}
-              role="group"
-              aria-label="待发送附件"
-            >
-              <ChatTooltipGroup anchorRoot={pendingList}><div className="pending-files-list" ref={pendingList} data-warm-tooltip-scope>
-                {state.files.map((file, i) => {
-                  const preview = pendingImages.find(image => image.file === file)?.src;
-                  const mediaType = file.type.split('/', 1)[0];
-                  const icon = mediaType === 'audio' ? 'chat-audio' : mediaType === 'image' ? 'chat-image' : 'chat-file';
-                  return <div className={`pending-file${preview ? " pending-file-image" : ""}`} key={`${file.name}-${i}`}>
-                    <div className="pending-file-content" title={!preview && !file.loading ? `${file.name} · ${formatBytes(file.size)}` : undefined}>
-                      {preview ? <button className="pending-file-open" type="button" aria-label={`预览 ${file.name}`}
-                        data-warm-tooltip="预览图片" onClick={() => setPendingPreview(file)}>
-                        <img className="pending-file-preview" src={preview} alt="" draggable={false} />
-                      </button>
-                        : <>
-                          <Icon className="pending-file-icon" name={icon} width="18" height="18" />
-                          <span className="pending-file-label">
-                            <FileName name={file.name} />
-                            <small className={file.loading ? undefined : 'pending-file-size'} role={file.loading ? 'status' : undefined}>{file.loading ? '正在读取…' : formatBytes(file.size)}</small>
-                          </span>
-                        </>}
-                      <button className="remove" type="button" aria-label={`移除 ${file.name}`} title="" data-warm-tooltip="移除附件" onClick={event => {
-                        const list = event.currentTarget.closest('#pending-files');
-                        runtime.removePending(i);
-                        requestAnimationFrame(() => {
-                          const controls = list?.querySelectorAll<HTMLButtonElement>('.pending-file .remove');
-                          (controls?.[i] ?? controls?.[i - 1] ?? composer.current)?.focus();
-                        });
-                      }}>
-                        <Icon name="chat-close" width="14" height="14" />
-                      </button>
-                    </div>
-                  </div>;
-                })}
-              </div></ChatTooltipGroup>
-            </div>
-            <div id="input-row">
-              {!editingQueued && <ComposerAddMenu state={state} onUpload={() => fileInput.current?.click()}
-                onSelect={command => {
-                  if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' });
-                  requestAnimationFrame(() => composer.current?.focus());
-                }} />}
-              <ChatComposer
-                state={state}
-                onExamples={openExamples}
-                loadWorkTitles={location.protocol === 'beings:' ? bridge.loadWorkTitles : undefined}
-                key={state.currentScene.sceneId || "global"}
-                textareaRef={composer}
-                id="input"
-                rows={1}
-                className={state.queued ? "queued" : ""}
-                placeholder="消息"
-                queueEdit={editingQueued ? { text: editingQueued.text, onChange: text =>
-                  setEditingQueued(edit => edit?.item === editingQueued.item && !edit.saving ? { ...edit, text } : edit) } : undefined}
-                disabled={editingQueued?.saving}
-                aria-label={editingQueued ? "编辑待发消息" : "消息输入框"}
-                aria-keyshortcuts={shortcutAria([
-                  ...sendKeys, ...queueKeys, 'Shift+Enter',
-                  ...(editingQueued ? ['Escape'] : !hasDraft && visibleQueue.length ? shortcutKeys('editQueued', bindings) : []),
-                ])}
-                onCompositionStart={() => {
-                  composing.current = true;
-                }}
-                onCompositionEnd={() => {
-                  composing.current = false;
-                  compositionEnd.current = Date.now();
-                }}
-              />
-              {editingQueued ? <div className="composer-queue-edit-actions">
-                {editingQueued.item.queueNoticeTone === 'error' && editingQueued.item.queueNotice &&
-                  <ErrorIndicator description={editingQueued.item.queueNotice} />}
-                <button type="button" className="btn-icon" data-queue-save aria-busy={editingQueued.saving}
-                  aria-label={editingQueued.saving ? '正在保存修改' : '保存修改'} data-warm-tooltip="保存修改" data-warm-tooltip-shortcut={sendKeys[0] && shortcutLabel(sendKeys[0])}
-                  disabled={editingQueued.saving || !editingQueued.text.trim()} onClick={() => void saveQueueEdit()}>
-                  <Icon name={editingQueued.saving ? 'chat-busy' : 'chat-check'} width="18" height="18" />
-                </button>
-              </div> :
-                <ComposerSend label={sendLabel} action={action} mobileWeb={mobileWeb}
-                  disabled={state.stopping || (action !== 'stop' && (!hasDraft || readingFiles))} stopping={state.stopping}
-                  keys={sendKeys}
-                  alternate={canChooseFollowUp ? {
-                    label: '排队', keys: queueKeys,
-                    run: () => { sendDraft(); composer.current?.focus(); },
-                  } : undefined}
-                  onSubmit={() => {
-                    if (action === 'stop') void runtime.stopCurrentTurn();
-                    else sendDraft(action === 'steer' ? 'interrupt' : undefined);
-                    composer.current?.focus();
-                  }} />
-              }
-            </div>
-            <input
-              ref={fileInput}
-              type="file"
-              id="file-input"
-              multiple
-              hidden
-              onChange={(event) => {
-                if (event.target.files) runtime.handleFiles(event.target.files);
-                event.target.value = "";
-              }}
-            />
-          </div></ChatTooltipGroup>
-        </div>
+        {renderComposer(false)}
       </div>
-      {activePendingImage &&
-        <ImageViewer src={activePendingImage.src} name={activePendingImage.name}
-          onClose={() => setPendingPreview(null)} actions={null}
-          navigation={pendingImages.length > 1 ? {
-            index: pendingImageIndex,
-            total: pendingImages.length,
-            items: pendingImages,
-            select: index => setPendingPreview(pendingImages[index].file),
-            previous: () => setPendingPreview(pendingImages[pendingImageIndex - 1].file),
-            next: () => setPendingPreview(pendingImages[pendingImageIndex + 1].file),
-          } : undefined} />}
+      {preview}
+      {floating.popup && <FloatingComposer popup={floating.popup} expanded={floating.expanded} setExpanded={floating.setExpanded}
+        hasDraft={hasDraft || !!editingQueued} acceptedSend={floatingAcceptedSend}
+        placement={floating.placement} notice={state.banner || undefined} activity={summarizeFloatingTurn(state)} onLayout={floatingLayout}
+        onFocusWindow={() => bridge.send({ type: 'beings:floating-composer-focus' })}
+        onMoveWindow={(dx, dy) => bridge.send({ type: 'beings:floating-composer-move', dx, dy })}>
+        {floating.expanded && renderComposer(true)}
+        {floatingDocument && <EditContextMenu appearance="chat" edit={bridge.edit} ownerDocument={floatingDocument} rootSelector=".floating-composer" />}
+      </FloatingComposer>}
       {showIntelligentUI && <IntelligentUIExamples example={uiExample} overlay={narrow} onSelect={setUIExample} onClose={closeExamples}
         onContinue={text => { state.draft = text; state.changed(); closeExamples(); }}/>}
       <ChatSettings

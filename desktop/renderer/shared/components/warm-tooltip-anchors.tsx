@@ -58,9 +58,10 @@ export function WarmTooltipAnchors({ rootRef, appearance, selector = '[data-warm
       close(id, instant);
       current = undefined;
     };
-    const find = (target: EventTarget | null) =>
-      target instanceof Element && target.closest('[data-warm-tooltip-scope]') === root
-        ? target.closest<HTMLElement>(selector) : null;
+    const find = (target: EventTarget | null) => {
+      const element = target as Element | null;
+      return element?.closest?.('[data-warm-tooltip-scope]') === root ? element.closest<HTMLElement>(selector) : null;
+    };
     const canShow = (trigger: HTMLElement) => root.contains(trigger)
       && !trigger.matches(':disabled, [aria-disabled="true"], details[open] > summary')
       && !trigger.closest('[inert], [data-sorting]')
@@ -102,13 +103,13 @@ export function WarmTooltipAnchors({ rootRef, appearance, selector = '[data-warm
     }, options);
     root.addEventListener('pointerdown', () => hide(true), options);
     root.addEventListener('click', () => hide(true), options);
-    document.addEventListener('keydown', event => {
+    root.ownerDocument.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         hide(true);
         reset();
       }
     }, options);
-    window.addEventListener('blur', () => { hide(true); reset(); }, options);
+    root.ownerDocument.defaultView?.addEventListener('blur', () => { hide(true); reset(); }, options);
     return () => { listeners.abort(); hide(true); };
   }, [rootRef, selector, tooltipId, delay]);
 
