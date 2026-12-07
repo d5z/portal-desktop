@@ -8,6 +8,8 @@ import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
+import { chatConnectorAction } from '../../../shared/chat-connectors';
+import { runChatConnectorAction } from '../services/chat-connectors';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
@@ -111,6 +113,21 @@ export function useChatBridge(
   useEffect(() => subscribeShortcutBindings(() => {
     app.post({ type: 'beings:shortcut-bindings', bindings: getShortcutBindings() });
   }), [app]);
+  const settingsVisible = app.clientSettingsOpen || !!app.settingsRoute;
+  useEffect(() => {
+    const refresh = () => app.post({ type: 'beings:chat-connector-refresh',
+      revision: new URL(app.chatSource || 'https://invalid').searchParams.get('revision') });
+    let homeContext: string | undefined;
+    const stop = app.api.home?.subscribe(state => {
+      if (!settingsVisible && homeContext !== state.contextVersion) refresh();
+      homeContext = state.contextVersion;
+    });
+    if (!settingsVisible) {
+      refresh();
+      window.addEventListener('focus', refresh);
+    }
+    return () => { stop?.(); window.removeEventListener('focus', refresh); };
+  }, [app, settingsVisible, app.chatSource]);
   useEffect(() => {
     let enablingSubagent = false;
     let connectionNotice = '';
@@ -126,6 +143,21 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:chat-connector' && typeof message.id === 'string' && message.id.length <= 64) {
+        const action = chatConnectorAction(message.action);
+        const operation = message.operation;
+        if (!action || (operation !== 'read' && operation !== (action.kind === 'connect' ? 'connect' : 'enable'))) return;
+        const source = target.src;
+        const sceneId = app.snapshot?.chatScene?.scene_id ?? '';
+        const current = () => frame.current === target && target.src === source && app.chatSource === source &&
+          (app.snapshot?.chatScene?.scene_id ?? '') === sceneId && sceneId === message.sceneId;
+        if (!current()) return;
+        void runChatConnectorAction(app, action, operation, current).then(
+          card => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, card }); },
+          () => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, failed: true }); },
+        );
+        return;
+      }
       if (message.type === 'beings:floating-composer-failed' && app.floatingComposerOpen) {
         void app.setFloatingComposer(false);
         app.toast('无法打开桌面悬浮输入。');

@@ -1,4 +1,5 @@
 import type { ChatScene, PortalPhase } from './types';
+import { HOME_DEV } from './home';
 
 const noticePattern = /^【客户端场景与 Portal：[^\r\n】]*】\r?\n\r?\n/;
 const transitionPattern = /^【新消息来自 scene「[^」\r\n]{1,256}」】\r?\n\r?\n/;
@@ -16,6 +17,8 @@ export function withScenePortalNotice(text: string, scene: ChatScene): string {
   const meta = scene.scene_meta;
   const portal = meta.portal_name ? label(meta.portal_name) : '未确认';
   const status = meta.portal_status ? states[meta.portal_status] : '未确认本机场景对应的实例';
-  const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}；派发内置 Pi 时，portal_subagent_spawn 的 scene_id 使用本条场景 ID；用户委托需要分步交付的工作时，用 @work plan 了解如何在对话里规划并确认。查询任务、审核或结果时可用 @work progress；其他 Work 操作和参数用 @work help 查询】`;
+  const home = HOME_DEV ? 'being-home-dev' : 'being-home';
+  const connector = `用户请你操作第三方应用时，先在 ${home} 用 kit_search_tools 查找 Connector 工具。有具体工具时用不带应用前缀的 export 精确检索；创建、更新或删除时传 effect=write。搜索没有可调用结果时，检查 diagnostics.enablement；也可用 kit_list_installed 定位工具后，将 installation_id、component_id、connection_id 和 export 交给 Home 原生 kit_prepare_tool_enablement。收到 confirmation_required 后在聊天等待用户确认。用户要求继续时重新发现可调用工具；之前的写入结果若未确认，先核对是否已经完成，再决定是否执行。`;
+  const notice = `【客户端场景与 Portal：${label(meta.scene_label)}；场景 ID：${label(scene.scene_id)}；本机 Portal：${portal}；状态：${status}；派发内置 Pi 时，portal_subagent_spawn 的 scene_id 使用本条场景 ID；用户委托需要分步交付的工作时，用 @work plan 了解如何在对话里规划并确认。查询任务、审核或结果时可用 @work progress；其他 Work 操作和参数用 @work help 查询。${connector}】`;
   return `${notice}\n\n${stripScenePortalNotice(text).replace(transitionPattern, '')}`;
 }

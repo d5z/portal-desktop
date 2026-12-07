@@ -13,6 +13,7 @@ import { validateIntelligentUIContext } from "../../shared/intelligent-ui/contex
 import { createSceneRuntime } from "./scene-runtime";
 import { HistoryCache, normalizeHistoryRows } from "./history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
+import type { ChatConnectorRecord } from '../../../shared/chat-connectors';
 import { inCurrentScene, messageScene, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
 import type { ActivityEntry, ChatItem, ChatRuntime, ChatState, ConfigResult, LlmConfig, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
@@ -2816,6 +2817,12 @@ function createStreamRuntime(state: any, options: any): any {
   function applyHistoryIdentity(message: any, history: any) {
     if (!message || !history) return;
     if (history.historySeq) message.historySeq = history.historySeq;
+    if (history.connectorRecords) {
+      const records = new Map<string, ChatConnectorRecord>();
+      for (const record of history.connectorRecords) records.set(record.key, record);
+      for (const record of message.connectorRecords ?? []) records.set(record.key, record);
+      message.connectorRecords = [...records.values()];
+    }
     if (history.persistedFrom) {
       message.persistedFrom = history.persistedFrom;
       message.interim = history.persistedFrom !== 'final';
@@ -2920,6 +2927,7 @@ function createStreamRuntime(state: any, options: any): any {
       interim: message.from === "partial" || message.from === "act_talk",
       persistedFrom: ["final", "partial", "act_talk"].includes(message.from) ? message.from : undefined,
       historySeq: Number(message.seq) || undefined,
+      connectorRecords: message.connectorRecords,
       timestamp: formatHistoryTime(message.at),
       createdAt: Number.isFinite(time) ? time : undefined,
     };
@@ -2954,7 +2962,7 @@ function createStreamRuntime(state: any, options: any): any {
   function insertCachedHistory(cached: any[]) {
     const present = new Set(state.items.map((item: any) => item.historySeq).filter(Boolean));
     let added = false;
-    for (const message of normalizeHistoryRows(cached)) {
+    for (const message of normalizeHistoryRows(cached, true)) {
       // Cache rows can fill gaps anywhere in the timeline. Preserve live bubbles
       // using the same identity/echo reconciliation as network history.
       if (present.has(message.seq)) {
@@ -3035,11 +3043,11 @@ function createStreamRuntime(state: any, options: any): any {
       try {
         const res = prefetched || await fetch(apiUrl(path), { cache: "no-store", signal: timeoutSignal(8000) });
         prefetched = null;
-        if (!res.ok) return messages.length ? normalizeHistoryRows(messages) : null;
+        if (!res.ok) return messages.length ? normalizeHistoryRows(messages, true) : null;
         data = await res.json();
       } catch (error) {
         // Retain successfully fetched pages if a later page loses connection.
-        if (messages.length) return normalizeHistoryRows(messages);
+        if (messages.length) return normalizeHistoryRows(messages, true);
         throw error;
       }
       const page = await historyCache.merge(normalizeHistoryRows(data.messages));
@@ -3050,7 +3058,7 @@ function createStreamRuntime(state: any, options: any): any {
       // Servers that ignore after= cannot cause an endless pagination loop.
       // The server may cap a page below the requested limit. Continue until
       // the cursor stops advancing so a larger preference cannot skip a gap.
-      if (!incremental || next <= cursor) return normalizeHistoryRows(messages);
+      if (!incremental || next <= cursor) return normalizeHistoryRows(messages, true);
       cursor = next;
     }
     return null;
@@ -3890,6 +3898,20 @@ function createStreamRuntime(state: any, options: any): any {
     bindPersisted,
     registerPersistedGroup,
     revealHistory: (rows: any[]) => insertCachedHistory(rows),
+    rememberConnectorRecord(seq: number, record: ChatConnectorRecord) {
+      const message = state.items.find((item): item is Message => item.kind === 'message' &&
+        item.role === 'being' && item.historySeq === seq);
+      if (!message) return;
+      const records = message.connectorRecords ?? [];
+      if (JSON.stringify(records.find(item => item.key === record.key)) === JSON.stringify(record)) return;
+      message.connectorRecords = [...records.filter(item => item.key !== record.key), record];
+      void historyCache.rememberConnectorRecord(recentHistory.get(seq) ?? {
+        seq, role: 'assistant', content: message.persistedText ?? message.text, from: message.persistedFrom,
+        at: message.createdAt ? new Date(message.createdAt).toISOString() : undefined,
+        scene_id: message.sceneId, scene_label: message.sceneLabel,
+      }, record);
+      changed();
+    },
     async loadHistoryTarget(seq: number, sceneId: string, refresh = false) {
       if (!Number.isSafeInteger(seq) || seq <= 0 || (!sceneId && !refresh) || disposed) return false;
       const found = () => state.items.some((item: any) => item.kind === 'message' && item.historySeq === seq && item.sceneId === sceneId);

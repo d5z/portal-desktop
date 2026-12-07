@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Connection } from '../chat/connection';
-import type { HomeAction, HomeComputer, HomeOperation, HomeState } from '../../shared/home';
+import { matchesHomeHeart, type HomeAction, type HomeComputer, type HomeHeart, type HomeOperation, type HomeState } from '../../shared/home';
 import type { HomeClient } from './client';
 import { HomeError, ticketURL } from './protocol';
 export interface HomeMe {
@@ -8,11 +8,6 @@ export interface HomeMe {
   being: { id: string; being_id: string; display_name: string; provisioning_status: string } | null;
   computer_enabled: boolean; storage: { status: string } | null;
   storage_enabled?: boolean; files_enabled?: boolean;
-}
-export interface HomeHeart { configured: boolean; conflicted?: boolean; origin?: string; heart_being_id?: string }
-export function matchesHomeHeart(connection: Connection | null, heart?: HomeHeart) {
-  return !!connection && !!heart?.configured && !heart.conflicted &&
-    heart.heart_being_id === connection.being && heart.origin === new URL(connection.endpoint).origin;
 }
 interface Viewer { open(url: string, id: string): void; close(): void }
 const json = (body = {}, key?: string): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) }, body: JSON.stringify(body) });

@@ -11,6 +11,7 @@ import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
 import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
 import { appendComposerDraft } from '../models/composer-commands';
+import type { ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
@@ -31,6 +32,26 @@ export function createChatBridge(state: ChatState) {
   const waiting = new Map<string, () => void>();
   const edits = new Map<string, (ok: boolean) => void>();
   const subagentEnables = new Map<string, (ok: boolean) => void>();
+  const connectorRequests = new Map<string, (card?: ChatConnectorCardState | null) => void>();
+  const connectorEvents = new EventTarget();
+  const subscribeConnectorCards = (listener: () => void) => {
+    connectorEvents.addEventListener('refresh', listener);
+    return () => connectorEvents.removeEventListener('refresh', listener);
+  };
+  function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation): Promise<ChatConnectorCardState | null | undefined> {
+    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(null);
+    const id = crypto.randomUUID();
+    return new Promise(resolve => {
+      const finish = (card?: ChatConnectorCardState | null) => {
+        clearTimeout(timer);
+        connectorRequests.delete(id);
+        resolve(card);
+      };
+      const timer = setTimeout(finish, 90_000);
+      connectorRequests.set(id, finish);
+      send({ type: 'beings:chat-connector', id, action, operation, sceneId: state.currentScene.sceneId ?? '' });
+    });
+  }
   let workTitles: Promise<Record<string, string>> | undefined;
   let finishWorkTitles: ((titles: Record<string, string>) => void) | undefined;
   function loadWorkTitles(refresh = false) {
@@ -159,6 +180,12 @@ export function createChatBridge(state: ChatState) {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       switch (data.type) {
+        case 'beings:chat-connector-result':
+          if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data.card);
+          return;
+        case 'beings:chat-connector-refresh':
+          if (data.revision === revision) connectorEvents.dispatchEvent(new Event('refresh'));
+          return;
         case 'beings:floating-composer-open':
           if (data.revision === revision && typeof data.name === 'string' && /^portal-composer-[a-f0-9-]{36}$/.test(data.name)) ui.floatingComposer?.(data.name);
           return;
@@ -408,6 +435,8 @@ export function createChatBridge(state: ChatState) {
     copyText,
     loadWorkTitles,
     enableSubagent,
+    connectorCard,
+    subscribeConnectorCards,
     onSbs,
     beforeSend,
     start,
@@ -423,6 +452,7 @@ export function createChatBridge(state: ChatState) {
       edits.clear();
       subagentEnables.forEach(finish => finish(false));
       subagentEnables.clear();
+      connectorRequests.forEach(finish => finish());
     },
   };
 }

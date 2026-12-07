@@ -1,0 +1,52 @@
+import { connectorInstallReply, type ChatConnectorAction, type ChatConnectorRecord } from '../../../shared/chat-connectors';
+import type { ChatItem, Message } from './chat';
+import { inCurrentScene, type MessageScene } from './scenes';
+
+export function connectorCardKey(action: ChatConnectorAction) {
+  return action.kind === 'connect' ? 'connect:' + action.releaseId : 'enable:' + action.request_id;
+}
+
+type ConnectorEntry = { action: ChatConnectorAction; turnId?: string } | { record: ChatConnectorRecord };
+
+export function connectorCards(items: ChatItem[], scene: MessageScene) {
+  const cards = new Map<string, Map<string, ConnectorEntry>>();
+  const replies = new Map<string | undefined, Message>();
+  const latestUser = items.findLastIndex(item => item.kind === 'message' && item.role === 'user' && inCurrentScene(item, scene));
+  const entriesFor = (itemId: string) => {
+    const entries = cards.get(itemId) ?? new Map<string, ConnectorEntry>();
+    cards.set(itemId, entries);
+    return entries;
+  };
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind === 'message' && item.role === 'user') {
+      replies.delete(item.sceneId);
+    } else if (item.kind === 'message' && item.role === 'being') {
+      for (const record of item.connectorRecords ?? []) entriesFor(item.id).set(record.key, { record });
+      if (item.interim || item.persistedFrom === 'partial' || !item.text.trim()) continue;
+      if (!replies.has(item.sceneId)) replies.set(item.sceneId, item);
+      if (item.streaming || !inCurrentScene(item, scene)) continue;
+      const action = connectorInstallReply(item.text);
+      if (action) {
+        const key = connectorCardKey(action);
+        const entries = entriesFor(item.id);
+        if (i > latestUser || !entries.has(key)) entries.set(key, { action });
+      }
+    }
+    if (item.kind === 'run' && !item.autonomousOrigin && inCurrentScene(item, scene)) {
+      const reply = replies.get(item.sceneId);
+      const host = reply ?? (item.end && !item.waitingForReply ? item : undefined);
+      if (!host) continue;
+      const turnId = latestUser >= 0 && i > latestUser && item.outcome !== 'stopped' ? items[latestUser].id : undefined;
+      for (const { connectorAction: action } of item.entries) {
+        if (!action) continue;
+        const key = connectorCardKey(action);
+        const entries = entriesFor(host.id);
+        const saved = entries.get(key);
+        if (i <= latestUser && saved && 'record' in saved && ['ready', 'cancelled', 'expired'].includes(saved.record.status)) continue;
+        entries.set(key, { action, turnId });
+      }
+    }
+  }
+  return cards;
+}

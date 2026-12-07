@@ -706,7 +706,11 @@ export class AppModel extends Store {
     this.changed();
   }
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
-  openAppSettings() { this.beginSettingsRoute("apps"); }
+  chatConnectorTarget?: import('../../../shared/home').HomeConnectorCatalogItem;
+  openAppSettings(target?: import('../../../shared/home').HomeConnectorCatalogItem) {
+    this.chatConnectorTarget = target;
+    this.beginSettingsRoute("apps");
+  }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
   floatingComposerOpen = false;
   async setFloatingComposer(enabled: boolean) {

@@ -4,7 +4,7 @@ import StatusMark from '../../shared/components/react-bits/status-mark/StatusMar
 import { Icon } from '../../shared/icons/icon';
 import { SceneScheduling } from './scheduling';
 import { LocalFileLink } from '../../shared/components/local-file-link';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ActivityEntry, ChatItem, Message, ReplyWaitDiagnostics, Run } from "../models/chat";
 import { CHAT_SCENE_ACTIVITY_LABELS } from "../../../shared/types";
 import { ChatStatusRow } from './status-row';
@@ -74,8 +74,8 @@ function SubagentActivity({ tasks, onOpen }: { tasks?: SceneTask[]; onOpen?: (ta
     <Icon name="chat-chevron-right" />
   </button>;
 }
-export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
-  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
+export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false, children }: {
+  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void; children?: ReactNode;
 }) {
   const status = run.status || run.outcome || "thinking";
   const repeatError = status === 'error' && errorAlreadyShown;
@@ -95,12 +95,12 @@ export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress
   }
   const replyWait = run.replyWait && !supersededNotice && (status === 'timeout' || (run.waitingForReply && showProgress)) ? run.replyWait : undefined;
   if (showDetails || replyWait || (onOpenSubagents && run.scheduling?.tasks.length) || (run.end && run.entries.some(entry => entry.type === 'tool' && entry.error))) {
-    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait} />;
+    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait}>{children}</DetailedChatActivity>;
   }
   const attention = !superseded && !repeatError && ["error", "timeout", "stopped"].includes(status);
   const artifacts = [...new Set(run.entries.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
   const progress = !run.end && showProgress;
-  if (!attention && !progress && !artifacts.length && !run.entries.some(entry => entry.workspaceFile || entry.workspaceError)) return null;
+  if (!attention && !progress && !artifacts.length && !run.entries.some(entry => entry.workspaceFile || entry.workspaceError)) return children ?? null;
   return <div className="chat-run">
     {attention ? <ChatStatusRow title={CHAT_SCENE_ACTIVITY_LABELS[status]}
       detail={[sceneLabel, run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : '')].filter(Boolean).join(' · ')}
@@ -118,6 +118,7 @@ export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress
     {artifacts.length > 0 && <div className="run-artifacts" aria-label="生成的文件">
       {artifacts.map(path => <LocalFileLink key={path} path={path} card>{path.split(/[\\/]/).pop() || path}</LocalFileLink>)}
     </div>}
+    {children}
   </div>;
 }
 
@@ -144,6 +145,7 @@ function DetailedChatActivity({
   showTrace = true,
   showDuration,
   replyWait,
+  children,
 }: {
   run: Run;
   sceneLabel?: string;
@@ -152,6 +154,7 @@ function DetailedChatActivity({
   showTrace?: boolean;
   showDuration: boolean;
   replyWait?: ReplyWaitDiagnostics;
+  children?: ReactNode;
   onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
 }) {
   const [open, setOpen] = useState(false),
@@ -270,6 +273,7 @@ function DetailedChatActivity({
     {artifacts.length > 0 && <div className="run-artifacts" aria-label="生成的文件">
       {artifacts.map(path => <LocalFileLink key={path} path={path} card>{path.split(/[\\/]/).pop() || path}</LocalFileLink>)}
     </div>}
+    {children}
     </div>
   );
 }

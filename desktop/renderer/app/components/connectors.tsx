@@ -478,6 +478,18 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     finally { mutating.current = false; if (request === navigation.current) { setBusy(false); setPendingConnection(undefined); } }
   };
 
+  const chatTarget = model.chatConnectorTarget;
+  useEffect(() => {
+    if (!api || !chatTarget || model.chatConnectorTarget !== chatTarget) return;
+    const request = ++navigation.current;
+    void restorePending().then(() => {
+      if (request !== navigation.current || model.chatConnectorTarget !== chatTarget) return;
+      model.chatConnectorTarget = undefined;
+      enter(chatTarget);
+      void connect(chatTarget);
+    });
+  }, [api, chatTarget, model]);
+
   const confirmConnection = async () => {
     if (!selected || !preview) return;
     const request = navigation.current;

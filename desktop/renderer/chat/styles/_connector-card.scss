@@ -1,0 +1,96 @@
+.chat-connector-footer:empty {
+  display: none;
+}
+
+.message.being .message-bubble-body:has(> .chat-connector-footer:not(:empty)) {
+  border-radius: var(--chat-text-bubble-radius);
+  background: var(--chat-being-bubble);
+
+  > .content,
+  > .intelligent-answer > .content,
+  > .plain-chat-answer .intelligent-answer > .content {
+    background: transparent;
+  }
+
+  > .chat-connector-footer {
+    margin-inline: var(--chat-bubble-padding-inline);
+    border-block-start: 1px solid var(--chat-edge);
+  }
+}
+
+.chat-connector-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-xs) var(--space-sm);
+  padding-block: var(--space-sm);
+  color: var(--chat-ink);
+  font: var(--font-sm)/var(--lh-ui) var(--theme-font-ui, var(--chat-reading-font));
+
+  + .chat-connector-card {
+    border-block-start: 1px solid var(--chat-edge);
+  }
+}
+
+.chat-connector-icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--chat-secondary);
+}
+
+.chat-connector-copy {
+  flex: 1 1 11rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+    color: var(--chat-secondary);
+  }
+}
+
+.chat-connector-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-sm);
+
+  strong { font-weight: 600; }
+  span { color: var(--chat-secondary); }
+}
+
+.chat-connector-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: center;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  margin-inline-start: auto;
+  max-inline-size: 100%;
+
+  button {
+    min-block-size: 30px;
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--chat-secondary);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover:not(:disabled) { background: var(--hover-overlay); }
+    &:focus-visible { outline: 2px solid var(--chat-link); outline-offset: 2px; }
+    &:disabled { opacity: var(--opacity-disabled); cursor: default; }
+    &[data-primary] {
+      border-color: var(--chat-edge);
+      background: var(--hover-overlay);
+      color: var(--chat-ink);
+      font-weight: 600;
+
+      &:hover:not(:disabled) {
+        border-color: var(--chat-link);
+        color: var(--chat-link);
+      }
+    }
+  }
+}

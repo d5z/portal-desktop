@@ -71,6 +71,7 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
         interim: item.interim,
         persistedFrom: item.persistedFrom,
         sourceMessageIds: [...(previous.sourceMessageIds || [previous.id]), item.id],
+        connectorRecords: item.connectorRecords ? [...(previous.connectorRecords ?? []), ...item.connectorRecords] : previous.connectorRecords,
       };
       result[result.length - 1] = combined;
     } else result.push(item);

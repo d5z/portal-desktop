@@ -46,6 +46,7 @@ export interface Message extends MessageScene {
   historyContentError?: boolean;
   persistedFrom?: "final" | "act_talk" | "partial";
   persistedStreamId?: string;
+  connectorRecords?: import('../../../shared/chat-connectors').ChatConnectorRecord[];
   /** Authoritative history content, applied after live rendering finishes. */
   persistedText?: string;
   label: string;
@@ -91,6 +92,7 @@ export interface ActivityEntry {
   totalOutputBytes?: number;
   artifactPath?: string;
   workspaceFile?: import('../../../shared/connector-resources').ConnectorImportReceipt;
+  connectorAction?: import('../../../shared/chat-connectors').ChatConnectorAction;
   workspaceError?: string;
   done?: boolean;
   error?: boolean;
@@ -289,6 +291,7 @@ export interface ChatRuntime {
   toggleSbs(): Promise<void>;
   loadSbsState(): Promise<boolean | undefined>;
   revealHistory(rows: import("../services/history-cache").HistoryMessage[]): void;
+  rememberConnectorRecord(seq: number, record: import('../../../shared/chat-connectors').ChatConnectorRecord): void;
   loadOlderHistory(before?: number): Promise<number>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   refreshHistory(): Promise<void>;

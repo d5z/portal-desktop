@@ -87,6 +87,8 @@ import { composerWorkReferences } from "./services/composer-command-context";
 import { ChatIndex, JumpToLatest } from "./components/navigation";
 import type { ChatBridge } from "./services/bridge";
 import { useChatSession } from "./hooks/use-chat-session";
+import { ConnectorCard, ConnectorRecord } from './components/connector-card';
+import { connectorCards } from './models/connector-cards';
 
 class ChatErrorBoundary extends Component<
   { children: ReactNode },
@@ -288,6 +290,19 @@ export function ChatView({
   const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
   const visibleItems=historyWindow.items;
+  const chatConnectorCards = !mobileWeb && location.protocol === 'beings:' && parent !== window
+    ? connectorCards(timelineItems, state.currentScene) : undefined;
+  const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
+  const continuingConnectorTurn = useRef<string | null>(null);
+  function continueConnectorTurn(turnId: string, sceneId?: string) {
+    if (state.currentScene.sceneId !== sceneId || state.sendWillQueue || state.stopping || continuingConnectorTurn.current) return;
+    const latest = state.items.findLast(item => item.kind === 'message' && item.role === 'user' && !item.queued && inCurrentScene(item, state.currentScene));
+    if (latest?.id !== turnId) return;
+    continuingConnectorTurn.current = turnId;
+    releaseAnchor();
+    scrollLock.current = true;
+    void runtime.send('继续', [], { preserveComposer: true, onAdmission: () => { continuingConnectorTurn.current = null; } });
+  }
   const progressRuns = quietProgressRuns(timelineItems);
   const latestRunByScene = new Map<string | undefined, string>();
   for (const item of timelineItems) {
@@ -920,6 +935,24 @@ export function ChatView({
           </>;
           const renderItem = (item: ChatItem, index: number) => {
             const previous = visibleItems[index - 1];
+            const connectorEntries = chatConnectorCards?.get(item.id);
+            const replySeq = connectorEntries && item.kind === 'message' && item.role === 'being' && !item.streaming
+              ? item.sourceMessageIds
+                ? state.items.findLast((entry): entry is Message => entry.kind === 'message' && !!entry.historySeq &&
+                    !!item.sourceMessageIds?.includes(entry.id))?.historySeq
+                : item.historySeq
+              : undefined;
+            const cards = connectorEntries && <div className="chat-connector-footer">
+              {Array.from(connectorEntries, ([key, entry]) => {
+                if ('record' in entry) return <ConnectorRecord key={key} record={entry.record} />;
+                const { action, turnId } = entry;
+                return <ConnectorCard key={key} action={action} bridge={bridge}
+                  cancelled={cancelledConnectorCards.has(key)} historySeq={replySeq} onRecord={runtime.rememberConnectorRecord}
+                  continueDisabled={state.sendWillQueue || state.stopping}
+                  onContinue={action.kind !== 'connect' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
+                  onCancel={() => setCancelledConnectorCards(previous => new Set(previous).add(key))} />;
+              })}
+            </div>;
             if (item.kind === 'separator' && item.stopMarker) return (
               <ChatStatusRow key={item.id} title="已停止" tone="stopped" />
             );
@@ -942,7 +975,7 @@ export function ChatView({
                   previous.sceneId === item.sceneId && previous.text.startsWith("⚠")}
                 onOpenSubagents={parent !== window && location.protocol === 'beings:' ? (taskIds, selectedId) => bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId }) : undefined}
                 sceneLabel={state.historyScope === "all" ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
-              />
+              >{cards}</ChatActivity>
             );
             if (attachedNoticeIds.has(item.id)) return null;
             const attachment = hasAttachmentMessage(item);
@@ -1081,6 +1114,7 @@ export function ChatView({
                       streaming={item.streaming}
                       onPlace={!keywordNavigation ? undefined : openFromFlow}
                     />}</ImageGenerationAnswer>}
+                    {cards}
                 </MessageHoverRow>
                 </>}
               </div>
