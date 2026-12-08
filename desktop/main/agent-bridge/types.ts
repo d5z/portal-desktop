@@ -18,7 +18,7 @@ export interface AgentAdapter {
   list(selectedIds?: Set<string>): Promise<AgentSnapshot>;
   read(id: string): Promise<SubagentTaskDetail>;
   start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>): Promise<string>;
-  send(id: string, message: string): Promise<AgentTurn | void>;
+  send(id: string, message: string, replayTurnId?: string): Promise<AgentTurn | void>;
   steer?(id: string, message: string): Promise<void>;
   cancel(id: string): Promise<void>;
   connect?(): Promise<void>;

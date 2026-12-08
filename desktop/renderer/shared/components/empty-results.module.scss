@@ -13,9 +13,9 @@
 }
 
 .compact {
-  composes: root;
   padding: var(--space-lg) var(--space-sm);
   gap: var(--space-md);
+
   --empty-results-icon-box: 32px;
   --empty-results-icon-size: 18px;
   --empty-results-icon-radius: var(--radius-md);
@@ -52,13 +52,13 @@
   margin-bottom: var(--space-sm);
   border-radius: var(--empty-results-icon-radius, var(--radius-lg));
   color: var(--text);
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  background: color-mix(in srgb, currentcolor 6%, transparent);
 
   > svg {
     width: var(--empty-results-icon-size, 22px);
     height: var(--empty-results-icon-size, 22px);
     fill: none;
-    stroke: currentColor;
+    stroke: currentcolor;
     stroke-width: 1.65;
     stroke-linecap: round;
     stroke-linejoin: round;

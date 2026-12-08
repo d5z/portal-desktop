@@ -1,6 +1,6 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { SceneTask, WorkProject } from '../../shared/types';
-import type { WorkModelSelection } from '../../shared/work';
+import { workDirectoryKey, type WorkModelSelection } from '../../shared/work';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { AgentError, agentTaskId, type AgentAdapter, type AgentDescriptor, type AgentSnapshot } from './types';
 import { workExecutionDisabled } from './permissions';
@@ -95,9 +95,9 @@ export class AgentBridge {
     this.invalidate(); return { task_id: agentTaskId(executor, nativeId) };
   }
   async read(task: SceneTask) { return this.adapter(task.executor!).read(task.nativeId!); }
-  async send(task: SceneTask, message: string) {
+  async send(task: SceneTask, message: string, replayTurnId?: string) {
     if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled, 403);
-    const turn = await this.adapter(task.executor!).send(task.nativeId!, message);
+    const turn = await this.adapter(task.executor!).send(task.nativeId!, message, replayTurnId);
     this.invalidate();
     return turn;
   }
@@ -113,7 +113,10 @@ export class AgentBridge {
 }
 /** Local registrations win. Native projects with the same canonical directory share one group. */
 export function mergeProjects(local: WorkProject[], imported: WorkProject[]) {
-  const projects = new Map(local.map(project => [project.directory, project]));
-  for (const project of imported) if (!projects.has(project.directory)) projects.set(project.directory, project);
+  const projects = new Map<string, WorkProject>();
+  for (const project of [...local, ...imported]) {
+    const key = project.directory ? workDirectoryKey(project.directory) : project.id;
+    if (!projects.has(key)) projects.set(key, project);
+  }
   return [...projects.values()];
 }

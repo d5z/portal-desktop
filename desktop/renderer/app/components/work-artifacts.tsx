@@ -1,20 +1,10 @@
 import type { SceneTask } from '../../../shared/types';
 import type { WorkRecentArtifact } from '../../../shared/work';
-import { FileTypeIcon } from '../../shared/components/file-type-icon';
-import { LocalFileLink } from '../../shared/components/local-file-link';
+import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { Icon } from '../../shared/icons/icon';
 import styles from './work.module.scss';
 
 const deliveryTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-export function WorkArtifactFile({ file }: { file: WorkRecentArtifact['file'] }) {
-  return <div className={styles.artifactFile}>
-    <LocalFileLink path={file.path} showIndicator={false}>
-      <FileTypeIcon path={file.name} compact />
-      <span className={styles.artifactLabel} title={file.name}>{file.name}</span>
-    </LocalFileLink>
-  </div>;
-}
 
 export function WorkArtifactsPanel({ artifacts, tasks, openSource }: {
   artifacts: WorkRecentArtifact[];

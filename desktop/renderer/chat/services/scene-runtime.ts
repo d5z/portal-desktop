@@ -526,14 +526,14 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       onStopMarker(marker: any) {
         for (const target of sessions.values()) target.runtime?.acceptStopMarker?.(marker);
       },
-      routeEvent(type: string, data: any, settled: boolean, source: 'sse' | 'replay') {
+      routeEvent(type: string, data: any, settled: boolean, source: 'sse' | 'replay', proactive = false) {
         if (!Object.hasOwn(data, "scene_id")) return false;
         const scene = messageScene(data);
         if (scene.sceneId === local.currentScene.sceneId ||
             (scene.sceneId && local.currentScene.legacySceneId && inCurrentScene(scene, local.currentScene))) return false;
         const target = sessionFor(scene);
         routed.add(target);
-        target.runtime.acceptSceneEvent(type, data, settled, source);
+        target.runtime.acceptSceneEvent(type, data, settled, source, proactive);
         return true;
       },
       finishRoutes() {

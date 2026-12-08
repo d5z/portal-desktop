@@ -12,7 +12,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppModel } from "../models/app";
 import { useModel } from "../../shared/hooks/use-model";
 import { UpdateProgress } from "./update-progress";
-import { PortalStatus, portalStatus } from '../../portal/status';
+import { PortalStatus, portalStatus, portalDisplayName } from '../../portal/status';
+import { GettingStarted } from './getting-started';
 import styles from './topbar.module.scss';
 export function Topbar({ model }: { model: AppModel }) {
   const app = useModel(model);
@@ -24,6 +25,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const town = useModel(app.town);
   const [expanded, setExpanded] = useState(false),
     [help, setHelp] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const options = useRef<HTMLDetailsElement>(null),
     trigger = useRef<HTMLElement>(null);
   const helpButton = useRef<HTMLButtonElement>(null),
@@ -80,17 +82,16 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const sessions = app.snapshot?.chatSessions ?? [];
   const checkingUpdate = app.updateChecking || app.update?.phase === "checking";
   const updateActivity = app.update?.activity;
-  const portal = app.snapshot?.portal;
-  const localStatus = portalStatus(portal);
+  const localStatus = portalStatus(app.snapshot);
   const downloadUpdate = () => {
     toggle(false, true);
     void app.downloadClientUpdate();
   };
   return (
     <header className={`topbar ${styles.bar}`}>
-      {scene ? <div className={styles.sceneName}>{sessions.length > 1
+      {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>{sessions.length > 1
         ? <ChatHistoryPicker sessions={sessions} current={scene.scene_id} select={id => void app.run(() => app.changeChatSession('select', id))} />
-        : <span>主对话</span>}</div> : <div aria-hidden="true" />}
+        : <span>{scene.scene_meta.scene_label}</span>}</div> : <div aria-hidden="true" />}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
         <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
           origin={app.chatSbsOrigin} phase={app.chatSbsPhase} showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
@@ -188,11 +189,11 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             {!help ? <div id="options-home">
               <button type="button" id="local-portal-status" className="options-portal-status"
                 aria-label={`本机 Portal：${localStatus.label}，查看运行状态`}
-                title={`${app.snapshot?.settings.portalName || '本机 Portal'} · ${localStatus.label}${portal?.message ? `\n${portal.message}` : ''}`}
+                title={`${portalDisplayName(app.snapshot)} · ${localStatus.label}${localStatus.message ? `\n${localStatus.message}` : ''}`}
                 onClick={() => app.openPortalSettings()}>
                 <span className="options-portal-copy">
-                  <strong>{app.snapshot?.settings.portalName || '本机 Portal'}</strong>
-                  <span className="options-portal-meta"><span>本机 Portal</span><PortalStatus state={portal} /></span>
+                  <strong>{portalDisplayName(app.snapshot)}</strong>
+                  <span className="options-portal-meta"><span>本机 Portal</span><PortalStatus status={localStatus} /></span>
                 </span>
                 <Icon name="chevron-right-20" className="options-portal-chevron" />
               </button>
@@ -254,6 +255,9 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                 ‹ 返回
               </button>
               <div className="options-divider" />
+              <button id="open-getting-started" onClick={() => { toggle(false, true); setGuideOpen(true); }}>
+                连接与使用指南
+              </button>
               <button
                 id="open-loom"
                 disabled={!hasToken}
@@ -285,6 +289,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
             </NavigationMenuMotion>
           </DropdownMenuMotion>}</AnimatePresence>
         </details>, document.body)}
+        {guideOpen && createPortal(<GettingStarted app={app} onClose={() => setGuideOpen(false)} />, document.body)}
       </div>
     </header>
   );

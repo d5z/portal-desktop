@@ -1,5 +1,10 @@
 /* Three-column workspace: destinations, active page, dismissible Being details. */
 .workspace-rail {
+  --rail-surface: light-dark(
+    color-mix(in srgb, var(--workspace-frame), var(--workspace-panel) 50%),
+    color-mix(in srgb, var(--workspace-frame), var(--text) 4%)
+  );
+
   width: var(--workspace-rail-width);
   flex: 0 0 var(--workspace-rail-width);
   display: flex;
@@ -76,6 +81,11 @@ html[data-platform='win32'] .workspace-stage .topbar {
   border-top-right-radius: var(--panel-radius);
 }
 
+body[data-view='chat'].has-topic #chat-view > .topbar {
+  position: relative;
+  flex-shrink: 0;
+}
+
 .workspace-body > #subagent-model-panel > #settings-panel {
   border-radius: inherit;
   overflow: hidden;
@@ -110,16 +120,20 @@ html[data-platform='win32'] .workspace-stage .topbar {
   width: 44px;
   height: 44px;
   border-radius: var(--radius-circle);
-  color: var(--text);
+  color: var(--secondary);
   -webkit-app-region: no-drag;
   transition:
     background-color 140ms ease,
     color 140ms ease;
 }
 
-.workspace-rail .rail-button:hover:not(:disabled),
-.workspace-rail .rail-button[aria-expanded='true'] {
-  background: var(--theme-hover-overlay, var(--surface));
+.workspace-rail .rail-button:where(:hover, :focus-visible):not(:disabled) {
+  background: var(--navigation-hover);
+  color: var(--text);
+}
+
+.workspace-rail .rail-button:is([aria-current='page'], [aria-expanded='true']) {
+  background: var(--navigation-selected);
   color: var(--text);
 }
 
@@ -130,28 +144,6 @@ html[data-platform='win32'] .workspace-stage .topbar {
 .workspace-rail .rail-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  background: var(--theme-hover-overlay, var(--surface));
-}
-
-.workspace-rail .rail-button[aria-current='page'],
-.workspace-rail .rail-button[aria-current='page']:is(:hover, :focus-visible) {
-  background: var(--theme-pressed-overlay, var(--selected));
-  color: var(--text);
-}
-
-.workspace-rail .rail-button > svg[data-navigation-icon] {
-  color: var(--secondary);
-  stroke-width: 1.35;
-}
-
-.workspace-rail
-  .rail-button:is([aria-current='page'], :hover, :focus-visible):not(:disabled)
-  > svg[data-navigation-icon] {
-  color: var(--theme-foreground, light-dark(#2a2a2a, var(--neutral-text)));
-}
-
-.workspace-rail .rail-button[aria-current='page'] > svg:is([data-navigation-icon='rail-chat'], [data-navigation-icon='rail-bonfire']) {
-  fill: var(--theme-foreground, none);
 }
 
 .workspace-rail .rail-button > svg {
@@ -538,6 +530,13 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   z-index: 6;
 }
 
+.rail-navigation,
+.workspace-rail .rail-being {
+  background: var(--rail-surface);
+  outline: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
+  outline-offset: -1px;
+}
+
 .rail-navigation {
   --rail-icon-gap: 8px;
 
@@ -551,8 +550,6 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   padding-block: 4px;
   gap: calc(var(--rail-icon-gap) / 2);
   border-radius: 26px;
-  background: color-mix(in srgb, var(--control) 80%, transparent);
-  box-shadow: var(--panel-shadow);
   -webkit-app-region: no-drag;
 }
 
@@ -566,14 +563,12 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   flex: none;
   width: 48px;
   height: 48px;
-  font: var(--font-title) / 1 var(--font-sans);
+  font: 500 var(--font-title) / 1 var(--font-sans);
   margin-bottom: 10px;
-  border-radius: var(--radius-circle);
-  box-shadow: none;
 }
 
-.workspace-rail .rail-being:hover:not(:disabled) {
-  background: var(--selected);
+.workspace-rail .rail-being:is(:hover, :focus-visible):not(:disabled, :active) {
+  background: color-mix(in srgb, var(--rail-surface), var(--text) var(--overlay-hover-strength));
 }
 
 .rail-button {
@@ -630,7 +625,7 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   z-index: 2;
   transition: none;
   background: var(--control);
-  box-shadow: 0 3px 10px #00000012;
+  box-shadow: var(--panel-shadow);
 }
 
 body:has(.rail-links[data-sorting]) .rail-tooltip {
@@ -657,7 +652,7 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
   height: 6px;
   background: var(--green);
   border-radius: var(--radius-circle);
-  border: 1px solid var(--bg);
+  border: 1px solid var(--rail-surface);
 }
 
 .rail-tooltip {
@@ -667,9 +662,7 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
 
 /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
 .rail-tooltip .warm-tooltip__box {
-  box-shadow:
-    0 10px 28px #00000024,
-    0 2px 6px #0000000a;
+  box-shadow: var(--popover-shadow);
 }
 
 /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */

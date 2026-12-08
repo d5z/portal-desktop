@@ -1,0 +1,41 @@
+.file {
+  min-width: 0;
+
+  > :is(span, button[type='button'][class~='chat-local-file-link']) {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 30px;
+    align-items: center;
+    gap: 8px;
+    padding: 4px var(--work-file-inset, 8px);
+    color: var(--text);
+    text-align: start;
+    text-decoration: none;
+  }
+
+  > button[type='button'][class~='chat-local-file-link'] {
+    border-radius: var(--radius-compact);
+
+    &:hover {
+      background: var(--hover, var(--hover-overlay));
+      opacity: 1;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: background-color 140ms ease;
+    }
+  }
+}
+
+.name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

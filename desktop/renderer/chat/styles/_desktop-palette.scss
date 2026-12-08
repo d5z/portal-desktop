@@ -817,7 +817,10 @@
     @include chat-message.text;
   }
 
-  &[data-custom-theme] #messages .message-bubble-body :is(.content, .attachment-message-copy, .attachment-original-text) {
+  &[data-custom-theme]
+    #messages
+    .message-bubble-body
+    :is(.content, .attachment-message-copy, .attachment-original-text) {
     font-family: var(--theme-font-content);
   }
 
@@ -934,6 +937,7 @@
       --segment-muted: var(--chat-sent-foreground);
       --segment-track: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
       --segment-selected: color-mix(in srgb, var(--chat-sent-foreground) 20%, transparent);
+      --segment-shadow: none;
 
       border-color: var(--segment-selected);
     }

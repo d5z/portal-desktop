@@ -91,6 +91,7 @@ try {
   await npm('chat-render-performance', ['run', 'test:chat-render-performance']);
   await npm('settings-navigation', ['run', 'test:settings-navigation']);
   await step('connectors-network', process.execPath, ['tests/connectors-network-electron.mjs']);
+  await step('connector-workspace-electron', process.execPath, ['tests/connector-workspace-electron.mjs']);
   await step('connectors-navigation', process.execPath, ['tests/connectors-navigation.mjs']);
   await step('connectors-local-kit', process.execPath, ['tests/connectors-local-kit.mjs']);
   await step('connectors-credentials', process.execPath, ['tests/connectors-credentials.mjs']);

@@ -1,6 +1,6 @@
 import { runGlobalShortcut } from '../services/global-shortcuts';
 import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/shortcuts';
-import { useEffect, useLayoutEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppModel } from "../models/app";
 import { validPlaceTarget } from "../../shared/lib/navigation";
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from "../../../shared/types";
@@ -16,6 +16,7 @@ export function useChatBridge(
   app: AppModel,
   frame: RefObject<HTMLIFrameElement | null>,
 ) {
+  const visibleQuestions = useRef(new Set<string>());
   // Follow the model so disconnect/reload resets clear the pet's work status too.
   useEffect(() => { dshRuntime.updateActivity(app.chatSceneActivity); }, [app.chatSceneActivity]);
   useEffect(() => {
@@ -86,14 +87,17 @@ export function useChatBridge(
       const request = ++sequence;
       try {
         const progress = await app.work.workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId);
-        if (request === sequence) app.post({ type: 'beings:work-splits', revision, sceneId, progress });
+        if (request === sequence) {
+          visibleQuestions.current = new Set(progress.targets.flatMap(task => task.questions?.map(q => task.id + '/' + q.id) || []));
+          app.post({ type: 'beings:work-splits', revision, sceneId, progress });
+        }
       } catch {
         if (request === sequence) app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
       }
     };
     void refresh();
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
-    return () => { sequence++; stop?.(); };
+    return () => { sequence++; visibleQuestions.current.clear(); stop?.(); };
   }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
   useEffect(() => {
     const close = () => {
@@ -179,6 +183,23 @@ export function useChatBridge(
             app.post({ type: 'beings:floating-composer-placement', placement, revision: message.revision });
           }
         }).catch(() => {});
+        return;
+      }
+      if (message.type === 'beings:chat-autofocus-request') {
+        // On reload, the native request can exist before React restores its modal.
+        void Promise.resolve(app.api.toolApprovalPending?.()).then(pending => {
+          if (!pending && app.view === 'chat' && !document.querySelector('dialog:modal') &&
+            (document.activeElement === document.body || document.activeElement === target)) {
+            app.post({ type: 'beings:focus-chat-composer', revision: message.revision });
+          }
+        }, () => {});
+        return;
+      }
+      if (message.type === 'beings:work-question' && message.sceneId === app.snapshot?.chatScene?.scene_id) {
+        const finish = (error?: string) => app.post({ type: 'beings:work-question-result', id: message.id, revision: message.revision, error });
+        if (!visibleQuestions.current.has(message.itemId + '/' + message.questionId)) { finish('问题已变化，请重新查看。'); return; }
+        void app.work.workRequest(`items/${message.itemId}/questions`, 'POST', { id: message.questionId, action: message.action, answer: message.answer })
+          .then(() => finish(), failure => finish((failure as Error).message));
         return;
       }
       if (message.type === 'beings:work-titles-request' && app.work.endpoint) {

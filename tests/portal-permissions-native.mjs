@@ -155,7 +155,7 @@ assert.deepEqual(paths.slice(0,2),[path.resolve(venv),path.resolve('node_modules
 assert.ok(!paths.includes(path.resolve('../node_modules/.bin')),'nested project inherited a root shim path');
 assert.match(process.execPath,/portal-runtime/);
 const python=require('node:child_process').execFileSync('python',[
-  '-c','import sys; assert sys.prefix != sys.base_prefix; print("中文", 6*7)'
+  '-c','import sys, fixture_pkg; assert sys.prefix != sys.base_prefix; assert fixture_pkg.VALUE == "LOCAL_WHEEL_OK"; print("中文", 6*7)'
 ],{encoding:'utf8'}).trim();
 assert.equal(python,'中文 42');
 console.log('PROJECT_PATH_OK');`);
@@ -292,6 +292,8 @@ console.log('PROJECT_PATH_OK');`);
   await start('supervised',serviceBinary,path.dirname(runtimeFile));allow=true;
   const serviceRuntime=await call('portal_exec',shellArgs(chain(`${python} --version`,'node --version')));ok(serviceRuntime);
   assert.match(JSON.stringify(serviceRuntime),new RegExp(JSON.parse(beforeRuntime).python.version.replaceAll('.','\\.')));
+  const serviceProjectPath = await call('portal_exec',projectPath);ok(serviceProjectPath);
+  assert.match(JSON.stringify(serviceProjectPath),/PROJECT_PATH_OK/);
   assert.match(JSON.stringify(serviceRuntime),new RegExp(JSON.parse(beforeRuntime).node.version.replaceAll('.','\\.')));
   // A damaged managed install must explain the repair, never silently use host Python.
   const damagedDirectory=path.join(temporary,'damaged-install');await mkdir(damagedDirectory);

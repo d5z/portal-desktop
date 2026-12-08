@@ -40,7 +40,7 @@
   max-width: 100%;
   min-width: 0;
   padding: 12px 16px;
-  background: var(--message-surface);
+  background: var(--utility-group, var(--message-surface));
   border-radius: var(--radius-lg);
   overflow-wrap: anywhere;
 }

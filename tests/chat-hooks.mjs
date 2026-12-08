@@ -20,7 +20,7 @@ function Harness({ value, open, targetIndex, mobileWeb }) {
   useLayoutEffect(() => { window.harnessCommits++; window.narrow = narrow; window.nativeTouch = nativeTouch; });
   useLayoutEffect(() => { window.viewportCommits++; window.viewportWidth = viewport?.width; window.viewport = viewport; }, [viewport]);
   const { dragging, dropHandlers } = useFileDrop('scene', files => window.calls.push('files:' + files.length));
-  useChatShortcuts({ send: message => window.calls.push(message.type) }, value, text => window.calls.push(text), false);
+  useChatShortcuts({ send: message => window.calls.push(message.type) }, value, text => window.calls.push(text));
   useMenuDismiss(open, menu, (...args) => { window.closeArgumentCount = args.length; window.calls.push('close:' + value); }, () => window.calls.push('scroll:' + value));
   useEventListener('fixture', () => window.calls.push('target:' + value), { target: () => targetIndex === 0 ? first.current : second.current });
   return <div id="drop" {...dropHandlers} data-dragging={dragging}><div id="menu" ref={menu}/><div id="first" ref={first}/><div id="second" ref={second}/></div>;
@@ -95,7 +95,7 @@ try {
   const opened = await page.evaluate(() => stats());
   await page.evaluate(() => { for(let i=0;i<20;i++) update({ value: 'fresh-' + i }); });
   assert.equal((await page.evaluate(() => stats())).registrations, opened.registrations, 'Renders/handler changes must not rebind listeners');
-  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', {key:'l', code:'KeyL', ctrlKey:true, bubbles:true, cancelable:true})));
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', {key:'l', code:'KeyL', ctrlKey:!navigator.platform.includes('Mac'), metaKey:navigator.platform.includes('Mac'), bubbles:true, cancelable:true})));
   assert.equal(await page.evaluate(() => calls.at(-1)), 'fresh-19', 'Shortcut sees latest selection');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   assert.equal(await page.evaluate(() => closeArgumentCount), 0, 'Dismissal must not pass Event as a restore-focus argument');

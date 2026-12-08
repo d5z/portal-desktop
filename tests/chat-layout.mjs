@@ -29,13 +29,13 @@ const server=createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/wide.svg'){res.setHeader('Content-Type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="160"><rect width="1600" height="160" fill="#cce5ff"/></svg>');return;}
   if(assets.has(url.pathname)){res.setHeader('Content-Type',url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(assets.get(url.pathname));return;}
-  if(url.pathname==='/api/image-generations/gen_gallery'){
+  if(url.pathname==='/api/being-service/v1/generations/gen_gallery'){
     res.setHeader('Content-Type','application/json');
     return res.end(JSON.stringify({id:'gen_gallery',client_request_id:'gallery',status:'succeeded',stage:'complete',availability:'available',
       outputs:Array.from({length:4},(_,index)=>({id:'result-'+index,view_url:origin+'/wide.svg?generated='+index,mime:'image/png'})),
     }));
   }
-  if(url.pathname==='/api/image-generations/gen_uncertain'){
+  if(url.pathname==='/api/being-service/v1/generations/gen_uncertain'){
     res.setHeader('Content-Type','application/json');
     return res.end(JSON.stringify({id:'gen_uncertain',client_request_id:'uncertain',status:'uncertain',availability:'pending',outputs:[]}));
   }

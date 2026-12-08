@@ -3,14 +3,19 @@
 }
 
 .ui-segments {
+  --segment-ink: var(--text);
+  --segment-track: color-mix(in srgb, var(--segment-ink) 5%, transparent);
+  --segment-selected: light-dark(var(--neutral-main), var(--neutral-raised));
+  --segment-shadow: var(--selection-shadow);
+
   box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--line, var(--border));
-  border-radius: var(--radius-lg);
-  background: var(--segment-track, var(--theme-hover-overlay, var(--hover, var(--hover-overlay))));
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--segment-track);
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -24,7 +29,7 @@
   min-height: 28px;
   padding: 4px 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--segment-muted, var(--secondary, var(--text-dim)));
   font: inherit;
@@ -34,16 +39,18 @@
   white-space: nowrap;
 
   &:hover:not(:disabled, [aria-selected='true'], [aria-checked='true']) {
-    background: var(--segment-track, var(--theme-hover-overlay, var(--hover, var(--hover-overlay))));
-    color: var(--segment-ink, var(--text));
+    background: color-mix(in srgb, var(--segment-ink) 5%, transparent);
+    color: var(--segment-ink);
+  }
+
+  &:active:not(:disabled, [aria-selected='true'], [aria-checked='true']) {
+    background: color-mix(in srgb, var(--segment-ink) 9%, transparent);
   }
 
   &:is([aria-selected='true'], [aria-checked='true']) {
-    background: var(
-      --segment-selected,
-      var(--theme-pressed-overlay, var(--pressed, var(--pressed-overlay)))
-    );
-    color: var(--segment-ink, var(--text));
+    background: var(--segment-selected);
+    color: var(--segment-ink);
+    box-shadow: var(--segment-shadow);
   }
 
   &:disabled {

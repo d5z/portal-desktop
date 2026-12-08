@@ -50,7 +50,7 @@ try{
   assert.equal(await tip.count(),0);
   await send.hover();
   await tip.getByRole('button',{name:'排队',exact:true}).waitFor();
-  assert.deepEqual(await tip.getByRole('button').allTextContents(), ['引导↵', /Mac/.test(await page.evaluate(() => navigator.platform)) ? '排队⌘ ↵' : '排队Ctrl ↵']);
+  assert.deepEqual(await tip.getByRole('button').allTextContents(), ['引导↵', /Mac/.test(await page.evaluate(() => navigator.platform)) ? '排队⌘ ↵' : '排队Ctrl+↵']);
   const menuBounds = await tip.boundingBox();
   const sendBounds = await send.boundingBox();
   await page.mouse.move(sendBounds.x + 1, sendBounds.y + sendBounds.height * 0.55);

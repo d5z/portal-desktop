@@ -57,6 +57,8 @@ try {
   await page.getByRole('alert').filter({hasText:'subagent 配置出错'}).waitFor();
   assert.equal(await page.getByText('启用 subagent',{exact:true}).count(),0);
   await page.getByRole('button',{name:'重新配置',exact:true}).click();
+  assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
+  await page.getByLabel('思考强度',{exact:true}).selectOption('off');
   await page.getByLabel('模型来源',{exact:true}).selectOption('custom');
   await page.getByLabel('模型名称',{exact:true}).fill('custom-model');
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
@@ -67,5 +69,6 @@ try {
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
   await page.getByText('模型验证成功，已应用并重启 Portal。',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.saves.at(-1).subagentInherit),true);
+  assert.equal(await page.evaluate(()=>window.saves.at(-1).subagentDefaultThinking),'off');
   console.log('PASS: default inheritance, visible failure status, explicit custom save and return to inheritance.');
 } finally { await browser?.close(); server.close(); }

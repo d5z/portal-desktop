@@ -100,9 +100,9 @@ try {
   // The Home row must update while settings is still open and the follow-up GET is pending.
   await modelPreview.filter({ hasText: /^deepseek-v41-flash-1017$/ }).waitFor({ state: 'attached' });
   assert.equal(await modelPreview.getAttribute('title'), 'glm5.3flash');
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   await page.evaluate(() => window.resumeModelReads());
   await settings.getByRole('button', { name: '关闭客户端设置' }).click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),[], 'Opening details does not load the library');
   await library.click();
   await page.getByRole('tab',{name:'工作区',exact:true}).click();

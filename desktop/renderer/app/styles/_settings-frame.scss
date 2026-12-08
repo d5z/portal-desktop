@@ -445,7 +445,7 @@
   height: 20px;
   flex: none;
   fill: none;
-  stroke: currentColor;
+  stroke: currentcolor;
   stroke-width: 1.5;
   color: var(--secondary);
   transition: transform 180ms ease-out;
@@ -695,9 +695,9 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog {
   --settings-page: var(--theme-surface, light-dark(#fefefe, #151515));
   --settings-sidebar: var(--theme-settings-sidebar, light-dark(#f7f7f7, #1f1f1f));
-  --settings-card: var(--neutral-card);
+  --settings-card: var(--utility-group);
   --settings-hover: var(--hover);
-  --settings-active: var(--theme-pressed-overlay, color-mix(in srgb, var(--neutral-text) 13%, transparent));
+  --settings-active: color-mix(in srgb, var(--text) 8%, transparent);
 
   width: min(1120px, calc(100vw - 48px));
   height: min(820px, calc(100dvh - 48px));
@@ -878,10 +878,9 @@ html[data-theme='dark'] .town-logo-light {
 #client-settings-dialog .history-setting button[type='submit'] {
   min-height: 38px;
   padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border: 1px solid var(--utility-divider);
   border-radius: var(--radius-lg);
   background: var(--control);
-  box-shadow: 0 1px 4px rgb(20 24 32 / 5%);
   color: var(--text);
   transition:
     background-color 160ms ease,
@@ -897,7 +896,7 @@ html[data-theme='dark'] .town-logo-light {
     .theme-options button,
     .history-setting button[type='submit']
   ):hover:not(:disabled) {
-  background: var(--settings-hover);
+  background: color-mix(in srgb, var(--control), var(--text) 5%);
 }
 
 #client-settings-dialog
@@ -908,7 +907,6 @@ html[data-theme='dark'] .town-logo-light {
     .history-setting button[type='submit']
   ):active:not(:disabled) {
   transform: scale(0.975);
-  box-shadow: 0 1px 3px rgb(20 24 32 / 5%);
 }
 
 #client-settings-dialog .theme-options {
@@ -1305,7 +1303,7 @@ html[data-theme='dark'] .town-logo-light {
   padding: 12px 16px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--control);
 }
 
 #client-settings-dialog .reading-sample > span {
@@ -1975,7 +1973,7 @@ html[data-theme='dark'] .town-logo-light {
   .notification-switches
   .settings-item
   + .settings-item {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--utility-divider);
 }
 
 #client-settings-dialog .settings-section-card > label.settings-item:has(input:enabled):hover,

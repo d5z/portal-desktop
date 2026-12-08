@@ -33,6 +33,7 @@ export interface ConnectorImport {
 }
 export type ConnectorImportReceipt = ConnectorImport | { import_id: string; state?: undefined };
 export interface ConnectorContext { session: number; endpoint: string; account: string; canWriteFiles: boolean }
+export const connectorContextChanged = 'beings:connector-context-changed';
 export interface ConnectorAccess {
   context(): Promise<ConnectorContext>;
   access(): Promise<string>;

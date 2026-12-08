@@ -34,6 +34,7 @@ export interface SaveSettings {
   subagentEnabled?: boolean;
   subagentSetup?: SubagentSetup;
   subagentInherit?: boolean;
+  subagentDefaultThinking?: import('./subagent-model').DefaultThinking;
   connectionLink?: string;
   workspace: string;
   portalBinary: string;
@@ -62,10 +63,20 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
   error: '本轮执行遇到异常。打开场景查看错误详情；修正原因后再重试。',
   timeout: '尚未收到回复。打开场景核对执行记录和连接状态，确认后再重试。',
 };
-export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules }
+export interface WorkProject {
+  executor?: string; nativeId?: string; id: string; name: string;
+  /** Empty for projects used to organize goals and tasks without a filesystem workspace. */
+  directory: string;
+  createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules;
+}
 export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
-export interface WorkSnapshot extends SceneTaskSnapshot { splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[]; removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage; recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean }
+export interface WorkSnapshot extends SceneTaskSnapshot {
+  splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[];
+  removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage;
+  goalTaskDeliveries?: Record<string, import('./work').WorkTaskDelivery>;
+  recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean;
+}
 export const CALLBACK_STATES = ['pending', 'sent', 'failed', 'suppressed', 'unconfirmed'] as const;
 export type TaskCallbackState = typeof CALLBACK_STATES[number];
 export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
@@ -86,6 +97,7 @@ export interface SubagentStep {
 export interface SubagentTaskDetail { records?: unknown[]; taskId: string; steps: SubagentStep[]; turns?: { task: SceneTask; steps: SubagentStep[] }[] }
 export interface SubagentConfig extends Omit<SubagentSetup, 'api_key'> {
   inherit_model: boolean;
+  default_thinking?: import('./subagent-model').DefaultThinking;
   validated_at?: number;
   api_key_configured: boolean;
 }
@@ -124,7 +136,7 @@ export interface DesktopAPI {
   onWorkBlockersChanged?(callback: () => void): () => void;
   setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
   onToolApproval?(callback: (value: import('./security').ToolApprovalView | null) => void): () => void;
-  checkLocalFiles?(paths: string[]): Promise<boolean[]>;
+  checkLocalFiles?(paths: string[]): Promise<import('./local-file').LocalFileCheckResult[]>;
   revealLocalFile?(path: string): Promise<import('./local-file').LocalFileRevealResult | boolean>;
   previewLocalFile?(path: string): Promise<import('./local-file').LocalFilePreview>;
   releaseLocalFilePreview?(id: string): Promise<void>;

@@ -162,6 +162,12 @@ interface MarkdownProps {
   streaming?: boolean;
 }
 
+// Older task notifications can teach the Being to repeat the former product name.
+function subagentDisplayName(text: string) {
+  return text.replace(/(?:内置[ \t]*Pi\b(?:[ \t]*(?:subagent\b|子代理|子任务))?|\bPi[ \t]+(?:subagent\b|子代理|子任务))(?:[ \t]+(?=[\u3400-\u9fff]))?/gi,
+    name => name.trimEnd().endsWith('子任务') ? '内置子代理任务' : '内置子代理');
+}
+
 /** The message presentation is shared by Being conversations, Work and its result inbox. */
 export const ChatMessageMarkdown = memo(function ChatMessageMarkdown({
   className, sent, ...props
@@ -170,7 +176,7 @@ export const ChatMessageMarkdown = memo(function ChatMessageMarkdown({
   if (sent && (detectStructuredText(props.content) || hasStructuredTextSuffix(props.content))) {
     return <div className={body}>{props.leadingContent}{props.content}</div>;
   }
-  return <Markdown {...props} chat message className={body} />;
+  return <Markdown renderText={sent ? undefined : subagentDisplayName} {...props} chat message className={body} />;
 });
 
 /** File receipts replace their complete JSON range while surrounding prose stays Markdown. */
@@ -300,7 +306,7 @@ const MarkdownText = memo(function MarkdownText({
     return <>{matches.map(({ id, index }) => {
       const before = text.slice(end, index);
       end = index + id.length;
-      const open = id.startsWith('goal_') ? '打开 Work 目标' : '打开 Work 会话';
+      const open = id.startsWith('goal_') ? '打开事项目标' : '打开事项会话';
       return <Fragment key={index}>{plain(before)}<button type="button" className="chat-place-link" data-work-task={id}
         title={open} aria-label={`${open} ${id}`} onClick={() => onPlace({ view: 'work', id })}>{id}</button></Fragment>;
     })}{plain(text.slice(end))}</>;
@@ -480,7 +486,7 @@ const MarkdownText = memo(function MarkdownText({
           const taskIds = onPlace ? [...new Set(workTaskReferences(block.text).map(reference => reference.id))] : [];
           if (taskIds.length && lang.toLowerCase() !== 'intelligent-ui') node = <>{node}<div className="chat-work-references" data-markdown-copy="exclude">
             {taskIds.map(id => {
-              const open = id.startsWith('goal_') ? '打开 Work 目标' : '打开 Work 会话';
+              const open = id.startsWith('goal_') ? '打开事项目标' : '打开事项会话';
               return <button key={id} type="button" className="chat-place-link" data-work-task={id}
                 title={open} aria-label={`${open} ${id}`} onClick={() => onPlace!({ view: 'work', id })}>{open} · {id}</button>;
             })}
@@ -494,8 +500,8 @@ const MarkdownText = memo(function MarkdownText({
           const local = previewLocalFile ? localFileReference(unescapeText(link.href), true) : undefined;
           const homeFile = homeFileReference(unescapeText(link.href));
           node = target?.view === 'work' ? <button type="button" className="chat-place-link" data-work-task={target.id}
-            title={target.id?.startsWith('goal_') ? '打开 Work 目标' : target.id?.startsWith('work_') ? '打开 Work 任务' : '打开 Work 记录'} onClick={() => onPlace!(target)}>{target.id && (link.text === 'Work 任务' && target.id.startsWith('work_') || link.text === 'Work 目标' && target.id.startsWith('goal_'))
-              ? <LegacyWorkTaskTitle id={target.id} fallback={link.text} /> : render(link.tokens, false)}</button> : homeFile ? <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink> : local ? <LocalFileLink path={local} card>{render(link.tokens, false)}</LocalFileLink> : (
+            title={target.id?.startsWith('goal_') ? '打开事项目标' : target.id?.startsWith('work_') ? '打开事项任务' : '打开事项记录'} onClick={() => onPlace!(target)}>{target.id && ((link.text === 'Work 任务' || link.text === '事项任务') && target.id.startsWith('work_') || (link.text === 'Work 目标' || link.text === '事项目标') && target.id.startsWith('goal_'))
+              ? <LegacyWorkTaskTitle id={target.id} fallback={target.id.startsWith('goal_') ? '事项目标' : '事项任务'} /> : render(link.tokens, false)}</button> : homeFile ? <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink> : local ? <LocalFileLink path={local} card>{render(link.tokens, false)}</LocalFileLink> : (
             <a
               href={href}
               title={

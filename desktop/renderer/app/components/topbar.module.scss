@@ -67,7 +67,7 @@
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: var(--radius-circle);
+  border-radius: var(--radius-sm);
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -82,9 +82,12 @@
     stroke-width: 2;
   }
 
-  &[aria-expanded='true'],
   &:hover:not(:disabled) {
-    background: var(--selected);
+    background: var(--hover);
+    color: var(--text);
+  }
+  &[aria-expanded='true'] {
+    background: var(--navigation-selected);
     color: var(--text);
   }
   &:active:not(:disabled) {

@@ -12,7 +12,6 @@
   --radius-large: 24px;
   --radius-pill: 999px;
   --radius-circle: 50%;
-
   --font-2xs: 10px;
   --font-caption: 11px;
   --font-xs: 12px;
@@ -31,19 +30,18 @@
   --lh-body: 1.6;
   --lh-reading: 1.7;
   --lh-relaxed: 1.8;
-
   --space-xs: 4px;
   --space-sm: 8px;
   --space-md: 12px;
   --space-lg: 16px;
   --space-xl: 24px;
   --space-2xl: 32px;
-
   --opacity-disabled: 0.45;
   --opacity-disabled-secondary: 0.6;
   --opacity-primary-hover: 0.88;
   --opacity-primary-pressed: 0.75;
   --overlay-hover-strength: 4%;
+  --selection-shadow: 0 1px 3px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 22%));
   --switch-track-off: light-dark(#767676, #626262);
   --switch-track-on: var(--theme-accent, #2f86f6);
   --switch-thumb: #fafafa;

@@ -1,5 +1,6 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { runtimeRenameDestination } from '../../shared/errors';
 import { atomic } from './background';
 import { portalIdentity, type PortalConflict } from './external';
 import { redact, type Connection } from '../chat/connection';
@@ -11,10 +12,11 @@ interface TakeoverOptions {
   preflight(targets: PortalConflict[], force?: boolean): Promise<void>;
 }
 /** Stop verified conflicts before starting the client engine. Failed transactions
- * stay paused across restarts; an old cancellation is no longer a runtime choice. */
+ * stay paused across restarts, except known recoverable preparation failures. */
 export class PortalTakeover {
   readonly file: string;
   holdMessage = '';
+  private attempted = new Set<string>();
   constructor(directory: string, private options: TakeoverOptions) { this.file = path.join(directory, 'portal-takeover.json'); }
   // Call only after a runtime rollback succeeded. A failed external takeover
   // remains paused; recovering our own service does not authorize resuming it.
@@ -46,10 +48,20 @@ export class PortalTakeover {
       discovered = await this.options.discover(connection);
     }
     const recoverableOrphan = discovered?.some(item => item.orphan);
-    if (intent === 'automatic' && saved?.identity === identity && saved.phase !== 'cancelled' && !staleSupervisor && !recoverableOrphan) {
+    // Both older clients and the bounded rename retry retain the native error.
+    // Only recover our own staging-directory rename, before an external takeover.
+    // Recovery still goes through discovery and all normal startup checks below.
+    const destination = runtimeRenameDestination(saved?.message || '');
+    const recoverableDeployment = saved?.phase === 'blocked' && saved.replacing === false && destination &&
+      path.dirname(destination) === path.join(path.dirname(this.file), 'portal-runtimes') &&
+      !this.attempted.has(identity);
+    if (intent === 'automatic' && saved?.identity === identity && saved.phase !== 'cancelled' && !staleSupervisor && !recoverableOrphan && !recoverableDeployment) {
       this.holdMessage = saved.message || '上次 Portal 切换未完成，请点击启动按钮重试。';
       return false;
     }
+    // A failure may be retried on the next client launch, not by polling or
+    // another automatic request in the same process. Manual retries remain valid.
+    this.attempted.add(identity);
     this.holdMessage = '';
     let changing = force || (saved?.identity === identity && saved.replacing === true);
     const remember = async (phase: Decision['phase'], message: string) => {

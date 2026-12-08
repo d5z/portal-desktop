@@ -2,6 +2,7 @@ import { homeConnectorResources } from '../../shared/services/home-connector-res
 import { ConnectorResourceAction, confirmWorkspaceCopyDeletion } from '../../shared/components/connector-workspace-file';
 import { useCallback, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import type { HomeAPI } from '../../../shared/home';
+import { connectorContextChanged } from '../../../shared/connector-resources';
 import { workspacePath } from '../../../shared/being-files';
 import { HomeFileAction } from '../../shared/components/being-files';
 import { HomeLibrary } from '../models/home-library';
@@ -36,14 +37,20 @@ export function HomeFileViewer({ api, frame, scope, children, onNotice }: {
     const receive = (state: Awaited<ReturnType<HomeAPI['state']>>) => {
       if (disposed) return;
       homeRecentFiles.setIdentity(state);
-      const next = JSON.stringify([state.authenticated, state.authenticating, state.username, state.binding]);
-      if (identity !== undefined && identity !== next) store.reset();
+      const next = JSON.stringify([state.contextVersion, state.authenticated, state.authenticating, state.username, state.binding]);
+      if (identity === next) return;
+      if (identity !== undefined) store.reset();
       identity = next;
+      window.dispatchEvent(new Event(connectorContextChanged));
+      const target = frame.current;
+      if (target?.src.startsWith('beings://chat/')) target.contentWindow?.postMessage({
+        type: connectorContextChanged, revision: new URL(target.src).searchParams.get('revision'),
+      }, 'beings://chat');
     };
     const stop = api?.subscribe(state => { received = true; receive(state); });
     void api?.state().then(state => { if (!received) receive(state); }).catch(() => {});
     return () => { disposed = true; stop?.(); store.reset(); };
-  }, [api, store, scope]);
+  }, [api, store, scope, frame]);
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       const target = frame.current, message = event.data;

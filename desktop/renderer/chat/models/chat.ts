@@ -36,6 +36,8 @@ export interface Message extends MessageScene {
   sourceMessageIds?: string[];
   subagentReceipts?: import("../../../shared/types").SceneTask[];
   role: "user" | "being" | "system";
+  /** Transport-confirmed source. Older history can omit this. */
+  proactive?: boolean;
   text: string;
   streaming: boolean;
   /** Text emitted before the same reply resumes reasoning or tool work. */
@@ -120,7 +122,9 @@ export interface Run extends MessageScene {
   context?: string;
   arg: string;
   /** Keep live activity next to the latest visible message in this run. */
-  progressAfterMessageId?: string;
+  progressMessageId?: string;
+  /** Keep the activity after a reply whose commentary was already on screen. */
+  progressAfterMessage?: boolean;
   waitingForReply?: boolean;
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */

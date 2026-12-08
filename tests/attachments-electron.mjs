@@ -40,6 +40,8 @@ try {
         parts:[{type:'text',text:'请分析附件'},...files.map(f=>({type:'attachment',attachment_id:f.id,name:f.filename,mime:f.mime,size:f.size,parse_status:done?'ready':'parsing',job_id:'job_'+f.id,parse_result_id:done?'result_'+f.id:null,progress:{stage:done?'complete':'assembling',completed:1,total:1}}))]});
       const proxy=new ChatProxy(()=>connection,async(url,init={})=>{
         const u=new URL(url), p=u.pathname;
+        if(p==='/api/being-service/v1/generations/gen_unavailable')
+          return new Response('{"code":"generation_quota"}',{status:429,headers:{'Content-Type':'application/problem+json'}});
         if(p==='/api/being-service/v1/generations/gen_probe')return Response.json({id:'gen_probe',client_request_id:'probe',status:generationComplete?'succeeded':'running',stage:'provider_running',deadline:Date.now()+60000,poll_after_ms:1000,
           required_action:null,error_code:null,availability:generationComplete?'available':'pending',manifest:{version:1,kind:'image',outputs:[{
             id:'probe-output',attachment:{source:'being-service',attachment_id:'att_probe'},mime:'image/png',view_url:'https://beings.town/api/being-service/v1/assets/att_probe/view?token=fixture'}]}});
@@ -81,6 +83,14 @@ try {
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.locator('#input').waitFor();
   await page.waitForFunction(()=>performance.getEntriesByName('loom:ready').length>0);
+  const diagnosticPath='/api/being-service/v1/generations/gen_unavailable';
+  const networkResponse=page.waitForResponse(response=>response.url()==='beings://chat'+diagnosticPath);
+  const diagnosis=await page.evaluate(async pathname=>{
+    const response=await fetch(pathname,{headers:{'X-Portal-Being-Endpoint':new URLSearchParams(location.search).get('history_scope')}});
+    return {status:response.status, type:response.headers.get('Content-Type'), body:await response.text()};
+  },diagnosticPath);
+  assert.equal((await networkResponse).status(),429);
+  assert.deepEqual(diagnosis,{status:429,type:'application/problem+json',body:'{"code":"generation_quota"}'});
   // Select actual files, as the OS picker does. Transferring an 11 MiB base64
   // buffer through the automation protocol can time out on Intel CI runners.
   const sampleFile=path.join(directory,'sample.txt'), imageFile=path.join(directory,'pixel.png');
@@ -246,7 +256,7 @@ try {
   await event('tool_result',{toolCallId:'probe-read',content:'读取完成'});
   await chatScroll.locator('.quiet-activity[data-status="thinking"]').waitFor({state:'attached'});
   assert.ok(Math.abs(await readOffset()-baseline.offset)<2,'tool results preserve the reading paragraph');
-  const receipt=JSON.stringify({type:'being.image-generation',version:1,being_id:'alice',jobs:[{index:1,title:'生成状态测试',submission:'accepted',generation_id:'gen_probe',client_request_id:'probe',error_code:null}]});
+  const receipt=JSON.stringify({type:'being.image-generation',version:1,being_id:'actual_being_id',jobs:[{index:1,title:'生成状态测试',submission:'accepted',generation_id:'gen_probe',client_request_id:'probe',error_code:null}]});
   await delta(receipt);
   await page.getByText('正在确认图片任务…',{exact:true}).waitFor({state:'attached'});
   await application.evaluate((_electron,{streamedReply,receipt})=>{

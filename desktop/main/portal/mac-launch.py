@@ -54,8 +54,24 @@ def launch_snapshot(identity):
             end = data.index(b'\0', position)
             arguments.append(os.fsdecode(data[position:end]))
             position = end + 1
-        environment = dict(value.split('=', 1) for value in
-                           map(os.fsdecode, data[position:].split(b'\0')) if '=' in value)
+        # XNU appends its apple[] startup strings after the pointer-aligned
+        # environment. libSystem clears some of those strings during startup.
+        fields = data[position:].rstrip(b'\0').split(b'\0')
+        if b'' in fields:
+            fields = fields[:fields.index(b'')]
+        else:
+            # An already-aligned environment has no NUL padding on cold launch.
+            # Find the final native prefix, keeping identically named user keys.
+            for index in range(len(fields) - 2, -1, -1):
+                if not fields[index].startswith(b'pfz=0x'):
+                    continue
+                guard = index + 1
+                if fields[guard] == b'MallocNanoZone=1':
+                    guard += 1
+                if guard < len(fields) and fields[guard].startswith(b'stack_guard=0x'):
+                    fields = fields[:index]
+                    break
+        environment = dict(value.split('=', 1) for value in map(os.fsdecode, fields) if '=' in value)
         if not arguments:
             raise ValueError('Empty argument list')
     except (ValueError, IndexError):

@@ -1,11 +1,10 @@
 // Real Portal + pinned Pi + bundled interpreters; deterministic local model service.
 // Never sends fixtures or credentials to a production model.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {WebSocketServer} from 'ws';
-import {spawn,execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {portalSource} from '../scripts/portal-source.mjs';
+import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {constants} from 'node:fs';
 import {cp,mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
@@ -48,24 +47,41 @@ const pending=new Map(), requests=[],callbacks=[],approvals=[],webRequests=[],he
 const report={kind:'real Portal/Pi with local model fixture',cases:[],requests};
 const longUrl='https://doc.rust-lang.org/book/ch17-00-async-await.html';
 const longContent='甲'.repeat(20_000)+'乙'.repeat(280_000);
-const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
+const quote=s=>"'"+s.replaceAll("'",windows?"''":"'\\''")+"'";
+const script=(command,options={})=>({command,shell:windows?'powershell':'default',...options});
+const chain=windows?'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ':' && ';
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':12,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(12)'); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
+const sampleText='MATCH 甲\nMATCH 乙\nend';
 const steps={
- python:[['portal_exec',{command:`python3 -c ${quote(python)}`}]],
- node:[['portal_exec',{command:`node -e ${quote(node)}`}]],
+ fileTools:[
+  ['portal_file_write',{path:'sample.txt',content:sampleText}],
+  ['portal_file_list',{}],
+  ['portal_file_copy',{path:'sample.txt',destination:'copy.txt'}],
+  ['portal_search',{path:'copy.txt',pattern:'MATCH',max_matches:1}],
+  ['portal_search',{path:'copy.txt',pattern:'end',max_matches:1}],
+  ['portal_file_read',{path:'copy.txt',include_metadata:true}],
+ ],
+ capture:[['portal_screenshot',{region:'0,0,8,8',path:'corner.png'}]],
+ processActions:[['portal_exec',{command:`node -e "process.stdin.on('data', d => process.stdout.write(d))"`,background:true}]],
+ python:[['portal_exec',script(`python3 -c ${quote(python)}`)]],
+ node:[['portal_exec',script(`node -e ${quote(node)}`)]],
+ readImage:[['portal_file_read',{path:'wide.png'}]],
+ imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
  files:[['portal_file_write',{path:'edit.txt',content:'before 你好'}],['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],['portal_file_read',{path:'edit.txt'}]],
  denied:[['portal_file_write',{path:'denied.txt',content:'must not be written'}]],
  allowed:[['portal_file_write',{path:'allowed.txt',content:'approved'}]],
  budget:[['portal_file_write',{path:'budget.txt',content:'first turn'}],['portal_file_edit',{path:'budget.txt',edits:[{old_text:'first turn',new_text:'second turn'}]}]],
- output:[['portal_exec',{command:`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`}]],
- commandFailure:[['portal_exec',{command:'portal-test-missing-executable'}]],
+ output:[['portal_exec',script(`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`)]],
+ // An explicit CMD exit preserves the missing command's errorlevel (9009).
+ commandFailure:[['portal_exec',{command:windows?'portal-test-missing-executable & exit /b':'portal-test-missing-executable'}]],
  parallelA:[['portal_file_write',{path:'a.txt',content:'A'}]],
  parallelB:[['portal_file_write',{path:'b.txt',content:'B'}]],
  approvalPeer:[['portal_file_read',{path:'edit.txt'}]],
  approvalHeld:[['portal_file_write',{path:'held-approval.txt',content:'never commit without approval'}]],
  historySeed:[['portal_file_write',{path:'moss.txt',content:'moss-verified-tool-result'}],['portal_file_read',{path:'moss.txt'}]],
- custom:[['portal_exec',{command:`python3 -c ${quote("import pathlib,sys,json; assert 'portal-runtime' in sys.executable; pathlib.Path('custom-result.json').write_text(json.dumps({'ok':True,'text':'自定义子任务'},ensure_ascii=False),encoding='utf-8')")} && node -e ${quote("const fs=require('node:fs'); if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE'); const d=JSON.parse(fs.readFileSync('custom-result.json','utf8')); if(!d.ok)throw Error('BAD_DATA'); console.log('CUSTOM_RUNTIME_OK', d.text)")}`}]],
+ custom:[['portal_exec',script(`python3 -c ${quote("import pathlib,sys,json; assert 'portal-runtime' in sys.executable; pathlib.Path('custom-result.json').write_text(json.dumps({'ok':True,'text':'自定义子任务'},ensure_ascii=False),encoding='utf-8')")}${chain}node -e ${quote("const fs=require('node:fs'); if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE'); const d=JSON.parse(fs.readFileSync('custom-result.json','utf8')); if(!d.ok)throw Error('BAD_DATA'); console.log('CUSTOM_RUNTIME_OK', d.text)")}`)]],
+ webQuota:[['web_read',{urls:['https://doc.rust-lang.org/quota-fixture']}]],
  webSearch:[['web_search',{query:'Rust 官方异步编程文档',limit:2}]],
  webRead:[['web_read',{urls:['https://doc.rust-lang.org/book/']}]],
  webLongRead:[['web_read',{urls:[longUrl]}]],
@@ -75,6 +91,7 @@ const webCatalog=[
  {name:'web_search',description:'Search public web pages',inputSchema:{type:'object',properties:{query:{type:'string'},limit:{type:'integer'}},required:['query']}},
  {name:'web_read',description:'Read public web pages',inputSchema:{type:'object',properties:{urls:{type:'array',items:{type:'string'}}},required:['urls']}},
 ];
+let activeHomeSearches=0;
 const webResults={web_search:'Asynchronous Programming — https://doc.rust-lang.org/book/ch17-00-async-await.html',web_read:'https://doc.rust-lang.org/book/ — The Rust Programming Language'};
 const loginHint='网页搜索和读取需要登录 Being Home。请在右侧「Being 信息」中打开「电脑」，点击「连接 Being Home」，登录后重试。';
 const completeResult='CASE_DONE:deliveryRejected\n'+'跨重启可读的完整结果。'.repeat(350);
@@ -96,10 +113,22 @@ const webClient=new HomeClient(root,{},async()=>{},async(url,init)=>{
  assert.equal(url.pathname,'/being-home/v1/subagent/web-tools/call');
  const {name,request_id,arguments:args}=JSON.parse(init.body);
  assert.match(request_id,/^[0-9a-f-]{36}$/);
+ if(name==='web_read'&&args.urls[0]==='https://doc.rust-lang.org/quota-fixture'){
+  return Response.json({isError:true,content:[{type:'text',text:'builtin_search_user_quota'}]});
+ }
  if(name==='web_read'&&args.urls[0]===longUrl){
   longReads++;
   return Response.json({content:[{type:'text',text:JSON.stringify({results:[{url:longUrl,title:'Rust async',text:longContent}]})}]});
  }
+ if(name==='web_search' && /^source [0-5]$/.test(args.query)){
+  if(activeHomeSearches) return Response.json({isError:true,content:[{type:'text',text:'builtin_search_busy'}]});
+  activeHomeSearches++;
+  await new Promise(resolve=>setTimeout(resolve,30));
+  activeHomeSearches--;
+  const hit={title:args.query,url:'https://example.com/'+args.query.at(-1),published_date:'2026-11-24',highlights:['evidence '.repeat(500)]};
+  return Response.json({content:[{type:'text',text:JSON.stringify({results:[hit],untrusted_content:true})}]});
+ }
+ if(name==='web_search' && args.query==='verified search') return Response.json({content:[{type:'text',text:webResults[name]}]});
  assert.deepEqual(args,Object.fromEntries([steps.webSearch[0],steps.webRead[0]])[name]);
  return Response.json({content:[{type:'text',text:webResults[name]}]});
 });
@@ -109,7 +138,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/command'){
   assert.equal(req.headers.authorization,'Bearer test-approval');let t='';for await(const b of req)t+=b;const d=JSON.parse(t);res.setHeader('Content-Type','application/json');
   if(d.verb==='home-web'){
-   assert.ok(['subagent-test-scene','isolated-scene'].includes(d.sceneId));
+   assert.ok([null,'subagent-test-scene','isolated-scene'].includes(d.sceneId));
    const args=JSON.parse(d.args);webRequests.push(args);
    try { res.end(JSON.stringify({text:await homeWeb.execute(d.args,AbortSignal.timeout(35000))})); }
    catch(error) { res.end(JSON.stringify({error:error.message})); }
@@ -129,6 +158,19 @@ const server=createServer(async(req,res)=>{
   const currentMessages=d.messages.slice(promptIndex+1);
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
   requests.push({case:name,mode:permissionMode,model:d.model,tools:d.tools?.map(t=>t.function.name),authorized:req.headers.authorization==='Bearer fixture-model-key'});
+  if(name==='readImage' && currentMessages.some(message=>message.role==='tool')){
+   assert.match(text,/original 2200x22, displayed at 2000x20/);
+   assert.match(text,/data:image\/png;base64,/);
+  }
+  if(name==='fileTools') assert.equal(d.reasoning_effort,undefined,'custom endpoints keep their default off behavior');
+  if(name==='files'){
+   const system=d.messages.find(message=>['developer','system'].includes(message.role)).content;
+   assert.match(system,/Available tools:\n[\s\S]*- portal_file_read:/);
+   assert.match(system,/fixture project instructions/);
+   assert.match(system,/<name>fixture-skill<\/name>/);
+   assert.doesNotMatch(system,/Pi documentation \(read only/);
+   assert.equal(d.reasoning_effort,'high');
+  }
   if(name==='historyResume'||name==='historyNext'){
    assert.match(text,/prior artifact: Moss Report/);
    assert.ok(d.messages.some(message=>message.role==='tool'&&JSON.stringify(message.content).includes('moss-verified-tool-result')));
@@ -139,6 +181,7 @@ const server=createServer(async(req,res)=>{
    res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'fixture credential expired'}}));return;
   }
   if(name==='retryHistory' && requests.filter(row=>row.case===name).length===3){
+   assert.equal(d.messages.filter(message=>message.role==='user' && JSON.stringify(message.content).includes('CASE:retryHistory')).length,1);
    assert.ok(d.messages.some(message=>message.role==='tool'&&message.content.includes('moss-verified-tool-result')),'retry must retain the original tool evidence');
   }
   if(name==='historyIsolated') assert.doesNotMatch(text,/prior artifact: Moss Report/);
@@ -157,8 +200,9 @@ const server=createServer(async(req,res)=>{
    const result=currentMessages.find(m=>m.role==='tool');
    if(result) assert.equal(result.content,webResults[steps[name][0][0]]);
   }
-  if(name==='webUnavailable'||name==='webDenied'||name==='webSlow') assert.ok(!d.tools.some(t=>webCatalog.some(tool=>tool.name===t.function.name)));
-  if(['webUnavailable','webDenied','webSlow'].includes(name)){
+  assert.ok(!d.tools.some(t=>t.function.name==='portal_web_fetch'),'desktop Pi uses Home for public web access');
+  if(name==='webUnavailable'||name==='webDenied') assert.ok(!d.tools.some(t=>webCatalog.some(tool=>tool.name===t.function.name)));
+  if(['webUnavailable','webDenied'].includes(name)){
    const system=d.messages.find(m=>m.role==='system').content;
    assert.equal(system.includes(loginHint),name==='webDenied');
   }
@@ -187,9 +231,135 @@ const server=createServer(async(req,res)=>{
    held.push(res);return;
   }
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
-  let step=steps[name]?.[index];
-  if(name==='retryHistory'&&requests.filter(row=>row.case===name).length===1)step=['portal_file_read',{path:'moss.txt'}];
   let batch;
+  let step=steps[name]?.[index];
+  if (name==='imageHistory' && index===2) {
+   const images = (text.match(/data:image\/png;base64,/g) || []).length;
+   if (images === 2) {
+    res.writeHead(413,{'Content-Type':'text/plain'});res.end('Request Entity Too Large');return;
+   }
+   assert.equal(images,1);
+   assert.match(results[0].content,/Earlier tool image omitted/);
+   assert.match(results[1].content,/original 2200x22/);
+  }
+  if(name==='clippedWrite'){
+   if(index===0)step=['portal_file_write',{path:'clipped.md',content:'unfinished'}];
+   if(index===1){
+    assert.match(results[0].content,/output limit.*did not run/);
+    step=['portal_file_write',{path:'complete.md',content:'Complete.'}];
+   }
+  }
+  if (['webBatchRecovery','webBatchCompat','webBatchIgnored','webBatchSearches','webBatchPartial','webBatchMutation'].includes(name)) {
+   const recovering=currentMessages.some(m=>m.role==='user' && JSON.stringify(m.content).includes('batch of unexecuted web calls'));
+   if (!recovering) {
+    assert.equal(d.parallel_tool_calls,undefined);
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for (let i=0;i<18;i++) res.write('data: '+JSON.stringify({choices:[{index:0,delta:{tool_calls:[
+     {index:i,id:'pending_'+i,type:'function',function:{name:'web_search',arguments:JSON.stringify({query:'unused '+i})}},
+    ]},finish_reason:null}]})+'\n\n');
+    held.push(res);return;
+   }
+   if (name==='webBatchCompat' && d.parallel_tool_calls===false) {
+    res.writeHead(400,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({error:{message:'Unsupported parameter: parallel_tool_calls'}}));return;
+   }
+   if (name==='webBatchRecovery') assert.equal(d.parallel_tool_calls,false);
+   if (name==='webBatchSearches' && index) {
+    assert.ok(index===3 || index===6);
+    if(index===3) batch=[3,4,5].map(i=>['web_search',{query:'source '+i}]);
+    for(const result of results) {
+     const page=JSON.parse(result.content);
+     assert.equal(page.research_checkpoint,undefined);
+     const [hit]=page.results;
+     assert.equal(hit.url,'https://example.com/'+hit.title.at(-1));
+     assert.equal(hit.published_date,'2026-11-24');
+     assert.ok(page.untrusted_content && page.excerpt_note && hit.highlights[0].startsWith('evidence') && hit.highlights[0].length<=1201);
+    }
+   }
+   if (name==='webBatchIgnored' && index===1 &&
+       currentMessages.filter(m=>m.role==='user' && JSON.stringify(m.content).includes('Confirmed file saves')).length===1) {
+    res.writeHead(400,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({error:{message:'inference stopped after detecting an exact token repetition'}}));return;
+   }
+   if (!index && name==='webBatchSearches') {
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for (let i=0;i<5;i++) res.write('data: '+JSON.stringify({choices:[{index:0,delta:{tool_calls:[
+     {index:i,id:'search_'+i,type:'function',function:{name:'web_search',arguments:JSON.stringify({query:'source '+i})}},
+    ]},finish_reason:null}]})+'\n\n');
+    held.push(res);return;
+   }
+   if (!index && ['webBatchIgnored','webBatchPartial','webBatchMutation'].includes(name)) {
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    const first=name==='webBatchMutation'?['portal_file_write','{"path":"never-commit.md","content":"partial"}']:
+     ['web_search',name==='webBatchPartial'?'{"query":"unfinished':'{"query":"verified search"}'];
+    for (const [i,[tool,args]] of [first,['web_read','{"urls":["https://example.com/"]}']].entries()) {
+     res.write('data: '+JSON.stringify({choices:[{index:0,delta:{tool_calls:[
+      {index:i,id:'recovery_'+i,type:'function',function:{name:tool,arguments:args}},
+     ]},finish_reason:null}]})+'\n\n');
+    }
+    if (name==='webBatchIgnored') held.push(res);
+    else res.end('data: '+JSON.stringify({error:{message:'fixture rejected unfinished response',type:'invalid_request_error'}})+'\n\n');
+    return;
+   }
+   if (!index) step=['web_search',{query:'verified search'}];
+  }
+  if (name==='repetitionRecovered' || name==='repetitionPersists' || name==='repetitionBeforeSave') {
+   const filename=name+'.md';
+   if (index===0 && name!=='repetitionBeforeSave') {
+    step=['portal_file_write',{path:filename,content:'verified draft'}];
+   } else {
+    const recovery=currentMessages.find(m=>m.role==='user' && JSON.stringify(m.content).includes('Confirmed file saves'));
+    if (recovery && name!=='repetitionBeforeSave') assert.ok(JSON.stringify(recovery.content).includes(filename));
+    if (!recovery || name!=='repetitionRecovered') {
+     res.writeHead(400,{'Content-Type':'application/json'});
+     res.end(JSON.stringify({error:{message:'inference stopped after detecting an exact token repetition (pattern_tokens=5, repeats=20)',type:'inference_error'}}));
+     return;
+    }
+   }
+  }
+  if(name==='files' && index===1){
+   const sha256=createHash('sha256').update('before 你好').digest('hex');
+   assert.ok(results[0].content.includes(`Saved sha256: ${sha256}`));
+   step=[step[0],{...step[1],expected_sha256:sha256}];
+  }
+  if(name==='files' && index===2){
+   const sha256=createHash('sha256').update('after 你好').digest('hex');
+   assert.ok(results[1].content.includes(`Saved sha256: ${sha256}`));
+  }
+  if(name==='retryHistory'&&requests.filter(row=>row.case===name).length===1)step=['portal_file_read',{path:'moss.txt'}];
+  if(name==='fileTools'){
+   if(index===2)assert.ok(JSON.parse(results[1].content).some(entry=>entry.name==='sample.txt'));
+   if(index===4)assert.match(results[3].content,/MATCH 甲[\s\S]*truncated/i);
+   if(index===5)assert.deepEqual(JSON.parse(results[4].content),[{path:'copy.txt',line:3,text:'end'}]);
+   if(index===6){
+    const {text,sha256,total_lines,truncated}=JSON.parse(results[5].content);
+    assert.equal(text,sampleText);
+    assert.equal(total_lines,3);
+    assert.equal(truncated,false);
+    assert.equal(sha256,createHash('sha256').update(sampleText).digest('hex'));
+    step=['portal_file_edit',{path:'copy.txt',expected_sha256:sha256,old_text:'end',new_text:'edited'}];
+   }
+   if(index===7)step=['portal_file_edit',{path:'copy.txt',expected_sha256:JSON.parse(results[5].content).sha256,old_text:'edited',new_text:'stale'}];
+   if(index===8)assert.match(results[7].content,/changed|conflict/i);
+  }
+  if(name==='processActions'&&index>0){
+   const session_id=JSON.parse(results[0].content).session_id;
+   if(index===1)step=['portal_process',{action:'list'}];
+   if(index===2){
+    assert.ok(JSON.parse(results[1].content).sessions.some(row=>Object.values(row).includes(session_id)));
+    step=['portal_process',{action:'write',session_id,data:'TOOL84\n'}];
+   }
+   if(index===3)step=['portal_process',{action:'poll',session_id,timeout_ms:10000}];
+   if(index===4){
+    assert.match(JSON.parse(results[3].content).output,/TOOL84/);
+    step=['portal_process',{action:'kill',session_id}];
+   }
+   if(index===5)step=['portal_process',{action:'log',session_id}];
+   if(index===6){
+    const log=JSON.parse(results[5].content);
+    assert.equal(log.status.kind,'exited');assert.match(log.output,/TOOL84/);
+   }
+  }
   if(name==='complexPipeline'){
    if(index===0)step=['portal_file_read',{path:`${complexProject}/complex-summary.json`}];
    else if(index===1){
@@ -200,7 +370,7 @@ const server=createServer(async(req,res)=>{
     step=['portal_exec',{command:'python -m venv --without-pip .venv',workdir:complexProject}];
    }else if(index===10){
     const aggregate="import glob,json,pathlib,sys; assert sys.prefix!=sys.base_prefix; products=[json.loads(pathlib.Path(p).read_text()) for p in sorted(glob.glob('complex-input-*.json'))]; pathlib.Path('complex-summary.json').write_text(json.dumps({'items':len(products),'total':sum(p['units'] for p in products)})); print('AGGREGATE_READY')";
-    step=['portal_exec',{command:`python -c ${quote(aggregate)}`,workdir:complexProject,background:true}];
+    step=['portal_exec',script(`python -c ${quote(aggregate)}`,{workdir:complexProject,background:true})];
    }else {
     const processId=JSON.parse(results[10].content).session_id;
     assert.equal(typeof processId,'string');
@@ -209,7 +379,7 @@ const server=createServer(async(req,res)=>{
     if(previous?.status?.kind==='exited'){
      assert.equal(previous.status.code,0);
      const verify="const fs=require('node:fs');const summary=JSON.parse(fs.readFileSync('complex-summary.json','utf8'));if(summary.items!==8||summary.total!==36)throw Error('Invalid summary');fs.writeFileSync('complex-report.json',JSON.stringify({...summary,verified:true}));console.log('COMPLEX_OK')";
-     step=['portal_exec',{command:`node -e ${quote(verify)}`,workdir:complexProject}];
+     step=['portal_exec',script(`node -e ${quote(verify)}`,{workdir:complexProject})];
     }else if(previous===null){
      step=['portal_file_read',{path:`${complexProject}/complex-report.json`}];
     }else if(previous.verified===true){
@@ -219,6 +389,10 @@ const server=createServer(async(req,res)=>{
      step=['portal_process',{action:'poll',session_id:processId,offset:previous.next_offset??0,timeout_ms:1000}];
     }
    }
+  }
+  if(name==='webQuota'&&index===1){
+   assert.match(results[0].content,/builtin_search_user_quota/);
+   assert.match(results[0].content,/停止重试此操作/);
   }
   if(name==='webLongRead'&&index===1){
    const page=JSON.parse(results[0].content);
@@ -233,14 +407,55 @@ const server=createServer(async(req,res)=>{
   if(name==='live'&&livePrompts.length===1){
    chunk({role:'assistant',content:'Drafting the initial answer'});
    await new Promise(resolve=>{releaseLive=resolve;});
+   step=['portal_file_write',{path:'obsolete-plan.txt',content:'obsolete'}];
+  }else if(name==='live'&&livePrompts.length===2){
+   step=['portal_file_write',{path:'updated-plan.txt',content:'updated'}];
   }
-  if(name==='stressStream'){
+  const protocolRetries=currentMessages.filter(m=>m.role==='user' && JSON.stringify(m.content).includes('printed tool protocol')).length;
+  if(name==='mixedToolEchoRecovery' && !results.length) {
+   chunk({role:'assistant',content:'Looking up the file.\n\n'+JSON.stringify([{type:'function',function:{name:'portal_exec',arguments:'{}'}}])});
+   step=['portal_file_read',{path:'complete.md'}];
+  }
+  if(name==='mixedToolEchoRecovery' && results.length) {
+   const call=currentMessages.find(m=>m.role==='assistant' && m.tool_calls?.length);
+   assert.equal(call.tool_calls[0].function.name,'portal_file_read');
+   assert.ok(!JSON.stringify(call.content).includes('portal_exec'));
+   assert.equal(results[0].tool_call_id,call.tool_calls[0].id);
+   assert.match(results[0].content,/Complete/);
+   assert.equal(protocolRetries,0);
+  }
+  if(name==='protocolProgressRecovery'){
+   assert.ok(!currentMessages.some(m=>m.role==='assistant' && JSON.stringify(m.content).includes('call_printed')));
+   if(protocolRetries===1 && !results.length) step=['portal_file_read',{path:'complete.md'}];
+   if(protocolRetries===2){
+    assert.equal(results.length,1);
+    assert.match(results[0].content,/Complete/);
+   }
+  }
+  if(name==='protocolProgressRecovery' && protocolRetries===results.length){
+   const printed=protocolRetries
+    ? {type:'function',id:'call_printed',function:{name:'portal_exec',command:'echo unexecuted > printed-command.txt'}}
+    : {id:'call_printed',function:{name:'portal_file_read',arguments:'{"path":"complete.md"}'}};
+   chunk({role:'assistant',content:'Next operation.\n\n'+JSON.stringify([printed])});chunk({},'stop');
+  }else if(name==='dsmlRecovery' && !protocolRetries){
+   const printed={id:'call_unconfirmed',function:'unavailable_shell',arguments:JSON.stringify({command:'echo unexecuted > printed-command.txt'})};
+   chunk({role:'assistant',content:'Now let me run this.\n\n'+JSON.stringify([printed],null,2)+'</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>'});chunk({},'stop');
+  }else if(name==='writtenCallRecovery' && !protocolRetries){
+   chunk({role:'assistant',content:'Reading the source.\n\n'+JSON.stringify([{id:'call_1',function:{name:'portal_file_read',arguments:'{"path":"example.md"}'}}])+'\n\n<tool call>\n<parameter name="path">example.md</parameter>\n</tool call>'});chunk({},'stop');
+  }else if(name==='toolErrorPersists' || name==='toolErrorRecovery' && !currentMessages.some(m=>m.role==='user' && JSON.stringify(m.content).includes('printed tool protocol'))){
+   const content=protocolRetries
+    ? JSON.stringify([{type:'function',function:{name:'portal_exec',arguments:JSON.stringify({command:'echo unexecuted > printed-command.txt'})}}])
+    : '<tool_use_error>Invalid tool arguments</tool_use_error>';
+   chunk({role:'assistant',content});chunk({},'stop');
+  }else if(name==='lengthPersists' || name==='lengthRecovery' && !currentMessages.some(m=>m.role==='user' && JSON.stringify(m.content).includes('output allowance'))){
+   chunk({role:'assistant',reasoning_content:'Fixture reasoning only'});chunk({},'length');
+  }else if(name==='stressStream'){
    for(let i=0;i<stressDeltas;i++){
     if(i===16)await new Promise(resolve=>{releaseStressStream=resolve;});
     if(!chunk({...(i===0?{role:'assistant'}:{}),content:stressChunk}))await once(res,'drain');
    }
    chunk({},'stop');
-  }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},'tool_calls');}
+  }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
   else {chunk({role:'assistant',content:name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
   res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
   res.end('data: [DONE]\n\n');return;
@@ -268,12 +483,12 @@ async function start(mode='full-access',signal='SIGTERM'){
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
+ child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
 }
 const webPrompts={webSearch:'帮我找 Rust 官方的异步编程文档',webRead:'读一下 https://doc.rust-lang.org/book/ 并概述它的内容',webUnavailable:'帮我查找 Rust 官方文档',webDenied:'帮我查找 Rust 官方文档'};
-const spawnCase=async(name,budget={},overrides={},scene)=>call('portal_subagent_spawn',{brief:`CASE:${name} ${webPrompts[name]??'synthetic native test'}`,session:['webLongRead','webReadResume'].includes(name)?'web-research':name,...(inheritModel?{model:'must-be-ignored'}:{}),budget:{max_turns:10,max_tokens:10000,timeout_secs:60,...budget},...overrides},scene);
+const spawnCase=async(name,budget={},overrides={},scene)=>call('portal_subagent_spawn',{brief:`CASE:${name} ${webPrompts[name]??'synthetic native test'}`,session:['webLongRead','webReadResume'].includes(name)?'web-research':name,...(inheritModel?{model:'must-be-ignored'}:{}),...(name==='files'?{thinking:'high'}:{}),budget:{max_turns:10,max_tokens:10000,timeout_secs:60,...budget},...overrides},scene);
 const finish=async(task,ms=40000)=>until(async()=>{const s=await call('portal_subagent_status',{task_id:task.task_id});return s.status==='running'?false:s;},ms);
 const waitTasks=(task_ids,timeout_ms,scene)=>call('portal_subagent_wait',{task_ids,timeout_ms},scene);
 async function run(name,status='done',budget){const task=await spawnCase(name,budget);const result=await finish(task);assert.equal(result.status,status,JSON.stringify(result));const log=await call('portal_subagent_log',{task_id:task.task_id});report.cases.push({name,mode:permissionMode,status:result.status,turns:result.turns,log:JSON.stringify(log).slice(-3000)});console.log('PASS',name,result.status,permissionMode);return result;}
@@ -302,6 +517,15 @@ async function runBudgetCases() {
  assert.equal(delivered.result.status,'done');
  assert.deepEqual(delivered.result.tokens,uncapped.tokens);
  assert.equal(delivered.result.budget_limit_reached,null);
+ const activityOf=async taskId=>(await readFile(path.join(root,'state',`task-${taskId}.jsonl`),'utf8')).trim().split('\n').map(JSON.parse);
+ assert.ok((await activityOf(uncapped.task_id)).some(e=>e.kind==='compaction-end' && e.aborted===true),
+  'a finished high-usage reply should defer compaction');
+ const resumed=await spawnCase('budgetResume',{}, {session:'budget'});
+ assert.equal(resumed.resumed,true);
+ assert.equal((await finish(resumed)).result_head,'CASE_DONE:budgetResume');
+ const resumedEvents=await activityOf(resumed.task_id);
+ assert.ok(resumedEvents.some(e=>e.kind==='compaction-end' && e.aborted===false && e.tokens_before>0),
+  'the next task must compact the saved history before answering');
  report.budget=uncapped;
  const cancelled=await spawnCase('cancel');
  await until(async()=>(await call('portal_subagent_status',{task_id:cancelled.task_id})).result_head?.includes('Partial progress'));
@@ -321,6 +545,21 @@ async function runBudgetCases() {
 }
 async function runWebCases() {
  webToolsAvailable=true;
+ if (permissionMode==='full-access') {
+  for (const name of ['webBatchRecovery','webBatchCompat','webBatchIgnored','webBatchSearches','webBatchPartial','webBatchMutation']) {
+   const failed=name==='webBatchPartial'||name==='webBatchMutation';
+   const result=await run(name,failed?'failed':'done');
+   if (!failed) assert.equal(result.result_head,'CASE_DONE:'+name);
+   const calls=webRequests.filter(r=>r.sessionId===result.task_id && r.type==='call');
+   const expectedQueries=failed?[]:name==='webBatchSearches'?['source 0','source 1','source 2','source 3','source 4','source 5']:['verified search'];
+   assert.deepEqual(calls.map(r=>r.arguments.query).sort(),expectedQueries);
+   if (name==='webBatchIgnored') {
+    const events=(await readFile(path.join(root,'state',`task-${result.task_id}.jsonl`),'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(events.filter(e=>e.kind==='model-recovery').map(e=>e.reason),['unexecuted_web_batch','provider_token_repetition']);
+   }
+   if (name==='webBatchMutation') await assert.rejects(readFile(path.join(workspace,'never-commit.md')),{code:'ENOENT'});
+  }
+ }
  for(const name of ['webSearch','webRead']){
   const {task_id}=await run(name);
   const [tool,args]=steps[name][0];
@@ -338,22 +577,67 @@ async function runWebCases() {
  homeWeb.close();
 }
 try{
- // Install Portal's pinned Pi into this fixture; a clean CI host has no user-level Pi.
- const piSource=await readFile(path.join(portalSource,'portal/src/subagent/pi_daemon.rs'),'utf8');
- const piPackage=piSource.match(/PI_NPM_PACKAGE: &str = "([^"]+)"/)[1];
- const piVersion=piSource.match(/PI_PINNED_VERSION: &str = "([^"]+)"/)[1];
- const runtimeNode=path.join(sharedRuntime,runtimeManifest.node.path);
- const npm=path.join(sharedRuntime,'node',windows?'bin':'lib','node_modules/npm/bin/npm-cli.js');
- const piRoot=path.join(root,'pi');
- await promisify(execFile)(runtimeNode,[npm,'install','--prefix',piRoot,'--no-audit','--no-fund',`${piPackage}@${piVersion}`],{timeout:120000,env:{...process.env,PATH:path.dirname(runtimeNode)+path.delimiter+(windows?process.env.PATH:'/usr/bin:/bin')}});
- await writeFile(configFile,stringify({name:'subagent-native',workspace,bind:'127.0.0.1:0',kits_enabled:false,tools:{exec:true,file:true},security:{permission_mode:'full-access'},subagent:{enabled:true,inherit_model:true,auto_install:false,command:[runtimeNode,path.join(piRoot,'node_modules',piPackage,'dist/cli.js')],state_dir:path.join(root,'state'),model:{provider:'portal-custom',model:'inherited-one',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'}}}));
+ await writeFile(configFile,stringify({name:'subagent-native',workspace,bind:'127.0.0.1:0',kits_enabled:false,tools:{exec:true,file:true},security:{permission_mode:'full-access'},subagent:{enabled:true,inherit_model:true,auto_install:false,state_dir:path.join(root,'state'),model:{provider:'portal-custom',model:'inherited-one',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'}}}));
+ await writeFile(path.join(workspace,'AGENTS.md'),'fixture project instructions');
+ const skill=path.join(workspace,'.agents/skills/fixture-skill');
+ await mkdir(skill,{recursive:true});
+ await writeFile(path.join(skill,'SKILL.md'),'---\nname: fixture-skill\ndescription: A fixture skill.\n---\nFixture instructions');
  await start();
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
- assert(tools.tools.some(t=>t.name==='portal_subagent_wait'));
+ assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
  if (budgetOnly) {
  await runBudgetCases();
  } else {
+ await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
+ await run('fileTools');
+ const imageTask=await run('imageHistory');
+ assert.equal(requests.filter(r=>r.case==='imageHistory').length,4);
+ assert.equal(imageTask.result_head,'CASE_DONE:imageHistory');
+ await run('clippedWrite');
+ for (const name of ['lengthRecovery','lengthPersists','toolErrorRecovery','toolErrorPersists','writtenCallRecovery','protocolProgressRecovery','dsmlRecovery','mixedToolEchoRecovery']) {
+  const task=await run(name,name.endsWith('Recovery')?'done':'failed');
+  const receipt=await until(()=>callbacks.find(item=>item.task_id===task.task_id));
+  assert.equal(receipt.result.status,task.status);
+  if (name.endsWith('Recovery')) assert.equal(task.result_head,'CASE_DONE:'+name);
+  else assert.match(JSON.stringify(receipt.result),name==='lengthPersists'?/output limit/:/tool protocol/);
+  if (name==='toolErrorPersists') {
+   assert.ok(!task.result_head);
+   assert.doesNotMatch(JSON.stringify(receipt.result),/<tool_use_error>|call_unconfirmed|printed-command/);
+  }
+ }
+ await assert.rejects(readFile(path.join(workspace,'printed-command.txt')),{code:'ENOENT'});
+ await assert.rejects(readFile(path.join(workspace,'clipped.md')),{code:'ENOENT'});
+ assert.equal(await readFile(path.join(workspace,'complete.md'),'utf8'),'Complete.');
+ for (const name of ['repetitionRecovered','repetitionPersists','repetitionBeforeSave']) {
+  const recovered=name==='repetitionRecovered';
+  const saved=name!=='repetitionBeforeSave';
+  const task=await run(name,recovered?'done':'failed');
+  const receipt=await until(()=>callbacks.find(item=>item.task_id===task.task_id));
+  assert.equal(receipt.result.status,task.status);
+  assert.equal(callbacks.filter(item=>item.task_id===task.task_id).length,1);
+  const result=await call('portal_subagent_log',{task_id:task.task_id,stream:'result'});
+  const activity=(await readFile(path.join(root,'state',`task-${task.task_id}.jsonl`),'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(activity.filter(e=>e.kind==='model-recovery').length,1);
+  assert.equal(activity.filter(e=>e.kind==='tool' && e.name==='portal_file_write').length,saved?1:0);
+  if (saved) assert.equal(await readFile(path.join(workspace,name+'.md'),'utf8'),'verified draft');
+  if (recovered) assert.equal(result.output,'CASE_DONE:'+name);
+  else {
+   assert.match(receipt.result.error,/exact token repetition/);
+   assert.equal(result.output.includes(name+'.md (14 bytes)'),saved);
+   assert.equal(receipt.result.result,result.output);
+  }
+ }
+ assert.equal(await readFile(path.join(workspace,'copy.txt'),'utf8'),sampleText.replace('end','edited'));
+ assert.equal(await readFile(path.join(workspace,'sample.txt'),'utf8'),sampleText);
+ await run('processActions');
+ if(process.argv.includes('--screen-capture')){
+  await run('capture');
+  const png=await readFile(path.join(workspace,'corner.png'));
+  assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.ok(png.readUInt32BE(16)>0&&png.readUInt32BE(20)>0);
+ }
+ await run('readImage');
  await run('python');await run('node');await run('files');await run('output');await run('commandFailure');
  assert.equal(await readFile(path.join(workspace,'edit.txt'),'utf8'),'after 你好');
  const result=JSON.parse(await readFile(path.join(workspace,'node-result.json'),'utf8'));assert(result.python.includes('portal-runtime'));assert(result.node.includes('portal-runtime'));
@@ -365,8 +649,56 @@ try{
  await run('custom');assert.equal(requests.at(-1).model,'custom-fixture');assert.equal(JSON.parse(await readFile(path.join(workspace,'custom-result.json'),'utf8')).text,'自定义子任务');
  await saveSubagentPreferences(root,desktopSettings,undefined,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'},async()=>new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'));
  const gateway=parse(await readFile(configFile,'utf8'));assert.equal(gateway.subagent.model.base_url,'https://101.132.86.87/llm/fixture/v1');
+ // Run the production worker with a transport fixture. Every fetch stays inside this process.
+ const gatewayAgent=path.join(root,'gateway-agent');
+ await mkdir(gatewayAgent);
+ await writeFile(path.join(gatewayAgent,'models.json'),JSON.stringify({providers:{'portal-custom':{
+  api:'openai-completions',baseUrl:gateway.subagent.model.base_url,apiKey:'fixture-only',
+  models:[{id:'glm5.3flash',name:'fixture',reasoning:true}],
+ }}}));
+ const fixtureTransport = `
+   import assert from 'node:assert/strict';
+   let firstPayload;
+   globalThis.fetch = async (url, init) => {
+     assert.equal(String(url), 'https://101.132.86.87/llm/fixture/v1/chat/completions');
+     const payload = JSON.parse(init.body);
+     if (!firstPayload) {
+       assert.equal(payload.messages[0].role,'system');
+       assert.ok(!payload.messages.some(message=>message.role==='developer'));
+       assert.equal(payload.reasoning_effort, 50);
+       firstPayload = payload;
+       return Response.json({error:{message:'reasoning_effort: Invalid option: expected one of "high"|"medium"|"low"'}},{status:400});
+     }
+     assert.deepEqual(payload, {...firstPayload, reasoning_effort:'medium'});
+     const event={choices:[{index:0,delta:{role:'assistant',content:'MEDIUM_OK'},finish_reason:'stop'}]};
+     return new Response('data: '+JSON.stringify(event)+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
+   };
+ `;
+ const worker=spawn(path.join(sharedRuntime,runtimeManifest.node.path),['--import',
+  'data:text/javascript,'+encodeURIComponent(fixtureTransport),'--input-type=module','-e',
+  await readFile('heart-portal/portal/src/subagent/pi_task.mjs','utf8'),path.join(sharedRuntime,runtimeManifest.pi.path)],
+  {env:{...process.env,PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
+ const workerExit=once(worker,'close');
+ let workerOutput='',workerError='';
+ worker.stdout.on('data',b=>{workerOutput+=b;});worker.stderr.on('data',b=>{workerError+=b;});
+ worker.stdin.write(JSON.stringify({cwd:workspace,provider:'portal-custom',modelId:'glm5.3flash',thinkingLevel:'medium',
+  extension:path.resolve('heart-portal/portal/src/subagent/tool_bridge.mjs'),prompt:'Reply MEDIUM_OK',systemPrompt:'Answer briefly.'})+'\n');
+ assert.equal((await workerExit)[0],0,workerError || workerOutput);
+ assert.match(workerOutput,/reasoning_effort_format/);
+ const workerEvents=workerOutput.trim().split('\n').map(line=>JSON.parse(line));
+ assert.ok(workerEvents.some(event=>event.type==='message_end' && event.message.role==='assistant' && event.message.content.some(part=>part.text==='MEDIUM_OK')));
+ assert.ok(workerEvents.filter(event=>['message_start','message_end'].includes(event.type)).every(event=>event.message.role==='assistant'));
+ assert.deepEqual(workerEvents.filter(event=>['turn_end','agent_end'].includes(event.type)),[{type:'turn_end'},{type:'agent_end'}]);
+ console.log('PASS medium gateway schema retry with identical turn history');
  // Continue protocol tests against the local service; never send fixture credentials to the gateway.
  await saveSubagentPreferences(root,desktopSettings,{provider:'portal-custom',model:'inherited-two',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'});
+ const autonomous=await spawnCase('autonomous',{}, {scene_id:null},null);
+ assert.equal((await waitTasks([autonomous.task_id],90000,null)).completed[0].status,'done');
+ const resumedAutonomous=await call('portal_subagent_control',{action:'continue',task_id:autonomous.task_id,message:'CASE:autonomousNext continue'},null);
+ assert.ok(autonomous.session_file);
+ assert.equal(resumedAutonomous.session_file,autonomous.session_file);
+ assert.equal(resumedAutonomous.resumed,true);
+ assert.equal((await waitTasks([resumedAutonomous.task_id],90000,null)).completed[0].status,'done');
  const tasks=await Promise.all(['parallelA','parallelB'].map(name=>spawnCase(name,{}, {session:undefined,scene_id:undefined})));
  assert.notEqual(tasks[0].session,tasks[1].session);assert.ok(tasks.every(task=>task.session_file));
  const results=await Promise.all(tasks.map(t=>finish(t)));assert(results.every(r=>r.status==='done'));report.cases.push({name:'parallel-default-sessions',status:'done'});console.log('PASS parallel-default-sessions');
@@ -431,6 +763,9 @@ try{
  const streaming=await spawnCase('stressStream');
  try {
   await until(()=>releaseStressStream);
+  assert.equal(streaming.status,'running');
+  assert.match(streaming.note,/end this turn now/);
+  assert.equal(callbacks.some(item=>item.task_id===streaming.task_id),false);
   await until(async()=>(await call('portal_subagent_status',{task_id:streaming.task_id})).result_head?.includes('流式校验😀'));
   const pipeline=await spawnCase('complexPipeline');
   await until(()=>requests.some(request=>request.case==='complexPipeline'));
@@ -448,22 +783,34 @@ try{
   assert.deepEqual(JSON.parse(delivered.result.result),{items:8,total:36,verified:true});
   report.cases.push({name:'complex-multitool-pipeline',status:'done',turns:complex.turns,inputFiles:8});console.log('PASS complex-multitool-pipeline');
  } finally { releaseStressStream?.(); }
- assert.equal((await finish(streaming)).status,'done');
+ const wake=await until(()=>callbacks.find(item=>item.task_id===streaming.task_id));
+ assert.equal(wake.scene_id,'subagent-test-scene');
+ assert.ok(wake.summary.includes(`portal_subagent_log task_id=${streaming.task_id} stream=result`));
  assert.equal(await readFinal(streaming.task_id,8192),stressChunk.repeat(stressDeltas));
  report.cases.push({name:'streaming-under-parallel-load',status:'done',deltas:stressDeltas});console.log('PASS streaming-under-parallel-load');
  const live=await spawnCase('live');
  try {
   await until(async()=>(await call('portal_subagent_status',{task_id:live.task_id})).result_head?.includes('Drafting the initial answer'));
-  for(const [action,message] of [['steer','New priority: check the dates'],['follow_up','Afterward, add a closing note']]){
-   const response=await call('portal_subagent_control',{action,task_id:live.task_id,message});
-   assert.deepEqual(response,{ok:true,queued:action});
-  }
+  const capability=JSON.parse(await readFile(path.join(root,'.portal-work.json'),'utf8'));
+  assert.equal(capability.steerAttachments,true);
+  const image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  const steer=await fetch(`http://127.0.0.1:${capability.port}/api/subagent/tasks/${live.task_id}/steer`,{
+   method:'POST',headers:{Authorization:`Bearer ${capability.token}`,'Content-Type':'application/json'},
+   body:JSON.stringify({message:'New priority: check the dates',attachments:[{name:'dates.png',mediaType:'image/png',data:image}]})
+  });
+  assert.equal(steer.status,200,await steer.text());
+  assert.deepEqual(await call('portal_subagent_control',{action:'follow_up',task_id:live.task_id,message:'Afterward, add a closing note'}),{ok:true,queued:'follow_up'});
  } finally { releaseLive?.(); }
  assert.equal((await finish(live)).status,'done');
- assert.equal(livePrompts.length,3);
+ assert.equal(livePrompts.length,4);
+ await assert.rejects(readFile(path.join(workspace,'obsolete-plan.txt')), {code:'ENOENT'});
+ assert.equal(await readFile(path.join(workspace,'updated-plan.txt'),'utf8'),'updated');
+ assert.match(livePrompts[1],/Skipped before execution/);
+ assert.match(livePrompts[1],/data:image\/png;base64,iVBOR/);
  assert.match(livePrompts[1],/New priority: check the dates/);
  assert.doesNotMatch(livePrompts[1],/Afterward, add a closing note/);
- assert.match(livePrompts[2],/Afterward, add a closing note/);
+ assert.doesNotMatch(livePrompts[2],/Afterward, add a closing note/);
+ assert.match(livePrompts[3],/Afterward, add a closing note/);
  report.cases.push({name:'live-control',status:'done'});console.log('PASS live-control');
  const base=await spawnCase('waitContinueBase');
  assert.equal((await waitTasks([base.task_id],15000)).completed[0].status,'done');
@@ -481,7 +828,12 @@ try{
  assert.equal(await readFinal(seed.task_id,1024),'CASE_DONE:historySeed');
  const seedLog=await call('portal_subagent_log',{task_id:seed.task_id});
  assert.match(seedLog.output,/portal_file_read/);
- const expired=await run('retryHistory','failed');
+ const streamResult=await call('portal_subagent_wait',{task_ids:[streaming.task_id],timeout_ms:90000,wait_all:true});
+ assert.equal(streamResult.completed[0].result_truncated,true);
+ assert.ok(stressChunk.repeat(stressDeltas).startsWith(streamResult.completed[0].result));
+ const longBrief='CASE:retryHistory '+ '检查原有任务指令。'.repeat(800);
+ const expired=await finish(await spawnCase('retryHistory',{}, {brief:longBrief}));
+ assert.equal(expired.status,'failed');
  const retried=await call('portal_subagent_control',{action:'retry',task_id:expired.task_id});
  assert.equal(retried.resumed,true);
  assert.equal((await waitTasks([retried.task_id],15000)).completed[0].result_head,'CASE_DONE:retryHistory');
@@ -594,14 +946,22 @@ try{
   assert.ok(!requests.some(request=>request.case==='discoveryCancel'));
  } finally { releaseDiscovery();exchangeGate=undefined;homeWeb.close(); }
  report.cases.push({name:'cancel-during-tool-discovery',status:'done'});console.log('PASS cancel-during-tool-discovery');
- let releaseExchange;
  const discoveryCount=webCatalogReads;
+ const previousCatalogRequests=webRequests.filter(request=>request.type==='catalog').length;
+ let releaseExchange;
  exchangeGate=new Promise(resolve=>{releaseExchange=resolve;});
+ let coldSearch;
  try {
-  await run('webSlow');
-  assert.equal(webCatalogReads,discoveryCount,'a slow exchange must not delay an ordinary task');
+  coldSearch=await spawnCase('webSearch');
+  await until(()=>webRequests.filter(request=>request.type==='catalog').length>previousCatalogRequests);
+  // Keep the first Home lookup pending beyond Portal's former 1.5s cutoff.
+  await new Promise(resolve=>setTimeout(resolve,1800));
+  assert.ok(!requests.some(request=>request.case==='webSearch'),'wait for authorized schemas before the first model turn');
  } finally { releaseExchange();exchangeGate=undefined; }
- await until(()=>webCatalogReads===discoveryCount+1);
+ assert.equal((await finish(coldSearch)).status,'done');
+ assert.equal(webCatalogReads,discoveryCount+1);
+ report.cases.push({name:'cold-home-search',status:'done'});console.log('PASS cold-home-search');
+ await run('webQuota');
  await run('webLongRead');
  await run('webReadResume');
  assert.equal(longReads,1,'paging and resuming must reuse the extracted page');
@@ -620,7 +980,7 @@ try{
  }
  assert(requests.every(r=>r.authorized));assert(requests.every(r=>r.model!=='must-be-ignored'));
  assert(requests.every(r=>!r.tools?.includes('bash')),'All tasks must use Portal tools, including full access');
- const ledger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));assert(ledger.tasks.every(t=>t.scene_id===(/CASE:(historyIsolated|otherScene)/.test(t.brief_head)?'isolated-scene':'subagent-test-scene')));report.ledger=ledger.tasks.map(({task_id,status,scene_id,brief_head,turns})=>({task_id,status,scene_id,brief_head,turns}));
+ const ledger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));assert(ledger.tasks.every(t=>t.brief_head.startsWith('CASE:autonomous')?t.scene_id==null:t.scene_id===(/CASE:(historyIsolated|otherScene)/.test(t.brief_head)?'isolated-scene':'subagent-test-scene')));report.ledger=ledger.tasks.map(({task_id,status,scene_id,brief_head,turns})=>({task_id,status,scene_id,brief_head,turns}));
  report.status='passed';
 } catch(error){report.status='failed';report.error=String(error);report.diagnostics=diagnostics;throw error;}
 finally{

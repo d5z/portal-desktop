@@ -12,7 +12,7 @@ type EmptyResultsProps = {
 export function EmptyResults({
   title, description, icon = 'lucide-search', compact, action,
 }: EmptyResultsProps) {
-  return <div className={compact ? styles.compact : styles.root} data-empty-results="">
+  return <div className={compact ? `${styles.root} ${styles.compact}` : styles.root} data-empty-results="">
     <div className={styles.message} role="status">
       <span className={styles.icon}><Icon name={icon} /></span>
       <strong>{title}</strong>

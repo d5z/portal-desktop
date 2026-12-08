@@ -96,7 +96,7 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
   return <div ref={root} className="chat-composer" onFocus={() => setFocused(true)} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
   }}>
-    {open && <div ref={menu} className="composer-slash-menu" role="listbox" aria-label={mentioning ? 'Work 任务' : '斜杠功能'} id={id}>
+    {open && <div ref={menu} className="composer-slash-menu" role="listbox" aria-label={mentioning ? '事项任务' : '斜杠功能'} id={id}>
       {mentioning ? mentions.map(([taskId, title], index) =>
         <button key={taskId} className="composer-command-main" type="button" role="option" id={`${id}-${index}`} aria-selected={active === index}
           tabIndex={-1} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setSelected(index)} onClick={() => selectMention(index)}>

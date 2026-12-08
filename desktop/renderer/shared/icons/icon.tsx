@@ -16,6 +16,7 @@ const glyphs = {
     <rect width="7" height="7" x="14" y="14" rx="1" />
     <rect width="7" height="7" x="3" y="14" rx="1" />
   </>) },
+  'lucide-kanban': { viewBox: '0 0 24 24', content: <><path d="M5 3v14" /><path d="M12 3v8" /><path d="M19 3v18" /></> },
   'lucide-list': { viewBox: '0 0 24 24', content: (<>
     <path d="M3 5h.01" />
     <path d="M3 12h.01" />
@@ -114,6 +115,7 @@ const glyphs = {
   'chat-download': { viewBox: '0 0 24 24', content: <><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></> },
   'chat-external-link': { viewBox: '0 0 24 24', content: <><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></> },
   'chat-clock': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></> },
+  'lucide-message-circle-question-mark': { viewBox: '0 0 24 24', content: <><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /><path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5" /><path d="M12 17h.01" /></> },
   'chat-info': { viewBox: '0 0 24 24', content: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></> },
   'chat-wrench': { viewBox: '0 0 24 24', content: <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" /> },
   'trash': { viewBox: '0 0 24 24', content: (<><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7" /></>) },

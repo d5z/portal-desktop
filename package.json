@@ -1,7 +1,7 @@
 {
   "name": "portal-desktop",
   "productName": "Portal Desktop",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "A desktop home for your Being, with Heart Portal built in.",
   "author": "Beings contributors",
   "license": "MIT",
@@ -82,8 +82,8 @@
     "lint:styles": "stylelint \"desktop/renderer/**/*.scss\" \"web/**/*.scss\" --max-warnings=0",
     "lint:styles:fix": "npm run lint:styles -- --fix",
     "check:styles": "node scripts/check-styles.mjs",
-    "format:styles": "prettier --write \"desktop/renderer/**/*.scss\" \"web/**/*.scss\" --single-quote --print-width 100",
-    "format:styles:check": "prettier --check \"desktop/renderer/**/*.scss\" \"web/**/*.scss\" --single-quote --print-width 100",
+    "format:styles": "prettier --write \"desktop/renderer/**/*.scss\" \"web/**/*.scss\" --single-quote --print-width 100 --end-of-line auto",
+    "format:styles:check": "prettier --check \"desktop/renderer/**/*.scss\" \"web/**/*.scss\" --single-quote --print-width 100 --end-of-line auto",
     "test:web-styles": "npm run build:web && node tests/web-styles.mjs",
     "test:dsh-pet-host": "node tests/dsh-pet-host.mjs",
     "test:packaged-runtime": "node tests/packaged-runtime.mjs"

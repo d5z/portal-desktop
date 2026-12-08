@@ -14,15 +14,15 @@ import { ensurePortalRuntime, portalRuntimeId } from './task-runtime';
 import { windowsLogCopy } from './windows-log-copy';
 
 // No shell interpolation or credentials in command arguments. Windows DPAPI input uses stdin.
-export type Command = (file: string, args: string[], input?: string) => Promise<string>;
-export const command: Command = (file, args, input) => new Promise((resolve, reject) => {
+export type Command = (file: string, args: string[], input?: string, timeoutMs?: number) => Promise<string>;
+export const command: Command = (file, args, input, timeoutMs = 30_000) => new Promise((resolve, reject) => {
   const child = spawn(process.platform === 'win32' ? windowsExecutable(file) : file, args, {
     windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'],
     env: process.platform === 'win32' ? windowsEnvironment(process.env) : process.env,
   });
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
   let stdout = ''; let stderr = '';
-  const timer = setTimeout(() => { child.kill(); reject(new Error(`${path.basename(file)} 超时`)); }, 30_000);
+  const timer = setTimeout(() => { child.kill(); reject(new Error(`${path.basename(file)} 超时`)); }, timeoutMs);
   child.stdout.on('data', data => { stdout = (stdout + data).slice(-256_000); });
   child.stderr.on('data', data => { stderr = (stderr + data).slice(-8000); });
   child.on('error', error => { clearTimeout(timer); reject(error); });

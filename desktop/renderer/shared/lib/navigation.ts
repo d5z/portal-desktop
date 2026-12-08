@@ -1,7 +1,7 @@
 import { validTownIdentity } from '../../../shared/town-identity';
 import { workStages, type WorkStage } from '../../../shared/work';
 
-export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: 'Work' } as const;
+export const placeNames = { bonfire: '篝火', firesides: '围炉', mail: '私信', announcements: '公告', contacts: '通讯录', seeds: '种子花园', embers: '书架', scrolls: '卷轴', kits: '工具库', portal: 'Portal 设置', work: '事项' } as const;
 export type PlaceView = keyof typeof placeNames;
 export interface PlaceTarget { view: PlaceView; id?: string }
 type WorkDraftAction = { kind: 'read' | 'project' | 'plan' | 'continue' } | { kind: 'run' | 'result' | 'accept' | 'assign' | 'share'; value: string } | { kind: 'stage'; value: WorkStage };
@@ -51,6 +51,10 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
 }
 // Only established Town read routes become desktop destinations. Other links stay links.
 export function placeFromURL(raw: string): PlaceTarget | null {
+  if (raw.startsWith('beings://subagent/sub_')) {
+    const target = { view: 'work', id: raw.slice('beings://subagent/'.length) };
+    return validPlaceTarget(target) ? target : null;
+  }
   if (raw.startsWith('beings://work/')) {
     const target = { view: 'work', id: workDraftReference(raw)?.id || raw.slice('beings://work/'.length) };
     return validPlaceTarget(target) ? target : null;

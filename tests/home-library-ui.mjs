@@ -146,7 +146,7 @@ try {
   await page.screenshot({ animations: 'disabled', path: 'output/playwright/home-library-recent-light.png' });
   await workspaceTab.hover();
   await page.locator('#being-info').screenshot({ animations: 'disabled', path: 'output/playwright/home-library-tab-hover.png' });
-  assert.equal(await workspaceTab.evaluate(el => getComputedStyle(el).borderRadius), '7px');
+  assert.equal(await workspaceTab.evaluate(el => getComputedStyle(el).borderRadius), '6px');
   const row = recent.locator('li').first();
   await workspaceTab.hover();
   await workspaceTab.focus();
@@ -159,7 +159,7 @@ try {
   await workspaceTab.focus();
   await row.getByRole('button').first().hover();
   assert.equal(await sourceTag.evaluate(el => getComputedStyle(el).opacity), '1');
-  assert.equal(await sourceTag.evaluate(el => getComputedStyle(el).borderRadius), '5px');
+  assert.equal(await sourceTag.evaluate(el => getComputedStyle(el).borderRadius), '6px');
   assert.equal(await row.getByRole('button').first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
   const fileTip = page.getByRole('tooltip');
   await fileTip.getByText(/最近打开 ·/).waitFor();

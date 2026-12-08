@@ -3,6 +3,7 @@ import type { ChatRuntime, ChatState, ChatPanel } from "../models/chat";
 import type { HistoryScope } from "../models/scenes";
 import type { ChatEditCommand, FloatingComposerPlacement } from "../../../shared/types";
 import { validChatHistoryLimit } from '../../../shared/chat-history';
+import { connectorContextChanged } from '../../../shared/connector-resources';
 import { HistoryCache } from './history-cache';
 import { localActivityHistory } from './activity-history';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
@@ -50,6 +51,16 @@ export function createChatBridge(state: ChatState) {
       const timer = setTimeout(finish, 90_000);
       connectorRequests.set(id, finish);
       send({ type: 'beings:chat-connector', id, action, operation, sceneId: state.currentScene.sceneId ?? '' });
+    });
+  }
+  const questionReplies = new Map<string, (error?: string) => void>();
+  function answerQuestion(itemId: string, questionId: string, action: string, answer?: string) {
+    return new Promise<void>((resolve, reject) => {
+      const id = crypto.randomUUID();
+      const finish = (error?: string) => { clearTimeout(timer); questionReplies.delete(id); if (error) reject(new Error(error)); else resolve(); };
+      const timer = setTimeout(() => finish('未收到保存回执，请重新查看问题。'), 10000);
+      questionReplies.set(id, finish);
+      send({ type: 'beings:work-question', id, itemId, questionId, sceneId: state.currentScene.sceneId, action, answer });
     });
   }
   let workTitles: Promise<Record<string, string>> | undefined;
@@ -194,6 +205,12 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:floating-composer-close':
           ui.floatingComposer?.(null);
+          return;
+        case 'beings:focus-chat-composer':
+          if (data.revision === revision && document.activeElement === document.body) ui.focus();
+          return;
+        case connectorContextChanged:
+          if (data.revision === revision) window.dispatchEvent(new Event(connectorContextChanged));
           return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
@@ -345,6 +362,9 @@ export function createChatBridge(state: ChatState) {
           requestAnimationFrame(() => ui.focus());
           return;
         }
+        case 'beings:work-question-result':
+          if (data.revision === revision) questionReplies.get(data.id)?.(data.error);
+          return;
         case 'beings:work-splits':
           if (data.revision !== revision || typeof data.sceneId !== 'string' || (data.progress !== null && (!Array.isArray(data.progress?.records) || !Array.isArray(data.progress?.targets)))) return;
           state.workSplits = { sceneId: data.sceneId, progress: data.progress };
@@ -434,6 +454,7 @@ export function createChatBridge(state: ChatState) {
     edit,
     copyText,
     loadWorkTitles,
+    answerQuestion,
     enableSubagent,
     connectorCard,
     subscribeConnectorCards,
@@ -450,6 +471,7 @@ export function createChatBridge(state: ChatState) {
       waiting.clear();
       edits.forEach(finish => finish(false));
       edits.clear();
+      questionReplies.forEach(finish => finish('对话已关闭。'));
       subagentEnables.forEach(finish => finish(false));
       subagentEnables.clear();
       connectorRequests.forEach(finish => finish());

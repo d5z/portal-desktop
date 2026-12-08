@@ -11,6 +11,7 @@
   scroll-padding-bottom: max(160px, calc(var(--chat-composer-height, 99px) + 60px));
   /* Fade the transcript above the composer and keep its entire bottom area clear. */
   --transcript-clear-edge: calc(var(--chat-composer-height, 52px) + var(--chat-composer-bottom));
+
   mask-image: linear-gradient(
     to top,
     transparent var(--transcript-clear-edge),
@@ -53,6 +54,32 @@
 
 .message.being .message-scene {
   margin-inline-start: 0;
+}
+
+.message.being .message-push-bubble {
+  max-width: 100%;
+
+  .content {
+    --chat-bubble-padding-inline: 0px;
+    --chat-bubble-padding-block: 0px;
+
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+  }
+}
+
+.message .message-push-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-block-end: var(--space-sm);
+  color: var(--text-dim);
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
 }
 
 .message-scene {

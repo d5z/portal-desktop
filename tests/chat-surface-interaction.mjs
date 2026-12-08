@@ -58,18 +58,22 @@ try {
   }
   assert.equal(await frame.locator('.chat-root').evaluate(n=>getComputedStyle(n).webkitTapHighlightColor),'rgba(0, 0, 0, 0)');
   const send=frame.locator('#send-btn');
+  const input=frame.locator('#input');
   // This fixture emulates touch input, so controls use the 44px touch target.
   const bounds=await send.boundingBox();assert.equal(bounds.width,44);assert.equal(bounds.height,44);
   assert.equal(await send.locator('svg').evaluate(n=>getComputedStyle(n).width),'18px');
   assert.equal(await send.isDisabled(),true);
-  await frame.locator('#input').fill('保留草稿，按钮样式检查');
+  await input.fill('保留草稿，按钮样式检查');
   assert.equal(await send.isEnabled(),true);
   await send.hover();
   await page.screenshot({path:`test-results/chat-controls-${width}-light.png`});
   await frame.locator('html').evaluate(n=>n.dataset.theme='dark');
   await frame.locator('#input-area').screenshot({path:`test-results/chat-composer-${width}-dark.png`});
   await frame.locator('html').evaluate(n=>n.dataset.theme='light');
-  await frame.locator('#input').fill('');
+  await input.press('ControlOrMeta+a');
+  await input.press('Backspace');
+  assert.equal(await input.textContent(),'');
+  assert.equal(await send.isDisabled(),true);
  }
  // Startup notices, action information and errors all use the same top toast.
  await page.evaluate(()=>{fixtureApp.snapshot.notice='连接检查失败，请检查设置后重试。';fixtureApp.changed();});

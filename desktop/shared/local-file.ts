@@ -23,6 +23,10 @@ export function localFileReference(value: unknown, decodeURLPath = false): strin
 
 export const rasterPreviewExtension = /\.(png|jpe?g|webp|gif)$/i;
 
+export const localFileUnavailableReasons = ['missing', 'permission', 'invalid-path', 'unsupported', 'too-large', 'unavailable'] as const;
+// false is retained for older main/preload versions that only report availability.
+export type LocalFileCheckResult = boolean | typeof localFileUnavailableReasons[number];
+
 export interface LocalFilePreview {
   id: string;
   path: string;

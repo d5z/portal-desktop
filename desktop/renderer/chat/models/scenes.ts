@@ -7,6 +7,7 @@ export interface MessageScene {
   strict?: boolean;
 }
 export type HistoryScope = "current" | "all";
+export const MESSAGE_GROUP_GAP_MS = 60_000;
 
 const sceneTransitionPattern = /^【新消息来自 scene「[^」\r\n]{1,256}」】\r?\n\r?\n/;
 

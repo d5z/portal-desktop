@@ -5,7 +5,7 @@ import type { WorkImportCatalog } from '../../../shared/types';
 import { Icon } from '../../shared/icons/icon';
 import styles from './work.module.scss';
 
-export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkImportCatalog }) {
+export function WorkImports({ work, catalog, onSynced }: { work: WorkModel; catalog: WorkImportCatalog; onSynced: (message: string) => void }) {
   const [projectIds, setProjectIds] = useState(() => new Set(catalog.projectIds));
   const [taskIds, setTaskIds] = useState(() => new Set(catalog.taskIds));
   const [query, setQuery] = useState('');
@@ -39,44 +39,50 @@ export function WorkImports({ work, catalog }: { work: WorkModel; catalog: WorkI
   };
   const allSelected = [...visibleProjects.map(project => projectIds.has(project.id)), ...visibleTasks.map(task => taskIds.has(task.id))];
   return <section className={styles.importPanel} aria-label="选择导入项目和会话">
-    <header className={styles.importHeading}><div><h2>导入项目和会话</h2><p>选择额外同步的历史会话。Work 创建的会话会自动保留。</p></div><button className={styles.secondaryButton} disabled={work.importSaving} onClick={() => { work.importing = false; work.changed(); }}>取消</button></header>
-    <div className={styles.importToolbar}>
-      <label className={styles.searchField}>
-        <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        <input autoFocus type="search" aria-label="搜索导入项目和会话" placeholder="搜索项目、目录或会话" value={query} onChange={event => setQuery(event.target.value)} />
-      </label>
-      <select aria-label="导入来源" value={source} onChange={event => setSource(event.target.value)}><option value="all">全部来源</option>{catalog.agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select>
-    </div>
-    <div className={styles.importGroups}>
-      {catalog.agents.filter(agent => !agent.available).map(agent => <div key={agent.id} className={styles.importNotice}><strong>{agent.name}</strong><span>{agent.message || '当前未连接，请连接后重试。'}</span>{agent.capabilities?.connect && <button onClick={() => void work.connectAgent(agent.id)}>连接 {agent.name}</button>}</div>)}
-      {work.connectionNotice && <p className={styles.hint} role="status">{work.connectionNotice}</p>}
-      {work.importError && <p className={styles.error} role="alert">{work.importError}</p>}
-      <div className={styles.importSelectAll}><label><input type="checkbox" aria-label={query || source !== 'all' ? '全选当前结果' : '全选项目和会话'} checked={allSelected.length > 0 && allSelected.every(Boolean)} ref={el => { if (el) el.indeterminate = allSelected.some(Boolean) && !allSelected.every(Boolean); }} onChange={event => change(visibleProjects.map(project => project.id), visibleTasks.map(task => task.id), event.target.checked)} />{query || source !== 'all' ? '全选当前结果' : '全选项目和会话'}</label>
-        <button onClick={() => change(
-          visibleProjects.filter(project => !catalog.projectIds.includes(project.id)).map(project => project.id),
-          visibleTasks.filter(task => !catalog.taskIds.includes(task.id)).map(task => task.id), false,
-        )}>取消当前新增选择</button>
+    <div className={styles.importContent}>
+      <header className={styles.importHeading}><h2>导入项目和会话</h2><button className={styles.secondaryButton} disabled={work.importSaving} onClick={() => { work.importing = false; work.changed(); }}>取消</button></header>
+      <p className={styles.importHelp}>选择额外同步的历史会话。事项创建的会话会自动保留。</p>
+      <div className={styles.importToolbar}>
+        <label className={styles.searchField}>
+          <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <input autoFocus type="search" aria-label="搜索导入项目和会话" placeholder="搜索项目、目录或会话" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+        <select aria-label="导入来源" value={source} onChange={event => setSource(event.target.value)}><option value="all">全部来源</option>{catalog.agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select>
       </div>
-      {!groups.length && !work.importLoading && !work.importError && (query.trim() || source !== 'all'
-        ? <EmptyResults title="没有匹配的项目或会话" description="换个关键词，或查看全部来源。"
-          action={{ label: '清除筛选', onClick: () => { setQuery(''); setSource('all'); } }} />
-        : <EmptyResults title="暂无可导入内容" description="连接 Codex 或 DeepSeek 后，刷新同步清单。"
-          action={{ label: '刷新清单', onClick: () => void work.openImports() }} />)}
-      {groups.map(group => {
-        const selected = group.tasks.filter(task => taskIds.has(task.id)).length;
-        const checked = (!group.directory || projectIds.has(group.id)) && selected === group.tasks.length;
-        return <section key={group.id} className={styles.importGroup} aria-label={`${group.executor} ${group.name}`}>
-          <label className={styles.importProject}><input type="checkbox" checked={checked} ref={el => { if (el) el.indeterminate = !checked && (selected > 0 || projectIds.has(group.id)); }} onChange={event => change(group.directory ? [group.id] : [], group.tasks.map(task => task.id), event.target.checked)} /><Icon name="lucide-folder" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /><span><strong>{group.name}</strong><small>{group.directory || group.executor}</small></span><span>{group.executor === 'codex' ? 'Codex' : 'DeepSeek'} · {selected}/{group.tasks.length}</span></label>
-          {group.tasks.slice(0, expanded[group.id] || 60).map(task => <label key={task.id} className={styles.importTask}><input type="checkbox" checked={taskIds.has(task.id)} onChange={event => change(event.target.checked && group.directory ? [group.id] : [], [task.id], event.target.checked)} /><span title={task.brief}>{task.brief || '未命名会话'}</span><time>{new Date(task.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</time></label>)}
-          {group.tasks.length > (expanded[group.id] || 60) && <button className={styles.showMore} onClick={() => setExpanded(current => ({ ...current, [group.id]: (current[group.id] || 60) + 60 }))}>显示更多会话（还有 {group.tasks.length - (expanded[group.id] || 60)} 个）</button>}
-          {!group.tasks.length && <p className={styles.projectEmpty}>项目中暂无会话</p>}
-        </section>;
-      })}
+      <div className={styles.importGroups}>
+        {catalog.agents.filter(agent => !agent.available).map(agent => <div key={agent.id} className={styles.importNotice}><strong>{agent.name}</strong><span>{agent.message || '当前未连接，请连接后重试。'}</span>{agent.capabilities?.connect && <button onClick={() => void work.connectAgent(agent.id)}>连接 {agent.name}</button>}</div>)}
+        {work.connectionNotice && <p className={styles.hint} role="status">{work.connectionNotice}</p>}
+        {work.importError && <p className={styles.error} role="alert">{work.importError}</p>}
+        <div className={styles.importSelectAll}><label><input type="checkbox" aria-label={query || source !== 'all' ? '全选当前结果' : '全选项目和会话'} checked={allSelected.length > 0 && allSelected.every(Boolean)} ref={el => { if (el) el.indeterminate = allSelected.some(Boolean) && !allSelected.every(Boolean); }} onChange={event => change(visibleProjects.map(project => project.id), visibleTasks.map(task => task.id), event.target.checked)} />{query || source !== 'all' ? '全选当前结果' : '全选项目和会话'}</label>
+          <button onClick={() => change(
+            visibleProjects.filter(project => !catalog.projectIds.includes(project.id)).map(project => project.id),
+            visibleTasks.filter(task => !catalog.taskIds.includes(task.id)).map(task => task.id), false,
+          )}>取消当前新增选择</button>
+        </div>
+        {!groups.length && !work.importLoading && !work.importError && (query.trim() || source !== 'all'
+          ? <EmptyResults title="没有匹配的项目或会话" description="换个关键词，或查看全部来源。"
+            action={{ label: '清除筛选', onClick: () => { setQuery(''); setSource('all'); } }} />
+          : <EmptyResults title="暂无可导入内容" description="连接 Codex 或 DeepSeek 后，刷新同步清单。"
+            action={{ label: '刷新清单', onClick: () => void work.openImports() }} />)}
+        {groups.map(group => {
+          const selected = group.tasks.filter(task => taskIds.has(task.id)).length;
+          const checked = (!group.directory || projectIds.has(group.id)) && selected === group.tasks.length;
+          return <section key={group.id} className={styles.importGroup} aria-label={`${group.executor} ${group.name}`}>
+            <label className={styles.importProject}><input type="checkbox" checked={checked} ref={el => { if (el) el.indeterminate = !checked && (selected > 0 || projectIds.has(group.id)); }} onChange={event => change(group.directory ? [group.id] : [], group.tasks.map(task => task.id), event.target.checked)} /><Icon name="lucide-folder" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" /><span><strong>{group.name}</strong><small>{group.directory || group.executor}</small></span><span>{group.executor === 'codex' ? 'Codex' : 'DeepSeek'} · {selected}/{group.tasks.length}</span></label>
+            {group.tasks.slice(0, expanded[group.id] || 60).map(task => <label key={task.id} className={styles.importTask}><input type="checkbox" checked={taskIds.has(task.id)} onChange={event => change([], [task.id], event.target.checked)} /><span title={task.brief}>{task.brief || '未命名会话'}</span><time>{new Date(task.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</time></label>)}
+            {group.tasks.length > (expanded[group.id] || 60) && <button className={styles.showMore} onClick={() => setExpanded(current => ({ ...current, [group.id]: (current[group.id] || 60) + 60 }))}>显示更多会话（还有 {group.tasks.length - (expanded[group.id] || 60)} 个）</button>}
+            {!group.tasks.length && <p className={styles.projectEmpty}>项目中暂无会话</p>}
+          </section>;
+        })}
+      </div>
     </div>
     <footer className={styles.importFooter}>
-      <span aria-live="polite">{removing ? `将从 Work 移出 ${removedProjects} 个项目、${removedTasks} 个会话`
+      <span aria-live="polite">{removing ? `将从事项移出 ${removedProjects} 个项目、${removedTasks} 个会话`
         : `已选择 ${catalog.projects.filter(project => projectIds.has(project.id)).length} 个项目、${selectedCount} 个会话`}</span>
-      <button className={styles.primaryButton} disabled={work.importSaving} onClick={() => void work.saveImports({ projectIds: [...projectIds], taskIds: [...taskIds] })}>
+      <button className={styles.primaryButton} disabled={work.importSaving} onClick={async () => {
+        const message = await work.saveImports({ projectIds: [...projectIds], taskIds: [...taskIds] });
+        if (message) onSynced(message);
+      }}>
         {work.importSaving ? '正在同步…' : removing ? '同步并移出' : '同步所选内容'}
       </button>
     </footer>

@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import { build } from '../scripts/renderer-build.mjs';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launchDesktop } from './support/electron-lifecycle.mjs';
-import { readShellStyles } from './support/shell-styles.mjs';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'being-local-preview-'));
 let application;
-async function bundle(name, contents, platform = 'browser') {
-  await build({ stdin: { contents, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, platform,
+async function bundle(name, contents, platform = 'browser', resolveDir = process.cwd()) {
+  await build({ stdin: { contents, resolveDir, loader: 'tsx' }, bundle: true, platform,
     format: platform === 'node' ? 'cjs' : 'iife', external: platform === 'node' ? ['electron'] : [],
     jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, outfile: path.join(dir, name), logLevel: 'error' });
 }
 try {
   const workspace = path.join(dir, 'portal-desktop Workspace', 'qimen-study'); await mkdir(workspace,{recursive:true});
   const file = path.join(workspace, '八字排盘工具.html');
+  const markdownFile = path.join(workspace, 'plan-week1.md');
+  const compactName = '很长的交付文件名-'.repeat(4) + 'report.html';
+  const compactFile = path.join(workspace, compactName);
   const pdfFile = path.join(workspace, '本机 PDF 预览.pdf');
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>'];
@@ -28,22 +31,25 @@ try {
   await writeFile(path.join(dir, 'pdf.worker.min.js'), await readFile('node_modules/pdfjs-dist/build/pdf.worker.min.mjs'));
   const document = heading => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><h1>${heading}</h1><button id="counter">0</button><p id="isolation"></p><script src="script.js"></script>`;
   await writeFile(file, document('当前对话生成的页面'));
+  await writeFile(markdownFile, '# 一周健身计划\n\n- 记录每日训练\n');
   await mkdir(path.join(workspace,'Example.app'));
   await writeFile(path.join(workspace,'.portal-connection.url'),'unsupported fixture');
   await writeFile(path.join(workspace, 'style.css'), 'h1 { color: rgb(12, 90, 120); }');
   await writeFile(path.join(workspace, 'script.js'), `counter.onclick=()=>counter.textContent=Number(counter.textContent)+1; isolation.textContent=typeof window.beings; try { parent.document.body.dataset.compromised='yes'; } catch { isolation.textContent += ':isolated'; }`);
-  await writeFile(path.join(dir, 'shell.css'), await readShellStyles());
   const shellHTML = (await readFile('desktop/renderer/index.html', 'utf8')).replace('<link rel="icon" type="image/png" href="../../resources/branding/app.png">', '<link rel="stylesheet" href="shell.css">').replace('<script type="module" src="/main.tsx"></script>', '<script src="shell.js"></script>');
   await writeFile(path.join(dir, 'index.html'), shellHTML);
   await writeFile(path.join(dir, 'loom.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="chat.css"><div id="root"></div><script src="chat.js"></script>');
   await bundle('preload.js', process.env.LOCAL_PREVIEW_LEGACY==='1'
-    ? (await readFile('desktop/preload/preload.ts','utf8')).replace(/^  checkLocalFiles:.*\n/m,'')
-    : `import './desktop/preload/preload';`, 'node');
+    ? (await readFile('desktop/preload/preload.ts','utf8')).replace(/^  checkLocalFiles:.*\r?\n/m,'')
+    : `import './desktop/preload/preload';`, 'node', process.env.LOCAL_PREVIEW_LEGACY === '1' ? path.resolve('desktop/preload') : process.cwd());
   await bundle('shell.js', `
+    import {WorkArtifactFile} from './desktop/renderer/shared/components/work-artifact-file';
+    import workStyles from './desktop/renderer/app/components/work.module.scss';
     import './desktop/renderer/app/styles.scss';
+    import {LocalFileAction, requestLocalFilePreview} from './desktop/renderer/shared/components/local-file-link';
     import {createRoot} from 'react-dom/client'; import {useRef} from 'react';
     import {AttachmentFileViewer} from './desktop/renderer/app/components/attachment-file-viewer';
-    function Shell(){const frame=useRef(null);return <div className="workspace-body" style={{height:'100vh'}}><div className="workspace-stage"><iframe ref={frame} title="当前对话" src="beings://chat/?revision=test" style={{width:'100%',height:'100%',border:0}}/></div><AttachmentFileViewer frame={frame}/></div>;}
+    function Shell(){const frame=useRef(null);return <><LocalFileAction.Provider value={requestLocalFilePreview}><div id="compact-file" className={workStyles.work} style={{width:180,maxWidth:180}}><WorkArtifactFile file={{path:${JSON.stringify(compactFile)},name:${JSON.stringify(compactName)}}}/></div></LocalFileAction.Provider><div className="workspace-body" style={{height:'100vh'}}><div className="workspace-stage"><iframe ref={frame} title="当前对话" src="beings://chat/?revision=test" style={{width:'100%',height:'100%',border:0}}/></div><AttachmentFileViewer frame={frame}/></div></>;}
     createRoot(document.getElementById('root')).render(<Shell/>);
   `);
   await bundle('chat.js', `
@@ -51,12 +57,25 @@ try {
     import {createRoot} from 'react-dom/client'; import {Markdown} from './desktop/renderer/shared/components/markdown';
     import {LocalFileAction, requestLocalFilePreview} from './desktop/renderer/shared/components/local-file-link';
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
+    import {useState} from 'react';
+    import {WorkTaskPreview} from './desktop/renderer/chat/components/work-task-preview';
     import {ChatActivity} from './desktop/renderer/chat/components/messages';
     import {newToolActivity, completeToolActivity} from './desktop/renderer/chat/models/tool-activity';
     const entries = [newToolActivity([], {call_id:'file-write',name:'portal_file_write'}, 'entry', Date.now())];
     completeToolActivity(entries, {call_id:'file-write',path:${JSON.stringify(file)},is_error:false,summary:'文件已保存'});
     const toolRun = {kind:'run',id:'run',entries,start:Date.now(),end:Date.now(),label:'已完成',hint:'',arg:'',outcome:'done'};
-    createRoot(document.getElementById('root')).render(<LocalFileAction.Provider value={requestLocalFilePreview}><div className="chat-root" style={{padding:24}}><div className="message being"><div className="content">{${process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1'} ? <ChatActivity run={toolRun}/> : <Markdown chat content={${JSON.stringify(`页面已生成，点击下面的文件即可在当前对话中预览。\n\n[预览页面](<${file}>)\n\n你可以继续告诉我需要修改的地方。`)}}/>}</div></div><Markdown chat content={${JSON.stringify(`[预览 PDF](<${pdfFile}>)`)}}/><Markdown chat content={${JSON.stringify(`[不存在](<${path.join(workspace, 'missing.html')}>)\n\n` + '`' + path.join(workspace, 'Example.app') + '` ' + '`' + path.join(workspace, '.portal-connection.url') + '`')}}/><textarea aria-label="继续修改" defaultValue="把标题改成蓝色"/><EditContextMenu appearance="chat" edit={async()=>true}/></div></LocalFileAction.Provider>);
+    function TaskPreviewFixture() {
+      const [open,setOpen]=useState(false);
+      return <><button onClick={()=>setOpen(true)}>查看任务测试结果</button>{open && <WorkTaskPreview
+        task={{id:'work_fixture',title:'一周健身里程碑',stage:'review',createdAt:0,project:'健身',executor:'internal',criteria:['包含一周训练安排'],
+          result:{id:'result_fixture',at:0,status:'done',summary:'文件已生成',files:[
+          {path:${JSON.stringify(markdownFile)},name:'plan-week1.md'},
+          {path:${JSON.stringify(file)},name:'八字排盘工具.html'},
+          {path:${JSON.stringify(path.join(workspace,'missing.html'))},name:'missing.html'},
+        ]}}} close={()=>setOpen(false)} openWork={()=>{}} send={()=>{}}/>}</>;
+    }
+
+    createRoot(document.getElementById('root')).render(<LocalFileAction.Provider value={requestLocalFilePreview}><div className="chat-root" style={{padding:24}}><div className="message being"><div className="content">{${process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1'} ? <ChatActivity run={toolRun} showDetails={false}/> : <Markdown chat content={${JSON.stringify(`页面已生成，点击下面的文件即可在当前对话中预览。\n\n[预览页面](<${file}>)\n\n你可以继续告诉我需要修改的地方。`)}}/>}</div></div><Markdown chat content={${JSON.stringify(`[预览 PDF](<${pdfFile}>)`)}}/><Markdown chat content={${JSON.stringify(`[不支持预览](<${pathToFileURL(path.join(workspace, '.portal-connection.url')).href}>)\n\n[不存在](<${path.join(workspace, 'missing.html')}>)\n\n` + '`' + path.join(workspace, 'Example.app') + '` ' + '`' + path.join(workspace, '.portal-connection.url') + '`')}}/><div id="inline-paths"><Markdown chat content={${JSON.stringify('请检查 `src/app.ts` 和 `README.md`，再讨论 `Cargo.toml`、`main.rs`、`main.go`、`report.docx`、`archive.zip`。')}}/></div><TaskPreviewFixture/><textarea aria-label="继续修改" defaultValue="把标题改成蓝色"/><EditContextMenu appearance="chat" edit={async()=>true}/></div></LocalFileAction.Provider>);
   `);
   await bundle('main.cjs', `
     import {app,protocol,ipcMain} from 'electron';
@@ -69,16 +88,124 @@ try {
       const files=new LocalFilePreviews(()=>${JSON.stringify(workspace)});
       registerLocalProtocol(${JSON.stringify(dir)},{handle:async()=>new Response('fixture')},undefined,undefined,files);configureLocalSession();
       const {window}=createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:()=>{},onBrowser:()=>{},onClosed:()=>{}});
-      globalThis.revealFile=p=>files.reveal(p,file=>{globalThis.revealedFile=file;});
+      globalThis.revealFile=p=>files.reveal(p,file=>console.log('Revealed file: '+file));
       for(const [channel,run] of [['beings:local-file-preview',p=>files.preview(p)],['beings:local-file-release',id=>files.release(id)],['beings:local-files-check',paths=>files.available(paths)],['beings:local-file-reveal',globalThis.revealFile]])ipcMain.handle(channel,(event,value)=>{if(event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted');return run(value);});
     });
   `, 'node');
   application = await launchDesktop({ args: [path.join(dir, 'main.cjs')], env: { ...process.env, PORTAL_DESKTOP_USER_DATA: path.join(dir, 'profile') } });
   const page = await application.firstWindow();
+  if (process.env.LOCAL_PREVIEW_LEGACY === '1') assert.equal(await page.evaluate(() => typeof window.beings.checkLocalFiles), 'undefined');
+  const revealAndCheck = async file => {
+    const expected = await realpath(file);
+    const revealed = application.waitForEvent('console', {
+      predicate: message => message.text() === 'Revealed file: ' + expected,
+      timeout: 5000,
+    });
+    await Promise.all([revealed, page.getByRole('button', {name: '打开所在文件夹', exact: true}).click()]);
+  };
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const chat = page.frameLocator('iframe[title="当前对话"]');
   const card = chat.getByRole('button', {name:'预览文件：八字排盘工具.html', exact:true});
   await card.waitFor();
+  const assertUnavailableLinkStyle = async button => {
+    await button.waitFor();
+    const appearance = await button.evaluate(node => {
+      const style = getComputedStyle(node);
+      return {borderStyle: style.borderStyle, background: style.backgroundColor,
+        decoration: style.textDecorationLine, previewable: node.hasAttribute('data-local-file')};
+    });
+    assert.deepEqual(appearance, {borderStyle: 'none', background: 'rgba(0, 0, 0, 0)',
+      decoration: 'underline', previewable: false}, 'Unavailable files must keep link styling without enabling preview actions');
+  };
+  await assertUnavailableLinkStyle(chat.getByRole('button', {name: '查看文件问题：missing.html', exact: true}));
+  const compact = page.locator('#compact-file');
+  await compact.getByRole('button', {name: `查看文件问题：${compactName}`, exact: true}).waitFor();
+  assert.equal(await compact.innerText(), compactName, 'Compact file links must not append a reason sentence');
+  assert.equal(await chat.locator('#inline-paths').innerText(), '请检查 src/app.ts 和 README.md，再讨论 Cargo.toml、main.rs、main.go、report.docx、archive.zip。');
+  assert.equal(await chat.locator('code button').count(), 0, 'Unavailable inline code must remain prose');
+  const assertCompactLayout = async (previewable = false) => {
+    const layout = await compact.evaluate(root => {
+      const label = root.querySelector('[title]:not(button)');
+      const icon = root.querySelector('svg');
+      const a = label.getBoundingClientRect(), b = icon.getBoundingClientRect();
+      const row = getComputedStyle(label.parentElement);
+      return {display: row.display, padding: row.padding, decoration: row.textDecorationLine, centers: Math.abs(a.y + a.height / 2 - b.y - b.height / 2), truncated: label.scrollWidth > label.clientWidth,
+        overflow: root.scrollWidth > root.clientWidth, ellipsis: getComputedStyle(label).textOverflow};
+    });
+    assert.equal(layout.display, 'flex');
+    assert.equal(layout.padding, '4px 8px');
+    assert.equal(layout.decoration, 'none');
+    assert.ok(layout.centers < 1, 'Work file icon and name must stay on the same row');
+    assert.equal(layout.truncated, true, 'A long file name must fit the compact item');
+    assert.equal(layout.ellipsis, 'ellipsis');
+    assert.equal(layout.overflow, false, 'Work file item must not overflow its column');
+    assert.equal(await compact.locator('[data-local-file]').count(), previewable ? 1 : 0);
+  };
+  await assertCompactLayout();
+  // Unknown checks must not be presented as a confirmed file problem.
+  await page.evaluate(file => window.postMessage({
+    type: 'beings:local-file-unavailable', path: file, availability: null, revision: null,
+  }, '*'), compactFile);
+  await compact.getByRole('button').waitFor({state: 'detached'});
+  assert.equal(await compact.innerText(), compactName);
+  await assertCompactLayout();
+
+  await writeFile(compactFile, document('工作台结果'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await compact.locator('button[data-local-file]').waitFor();
+  await assertCompactLayout(true);
+
+  await chat.getByRole('button', {name: '查看任务测试结果', exact: true}).click();
+  const taskPreview = chat.getByRole('dialog', {name: '任务小窗', exact: true});
+  const deliveryFiles = taskPreview.getByRole('list', {name: '交付文件', exact: true});
+  const markdownLink = deliveryFiles.getByRole('button', {name: 'plan-week1.md', exact: true});
+  await markdownLink.waitFor();
+  await deliveryFiles.getByRole('button', {name: '八字排盘工具.html', exact: true}).waitFor();
+  assert.equal(await deliveryFiles.getByRole('listitem').count(), 3);
+  assert.equal(await deliveryFiles.locator('[data-slot="file-card"], details, [aria-expanded]').count(), 0);
+  const fileRowAppearance = row => row.evaluate(node => {
+    const {display, gap, textDecorationLine, minHeight} = getComputedStyle(node);
+    return {display, gap, textDecorationLine, minHeight, iconWidth: node.querySelector('svg')?.getAttribute('width')};
+  });
+  const detailFileAppearance = await fileRowAppearance(compact.locator('button[data-local-file]'));
+  assert.deepEqual(await fileRowAppearance(markdownLink), detailFileAppearance);
+  assert.equal(await markdownLink.innerText(), 'plan-week1.md');
+  assert.equal(await taskPreview.getByRole('heading', {name: '一周健身计划'}).count(), 0);
+  const executionNotes = taskPreview.getByText('执行说明', {exact: true});
+  assert.equal(await executionNotes.locator('..').getAttribute('open'), null);
+  await executionNotes.click();
+  await taskPreview.getByText('文件已生成', {exact: true}).waitFor();
+  await executionNotes.click();
+  const missingDelivery = deliveryFiles.getByRole('button', {name: '查看文件问题：missing.html', exact: true});
+  await missingDelivery.waitFor();
+  assert.deepEqual(await fileRowAppearance(missingDelivery), detailFileAppearance);
+  assert.equal(await missingDelivery.getAttribute('data-local-file'), null);
+  const taskFrame = page.locator('iframe[title="当前对话"]');
+  await taskFrame.evaluate(frame => { frame.style.width = '320px'; });
+  assert(await taskPreview.evaluate(dialog => dialog.scrollWidth === dialog.clientWidth));
+  await mkdir('test-results/work', {recursive: true});
+  await taskPreview.screenshot({path: 'test-results/work/chat-task-file-list-narrow.png'});
+  await taskFrame.evaluate(frame => { frame.style.width = '100%'; });
+  await taskPreview.screenshot({path: 'test-results/work/chat-task-file-list.png'});
+  await markdownLink.click();
+  await page.getByRole('heading', {name: '一周健身计划', exact: true}).waitFor();
+  await page.getByText('记录每日训练', {exact: true}).waitFor();
+  await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();
+  await page.locator('.client-file-viewer').waitFor({state: 'detached'});
+  await taskPreview.getByRole('button', {name: '关闭任务小窗', exact: true}).click();
+  await taskPreview.waitFor({state: 'detached'});
+  if (process.env.LOCAL_PREVIEW_LEGACY !== '1') {
+    await chat.getByRole('button', {name: '查看文件问题：.portal-connection.url', exact: true}).click();
+    await page.getByRole('alert').filter({hasText: '文件存在，但暂不支持此格式'}).waitFor();
+    await revealAndCheck(path.join(workspace, '.portal-connection.url'));
+    await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();
+    await page.locator('.client-file-viewer').waitFor({state: 'detached'});
+    await chat.getByRole('button', {name: '查看文件问题：missing.html', exact: true}).click();
+    await page.getByRole('alert').filter({hasText: '这台电脑上未找到文件'}).waitFor();
+    assert.equal(await page.getByRole('button', {name: '打开所在文件夹', exact: true}).count(), 0);
+    await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();
+    await page.locator('.client-file-viewer').waitFor({state: 'detached'});
+  }
   if (process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1') {
     assert.equal(await chat.locator('.run-artifacts .chat-local-file-card').count(),1,'Tool completion produces a file card without an assistant link');
     assert.equal(await chat.locator('.run-activity').count(),0,'Artifact stays visible when the reasoning chain is hidden');
@@ -89,8 +216,31 @@ try {
   await card.click();
   const preview = page.frameLocator('iframe[title="HTML 文件预览"]');
   await preview.getByRole('heading', {name:'当前对话生成的页面'}).waitFor();
-  await page.getByRole('button',{name:'打开所在文件夹',exact:true}).click();
-  assert.equal(await application.evaluate(()=>globalThis.revealedFile), await import('node:fs/promises').then(fs=>fs.realpath(file)));
+  // Refreshing the open preview must invalidate the chat card without a chat
+  // focus/click triggering its own independent filesystem check.
+  await rm(file);
+  await page.getByRole('button', {name: '刷新', exact: true}).click();
+  const missingReason = process.env.LOCAL_PREVIEW_LEGACY === '1' ? '文件暂时无法预览' : '这台电脑上未找到文件';
+  await page.getByRole('alert').filter({hasText: missingReason}).waitFor();
+  await card.waitFor({state: 'detached'});
+  await assertUnavailableLinkStyle(chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true}));
+  assert.match(await chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true}).getAttribute('title'), new RegExp(missingReason));
+  assert.equal(await chat.locator('[data-local-file]').evaluateAll((nodes, file) => nodes.filter(node => node.dataset.localFile === file).length, file), 0);
+  await writeFile(file, document('当前对话生成的页面'));
+  await page.getByRole('button', {name: '刷新', exact: true}).click();
+  await preview.getByRole('heading', {name: '当前对话生成的页面'}).waitFor();
+  await chat.locator('body').evaluate(() => window.dispatchEvent(new Event('focus')));
+  await card.waitFor();
+  // Boolean false from the legacy main/preload still invalidates the card.
+  await page.getByRole('button', {name: '刷新', exact: true}).hover();
+  await page.locator('iframe[title="当前对话"]').evaluate((frame, file) => frame.contentWindow.postMessage({
+    type: 'beings:local-file-unavailable', path: file, availability: false, revision: new URL(frame.src).searchParams.get('revision'),
+  }, 'beings://chat'), file);
+  await card.waitFor({state: 'detached'});
+  assert.match(await chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true}).getAttribute('title'), /文件暂时无法预览/);
+  await chat.locator('body').evaluate(() => window.dispatchEvent(new Event('focus')));
+  await card.waitFor();
+  await revealAndCheck(file);
   // A hot-reloaded shell can expose a new button before the old main has its IPC handler.
   await application.evaluate(({ipcMain})=>ipcMain.removeHandler('beings:local-file-reveal'));
   await page.getByRole('button',{name:'打开所在文件夹',exact:true}).click();
@@ -132,9 +282,20 @@ try {
   // between native pointer-down/up; normal pointer activation is tested above.
   await card.dispatchEvent('click');
   await card.waitFor({state:'detached'});
-  await page.locator('iframe[title="HTML 文件预览"]').waitFor({state:'detached'});
+  await page.locator('.client-file-viewer').getByRole('alert').filter({hasText: missingReason}).waitFor();
+  await page.getByRole('button', {name:'关闭文件预览', exact:true}).click();
+  await page.locator('.client-file-viewer').waitFor({state:'detached'});
+  // Pointer-enter is the refresh trigger. Earlier context-menu/close actions
+  // can leave the native pointer over this text before the file is created.
+  await page.mouse.move(0, 0);
+  const missingLink = chat.getByRole('button', {name: '查看文件问题：missing.html', exact: true});
+  await missingLink.evaluate(node => {
+    window.recoveryPointerEntered = false;
+    node.addEventListener('pointerenter', () => { window.recoveryPointerEntered = true; }, {once: true});
+  });
   await writeFile(path.join(workspace,'missing.html'),document('稍后生成的文件'));
-  await chat.getByText('missing.html',{exact:true}).hover();
+  await missingLink.hover();
+  assert.equal(await chat.locator('body').evaluate(() => window.recoveryPointerEntered), true, 'Recovery must actually enter the link after the file exists');
   await chat.getByRole('button',{name:'预览文件：missing.html',exact:true}).click();
   await preview.getByRole('heading',{name:'稍后生成的文件'}).waitFor();
   await page.getByRole('button', {name:'关闭文件预览',exact:true}).click();
@@ -165,7 +326,13 @@ try {
   await mkdir('output/playwright', { recursive: true });
   await pdfCard.locator('..').screenshot({ path: 'output/playwright/local-pdf-card.png' });
   assert.deepEqual(errors,[]);
-  console.log('PASS: local HTML availability, click, context menu, reveal folder, CSS/JS, isolation, refresh, same chat draft, missing/deleted files, native PDF card and preview after reload.');
+  console.log('PASS: local HTML availability, click, context menu, reveal folder, CSS/JS, isolation, refresh, same chat draft, task file list and Markdown preview, missing/deleted files, native PDF card and preview after reload.');
+} catch (error) {
+  if (application) {
+    const page = await application.firstWindow();
+    console.error('Preview at failure:', await page.locator('.client-file-viewer').textContent().catch(() => 'closed'));
+  }
+  throw error;
 } finally {
   await application?.close();
   await rm(dir,{recursive:true,force:true});

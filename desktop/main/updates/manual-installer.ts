@@ -222,7 +222,8 @@ export async function stageInstaller(directory: string, version: string, reposit
     if (process.platform === 'darwin') {
       stage = path.join(path.dirname(current!), `.portal-desktop-update-${randomUUID()}`);
       await mkdir(stage, { mode: 0o700 });
-      await command('/usr/bin/ditto', ['-xk', installer, stage]);
+      // Expanding the signed client and bundled runtime can exceed 30 seconds on Intel Macs.
+      await command('/usr/bin/ditto', ['-xk', installer, stage], undefined, 120_000);
       const apps = (await readdir(stage)).filter(name => name.endsWith('.app'));
       if (apps.length !== 1) throw new Error('更新包内客户端结构无效。');
       const candidate = path.join(stage, apps[0]);

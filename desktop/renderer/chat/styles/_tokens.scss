@@ -18,7 +18,11 @@
   --purple: #827492;
   --accent-rgb: 63, 120, 174;
   --yellow-rgb: 167, 131, 66;
-  --hover-overlay: color-mix(in srgb, var(--neutral-text) var(--overlay-hover-strength), transparent);
+  --hover-overlay: color-mix(
+    in srgb,
+    var(--neutral-text) var(--overlay-hover-strength),
+    transparent
+  );
   --surface-tint: #00000002;
   --accent-tint: #00000004;
   --accent-border: #a9ccee;

@@ -1,22 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import type { SaveSettings, Snapshot } from '../../shared/types';
 import { SubagentProbeError } from './subagent-probe';
-import { subagentModelRequest } from '../../shared/subagent-model';
+import { defaultSubagentModel, subagentModelRequest } from '../../shared/subagent-model';
 
 /** Renderer-visible configuration requests reuse the validated settings transaction. */
 export class SubagentModelNetwork {
-  private pending = new Map<string, { input: SaveSettings; url: string; body: string; snapshot?: Snapshot; running?: boolean; timer: ReturnType<typeof setTimeout> }>();
+  private pending = new Map<string, { input: SaveSettings; url: string; body: string; probeBody: string; snapshot?: Snapshot; running?: boolean; timer: ReturnType<typeof setTimeout> }>();
   save?: (input: SaveSettings, modelRequest: typeof fetch) => Promise<Snapshot>;
   constructor(private shellURL: () => string, private report: (error: unknown) => string, private fetchUpstream: typeof fetch = fetch) {}
 
-  prepare(input: SaveSettings, being: string) {
-    const { url, body } = subagentModelRequest(input.subagentSetup || {
-      provider: 'portal-custom', model: 'glm5.3flash', api: 'openai-completions',
-      base_url: `https://101.132.86.87/llm/${being}/v1`,
-    });
+  prepare(input: SaveSettings, being: string, namedMedium = false) {
+    const { url, body: probeBody } = subagentModelRequest(input.subagentSetup || defaultSubagentModel(being, input.subagentDefaultThinking));
+    const probe = JSON.parse(probeBody);
+    const body = namedMedium && probe.reasoning_effort === 50 ? JSON.stringify({ ...probe, reasoning_effort: 'medium' }) : probeBody;
     const key = randomUUID();
     const timer = setTimeout(() => this.pending.delete(key), 5 * 60_000);
-    this.pending.set(key, { input, url, body, timer });
+    this.pending.set(key, { input, url, body, probeBody, timer });
     return { key, url: `beings://desktop${new URL(url).pathname}`, body };
   }
 
@@ -56,7 +55,7 @@ export class SubagentModelNetwork {
     try {
       let upstream: Response | undefined;
       pending.snapshot = await this.save(pending.input, async (target, init) => {
-        if (String(target) !== pending.url || init?.body !== body) throw new Error('模型配置已变化，请重新验证。');
+        if (String(target) !== pending.url || init?.body !== pending.probeBody) throw new Error('模型配置已变化，请重新验证。');
         const response = await this.fetchUpstream(target, { ...init, body,
           signal: AbortSignal.any([request.signal, ...(init?.signal ? [init.signal] : [])]),
         });
@@ -74,7 +73,7 @@ export class SubagentModelNetwork {
       clearTimeout(pending.timer);
       this.pending.delete(key);
       if (error instanceof SubagentProbeError && error.upstream) {
-        return new Response(error.upstream.body, { status: error.status, statusText: error.upstream.statusText, headers: {
+        return new Response([204, 205, 304].includes(error.status) ? null : error.upstream.body, { status: error.status, statusText: error.upstream.statusText, headers: {
           ...headers, 'Content-Type': error.upstream.contentType,
           'X-Upstream-URL': error.upstream.url,
           'X-Subagent-Error': encodeURIComponent(error.message),

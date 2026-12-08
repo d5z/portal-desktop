@@ -24,12 +24,14 @@ function WorkRequirements({ parts, single, children }: { parts: string[]; single
   </details>;
 }
 
-export function WorkConfirmation({ split }: { split: SubmittedWorkSplit }) {
+export function WorkConfirmation({ split, fromProposal = false, onEdit }: { split: SubmittedWorkSplit; fromProposal?: boolean; onEdit?: () => void }) {
   const parts = split.body.split(/^【([^【】\n]+)】\n/gm);
   const single = parts.some((part, i) => i % 2 === 1 && part === '任务交付');
   const mode = parts.findIndex((part, i) => i % 2 === 1 && part === '执行方式');
-  return <section data-work-confirmation="" className={`content ${styles.confirmation}`} aria-label={single ? '任务确认记录' : '任务拆分记录'}>
-    <header><Icon name="chat-check" width="16" height="16" /><span>已确认方案</span></header>
+  return <section data-work-confirmation={fromProposal ? undefined : ''} className={`content ${styles.confirmation}`} aria-label={fromProposal ? '已提交的方案' : single ? '任务确认记录' : '任务拆分记录'}>
+    <header><Icon name="chat-check" width="16" height="16" /><span>{fromProposal ? '方案已提交' : '已确认方案'}</span>
+      {onEdit && <button type="button" onClick={onEdit}>编辑原草案</button>}
+    </header>
     <h3>{split.title}</h3>
     {mode >= 0 && <p>{parts[mode + 1].trim()}</p>}
     <WorkRequirements parts={parts} single={single} />

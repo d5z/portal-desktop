@@ -954,7 +954,10 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-circle);
-  background: conic-gradient(currentcolor var(--update-angle, 0deg), color-mix(in srgb, currentcolor 30%, transparent) 0);
+  background: conic-gradient(
+    currentcolor var(--update-angle, 0deg),
+    color-mix(in srgb, currentcolor 30%, transparent) 0
+  );
 }
 
 .client-update-progress::before {
@@ -1135,7 +1138,9 @@
   min-height: 30px;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  transition: background-color var(--ui-motion-fast) ease, color var(--ui-motion-fast) ease;
+  transition:
+    background-color var(--ui-motion-fast) ease,
+    color var(--ui-motion-fast) ease;
 }
 
 .shortcut-settings button:hover:not(:disabled) {

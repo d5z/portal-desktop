@@ -1,5 +1,6 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { redactSubagentText } from './subagent-activity';
 import { CALLBACK_STATES, type SceneTask } from '../../shared/types';
@@ -24,14 +25,43 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
       createdAt: t.created_ms, endedAt: Number.isFinite(t.ended_ms) ? t.ended_ms : undefined,
       ...(typeof t.brief_head === 'string' ? { brief: redactSubagentText(t.brief_head, secrets).slice(0, 200) } : {}),
       ...(Number.isSafeInteger(t.turns) && t.turns >= 0 ? { turns: t.turns } : {}),
-      // Task errors may contain upstream response bodies or credentials. Never expose them here.
-      error: t.status === 'failed' ? (/\b401\b/.test(String(t.error)) ? '模型鉴权失败，请检查“模型”设置中的接口凭据' : 'subagent 执行失败，请查看本机诊断') : undefined,
+      // Render a short reason; keep the original provider response in diagnostics.
+      error: t.status === 'failed' ? (() => {
+        const raw = String(t.error || '').trim();
+        const http = raw.match(/^(?:HTTP\s+)?([45]\d\d)\b[:\s-]*/i);
+        const status = http?.[1];
+        if (/oversized batch of unexecuted web calls/i.test(raw)) return '模型连续生成过多网页请求，切换为逐次检索后仍未能结束本轮。';
+        if (/parallel_tool_calls/i.test(raw)) return '模型端点拒绝了逐次工具调用参数，请检查该端点的工具调用兼容性。';
+        if (/returned tool protocol as final text again/i.test(raw)) return '模型在回复里写出了工具指令或报错。最后一步没有执行，任务已停止。可查看执行记录，再从已有结果重试。';
+        if (/reached its output limit again/i.test(raw)) return '模型连续两次耗尽单轮输出额度，任务未能完成。';
+        if (/exact token repetition/i.test(raw)) return '模型服务检测到连续重复输出，已中止本轮生成。';
+        if (status === '413') return '模型服务拒绝了过大的请求（HTTP 413）。可在任务目录查看已保存的文件。';
+        if (status === '401') return '模型鉴权失败（HTTP 401），请检查“模型”设置中的接口凭据。';
+        if (status === '403') return '模型服务拒绝访问（HTTP 403），请检查当前凭据的模型权限。';
+        if (status === '429') return '模型请求触发限流（HTTP 429），请稍后重试。';
+        if (/rate[ _-]?limit/i.test(raw)) return '模型请求触发限流，请稍后重试。';
+        if (/context[ _-]?length|maximum context|too many tokens/i.test(raw)) return '任务上下文超出模型窗口上限，请精简输入或新开任务';
+        if (status === '404') return '所选模型或接口地址不可用（HTTP 404），请检查“模型”设置。';
+        if (/Configured model .* was not found/i.test(raw)) return '找不到配置的模型，请检查“模型”设置。';
+        if (/^(terminated|connection (?:reset|closed))$/i.test(raw.trim())) return '模型响应流提前断开，未收到具体的上游错误原因。';
+        let detail = raw.slice(http?.[0].length ?? 0);
+        if (detail.startsWith('{')) {
+          try {
+            const body = JSON.parse(detail);
+            detail = body?.error?.message ?? body?.message ?? body?.error ?? '';
+          } catch { detail = ''; }
+        }
+        const reason = typeof detail === 'string' && !/^[<\[{]/.test(detail)
+          ? redactSubagentText(detail, secrets).split(/\r?\n/, 1)[0].slice(0, 240).trim() : '';
+        if (status) return `模型服务返回错误（HTTP ${status}）：${reason || STATUS_CODES[status] || '服务未提供具体原因'}`;
+        return reason ? '任务中断：' + reason : '任务已停止，执行器未返回错误原因。';
+      })() : undefined,
     }));
 }
 
-/** Watch the directory, not the inode: Portal atomically replaces ledger.json. No polling. */
+/** Portal publishes task changes by atomically replacing ledger.json. */
 export class SceneTaskObserver {
-  private watcher?: FSWatcher;
+  private watchers: FSWatcher[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private file = '';
   private generation = 0;
@@ -39,39 +69,59 @@ export class SceneTaskObserver {
   async configure(directory?: string) {
     if (!directory) { this.close(); this.file = ''; return []; }
     const file = path.join(directory, 'ledger.json');
-    if (file !== this.file || !this.watcher) {
+    if (file !== this.file || (!this.watchers.length && !this.timer)) {
       this.close(); this.file = file;
-      await this.arm();
+      this.arm();
     }
     return this.read();
   }
-  private async arm() {
+  private arm() {
     const generation = this.generation;
-    let directory = path.dirname(this.file);
-    while (directory !== path.dirname(directory)) {
-      try { await stat(directory); break; } catch { directory = path.dirname(directory); }
+    const refresh = (delay: number) => {
+      if (this.timer || generation !== this.generation) return;
+      this.timer = setTimeout(async () => {
+        this.timer = undefined;
+        const previouslyWatching = this.watchers.length > 0;
+        for (const watcher of this.watchers.splice(0)) watcher.close();
+        this.arm();
+        if (!previouslyWatching && !this.watchers.length) return;
+        const tasks = await this.read();
+        if (generation === this.generation) this.publish(tasks);
+      }, delay);
+      this.timer.unref();
+    };
+    // macOS directory events can miss the first rename in a newly created state
+    // directory. Watch the file itself and attach to its replacement before reading.
+    let target = process.platform === 'darwin' ? this.file : path.dirname(this.file);
+    for (;;) {
+      try {
+        // Directory events also carry task-*.jsonl activity between ledger changes.
+        for (const entry of target === this.file ? [target, path.dirname(target)] : [target]) {
+          const watcher = watch(entry, () => refresh(80));
+          this.watchers.push(watcher.on('error', () => refresh(80)));
+        }
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return;
+        if (target === this.file) {
+          // The first run may create the ledger after the desktop is connected.
+          refresh(500);
+          return;
+        }
+        const parent = path.dirname(target);
+        if (parent === target) return;
+        target = parent;
+      }
     }
-    if (generation !== this.generation) return;
-    try {
-      this.watcher = watch(directory, () => {
-        if (this.timer) return;
-        this.timer = setTimeout(async () => {
-          this.timer = undefined;
-          if (generation !== this.generation) return;
-          this.watcher?.close(); this.watcher = undefined;
-          await this.arm();
-          const tasks = await this.read();
-          if (generation === this.generation) this.publish(tasks);
-        }, 80);
-      });
-      this.watcher.on('error', () => { this.watcher?.close(); this.watcher = undefined; });
-    } catch { /* Read-only snapshot remains available. */ }
   }
   async read() {
     try {
-      if ((await stat(this.file)).size > 2_000_000) return [];
       return publicSceneTasks(JSON.parse(await readFile(this.file, 'utf8')), this.scenes(), this.secrets());
     } catch { return []; }
   }
-  close() { this.generation++; clearTimeout(this.timer); this.timer = undefined; this.watcher?.close(); this.watcher = undefined; }
+  close() {
+    this.generation++;
+    clearTimeout(this.timer); this.timer = undefined;
+    for (const watcher of this.watchers.splice(0)) watcher.close();
+  }
 }

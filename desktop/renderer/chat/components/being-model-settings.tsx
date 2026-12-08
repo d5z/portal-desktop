@@ -6,7 +6,6 @@ import { useModel } from "../../shared/hooks/use-model";
 import { NavigationControls } from "../../shared/components/navigation-controls";
 import { readLlmResponse } from "../services/llm-response";
 import { modelRoutesUnsupported, type ActiveBeingModel } from "../models/being-model";
-import { BeingModelOAuth } from "./being-model-oauth";
 
 interface Route {
   id: string;
@@ -131,7 +130,7 @@ export function BeingModelSettings({
   const currentName = beingModel.label || current?.name || activeModel;
   const currentHasKey = currentRoute
     ? Boolean(currentRoute.has_key || currentRoute.keyless_in_loom)
-    : (state.config.has_api_key || state.config.oauth_connected);
+    : state.config.has_api_key;
   const catalogRoute = picker ? routeId : activeProvider;
   const list = (catalogResult?.route === catalogRoute ? catalogResult.list : cache.current.get(catalogRoute))
     || { models: [] };
@@ -657,22 +656,6 @@ export function BeingModelSettings({
                   {busy ? "正在保存…" : "保存并加载模型"}
                 </button>
               </div>
-            )}
-            {routeId === "openai-responses" && (showKey || state.config.oauth_connected) && (
-              <BeingModelOAuth
-                request={runtime.request!}
-                connected={Boolean(state.config.oauth_connected)}
-                disabled={disabled}
-                onChange={(connected) => {
-                  state.config = { ...state.config, oauth_connected: connected };
-                  state.changed();
-                  setNeedsKey(false);
-                  setFailure(null);
-                  refreshModels(routeId);
-                  refreshRoutes();
-                  if (connected) setKey("");
-                }}
-              />
             )}
             {routeId === "custom" ? (
               <div className="llm-custom-form">

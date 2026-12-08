@@ -73,6 +73,17 @@ it('shows concise guidance for native failures and strips Electron wrappers with
   expect(publicErrorMessage('底层错误\nC:\\private\\x\n堆栈信息')).toBe('操作未完成，请重试或查看日志。');
 });
 
+it('recognizes legacy runtime staging renames while preserving unrelated EPERM guidance', () => {
+  const root = "C:\\Users\\O'Brien\\portal-runtimes\\" + 'a'.repeat(64);
+  const stage = root + '.12345678-1234-1234-1234-123456789abc.tmp';
+  const native = (from: string, to: string) => `EPERM: operation not permitted, rename '${from}' -> '${to}'\n已暂停自动切换和重试，请处理后点击启动按钮。`;
+  expect(publicErrorMessage(native(stage, root))).toBe('Portal 运行时部署未完成，目录可能被占用，请稍后点击启动重试。');
+  for (const [from, to] of [[stage, root.slice(0, -1) + 'b'], [root + '.backup', root],
+    [stage.replace('portal-runtimes', 'workspace'), root.replace('portal-runtimes', 'workspace')]]) {
+    expect(publicErrorMessage(native(from, to))).toBe('权限不足，请检查文件或系统权限后重试。');
+  }
+});
+
 it('writes redacted details to a bounded local log, deduplicates repeated failures and retains one rotated file', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-error-log-'));
   const log = new ClientErrorLog(root, () => ['private-connection-token']);

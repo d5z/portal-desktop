@@ -21,7 +21,9 @@ import { processIdentity, replacementProcess } from './support/windows-processes
 if (process.platform !== 'win32') throw new Error('Run this test on Windows.');
 const execute = promisify(execFile), sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function runProcess(file, args, env, timeout = 150_000) {
+// Setup was still running at 150 seconds while replacing the published installation on CI.
+const setupTimeout = 300_000;
+async function runProcess(file, args, env, timeout = setupTimeout) {
   await new Promise((resolve, reject) => {
     // Explorer/NSIS descendants may retain pipes after the installer exits.
     const child = spawn(file, args, { env, windowsHide: false, stdio: 'ignore' });
@@ -189,7 +191,7 @@ try {
   app = undefined;
   console.log('Old client exited; waiting for the independent installer and new client.');
   // Give the independent installer the same budget as a direct Setup invocation.
-  upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed(pkg.version) && p.ProcessId !== oldClientPid)?.ProcessId, 150_000);
+  upgradedPid = await until('NSIS launches new client', async () => (await clients()).find(p => p.ExecutablePath === installed(pkg.version) && p.ProcessId !== oldClientPid)?.ProcessId, setupTimeout);
   const state = await until('new bundled Portal connects', async () => {
     const service = await json(path.join(profile, 'portal-service.json')).catch(() => null);
     if (service?.bundleId !== bundle.id) return false;
@@ -215,9 +217,11 @@ try {
   assert.equal(await readFile(path.join(kits, 'retained.txt'), 'utf8'), 'Existing Kit files');
   assert.equal(await readFile(path.join(profile, 'retained.txt'), 'utf8'), 'Keep user profile');
   assert.equal((await json(path.join(profile, 'appearance.json'))).theme, 'dark');
-  // 0.1.16 adds file copying; historical baselines must retain every old tool
-  // while exposing that addition, without enabling unrelated disabled tools.
-  assert.deepEqual((await rpc('tools/list')).tools.map(tool => tool.name).sort(), [...new Set([...oldTools, 'portal_file_copy'])].sort());
+  // The bundled Subagent runtime in 0.1.18 makes its tools available after upgrade.
+  // Historical baselines must retain every old tool and expose only the expected additions.
+  const expectedTools = new Set([...oldTools, 'portal_file_copy', 'portal_subagent_control',
+    'portal_subagent_log', 'portal_subagent_spawn', 'portal_subagent_status']);
+  assert.deepEqual((await rpc('tools/list')).tools.map(tool => tool.name).sort(), [...expectedTools].sort());
   assert.notEqual((await rpc('tools/call', { name: 'portal_file_copy', arguments: { path: 'retained.txt', destination: 'after-upgrade-copy.txt' } })).isError, true);
   assert.equal(await readFile(path.join(workspace, 'after-upgrade-copy.txt'), 'utf8'), '原工作文件');
   assert.notEqual((await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'after-upgrade.txt', content: '升级后调用成功' } })).isError, true);
@@ -294,8 +298,10 @@ try {
     clients: await clients().catch(failure => ({ error: String(failure) })),
     installerProcesses: JSON.parse(await powershell(`
       ConvertTo-Json -InputObject @(Get-CimInstance Win32_Process | Where-Object {
-        $_.Name -eq 'portal-desktop.exe' -or $_.Name -like '*Setup*' -or $_.Name -eq 'powershell.exe'
-      } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) -Compress
+        $_.Name -eq 'portal-desktop.exe' -or $_.Name -like '*Setup*' -or $_.Name -like '*Uninstall*' -or $_.Name -eq 'powershell.exe'
+      } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,@{Name='WindowTitle';Expression={
+        (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle
+      }}) -Compress
     `)),
     portals: await Promise.all([...ownedProcesses.values()].map(async before => ({ before, after: await processIdentity(before.pid) }))),
     profileCreated: await access(profile).then(() => true, () => false),

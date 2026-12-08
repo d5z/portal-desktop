@@ -1,32 +1,16 @@
 .dock {
-  position: absolute;
   z-index: 5;
-  inset-block-start: calc(var(--chat-top-inset, 0px) + 12px);
-  inset-inline-end: 14px;
-  width: min(238px, calc(100% - 28px));
-  overflow: hidden;
-  box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
+  flex: 0 0 auto;
+  align-self: flex-end;
+  max-width: min(360px, calc(100% - 28px));
+  margin: calc(var(--chat-top-inset, 0px) + 6px) 14px 2px;
   color: var(--text);
-  box-shadow: 0 5px 20px #0002;
-  font: inherit;
+  font-size: var(--font-sm);
 
-  header {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    padding: 2px 6px 0 12px;
-    color: var(--text-muted);
-    font-size: var(--font-caption);
+  + :global(#messages) {
+    --chat-top-inset: 0px;
   }
-  header span {
-    margin-inline-end: auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+
   button {
     border: 0;
     border-radius: var(--radius-compact);
@@ -35,75 +19,202 @@
     font: inherit;
     cursor: pointer;
   }
-  button:hover { background: var(--bg-soft); }
-  button:focus-visible {
-    outline: 2px solid currentcolor;
+
+  button:hover,
+  summary:hover {
+    background: var(--hover-overlay);
+  }
+
+  :is(button, summary):focus-visible {
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  header button {
-    display: inline-grid;
-    min-height: 24px;
-    min-width: 24px;
-    place-items: center;
+
+  .trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    anchor-name: --chat-work-progress;
+  }
+
+  .trigger:hover,
+  .trigger[aria-expanded='true'] {
+    background: var(--bg-soft);
   }
 }
-.task {
-  display: grid;
-  width: 100%;
-  gap: 3px 8px;
-  padding: 0 12px 11px;
-  text-align: start;
-  strong {
+
+.trigger {
+  svg {
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  &[aria-expanded='true'] > svg:last-child {
+    transform: rotate(180deg);
+  }
+}
+
+.title,
+.goal,
+.panel header > span,
+.steps li button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-dim);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+
+  &::before {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-circle);
+    background: var(--text-muted);
+    content: '';
+  }
+  &[data-stage='in_progress']::before {
+    background: var(--accent);
+  }
+  &[data-stage='review']::before {
+    background: var(--yellow);
+  }
+  &[data-stage='blocked']::before {
+    background: var(--red);
+  }
+  &[data-stage='done']::before {
+    background: var(--green);
+  }
+}
+
+.panel {
+  position: fixed;
+  inset: auto;
+  top: anchor(bottom);
+  right: anchor(right);
+  position-anchor: --chat-work-progress;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 28px));
+  max-height: calc(100dvh - var(--chat-top-inset, 0px) - 74px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 6px 24px #0002;
+
+  header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: var(--font-ui);
-  }
-  strong svg { flex: none; }
-  strong span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  small, .route {
+    padding: 11px 14px 2px;
     color: var(--text-muted);
-    font-size: var(--font-caption);
+    font-size: var(--font-xs);
+  }
+  header small {
+    flex: none;
+  }
+  footer {
+    padding: 4px 8px;
+    border-top: 1px solid var(--border);
+    text-align: end;
+  }
+  footer button {
+    padding: 6px;
+    color: var(--text-muted);
+    font-size: var(--font-xs);
   }
 }
-.status {
-  display: flex;
+
+.goal {
+  padding: 2px 0;
+  text-align: start;
+}
+
+.focusTask {
+  display: grid;
   gap: 5px;
-  align-items: center;
-  font-size: var(--font-xs);
-  i {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--radius-circle);
-    background: currentcolor;
+  padding: 5px 14px 12px;
+  small {
+    color: var(--text-muted);
+    font-size: var(--font-xs);
   }
-  &[data-stage='in_progress'] i { background: light-dark(#927016, #e2b954); }
-  &[data-stage='done'] i { background: light-dark(#327a51, #83c995); }
-  &[data-stage='blocked'] i { background: light-dark(#b24c36, #ec907d); }
+}
+
+.taskHead,
+.task {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.taskHead {
+  justify-content: space-between;
+}
+
+.task {
+  min-width: 0;
+  padding: 2px 0;
+  text-align: start;
+  strong {
+    font-size: var(--font-ui);
+    overflow-wrap: anywhere;
+  }
+  svg {
+    flex: none;
+    color: var(--text-muted);
+  }
 }
 
 .summary {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.history, .steps {
-  padding: 6px 12px;
-  border-block-start: 1px solid var(--border);
-  font-size: var(--font-caption);
-  summary { cursor: pointer; }
-  ol, ul {
-    max-height: 8em;
-    overflow-y: auto;
+
+.intervention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  button {
+    min-height: 28px;
+    padding-inline: 9px;
+    background: var(--bg-soft);
+    font-size: var(--font-xs);
+  }
+}
+
+.history,
+.steps {
+  padding-inline: 10px;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-xs);
+
+  summary {
+    padding: 8px 4px;
+    border-radius: var(--radius-compact);
+    cursor: pointer;
+  }
+  ol,
+  ul {
+    margin: 0 0 6px;
     padding: 0;
-    margin: 6px 0 0;
     list-style: none;
   }
   time {
@@ -112,31 +223,8 @@
   }
 }
 
-.dock header .goal {
-  display: block;
-  margin-inline-end: auto;
-  padding-inline: 0 6px;
-  overflow: hidden;
-  text-align: start;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.intervention {
-  display: flex;
-  gap: 6px;
-  padding: 0 12px 8px;
-  button {
-    min-height: 26px;
-    padding-inline: 8px;
-    background: var(--bg-soft);
-    font-size: var(--font-xs);
-  }
-}
-
-.goalStage {
-  flex: none;
-  font-size: var(--font-caption);
+.history li {
+  padding: 3px 4px;
 }
 
 .steps li button {
@@ -145,43 +233,7 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 28px;
+  min-height: 30px;
+  padding-inline: 4px;
   text-align: start;
-  span:first-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  span:last-child {
-    flex: none;
-    color: var(--text-muted);
-  }
-}
-
-// In a split window the card shares the transcript's column. Reserve its own
-// row so that scrolling messages and their controls never disappear behind it.
-@media (max-width: 640px) {
-  .dock {
-    position: relative;
-    inset: auto;
-    flex: 0 0 auto;
-    align-self: flex-end;
-    width: min(390px, calc(100% - 28px));
-    max-height: 34dvh;
-    overflow-y: auto;
-    margin: calc(var(--chat-top-inset, 0px) + 6px) 14px 4px;
-    box-shadow: 0 2px 8px #0001;
-  }
-  .dock + :global(#messages) { --chat-top-inset: 0px; }
-  .task {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    padding-bottom: 6px;
-    strong svg { display: none; }
-    .route, .summary { grid-column: 1 / -1; }
-  }
-  .intervention {
-    justify-content: flex-end;
-    padding-bottom: 4px;
-  }
 }

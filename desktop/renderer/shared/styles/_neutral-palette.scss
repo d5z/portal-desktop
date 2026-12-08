@@ -54,10 +54,18 @@
   --neutral-card: var(--theme-card);
   --neutral-raised: color-mix(in srgb, var(--theme-surface), var(--theme-foreground) 12%);
   --neutral-inset: color-mix(in srgb, var(--theme-surface), var(--theme-foreground) 8%);
-  --neutral-border: color-mix(in srgb, var(--theme-surface), var(--theme-foreground) var(--theme-edge-weight));
+  --neutral-border: color-mix(
+    in srgb,
+    var(--theme-surface),
+    var(--theme-foreground) var(--theme-edge-weight)
+  );
   --neutral-text: var(--theme-foreground);
   --neutral-secondary: color-mix(in srgb, var(--theme-foreground) 76%, var(--theme-surface));
-  --neutral-tertiary: color-mix(in srgb, var(--theme-foreground) var(--theme-muted-weight), var(--theme-surface));
+  --neutral-tertiary: color-mix(
+    in srgb,
+    var(--theme-foreground) var(--theme-muted-weight),
+    var(--theme-surface)
+  );
   --neutral-disabled: color-mix(in srgb, var(--theme-foreground) 42%, var(--theme-surface));
   --workspace-panel: var(--theme-surface);
   --workspace-panel-border: var(--neutral-border);
@@ -65,6 +73,7 @@
   --font-mono: var(--theme-font-code);
   --chat-reading-font: var(--theme-font-content);
   --mono: var(--theme-font-code);
+
   accent-color: var(--theme-accent);
 
   :where(body, button, input, select, textarea) {

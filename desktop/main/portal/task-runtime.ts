@@ -17,16 +17,20 @@ export async function portalRuntimeId(binary: string): Promise<string | undefine
 
 async function runtimeManifestId(root: string) {
   const document = JSON.parse(await readFile(path.join(root, 'runtime.json'), 'utf8')) as {
-    schema?: number; id?: string; python?: { path?: string }; node?: { path?: string };
+    schema?: number; id?: string; python?: { path?: string }; node?: { path?: string }; pi?: { path?: string };
   };
   if (document.schema !== 1 || !/^[a-f0-9]{64}$/.test(document.id || '') ||
-      !document.python?.path || !document.node?.path ||
-      !document.python.path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..') ||
-      !document.node.path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')) return undefined;
-  for (const relative of [document.python.path, document.node.path]) {
+      !document.python?.path || !document.node?.path) return undefined;
+  const paths = [document.python.path, document.node.path];
+  if (document.pi) {
+    if (!document.pi.path) return undefined;
+    paths.push(document.pi.path);
+  }
+  for (const relative of paths) {
+    if (!relative.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')) return undefined;
     const executable = path.join(root, relative);
     if (!(await stat(executable)).isFile()) return undefined;
-    await access(executable, process.platform === 'win32' ? constants.R_OK : constants.X_OK);
+    await access(executable, relative === document.pi?.path || process.platform === 'win32' ? constants.R_OK : constants.X_OK);
   }
   return document.id;
 }
@@ -49,8 +53,24 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
     try {
       await cp(source, temporary, { recursive: true, verbatimSymlinks: true });
       await rm(root, { recursive: true, force: true });
-      await rename(temporary, root);
-    } finally { await rm(temporary, { recursive: true, force: true }); }
+      // Windows rejects directory renames while a scanner reads a child file.
+      // Keep the completed copy and wait briefly for those handles to close.
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        try { await rename(temporary, root); break; }
+        catch (error) {
+          if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) throw new Error(`Portal 运行时目录重命名失败（已等待 10 秒）。\n${String(error)}`, { cause: error });
+          await new Promise(resolve => setTimeout(resolve, Math.min(500, remaining)));
+        }
+      }
+    } catch (error) {
+      await rm(temporary, { recursive: true, force: true }).catch(cleanup => {
+        throw new Error(`${String(error)}\n临时运行时清理失败：${String(cleanup)}`, { cause: error });
+      });
+      throw error;
+    }
     return root;
   })();
   runtimeInstalls.set(root, install);

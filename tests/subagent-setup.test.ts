@@ -72,12 +72,26 @@ it('configures the default gateway with the current Loom identity and no upstrea
   const document = parse(await readFile(file, 'utf8')) as any;
   expect(document.subagent).toMatchObject({ enabled: true, inherit_model: true, model_source: 'loom', model: {
     provider: 'portal-custom', model: 'glm5.3flash', base_url: 'https://101.132.86.87/llm/being-one/v1',
-    api: 'openai-completions', thinking: 'off', api_key: connection.token,
+    api: 'openai-completions', thinking: 'medium', api_key: connection.token,
   } });
   expect(JSON.stringify(await readSubagentConfig(directory, settings))).not.toContain(connection.token);
   const { stat } = await import('node:fs/promises');
   if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(launch).not.toHaveBeenCalled();
+});
+
+it('migrates legacy default off, and keeps an explicit off across model switches and startup', async () => {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-default-'));
+  const file = path.join(directory, 'desktop-portal.toml');
+  await writeFile(file, '[subagent]\nmodel_source="loom"\n[subagent.model]\nthinking="off"\n');
+  await syncSubagentModel(directory, settings, connection);
+  expect((await readSubagentConfig(directory, settings)).thinking).toBe('medium');
+  await saveSubagentPreferences(directory, settings, undefined, connection, fetch, 'off');
+  await saveSubagentPreferences(directory, settings, { ...input, thinking: 'high' });
+  expect(await readSubagentConfig(directory, settings)).toMatchObject({ default_thinking: 'off', thinking: 'high' });
+  await saveSubagentPreferences(directory, settings, undefined, connection);
+  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
+  expect(await readSubagentConfig(directory, settings)).toMatchObject({ default_thinking: 'off', thinking: 'off' });
 });
 
 it('refreshes the token and Being path, migrating the old inherited model', async () => {
