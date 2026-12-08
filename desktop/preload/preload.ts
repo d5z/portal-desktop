@@ -167,6 +167,20 @@ const api: DesktopAPI = {
   copyImage: (data, mime) => ipcRenderer.invoke('beings:clipboard-image', data, mime),
   editChat: command => ipcRenderer.invoke('beings:chat-edit', command),
   editSelection: command => ipcRenderer.invoke('beings:selection-edit', command),
+  floatingComposer: enabled => ipcRenderer.invoke('beings:floating-composer', enabled),
+  layoutFloatingComposer: (expanded, height) => ipcRenderer.invoke('beings:floating-composer-layout', expanded, height),
+  moveFloatingComposer: (dx, dy) => ipcRenderer.invoke('beings:floating-composer-move', dx, dy),
+  showFloatingComposerChat: () => ipcRenderer.invoke('beings:floating-composer-show-chat'),
+  onFloatingComposerPlacement: callback => {
+    const listener = (_event: unknown, placement: import('../shared/types').FloatingComposerPlacement) => callback(placement);
+    ipcRenderer.on('beings:floating-composer-placement', listener);
+    return () => ipcRenderer.removeListener('beings:floating-composer-placement', listener);
+  },
+  onFloatingComposerClosed: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('beings:floating-composer-closed', listener);
+    return () => ipcRenderer.removeListener('beings:floating-composer-closed', listener);
+  },
   browserAction: action => ipcRenderer.invoke('beings:browser-action', action),
   browserBounds: bounds => ipcRenderer.invoke('beings:browser-bounds', bounds),
   onBrowser: callback => {

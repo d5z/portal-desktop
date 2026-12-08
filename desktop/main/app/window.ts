@@ -2,6 +2,7 @@ import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from
 import path from 'node:path';
 import { systemIcon } from './branding';
 import { windowPresentation } from './window-presentation';
+import { floatingComposerWindow } from './floating-composer';
 import { ClientBrowser } from '../browser/browser';
 
 const CLIENT_NAME = 'Portal Desktop';
@@ -37,7 +38,13 @@ export function createMainWindow(options: MainWindowOptions) {
     if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools();
     else window.webContents.openDevTools({ mode: 'detach' });
   });
-  window.webContents.setWindowOpenHandler(({ url }) => { options.openExternal(url); return { action: 'deny' }; });
+  const openComposer = floatingComposerWindow(window);
+  window.webContents.setWindowOpenHandler(details => {
+    const composer = openComposer(details);
+    if (composer) return composer;
+    options.openExternal(details.url);
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', event => {
     // Renderer-initiated reload is needed to discard third-party global state.
     // Only the exact bundled shell may replace the main document.

@@ -13,6 +13,8 @@ import { validateIntelligentUIContext } from "../../shared/intelligent-ui/contex
 import { createSceneRuntime } from "./scene-runtime";
 import { HistoryCache, normalizeHistoryRows, type HistoryMessage } from "./history-cache";
 import { chatHistoryLimit } from '../../../shared/chat-history';
+import type { ChatConnectorRecord } from '../../../shared/chat-connectors';
+import { HOME_CHAT_PATH } from '../../../shared/home';
 import { inCurrentScene, messageScene, MESSAGE_GROUP_GAP_MS, sceneItems, sceneTransitionNotice, stripSceneTransition, type MessageScene } from "../models/scenes";
 import type { ActivityEntry, ChatItem, ChatRuntime, ChatState, ConfigResult, LlmConfig, Message, ReplyWaitDiagnostics, RuntimeOptions } from "../models/chat";
 
@@ -91,6 +93,8 @@ function createStreamRuntime(state: any, options: any): any {
     });
   }
   const params = new URL(location.href).searchParams;
+  const homeSession = location.protocol === 'beings:' ? params.get('home_session') : null;
+  const homeChat = homeSession !== null;
   const API_URL =
     location.protocol === "beings:"
       ? "beings://chat"
@@ -102,8 +106,9 @@ function createStreamRuntime(state: any, options: any): any {
       ? ""
       : options.connection?.relaySecret || params.get("relay_secret") || params.get("secret") || LOOM_TOKEN;
   function apiUrl(path: any) {
-    return `${API_URL}${path}${LOOM_TOKEN ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(LOOM_TOKEN) : ""}`;
+    return `${API_URL}${homeChat ? HOME_CHAT_PATH : ''}${path}${LOOM_TOKEN ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(LOOM_TOKEN) : ""}`;
   }
+  const historyLimit = () => Math.min(homeChat ? 100 : Infinity, chatHistoryLimit(state.historyLimit));
   let chatRequestRevision = 0, chatRequestsInFlight = 0;
   function traceNetwork(event: string, details: Record<string, unknown>) {
     // Metadata only: never log URLs with credentials, message bodies or tool arguments.
@@ -122,7 +127,11 @@ function createStreamRuntime(state: any, options: any): any {
         : undefined;
     // Keep sends and model settings bound to this frame's Being during a connection change.
     const path = new URL(input, location.href).pathname;
-    if (location.protocol === "beings:" && (init.method === "POST" || path.startsWith("/api/llm/")) && params.get("history_scope")) {
+    if (homeChat) {
+      const headers = new Headers(init.headers);
+      headers.set('X-Home-Session', homeSession);
+      init = { ...init, headers };
+    } else if (location.protocol === "beings:" && (init.method === "POST" || path.startsWith("/api/llm/")) && params.get("history_scope")) {
       const headers = new Headers(init.headers);
       headers.set("X-Portal-Being-Endpoint", params.get("history_scope")!);
       if (path === "/api/chat/stream" && requestScene)
@@ -136,6 +145,11 @@ function createStreamRuntime(state: any, options: any): any {
     if (traced) traceNetwork('request', {path, method: init.method || 'GET', after: new URL(input, location.href).searchParams.get('after')});
     try {
       const response = await globalThis.fetch(input, { ...init, signal });
+      if (homeChat && response.status === 401) options.onHomeConflict?.();
+      else if (homeChat && response.status === 409) {
+        const data = await response.clone().json().catch(() => undefined);
+        if (/^heart_(?:not_configured|.*conflict|.*binding)/.test(data?.error || '')) options.onHomeConflict?.();
+      }
       if (traced) traceNetwork('response', {path, status: response.status, durationMs: Date.now() - startedAt});
       report?.(response.ok);
       return response;
@@ -510,6 +524,7 @@ function createStreamRuntime(state: any, options: any): any {
   }
 
   async function toggleSbs() {
+    if (homeChat) return;
     if (sbsToggling) return;
     sbsToggling = true;
     try {
@@ -528,6 +543,7 @@ function createStreamRuntime(state: any, options: any): any {
   }
 
   function loadSbsState() {
+    if (homeChat) return Promise.resolve(undefined);
     const owner = options.historyOwner?.();
     if (owner) return owner.loadSbsState();
     // Initial loading and the desktop refresh can ask together. Share that read,
@@ -2026,7 +2042,7 @@ function createStreamRuntime(state: any, options: any): any {
       }
       if (disposed) return;
     }
-    if (location.protocol === "beings:" && !state.currentScene.sceneId) {
+    if (location.protocol === "beings:" && !homeChat && !state.currentScene.sceneId) {
       addMessage("system", "客户端场景不可用，暂时无法发送消息。请检查启动提示并重启客户端。");
       return;
     }
@@ -2101,7 +2117,7 @@ function createStreamRuntime(state: any, options: any): any {
     const sendController = currentAbortController;
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
-      const sendRequest = sendOptions.attachmentDelivery
+      const sendRequest = sendOptions.attachmentDelivery || homeChat
         ? (url: string, init: () => RequestInit, _options: unknown) => fetch(url, init())
         : fetchWithRetry;
       res = await sendRequest(
@@ -2122,6 +2138,10 @@ function createStreamRuntime(state: any, options: any): any {
         },
       );
     } catch (e: any) {
+      if (homeChat && e.name !== 'AbortError' && !disposed) {
+        removeThinkingIndicator(); tuiClear(); finalizeSendCleanup(); startCatchUpWatcher();
+        return;
+      }
       if (sendOptions.attachmentDelivery) {
         await sendOptions.attachmentDelivery('unknown');
         pendingReply = null; removeThinkingIndicator(); tuiClear();
@@ -2135,10 +2155,10 @@ function createStreamRuntime(state: any, options: any): any {
     clearFetchRetryStatus();
     setStatus("thinking");
 
-    if (res.status === 202) {
+    if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
       // Accepted is not completed: release the POST reader, retain this scene's run.
       res.body?.cancel().catch(() => {});
-      pendingReply = { baseline: replyBaseline, submittedAt, requestMessageId: localMessage?.id, phase: "queued", diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin };
+      pendingReply = { baseline: replyBaseline, submittedAt, requestMessageId: localMessage?.id, phase: res.status === 202 ? "queued" : "processing", diagnostics: {httpStatus: res.status}, autonomousOrigin: interruptedOrigin };
       removeThinkingIndicator();
       tuiClear();
       finalizeSendCleanup();
@@ -2283,7 +2303,7 @@ function createStreamRuntime(state: any, options: any): any {
     healthInFlight = true;
     clearTimeout(healthTimer);
     try {
-      const r = await fetch(apiUrl("/health"), {
+      const r = await fetch(apiUrl(homeChat ? "/api/stream/active" : "/health"), {
         method: "GET",
         cache: "no-store",
         signal: timeoutSignal(6000),
@@ -2293,7 +2313,8 @@ function createStreamRuntime(state: any, options: any): any {
       // /health 返回 "OK <commit_hash>"（http.rs:793-797）——免费的进程重启探测信号
       let commit = "";
       try {
-        commit = (await r.text()).trim().split(/\s+/)[1] || "";
+        if (homeChat) await r.body?.cancel();
+        else commit = (await r.text()).trim().split(/\s+/)[1] || "";
       } catch (_: any) {}
       const restarted = !!(serverCommit && commit && commit !== serverCommit);
       if (commit) serverCommit = commit;
@@ -2611,7 +2632,7 @@ function createStreamRuntime(state: any, options: any): any {
   let lastHistorySeq = 0;
   let reconcileInFlight: any = null;
   const cacheEndpoint = location.protocol === "beings:"
-    ? params.get("history_scope") || ""
+    ? params.get("chat_cache_scope") || params.get("history_scope") || ""
     : params.get("history_scope") || API_URL;
   const historyCache = new HistoryCache(cacheEndpoint);
   let historyCacheSeeded = false;
@@ -2847,6 +2868,12 @@ function createStreamRuntime(state: any, options: any): any {
     if (!message || !history) return;
     if (message.proactive === undefined && typeof history.proactive === 'boolean') message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
+    if (history.connectorRecords) {
+      const records = new Map<string, ChatConnectorRecord>();
+      for (const record of history.connectorRecords) records.set(record.key, record);
+      for (const record of message.connectorRecords ?? []) records.set(record.key, record);
+      message.connectorRecords = [...records.values()];
+    }
     if (history.persistedFrom) {
       message.persistedFrom = history.persistedFrom;
       message.interim = history.persistedFrom !== 'final';
@@ -2952,6 +2979,7 @@ function createStreamRuntime(state: any, options: any): any {
       interim: message.from === "partial" || message.from === "act_talk",
       persistedFrom: ["final", "partial", "act_talk"].includes(message.from) ? message.from : undefined,
       historySeq: Number(message.seq) || undefined,
+      connectorRecords: message.connectorRecords,
       timestamp: formatHistoryTime(message.at),
       createdAt: Number.isFinite(time) ? time : undefined,
     };
@@ -2986,7 +3014,7 @@ function createStreamRuntime(state: any, options: any): any {
   function insertCachedHistory(cached: any[]) {
     const present = new Set(state.items.map((item: any) => item.historySeq).filter(Boolean));
     let added = false;
-    for (const message of normalizeHistoryRows(cached)) {
+    for (const message of normalizeHistoryRows(cached, true)) {
       // Cache rows can fill gaps anywhere in the timeline. Preserve live bubbles
       // using the same identity/echo reconciliation as network history.
       if (present.has(message.seq)) {
@@ -3059,7 +3087,7 @@ function createStreamRuntime(state: any, options: any): any {
 
   async function fetchHistory(incremental: any, prefetched = null) {
     let cursor = lastHistorySeq;
-    const limit = chatHistoryLimit(state.historyLimit);
+    const limit = historyLimit();
     const messages = [];
     while (!disposed) {
       const path = `/api/history?limit=${limit}${incremental ? `&after=${cursor}` : ''}`;
@@ -3067,11 +3095,11 @@ function createStreamRuntime(state: any, options: any): any {
       try {
         const res = prefetched || await fetch(apiUrl(path), { cache: "no-store", signal: timeoutSignal(8000) });
         prefetched = null;
-        if (!res.ok) return messages.length ? normalizeHistoryRows(messages) : null;
-        data = await res.json();
+        if (!res.ok) return messages.length ? normalizeHistoryRows(messages, true) : null;
+        data = res.status === 204 ? { messages: [] } : await res.json();
       } catch (error) {
         // Retain successfully fetched pages if a later page loses connection.
-        if (messages.length) return normalizeHistoryRows(messages);
+        if (messages.length) return normalizeHistoryRows(messages, true);
         throw error;
       }
       const page = await historyCache.merge(normalizeHistoryRows(data.messages));
@@ -3082,7 +3110,7 @@ function createStreamRuntime(state: any, options: any): any {
       // Servers that ignore after= cannot cause an endless pagination loop.
       // The server may cap a page below the requested limit. Continue until
       // the cursor stops advancing so a larger preference cannot skip a gap.
-      if (!incremental || next <= cursor) return normalizeHistoryRows(messages);
+      if (!incremental || next <= cursor) return normalizeHistoryRows(messages, true);
       cursor = next;
     }
     return null;
@@ -3825,8 +3853,8 @@ function createStreamRuntime(state: any, options: any): any {
     if (started || disposed) return;
     started = true;
     for (const [key, path] of Object.entries({
-      history: `/api/history?limit=${chatHistoryLimit(state.historyLimit)}`,
-      status: "/api/status",
+      history: `/api/history?limit=${historyLimit()}`,
+      ...(!homeChat ? { status: "/api/status" } : {}),
       active: "/api/stream/active",
     })) {
       prefetch[key] = fetch(apiUrl(path), { cache: "no-store", signal: timeoutSignal(8000) });
@@ -3939,6 +3967,20 @@ function createStreamRuntime(state: any, options: any): any {
     bindPersisted,
     registerPersistedGroup,
     revealHistory: (rows: any[]) => insertCachedHistory(rows),
+    rememberConnectorRecord(seq: number, record: ChatConnectorRecord) {
+      const message = state.items.find((item): item is Message => item.kind === 'message' &&
+        item.role === 'being' && item.historySeq === seq);
+      if (!message) return;
+      const records = message.connectorRecords ?? [];
+      if (JSON.stringify(records.find(item => item.key === record.key)) === JSON.stringify(record)) return;
+      message.connectorRecords = [...records.filter(item => item.key !== record.key), record];
+      void historyCache.rememberConnectorRecord(recentHistory.get(seq) ?? {
+        seq, role: 'assistant', content: message.persistedText ?? message.text, from: message.persistedFrom,
+        at: message.createdAt ? new Date(message.createdAt).toISOString() : undefined,
+        scene_id: message.sceneId, scene_label: message.sceneLabel,
+      }, record);
+      changed();
+    },
     async loadHistoryTarget(seq: number, sceneId: string, refresh = false) {
       if (!Number.isSafeInteger(seq) || seq <= 0 || (!sceneId && !refresh) || disposed) return false;
       const found = () => state.items.some((item: any) => item.kind === 'message' && item.historySeq === seq && item.sceneId === sceneId);

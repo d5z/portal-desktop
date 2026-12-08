@@ -4,7 +4,7 @@ import StatusMark from '../../shared/components/react-bits/status-mark/StatusMar
 import { Icon } from '../../shared/icons/icon';
 import { SceneScheduling } from './scheduling';
 import { LocalFileLink } from '../../shared/components/local-file-link';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ActivityEntry, ChatItem, Message, ReplyWaitDiagnostics, Run } from "../models/chat";
 import { CHAT_SCENE_ACTIVITY_LABELS } from "../../../shared/types";
 import { ChatStatusRow } from './status-row';
@@ -86,8 +86,8 @@ export function HistoricalSubagentActivity({ tasks, onOpen }: { tasks: SceneTask
     <div className="run-body">{onOpen ? <SubagentActivity tasks={tasks} onOpen={onOpen} /> : <SceneScheduling tasks={tasks} hint="" />}</div>
   </details></div>;
 }
-export function ChatActivity({ run, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
-  run: Run; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
+export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false, children }: {
+  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void; children?: ReactNode;
 }) {
   const status = run.status || run.outcome || "thinking";
   const repeatError = status === 'error' && errorAlreadyShown;
@@ -96,7 +96,7 @@ export function ChatActivity({ run, showDetails = true, showProgress = true, sho
     if (superseded) return null;
     return <div className="chat-run"><ChatStatusRow
       title={`${run.label || '已停止'} · 用时 ${duration(Math.max(0, Math.floor((run.end - run.start) / 1000)))}`}
-      tone="stopped" /></div>;
+      tone="stopped" detail={sceneLabel} /></div>;
   }
   if (run.end && status === 'done' && !run.entries.length && !run.scheduling?.tasks.length) {
     if (!showDetails) return null;
@@ -107,19 +107,20 @@ export function ChatActivity({ run, showDetails = true, showProgress = true, sho
   }
   const replyWait = run.replyWait && !supersededNotice && (status === 'timeout' || (run.waitingForReply && showProgress)) ? run.replyWait : undefined;
   if (showDetails || replyWait || (onOpenSubagents && run.scheduling?.tasks.length) || (run.end && run.entries.some(entry => entry.type === 'tool' && entry.error))) {
-    return <DetailedChatActivity run={run} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait} />;
+    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait}>{children}</DetailedChatActivity>;
   }
   const attention = !superseded && !repeatError && ["error", "timeout", "stopped"].includes(status);
   const artifacts = [...new Set(run.entries.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
   const progress = !run.end && showProgress;
-  if (!attention && !progress && !artifacts.length && !run.entries.some(entry => entry.workspaceFile || entry.workspaceError)) return null;
+  if (!attention && !progress && !artifacts.length && !run.entries.some(entry => entry.workspaceFile || entry.workspaceError)) return children ?? null;
   return <div className="chat-run">
     {attention ? <ChatStatusRow title={CHAT_SCENE_ACTIVITY_LABELS[status]}
-      detail={run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : undefined)}
+      detail={[sceneLabel, run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : '')].filter(Boolean).join(' · ')}
       tone={status === 'stopped' ? 'stopped' : 'error'} />
     : progress && (status === 'queued' || status === 'waiting' || status === 'reconnecting')
-      ? <ChatStatusRow title={run.label || CHAT_SCENE_ACTIVITY_LABELS[status]} />
+      ? <ChatStatusRow title={run.label || CHAT_SCENE_ACTIVITY_LABELS[status]} detail={sceneLabel} />
     : progress && <div className="quiet-activity" data-status={status}>
+      {sceneLabel && <span className="quiet-activity-scene">{sceneLabel}</span>}
       <div className="thinking-bubble" role="status" aria-label={CHAT_SCENE_ACTIVITY_LABELS[status]}>
         <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
       </div>
@@ -129,6 +130,7 @@ export function ChatActivity({ run, showDetails = true, showProgress = true, sho
     {artifacts.length > 0 && <div className="run-artifacts" aria-label="生成的文件">
       {artifacts.map(path => <LocalFileLink key={path} path={path} card>{path.split(/[\\/]/).pop() || path}</LocalFileLink>)}
     </div>}
+    {children}
   </div>;
 }
 
@@ -148,19 +150,23 @@ const replyCheckTime = (at: number) => new Date(at).toLocaleTimeString();
 
 function DetailedChatActivity({
   run,
+  sceneLabel,
   repeatError,
   superseded,
   onOpenSubagents,
   showTrace = true,
   showDuration,
   replyWait,
+  children,
 }: {
   run: Run;
+  sceneLabel?: string;
   repeatError: boolean;
   superseded: boolean;
   showTrace?: boolean;
   showDuration: boolean;
   replyWait?: ReplyWaitDiagnostics;
+  children?: ReactNode;
   onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
 }) {
   const [open, setOpen] = useState(false),
@@ -222,7 +228,9 @@ function DetailedChatActivity({
             {settledSummary || showTrace || replyWait ? summary : run.end ? '思考过程' : run.label}
           </span>
           {!settledSummary && showElapsed && <span className="run-elapsed">{`· ${duration(Math.max(0, Math.floor(((run.end || now) - run.start) / 1000)))}`}</span>}
-          {run.autonomousOrigin && <span className="run-origin" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>}
+          {run.autonomousOrigin
+            ? <span className="run-origin" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>
+            : sceneLabel && <span className="message-scene" title={run.sceneId}>{sceneLabel}</span>}
         </span>
         <span className="run-chevron" aria-hidden="true">
           <Icon name="chat-chevron-right" />
@@ -275,6 +283,7 @@ function DetailedChatActivity({
     {artifacts.length > 0 && <div className="run-artifacts" aria-label="生成的文件">
       {artifacts.map(path => <LocalFileLink key={path} path={path} card>{path.split(/[\\/]/).pop() || path}</LocalFileLink>)}
     </div>}
+    {children}
     </div>
   );
 }

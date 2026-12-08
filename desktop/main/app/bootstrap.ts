@@ -1,3 +1,7 @@
+import { parseConnection } from '../chat/connection';
+import { HomeClient } from '../home/client';
+import type { HomeChat } from '../home/chat';
+import { layoutFloatingComposer, moveFloatingComposer, requestFloatingComposer, showComposerChat } from './floating-composer';
 import { permissionMode } from '../../shared/security';
 import { WorkNetwork } from '../portal/work-network';
 import { AgentBridge } from '../agent-bridge/registry';
@@ -45,7 +49,7 @@ import { configureLocalSession, registerLocalProtocol } from './protocol';
 import { SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
-import { bundledNpmCLI, nativeResource } from './resources';
+import { bundledNpmCLI, isPackagedClient, nativeResource } from './resources';
 import { createApplicationTray, installApplicationMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
@@ -73,7 +77,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   let updatePoll: ReturnType<typeof setInterval> | undefined;
   let stopBackgroundPoll = () => { };
   let stopResourceMonitor = () => { };
-  const errorLog = new ClientErrorLog(userData, () => [store?.connection?.token || '', store?.connection?.relaySecret || '']);
+  const errorLog = new ClientErrorLog(userData, () => [store?.savedConnection?.token || '', store?.savedConnection?.relaySecret || '']);
   const subagentNetwork = new SubagentModelNetwork(shellURL, error => errorLog.report('subagent-model', error), (url, init) => net.fetch(url as string, init));
   const mutations = new MutationQueue();
   const exclusive = mutations.run;
@@ -121,9 +125,14 @@ export function createDesktopApplication(options: DesktopOptions) {
     const { directory, binary, secretStorage, reusePreviousConfig } = configuration;
     let { startupNotice } = configuration;
     store = configuration.store;
+    const homeClient = new HomeClient(directory, secretStorage, url => shell.openExternal(url));
+    try { await homeClient.load(); }
+    catch (error) { errorLog.report('home-account', error); homeClient.desktopLoginRequired = true; }
+    if (homeClient.desktopRelinkRequired) await store.forgetConnection().catch(error => errorLog.report('home-logout-link', error));
+    store.connectionAllowed = !homeClient.desktopLoginRequired && !homeClient.authenticated;
     const townCredentials = new TownCredentials(directory, secretStorage);
     let townWarning: string | undefined;
-    try { await townCredentials.load(); } catch (error) { townWarning = errorLog.report('town-credentials', error, 'Town 凭据读取失败，请重新连接。'); }
+    try { if (homeClient.desktopRelinkRequired) await townCredentials.clear(); else await townCredentials.load(); } catch (error) { townWarning = errorLog.report('town-credentials', error, 'Town 凭据读取失败，请重新连接。'); }
     const desktopNotifications = await createDesktopNotifications({
       directory, store, errorLog,
       development: Boolean(options.development), window: () => lifecycle.window, isQuitting: () => lifecycle.quitting,
@@ -136,7 +145,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     };
     let publishPluginEvent: (topic: PluginEventTopic) => void = () => { };
     let pluginTownGeneration = 0;
-    townLive = new TownLive(() => townCredentials.token, () => townCredentials.beingId, state => {
+    townLive = new TownLive(() => store.connectionAllowed ? townCredentials.token : '', () => store.connectionAllowed ? townCredentials.beingId : '', state => {
       if (state.generation !== pluginTownGeneration) {
         pluginTownGeneration = state.generation;
         closePluginSessions();
@@ -145,7 +154,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       desktopNotifications.reset(state);
       if (lifecycle.window && !lifecycle.window.webContents.isDestroyed()) lifecycle.window.webContents.send('beings:town-live', state);
     }, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townCredentials.display, target => notifications.receive(target), reportTownRequest);
-    const town = new TownClient(() => townCredentials.token, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townLive.state.beingId || '', reportTownRequest);
+    const town = new TownClient(() => store.connectionAllowed ? townCredentials.token : '', net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townLive.state.beingId || '', reportTownRequest);
     townLive.restart();
     kitInstaller = new KitInstaller(downloadFetch, nativeResource('portal-runtime', 'python', 'python.exe'));
     portal = new PortalSupervisor(directory);
@@ -221,7 +230,8 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.bridge = agentBridge;
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
-    registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town, () => exclusive(desktopPlugins.installOfficialWork));
+    let homeChat: HomeChat | undefined;
+    registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town, () => exclusive(desktopPlugins.installOfficialWork), () => homeChat);
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () => JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
@@ -264,9 +274,31 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
       recoveryBlocked: () => portalController.recoveryBlocked, errorLog
     });
-    const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, window: () => lifecycle.window, handle, network: connectorNetwork, palette: () => appearance.palette,
+    handle('beings:floating-composer', (enabled: unknown) => {
+      if (typeof enabled !== 'boolean') throw new Error('无效的悬浮输入设置。');
+      return requestFloatingComposer(lifecycle.window, enabled);
+    });
+    handle('beings:floating-composer-layout', (expanded: unknown, height: unknown) => {
+      if (typeof expanded !== 'boolean' || typeof height !== 'number' || !Number.isSafeInteger(height)) return;
+      return layoutFloatingComposer(lifecycle.window, expanded, height);
+    });
+    handle('beings:floating-composer-move', (dx: number, dy: number) => {
+      if (Number.isSafeInteger(dx) && Number.isSafeInteger(dy)) moveFloatingComposer(lifecycle.window, dx, dy);
+    });
+    handle('beings:floating-composer-show-chat', () => showComposerChat(lifecycle.window));
+    const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, client: homeClient, logout: exclusive, clearTown: async () => { cancelTownPairing?.(); await townCredentials.clear(); },
+      connectionChanged: () => {
+        proxy.abortAll(); closePluginSessions(); approvalDialogs.cancel('settings-change');
+        townLive.restart();
+        if (!store.connectionAllowed) {
+          requestFloatingComposer(lifecycle.window, false);
+          void portal.stop().catch(error => errorLog.report('home-logout-portal', error));
+          void background.disable().catch(error => errorLog.report('home-logout-background', error));
+        }
+      }, window: () => lifecycle.window, handle, network: connectorNetwork, palette: () => appearance.palette,
       log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })) });
     home = desktopHome.home;
+    homeChat = desktopHome.chat;
     homeWeb = (args, signal) => desktopHome.webTools.execute(args, signal);
     registerShellIpc({
       handle, exclusive, directory, store, localFiles, attachmentDownloads, approvalDialogs, errorLog,
@@ -289,6 +321,24 @@ export function createDesktopApplication(options: DesktopOptions) {
       handle, exclusive, controller: portalController, snapshot,
       network: subagentNetwork, isQuitting: () => lifecycle.quitting,
       beforeSave: () => { cancelTownPairing?.(); approvalDialogs.cancel('settings-change'); },
+      prepareConnection: async input => {
+        if (!homeClient.desktopRelinkRequired) return;
+        if (!input.connectionLink?.trim()) throw new Error('请重新输入 Being 链接。');
+        await desktopHome.home.authorizeRelink(parseConnection(input.connectionLink));
+        store.connectionAllowed = true;
+        return async saved => {
+          if (!saved) { store.connectionAllowed = false; return; }
+          try { await homeClient.finishRelink(); }
+          catch (error) {
+            store.connectionAllowed = false;
+            await store.forgetConnection();
+            await Promise.allSettled([portal.stop(), background.disable()]);
+            throw error;
+          }
+          await desktopHome.home.refresh();
+          store.connectionAllowed = desktopHome.home.state.desktopAccess === 'linked';
+        };
+      },
       afterSave: async () => {
         closePluginSessions(); proxy.abortAll();
         await dshPlugins?.whenReady();
@@ -326,7 +376,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     lifecycle.openWhenReady();
     await exclusive(() => portalController.restoreStartup());
     stopBackgroundPoll = portalController.startPolling();
-    if (app.isPackaged && !process.env.PORTAL_DESKTOP_USER_DATA) {
+    if (isPackagedClient() && !process.env.PORTAL_DESKTOP_USER_DATA) {
       void updates.check();
       updatePoll = setInterval(() => { void updates.check(); }, 6 * 60 * 60 * 1000);
       updatePoll.unref();

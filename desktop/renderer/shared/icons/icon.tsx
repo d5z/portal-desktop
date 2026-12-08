@@ -189,6 +189,7 @@ const glyphs = {
   'menu-update': { viewBox: '0 0 24 24', content: (<><path d="M19 7a8 8 0 1 0 1 8M19 3v5h-5" /></>) },
   'menu-logs': { viewBox: '0 0 24 24', content: (<><path d="M6 3h9l4 4v14H6V3Zm9 0v5h4M9 12h7m-7 4h5" /></>) },
   'menu-exit': { viewBox: '0 0 24 24', content: (<><path d="M10 4H4v16h6m4-12 4 4-4 4m-6-4h12" /></>) },
+  'menu-sign-out': { viewBox: '0 0 24 24', content: (<><circle cx="9" cy="7" r="3.5" /><path d="M3 20v-1a6 6 0 0 1 9-5m2 3h7m-3-3 3 3-3 3" /></>) },
   'settings-being': { viewBox: '0 0 24 24', content: (<><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0" /></>) },
   'settings-portal': { viewBox: '0 0 24 24', content: (<><path d="M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 16h8m-4-4v4" /></>) },
   'settings-town': { viewBox: '0 0 24 24', content: (<><path d="m3 10 9-7 9 7M5 9v12h14V9m-9 12v-7h4v7" /></>) },

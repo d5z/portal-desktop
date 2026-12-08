@@ -33,7 +33,7 @@ export function RichComposer({ textareaRef, value, onChange, onKeyDown, onCompos
   const literal = !!value && format === 'auto' && (sourceDraft.current === value || hasStructuredTextSuffix(value));
   const rich = language === 'markdown' && !source && !literal;
   const change = (text: string) => {
-    restoreFocus.current = Boolean(root.current?.contains(document.activeElement));
+    restoreFocus.current = Boolean(root.current?.contains(root.current.ownerDocument.activeElement));
     sourceDraft.current = literal ? text : undefined;
     onChange(text);
   };

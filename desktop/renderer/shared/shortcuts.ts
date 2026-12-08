@@ -190,24 +190,35 @@ export function dispatchShortcuts(event: KeyboardEvent, handlers: Handlers) {
 }
 
 type KeyboardHandler = (event: KeyboardEvent) => void;
-const handlers = new Set<KeyboardHandler>();
-const dispatch = (event: KeyboardEvent) => {
-  if (event.target instanceof Element && event.target.closest('[data-shortcut-capture]')) return;
-  for (const handler of handlers) {
-    if (event.defaultPrevented) break;
-    handler(event);
+const documents = new WeakMap<Document, { handlers: Set<KeyboardHandler>; dispatch: KeyboardHandler }>();
+
+/** One dispatcher per document, including the desktop floating composer. */
+export function subscribeKeyboard(handler: KeyboardHandler, owner = document) {
+  let entry = documents.get(owner);
+  if (!entry) {
+    const handlers = new Set<KeyboardHandler>();
+    const dispatch: KeyboardHandler = event => {
+      if ((event.target as Element | null)?.closest?.('[data-shortcut-capture]')) return;
+      for (const listener of handlers) {
+        if (event.defaultPrevented) break;
+        listener(event);
+      }
+    };
+    entry = { handlers, dispatch };
+    documents.set(owner, entry);
+    owner.addEventListener('keydown', dispatch, true);
   }
-};
-/** Each isolated renderer document has one listener for application shortcuts. */
-export function subscribeKeyboard(handler: KeyboardHandler) {
-  if (!handlers.size) document.addEventListener('keydown', dispatch, true);
+  const { handlers, dispatch } = entry;
   handlers.add(handler);
   return () => {
     handlers.delete(handler);
-    if (!handlers.size) document.removeEventListener('keydown', dispatch, true);
+    if (!handlers.size) {
+      owner.removeEventListener('keydown', dispatch, true);
+      documents.delete(owner);
+    }
   };
 }
-export function useKeyboard(handler: KeyboardHandler) {
+export function useKeyboard(handler: KeyboardHandler, owner?: Document | null) {
   const handle = useEffectEvent(handler);
-  useEffect(() => subscribeKeyboard(handle), []);
+  useEffect(() => owner === null ? undefined : subscribeKeyboard(handle, owner), [owner]);
 }

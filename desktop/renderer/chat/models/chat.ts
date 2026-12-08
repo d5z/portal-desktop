@@ -48,6 +48,7 @@ export interface Message extends MessageScene {
   historyContentError?: boolean;
   persistedFrom?: "final" | "act_talk" | "partial";
   persistedStreamId?: string;
+  connectorRecords?: import('../../../shared/chat-connectors').ChatConnectorRecord[];
   /** Authoritative history content, applied after live rendering finishes. */
   persistedText?: string;
   label: string;
@@ -93,6 +94,7 @@ export interface ActivityEntry {
   totalOutputBytes?: number;
   artifactPath?: string;
   workspaceFile?: import('../../../shared/connector-resources').ConnectorImportReceipt;
+  connectorAction?: import('../../../shared/chat-connectors').ChatConnectorAction;
   workspaceError?: string;
   done?: boolean;
   error?: boolean;
@@ -223,7 +225,8 @@ export class ChatState extends Store {
   historyScope: HistoryScope = this.currentScene.sceneId && new URLSearchParams(location.search).get("scene_scope") !== "all" ? "current" : "all";
   private sbsVisibility = new Map<string, boolean>();
   private get sbsVisibilityKey() {
-    const endpoint = new URLSearchParams(location.search).get("history_scope") || location.origin;
+    const params = new URLSearchParams(location.search);
+    const endpoint = params.get("chat_cache_scope") || params.get("history_scope") || location.origin;
     return `beings:scene-sbs:${JSON.stringify([endpoint, this.currentScene.sceneId || ""])}`;
   }
   get showSbsMessages(): boolean {
@@ -292,6 +295,7 @@ export interface ChatRuntime {
   toggleSbs(): Promise<void>;
   loadSbsState(): Promise<boolean | undefined>;
   revealHistory(rows: import("../services/history-cache").HistoryMessage[]): void;
+  rememberConnectorRecord(seq: number, record: import('../../../shared/chat-connectors').ChatConnectorRecord): void;
   loadOlderHistory(before?: number): Promise<number>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   refreshHistory(): Promise<void>;
@@ -303,5 +307,6 @@ export interface RuntimeOptions {
   onSceneActivity?(activity: Record<string, import("../../../shared/types").ChatSceneActivity>): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
+  onHomeConflict?(): void;
   beforeSend?(text: string): Promise<((ok: boolean) => void) | undefined>;
 }

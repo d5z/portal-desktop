@@ -10,11 +10,23 @@ export function resolveHomeResource(value: string): URL {
     return new URL(HOME_PATH_PREFIX + value, HOME_ORIGIN);
   return new URL(value, HOME_BASE_URL + '/');
 }
+export interface HomeHeart { configured: boolean; conflicted?: boolean; origin?: string; heart_being_id?: string }
+export function matchesHomeHeart(connection: { endpoint: string; being: string } | null, heart?: HomeHeart) {
+  return !!connection && !!heart?.configured && !heart.conflicted &&
+    heart.heart_being_id === connection.being && heart.origin === new URL(connection.endpoint).origin;
+}
 /** Credential-free native Home contract. Remote viewer URLs never cross IPC. */
 export interface HomeComputer { id: string; being_profile_id: string; status: string; desired_state: string; generation: number }
 export interface HomeOperation { id: string; computer_id: string; kind: string; status: string; target_generation: number; error_code: string | null }
 export type HomeAction = 'login' | 'cancel-login' | 'initialize' | 'bind' | 'wake' | 'stop' | 'recreate' | 'open' | 'close' | 'logout';
+export const HOME_CHAT_PATH = '/v1/me/heart/chat';
+export type HomeDesktopAccess = 'legacy' | 'locked' | 'linked' | 'home';
 export interface HomeState {
+  desktopAccess?: HomeDesktopAccess;
+  relinkRequired?: boolean;
+  accountId?: string;
+  sessionVersion?: number;
+  chatBeingId?: string;
   contextVersion?: string;
   authenticated: boolean;
   authenticating: boolean;
@@ -137,6 +149,10 @@ export interface HomeConnectorTool {
   read_only: boolean; enabled: boolean; available: boolean; account_authorized: boolean; revision: number; contract_digest: string;
 }
 export interface HomeConnectorBeingAccess { enabled: boolean; revision: number; being_profile_id: string }
+export interface HomeConnectorToolChange {
+  component_id: string; connection_id: string; export: string; contract_digest: string;
+  request_id: string; expected_revision: number; being_profile_id?: string; enabled: boolean; confirm_write: boolean;
+}
 export const CONNECTOR_NETWORK_METHODS = {
   'app-detail': 'GET', 'local-kit-bundle': 'GET',
   catalog: 'GET', 'legacy-catalog': 'GET', 'local-kit-history': 'GET', 'report-local-kit-history': 'POST', installations: 'GET', installation: 'GET', detail: 'GET',
@@ -191,7 +207,7 @@ export interface HomeConnectorAPI {
   cancel(intentId: string): Promise<HomeConnectorEnableState>;
   openAuthorization(url: string): Promise<void>;
   tools(installationId: string): Promise<HomeConnectorTool[]>;
-  setTool(installationId: string, input: { component_id: string; connection_id: string; export: string; contract_digest: string; request_id: string; expected_revision: number; enabled: boolean; confirm_write: boolean }): Promise<HomeConnectorTool>;
+  setTool(installationId: string, input: HomeConnectorToolChange): Promise<HomeConnectorTool>;
   beingAccess(installationId: string): Promise<HomeConnectorBeingAccess>;
   setBeingAccess(installationId: string, enabled: boolean, expectedRevision: number): Promise<HomeConnectorBeingAccess>;
   lifecycle(installationId: string, action: 'enable' | 'disable' | 'uninstall', expectedRevision: number, requestId?: string): Promise<{ accepted: true } | { accepted: false; message: string }>;

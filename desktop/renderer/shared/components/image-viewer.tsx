@@ -11,10 +11,11 @@ export type ImageViewerNavigation = {
   renderThumbnail?(item: { src: string; name: string }): ReactNode;
   select(index: number): void;
 };
-export function ImageViewer({ src, name, onClose, actions, notice, onLoad, onError, navigation }: {
+export function ImageViewer({ src, name, onClose, actions, notice, onLoad, onError, navigation, ownerDocument = document }: {
   src?: string; name: string; onClose(): void; actions: ReactNode; notice?: ReactNode;
   onLoad?(): void; onError?(): void;
   navigation?: ImageViewerNavigation;
+  ownerDocument?: Document;
 }) {
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), image = useRef<HTMLImageElement>(null);
   const thumbnails = useRef<HTMLDivElement>(null);
@@ -142,5 +143,5 @@ export function ImageViewer({ src, name, onClose, actions, notice, onLoad, onErr
         </button>
       </div>
     </div>
-  </dialog>, document.body);
+  </dialog>, ownerDocument.body);
 }

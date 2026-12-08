@@ -1,3 +1,5 @@
+import { HOME_CHAT_PATH } from '../../shared/home';
+import type { HomeChat } from '../home/chat';
 import { connectorResourceMethods } from '../../shared/connector-resources';
 import type { WorkNetwork } from '../portal/work-network';
 import type { DshPluginManager } from '../plugins/dsh/manager';
@@ -30,10 +32,13 @@ const CHAT_ASSETS = new Set(['loom.html', 'chat.js', 'highlight.css', 'chat.css'
 export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?: PluginRegistry, downloads = new AttachmentDownloads(app.getPath('userData'), async current => {
   const result=await dialog.showOpenDialog({title:'选择附件下载位置',defaultPath:current || app.getPath('downloads'),properties:['openDirectory','createDirectory']});
   return result.canceled ? undefined : result.filePaths[0];
-}, file => shell.openPath(file), file => shell.showItemInFolder(file)), localFiles?: LocalFilePreviews, dshPlugins?: DshPluginManager, connectors?: ConnectorNetwork, subagent?: SubagentModelNetwork, shellURL: () => string = () => 'beings://desktop/', work?: WorkNetwork, town?: TownClient, installOfficialWork?: () => Promise<Response>) {
+}, file => shell.openPath(file), file => shell.showItemInFolder(file)), localFiles?: LocalFilePreviews, dshPlugins?: DshPluginManager, connectors?: ConnectorNetwork, subagent?: SubagentModelNetwork, shellURL: () => string = () => 'beings://desktop/', work?: WorkNetwork, town?: TownClient, installOfficialWork?: () => Promise<Response>, homeChat?: () => HomeChat | undefined) {
   proxy.onAttachmentUploaded = (token,endpoint,id,checksum) => downloads.bindSource(token,endpoint,id,checksum);
   protocol.handle('beings', async request => {
     const url = new URL(request.url);
+    if (url.hostname === 'chat' && url.pathname.startsWith(HOME_CHAT_PATH + '/api/')) {
+      return homeChat?.()?.handle(request) ?? new Response(null, { status: 503 });
+    }
     if (request.headers.has(pluginWorkAccessHeader)) {
       const shell = new URL(shellURL());
       const cors = { 'Access-Control-Allow-Origin': `${shell.protocol}//${shell.host}`, Vary: 'Origin', 'Cache-Control': 'no-store' };

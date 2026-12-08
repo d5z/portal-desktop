@@ -1,4 +1,5 @@
 import { connectorImport, isConnectorImportId } from '../../../shared/connector-resources';
+import { CHAT_HOME_PLACE, connectorToolResult } from '../../../shared/chat-connectors';
 import type { ActivityEntry } from './chat';
 import { localFileReference } from '../../../shared/local-file';
 
@@ -10,6 +11,7 @@ const nonnegative = (value: unknown) => { const n = finite(value); return n !== 
 const callId = (data: Payload) => [data.tool_call_id, data.tool_use_id, data.call_id, data.toolCallId, data.id]
   .find((id): id is string => typeof id === 'string' && id.length > 0);
 const homeActSuccess = /^\[being-home(?:-dev)?\] \[act ✓ 1step completed\]\s+/;
+const directHomeResult = /^\[(being-home(?:-dev)?)\]\s+(?=\{)/;
 
 function jsonObject(text: string): Payload {
   if (!text.trimStart().startsWith('{')) return {};
@@ -86,6 +88,12 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
     entry.error = true; entry.nextAction = '微信授权已失效，请到应用设置重新连接所选账户，再刷新工具。不要自动重发消息。';
   }
   if (!entry.error) {
+    const connectorName = actCommand ? actCommand.split(/\s/, 1)[0] : name;
+    const place = /^\[(being-home(?:-dev)?)\]/.exec(detail)?.[1];
+    if (connectorName && (!place || place === CHAT_HOME_PLACE) && (!actCommand || homeAct)) {
+      const raw = detail.replace(homeActSuccess, '').replace(directHomeResult, '');
+      entry.connectorAction = connectorToolResult(connectorName, [structured, raw === detail ? output : jsonObject(raw), result], raw);
+    }
     const workspaceFile = connectorImport(metadata.workspace_file ?? structured.workspace_file ?? output.workspace_file);
     if (statusCall) {
       const status = workspaceFile ?? connectorImport(structured) ?? connectorImport(metadata) ?? connectorImport(output);

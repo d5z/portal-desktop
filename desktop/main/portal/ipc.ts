@@ -10,6 +10,7 @@ import { defaultThinkingLevels } from '../../shared/subagent-model';
 export function registerPortalIpc(options: {
   handle: RegisterHandler; exclusive: Exclusive; controller: PortalController;
   snapshot(): Snapshot; beforeSave(): void; afterSave(): void | Promise<void>;
+  prepareConnection?(input: SaveSettings): Promise<((saved: boolean) => Promise<void>) | undefined>;
   network?: SubagentModelNetwork; isQuitting?(): boolean;
 }) {
   const { handle, exclusive, controller } = options;
@@ -31,8 +32,14 @@ export function registerPortalIpc(options: {
   const save = (input: SaveSettings, modelRequest?: typeof fetch) => exclusive(async () => {
     if (options.isQuitting?.()) throw new Error('客户端正在退出，请稍候。');
     if (controller.recoveryBlocked) throw new Error('Portal 升级恢复尚未完成，请点击启动 Portal 重试恢复。');
-    options.beforeSave();
-    await controller.save(input, modelRequest);
+    const complete = await options.prepareConnection?.(input);
+    let saved = false;
+    try {
+      options.beforeSave();
+      await controller.save(input, modelRequest);
+      saved = true;
+    }
+    finally { await complete?.(saved); }
     await options.afterSave();
     return options.snapshot();
   });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Connection } from '../chat/connection';
-import type { HomeAction, HomeComputer, HomeOperation, HomeState } from '../../shared/home';
+import { matchesHomeHeart, type HomeAction, type HomeComputer, type HomeHeart, type HomeOperation, type HomeState } from '../../shared/home';
 import type { HomeClient } from './client';
 import { HomeError, ticketURL } from './protocol';
 export interface HomeMe {
@@ -8,11 +8,6 @@ export interface HomeMe {
   being: { id: string; being_id: string; display_name: string; provisioning_status: string } | null;
   computer_enabled: boolean; storage: { status: string } | null;
   storage_enabled?: boolean; files_enabled?: boolean;
-}
-export interface HomeHeart { configured: boolean; conflicted?: boolean; origin?: string; heart_being_id?: string }
-export function matchesHomeHeart(connection: Connection | null, heart?: HomeHeart) {
-  return !!connection && !!heart?.configured && !heart.conflicted &&
-    heart.heart_being_id === connection.being && heart.origin === new URL(connection.endpoint).origin;
 }
 interface Viewer { open(url: string, id: string): void; close(): void }
 const json = (body = {}, key?: string): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) }, body: JSON.stringify(body) });
@@ -24,11 +19,24 @@ export class HomeService {
   private refreshFlight?: Promise<HomeState>;
   private actionFlight?: Promise<HomeState>;
   private me?: HomeMe;
+  private authorizedConnection?: { session: number; link: string };
+  private readyChat?: { session: number; beingId: string };
   beforeLogout?: () => Promise<void>;
+  clearDesktopConnection?: () => Promise<void>;
   constructor(private client: HomeClient, private viewer: Viewer, private connection: () => Connection | null,
     private publish: (state: HomeState) => void, private closeWebTools?: () => void) {}
+  private get desktopAccess() {
+    if (this.client.desktopRelinkRequired) return 'locked' as const;
+    if (this.client.authenticated && this.authorizedConnection?.session === this.client.sessionVersion &&
+        this.authorizedConnection?.link === this.connection()?.link) return 'linked' as const;
+    if (this.client.authenticated && this.readyChat?.session === this.client.sessionVersion) return 'home' as const;
+    return this.client.authenticated || this.client.desktopLoginRequired ? 'locked' as const : 'legacy' as const;
+  }
   update(patch: Partial<HomeState> = {}) {
     this.state = { ...this.state, ...patch, contextVersion: `${this.client.sessionVersion}:${this.generation}`, authenticated: this.client.authenticated, authenticating: this.client.authenticating };
+    const desktopAccess = this.desktopAccess;
+    this.state = { ...this.state, desktopAccess, relinkRequired: this.client.desktopRelinkRequired, accountId: this.client.accountId || undefined, sessionVersion: this.client.sessionVersion,
+      chatBeingId: desktopAccess === 'home' || desktopAccess === 'linked' ? this.readyChat?.beingId : undefined };
     this.publish(this.state); return this.state;
   }
   contextChanged() {
@@ -80,6 +88,8 @@ export class HomeService {
     const me = await this.client.request<HomeMe>('/v1/me'); this.current(generation); this.me = me;
     const heart = me.being ? await this.client.request<HomeHeart>('/v1/me/heart') : undefined; this.current(generation);
     const connection = this.connection();
+    this.authorizedConnection = undefined;
+    this.readyChat = undefined;
     const matched = matchesHomeHeart(connection, heart);
     let computer: HomeComputer | undefined;
     if (matched && me.computer_enabled && me.being) {
@@ -99,6 +109,8 @@ export class HomeService {
       if (['succeeded', 'failed'].includes(operation.status)) { await this.client.setPending(); pending = undefined; }
       else await this.client.setPending({ ...pending!, operation });
     }
+    if (matched && connection) this.authorizedConnection = { session: this.client.sessionVersion, link: connection.link };
+    if (heart?.configured && !heart.conflicted && me.being?.being_id) this.readyChat = { session: this.client.sessionVersion, beingId: me.being.being_id };
     return this.update({ username: me.username || undefined, beingName: me.being?.display_name,
       needsInitialization: !me.being, binding: !connection ? 'no-connection' : matched ? 'matched' : heart?.configured ? 'mismatch' : 'missing',
       enabled: me.computer_enabled, browserReady: browser?.ready === true, storageReady: me.storage?.status === 'ready', computer, operation,
@@ -112,7 +124,12 @@ export class HomeService {
       this.closeWebTools?.();
       this.generation++; this.viewer.close(); this.me = undefined; this.refreshFlight = undefined; this.actionFlight = undefined;
       this.state = { authenticated: false, authenticating: false, viewer: 'closed' };
-      return Promise.resolve(this.beforeLogout?.()).then(() => this.client.logout()).then(() => this.update()).catch(error => this.update({ error: error.message }));
+      this.authorizedConnection = undefined; this.readyChat = undefined;
+      return Promise.resolve(this.beforeLogout?.()).catch(() => {}).then(() => {
+        const logout = this.client.logout();
+        this.update();
+        return Promise.all([logout, this.clearDesktopConnection?.()]);
+      }).then(() => this.update()).catch(error => this.update({ error: error.message }));
     }
     if (this.actionFlight) return Promise.resolve(this.state);
     const generation = this.generation, viewIntent = this.viewIntent;
@@ -123,6 +140,11 @@ export class HomeService {
     this.actionFlight = flight;
     void flight.finally(() => { if (this.actionFlight === flight) this.actionFlight = undefined; });
     return flight;
+  }
+  async authorizeRelink(connection: Connection) {
+    if (!this.client.authenticated) throw new Error('请先登录 Being Home。');
+    const heart = await this.client.request<HomeHeart>('/v1/me/heart');
+    if (!matchesHomeHeart(connection, heart)) throw new Error('该 Being 链接与当前 Home 账号关联的 Being 不一致。');
   }
   private async perform(action: HomeAction, generation: number, initialViewIntent: number): Promise<HomeState> {
     this.update({ error: undefined });

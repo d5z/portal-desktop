@@ -26,6 +26,8 @@ export class HomeClient {
   cancelRequests() { this.requestGeneration++; for (const request of this.requests) request.abort(); this.requests.clear(); }
   constructor(private directory: string, private storage: SecretStorage,
     private openExternal: (url: string) => Promise<void>, private fetcher: typeof fetch = fetch) {}
+  desktopLoginRequired = false;
+  desktopRelinkRequired = false;
   get authenticated() { return !!this.saved; }
   get scopes() { return this.saved?.tokens.scopes || []; }
   get accountId() { return this.saved?.tokens.subject || ''; }
@@ -34,11 +36,17 @@ export class HomeClient {
   get authenticating() { return !!this.cancelAuth; }
   private get file() { return path.join(this.directory, HOME_DEV ? 'home-session-dev.json' : 'home-session.json'); }
   async load() {
+    const marker = await readFile(this.file + '.desktop-login', 'utf8').catch(error => {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return '';
+    });
+    this.desktopLoginRequired = !!marker;
+    this.desktopRelinkRequired = marker === 'signed-out' || marker === 'relink';
     try {
       const raw = JSON.parse(await readFile(this.file, 'utf8'));
       const saved = JSON.parse(this.storage.decryptString(Buffer.from(raw.credential, 'base64')));
-      if (saved.version !== 1 || !saved.tokens?.access || !saved.tokens?.refresh || !Number.isFinite(saved.tokens.expires)) throw new Error();
-      this.saved = saved;
+      if (saved.version !== 1 || !saved.tokens?.access || !saved.tokens?.refresh || typeof saved.tokens.subject !== 'string' || !saved.tokens.subject || !Number.isFinite(saved.tokens.expires)) throw new Error();
+      if (marker !== 'signed-out') { this.saved = saved; this.desktopLoginRequired = true; }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('无法读取 Home 登录信息，请重新连接。');
     }
@@ -182,7 +190,7 @@ export class HomeClient {
       const url = homeURL(config.authorization_endpoint);
       if (url.pathname !== HOME_PATH_PREFIX + '/oidc/oauth2/auth') throw new Error('Home 登录入口无效。');
       url.search = new URLSearchParams({ client_id: HOME_CLIENT, response_type: 'code', redirect_uri: HOME_CALLBACK,
-        scope: config.scope, audience: config.audience, state, nonce, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' }).toString();
+        scope: config.scope, audience: config.audience, state, nonce, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...(this.desktopLoginRequired ? { prompt: 'login' } : {}) }).toString();
       if (generation !== this.generation) throw new Error('登录已取消。');
       await this.openExternal(url.href);
       const code = await callback;
@@ -193,7 +201,12 @@ export class HomeClient {
       const keys = await this.raw<{ keys: JsonWebKey[] }>(homeURL(discovery.jwks_uri).href, { signal: request.signal });
       const subject = verifyIdentityToken(result.id_token || '', keys, nonce);
       if (generation !== this.generation) throw new Error('登录已取消。');
-      this.saved = { version: 1, tokens: this.tokens(result, subject) }; await this.persist();
+      this.saved = { version: 1, tokens: this.tokens(result, subject) };
+      try {
+        await this.persist();
+        await writeFile(this.file + '.desktop-login', this.desktopRelinkRequired ? 'relink' : 'required', { mode: 0o600 });
+        this.desktopLoginRequired = true;
+      } catch (error) { this.saved = undefined; throw error; }
     } catch (error) {
       if (request.signal.aborted) throw new Error('登录已取消。');
       throw error;
@@ -202,9 +215,17 @@ export class HomeClient {
       if (this.cancelAuth === cancel) this.cancelAuth = undefined; changed();
     }
   }
+  async finishRelink() {
+    await writeFile(this.file + '.desktop-login', 'required', { mode: 0o600 });
+    this.desktopRelinkRequired = false;
+  }
   async logout() {
     this.cancelLogin(); this.cancelRequests(); this.generation++;
     const tokens = this.saved?.tokens; this.saved = undefined;
+    this.desktopLoginRequired = true;
+    this.desktopRelinkRequired = true;
+    await mkdir(this.directory, { recursive: true });
+    await writeFile(this.file + '.desktop-login', 'signed-out', { mode: 0o600 });
     await this.persist();
     if (!tokens) return;
     const results = await Promise.allSettled([['access_token', tokens.access], ['refresh_token', tokens.refresh]].map(async ([hint, token]) => {

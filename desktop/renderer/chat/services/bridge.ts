@@ -1,7 +1,7 @@
 import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from "../models/chat";
 import type { HistoryScope } from "../models/scenes";
-import type { ChatEditCommand } from "../../../shared/types";
+import type { ChatEditCommand, FloatingComposerPlacement } from "../../../shared/types";
 import { validChatHistoryLimit } from '../../../shared/chat-history';
 import { connectorContextChanged } from '../../../shared/connector-resources';
 import { HistoryCache } from './history-cache';
@@ -12,6 +12,7 @@ import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
 import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
 import { appendComposerDraft } from '../models/composer-commands';
+import type { ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
@@ -32,6 +33,26 @@ export function createChatBridge(state: ChatState) {
   const waiting = new Map<string, () => void>();
   const edits = new Map<string, (ok: boolean) => void>();
   const subagentEnables = new Map<string, (ok: boolean) => void>();
+  const connectorRequests = new Map<string, (card?: ChatConnectorCardState | null) => void>();
+  const connectorEvents = new EventTarget();
+  const subscribeConnectorCards = (listener: () => void) => {
+    connectorEvents.addEventListener('refresh', listener);
+    return () => connectorEvents.removeEventListener('refresh', listener);
+  };
+  function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation): Promise<ChatConnectorCardState | null | undefined> {
+    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(null);
+    const id = crypto.randomUUID();
+    return new Promise(resolve => {
+      const finish = (card?: ChatConnectorCardState | null) => {
+        clearTimeout(timer);
+        connectorRequests.delete(id);
+        resolve(card);
+      };
+      const timer = setTimeout(finish, 90_000);
+      connectorRequests.set(id, finish);
+      send({ type: 'beings:chat-connector', id, action, operation, sceneId: state.currentScene.sceneId ?? '' });
+    });
+  }
   const questionReplies = new Map<string, (error?: string) => void>();
   function answerQuestion(itemId: string, questionId: string, action: string, answer?: string) {
     return new Promise<void>((resolve, reject) => {
@@ -126,6 +147,8 @@ export function createChatBridge(state: ChatState) {
   function start(
     runtime: ChatRuntime,
     ui: {
+      floatingComposer?(name: string | null): void;
+      floatingComposerPlacement?(placement: FloatingComposerPlacement): void;
       panel(value: ChatPanel, returnToSettings?: boolean): void;
       theme(value: "light" | "dark"): void;
       reading(value: number): void;
@@ -168,6 +191,21 @@ export function createChatBridge(state: ChatState) {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       switch (data.type) {
+        case 'beings:chat-connector-result':
+          if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data.card);
+          return;
+        case 'beings:chat-connector-refresh':
+          if (data.revision === revision) connectorEvents.dispatchEvent(new Event('refresh'));
+          return;
+        case 'beings:floating-composer-open':
+          if (data.revision === revision && typeof data.name === 'string' && /^portal-composer-[a-f0-9-]{36}$/.test(data.name)) ui.floatingComposer?.(data.name);
+          return;
+        case 'beings:floating-composer-placement':
+          if (data.revision === revision && data.placement) ui.floatingComposerPlacement?.(data.placement);
+          return;
+        case 'beings:floating-composer-close':
+          ui.floatingComposer?.(null);
+          return;
         case 'beings:focus-chat-composer':
           if (data.revision === revision && document.activeElement === document.body) ui.focus();
           return;
@@ -176,7 +214,7 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
-          activityCache ||= new HistoryCache(historyEndpoint);
+          activityCache ||= new HistoryCache(new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint);
           void localActivityHistory(activityCache, state).then(
             rows => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, rows, ok: true }); },
             () => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, ok: false }); },
@@ -421,6 +459,8 @@ export function createChatBridge(state: ChatState) {
     loadWorkTitles,
     answerQuestion,
     enableSubagent,
+    connectorCard,
+    subscribeConnectorCards,
     onSbs,
     beforeSend,
     start,
@@ -437,6 +477,7 @@ export function createChatBridge(state: ChatState) {
       questionReplies.forEach(finish => finish('对话已关闭。'));
       subagentEnables.forEach(finish => finish(false));
       subagentEnables.clear();
+      connectorRequests.forEach(finish => finish());
     },
   };
 }

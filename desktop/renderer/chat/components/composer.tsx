@@ -9,8 +9,8 @@ import { canUseComposerCommand, composerCommandQuery, insertComposerCommand, mat
 import { workDraftLink } from '../../shared/lib/navigation';
 
 /** Keep keystrokes out of the history render path; send always reads the live draft. */
-export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWorkTitles, ...props }: Omit<RichComposerProps, 'value' | 'onChange'> & {
-  state: ChatState; onExamples?: () => void; queueEdit?: { text: string; onChange: (text: string) => void };
+export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWorkTitles, syncDraft = false, ...props }: Omit<RichComposerProps, 'value' | 'onChange'> & {
+  state: ChatState; syncDraft?: boolean; onExamples?: () => void; queueEdit?: { text: string; onChange: (text: string) => void };
   loadWorkTitles?: (refresh: boolean) => Promise<Record<string, string>>;
 }) {
   useModel(state);
@@ -61,13 +61,14 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
   useLayoutEffect(() => {
     const element = menu.current;
     if (!open || !element) return;
-    const viewport = window.visualViewport;
+    const view = element.ownerDocument.defaultView!;
+    const viewport = view.visualViewport;
     const position = () => {
       // Mobile keyboards shrink the visual viewport without changing dvh.
       const anchor = element.offsetParent;
       const bottom = (anchor ? anchor.getBoundingClientRect().top + anchor.clientTop : 0) + element.offsetTop + element.offsetHeight;
       const available = bottom - (viewport?.offsetTop || 0) - 8;
-      element.style.setProperty('--composer-menu-height', `${Math.max(0, Math.min(available, (viewport?.height || innerHeight) / 2))}px`);
+      element.style.setProperty('--composer-menu-height', `${Math.max(0, Math.min(available, (viewport?.height || view.innerHeight) / 2))}px`);
       const selected = element.querySelector<HTMLElement>('[aria-selected=true]');
       if (!selected) return;
       const bounds = element.getBoundingClientRect(), option = selected.getBoundingClientRect();
@@ -76,18 +77,18 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
       else if (option.bottom > bounds.bottom) element.scrollTop += option.bottom - bounds.bottom;
     };
     let frame = 0;
-    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(position); };
+    const schedule = () => { view.cancelAnimationFrame(frame); frame = view.requestAnimationFrame(position); };
     const observer = new ResizeObserver(schedule);
     for (const anchor of [element.offsetParent, root.current?.closest('#input-area'), root.current?.closest('.chat-root')]) {
       if (anchor) observer.observe(anchor);
     }
     position();
-    window.addEventListener('resize', schedule);
+    view.addEventListener('resize', schedule);
     viewport?.addEventListener('resize', schedule);
     viewport?.addEventListener('scroll', schedule);
     return () => {
-      cancelAnimationFrame(frame); observer.disconnect();
-      window.removeEventListener('resize', schedule);
+      view.cancelAnimationFrame(frame); observer.disconnect();
+      view.removeEventListener('resize', schedule);
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
     };
@@ -132,7 +133,7 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
         state.draft = value;
         setSelected(0); setDismissed(null);
         // The surrounding send/stop and queue controls only depend on emptiness.
-        if (hadText !== Boolean(value.trim())) state.changed();
+        if (syncDraft || hadText !== Boolean(value.trim())) state.changed();
         else redraw();
       }} />
   </div>;
