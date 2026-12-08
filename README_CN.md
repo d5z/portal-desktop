@@ -147,7 +147,7 @@ npm run test:browser
 
 完整流程使用隔离的配置目录、本地服务 fixture 和真实 Portal，生成 `test-results/` 报告；macOS 本地流程还可能注册临时 LaunchAgent。Electron E2E 会打开测试窗口，同一时间只允许一个测试实例，结束后清理自身进程。测试不使用真实 Being 凭据或向真实 Town 发消息。
 
-应用源码和版本 Tag 只在 GitHub 维护。[独立 GitLab 发布仓库](http://git.d5techs.com.cn/Beings/beings-desktop) 保存 CI 脚本，检查 GitHub Tag 并临时拉取固定源码提交构建；GitHub 不运行 Actions。平台 Runner、Mac 公证和私有 OSS 上传适配器已预留，配置前默认关闭。接入见 [发布说明](desktop/RELEASING.md)，验证范围见 [测试说明](desktop/TESTING.md)。客户端更新器目前仍使用 GitHub Release，OSS 下载源接入是独立的待办。
+[CI 工作流](.github/workflows/desktop-tests.yml) 运行 macOS / Windows 检查并上传报告，只有版本 tag 触发分发包构建；Mac 发布还会实际挂载并验证签名 DMG、复制后的应用及配套 ZIP 升级预检。托管 runner 跳过真实登录服务测试；配置存在不代表所有平台都已验收。具体记录见 [测试说明](desktop/TESTING.md)。
 
 ### 仓库结构
 
@@ -161,6 +161,7 @@ heart-portal/      Rust Portal 固定提交子模块（构建不自动更新源�
 scripts/           资源准备、构建、测试与发布脚本
 tests/             客户端单元测试与集成测试
 resources/         品牌资源、上游许可及本地构建产物
+.github/workflows/ CI 与发布流程
 loom.html          React 聊天页挂载入口
 ```
 

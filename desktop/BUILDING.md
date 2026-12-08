@@ -84,7 +84,7 @@ npm run make
 | make / macOS DMG | `out/make/Portal Desktop-<version>-<arch>.dmg` |
 | make / Windows Setup | `out/make/nsis/portal-desktop-<version>-windows-x64-Setup.exe` |
 
-DMG 和 ZIP 均含完整客户端和内置 Portal；macOS 的 DMG 用于拖拽安装，ZIP 用于客户端内升级。不要只拷贝 Windows 的单个 exe 或 macOS `.app` 中的单个可执行文件。当前没有 MSI、AppImage、deb/rpm。GitLab CI 为 macOS arm64、macOS x64 和 Windows x64 预留独立原生构建 Runner；启用构建后，三组全部验证通过才汇总候选包，再由私有适配器上传 OSS，不发布 GitHub Release。Tag 双向同步和 Runner 接入见 [RELEASING.md](RELEASING.md)。
+DMG 和 ZIP 均含完整客户端和内置 Portal；macOS 的 DMG 用于拖拽安装，ZIP 用于客户端内升级。不要只拷贝 Windows 的单个 exe 或 macOS `.app` 中的单个可执行文件。当前没有 MSI、AppImage、deb/rpm。版本标签触发 macOS arm64、macOS x64 和 Windows x64 三组配套构建，全部验证通过后才发布 GitHub Release。两个 Mac 架构分别使用 `macos-14` 和 `macos-15-intel` runner，Electron 与 Rust Portal 均在对应架构上编译、签名和验证。
 
 发布文件按架构命名：`portal-desktop-<version>-macos-arm64.dmg` / `.zip` 和
 `portal-desktop-<version>-macos-x64.dmg` / `.zip`，并分别附带 `runtime-bundle-macos-<arch>.json`。
@@ -104,7 +104,7 @@ macOS 签发与 [Portal 源仓](https://github.com/d5z/heart-portal/blob/main/sc
 
 DMG 完成后由同一 Developer ID 签名并添加安全时间戳，标识为 `town.beings.portal-desktop.dmg`；其内部应用保持原签名。`test:macos-package` 实际挂载只读 DMG，检查 Applications 快捷方式、复制安装后的签名，以及 DMG 与 ZIP 的应用一致性。
 
-本地 `make` 不自动提交 Apple 公证请求；签名通过不代表已通过新 Mac 的 Gatekeeper 下载安装验收。GitLab 正式构建要求接入私有公证适配器，完成最终 ZIP/DMG 后再验证和计算摘要，见 [RELEASING.md](RELEASING.md)。Windows Authenticode 尚未配置。
+与源仓当前策略一致，公证暂缓，不自动提交 Apple 公证请求；签名通过不代表已通过新 Mac 的 Gatekeeper 下载安装验收。Windows Authenticode 尚未配置。
 
 ```bash
 npm run make
@@ -113,7 +113,7 @@ npm run test:macos-package
 
 完整升级验收使用 `npm run test:macos-upgrade`，需要已登录图形会话的 Mac、上述签发证书及实际签名 DMG 和 ZIP。先退出日常客户端；测试会拒绝并行启动另一份客户端。自定义构建输出目录时，同时为构建和测试设置 `PORTAL_DESKTOP_PACKAGE_OUT`。测试基线、配置保留及自动启动范围见 [UPDATING.md](UPDATING.md#验证)。
 
-正式签名在内部 GitLab 的专用 Mac Runner 上执行。私钥保留在专用 Keychain，使用 `PORTAL_DESKTOP_MAC_KEYCHAIN` 指定；公证配置通过限定构建环境的 GitLab 私有变量提供。GitHub 不接收发布凭据。不要将私钥、P12 或密码提交到源码或构建产物。
+GitHub 发布任务使用与 Portal 源仓同名的 `APPLE_CERTIFICATE_BASE64` 和 `APPLE_CERTIFICATE_PASSWORD` Secrets，在临时钥匙串导入证书，并在结束时清理。仓库之间的 Secrets 不会自动共享；维护者需在客户端仓库单独配置这两个 Secret。不要将私钥、P12 或密码提交到源码。
 
 没有发布证书的贡献者可显式使用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 npm run package` 构建仅供本地测试的 ad hoc 应用。PR CI 使用这种模式，不发布分发包；版本 tag 禁止该模式，正式安装器也拒绝这种签名。
 
@@ -163,6 +163,6 @@ npm run make
 
 静态类型检查：`npm run typecheck`。完整测试及覆盖边界见 [TESTING.md](TESTING.md)。`npm run test:all` 会构建 package，但本地不会顺带生成 make 分发包；发布前还需执行 `npm run make`。
 
-测试和发布由独立 GitLab 发布仓库维护，构建时临时拉取本 GitHub 仓库的固定版本。只有 GitHub Tag 通过 main 主线和版本校验后才可进入三平台正式构建。Mac 的 DMG 和 ZIP 必须共同通过 test:macos-package，正式构建还验证公证票据及升级流程。机器、私有变量和 OSS 适配器入口见 [RELEASING.md](RELEASING.md)。Windows 原生后台任务、睡眠唤醒以及其他平台仍需实机验收。
+Push / PR 的 GitHub Actions 在 macOS arm64、macOS x64 和 Windows x64 运行测试并上传测试报告（保存 14 天）。只有版本 tag 触发分发包构建和 Release 发布；每个 Mac 架构的 DMG 和 ZIP 必须共同通过 `test:macos-package`。托管 runner 跳过真实登录服务测试；可通过手动 `native_background` job 使用专用已登录 Mac runner。Windows 原生后台任务、睡眠唤醒以及其他平台仍需实机验收。
 
 每次交付记录客户端 commit、桌面版本、Portal commit、平台/架构和验证范围。更新桌面版本使用 `npm version <新版本> --no-git-tag-version` 同步 `package.json` / lockfile，然后重新构建；不要只改原网页的 `VERSION`。依赖风险应以交付时重新执行的 `npm audit` 为准，README 中的历史构建记录不代表永久无漏洞。

@@ -1,0 +1,131 @@
+name: Desktop and Portal tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      native_background:
+        description: '同时在专用已登录的 Mac runner（beings-test）测试真实后台服务'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Client + Rust Portal (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 120 || matrix.os == 'macos-15-intel' && 60 || 40 }}
+    defaults:
+      run:
+        working-directory: client
+    env:
+      # Hosted runners do not guarantee an interactive login/session manager.
+      # Real launchd lifecycle remains enabled by default for local Mac runs.
+      PORTAL_DESKTOP_TEST_BACKGROUND: '0'
+      # Fork PRs have no signing key. These packages are test-only and never published.
+      PORTAL_DESKTOP_MAC_LOCAL_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Check Rust toolchain
+        run: rustup show
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Cache patched Windows Node build
+        id: task-node-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            client/output/node-*/node.exe
+            client/output/node-*/node.sha256
+          key: windows-task-node-${{ hashFiles('client/scripts/portal-runtime/lock.json', 'client/scripts/portal-runtime/libuv-appcontainer.patch', 'client/scripts/portal-runtime/build-windows-node.mjs') }}
+      - name: Initialize native Windows test services
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 2
+        run: |
+          # Hosted images can cold-start CIM/Task Scheduler for over 30 seconds.
+          # Prepare those real services once; production command deadlines and
+          # native test assertions remain unchanged. These queries are read-only.
+          $ErrorActionPreference = 'Stop'
+          $env:PSModulePath = "$PSHOME\Modules"
+          Get-CimInstance Win32_OperatingSystem | Out-Null
+          Get-ScheduledTask | Out-Null
+      - name: Run complete suite
+        run: npm run test:all
+      - name: Save completed Windows Node build
+        if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            client/output/node-*/node.exe
+            client/output/node-*/node.sha256
+          key: ${{ steps.task-node-cache.outputs.cache-primary-key }}
+      - name: Publish test summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f test-results/summary.md ]; then
+            cat test-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload logs, JUnit, traces and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}
+          path: client/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  native-background:
+    name: Native macOS login service lifecycle
+    if: github.event_name == 'workflow_dispatch' && inputs.native_background
+    runs-on: [self-hosted, macOS, beings-test]
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: client
+    env:
+      PORTAL_DESKTOP_TEST_BACKGROUND: '1'
+      PORTAL_DESKTOP_MAC_LOCAL_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run package
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-native-macos
+          path: client/test-results/
+          retention-days: 14

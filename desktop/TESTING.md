@@ -77,11 +77,9 @@ Windows 的离线升级、坏引擎回滚与独立 Portal 接管另用 PowerShel
 
 ## CI 接入
 
-CI 配置位于独立 GitLab 发布仓库，GitHub 只维护应用源码和版本 Tag，不运行 Actions。GitLab 临时检出已校验的 GitHub 源码 SHA 后运行源码仓库中的测试；CI 仓库本身不维护第二份应用源码。接入步骤见 [RELEASING.md](RELEASING.md)。
+`.github/workflows/desktop-tests.yml` 在分支 push、PR 和手动运行时执行 macOS arm64、macOS x64 和 Windows x64 矩阵。每个平台运行 `test:all`，包括客户端单元测试、Rust、原生 Portal 和 Electron 回归。事项专项覆盖内置事项、目录授权、备用派发、官方插件安装、接管和交付。普通 CI 的 macOS 包使用本地测试签名。
 
-GitHub 版本 Tag 先验证 main 主线提交及 package/lockfile 版本。开启 RELEASE_BUILD_ENABLED 后，GitLab 执行 make、完整测试、公证适配器和 Mac DMG／ZIP 安装及替换、Windows 上一正式版 NSIS 升级。Portal 源码由客户端仓库的子模块引用锁定。实际签名和公证仍需内部 Runner 及凭据。
-
-Tag 协调、源码检出和私有上传适配器的测试保存在 GitLab 发布仓库，使用历史独立的临时 Git 仓库验证，不写入真实远端。
+版本 tag 触发 `.github/workflows/release.yml`，执行类型检查、整套 Vitest、备用派发和官方事项插件安装专项，并验证原生 Portal 和包内运行时、macOS 签名 DMG／ZIP 安装及替换、Windows 原生服务回滚和上一正式版 NSIS 升级。Portal 源码由客户端仓库的子模块引用锁定。
 
 `tests/release-assets.test.ts` 验证三组发布资产、各自的校验摘要，以及 Intel 产物缺失、
 架构错配、引擎损坏和任一 Mac 架构的 DMG/ZIP 缺失或重复时拒绝发布。
@@ -89,7 +87,7 @@ Tag 协调、源码检出和私有上传适配器的测试保存在 GitLab 发�
 
 托管 runner 设置 `PORTAL_DESKTOP_TEST_BACKGROUND=0`，报告中显示 **SKIPPED**；普通 Portal 子进程、真实 Relay/工具调用及 Rust 测试仍执行。不能把这个结果当成登录自启验收。
 
-正式 Mac Runner 需在已登录图形会话的用户下运行 GitLab Runner，正式构建启用真实后台服务测试；普通测试默认跳过该部分。不要把未经信任的分支放到持有发布凭据或日常办公数据的 Runner 执行。Runner 尚需维护者配置，YAML 存在本身不代表云端已运行成功。
+若需要 CI 自动验收真实 macOS 后台服务，准备专用测试 Mac，在已登录图形会话的用户下运行 GitHub runner，并添加 `beings-test` 标签。手动运行 workflow 时勾选 `native_background`，专用 runner 会构建客户端并以 `test:e2e` 验证真实登录服务。不要把未经信任的分支放到日常办公机器上的自托管 runner 执行。该 runner 尚未由本项目自动配置，工作流配置本身不代表云端已经运行成功。
 
 ## 报告与隔离
 
