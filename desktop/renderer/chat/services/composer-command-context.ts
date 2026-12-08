@@ -12,23 +12,20 @@ const end = '\n[/客户端斜杠功能上下文]';
 const workSupplementInstructions = '如本轮确实需要补充目标、验收条件或交付格式，读取相关记录后，把需要的内容写入 @work run 的可选 instruction 字段。';
 const workLaunchInstructions = `${workDispatchReply}收到 starting 就回复「正在启动」。派发超时先用 @work status <work_id> 查原派发；未确认时报告当前状态，确认未接收后可以重试。重试沿用原任务和派发请求（有 dispatch_id 就复用），避免重复派发。上一轮执行已经结束且用户明确要求在原任务开新一轮时，保留 item_id，以 after- 加上一轮 run ID（非字母数字和连字符换成连字符，ID 部分取末 70 字符）作为新的 request_id，再用 @work run 传本轮 instruction。`;
 const workResultInstructions = [
-  '在同一 Being 对话按标题或派发记录定位任务，用 @work results <work_id> [<work_id> ...] 读取最新状态和回执。用户说「这几项」时，只查刚才开工回执中的对应任务。用户要查全部或对话里没有可定位的任务时，再用 @work results。',
-  '用 @work progress 读取本对话中创建和编排的目标、各项任务状态、待处理决定和交付摘要，单项详情再查任务和回执。',
-  '用户询问各项目有哪些待审核或已阻塞的任务时，用 @work attention 查询当前 Being 的跨项目待处理列表，按需读取具体任务，给出带任务链接的建议。',
-  '每项结果都带可点击的任务标题。只把回执中的 files[].path 作为本轮交付链接，路径含空格或括号时用 Markdown 尖括号包裹。目录里提前出现的文件可能仍在修改，用户明确想看草稿时再单独提供。续聊进行中时，历史回执只作参考。',
-  'pendingDecisions 与客户端待决策提示来自同一记录。有记录时说明对应执行器和原因；checkOnly 表示先核对原运行，避免重复派发。',
-  '有需要时从 goalRevision、planVersion 和 deliveryVersion 核对版本。',
+  '已知任务时逐项用 portal_client 的 task.get（或 @work <work_id>）读摘要。用户说「这几项」时，只查刚才回执里的任务。需要看当前对话有哪些事待处理时用 task.attention；用户明确查询整个 Being 时才传 scope: "all"。',
+  '按需用 run.list 查执行、delivery.for-task 和 delivery.get 查交付、run.history 查指定运行日志。需要续读时沿用当前操作和资源 ID，把 next_cursor 传为 cursor。',
+  '每项结果都带可点击的任务标题。只把交付的 file 记录中的 path 作为本轮交付链接，路径含空格或括号时用 Markdown 尖括号包裹。续聊进行中时，历史回执只作参考。',
 ].join(' ');
 const workReplyInstructions = '请用日常中文直接回答用户，只说任务现在怎么样、做出了什么、哪里需要用户决定。状态用面板里的中文名称，引用用可点击的任务标题和简短文件名。用户只要开工通知或简单结果时，每项用一两句话回答。命令、内部字段、任务 ID、运行编号、原始日志、校验码和长路径留在工具里，除非用户明确想看技术细节。';
 const workCloseInstructions = '执行成功进入待审核。派发和执行均结束后才可结案。用户确认结案后，用 @work artifact {item_id,value} 登记交付物（填 files 中的 source 或项目原路径）。通过 @work <work_id> 读回任务字段，有交付回执时用 @work accept 提交 item_id、已核对的 resultId 和 expectedVersion，读回验收结果。没有执行回执的手动任务用 @work update 提交 item_id 和 stage:"done"。';
 const workStageInstructions = {
   backlog: () => '根据当前任务说明梳理目标、规格和可验证的验收标准。列出需要我确认的空白，并给出建议。保持原任务内容和状态，等我确认后再修改。',
   todo: () => '查看待办信息，指出开工前需要补齐的字段。等我明确要求开工后再派发。',
-  in_progress: (id: string) => `用 @work status ${id} 核对派发和实际运行。结合 activeRun 和对应会话说明已完成的步骤、当前进展及待处理项。尚未开始或无法核实就说明实际情况，历史交付仅作参考。`,
-  review: (id: string) => `用 @work results ${id} 定位最新交付，并用 @work result <result_id> 读取对应回执和归档文件。结合该次交付的 planVersion、goalRevision 和任务验收标准实际核验，提示现行要求是否有变化。逐项说明通过、未通过或无法核验，并列出证据、差距和结案或补改建议。缺少验收标准或可核验交付时，说明待补内容。只做评估，保留任务状态、执行会话和文件，等我确认下一步。`,
-  blocked: (id: string) => `先用 @work status ${id} 核对原派发，再用 @work results ${id} 查看 pendingDecisions 和最近回执。区分回执未确认、运行失败和缺少前置条件，说明证据和恢复建议。等我确认再重试或改状态。`,
-  done: (id: string) => `按 acceptedDeliveryVersion 找到已验收的交付版本，用 @work result <result_id> 读取归档并总结成果、文件和遗留项。历史任务没有结案版本时，用 @work results ${id} 查已有记录并注明。保持结案状态。`,
-  cancelled: (id: string) => `用 @work results ${id} 查看最后一轮，结合任务动态说明取消前的进展、可保留的产物和已记录的原因。不推测取消原因，保持已取消状态。`,
+  in_progress: (id: string) => `需要核对派发时用 @work status ${id}；需要执行细节时对该任务用 run.list 和对应的 run.history。说明进展和待处理项。`,
+  review: () => '从摘要定位交付 ID，用 delivery.get 读取，按 task.get 的 requirements 取当前验收要求。核对 plan_version、goal_revision 和实际文件。逐项说明通过、未通过或无法核验，并列出证据和差距。只做评估，等我确认下一步。',
+  blocked: (id: string) => `回执未确认时用 @work status ${id}，需要失败证据时用 run.list 或对应的 run.history。说明原因和恢复建议，等我确认再重试或改状态。`,
+  done: () => '按摘要里的已验收交付 ID 用 delivery.get 读取归档。历史任务没有结案版本时用 delivery.for-task 查已有记录。保持结案状态。',
+  cancelled: () => '按需用 run.list 查最后一轮，结合所选运行的日志说明取消前的进展、产物和已记录的原因。保持已取消状态。',
 } satisfies Record<WorkStage, (id: string) => string>;
 export function stripComposerCommandContext(text: string): string {
   return text.replace(/\n\n\[客户端斜杠功能上下文\]\n[\s\S]*?\n\[\/客户端斜杠功能上下文\]/g, '');
@@ -62,25 +59,25 @@ function scopedWorkInstructions(text: string, sceneId?: string) {
     switch (reference.kind) {
       case 'run': {
         const request = JSON.stringify({ item_id: id, scene_id: sceneId || '<当前场景 ID>', request_id: reference.value });
-        instructions.push(`先用 @work ${id} 读最新任务和要求。来自待办的安排请求应在任务仍为待办、用户要求开工时用 @work run ${request} 派发。状态已变化时先报告最新状态。保留任务执行器；未指定时用 @work agents 选可用执行器，优先项目默认，并在请求中加 executor。${workDispatchReply}收到 starting 就回复「正在启动」。超时或启动回执未确认时，先用 @work status ${id} 查原派发；确认未接收才可重试，沿用同一 request_id。`);
+        instructions.push(`先用 @work ${id} 读任务摘要，需要要求原文时用 task.get 的 requirements。来自待办的安排请求应在任务仍为待办、用户要求开工时用 @work run ${request} 派发。状态已变化时先报告最新状态。保留任务执行器；未指定时用 @work agents 选可用执行器，优先项目默认，并在请求中加 executor。${workDispatchReply}收到 starting 就回复「正在启动」。超时或启动回执未确认时，先用 @work status ${id} 查原派发；确认未接收才可重试，沿用同一 request_id。`);
         break;
       }
       case 'accept':
-        instructions.push(`用户已验收任务 ${id} 的交付回执 ${reference.value}。用 @work results ${id} 和 @work ${id} 核对最新回执、待审核状态及验收要求。状态或交付版本已变化就说明变化，保留原状态。仍为这次交付才用 @work accept 提交 item_id、resultId:${JSON.stringify(reference.value)} 和核对时的 expectedVersion，读回结果再报告。`);
+        instructions.push(`用户已验收任务 ${id} 的交付回执 ${reference.value}。先用 @work ${id} 核对待审核状态、交付 ID 和 plan_version，必要时用 delivery.get 核对证据。仍为这次交付才用 @work accept 提交 item_id、resultId:${JSON.stringify(reference.value)} 和 expectedVersion（当前 plan_version），读回结果再报告。`);
         break;
       case 'continue':
-        instructions.push(id.startsWith('goal_') ? `用户在目标小窗补充已有目标。先用 @work goal ${id} 查询目标及其任务。用户明确补充或修改要求时，用 @work update-goal 提交原目标字段、goal_id 和 expectedVersion，读回后报告具体变化。验收条件最多 12 条，每条不超过 400 个 UTF-8 字节；较长的操作说明写入对应任务规格。保留已有任务与交付，询问当前进度时只读。` : `用户在任务小窗继续处理原任务。先用 @work ${id}、@work results ${id} 核对最新状态、审核与交付。按用户本轮补充推进这个任务，询问进度或检查交付时只读。用户要求修改时沿用原任务和执行会话；需要重新派发先核对 @work status ${id}，避免重复开工。需要人工审批的操作继续由用户确认。`);
+        instructions.push(id.startsWith('goal_') ? `用户在目标小窗补充已有目标。先用 @work goal ${id} 查询目标及其任务。用户明确补充或修改要求时，用 @work update-goal 提交原目标字段、goal_id 和 expectedVersion，读回后报告具体变化。验收条件最多 12 条，每条不超过 400 个 UTF-8 字节；较长的操作说明写入对应任务规格。保留已有任务与交付，询问当前进度时只读。` : `用户在任务小窗继续处理原任务。先用 @work ${id} 读取摘要，再按本轮需要调用 run.list 或 delivery.get。询问进度或检查交付时只读。用户要求修改时沿用原任务和执行会话；重新派发前用 @work status ${id} 核对回执。`);
         break;
       case 'stage':
         instructions.push(`先用 @work ${id} 读取任务并核对当前状态。引用时是「${workStages[reference.value]}」。状态已变化时说明实际状态，再按用户明确的请求处理。${workStageInstructions[reference.value](id)}`);
         break;
       case 'result':
-        instructions.push(`用 @work result ${reference.value} 读取这次交付的状态、正文和版本。提供文件时，使用该回执的归档路径 files[].path，路径含空格则用 Markdown 尖括号包裹。`);
+        instructions.push(`用 portal_client 的 delivery.get 读取交付 ${reference.value}。提供文件时使用 file 记录中的归档路径 path，路径含空格时用 Markdown 尖括号包裹。`);
         break;
       case 'plan':
         instructions.push(workPlanningInstructions, id.startsWith('goal_')
           ? `当前是已有目标。先用 @work goal ${id} 读取预期结果、验收条件和各项目的任务；把步骤安排在所属项目中，复用已有任务。没有项目时协助选择目录并关联这个目标。`
-          : `当前是已有任务。先用 @work ${id} 查看要求、项目、执行器和已有子任务。单一步骤沿用该任务；用户明确要求拆解时，在同项目创建缺少的子任务，parentId 固定为 ${id}。保留已经运行或验收的工作。`,
+          : `当前是已有任务。先用 @work ${id} 查看任务摘要，用 task.get 的 requirements 获取原文要求。单一步骤沿用该任务；用户明确要求拆解时，在同项目创建缺少的子任务，parentId 固定为 ${id}。保留已经运行或验收的工作。`,
           `规划请求先返回可编辑的 work-plan。收到已确认的方案后，再为这个对象保存编排。按验收要求安排执行和审核，结果或异常回到来源 Being 对话。`);
         break;
       case 'project':
@@ -98,8 +95,8 @@ function scopedWorkInstructions(text: string, sceneId?: string) {
         break;
       case 'read':
         instructions.push(id.startsWith('goal_') ? `用 @work goal ${id} 查询这个目标、所属项目和任务进度。`
-          : id.startsWith('work_') ? `用 @work ${id} 查询任务当前状态和要求，必要时用 @work results ${id} 读取最新交付。`
-            : `用 @work ${id} 查询这条执行会话和续聊；需要完整历史时按 next 翻页。`);
+          : id.startsWith('work_') ? `用 @work ${id} 查询任务摘要。按需用 task.get 的 requirements 查要求，或用 delivery.get 取摘要所指的交付。`
+            : `按需用 portal_client 的 run.history 读取 ${id} 的执行日志，使用 next_cursor 续读。`);
         break;
     }
   }
@@ -112,7 +109,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   const { commands } = parseComposerCommands(stripSceneTransition(clean));
   const context: string[] = [];
   const scopedWork = scopedWorkInstructions(clean, sceneId);
-  if (scopedWork.length) context.push('按用户实际请求处理本条引用。通过 portal_exec 调用下列事项命令；用户只要求查看时只读。用普通语言回复。', ...scopedWork);
+  if (scopedWork.length) context.push('通过 portal_client 读取事项；@work 命令可用 portal_exec。用户只要求查看时只读。', ...scopedWork);
   if (commands.includes('work') && !scopedWork.includes(workPlanningInstructions)) context.push(workPlanningInstructions);
   if (visibleWorkCommand && !dispatch && !scopedWork.length && (!commands.length || commands.includes('work')))
     context.push(`用户和你正并排查看事项。仅当用户提及当前页面或询问它的进度时，通过 portal_exec 调用 ${visibleWorkCommand} 读取当前对象。按最新状态回答，查看页面本身不会派发任务。用户指定其他事项时按其请求处理。`);
@@ -128,7 +125,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     '用户明确指定状态时，按事项状态保存：待规划 backlog、待办 todo、进行中 in_progress、待审核 review、已阻塞 blocked、已完成 done、已取消 cancelled。真正开工后由执行回执更新状态。',
     '2. 选执行器。用 @work agents 读取当前项目可用的执行器。保留用户指定的执行器；未指定时选择 available 且 canExecute 的执行器，优先项目默认。',
     `3. 派发。用 @work run ${JSON.stringify({ item_id: 'work_…', scene_id: sceneId || '<当前场景 ID>', executor: '<执行器 ID>' })} 启动原任务，独立任务可并行。${workLaunchInstructions}`,
-    `4. 查结果和结案。${workResultInstructions}${workCloseInstructions}需要详情时用 @work <work_id> 或 @work <task_id>，按 next 翻页并按 offset 拼接。`,
+    `4. 查结果和结案。${workResultInstructions}${workCloseInstructions}`,
     '用普通语言回复。目标入口写成 [目标标题](beings://work/<goal_id>)，任务入口写成 [任务标题](beings://work/<work_id>)。用 @work goal <goal_id> 汇总所属项目和任务，再查交付。修改目标用 @work update-goal，提交目标字段、goal_id 和 expectedVersion，确认满足目标验收条件后再将其 status 改为 done。',
     '用 @work send、@work steer、@work cancel、@work retry 续聊、追加、停止和重试。交接或唤醒用 @work automate（item_id、scene_id 加 handoff 或 wakeup；填 executor、instruction，唤醒 kind 为 at、task_done 或 children_done）。',
   );

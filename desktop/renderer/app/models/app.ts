@@ -536,18 +536,21 @@ export class AppModel extends Store {
     this.historyTarget = undefined;
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
-  async changeChatSession(operation: "select", value: string, historySeq?: number) {
+  async changeChatSession(operation: "select" | "delete", value: string, historySeq?: number) {
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
     const next = await this.api.changeChatSession(operation, value, endpoint);
     if (this.snapshot?.settings.endpoint !== endpoint || request !== this.sessionChange) return;
+    const keepCurrent = operation === "delete" && next.chatScene?.scene_id === this.snapshot.chatScene?.scene_id;
     this.applySnapshot(next);
-    this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
-      ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
-    this.chatHistoryScope = !this.historyTarget && next.chatScene && next.chatScene.scene_id === next.chatSessions?.[0]?.scene_id
-      ? "all" : "current";
-    this.navigate("chat");
+    if (!keepCurrent) {
+      this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
+        ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
+      this.chatHistoryScope = !this.historyTarget && next.chatScene && next.chatScene.scene_id === next.chatSessions?.[0]?.scene_id
+        ? "all" : "current";
+      this.navigate("chat");
+    }
     this.postCurrentSession();
   }
   private postCurrentSession() {

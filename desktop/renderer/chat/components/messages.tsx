@@ -21,7 +21,7 @@ function ActivityStep({ entry, finished, initiallyOpen = false }: { entry: Activ
   const summary = thought ? (entry.preview || entry.text || '') : (entry.arg || entry.result || '');
   const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
   const toolStatus = entry.type === 'tool' ? (entry.error ? 'failed' : entry.done ? 'done' : finished ? undefined : 'running') : undefined;
-  const state = thought ? '' : entry.error ? '失败' : entry.done ? '' : finished ? '结果未确认' : '进行中';
+  const state = thought ? '' : entry.error ? '调用失败' : !entry.done && !finished ? '进行中' : '';
   return <details className="run-entry" data-tool={!thought || undefined} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="run-entry-heading">
       <span className={`run-entry-icon${entry.error ? ' error' : ''}`} aria-hidden="true">
@@ -179,9 +179,9 @@ function DetailedChatActivity({
   const tools = run.entries.filter((entry) => entry.type === "tool");
   const failedTools = tools.filter(entry => entry.error);
   const failed = failedTools.length;
-  const unconfirmed = tools.filter(entry => !entry.done && !entry.error).length;
+  const pendingTools = tools.filter(entry => !entry.done && !entry.error);
   const artifacts = [...new Set(tools.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
-  const activeTool = tools.filter(entry => !entry.done && !entry.error).at(-1);
+  const activeTool = pendingTools.at(-1);
   const activeLabel = activeTool?.label?.trim();
   const boundary = replyWait?.boundary ? replyBoundaryLabels[replyWait.boundary] : undefined;
   const waitSummary = boundary || (run.end ? '最终回复仍待确认。' : replyWait?.httpStatus === 202
@@ -224,8 +224,6 @@ function DetailedChatActivity({
           {!settledSummary && showElapsed && <span className="run-elapsed">{`· ${duration(Math.max(0, Math.floor(((run.end || now) - run.start) / 1000)))}`}</span>}
           {run.autonomousOrigin && <span className="run-origin" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>}
         </span>
-        {(!superseded || !showTrace) && failed > 0 && <span className="run-failures">{failed} 次工具调用失败</span>}
-        {(showTrace || replyWait) && run.end && unconfirmed > 0 && <span>{unconfirmed} 次结果未确认</span>}
         <span className="run-chevron" aria-hidden="true">
           <Icon name="chat-chevron-right" />
         </span>
@@ -254,7 +252,7 @@ function DetailedChatActivity({
         {tools.length > 0 && !run.scheduling?.tasks.length && <div className="run-metrics">
           {tools.length > 0 && <span>{tools.length} 次工具调用</span>}
           {failed > 0 && <span className="run-failures">{failed} 次失败</span>}
-          {unconfirmed > 0 && <span>{unconfirmed} 次{run.end ? '结果未确认' : '进行中'}</span>}
+          {!run.end && pendingTools.length > 0 && <span>{pendingTools.length} 次进行中</span>}
         </div>}
         {showHint && !replyWait && <p className="run-hint">{run.hint}</p>}
         {!run.end && run.context && <p className="run-hint">{run.context}</p>}

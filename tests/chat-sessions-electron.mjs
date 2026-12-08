@@ -23,6 +23,7 @@ review: try {
     import {AppModel} from './desktop/renderer/app/models/app';
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
     import {ChatHistoryPicker} from './desktop/renderer/shared/components/chat-history-picker';
+    import topbarStyles from './desktop/renderer/app/components/topbar.module.scss';
     import {SbsControl} from './desktop/renderer/shared/components/sbs-control';
     import {useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
     import {SubagentTaskPanel} from './desktop/renderer/app/components/subagent-tasks';
@@ -42,7 +43,9 @@ review: try {
       }
       useEffect(() => { window.beings.snapshot().then(value => app.applySnapshot(value)); }, []);
       return <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}><header className="topbar">
-        <ChatHistoryPicker sessions={app.snapshot?.chatSessions || []} current={app.snapshot?.chatScene?.scene_id || ''} select={id=>app.changeChatSession('select',id)}/>
+        <div className={topbarStyles.sceneName}><ChatHistoryPicker sessions={app.snapshot?.chatSessions || []}
+          current={app.snapshot?.chatScene?.scene_id || ''} select={id=>app.changeChatSession('select',id)}
+          remove={id=>app.changeChatSession('delete',id)}/></div>
         <SbsControl known={app.sbsKnown} enabled={app.sbsEnabled} origin={app.chatSbsOrigin}
           showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
           visibilityReady={!app.chatLoading && app.chatSbsSceneId===app.snapshot?.chatScene?.scene_id}
@@ -79,7 +82,8 @@ review: try {
     app.whenReady().then(async () => {
       const original = await loadDesktopScene(${JSON.stringify(directory)}, 'test', '测试设备');
       const legacy = {scene_id:'feishu-shared',scene_meta:{client:'fixture',scene_label:'旧方案讨论'}};
-      await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy]}}}));
+      const temporary = {scene_id:'temporary-scene',scene_meta:{client:'fixture',scene_label:'临时场景'}};
+      await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
       const sessions = new ChatSessions(${JSON.stringify(directory)}, original); await sessions.load();
       const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
       const requests = [], history = [
@@ -179,7 +183,13 @@ review: try {
       configureLocalSession();
       const snapshot = () => ({settings:{endpoint:connection.endpoint,being:'being',hasToken:true},portal:{phase:'stopped',logs:[]},chatScene:sessions.current(connection.endpoint),chatSessions:sessions.list(connection.endpoint)});
       ipcMain.handle('snapshot',snapshot);
-      ipcMain.handle('session',async (_,operation,value,endpoint,sceneId) => { if(endpoint !== connection.endpoint) throw new Error('Wrong Being'); if(operation!=='select') throw Error('Unsupported operation'); sessions.select(endpoint,value); return snapshot(); });
+      ipcMain.handle('session',async (_,operation,value,endpoint) => {
+        if(endpoint !== connection.endpoint) throw new Error('Wrong Being');
+        if(operation === 'select') sessions.select(endpoint,value);
+        else if(operation === 'delete') await sessions.remove(endpoint,value);
+        else throw Error('Unsupported operation');
+        return snapshot();
+      });
       const window = new BrowserWindow({width:1100,height:800,show:true,title:${JSON.stringify(budgetReview?'Subagent 预算界面测试':'')},webPreferences:{preload:${JSON.stringify(path.join(directory,'preload.cjs'))},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       work.onChanged=endpoint=>window.webContents.send('work-changed',endpoint);
       if (${budgetReview}) window.on('page-title-updated', event => event.preventDefault());
@@ -260,6 +270,44 @@ review: try {
   await page.waitForFunction(()=>window.fixtureApp.snapshot.chatScene.scene_id===window.fixtureApp.snapshot.chatSessions[0].scene_id);
   await legacyHistory.waitFor();
   await otherHistory.waitFor();
+  assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
+
+  const removeScene = page.getByRole('button',{name:'删除场景',exact:true});
+  const removeDialog = page.getByRole('dialog',{name:'删除场景？'});
+  await picker.hover();
+  assert.equal(await removeScene.count(),0);
+  await picker.selectOption('temporary-scene');
+  await otherHistory.waitFor({state:'hidden'});
+  const outsidePicker = page.getByRole('button',{name:'SBS 状态与显示设置',exact:true});
+  await outsidePicker.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
+  const pickerBounds = await picker.boundingBox();
+  await picker.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'1');
+  assert.deepEqual(await picker.boundingBox(),pickerBounds);
+  const removeBounds = await removeScene.boundingBox();
+  assert(removeBounds.x >= pickerBounds.x + pickerBounds.width);
+  await removeScene.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'1');
+  await outsidePicker.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
+  await picker.press('Tab');
+  assert(await removeScene.evaluate(el=>document.activeElement===el && getComputedStyle(el).opacity==='1'));
+  await mkdir('test-results/work',{recursive:true});
+  await picker.locator('..').screenshot({path:'test-results/work/chat-scene-delete-action.png'});
+  await removeScene.press('Enter');
+  await removeDialog.getByText(/临时场景/).waitFor();
+  await removeDialog.getByRole('button',{name:'取消'}).click();
+  assert.equal(await picker.inputValue(),'temporary-scene');
+  await picker.hover();
+  await removeScene.click();
+  await removeDialog.getByText(/临时场景/).waitFor();
+  await removeDialog.screenshot({path:'test-results/work/delete-chat-scene.png'});
+  await removeDialog.getByRole('button',{name:'确认删除'}).click();
+  await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,original);
+  await legacyHistory.waitFor();
+  await otherHistory.waitFor();
+  assert.equal(await picker.locator('option[value="temporary-scene"]').count(),0);
   assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
   await chat.locator('#input').fill('');
   // Real sandboxed chat -> source/revision checked shell -> exact Work selection.
@@ -381,7 +429,8 @@ review: try {
   const routedReviews=await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')));
   assert.equal(routedReviews.length,1);
   assert.equal(routedReviews[0].scene_id,resultScene);
-  assert(reviewRequest.message.includes(`@work results ${itemIds[1]}`));
+  assert(reviewRequest.message.includes(`@work ${itemIds[1]}`));
+  assert(reviewRequest.message.includes('delivery.get'));
   assert(reviewRequest.message.includes('只做评估'));
   assert(!reviewRequest.message.includes('@work run '));
   await picker.selectOption(original);
@@ -452,11 +501,12 @@ review: try {
   await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项已阻塞'}).click();
   await dock.getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
   await dock.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
-  const topology=await application.evaluate(async ()=>{
-    const {work,splitTask,homeTask}=globalThis.fixture;
-    const {item}=JSON.parse(await work.context(splitTask.id));
-    return {correct:item.wakeup.itemId===homeTask.id,rule:item.wakeup.kind,status:item.wakeup.status};
-  });
+  const ids=await application.evaluate(()=>({split:globalThis.fixture.splitTask.id,home:globalThis.fixture.homeTask.id}));
+  const topology=await page.evaluate(async ({split,home})=>{
+    const response=await fetch(`beings://desktop/api/work/items/${split}`,{headers:{'X-Being-Endpoint':'https://fixture.test/being'}});
+    const item=await response.json();
+    return {correct:item.wakeup.itemId===home,rule:item.wakeup.kind,status:item.wakeup.status};
+  },ids);
   assert.deepEqual(topology,{correct:true,rule:'task_done',status:'paused'});
   const card = await dock.elementHandle();
   const receipt=chat.locator('.message.being').filter({hasText:'已创建 制作首页'}).last();
@@ -589,8 +639,11 @@ review: try {
   assert((await followup).postDataJSON().message.includes(checkId+'#continue'));
   await peek.waitFor({state:'hidden'});
   assert((await compose.innerText()).includes('保留我的下一条草稿'));
-  const updated=await application.evaluate(async (_,id)=>JSON.parse(await globalThis.fixture.work.context(id)),checkId);
-  assert(updated.item.notes.some(note=>note.text==='补充移动端检查结果'));
+  const updated=await page.evaluate(async id=>{
+    const response=await fetch(`beings://desktop/api/work/items/${id}`,{headers:{'X-Being-Endpoint':'https://fixture.test/being'}});
+    return response.json();
+  },checkId);
+  assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
   await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项待审核'}).click();
   await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
@@ -765,6 +818,7 @@ review: try {
   await stepEditor.getByRole('button',{name:'保存'}).click();
   await canvas.getByRole('button',{name:/等待步骤 1.*发布并检查官网/}).waitFor();
   await complete.screenshot({path:'test-results/work/d5-chat-plan-canvas.png'});
+
   assert.deepEqual(errors,[]);
   console.log('PASS: chat history, D5 plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
 } finally { await application?.close(); await rm(directory,{recursive:true,force:true}); }

@@ -2,13 +2,22 @@ import { workSessionId } from '../../shared/work-location';
 import { workSceneInstructions } from '../../shared/work-split';
 
 // Being and the renderer share resource handlers. Only these named operations are callable.
-type WorkCommand = { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; args?: string; confirm?: string; requiresScene?: true };
+type WorkCommand = { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; args?: string; confirm?: string; requiresScene?: true;
+  view?: 'summary' | 'detail' | 'log'; query?: string[] };
 const sceneField = 'scene_id（Portal 未传时必填）';
 export const workCommands: Record<string, WorkCommand> = {
   attention: { method: 'GET', path: '/api/work/attention' },
   progress: { method: 'GET', path: '/api/work/progress' },
   items: { method: 'GET', path: '/api/work/items' },
   item: { method: 'GET', path: '/api/work/items/:item_id' },
+  'read-item': { method: 'GET', path: '/api/work/items/:item_id', view: 'summary', query: ['section', 'cursor'], args: 'item_id, section? (requirements), cursor?' },
+  'read-items': { method: 'GET', path: '/api/work/items', view: 'summary', query: ['scope', 'cursor'], args: 'scope? (all), cursor?' },
+  'read-attention': { method: 'GET', path: '/api/work/attention', view: 'summary', query: ['scope', 'cursor'], args: 'scope? (all scenes), cursor?' },
+  'read-runs': { method: 'GET', path: '/api/work/items/:item_id/runs', view: 'summary', query: ['cursor'], args: 'item_id, cursor?' },
+  'read-run-log': { method: 'GET', path: '/api/subagent/tasks/:task_id', view: 'log', query: ['turn_id', 'cursor'], args: 'task_id (run_id), turn_id?, cursor?' },
+  'read-deliveries': { method: 'GET', path: '/api/work/results', view: 'summary', query: ['item_id', 'cursor'], args: 'item_id?, cursor?' },
+  'read-item-deliveries': { method: 'GET', path: '/api/work/items/:item_id/results', view: 'summary', query: ['cursor'], args: 'item_id, cursor?' },
+  'read-delivery': { method: 'GET', path: '/api/work/results/:result_id', view: 'detail', query: ['cursor'], args: 'result_id, cursor?' },
   create: { method: 'POST', path: '/api/work/items', args: 'title, description?, projectId?, executor?, modelSelection?, stage?, priority?, labels?, dueDate?, parentId?, goal?, specification?, acceptanceCriteria?, isolated?, splitRef?, quote?, sourceRef?' },
   update: { method: 'PATCH', path: '/api/work/items/:item_id', args: 'changed WorkItemFields, expectedVersion?' },
   delete: { method: 'DELETE', path: '/api/work/items/:item_id', confirm: '删除任务' },
@@ -51,11 +60,11 @@ export const workCommands: Record<string, WorkCommand> = {
 const workCliGroups = {
   goal: { list: 'goals', get: 'goal <goal_id>', create: 'create-goal --input', update: 'update-goal --input' },
   project: { list: 'projects', get: 'project <project_id>', add: 'add-project --input?', 'attach-directory': 'attach-directory --input', link: 'link-project --input' },
-  task: { list: 'items', get: 'item <item_id>', attention: 'attention', create: 'create --input', update: 'update --input',
+  task: { list: 'read-items --input?', get: 'read-item <item_id>', attention: 'read-attention --input?', create: 'create --input', update: 'update --input',
     automate: 'automate --input', delete: 'delete --input' },
-  run: { executors: 'agents', start: 'run --input', 'start-session': 'start --input', status: 'status <item_id>', history: '<task_id>', page: 'context --input',
+  run: { executors: 'agents', start: 'run --input', 'start-session': 'start --input', status: 'status <item_id>', list: 'read-runs <item_id>', history: 'read-run-log <task_id>', page: 'context --input',
     send: 'send --input', steer: 'steer --input', retry: 'retry --input', cancel: 'cancel --input' },
-  delivery: { list: 'results', 'for-task': 'results <item_id>', get: 'result <result_id>', accept: 'accept --input' },
+  delivery: { list: 'read-deliveries --input?', 'for-task': 'read-item-deliveries <item_id>', get: 'read-delivery <result_id>', accept: 'accept --input' },
 } as const satisfies Record<string, Record<string, string>>;
 
 /** Normalize one Portal CLI invocation before approval and dispatch. */
@@ -75,7 +84,7 @@ export function workCliCommand(input: string): { command: string } | { help: str
       const [command, option] = spec.split(' ');
       const work = workCommands[command];
       const suffix = option === '--input' ? ' --input {JSON}' : option === '--input?' ? ' [--input {JSON}]'
-        : option ? ` ${option}` : command === '<task_id>' ? ' <task_id>' : '';
+        : option ? ` ${option}${work?.view ? ' | --input {JSON}' : ''}` : '';
       return { operation: `${group}.${name}`, command: `heart-portal work ${group} ${name}${suffix}`,
         fields: work?.args || (command === 'add-project' ? 'name?, directory? (绝对路径), create_directory?, goal_id?'
           : command === 'attach-directory' ? 'project_id, directory (绝对路径), create_directory?' : undefined), requiredId: work?.path.match(/:[a-z_]+/)?.[0].slice(1),
@@ -91,13 +100,15 @@ export function workCliCommand(input: string): { command: string } | { help: str
     if (!body) throw new Error(`请通过 --input 提供 JSON 对象。使用 heart-portal work ${group} ${action} --help 查看参数。`);
     return { command: command + ' ' + body };
   }
-  if (command === '<task_id>') {
-    if (!workSessionId.test(argument)) throw new Error('请提供执行会话 ID。');
-    return { command: argument };
-  }
   if (option) {
+    if (workCommands[command]?.view) {
+      const body = /^--input(?:\s+|=)([\s\S]+)$/.exec(argument)?.[1];
+      if (body) return { command: command + ' ' + body };
+      if (!/^\S+$/.test(argument) || (option === '<task_id>' && !workSessionId.test(argument))) throw new Error(`请提供 ${option}。`);
+      return { command: command + ' ' + JSON.stringify({ [option.slice(1, -1)]: argument }) };
+    }
     if (!/^\S+$/.test(argument)) throw new Error(`请提供 ${option}。`);
-    return { command: command === 'item' ? 'item ' + JSON.stringify({ item_id: argument }) : command + ' ' + argument };
+    return { command: command + ' ' + argument };
   }
   if (argument) throw new Error(`事项操作 ${group} ${action} 无需额外参数。`);
   return { command };

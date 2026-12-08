@@ -135,9 +135,11 @@ try {
   const help = resultValue(await rpc('portal_exec', { command: 'heart-portal work task --help' }, 'scene-b'));
   assert(help.actions.some(row => row.operation === 'task.create'));
   const created = resultValue(await rpc('portal_client', { capability: 'work', operation: 'task.create', input: { title: '原子事项测试' } }, 'scene-b'));
+  assert.equal(created.sourceSceneId, 'scene-b');
   const workItem = resultValue(await rpc('portal_exec', { command: 'heart-portal work task get ' + created.id }, 'scene-b'));
+  assert.equal(workItem.id, created.id);
   assert.equal(workItem.title, '原子事项测试');
-  assert.equal(workItem.sourceSceneId, 'scene-b');
+  assert.equal(workItem.latest_run.status, 'not_started');
   await application.evaluate(async () => { globalThis.fixture.reader.close(); await globalThis.fixture.server.close(); });
   console.log('PASS: Rust MCP relay → authenticated Desktop bridge → Electron history and Work, including structured and CLI-style calls.');
 } finally {

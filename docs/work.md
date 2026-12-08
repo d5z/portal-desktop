@@ -72,7 +72,7 @@
 - 待审核的「让 Being 评估结果」按任务验收标准评估最新交付，给出逐项结论和证据。可在收到建议后确认结案，或在原执行会话继续修改。
 - 待规划可让 Being 梳理需求，进行中可查看实际进度，已阻塞可排查并建议恢复方式，已完成可总结结案交付，已取消可回顾取消前的进展。
 - 在 Being 对话输入 `@` 可按标题选择事项任务。标签会随草稿保存，发送后可点击打开对应任务。
-- Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…","scene_id":"<当前场景 ID>"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执。通过 `@work <work_id>` 获取任务属性及关联运行，通过 `[任务标题](beings://work/<work_id>)` 打开任务。
+- Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…","scene_id":"<当前场景 ID>"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执。通过 `@work <work_id>` 获取任务摘要，需要关联运行时再用 `run.list`。通过 `[任务标题](beings://work/<work_id>)` 打开任务。
 - 任务详情的「自动化」或 Being 的 `@work automate` 可配置一次性审核交接和自动唤醒。交接在任务进入待审核时启动审核执行器，附上上一轮结果。唤醒在待办或阻塞任务的指定时间到达、同项目指定任务完成，或所有子任务完成后发起。触发记录保留执行器、状态和运行 ID。
 - `@work automate` 接收 `item_id`、`scene_id` 以及 `handoff` 或 `wakeup`。两个规则都需要 `executor` 和 `instruction`。唤醒另需 `kind`（`at` 需 Unix 毫秒 `at`，`task_done` 需 `itemId`，`children_done` 无额外参数）。唤醒规则可用 `enabled: false` 保存为待启用，在确认开工时用同一配置提交 `enabled: true`。将某个规则设为 `null` 可移除。当前场景由 `/work` 上下文提供，Portal 已提供场景时优先使用。
 - 选择已注册的项目后，可在「项目规则」设置默认执行器和审核交接。默认执行器供 Being 选择时参考，任务指定的执行器优先。默认审核在任务首次成功后触发一次，任务可覆盖或跳过该规则。
@@ -113,7 +113,11 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 
 ## Being 主对话的事项操作
 
-Being 可以直接使用 Portal 的 `portal_client` 工具调用已注册的 Desktop 能力。传 `{}` 可发现能力，传 `{"capability":"work"}` 获取 Work 命令组，再传 `{"capability":"work","operation":"run"}` 查看执行操作及参数。读取单个资源时传 `id`。写入时可用 `input_json` 传入 JSON 对象字符串，支持嵌套参数的调用方也可以直接传 `input` 对象。
+Being 可以直接使用 Portal 的 `portal_client` 工具调用已注册的 Desktop 能力。传 `{}` 可发现能力，传 `{"capability":"work"}` 获取 Work 命令组，再传 `{"capability":"work","operation":"run"}` 查看执行操作及参数。读取单个资源时传 `id`，需要更多参数时将资源 ID 与参数一起传在 `input` 对象里，也可使用 `input_json` 字符串。
+
+已知任务 ID 时先读 `task.get`。摘要包含任务阶段、最近执行、交付和待处理原因。查本轮哪些任务需要处理时用 `task.attention` 或 `task.list`，默认取当前对话，显式传 `scope: "all"` 可扩大范围。需要实际证据时，用 `run.list` 查执行和失败原因，`delivery.for-task`、`delivery.get` 查交付与文件索引，`run.history` 读取指定执行的日志。外部执行器有多轮时，沿用 `run.list` 返回的 `turn_id` 定位那一轮。查原文要求可给 `task.get` 传 `section: "requirements"`。
+
+分页读取返回 `{entries, next_cursor}`，每页完整 JSON 最多 8 KiB（UTF-8）。续读时保留操作及资源 ID，将 `next_cursor` 传给 `cursor`。日志和交付正文以带 `field`、`part` 的文本记录返回，可按序拼接。
 
 派发已有事项用 `run.start`。`item_id` 和 `scene_id` 都放在该操作的 JSON 参数中。`scene_id` 指向当前客户端对话，执行结果会回到这条对话。Portal 随工具调用提供场景时会优先使用；没有提供时，从当前客户端对话上下文取场景 ID 并显式传入。`@work run`、CLI 和 MCP 的规则相同。
 
@@ -135,7 +139,7 @@ heart-portal work delivery for-task <item_id>
 
 派发时可用 `fallback_executor` 指定一个备用执行器。Being 先用 `@work agents` 或 `run executors` 查连接和执行权限，再按用户授权选择。主执行器不可用或明确因服务额度、连接、模型不可用失败时，Work 使用相同任务和来源对话切换一次，保留原运行记录。派发未确认时，先等待原回执，以免重复执行。每个任务的本地运行预算、人工取消和业务失败沿用现有处理。
 
-这些命令由 Portal 工具入口处理，本机终端的 Portal 二进制暂未注册 `work` 子命令。任务、目标、附件和执行记录都使用当前 Being 的数据。列表和历史较长时按返回的 `next` 续读。页面从 `beings://desktop` 请求业务资源，主对话通过已认证的桌面命令通道调用同一业务处理函数。新增能力时，Portal 只负责能力注册、场景和权限；命令和参数由能力提供方声明。
+这些命令由 Portal 工具入口处理，本机终端的 Portal 二进制暂未注册 `work` 子命令。任务、目标、附件和执行记录都使用当前 Being 的数据。旧版上下文快照仍按返回的 `next` 续读。页面从 `beings://desktop` 请求业务资源，主对话通过已认证的桌面命令通道调用同一业务处理函数。新增能力时，Portal 只负责能力注册、场景和权限；命令和参数由能力提供方声明。
 
 | 目的 | 主对话命令 |
 | --- | --- |

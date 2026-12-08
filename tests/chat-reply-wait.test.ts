@@ -138,7 +138,7 @@ it('does not let another scene or empty deltas extend the current wait, and pres
     expect(f.runs()[0].status).toBe('timeout');
     expect(f.runs()[0].replyWait).toMatchObject({boundary: 'message-stop', lastEvent: {type: 'tool_use', source: 'sse'}});
     const html = renderToStaticMarkup(createElement(ChatActivity, {run: f.runs()[0]}));
-    expect(html).toContain('1 次结果未确认');
+    expect(html).not.toContain('结果未确认');
     expect(html).not.toContain('class="run-entry"');
   } finally { f.close(); }
 });
@@ -197,7 +197,7 @@ it('cancels the initial 202 wait when replay discovers progress and accepts a re
   } finally { f.close(); }
 });
 
-it('distinguishes waiting timeout from failed tools in the collapsed activity summary', () => {
+it('shows the waiting timeout without tool alerts in the collapsed activity summary', () => {
   const run: Run = {kind: 'run', id: 'r', start: 1, end: 664001, status: 'timeout', outcome: 'timeout',
     label: '等待超时，结果待确认', hint: '后台任务可能仍在运行', arg: '',
     entries: [{type: 'tool', done: true}, {type: 'tool', done: true, error: true}, {type: 'tool'}]};
@@ -205,8 +205,8 @@ it('distinguishes waiting timeout from failed tools in the collapsed activity su
   const summary = html.split('</summary>')[0];
   expect(summary).toContain('data-status="timeout"');
   expect(summary).not.toContain('class="run-entry"');
-  expect(summary).toContain('1 次工具调用失败');
-  expect(summary).toContain('1 次结果未确认');
+  expect(summary).not.toContain('1 次工具调用失败');
+  expect(summary).not.toContain('结果未确认');
   expect(summary).not.toContain('含失败项');
 });
 

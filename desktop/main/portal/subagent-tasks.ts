@@ -35,6 +35,7 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
         if (/returned tool protocol as final text again/i.test(raw)) return '模型在回复里写出了工具指令或报错。最后一步没有执行，任务已停止。可查看执行记录，再从已有结果重试。';
         if (/reached its output limit again/i.test(raw)) return '模型连续两次耗尽单轮输出额度，任务未能完成。';
         if (/exact token repetition/i.test(raw)) return '模型服务检测到连续重复输出，已中止本轮生成。';
+        if (/Local Pi request exceeds/i.test(raw)) return '发送前检测到模型请求超过 2 MiB。请缩短本轮输入或工具参数。';
         if (status === '413') return '模型服务拒绝了过大的请求（HTTP 413）。可在任务目录查看已保存的文件。';
         if (status === '401') return '模型鉴权失败（HTTP 401），请检查“模型”设置中的接口凭据。';
         if (status === '403') return '模型服务拒绝访问（HTTP 403），请检查当前凭据的模型权限。';

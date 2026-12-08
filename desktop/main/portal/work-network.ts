@@ -24,6 +24,7 @@ import type { PluginWorkAttention, PluginWorkGoal, PluginWorkImports, PluginWork
 import { pluginWorkAccessHeader } from '../../shared/plugins';
 import { workCompletion } from '../../shared/work';
 import { workResultTitle, workTaskList, workThreads } from '../../shared/work-view';
+import { workReadDelivery, workReadExcerpt, workReadLog, workReadPage, workReadTask, workReadText } from './work-reads';
 
 function setWorkStage(item: WorkItem, stage: WorkStage, acceptance?: { resultId: string; deliveryVersion?: number; planVersion?: number }) {
   item.updatedAt = Date.now();
@@ -122,6 +123,14 @@ function pluginWorkHistory(detail: SubagentTaskDetail | undefined, headers: Reco
   }) }, { headers });
 }
 
+function workRunLogPage(detail: SubagentTaskDetail | undefined, query: URLSearchParams) {
+  if (!detail) throw new AgentError('找不到执行记录。', 404);
+  const turnId = query.get('turn_id');
+  const turn = turnId ? detail.turns?.find(row => row.task.id === turnId) : detail.turns?.at(-1);
+  if (turnId && !turn && turnId !== detail.taskId) throw new AgentError('找不到指定的执行轮次。', 404);
+  return workReadPage(workReadLog(turn?.steps ?? detail.steps), query.get('cursor'));
+}
+
 function workCommandPayload(raw: string) {
   const json = raw.trim();
   const value = JSON.parse(json.startsWith("'") && json.endsWith("'") ? json.slice(1, -1) : json);
@@ -208,7 +217,7 @@ export class WorkNetwork {
     this.projects = new WorkProjects(projectDirectory, endpoint => this.onChanged?.(endpoint), endpoint => this.items.read(endpoint));
   }
   saveSplit(...args: Parameters<WorkItems['saveSplit']>) { return this.items.saveSplit(...args); }
-  matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|notes|artifacts|automation|assignee|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
+  matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|automation|assignee|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
   async snapshot(): Promise<WorkSnapshot> {
     const snapshot = await this.readTasks();
     const [selection, data] = await Promise.all([this.imports.read(snapshot.endpoint), this.items.read(snapshot.endpoint)]);
@@ -559,7 +568,7 @@ export class WorkNetwork {
         ? `[查看事项任务](beings://work/${item.id})\n执行结束（${run.status}）：${worker.summary.slice(-1500) || run.status}`
         : [
         '事项自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
-        `执行 @work ${item.id} 和 @work results ${item.id}。核对交付 v${run.deliveryVersion}、必选标准、文件与证据；本次回执 ${worker.id}。`,
+        `先用 @work ${item.id} 读任务摘要，再用 portal_client 的 delivery.get 读取回执 ${worker.id}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
         ...(item.workspace ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`] : []),
         `审核要求：${rule.instruction}`,
         `通过后登记产物，用 @work accept 提交 item_id、resultId:"${worker.id}" 和核对时的 expectedVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
@@ -846,6 +855,31 @@ export class WorkNetwork {
     } });
   }
 
+  private async taskReadStatuses(endpoint: string, items: WorkItem[]) {
+    if (!items.some(item => item.runIds.length || item.activeRun)) return new Map<string, SceneTask>();
+    const snapshot = await this.readTasks();
+    if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新读取事项。', 409);
+    return new Map(snapshot.tasks.map(task => [task.id, task]));
+  }
+
+  private async taskReadPage(request: Request, endpoint: string, query: URLSearchParams, attentionOnly: boolean) {
+    const scope = query.get('scope');
+    const scene = request.headers.get('X-Work-Scene');
+    if (scope !== null && scope !== 'all') throw new AgentError('scope 仅支持 all。', 400);
+    if (!scene && scope !== 'all') throw new AgentError('请在当前对话读取，或明确传入 scope=all。', 400);
+    const data = await this.items.read(endpoint);
+    const blockers = new Map(this.openBlockers(data).map(row => [row.itemId, row]));
+    const tasks = await this.taskReadStatuses(endpoint, data.items);
+    const items = data.items.filter(item => scope === 'all' || item.sourceSceneId === scene || item.launches?.at(-1)?.sceneId === scene
+      || blockers.get(item.id)?.sceneId === scene || item.runIds.some(run => tasks.get(run)?.sceneId === scene));
+    const rank = { answer_question: 0, inspect_blocker: 1, check_delivery: 2, review_delivery: 3 };
+    const rows = items.map(item => workReadTask(item, tasks, blockers.get(item.id)))
+      .filter(row => (!attentionOnly && scope === 'all') || row.attention)
+      .sort((a, b) => (a.attention ? rank[a.attention.kind] : 4) - (b.attention ? rank[b.attention.kind] : 4)
+        || b.updated_at - a.updated_at || a.id.localeCompare(b.id));
+    return workReadPage(rows, query.get('cursor'));
+  }
+
   private async itemRequest(request: Request, pathname: string, endpoint: string, headers: Record<string, string>): Promise<Response> {
     const [, , , , id, action] = pathname.split('/');
     const query = new URL(request.url).searchParams;
@@ -908,6 +942,16 @@ export class WorkNetwork {
       if (!id) return Response.json(data.items, { headers });
       const item = data.items.find(row => row.id === id);
       if (!item) return Response.json({ error: '工作不存在。' }, { status: 404, headers });
+      if (query.get('view') === 'summary') {
+        const section = query.get('section');
+        if (section === 'requirements') {
+          const requirements = workReadText('requirements', 'requirements', workTaskRequirements(item));
+          return Response.json(workReadPage(requirements, query.get('cursor')), { headers });
+        }
+        if (section !== null || query.has('cursor')) throw new AgentError('请选择需要分页的任务详情。', 400);
+        const tasks = await this.taskReadStatuses(endpoint, [item]);
+        return Response.json(workReadTask(item, tasks, this.openBlockers(data).find(row => row.itemId === id)), { headers });
+      }
       if (query.get('view') === 'source') return workSourceResponse(item.chatSource?.sceneId || item.sourceSceneId, item.chatSource?.seq, headers);
       if (!overview) return Response.json(item, { headers });
       const { title, description, stage, projectId, priority, labels, dueDate, parentId, updatedAt, specification,
@@ -920,6 +964,29 @@ export class WorkNetwork {
         ...(delivery?.status === 'done' && { delivery: { resultId: delivery.id, deliveryVersion: delivery.deliveryVersion, planVersion: delivery.planVersion } }),
         ...(wakeup && { wakeup: { kind: wakeup.kind, status: wakeup.status, ...(wakeup.kind === 'task_done' && { itemId: wakeup.itemId }) } }),
       } satisfies PluginWorkTaskDetail, { headers });
+    }
+    if (request.method === 'GET' && (action === 'runs' || action === 'results') && query.get('view') === 'summary') {
+      const item = data.items.find(row => row.id === id);
+      if (!item) throw new AgentError('工作不存在。', 404);
+      if (action === 'results') {
+        const rows = data.results.filter(result => result.workItemId === id && result.deliveryVersion !== undefined)
+          .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)).map(workReadDelivery);
+        return Response.json(workReadPage(rows, query.get('cursor')), { headers });
+      }
+      const tasks = await this.taskReadStatuses(endpoint, [item]);
+      const recorded = item.executions || [];
+      const activeId = item.stage === 'in_progress' ? item.activeRun?.taskId : undefined;
+      const unrecorded = [...new Set([...(activeId ? [activeId] : []), ...item.runIds.slice().reverse()])]
+        .filter(id => activeId === id || !recorded.some(row => row.taskId === id));
+      const rows = [...unrecorded.map(id => {
+        const task = tasks.get(id);
+        return { id: id === activeId ? 'active:' + id : id, run_id: id, status: task?.status || (activeId === id ? 'submitted' : 'unknown'),
+          executor: task?.executor || item.executor || undefined, reason: workReadExcerpt(task?.error, 200) };
+      }), ...recorded.slice().reverse().map(run => ({ id: run.resultId, run_id: run.taskId, status: run.status, executor: run.executor, at: run.at,
+        result_id: run.resultId, delivery_version: run.deliveryVersion,
+        ...(run.resultId !== run.taskId && { turn_id: run.resultId }),
+        ...(run.status !== 'done' && { reason: workReadExcerpt(data.results.find(row => row.id === run.resultId)?.summary, 200) }) }))];
+      return Response.json(workReadPage(rows, query.get('cursor')), { headers });
     }
     if (request.method === 'GET' && action === 'dispatch') {
       const item = data.items.find(row => row.id === id);
@@ -1748,6 +1815,7 @@ export class WorkNetwork {
   async context(id: string, signal?: AbortSignal, sceneId?: string) {
     const endpoint = this.runtime().endpoint;
     if (!endpoint) throw new Error('请先连接 Being。');
+    if (/^work_[0-9a-f-]{36}$/.test(id)) id = 'read-item ' + JSON.stringify({ item_id: id });
     if (id.startsWith('context ')) {
       const page = workCommandPayload(id.slice('context '.length));
       return this.contextPage(page.snapshot, page.offset, endpoint);
@@ -1780,7 +1848,7 @@ export class WorkNetwork {
       context: ['plan', 'progress', 'goals', 'goal <goal_id>', 'projects', 'project <project_id>', 'agents',
         'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。完整访问下可直接登记工作区或已登记项目内的目录。',
         'attach-directory {"project_id":"…","directory":"<绝对路径>","create_directory":true}; 为无目录项目关联或新建目录，使用同一权限规则。',
-        'status <work_id>', 'result <result_id>', 'results [work_id …]', '<work_id or task_id> (linked history)', 'context {snapshot,offset}',
+        '<work_id> (task summary)', 'status <work_id> (dispatch receipt)', 'result <result_id>', 'results [work_id …]', 'context {snapshot,offset} (legacy)',
         'models {executor}', 'share {item_id} (status draft; send via Town only when requested)',
         'start-with-files {project_id,executor?,modelSelection?,message?}; user selects attachments in the client',
         'send-with-files {task_id,message?}', 'steer-with-files {task_id,message?}', 'sessions', 'recent-artifacts', 'contacts',
@@ -1868,9 +1936,10 @@ export class WorkNetwork {
       const body = { ...input };
       const pathname = spec.path.replace(/:(\w+)/g, (_match, key: string) => {
         const value = body[key];
-        if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new AgentError('事项命令需要有效的 ' + key, 400);
+        const valid = key === 'result_id' ? /^[a-zA-Z0-9_:-]{1,320}$/ : /^[a-zA-Z0-9_-]+$/;
+        if (typeof value !== 'string' || !valid.test(value)) throw new AgentError('事项命令需要有效的 ' + key, 400);
         delete body[key];
-        return value;
+        return encodeURIComponent(value);
       });
       if (spec.confirm) {
         const livePermissionMode = command === 'delete';
@@ -1885,6 +1954,13 @@ export class WorkNetwork {
       if (command === 'project-rules' && Object.hasOwn(body, 'goalId')) throw new AgentError('请使用 link-project 变更项目所属目标。', 400);
       const url = new URL(pathname, 'beings://desktop');
       if (command === 'result-page' && input.before) url.searchParams.set('before', input.before);
+      if (spec.view) {
+        url.searchParams.set('view', spec.view);
+        for (const [key, value] of Object.entries(body)) {
+          if (!spec.query?.includes(key) || typeof value !== 'string') throw new AgentError('无效的事项读取参数 ' + key, 400);
+          url.searchParams.set(key, value);
+        }
+      }
       const hasBody = spec.method === 'PATCH' || spec.method === 'POST';
       const operation = this.handle(new Request(url, {
         method: spec.method, headers: { 'X-Being-Endpoint': endpoint, ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
@@ -1903,7 +1979,7 @@ export class WorkNetwork {
         if (command === 'run') return JSON.stringify({ ...await response.json(), ...workLink });
         if (command === 'start') return JSON.stringify({ ...await response.json(), next_step: workDispatchReply });
         const text = await response.text();
-        return spec.method === 'GET' || command === 'file-diff' ? this.pagedContext(endpoint, command, text) : text;
+        return !spec.view && (spec.method === 'GET' || command === 'file-diff') ? this.pagedContext(endpoint, command, text) : text;
       }
       const item = (await this.items.read(endpoint)).items.find(row => row.id === input.item_id);
       if (!item) throw new Error('事项任务不存在或不属于当前 Being。');
@@ -1994,8 +2070,8 @@ export class WorkNetwork {
       '通过 portal_exec 执行 heart-portal work --help 或 @work cli --help，查看目标、项目、任务、执行和交付命令。',
       '先用 project list 查授权目录，用 task create 登记任务，再用 run executors 和 run start 派发。派发成功后回复用户并结束当前轮。',
       workSceneInstructions,
-      '同一次派发重试沿用 request_id。启动未确认时用 run status 查询原派发。完成回调到达后用 delivery list 或 delivery get 读取结果，再核对回执、要求版本和证据。',
-      '历史对话通过 run history 读取。长结果按 next 续读；@work help 仍列出完整命令和兼容语法。',
+      '已知事项 ID 先用 task.get 读摘要；需要执行、交付和日志时再用 run.list、delivery.for-task、delivery.get 或 run.history。需要判断本轮有哪些事情要处理时用 task.attention。',
+      '同一次派发重试沿用 request_id；启动未确认时用 run.status。结构化读取的 next_cursor 作为同一操作的 cursor 续读，其余参数保持一致。',
     ].join('\n');
     if (!id || id === 'projects') return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ agents: snapshot.agents, projects: snapshot.projects, items: id ? undefined : snapshot.items, tasks: id ? undefined : snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage }));
     if (id.startsWith('project ')) {
@@ -2093,7 +2169,11 @@ export class WorkNetwork {
     const agent = workAgentPath.exec(url.pathname);
     if ((!runtime.endpoint && !agent) || request.headers.get('X-Being-Endpoint') !== runtime.endpoint) return Response.json({ error: 'Being 连接已变化，请重新打开事项。' }, { status: 409, headers });
     try {
-      const overview = url.searchParams.get('view') === 'overview';
+      const view = url.searchParams.get('view');
+      const overview = view === 'overview';
+      if (view === 'summary' && request.method === 'GET' && ['/api/work/items', '/api/work/attention'].includes(url.pathname)) {
+        return Response.json(await this.taskReadPage(request, runtime.endpoint, url.searchParams, url.pathname.endsWith('/attention')), { headers });
+      }
       if (overview && request.method === 'GET' && (url.pathname === '/api/work/goals' || url.pathname === '/api/work/items')) {
         const snapshot = await this.snapshot();
         if (snapshot.endpoint !== runtime.endpoint || this.runtime().endpoint !== runtime.endpoint)
@@ -2283,10 +2363,26 @@ export class WorkNetwork {
           const item = data.items.find(row => row.id === result.workItemId);
           return workSourceResponse(item?.chatSource?.sceneId || result.sceneId, item?.chatSource?.seq, headers);
         }
+        if (view === 'detail') {
+          const meta = workReadDelivery(result);
+          const rows = [{ ...meta, field: 'delivery', goal_revision: result.goalRevision }, ...workReadText('summary', 'summary', result.summary),
+            ...(result.files || []).map((file, index) => ({ id: `file:${index}`, field: 'file', name: workReadExcerpt(file.name, 180), bytes: file.bytes,
+              path: file.path, source: file.source,
+              url: `beings://desktop/api/work/results/${encodeURIComponent(result.id)}/files/${index}` }))];
+          return Response.json(workReadPage(rows, url.searchParams.get('cursor')), { headers });
+        }
         return Response.json(pluginWorkResult(result, data.items), { headers });
       }
       if (url.pathname === '/api/work/results' && request.method === 'GET') {
         const data = await this.items.read(runtime.endpoint);
+        if (view === 'summary') {
+          const item = url.searchParams.get('item_id');
+          const scene = request.headers.get('X-Work-Scene');
+          if (item !== null && !data.items.some(row => row.id === item)) throw new AgentError('工作不存在。', 404);
+          const rows = data.results.filter(row => row.deliveryVersion !== undefined && (item !== null ? row.workItemId === item : !scene || row.sceneId === scene))
+            .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)).map(workReadDelivery);
+          return Response.json(workReadPage(rows, url.searchParams.get('cursor')), { headers });
+        }
         const page = this.resultPage(data.results, url.searchParams.get('before'));
         if (overview) {
           const result: PluginWorkResultPage = { ...page, entries: page.entries.map(row => pluginWorkResult(row, data.items)) };
@@ -2325,6 +2421,7 @@ export class WorkNetwork {
           if (source) return workSourceResponse(nativeSourceScenes(data).get(id), undefined, headers);
           const [, executor, nativeId] = /^agent_([^_]+)_(.+)$/.exec(id)!;
           const detail = await this.bridge!.adapter(executor).read(nativeId);
+          if (view === 'log') return Response.json(workRunLogPage(detail, url.searchParams), { headers });
           if (overview) return pluginWorkHistory(detail, headers);
           const { records: _records, ...conversation } = detail;
           return Response.json(conversation, { headers });
@@ -2334,6 +2431,7 @@ export class WorkNetwork {
         if (!task) return Response.json({ error: '任务不存在。' }, { status: 404, headers });
         if (source) return workSourceResponse(task.sceneId, undefined, headers);
         const [detail] = await this.readDetails(runtime.endpoint, [id]);
+        if (view === 'log') return Response.json(workRunLogPage(detail, url.searchParams), { headers });
         return overview ? pluginWorkHistory(detail, headers) : Response.json(detail, { headers });
       }
       if (!id && request.method === 'GET' && request.headers.get('Cache-Control') === 'no-cache') this.bridge?.invalidate();

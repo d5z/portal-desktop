@@ -127,7 +127,8 @@ it.each(['error','timeout','stopped'] as const)('retires an older %s notice when
   expect(detailed).toContain('report.html');
   const quiet = renderToStaticMarkup(createElement(ChatActivity,{run:previous,showDetails:false,superseded:true}));
   expect(quiet).not.toContain('chat-status-row');
-  expect(quiet).toContain('1 次工具调用失败');
+  expect(quiet).toContain('<details class="run-activity"');
+  expect(quiet).not.toContain('1 次工具调用失败');
   expect(quiet).not.toContain('旧轮次异常');
   expect(quiet).toContain('report.html');
   expect(previous.outcome).toBe(status);

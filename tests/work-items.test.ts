@@ -525,10 +525,15 @@ it('keeps plans separate from runs, collects native results once and restores re
     ]);
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'other-scene'))[0].result).toBeNull();
     const context = JSON.parse(await network.context(plan.id));
-    expect(context.item).toMatchObject({ stage: 'review', runIds: [receipt.task_id], artifacts: [path.join(project, 'result.txt')],
+    expect(context).toMatchObject({ id: plan.id, stage: 'review', latest_run: { id: receipt.task_id, status: 'done' },
+      delivery: { status: 'available', version: 1 }, attention: { kind: 'review_delivery' } });
+    expect(context).not.toHaveProperty('conversation');
+    const full = await (await request(`work/items/${plan.id}`)).json();
+    expect(full).toMatchObject({ stage: 'review', runIds: [receipt.task_id], artifacts: [path.join(project, 'result.txt')],
       stageHistory: [{ from: 'todo', to: 'in_progress', at: expect.any(Number) }, { from: 'in_progress', to: 'review', at: expect.any(Number) }],
       notes: [expect.objectContaining({ text: '只检查项目范围。' })] });
-    expect(context.conversation[0].turns[0].steps.at(-1).output).toBe('完成验收');
+    const log = JSON.parse(await network.context('read-run-log ' + JSON.stringify({ task_id: receipt.task_id })));
+    expect(log.entries.at(-1).text).toBe('完成验收');
     expect((await request(`subagent/tasks/${receipt.task_id}/messages`, 'POST', { message: '补充说明' }, 'other-scene')).status).toBe(200);
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'scene'))[0]).toMatchObject({ stage: 'in_progress', result: null });

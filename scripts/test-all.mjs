@@ -127,6 +127,8 @@ try {
   await step('work-native-ui', process.execPath, ['tests/work-electron.mjs']);
   await step('work-journey', process.execPath, ['tests/work-electron.mjs', '--book-exchange']);
   await npm('work-fallback', ['run', 'test:work-fallback']);
+  await npm('work-disclosure', ['run', 'test:work-disclosure']);
+  await npm('subagent-request-budget', ['run', 'test:subagent-request-budget']);
   await npm('work-plugin', ['run', 'test:work-plugin']);
   await npm('work-plugin-journey', ['run', 'test:work-plugin-journey']);
   await step('work-takeover', process.execPath, ['tests/work-electron.mjs', '--work-takeover']);
