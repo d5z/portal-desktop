@@ -1,6 +1,7 @@
 .run-activity {
   --run-icon: 16px;
   --run-gap: 8px;
+  --run-tool-warning: light-dark(#8f610f, #e9b66b);
 
   margin: 8px 0 24px;
   min-width: 0;
@@ -134,8 +135,7 @@
   animation: run-spin 1s linear infinite;
 }
 
-.run-activity[data-outcome='error'] .run-icon,
-.run-entry-icon.error {
+.run-activity[data-outcome='error'] .run-icon {
   color: var(--red);
 }
 
@@ -144,8 +144,9 @@
   color: var(--yellow);
 }
 
+.run-entry-icon.error,
 .run-failures {
-  color: var(--red);
+  color: var(--run-tool-warning);
 }
 
 .run-body {
@@ -265,7 +266,7 @@
   white-space: nowrap;
 
   &.run-failures {
-    color: var(--chat-error-icon, var(--red));
+    color: var(--run-tool-warning);
   }
 }
 

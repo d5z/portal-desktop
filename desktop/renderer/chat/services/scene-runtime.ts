@@ -3,7 +3,7 @@ import { prepareAttachments } from './attachments';
 import { AttachmentMessages, attachmentMessageReader, releaseAttachmentMessageReader, messageReferences } from './attachment-messages';
 import { SceneQueueStore } from "./scene-queue";
 import type { SavedSceneSend } from "./scene-queue";
-import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition } from "../models/scenes";
+import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition, type HistoryScope, type MessageScene } from "../models/scenes";
 import type { ChatRuntime, ChatState, RuntimeOptions, Message } from "../models/chat";
 import { workLaunchSession } from '../models/scheduling';
 
@@ -691,7 +691,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       });
       return submission;
     },
-    selectScene(scene: any) {
+    selectScene(scene: MessageScene, scope: HistoryScope = "current") {
       // Keep cached seeds and the network reconciliation behind one scene load.
       // Count queued selections too, so an older request cannot dismiss loading.
       const loading = state.historyLoading || scene.sceneId !== state.currentScene.sceneId;
@@ -705,10 +705,10 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
         selected = next;
         selected.local.currentScene = { ...scene };
         state.currentScene = scene;
-        state.historyScope = "current";
+        state.historyScope = scope;
         state.draft = selected.local.draft;
         publish();
-        await owner.runtime.restoreSceneHistory?.(scene);
+        if (scope === "current") await owner.runtime.restoreSceneHistory?.(scene);
         if (disposed) return;
         await owner.runtime.refreshHistory();
       }).finally(() => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { build as rendererBuild } from '../scripts/renderer-build.mjs';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
@@ -18,8 +19,8 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 let app;
 try {
-  await writeFile(path.join(root, 'index.html'), '<html><body><div id="root"></div><script src="shell.js"></script></body></html>');
-  await build({ stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
+  await writeFile(path.join(root, 'index.html'), '<html><head><link rel="stylesheet" href="/shell.css"></head><body><div id="root"></div><script src="shell.js"></script></body></html>');
+  await rendererBuild({ stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import {PluginFrame} from './desktop/renderer/plugins/page';
     const model = { prepareSession: async () => {}, showCommands() {}, compose: async () => {}, applyUI() {} };
@@ -105,7 +106,7 @@ try {
   assert.deepEqual(result.forwarded, {method:'POST',body:'{"fresh":true}',auth:'Bearer plugin-fixture',value:'live API response'});
   assert.equal(result.redirected, true);
   assert.equal(result.url, base + '/api');
-  assert.equal(result.sdk, '1.5.0'); assert.equal(result.node, 'undefined'); assert.equal(result.preload, 'undefined');
+  assert.equal(result.sdk, '1.9.0'); assert.equal(result.node, 'undefined'); assert.equal(result.preload, 'undefined');
   assert.deepEqual(await app.evaluate(() => globalThis.opened), ['https://example.com/article', 'https://example.com/sdk']);
   if (process.env.PLUGIN_NETWORK_PUBLIC_TEST === '1') {
     const publicResult = await plugin.evaluate(async () => {

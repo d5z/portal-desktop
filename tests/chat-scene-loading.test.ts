@@ -10,8 +10,9 @@ it('keeps loading through queued scene reads and releases it after failure witho
   const second=new Promise<void>((_,reject)=>{rejectSecond=reject;});
   const start=vi.fn(()=>new Promise<void>(resolve=>{releaseStart=resolve;}));
   const refresh=vi.fn().mockImplementationOnce(()=>first).mockImplementationOnce(()=>second).mockResolvedValue(undefined);
+  const restoreSceneHistory=vi.fn(async()=>{});
   const runtime=createSceneRuntime(state,{},()=>({
-    start,refreshHistory:refresh,restoreSceneHistory:async()=>{},waitForPendingFiles:async()=>{},
+    start,refreshHistory:refresh,restoreSceneHistory,waitForPendingFiles:async()=>{},
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},
   }));
   try {
@@ -28,8 +29,10 @@ it('keeps loading through queued scene reads and releases it after failure witho
     await vi.waitFor(()=>expect(refresh).toHaveBeenCalledTimes(2));
     rejectSecond(new Error('offline'));await rejected;
     expect(state.historyLoading).toBe(false);
-    await runtime.selectScene({sceneId:'a'});
+    await runtime.selectScene({sceneId:'a'},'all');
     expect(state.currentScene.sceneId).toBe('a');
+    expect(state.historyScope).toBe('all');
+    expect(restoreSceneHistory).toHaveBeenCalledTimes(2);
     expect(state.historyLoading).toBe(false);
   } finally {runtime.dispose();read.mockRestore();}
 });

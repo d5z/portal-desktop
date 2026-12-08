@@ -1,5 +1,6 @@
+import { workResultTitle } from '../../../shared/work-view';
 import { EmptyResults } from '../../shared/components/empty-results';
-import { motion, useReducedMotion } from 'motion/react';
+import { useReducedMotion } from 'motion/react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
@@ -12,7 +13,6 @@ import { LocalFileAction, LocalFileDirectory } from '../../shared/components/loc
 import { ChatMessageMarkdown, markdownText } from '../../shared/components/markdown';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { cleanContent } from '../../shared/lib/clean-content';
-import { WorkspaceDrawer } from '../../shared/components/workspace-drawer';
 import { WorkAutomation, workRuleStatus } from './work-automation';
 import { WorkExecutorMark } from './work-executor-mark';
 import { WorkModelPicker } from './work-model-picker';
@@ -20,10 +20,8 @@ import { WorkCriteria } from './work-criteria';
 import { WorkDescription } from './work-description';
 import { WorkTaskRow } from './work-task-row';
 import { WorkStageMark } from './work-stage-mark';
-import { WorkTopology } from './work-topology';
 import { WorkQuestionCard } from '../../shared/components/work-question';
 import { WorkDeliveryChecks } from './work-delivery-checks';
-import { WorkTaskFilters } from './work-task-filters';
 import { WorkFileHistory } from './work-file-history';
 import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { WorkTaskBoard } from './work-task-board';
@@ -80,9 +78,9 @@ function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecu
           <time>{date(run.at)}</time>
         </span>
       </div>
-      <IconButton className={styles.deliveryOpen} label="查看执行记录" disabled={!open} onClick={open}>
+      {open && <IconButton className={styles.deliveryOpen} label="查看执行记录" onClick={open}>
         <Icon name="chat-chevron-right" width="16" height="16" strokeWidth="1.5" />
-      </IconButton>
+      </IconButton>}
     </div>
     {children}
     {!!run.files?.length && <Files>
@@ -96,14 +94,14 @@ function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecu
   </div>;
 }
 
-export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, inConversation, showDetails, closeDetails, draftRework, onPlace, sendResult, taskMenuProps, deleteTask, attachProjectDirectory }: {
+export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, viewingConversation, draftRework, onPlace, sendResult, taskMenuProps, deleteTask, attachProjectDirectory }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel; listedTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
   shareStatus: (item: WorkItem) => void;
   plan: (item: WorkItem) => void;
   openCanvas: () => void;
   beingAction?: { label: string; open: () => Promise<void> };
-  inConversation: boolean; showDetails: boolean; closeDetails: () => void;
+  viewingConversation: boolean;
   draftRework: (threadId: string, message: string) => void;
   onPlace: (target: PlaceTarget) => void;
   sendResult: (result: WorkResult, title: string) => Promise<unknown>;
@@ -149,7 +147,6 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   }, [work.panel, work.itemId, project]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const topology = work.taskLayout === 'graph';
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
   const [historyItemId, setHistoryItemId] = useState('');
@@ -175,6 +172,8 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const executions = item?.executions || [];
   const latestDelivery = workReviewExecution(item);
   const canReviewDelivery = item?.stage === 'review' && latestDelivery?.status === 'done' && executions.at(-1)?.status === 'done';
+  const deliveryCriteria = item?.planHistory?.find(plan => plan.version === latestDelivery?.planVersion)?.acceptanceCriteria;
+  const acceptFromHeader = canReviewDelivery && !deliveryCriteria?.length;
   const deliveryThread = latestDelivery && threads.find(thread => thread.tasks.some(task => task.id === latestDelivery.taskId));
   const previousExecutions = executions.filter(run => run !== latestDelivery).reverse();
   const checkpoints = workflow && [
@@ -205,6 +204,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   }, [latestSummary]);
   const moreResults = earlierResults ? earlierResults.next : resultPage?.next;
   const itemProject = item && work.projects.find(project => project.id === item.projectId);
+  const directory = item?.workspace?.directory || itemProject?.directory;
   const reviewer = item?.handoff?.executor || (!item?.projectHandoffDisabled && itemProject?.rules?.handoff?.executor);
   const wakeup = item?.wakeup;
   const dependency = wakeup?.kind === 'task_done' ? items.find(row => row.id === wakeup.itemId) : undefined;
@@ -234,11 +234,11 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const defaultExecutor = editing && projects.get(editing.projectId)?.rules?.executor;
   const titles = new Map(items.map(row => [row.id, row.title]));
   const search = query.trim().toLowerCase();
-  const filtering = !!(search || work.taskStage || work.taskPriority);
+  const filtering = !!(search || work.taskStage);
   const rows = !item && work.panel === 'items' ? listedTasks.filter(row =>
     (!project || (row.projectId || 'unassigned') === project) &&
-    (topology || (!work.taskStage || row.stage === work.taskStage) && (!work.taskPriority || row.priority === work.taskPriority)) &&
-    (topology || [row.title, row.description, ...row.labels].some(value => value.toLowerCase().includes(search)))
+    (!work.taskStage || row.stage === work.taskStage) &&
+    [row.title, row.description, ...row.labels].some(value => value.toLowerCase().includes(search))
   ) : [];
   const sessionCount = rows.filter(row => row.id.startsWith('agent_')).length;
 
@@ -319,13 +319,19 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
     work.select(result.taskId, result.id);
     await work.refresh();
   });
+  const acceptDelivery = canReviewDelivery && <button type="button" className={styles.primaryButton}
+    disabled={busy || latestDelivery.reviews?.some(check => check.verdict !== 'pass')}
+    onClick={() => void perform(() => work.acceptDelivery(item, latestDelivery.resultId))}>
+    验收{latestDelivery.deliveryVersion ? ' v' + latestDelivery.deliveryVersion : '这次交付'}
+  </button>;
+  if (viewingConversation) return null;
   const content = <>
     {error && !editorOpen && <p role="alert" className={styles.itemError}>{error}</p>}
     {work.panel === 'results' ? <div className={styles.resultInbox}>
       <header className={styles.collectionHeading}><h2>工作结果</h2></header>
       {!resultItems.length && <p className={styles.hint}>暂无新的完成或失败结果。</p>}
       {[...resultItems].sort((a, b) => b.at - a.at).map(result => {
-        const title = items.find(row => row.runIds.includes(result.taskId))?.title || result.title.split('\n')[0];
+        const title = workResultTitle(result, items);
         const expanded = expandedResult === result.id;
         const summary = expanded ? cleanContent(result.summary) : '';
         const detailsId = 'work-result-' + result.id;
@@ -383,21 +389,27 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
               {[...new Set([...projects.keys(), ...listedTasks.map(row => row.projectId || 'unassigned')])].map(id =>
                 <option key={id} value={id}>{projectLabel(id)}</option>)}
             </select>
-            {!topology && <label className={styles.searchField}>
+            <label className={styles.searchField}>
               <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
               <input ref={searchInput} type="search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => { work.query = event.target.value; work.changed(); }} />
-            </label>}
-            {!topology && <WorkTaskFilters work={work} />}
+            </label>
+            <select className={styles.taskStageFilter} aria-label="筛选任务状态" value={work.taskStage} onChange={event => {
+              work.taskStage = event.target.value as WorkModel['taskStage'];
+              work.changed();
+            }}>
+              <option value="">全部状态</option>
+              {taskListStages.map(stage => <option key={stage} value={stage}>{workStages[stage]}</option>)}
+            </select>
           </div>
         </header>
         {work.taskLayout === 'board' && (rows.length > 0 || !filtering) ? <WorkTaskBoard key={project} rows={rows} allItems={items} projects={work.projects}
           showProject={!project} stageFilter={work.taskStage || undefined} open={openFromList} menu={taskMenuProps} create={stage => work.createItem({ stage })}
           move={(row, stage) => perform(() => work.moveItems([row.id], stage))} busy={busy} />
-          : topology && rows.length ? <WorkTopology items={rows} projects={work.projects} open={id => work.select(id)} /> : rows.length ? <div className={styles.taskGroups} role="region" aria-label="任务列表">
+          : rows.length ? <div className={styles.taskGroups} role="region" aria-label="任务列表">
           {!project ? Array.from(byProject, ([id, group]) => {
             const goal = work.goalForProject(id);
             const name = projectLabel(id);
-            return <Collapsible.Root key={JSON.stringify([id, search, work.taskStage, work.taskPriority])} asChild defaultOpen={filtering || !work.collapsedTaskProjects.has(id)}
+            return <Collapsible.Root key={JSON.stringify([id, search, work.taskStage])} asChild defaultOpen={filtering || !work.collapsedTaskProjects.has(id)}
               onOpenChange={open => {
                 if (filtering) return;
                 if (open) work.collapsedTaskProjects.delete(id);
@@ -436,12 +448,11 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
               <ul className={styles.taskList} id={groupId} hidden={!expanded}>{group.map(listRow)}</ul>
             </section>;
           })}
-        </div> : (filtering && !topology ? <EmptyResults title="没有匹配的任务" description="可以调整搜索词、状态或优先级。"
-          action={{ label: work.taskStage || work.taskPriority ? '清除筛选' : '清除搜索', onClick: () => { work.query = ''; work.taskStage = ''; work.taskPriority = ''; work.changed(); searchInput.current?.focus(); } }} />
+        </div> : (filtering ? <EmptyResults title="没有匹配的任务" description="可以调整搜索词或状态。"
+          action={{ label: work.taskStage ? '清除筛选' : '清除搜索', onClick: () => { work.query = ''; work.taskStage = ''; work.changed(); searchInput.current?.focus(); } }} />
           : <EmptyResults title="暂无任务" description="可以让 Being 安排第一项工作。" />)}
       </>}
-      {item && <motion.div key={item.id} initial={reduceMotion ? false : { opacity: 0.55, x: 10 }}
-        animate={{ opacity: 1, x: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} id="work-item-details" className={styles.itemDetail} role="region" aria-label="任务详情">
+      {item && <div key={item.id} id="work-item-details" className={styles.itemDetail} role="region" aria-label="任务详情">
         <header className={styles.taskSummary} role="group" aria-label="任务操作">
           <div className={styles.itemDetailHeader}>
             <label className={styles.itemStageControl} data-stage={item.stage}>
@@ -461,17 +472,20 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
               <IconButton label="删除任务" aria-haspopup="dialog" disabled={busy} onClick={() => deleteTask(item)}>
                 <Icon name="lucide-trash" width="16" height="16" />
               </IconButton>
-              {inConversation && <IconButton label="关闭任务详情" onClick={() => { closeDetails(); setError(''); }}><Icon name="chat-close" width="16" height="16" /></IconButton>}
             </div>
           </div>
-          <h2 title={item.title}>{item.title}</h2>
           <div className={styles.itemDetailActions}>
+            {acceptFromHeader && acceptDelivery}
             {beingAction && <button className={canReviewDelivery ? styles.secondaryButton : styles.primaryButton} type="button" disabled={busy} aria-label={beingAction.label}
               title="加入 Being 对话草稿" onClick={() => void perform(beingAction.open)}>
               <Icon name="chat-agent" width="15" height="15" strokeWidth="1.5" />
               <span className={styles.beingActionLabel}>{beingAction.label}</span>
               <span className={styles.beingActionCompact}>{beingAction.label.replace(/^让 /, '')}</span>
             </button>}
+            {showDirectStart && !assignedExecutor && availableExecutors.length > 0 &&
+              <select aria-label="本次执行器" value={launchExecutor} disabled={!canStart} onChange={event => setLaunchChoice({ itemId: item.id, executor: event.target.value })}>
+                {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+              </select>}
             {showDirectStart && <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => start(item))}>
               <Icon name={item.runIds.length ? 'lucide-refresh-cw' : 'play-20'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
               {item.runIds.length ? '重新执行' : '开始执行'}
@@ -497,13 +511,17 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
           {launchCheck?.itemId === item.id && <p role="status">{launchCheck.text}</p>}
         </div>}
         <div className={styles.itemDetailLayout}>
+          {directory && <div className={styles.itemWorkspace}>
+            <Icon name="lucide-folder" width="15" height="15" />
+            <span title={directory}>{directory}</span>
+            {item.workspace?.branch && <code>{item.workspace.branch}</code>}
+            <IconButton label="复制工作目录" onClick={() => copyDirectory(directory)}><Icon name="chat-copy" width="14" height="14" /></IconButton>
+          </div>}
           {(latestDelivery || workflow) && <section className={styles.itemPlan} aria-label="交付与验收">
             <header><h3 className={styles.detailSectionTitle}>交付与验收</h3>{item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><Icon name="chat-check" width="13" height="13" strokeWidth="1.7" />{item.stage === 'done' ? '已验收' : '上次验收'} v{item.acceptedDeliveryVersion}</span>}</header>
             {(workflow?.reviewError || workflow?.callback?.error || item.handoff?.callback?.error) && <p role="alert" className={styles.itemError}>{[workflow?.reviewError, workflow?.callback?.error, item.handoff?.callback?.error].filter(Boolean).join(' · ')}</p>}
             {latestDelivery && <div className={styles.latestDelivery}>
-              <WorkDeliveryRow lead={resultLead} run={latestDelivery} review={latestDelivery.taskId === workflow?.reviewTaskId}
-                open={deliveryThread
-                  ? () => work.select(latestDelivery.taskId, latestDelivery.resultId) : undefined}>
+              <WorkDeliveryRow lead={resultLead} run={latestDelivery} review={latestDelivery.taskId === workflow?.reviewTaskId}>
                 {latestSummary && latestSummary !== resultLead && <details className={`${styles.deliverySummary} ${detailStyles.fullResult}`} key={latestResult.id}>
                   <summary className={styles.detailDisclosure}>
                     <Icon name="chat-file" width="14" height="14" strokeWidth="1.5" />
@@ -516,11 +534,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
               </WorkDeliveryRow>
               <WorkDeliveryChecks key={latestDelivery.resultId} item={item} run={latestDelivery} work={work} editable={item.stage === 'review'}
                 draftRework={deliveryThread?.tasks.at(-1)?.status === 'done' ? message => draftRework(deliveryThread.id, message) : undefined}>
-                {canReviewDelivery &&
-                  <button type="button" className={styles.primaryButton} disabled={busy || latestDelivery.reviews?.some(check => check.verdict !== 'pass')}
-                    onClick={() => void perform(() => work.acceptDelivery(item, latestDelivery.resultId))}>
-                    验收{latestDelivery.deliveryVersion ? ' v' + latestDelivery.deliveryVersion : '这次交付'}
-                  </button>}
+                {!acceptFromHeader && acceptDelivery}
               </WorkDeliveryChecks>
             </div>}
             {workflow && checkpoints && <details className={styles.executionHistory} key={workflow.workerTaskId}>
@@ -598,10 +612,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
                 <dl className={styles.routeFacts}>
                   <div>
                     <dt>{showDirectStart ? '本次执行' : currentRun ? '最近运行' : '执行'}</dt>
-                    <dd>{showDirectStart && !assignedExecutor && availableExecutors.length
-                      ? <select aria-label="本次执行器" value={launchExecutor} disabled={!canStart} onChange={e => setLaunchChoice({ itemId: item.id, executor: e.target.value })}>
-                        {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                      </select> : executor ? <WorkExecutorMark executor={executor} showName /> : '由 Being 选择'}
+                    <dd>{executor ? <WorkExecutorMark executor={executor} showName /> : '由 Being 选择'}
                       {!showDirectStart && currentRun && <small>{workStatus[currentRun.status]}</small>}
                     </dd>
                   </div>
@@ -641,7 +652,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
                 <Icon name="chat-chevron-right" width="14" height="14" />
               </summary>
               {runs.map(({ id, task }) => <div className={styles.resultRow} key={id}>
-                <button type="button" disabled={!task} aria-current={inConversation && work.selected?.id === id ? 'true' : undefined} onClick={() => work.select(id)}>
+                <button type="button" disabled={!task} aria-current={work.selected?.id === id ? 'true' : undefined} onClick={() => work.select(id)}>
                   {task ? <span className={styles.executorTitle}><WorkExecutorMark executor={task.executor || 'internal'} showName /> 查看运行</span> : '等待同步'}
                 </button>
                 {task && <span>{workStatus[task.status]} · {date(task.createdAt)}</span>}
@@ -706,7 +717,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
             </details>
           </div>
         </div>
-      </motion.div>}
+      </div>}
       <Dialog open={editorOpen} busy={busy} onClose={closeEditor} data-ui-dialog-motion="none"
         aria-labelledby="work-item-editor-title" className={styles.itemDialog}>
         {editing && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={save} data-create={creatingItem || undefined}>
@@ -789,7 +800,6 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
       </Dialog>
     </>}
   </>;
-  if (inConversation) return <WorkspaceDrawer as="section" className={styles.itemsPanel} aria-label="工作任务" aria-busy={busy}
-    data-conversation="true" open={showDetails}>{content}</WorkspaceDrawer>;
-  return <section ref={panelRef} className={styles.itemsPanel} data-layout={work.panel === 'items' && !work.itemId ? work.taskLayout : undefined} aria-label={work.panel === 'results' ? '工作结果' : '工作任务'} aria-busy={busy}>{content}</section>;
+  return <section ref={panelRef} className={styles.itemsPanel} data-layout={work.panel === 'items' && !work.itemId ? work.taskLayout : undefined}
+    aria-label={work.panel === 'results' ? '工作结果' : '工作任务'} aria-busy={busy}>{content}</section>;
 }

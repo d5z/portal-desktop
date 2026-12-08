@@ -9,7 +9,7 @@ import { portalSource, requirePortalSource } from './portal-source.mjs';
 const flags = new Set(process.argv.slice(2));
 if ([...flags].some(flag => !['--reuse-package', '--help'].includes(flag))) throw new Error('支持的参数：--reuse-package、--help');
 if (flags.has('--help')) {
-  console.log('npm run test:all [-- --reuse-package]\n默认验证 TypeScript、JS 单元测试、Rust 测试，构建 Portal/客户端，再执行桌面与 Town E2E。--reuse-package 跳过构建，测试现有安装包。');
+  console.log('npm run test:all [-- --reuse-package]\n默认验证 TypeScript、JS 单元测试、Rust 测试，构建 Portal/客户端，再执行桌面与 Town E2E。--reuse-package 测试现有客户端包，并为源码测试准备最新资源。');
   process.exit(0);
 }
 const directory = path.resolve('test-results');
@@ -45,7 +45,7 @@ async function step(name, file, args, cwd = process.cwd(), env = process.env) {
     const message = `${name} 失败，详见 test-results/${name}.log`;
     // Build failures invalidate downstream fixtures. Independent test failures
     // must still collect the remaining checks, then fail the overall run.
-    if (['typecheck', 'build-portal', 'package'].includes(name)) throw new Error(message);
+    if (['typecheck', 'prepare-desktop', 'package'].includes(name)) throw new Error(message);
     console.error(message);
   }
 }
@@ -63,9 +63,9 @@ try {
   await npm('web-styles-ui', ['run', 'test:web-styles']);
   await npm('chat-hooks-lint', ['run', 'lint:chat-hooks']);
   await npm('chat-hooks', ['run', 'test:chat-hooks']);
-  // Native Windows unit tests exercise the bundled Portal from resources/.
-  // Build it before Vitest; a clean CI checkout has no generated binary yet.
-  if (!flags.has('--reuse-package')) await npm('build-portal', ['run', 'build:portal']);
+  // Build the bundled Portal and renderer assets once, before native Vitest and browser fixtures.
+  if (flags.has('--reuse-package')) await npm('prepare-desktop', ['run', 'prepare:desktop']);
+  else await npm('package', ['run', 'package']);
   if (process.platform === 'win32') {
     await step('sandbox-cancellation-native', process.execPath, ['tests/windows-sandbox-cancellation-native.mjs']);
     await npm('portal-permissions-native', ['run', 'test:portal-permissions']);
@@ -83,12 +83,17 @@ try {
   await step('home-files-electron', process.execPath, ['tests/home-files-electron.mjs']);
   await step('html-preview-electron', process.execPath, ['tests/html-preview-electron.mjs']);
   await step('preview-browser-split', process.execPath, ['tests/preview-browser-split.mjs']);
-  await npm('sbs-refresh', ['run', 'test:sbs-refresh']);
+  await step('sbs-refresh', process.execPath, ['tests/sbs-refresh.mjs']);
   await npm('recent-history', ['run', 'test:recent-history']);
-  await npm('chat-history-recovery', ['run', 'test:chat-history-recovery']);
-  await npm('chat-history-target', ['run', 'test:chat-history-target']);
-  await npm('chat-scene-loading', ['run', 'test:chat-scene-loading']);
-  await npm('chat-render-performance', ['run', 'test:chat-render-performance']);
+  await step('history-cache', process.execPath, ['tests/history-cache.mjs']);
+  await step('chat-history-recovery', process.execPath, ['tests/chat-history-recovery.mjs']);
+  await step('chat-history-empty', process.execPath, ['tests/chat-history-empty.mjs']);
+  await step('chat-history-window', process.execPath, ['tests/chat-history-window.mjs']);
+  await step('chat-history-target', process.execPath, ['tests/chat-history-target.mjs']);
+  await step('chat-scene-loading', process.execPath, ['tests/chat-scene-loading.mjs']);
+  await step('chat-streaming-text', process.execPath, ['tests/chat-streaming-text.mjs']);
+  await step('chat-render-performance', process.execPath, ['tests/chat-render-performance.mjs']);
+  await step('chat-lazy-resources', process.execPath, ['tests/chat-lazy-resources.mjs']);
   await npm('settings-navigation', ['run', 'test:settings-navigation']);
   await step('connectors-network', process.execPath, ['tests/connectors-network-electron.mjs']);
   await step('connector-workspace-electron', process.execPath, ['tests/connector-workspace-electron.mjs']);
@@ -102,25 +107,33 @@ try {
   // Some engine tests share process-level environment variables; serialize Rust tests.
   const rustArgs = ['test', '--locked', '-p', 'heart-portal', '--', '--test-threads=1'];
   await step('portal-rust', 'cargo', rustArgs, source, { ...process.env, HEART_PORTAL_RUNTIME_DIR: path.resolve('resources/portal-runtime') });
-  if (!flags.has('--reuse-package')) {
-    await npm('package', ['run', 'package']);
-  }
   await step('packaged-resources', process.execPath, ['tests/packaged-resources.mjs']);
   await npm('packaged-runtime', ['run', 'test:packaged-runtime']);
   await step('home-viewer-packaged', process.execPath, ['tests/home-viewer-electron.mjs', '--packaged']);
   await npm('model-catalog', ['run', 'test:model-catalog']);
-  await npm('chat-react', ['run', 'test:chat-react']);
+  await step('chat-react', process.execPath, ['tests/chat-react.mjs']);
   await npm('chat-surface-interaction', ['run', 'test:chat-surface-interaction']);
   await npm('town-feed-layout', ['run', 'test:town-feed-layout']);
-  await npm('attachments-ui', ['run', 'test:attachments-ui']);
-  await npm('chat-scroll', ['run', 'test:chat-scroll']);
+  await step('attachments-ui', process.execPath, ['tests/attachments-electron.mjs']);
+  await step('chat-scroll', process.execPath, ['tests/chat-scroll.mjs']);
+  await step('chat-preview-scroll', process.execPath, ['tests/chat-preview-scroll.mjs']);
   await step('chat-scroll-floating-header', process.execPath, ['tests/chat-scroll.mjs', '--floating-header']);
-  await npm('chat-context-menu', ['run', 'test:chat-context-menu']);
-  await npm('chat-history', ['run', 'test:chat-history']);
-  await npm('intelligent-ui-surfaces', ['run', 'test:intelligent-ui-surfaces']);
-  await npm('chat-send-queue', ['run', 'test:chat-send-queue']);
-  await npm('chat-sessions', ['run', 'test:chat-sessions']);
-  await npm('client-context', ['run', 'test:client-context']);
+  await step('chat-context-menu', process.execPath, ['tests/chat-context-menu.mjs']);
+  await step('chat-history', process.execPath, ['tests/chat-history.mjs']);
+  await step('intelligent-ui-surfaces', process.execPath, ['tests/intelligent-ui-surfaces.mjs']);
+  await step('chat-send-queue', process.execPath, ['tests/chat-send-queue.mjs']);
+  await step('chat-sessions', process.execPath, ['tests/chat-sessions-electron.mjs']);
+  await step('client-context', process.execPath, ['tests/client-context-electron.mjs']);
+  await step('work-native-ui', process.execPath, ['tests/work-electron.mjs']);
+  await step('work-journey', process.execPath, ['tests/work-electron.mjs', '--book-exchange']);
+  await npm('work-fallback', ['run', 'test:work-fallback']);
+  await npm('work-disclosure', ['run', 'test:work-disclosure']);
+  await npm('subagent-request-budget', ['run', 'test:subagent-request-budget']);
+  await npm('work-plugin', ['run', 'test:work-plugin']);
+  await npm('work-plugin-journey', ['run', 'test:work-plugin-journey']);
+  await step('work-takeover', process.execPath, ['tests/work-electron.mjs', '--work-takeover']);
+  await npm('work-plugin-install', ['run', 'test:work-plugin-install']);
+  await npm('plugin-network', ['run', 'test:plugin-network']);
   await npm('client-lifecycle', ['run', 'test:client-lifecycle']);
   await npm('approval-ui', ['run', 'test:approval-ui']);
   await npm('portal-runtime', ['run', 'test:portal-e2e']);

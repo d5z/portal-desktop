@@ -23,7 +23,8 @@ import { TownModel } from "../../town/models/town";
 import type { HistoryScope } from "../../chat/models/scenes";
 import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, validChatHistoryLimit } from '../../../shared/chat-history';
 import { LocalHistoryReader } from './local-history';
-import { isWorkProjectId } from '../../shared/lib/navigation';
+import { isWorkProjectId, workLocation } from '../../../shared/work-location';
+import type { PluginWorkLocation } from '../../../../plugins/sdk';
 
 type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
 
@@ -56,18 +57,38 @@ export class AppModel extends Store {
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
   readonly work = new WorkModel();
-  openWork = (taskId?: string, alongsideChat = false) => {
+  workLocation: PluginWorkLocation = { page: 'goals' };
+  openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
     if (alongsideChat || this.view !== "work") this.chatSplitOpen = true;
-    this.work.configure(this.snapshot?.settings.endpoint || "");
-    if (taskId) {
-      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
-      if (isWorkProjectId(taskId)) this.work.selectProject(taskId);
-      else this.work.select(taskId);
-      if (this.view === 'work') void this.work.refresh();
-    } else if (!alongsideChat) this.work.openGoals();
-    else if (this.view !== 'work') this.work.openPanel('items');
+    if (taskId || !alongsideChat || this.view !== 'work') {
+      this.workLocation = workLocation(taskId, resultId, alongsideChat);
+      if (!this.plugins.workProvider) this.restoreWorkLocation();
+    }
     this.closeSubagentTasks();
     this.navigate("work");
+  };
+  focusWork = (location: PluginWorkLocation) => {
+    if (this.view !== 'work' || !this.plugins.workProvider) return;
+    const current = this.workLocation;
+    if (location.page === current.page && location.id === current.id && location.taskId === current.taskId) return;
+    this.workLocation = location;
+    this.changed();
+  };
+  restoreWorkLocation = () => {
+    this.work.configure(this.snapshot?.settings.endpoint || "");
+    const { page, id, taskId } = this.workLocation;
+    if (page === 'goals') this.work.openGoals(id);
+    else if (page === 'imports') void this.work.openImports();
+    else if (page === 'results' && taskId) this.work.select(taskId, id);
+    else if (id && (page === 'items' || page === 'sessions')) {
+      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
+      if (isWorkProjectId(id)) this.work.selectProject(id);
+      else this.work.select(id);
+    } else {
+      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
+      this.work.openPanel(page);
+    }
+    if (this.view === 'work' && page !== 'imports') void this.work.refresh();
   };
   openUIExamples = () => {
     this.chatSplitOpen = true;
@@ -88,14 +109,14 @@ export class AppModel extends Store {
   returnToMainChat = async () => {
     this.navigate("chat");
     const main = this.snapshot?.chatSessions?.[0];
-    if (main && (main.scene_id !== this.snapshot?.chatScene?.scene_id || this.chatHistoryScope !== "current"))
+    if (main && (main.scene_id !== this.snapshot?.chatScene?.scene_id || this.chatHistoryScope !== "all"))
       await this.run(() => this.changeChatSession("select", main.scene_id));
   };
 
   chatSource = "";
   localHistory = new LocalHistoryReader(() => this.chatSource, data => this.post(data));
   chatLoading = false;
-  chatHistoryScope: HistoryScope = "current";
+  chatHistoryScope: HistoryScope = "all";
   chatHistoryScopeKnown = false;
   chatShowSbsMessages = false;
   chatSbsOrigin?: string;
@@ -108,7 +129,7 @@ export class AppModel extends Store {
     if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
     for (const id of this.readSceneReplies) if (activity[id] !== "done") this.readSceneReplies.delete(id);
     const current = this.snapshot?.chatScene?.scene_id;
-    if (this.view === "chat" && this.chatHistoryScope === "current" && current && activity[current] === "done") this.readSceneReplies.add(current);
+    if (this.view === "chat" && current && activity[current] === "done") this.readSceneReplies.add(current);
     this.chatSceneActivity = Object.fromEntries(Object.entries(activity).filter(([id, status]) =>
       status !== "done" || !this.readSceneReplies.has(id)));
     this.changed();
@@ -277,6 +298,7 @@ export class AppModel extends Store {
     this.plugins = new PluginsModel(api?.plugins, this.navigate, {
       notice: text => this.toast(text), post: message => this.post(message),
       scene: () => this.snapshot?.chatScene?.scene_id || '', ready: () => Boolean(this.chatSource && !this.chatLoading),
+      openWorkSource: (sceneId, seq) => this.changeChatSession('select', sceneId, seq),
       showChat: () => { if (this.view !== 'chat') { this.chatSplitOpen = true; this.changed(); } },
     });
     this.town = new TownModel(
@@ -423,7 +445,7 @@ export class AppModel extends Store {
     if (view === 'portal') { this.openPortalSettings(); return; }
     if (view === 'plugin-library') { view = 'kits'; this.town.groveKind = 'plugin'; this.town.pluginKind = 'town'; }
     const scene = this.snapshot?.chatScene?.scene_id;
-    if (view === "chat" && this.chatHistoryScope === "current" && scene && this.chatSceneActivity[scene] === "done") {
+    if (view === "chat" && scene && this.chatSceneActivity[scene] === "done") {
       this.readSceneReplies.add(scene);
       delete this.chatSceneActivity[scene];
     }
@@ -464,7 +486,7 @@ export class AppModel extends Store {
       this.readSceneReplies.clear();
       this.sbsKnown = false;
       this.chatLoading = true;
-      if (!sameChat) this.chatHistoryScope = next.chatScene ? "current" : "all";
+      if (!sameChat) this.chatHistoryScope = "all";
       this.chatHistoryScopeKnown = false;
       this.connection = "connecting";
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
@@ -514,17 +536,21 @@ export class AppModel extends Store {
     this.historyTarget = undefined;
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
-  async changeChatSession(operation: "select", value: string, historySeq?: number) {
+  async changeChatSession(operation: "select" | "delete", value: string, historySeq?: number) {
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
     const next = await this.api.changeChatSession(operation, value, endpoint);
     if (this.snapshot?.settings.endpoint !== endpoint || request !== this.sessionChange) return;
+    const keepCurrent = operation === "delete" && next.chatScene?.scene_id === this.snapshot.chatScene?.scene_id;
     this.applySnapshot(next);
-    this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
-      ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
-    this.chatHistoryScope = "current";
-    this.navigate("chat");
+    if (!keepCurrent) {
+      this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
+        ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
+      this.chatHistoryScope = !this.historyTarget && next.chatScene && next.chatScene.scene_id === next.chatSessions?.[0]?.scene_id
+        ? "all" : "current";
+      this.navigate("chat");
+    }
     this.postCurrentSession();
   }
   private postCurrentSession() {

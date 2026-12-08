@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { MessageActionSlot, MessageCaptionSlot } from '../../shared/components/message-action-slot';
 import { Icon } from '../../shared/icons/icon';
 
-export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy, mixedMedia, menu, feedback, showPushLabel }: {
+export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy, mixedMedia, menu, feedback, showPushLabel, sceneLabel }: {
   sent: boolean;
   bodyProps: (hasExtraActions: boolean) => ComponentProps<'div'>;
   children: ReactNode;
@@ -15,6 +15,7 @@ export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy
   menu: HTMLElement | null;
   feedback: ReactNode;
   showPushLabel?: boolean;
+  sceneLabel?: string;
 }) {
   const desktop = document.documentElement.dataset.chatHost === 'desktop';
   const [hovered, setHovered] = useState(false);
@@ -84,5 +85,5 @@ export function MessageHoverRow({ sent, bodyProps, children, actions, time, copy
         </div>
       </div>
     </div>
-  </div>{feedback}</MessageActionSlot.Provider>;
+  </div>{sceneLabel && <span className="message-scene">{sceneLabel}</span>}{feedback}</MessageActionSlot.Provider>;
 }

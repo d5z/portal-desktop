@@ -73,6 +73,7 @@ export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
 export interface WorkSnapshot extends SceneTaskSnapshot {
   splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[];
+  importedTaskIds?: string[];
   removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage;
   goalTaskDeliveries?: Record<string, import('./work').WorkTaskDelivery>;
   recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean;
@@ -147,7 +148,7 @@ export interface DesktopAPI {
   unlinkApp?(id: string): Promise<void>;
   plugins?: import('./plugins').DesktopPluginAPI;
   platform: string;
-  changeChatSession(operation: 'select', value: string, endpoint: string): Promise<Snapshot>;
+  changeChatSession(operation: 'select' | 'delete', value: string, endpoint: string): Promise<Snapshot>;
   clientStartup(enabled?: boolean): Promise<ClientStartup>;
   notifications(patch?: Partial<NotificationPreferences>): Promise<NotificationSettings>;
   testNotification(): Promise<void>;

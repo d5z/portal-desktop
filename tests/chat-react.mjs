@@ -14,7 +14,15 @@ const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
 for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
 const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
-history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',questions:[],steps:[]}) + '\n```\n\n首页和议程页可以并行制作。';
+history[15].proactive = true;
+history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({
+  kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',steps:[],
+  questions:[
+    {question:'这条推送应该在哪个范围显示？',options:['全部对话','仅当前场景']},
+    {question:'手册需要包含哪些内容？',options:['首页和议程']},
+    {question:'手册应如何交付？',options:['离线文件']},
+  ],
+}) + '\n```\n\n首页和议程页可以并行制作。';
 history[16].content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
 history[18].content = `/work 请为 [@D5 官网](beings://work/${d5PlanId}#plan) 安排任务`;
 history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
@@ -200,6 +208,28 @@ try {
   await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing-narrow.png'});
   assert(await plan.evaluate(el=>el.scrollWidth===el.clientWidth));
   await plan.screenshot({path:'test-results/work-plan-goal-brief-narrow.png'});
+  const push = frame.locator('.message-push-bubble').filter({has:submittedPlan});
+  await push.getByText('主动推送',{exact:true}).waitFor();
+  await submittedPlan.getByRole('button',{name:'编辑原草案'}).click();
+  const reopenedPlan = frame.locator('.message-push-bubble').getByRole('region',{name:'Being 工作计划'});
+  const reopenedScope = reopenedPlan.getByRole('button',{name:/^范围选择/});
+  for (const width of [1100, 300]) {
+    await page.setViewportSize({width,height:850});
+    const {card, message, overflow} = await reopenedPlan.evaluate(el=>({
+      card:el.getBoundingClientRect().width,
+      message:el.closest('.message-bubble-body').getBoundingClientRect().width,
+      overflow:el.scrollWidth-el.clientWidth,
+    }));
+    assert(card >= message - 40 && overflow <= 1, JSON.stringify({width, card, message, overflow}));
+    assert(await reopenedScope.locator('strong').evaluate(el=>{
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return text.getClientRects().length === 1;
+    }), `范围选择应保持单行（${width}px）`);
+    await reopenedPlan.screenshot({path:`test-results/work-plan-proactive-${width}.png`,animations:'disabled'});
+  }
+  await reopenedPlan.getByRole('button',{name:'返回提交记录'}).click();
+  await submittedPlan.getByRole('heading',{name:'河岸开放日手册'}).waitFor();
   await page.setViewportSize({width:1100,height:1200});
   await detailsMode.press('Enter');
   assert.equal(await briefMode.getAttribute('aria-expanded'),'true');
@@ -640,6 +670,7 @@ try {
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
   await frame.locator('.thinking-dots').waitFor();
   assert.equal(await frame.locator('.run-activity').count(), 0);
+  assert.equal(await frame.locator('.quiet-activity').textContent(), '', 'Quiet progress contains only the thinking indicator');
   await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots.png'});
   const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
   await post({type:'beings:appearance',theme:'dark'});
@@ -653,6 +684,7 @@ try {
 
   await post({type:'beings:reasoning-display',show:true});
   const thinkingSummary = frame.locator('.run-activity.running > summary');
+  assert.equal(await thinkingSummary.locator('.message-scene').count(), 0, 'Thinking details omit the scene chip');
   const thinkingSpinner = thinkingSummary.locator('.run-icon');
   const restingBackground = await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor);
   await thinkingSpinner.hover();
@@ -846,23 +878,27 @@ try {
   await post({type:'beings:reasoning-display',show:true});
   await input.fill('activity summary layout');
   await frame.locator('#send-btn').click();
-  const activitySummary = frame.locator('.run-activity[data-outcome="done"] > summary').filter({hasText:'1 次结果未确认'});
-  assert.match(await activitySummary.innerText(), /用时 .+秒\s+1 次工具调用失败\s+1 次结果未确认/);
-  assert.equal(await activitySummary.evaluate(el => {
-    const items = Array.from(el.querySelectorAll('.run-elapsed, .run-failures, :scope > span:not([class])'));
-    const centers = items.map(item => {
-      const rect = item.getBoundingClientRect();
-      return rect.top + rect.height / 2;
-    });
-    return items.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1 &&
-      el.scrollWidth <= el.clientWidth + 1 &&
-      items.every(item => getComputedStyle(item).whiteSpace === 'nowrap' && item.scrollWidth <= item.clientWidth + 1);
-  }), true, 'Elapsed time, failed calls and unconfirmed calls fit on one line');
+  const failedTurn = frame.locator('.message.user').filter({hasText:'activity summary layout'});
+  const failedRun = failedTurn.locator('xpath=following-sibling::div[@class="chat-run"][1]').locator('.run-activity[data-outcome="done"]');
+  const activitySummary = failedRun.locator(':scope > summary');
+  assert.match(await activitySummary.innerText(), /^用时 .+秒$/);
+
+  await activitySummary.click();
+  await failedRun.getByText('调用失败', {exact:true}).waitFor();
+  await failedRun.locator('.run-metrics').getByText('1 次失败', {exact:true}).waitFor();
+  assert.equal(await failedRun.getByText('结果未确认').count(), 0);
+  const toolEntries = failedRun.locator('.run-entry[data-tool]');
+  assert.equal(await toolEntries.count(), 3);
+  assert.equal(await toolEntries.last().locator('small, .run-tool-mark').count(), 0);
+  for (const [theme, amber] of [['light', 'rgb(143, 97, 15)'], ['dark', 'rgb(233, 182, 107)']]) {
+    await post({type:'beings:appearance',theme});
+    await child().waitForFunction(value => document.documentElement.dataset.theme === value, theme);
+    const colors = await failedRun.locator('.run-entry-icon.error, .run-failures').evaluateAll(elements =>
+      elements.map(element => getComputedStyle(element).color));
+    assert.deepEqual(colors, [amber, amber, amber], `Tool call failure uses amber throughout the ${theme} details`);
+  }
 
   await post({type:'beings:reasoning-display',show:false});
-  await activitySummary.waitFor({state:'detached'});
-  const failedRun = frame.locator('.run-activity[data-outcome="done"]').filter({hasText:'1 次工具调用失败'});
-  await failedRun.locator(':scope > summary').click();
   await failedRun.locator('.run-entry-title').getByText('read_file', {exact:true}).waitFor();
   await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
   assert.equal(await failedRun.locator('.run-entry').count(), 1);
@@ -888,6 +924,7 @@ try {
   const trace = exported.timeline.find(item => item.kind === 'run').entries;
   assert(trace.some(entry => entry.type === 'think' && entry.text.includes('检查 React 状态与协议')));
   assert(trace.some(entry => entry.error && entry.toolCallId === 'failed-tool' && entry.resultDetail === 'fixture permission denied'));
+  assert(trace.some(entry => entry.toolCallId === 'pending-tool' && !entry.done && !entry.error));
 
   await input.fill('保留主对话草稿');
   const goalDraft = '帮我把需求整理成一个目标，并拆成任务。';

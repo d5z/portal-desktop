@@ -392,7 +392,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
-        if (message.view === 'work') app.openWork(message.id, true);
+        if (message.view === 'work') app.openWork(message.id, true, message.resultId);
         else app.navigate(message.view, message.id);
         if (message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
         return;

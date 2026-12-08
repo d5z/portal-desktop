@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { loadDesktopScene } from '../desktop/main/chat/scene';
+import { ChatSessions, loadDesktopScene } from '../desktop/main/chat/scene';
 import { ChatProxy } from '../desktop/main/chat/proxy';
 import { parseConnection } from '../desktop/main/chat/connection';
 
@@ -100,7 +100,6 @@ describe('desktop scene request scope', () => {
 
 describe('multiple sessions for one Being', () => {
   it('opens the original main conversation and preserves all saved history across restarts', async () => {
-    const { ChatSessions } = await import('../desktop/main/chat/scene');
     const directory = await profile();
     const main = await loadDesktopScene(directory, 'test', 'PC');
     const legacy = { ...main, scene_id: 'existing-bound-chat', scene_meta: { ...main.scene_meta, scene_label: '旧讨论' } };
@@ -118,6 +117,32 @@ describe('multiple sessions for one Being', () => {
     await sessions.load();
     expect(sessions.current('alice')).toEqual(main);
     expect(await readFile(file, 'utf8')).toBe(saved);
+  });
+
+  it('persists removal of a historical scene for one Being and falls back to the main scene', async () => {
+    const directory = await profile();
+    const main = await loadDesktopScene(directory, 'test', 'PC');
+    const legacy = { ...main, scene_id: 'existing-bound-chat' };
+    const group = { active: main.scene_id, scenes: [main, legacy] };
+    const file = path.join(directory, 'chat-sessions.json');
+    const saved = JSON.stringify({ version: 1, groups: { alice: group, bob: group } });
+    await writeFile(file, saved);
+    const sessions = new ChatSessions(directory, main);
+    await sessions.load();
+    sessions.select('alice', legacy.scene_id);
+    await expect(sessions.remove('alice', main.scene_id)).rejects.toThrow('主对话不能删除');
+    await mkdir(file + '.tmp');
+    await expect(sessions.remove('alice', legacy.scene_id)).rejects.toThrow();
+    expect(sessions.current('alice')).toEqual(legacy);
+    expect(await readFile(file, 'utf8')).toBe(saved);
+    await rm(file + '.tmp', { recursive: true });
+
+    await sessions.remove('alice', legacy.scene_id);
+    expect(sessions.current('alice')).toEqual(main);
+    await sessions.load();
+    expect(sessions.list('alice')).toEqual([main]);
+    expect(sessions.list('bob')).toEqual([main, legacy]);
+    expect(() => sessions.select('alice', legacy.scene_id)).toThrow('本机没有这条对话');
   });
 
   it('rejects sends from the previously selected scene and snapshots identity before reading the body', async () => {

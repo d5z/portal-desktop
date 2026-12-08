@@ -71,18 +71,31 @@
   min-width: 0;
 }
 
-.message-scene {
-  display: inline-block;
-  max-width: 220px;
-  margin-left: 8px;
+.message-scene,
+.run-origin {
   padding: 1px 6px;
   border-radius: var(--radius-xs);
   background: var(--bg-softer);
   color: var(--text-dim);
-  vertical-align: bottom;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.message-scene {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: 4px;
+  font-size: var(--font-xs);
+  line-height: var(--lh-ui);
+  pointer-events: none;
+}
+
+.run-origin {
+  display: inline-block;
+  max-inline-size: 220px;
+  margin-inline-start: 8px;
 }
 
 .chat-scope-empty {
@@ -113,8 +126,8 @@
     font-size: var(--font-xs);
   }
 
-  .message-scene {
-    max-width: 160px;
+  .run-origin {
+    max-inline-size: 160px;
   }
 }
 

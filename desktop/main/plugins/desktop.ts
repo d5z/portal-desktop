@@ -4,12 +4,13 @@ import type { PluginEventTopic } from '../../../plugins/sdk';
 import type { ChatScene, SceneTaskSnapshot } from '../../shared/types';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
+import { isPackagedClient } from '../app/resources';
 import { SettingsStore } from '../app/settings';
 import { ChatProxy } from '../chat/proxy';
 import { downloadFetch } from '../kits/download-fetch';
 import { TownClient } from '../town/client';
 import { TownLive } from '../town/live';
-import { registerPluginsIpc } from './ipc';
+import { installOfficialWork, registerPluginsIpc } from './ipc';
 import { PluginRegistry } from './registry';
 import { createPluginServices } from './services';
 import { PluginWindows } from './windows';
@@ -23,6 +24,7 @@ export function createDesktopPlugins(options: {
   const pluginContextKey = () => JSON.stringify([store.connection?.endpoint, store.connection?.token, townLive.state.generation, currentPluginScene()]);
   const pluginWorkspace = new PluginWorkspace(() => ({ key: pluginContextKey(), endpoint: store.connection?.endpoint || '', sceneId: currentPluginScene()?.scene_id || '', townGeneration: townLive.state.generation }), () => publishPluginEvent('workspace.changed'));
   let pluginWindows: PluginWindows | undefined;
+  const officialWorkDirectory = path.join(isPackagedClient() ? process.resourcesPath : path.join(app.getAppPath(), 'plugins'), 'work-example');
   const plugins = new PluginRegistry(path.join(directory, 'plugins'), createPluginServices({
     contextKey: pluginContextKey,
     openExternal: url => shell.openExternal(url, { activate: true }),
@@ -41,13 +43,14 @@ export function createDesktopPlugins(options: {
         buttons: ['取消', '发送'], defaultId: 0, cancelId: 0
       })).response === 1;
     },
-  }), event => { pluginWindows?.emit(event); const window = getWindow(); if (window && !window.webContents.isDestroyed()) window.webContents.send('beings:plugin-event', event); });
+  }), event => { pluginWindows?.emit(event); const window = getWindow(); if (window && !window.webContents.isDestroyed()) window.webContents.send('beings:plugin-event', event); }, officialWorkDirectory);
   pluginWindows = new PluginWindows(plugins, shellURL, getWindow, options.appearance);
   const closePluginSessions = () => { pluginWindows?.close(); plugins.invalidate(); };
   app.once('will-quit', () => pluginWindows?.close());
   const publishPluginEvent = (topic: PluginEventTopic) => plugins.publish(topic);
   return {
     registry: plugins, windows: pluginWindows, close: closePluginSessions, publish: publishPluginEvent,
+    installOfficialWork: () => installOfficialWork({ window: getWindow, registry: plugins, closeWindows: id => pluginWindows?.close(id) }),
     registerIpc(handle: RegisterHandler, exclusive: Exclusive) {
       registerPluginsIpc({ handle, exclusive, window: getWindow, registry: plugins, closeWindows: id => pluginWindows?.close(id), fetcher: downloadFetch });
       handle('beings:plugins-window-open', (id, view, command) => pluginWindows!.open(id, view, command));

@@ -7,7 +7,6 @@ import { DeepSeekAdapter } from '../agent-bridge/deepseek';
 import { app, dialog, net, protocol, shell } from 'electron';
 import path from 'node:path';
 import { openAsBlob } from 'node:fs';
-import { realpath } from 'node:fs/promises';
 import type { PluginEventTopic } from '../../../plugins/sdk';
 import { createDesktopChat } from '../chat/desktop';
 import { createDesktopCommands } from '../chat/desktop-commands';
@@ -149,7 +148,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     }, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townCredentials.display, target => notifications.receive(target), reportTownRequest);
     const town = new TownClient(() => townCredentials.token, net.fetch.bind(net) as typeof fetch, TOWN_ORIGIN, () => townLive.state.beingId || '', reportTownRequest);
     townLive.restart();
-    kitInstaller = new KitInstaller(downloadFetch);
+    kitInstaller = new KitInstaller(downloadFetch, nativeResource('portal-runtime', 'python', 'python.exe'));
     portal = new PortalSupervisor(directory);
     portal.on('log', line => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
@@ -203,7 +202,9 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.resolveChatSource = (endpoint, scene, ref, signal) => proxy.workChatSource(endpoint, scene, ref, signal);
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
     workNetwork.onChanged = endpoint => {
-      if (endpoint === store.connection?.endpoint) lifecycle.window?.webContents.send('beings:work-changed', endpoint);
+      if (endpoint !== store.connection?.endpoint) return;
+      lifecycle.window?.webContents.send('beings:work-changed', endpoint);
+      publishPluginEvent('work.changed');
     };
     workNetwork.onBlockersChanged = (endpoint, newRequest) => {
       if (endpoint !== store.connection?.endpoint) return;
@@ -221,7 +222,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.bridge = agentBridge;
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
-    registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town);
+    registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town, () => exclusive(desktopPlugins.installOfficialWork));
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () => JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
@@ -239,22 +240,15 @@ export function createDesktopApplication(options: DesktopOptions) {
       return Promise.all(result.filePaths.map(async file => new File([await openAsBlob(file)], path.basename(file),
         { type: images[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream' })));
     };
-    workNetwork.confirmCommand = (title, detail, signal) => {
+    workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
+    workNetwork.workspace = () => store.settings.workspace;
+    workNetwork.confirmCommand = (title, detail, signal, livePermissionMode) => {
       showWindow();
-      return approvalDialogs.request({ title, message: '允许 Being 执行此事项操作？', detail, focusDialog: true, signal });
+      return approvalDialogs.request({ title, message: '允许 Being 执行此事项操作？', detail, focusDialog: true, signal, livePermissionMode });
     };
-    workNetwork.chooseProject = async (suggestedDirectory, signal) => {
+    workNetwork.chooseProject = async () => {
       showWindow();
-      const proposed = suggestedDirectory && await realpath(suggestedDirectory).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-        return undefined;
-      });
-      if (proposed) {
-        const allowed = await approvalDialogs.request({ title: '登记事项项目', message: '允许 Being 将这个目录登记为事项项目？',
-          detail: proposed + '\n\n登记后，项目中的任务可以使用这个目录。', focusDialog: true, signal });
-        return allowed ? proposed : null;
-      }
-      const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加事项项目', message: '选择任务将要使用的项目目录。', defaultPath: suggestedDirectory, properties: ['openDirectory', 'createDirectory'] });
+      const result = await dialog.showOpenDialog(lifecycle.window!, { title: 'Being 请求添加事项项目', message: '选择任务将要使用的项目目录。', properties: ['openDirectory', 'createDirectory'] });
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();

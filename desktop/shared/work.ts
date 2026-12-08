@@ -159,6 +159,7 @@ export interface WorkItem extends WorkItemFields {
   runGoals?: Record<string, WorkGoalRevision>;
   executions?: WorkExecutionVersion[];
   acceptedResultId?: string;
+  acceptedPlanVersion?: number;
   acceptedDeliveryVersion?: number;
   dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
   launches?: WorkLaunch[];
@@ -232,6 +233,8 @@ export interface WorkLaunch {
   status: 'starting' | 'started' | 'failed' | 'unconfirmed';
   taskId?: string;
   error?: string;
+  fallback?: { executor: string; instruction?: string; reason?: string };
+  replaces?: string;
   recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean };
 }
 
@@ -302,6 +305,7 @@ export interface WorkResult {
   read?: boolean;
   delivered?: boolean;
   deferCallback?: boolean;
+  executorFailure?: true;
   delivery?: { error: string; retryAt?: number };
   workItemId?: string;
   planVersion?: number;

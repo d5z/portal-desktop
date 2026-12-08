@@ -1,0 +1,25 @@
+import type { PluginWorkLocation } from '../../plugins/sdk';
+
+export const workGoalId = /^goal_[0-9a-f-]{36}$/;
+export const workItemId = /^work_[0-9a-f-]{36}$/;
+export const workSessionId = /^(?:sub_|agent_)[A-Za-z0-9_-]{1,160}$/;
+export const workResultId = /^[A-Za-z0-9_:-]{1,320}$/;
+const projectId = /^(?:proj_|codex_project_|deepseek_project_)[A-Za-z0-9_-]{1,160}$/;
+export const isWorkProjectId = (id: string) => projectId.test(id);
+
+export function workLocation(id?: string, resultId?: string, alongsideChat = false): PluginWorkLocation {
+  if (resultId) return { page: 'results', id: resultId, taskId: id };
+  if (id) return { page: workGoalId.test(id) ? 'goals' : workSessionId.test(id) ? 'sessions' : 'items', id };
+  return { page: alongsideChat ? 'items' : 'goals' };
+}
+
+export function pluginWorkLocation(value: unknown): PluginWorkLocation {
+  const location = value as Partial<PluginWorkLocation> | undefined;
+  const { page, id, taskId } = location || {};
+  if (page && ['goals', 'items', 'attention', 'results', 'sessions', 'imports'].includes(page) &&
+      (taskId === undefined || page === 'results' && typeof taskId === 'string' && workSessionId.test(taskId)) &&
+      (id === undefined || typeof id === 'string' &&
+        (page === 'goals' && workGoalId.test(id) || page === 'items' && (workItemId.test(id) || projectId.test(id)) ||
+          page === 'sessions' && workSessionId.test(id) || page === 'results' && workResultId.test(id)))) return { page, id, taskId };
+  throw new Error('无效的事项位置。');
+}

@@ -35,9 +35,10 @@ export async function createDesktopChat(options: {
       handle('beings:chat-session', (operation: string, value: string, endpoint: string) => exclusive(async () => {
         if (!chatSessions || !store.connection) throw new Error('请先连接 Being，或检查场景目录。');
         if (endpoint !== store.connection.endpoint) throw new Error('Being 连接已切换，请重试。');
-        if (operation !== 'select') throw new Error('仅支持打开本机已有对话。');
         const previousPluginScene = JSON.stringify(currentPluginScene());
-        chatSessions.select(endpoint, value);
+        if (operation === 'select') chatSessions.select(endpoint, value);
+        else if (operation === 'delete') await chatSessions.remove(endpoint, value);
+        else throw new Error('无效的场景操作。');
         if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();
         return snapshot();
       }));

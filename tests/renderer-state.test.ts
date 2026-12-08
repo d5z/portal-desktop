@@ -328,15 +328,17 @@ describe("React desktop state lifecycle", () => {
     app.applySnapshot(snapshot, true);
     expect(new URL(app.chatSource).searchParams.get('scene_scope')).toBe(scope);
     app.applySnapshot({ ...snapshot, settings: state('river').settings }, true);
-    expect(app.chatHistoryScope).toBe('current');
-    expect(new URL(app.chatSource).searchParams.get('scene_scope')).toBe('current');
+    expect(app.chatHistoryScope).toBe('all');
+    expect(new URL(app.chatSource).searchParams.get('scene_scope')).toBe('all');
   });
-  it('always starts in main and scopes legacy history jumps to their original conversation', async () => {
+  it('shows all scenes in main and scopes history visits and jumps to their original conversation', async () => {
     vi.useFakeTimers();
     const saved = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
-    const first = { ...state(), chatScene: { scene_id: 'desktop-first', scene_meta: { client: 'portal-desktop', scene_label: 'First' } } };
-    const second = { ...first, chatScene: { ...first.chatScene, scene_id: 'desktop-second' } };
+    const main = { scene_id: 'desktop-first', scene_meta: { client: 'portal-desktop', scene_label: 'First' } };
+    const legacy = { ...main, scene_id: 'desktop-second' };
+    const first = { ...state(), chatScene: main, chatSessions: [main, legacy] };
+    const second = { ...first, chatScene: legacy };
     const changeChatSession = vi.fn().mockResolvedValue(second);
     const create = (snapshot = first) => {
       const app = new AppModel(api({ changeChatSession }).value);
@@ -348,24 +350,24 @@ describe("React desktop state lifecycle", () => {
     };
     try {
       const app = create();
-      expect(app.chatHistoryScope).toBe('current');
-      app.changeChatHistoryScope('all');
+      expect(app.chatHistoryScope).toBe('all');
+      app.changeChatHistoryScope('current');
       const restored = create();
-      expect(restored.chatHistoryScope).toBe('current');
-      expect(new URL(restored.chatSource).searchParams.get('scene_scope')).toBe('current');
-      expect(restored.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'current' }));
-      expect(create({ ...first, settings: state('river').settings }).chatHistoryScope).toBe('current');
+      expect(restored.chatHistoryScope).toBe('all');
+      expect(new URL(restored.chatSource).searchParams.get('scene_scope')).toBe('all');
+      expect(restored.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'all' }));
+      expect(create({ ...first, settings: state('river').settings }).chatHistoryScope).toBe('all');
       await restored.changeChatSession('select', second.chatScene.scene_id);
       expect(restored.chatHistoryScope).toBe('current');
       changeChatSession.mockResolvedValue(first);
       await restored.changeChatSession('select', first.chatScene.scene_id);
-      expect(restored.chatHistoryScope).toBe('current');
-      expect(restored.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'current' }));
+      expect(restored.chatHistoryScope).toBe('all');
+      expect(restored.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'all' }));
       await restored.changeChatSession('select', first.chatScene.scene_id, 42);
       expect(restored.chatHistoryScope).toBe('current');
-      expect(create().chatHistoryScope).toBe('current');
-      restored.changeChatHistoryScope('current');
-      expect(create().chatHistoryScope).toBe('current');
+      expect(restored.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scope: 'current', historySeq: 42 }));
+      await restored.returnToMainChat();
+      expect(restored.chatHistoryScope).toBe('all');
     } finally { vi.unstubAllGlobals(); }
   });
   it('uses default history views for invalid or unavailable local preferences', () => {
@@ -377,7 +379,7 @@ describe("React desktop state lifecycle", () => {
         if (unavailable) getItem.mockImplementation(() => { throw new Error('Storage unavailable'); });
         const app = new AppModel(api().value);
         app.applySnapshot(snapshot);
-        expect(app.chatHistoryScope).toBe('current');
+        expect(app.chatHistoryScope).toBe('all');
         app.frameLoaded();
         app.setChatHistoryScope('current');
         app.changeChatHistoryScope('all');

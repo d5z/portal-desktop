@@ -4,11 +4,13 @@ import { agentKeys, agentObject, agentText } from '../../shared/plugin-agent';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parsePluginManifest, pluginId, type InstalledPlugin, type PluginLibrary, type PluginPlacement } from '../../shared/plugins';
+import { OFFICIAL_WORK_PLUGIN, parsePluginManifest, pluginId, pluginWorkAccessHeader, type InstalledPlugin, type PluginLibrary, type PluginPlacement, type PluginWorkRequestGrant } from '../../shared/plugins';
 import { PLUGIN_SDK } from '../../shared/plugin-sdk';
 import { capabilityFor, eventCapability, type PluginServices } from './services';
 import type { PluginEvent } from '../../shared/plugins';
 import type { PluginEventTopic } from '../../../plugins/sdk';
+import { pluginWorkRequest } from './work';
+import { pluginWorkLocation } from '../../shared/work-location';
 
 const MAX_HTML = 8 * 1024 * 1024;
 const MAX_DATA = 1024 * 1024;
@@ -16,6 +18,7 @@ const MAX_DATA = 1024 * 1024;
 const MAX_PACKAGE = MAX_HTML * 6 + 65536 + 17 * (Math.ceil(MAX_PLUGIN_ICON_BYTES / 3) * 4 + 40);
 export const PLUGIN_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts allow-downloads";
 interface Package extends InstalledPlugin { html: string }
+export class PluginInstallConflict extends Error {}
 interface Session { id: string; view: string; command?: string; slot?: string; html: string; csp: string; calls: number; since: number; key: string; controller: AbortController; subscriptions: Map<number, PluginEventTopic> }
 async function boundedRead(file: string, limit: number) {
   const info = await lstat(file);
@@ -48,10 +51,12 @@ export async function readPlugin(directory: string): Promise<Pick<Package, 'mani
 }
 export class PluginRegistry {
   private sessions = new Map<string, Session>();
+  private workGrants = new Map<string, Omit<PluginWorkRequestGrant, 'access'> & { endpoint: string; session: Session }>();
   private queue: Promise<unknown> = Promise.resolve();
   private eventRevision = 0;
   private agentStore: PluginAgentStore;
-  constructor(private root: string, private services?: PluginServices, private emit?: (event: PluginEvent) => void) {
+  private officialWorkBundle?: ReturnType<typeof readPlugin>;
+  constructor(private root: string, private services?: PluginServices, private emit?: (event: PluginEvent) => void, private officialWorkDirectory?: string) {
     this.agentStore = new PluginAgentStore(path.join(root, 'agent-data'));
   }
   private file(area: 'packages' | 'data', id: string) { pluginId(id); return path.join(this.root, area, `${id}.json`); }
@@ -67,10 +72,17 @@ export class PluginRegistry {
   private async package(id: string): Promise<Package> {
     const value = JSON.parse(await boundedRead(this.file('packages', id), MAX_PACKAGE));
     value.manifest = parsePluginManifest(value.manifest);
-    if (value.manifest.id !== id || typeof value.html !== 'string' || Buffer.byteLength(value.html) > MAX_HTML || typeof value.enabled !== 'boolean' || !['local', 'grove'].includes(value.source?.kind)) throw new Error('插件安装记录已损坏。');
+    if (value.manifest.id !== id || typeof value.html !== 'string' || Buffer.byteLength(value.html) > MAX_HTML || typeof value.enabled !== 'boolean' || !['local', 'grove', 'bundled'].includes(value.source?.kind)) throw new Error('插件安装记录已损坏。');
     const hash = createHash('sha256').update(JSON.stringify(value.manifest)).update(value.html).digest('hex');
     if (hash !== value.sha256) throw new Error('插件内容校验失败，请重新安装。');
     return value;
+  }
+  officialWork() {
+    if (!this.officialWorkDirectory) return;
+    return this.officialWorkBundle ??= readPlugin(this.officialWorkDirectory).then(bundle => {
+      if (bundle.manifest.id !== OFFICIAL_WORK_PLUGIN) throw new Error('官方事项示例的插件 ID 不匹配。');
+      return bundle;
+    });
   }
   async list(): Promise<PluginLibrary> {
     const result: PluginLibrary = { plugins: [], problems: [] };
@@ -79,14 +91,23 @@ export class PluginRegistry {
       try { const { html: _, ...plugin } = await this.package(name.slice(0, -5)); result.plugins.push(plugin); }
       catch { result.problems.push(`${name}：安装记录无法读取，请移除此记录后重新导入。`); }
     }
+    try {
+      const official = await this.officialWork();
+      if (official) result.official = [official.manifest];
+    } catch (error) { result.problems.push(`官方事项示例无法读取：${(error as Error).message}`); }
     return result;
   }
-  install(bundle: Awaited<ReturnType<typeof readPlugin>>, source: InstalledPlugin['source']) {
+  install(bundle: Awaited<ReturnType<typeof readPlugin>>, source: InstalledPlugin['source'], expectedDigest?: string | null) {
     return this.serialize(async () => {
       const file = this.file('packages', bundle.manifest.id);
       const present = await lstat(file).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; });
-      if (present) throw new Error('同 ID 插件已安装。请先卸载；插件数据会保留。');
-      await this.atomic(file, { ...bundle, source, enabled: true, installedAt: new Date().toISOString() });
+      if (present && expectedDigest === undefined) throw new Error('同 ID 插件已安装。请先卸载；插件数据会保留。');
+      const previous = present ? await this.package(bundle.manifest.id) : undefined;
+      if (expectedDigest !== undefined && (previous?.sha256 ?? null) !== expectedDigest)
+        throw new PluginInstallConflict('插件安装状态已变化，请刷新后重试。');
+      await this.atomic(file, { ...previous, ...bundle, source, enabled: previous?.enabled ?? true,
+        installedAt: previous?.installedAt ?? new Date().toISOString() });
+      if (previous) this.revoke(bundle.manifest.id);
     });
   }
   setEnabled(id: string, enabled: boolean) {
@@ -126,7 +147,13 @@ export class PluginRegistry {
   remove(id: string) {
     return this.serialize(async () => { this.revoke(id); await rm(this.file('packages', id), { force: true }); });
   }
-  private drop(token: string) { this.sessions.get(token)?.controller.abort(); this.sessions.delete(token); }
+  private drop(token: string) {
+    const session = this.sessions.get(token);
+    if (!session) return;
+    session.controller.abort();
+    this.sessions.delete(token);
+    for (const [access, grant] of this.workGrants) if (grant.session === session) this.workGrants.delete(access);
+  }
   invalidate() { for (const token of this.sessions.keys()) this.drop(token); }
   private revoke(id: string) { for (const [token, session] of this.sessions) if (session.id === id) this.drop(token); }
   close(token: string) { return this.serialize(async () => { this.drop(token); }); }
@@ -149,6 +176,15 @@ export class PluginRegistry {
     if (!session || url.search || url.hash) return new Response('Plugin session closed', { status: 404 });
     const bootstrap = `<script data-channel="${token}" data-view="${session.view}" data-command="${session.command || ''}" data-slot="${session.slot || ''}">${PLUGIN_SDK}</script>`;
     return new Response(`<!doctype html>${bootstrap}${session.html.replace(/<!doctype[^>]*>/i, '')}`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': session.csp, 'Referrer-Policy': 'no-referrer' } });
+  }
+  async authorizeWorkRequest(request: Request) {
+    const access = request.headers.get(pluginWorkAccessHeader);
+    const grant = access && this.workGrants.get(access);
+    if (!grant || request.method !== grant.method || request.url !== grant.url || grant.session.key !== this.services?.contextKey()) return;
+    this.workGrants.delete(access);
+    const isCurrent = () => !grant.session.controller.signal.aborted && grant.session.key === this.services?.contextKey();
+    if (grant.body !== undefined && (await request.text() !== grant.body || !isCurrent())) return;
+    return { endpoint: grant.endpoint, signal: grant.session.controller.signal, body: grant.body, isCurrent };
   }
   /** Notifications carry no private content. Subscriptions were capability-checked at registration. */
   publish(topic: PluginEventTopic, plugin?: string) {
@@ -213,6 +249,19 @@ export class PluginRegistry {
       const plugin = await this.package(session.id);
       if (!plugin.enabled || !plugin.manifest.capabilities.includes(capabilityFor(method, value))) throw new Error('插件未获准使用此能力，请检查安装时声明的权限。');
       if (session.key !== (this.services?.contextKey() || '')) { this.drop(token); throw new Error('Being、Town 或对话场景已切换，请重新打开插件。'); }
+      if (method === 'work.focus') {
+        if (plugin.manifest.contributes.workView !== session.view) throw new Error('此页面不是事项入口。');
+        return { stored: pluginWorkLocation(value) };
+      }
+      if (method.startsWith('work.')) {
+        const endpoint = this.services?.endpoint?.();
+        if (!endpoint) throw new Error('请先连接 Being。');
+        const request = pluginWorkRequest(method, value, this.services?.sceneId?.());
+        const access = randomUUID();
+        this.workGrants.set(access, { ...request, endpoint, session });
+        setTimeout(() => this.workGrants.delete(access), 30_000).unref();
+        return { stored: { ...request, access } satisfies PluginWorkRequestGrant };
+      }
       if (method === 'events.subscribe' || method === 'events.unsubscribe') {
         const data = value as { id: number; topic: PluginEventTopic };
         if (!Number.isSafeInteger(data.id) || data.id < 1) throw new Error('无效的订阅 ID。');

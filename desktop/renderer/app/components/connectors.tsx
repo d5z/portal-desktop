@@ -1,4 +1,5 @@
 import { EmptyResults } from '../../shared/components/empty-results';
+import { Dialog } from '../../shared/components/dialog';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { WeixinPairing } from './weixin-pairing';
@@ -90,6 +91,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const [error, setError] = useState('');
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
+  const [disconnectConfirmation, setDisconnectConfirmation] = useState<{ kit: HomeConnectorCatalogItem; accounts: HomeConnectorAccount[]; message: string }>();
   const navigation = useRef(0);
   const catalogRequest = useRef(0);
   const toolRequest = useRef(0);
@@ -152,12 +154,27 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     }
     setToolsLoading(true); setToolsError('');
     try {
-      const [result, access] = await Promise.all([api.tools(installationId), api.beingAccess(installationId)]);
-      if (request === toolRequest.current) {
-        toolsCache.current.set(installationId, { tools: result, access });
-        toolsInstallation.current = installationId;
-        setTools(result); setBeingAccess({ installationId, access });
+      const [initialTools, access] = await Promise.all([api.tools(installationId), api.beingAccess(installationId)]);
+      if (request !== toolRequest.current) return;
+      setBeingAccess({ installationId, access });
+      let result = initialTools;
+      if (!result.length) {
+        toolsCache.current.delete(installationId);
+        setTools(undefined);
+        for (let retry = 0; retry < 3 && !result.length; retry++) {
+          await new Promise(resolve => window.setTimeout(resolve, 3000));
+          if (request !== toolRequest.current) return;
+          result = await api.tools(installationId);
+          if (request !== toolRequest.current) return;
+        }
+        if (!result.length) {
+          setToolsError('工具加载失败，重试三次后仍未获取到工具。请刷新工具重试。');
+          return;
+        }
       }
+      toolsCache.current.set(installationId, { tools: result, access });
+      toolsInstallation.current = installationId;
+      setTools(result);
     }
     catch (e) { if (request === toolRequest.current) setToolsError(publicErrorMessage(e, '无法读取工具设置。')); }
     finally {
@@ -334,6 +351,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     const unsubscribe = model.api.home?.subscribe(state => {
       setAuthenticating(state.authenticating);
       if (homeIdentity.current !== undefined && state.contextVersion !== undefined && homeIdentity.current !== state.contextVersion) {
+        setDisconnectConfirmation(undefined);
         setQRTarget(undefined); toolsCache.current.clear(); ++toolRequest.current;
         toolsInstallation.current = undefined; toolsLoadingInstallation.current = undefined;
         setTools(undefined); setBeingAccess(undefined); setToolsLoading(false);
@@ -354,6 +372,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
 
   const back = () => {
     navigation.current++; toolRequest.current++;
+    setDisconnectConfirmation(undefined);
     setQRTarget(undefined);
     page.current = undefined;
     setSelected(undefined); setDetail(undefined); setLocalDetail(undefined); setPreview(undefined); setFlow(undefined); setAccountId(undefined);
@@ -646,13 +665,21 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     }
   };
 
-  const disconnect = async (kit: HomeConnectorCatalogItem, account?: HomeConnectorAccount) => {
+  const requestDisconnect = (kit: HomeConnectorCatalogItem, account?: HomeConnectorAccount) => {
     if (!api || !detail) return;
     const remaining = removals.current.get(kit.release_id);
     const accounts = account ? [remaining?.get(account.id) || account] : [...new Map([...detail.accounts.map(item => [item.id, item] as const), ...remaining || []]).values()];
-    if (!accounts.length || !window.confirm(account
+    if (!accounts.length) return;
+    const message = account
       ? `移除 ${account.display_name || 'default'} 在此应用中的连接并停止其工具调用？其他账号和应用不受影响。`
-      : `断开此应用的 ${accounts.length} 个账号连接并停止其工具调用？未完成的授权也会取消，其他应用不受影响，历史记录保留。`)) return;
+      : `断开此应用的 ${accounts.length} 个账号连接并停止其工具调用？未完成的授权也会取消，其他应用不受影响，历史记录保留。`;
+    setDisconnectConfirmation({ kit, accounts, message });
+  };
+
+  const disconnect = async () => {
+    if (!api || !disconnectConfirmation) return;
+    const { kit, accounts } = disconnectConfirmation;
+    setDisconnectConfirmation(undefined);
     const request = ++navigation.current;
     mutating.current = true;
     setBusy(true); setError('');
@@ -764,6 +791,15 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
         }} />;
 
   return <section className="connector-settings" aria-label="应用">
+    <Dialog open={Boolean(disconnectConfirmation)} onClose={() => setDisconnectConfirmation(undefined)}
+      className="utility-dialog" aria-labelledby="connector-disconnect-title" aria-describedby="connector-disconnect-description">
+      <h2 id="connector-disconnect-title">确认断开连接</h2>
+      <p id="connector-disconnect-description">{disconnectConfirmation?.message}</p>
+      <div className="connector-action-row">
+        <button type="button" autoFocus onClick={() => setDisconnectConfirmation(undefined)}>取消</button>
+        <button type="button" className="primary" onClick={() => void disconnect()}>确认断开</button>
+      </div>
+    </Dialog>
     {!selected && <div className="connector-toolbar">
       <SegmentedTabs choice className="connector-runtime-filter" label="Kit 运行环境" value={runtimeFilter}
         options={([['all', '全部'], ['local', '本地'], ['cloud', '云端']] as const).map(([value, label]) => ({ value, label }))}
@@ -782,7 +818,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       {!detail && <div className="connector-detail-heading"><h3>{selected.name}</h3></div>}
       {!detail && !busy && <button type="button" onClick={() => void openKit(selected)}>重试</button>}
       {pairingPanel}
-      {detail && <ConnectorDetailView kit={selected} detail={detail} autoChannel={autoChannel} localKit={localInstalled(selected)} localDetail={localDetail} localKitsReady={localKitsReady} localKitsError={localKitsError} localInstallAvailable={catalogEnabled && selected.availability === 'listed' && Boolean(localDetail?.bundle)} localPreparing={town.prepareBusy} onInstallLocal={() => installLocal(selected)} onDeleteLocal={localKit => model.town.requestDeleteKit(localKit)} installations={installations} accountId={accountId} onAccount={account => { setQRTarget(undefined); chooseAccount(account); }} preview={preview} flow={flow} method={method} values={values} adopt={adopt} busy={busy || Boolean(qrTarget)} toolBusy={toolBusy} toolToggleRef={toolToggleRef} onConnect={(account, method) => void connect(selected, account, method)} onValue={(name, value) => setValues(current => ({ ...current, [name]: value }))} onAdopt={setAdopt} onConfirm={() => void confirmConnection()} onAdvance={() => void advance()} onCancel={() => void cancelAuthorization()} onOpenAuthorization={() => void openAuthorization()} beingAccess={beingAccess} onRestoreConnection={restoreConnection} tools={tools} toolsLoading={toolsLoading} toolsError={toolsError} onLoadTools={loadTools} removalPending={Boolean(removals.current.get(selected.release_id)?.size)} onRemove={account => void disconnect(selected, account)} onDisconnect={() => void disconnect(selected)} />}
+      {detail && <ConnectorDetailView kit={selected} detail={detail} autoChannel={autoChannel} localKit={localInstalled(selected)} localDetail={localDetail} localKitsReady={localKitsReady} localKitsError={localKitsError} localInstallAvailable={catalogEnabled && selected.availability === 'listed' && Boolean(localDetail?.bundle)} localPreparing={town.prepareBusy} onInstallLocal={() => installLocal(selected)} onDeleteLocal={localKit => model.town.requestDeleteKit(localKit)} installations={installations} accountId={accountId} onAccount={account => { setQRTarget(undefined); chooseAccount(account); }} preview={preview} flow={flow} method={method} values={values} adopt={adopt} busy={busy || Boolean(qrTarget)} toolBusy={toolBusy} toolToggleRef={toolToggleRef} onConnect={(account, method) => void connect(selected, account, method)} onValue={(name, value) => setValues(current => ({ ...current, [name]: value }))} onAdopt={setAdopt} onConfirm={() => void confirmConnection()} onAdvance={() => void advance()} onCancel={() => void cancelAuthorization()} onOpenAuthorization={() => void openAuthorization()} beingAccess={beingAccess} onRestoreConnection={restoreConnection} tools={tools} toolsLoading={toolsLoading} toolsError={toolsError} onLoadTools={loadTools} removalPending={Boolean(removals.current.get(selected.release_id)?.size)} onRemove={account => requestDisconnect(selected, account)} onDisconnect={() => requestDisconnect(selected)} />}
     </> : catalogLoading && !catalog.length ? null : <>
       {installedKits.length > 0 && <ConnectorGroup title={`已添加（${installedKits.length}）`} kits={installedKits} connected pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
       {usedKits.length > 0 && <ConnectorGroup title={`使用过（${usedKits.length}）`} kits={usedKits} pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
@@ -958,7 +994,6 @@ function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, 
       <div className="connector-tools"><button className="connector-tools-toggle" type="button" aria-expanded={toolsExpanded} onClick={() => setToolsExpanded(value => !value)}><span className={!tools && !toolsLoading ? 'form-error' : undefined}>{tools ? `已启用 ${tools.filter(tool => tool.enabled).length}/${tools.length} 个` : toolsLoading ? '加载中…' : '加载失败'}</span><Icon className="connector-line-icon" name="chevron-down" aria-hidden="true" style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }} /></button>
         {toolsError && <p className="form-error" role="alert">{toolsError}</p>}
         {toolsExpanded && tools?.some(tool => tool.enabled && !tool.available) && <p className="field-help">部分已启用的工具暂不可用，请检查账号连接和运行状态。</p>}
-        {toolsExpanded && tools?.length === 0 && <p className="field-help">工具尚未就绪，请稍后刷新。</p>}
         {toolsExpanded && tools && tools.length > 0 && <ConnectorToolList key={installationId} tools={tools}
           searchText={tool => `${tool.action} ${tool.export} ${tool.description}`}
           renderTool={tool => <ConnectorToolRow key={toolKey(tool)} installationId={installationId} tool={tool} disabled={busy || toolBusy.has(toolKey(tool)) || !tool.enabled && !tool.account_authorized} onToggle={toolToggleRef} />} />}

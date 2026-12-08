@@ -8,7 +8,7 @@
 | 读取小镇内容、收发消息或发布资源 | [Town API](#town-api) | 公开读取可匿名，其余操作按身份授权 |
 | 添加客户端页面、命令、设置或侧栏 | [Grove 插件 SDK](#grove-插件-sdk) | 使用客户端当前连接，无需管理 token |
 
-**插件版本：** Plugin API v1 · Grove SDK 1.5.0。完整类型见 [index.d.ts](plugins/sdk/index.d.ts)。
+**插件版本：** Plugin API v1 · Grove SDK 1.9.0。完整类型见 [index.d.ts](plugins/sdk/index.d.ts)。
 
 ## Heart API
 
@@ -365,6 +365,9 @@ declare global {
 | `being.chat` | `being.chat(text)`、`being.onDelta(callback)` | 经用户确认发送消息，接收文本回复与增量 |
 | `workspace.read` | `workspace.getContext()`、`workspace.onContextChange(callback)` | 读取当前页面和资源上下文，监听变化 |
 | `being.tasks.read` | `being.tasks.list()`、`being.tasks.onChange(callback)` | 读取当前场景任务状态，监听变化 |
+| `work.read` | `work.goals.list()`、`work.items.list()`、`work.attention.list()`、`work.results.list({ before })`、`work.onChange(callback)` | 读取当前 Being 的事项，监听变化 |
+| `work.write` | `work.goals.create/update`、`work.items.create/update`、`work.projects.linkGoal`、`work.deliveries.accept` | 写入事项、关联登记项目、验收交付 |
+| `work.execute` | `work.runs.start`、`work.automation.setWakeup` | 派发任务，配置前置任务验收后的自动唤醒 |
 | `ui` | `ui.notice(text)`、`ui.navigate(view, id?)` | 显示通知、打开客户端页面或资源 |
 | `external.open` | `ui.openExternal(url)`、点击普通 HTTP/HTTPS 链接 | 在系统浏览器打开原文 |
 | `network` | 浏览器 `fetch` / WebSocket、`network.fetch(url, init?)` | 任意 HTTP/HTTPS API，无域名白名单 |
@@ -495,11 +498,60 @@ await window.grove.updateData({ searchText: '协作' });
 | `workspace.changed` | `workspace.read` | `workspace.onContextChange()` / `workspace.getContext()` |
 | `town.changed` | `town.private.read` | 收到通知后重新执行相关 `town.query()` |
 | `tasks.changed` | `being.tasks.read` | `being.tasks.onChange()` / `being.tasks.list()` |
+| `work.changed` | `work.read` | `work.onChange()` / 当前展示的事项列表 |
 | `agent.changed` | `agent.read` | `agent.onChange()` / `agent.snapshot()`，仅本插件变更 |
 
 事件仅携带 `{ topic, revision, at }`，表示数据变化，需重新读取快照。先订阅再读取初始状态，异步刷新时忽略过期结果。上述订阅均返回 `Promise<取消函数>`；`onTheme`、`onUnload`、`being.onDelta` 同步返回取消函数。
 
+### 读取事项
+
+在清单中声明 `"minSdkVersion": "1.7.0"` 和 `"capabilities": ["work.read"]`。目标查询包含关联项目和任务进度。全部任务包含业务任务和直接执行的内置会话，以 `kind` 区分。待判断查询包括尚未答复和已暂缓的问题。工作结果按时间倒序分页，将上一页返回的 `next` 作为下一次的 `before`，空字符串表示末页。
+
+```js
+const showTasks = async () => renderTasks(await grove.work.items.list());
+const unsubscribe = await grove.work.onChange(showTasks);
+grove.onUnload(unsubscribe);
+await showTasks();
+```
+
+宿主的 DevTools Network 会显示 `beings://desktop/api/work/{goals,items,attention,results}?view=overview`。业务 HTTP 失败会带回 `status`、`contentType` 和原始 `body`。事项权限仅含列表读取与订阅，按当前 Being 隔离。
+
+[事项示例](plugins/work-example) 随客户端分发。在「工具库 → Plugin → 官方插件」选择「事项示例」，然后安装或更新。已导入的旧版按插件 ID 匹配，直接更新会保留启停状态、显示位置、图标及私有存储。
+
+### 写入和执行事项
+
+在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。示例插件使用已经登记且关联文件夹的事项项目。目录选择和执行器连接由客户端宿主处理。
+
+| SDK 方法 | DevTools Network 中的资源 | 用法 |
+| --- | --- | --- |
+| `work.projects.list()` | `GET /api/subagent/projects?view=overview` | 返回已登记项目及其 `hasDirectory` |
+| `work.goals.create(input)` / `update(id, patch)` | `POST /api/work/goals` / `PATCH /api/work/goals/{id}` | 修改时提交读取到的 `expectedVersion` |
+| `work.projects.linkGoal(id, { goalId, expectedGoalId? })` | `PATCH /api/subagent/projects/{id}` | 关联项目，改绑时提交原目标 ID |
+| `work.items.create(input)` / `update(id, patch)` / `get(id)` | `POST /api/work/items` / `PATCH 或 GET /api/work/items/{id}` | 创建待办，按要求版本编辑，读取当前可验收回执 |
+| `work.runs.start(id, { requestId, executor?, instruction? })` | `POST /api/work/items/{id}/runs` | 宿主绑定当前对话。同一次提交沿用 `requestId` |
+| `work.runs.status(id, requestId?)` | `GET /api/work/items/{id}/dispatch` | 用原 `requestId` 查询超时或未确认的派发 |
+| `work.automation.setWakeup(id, wakeup)` | `POST /api/work/items/{id}/automation` | 提交 `{ kind: 'task_done', itemId, executor, instruction }`，等前置任务验收后由宿主派发。传 `null` 清除规则 |
+| `work.deliveries.accept(id, { resultId, expectedVersion })` | `POST /api/work/items/{id}/acceptance` | 提交用户实际核对的交付回执和任务要求版本 |
+
+表中路径使用 `beings://desktop`，插件查询和写入回执使用 `view=overview`。派发正文使用 `request_id`，宿主补充当前对话的 `scene_id`。验收时保留用户打开交付时读到的 `planVersion`。若请求返回 409，重新展示最新交付与要求，供用户再次核对。示例插件通过 `work.onChange()` 更新界面，已保存的规则和已提交的运行由宿主跟进。
+
 页面根元素自动设置 `data-theme="light"` 或 `"dark"`，可直接用于 CSS；图表等组件可用 `onTheme` 响应变化。页面关闭时清理订阅，保存操作应在关闭前完成。
+
+### 提供事项入口与会话导入
+
+SDK 1.9 起，声明 `work.read`、`work.view` 和 `minSdkVersion: "1.9.0"` 后，可以在 `contributes.workView` 中指定同一清单的页面 ID。宿主在左侧事项、`/work` 和 `beings://work/…` 链接打开该页面。多个已启用插件声明该入口时，宿主使用插件 ID 排序后的第一个。当前提供者停用时，宿主选择下一个，均停用时回到内置事项，并保留当前页面和可用的选中对象。
+
+使用 `work.onLocationChange(callback)` 接收当前入口及后续跳转。插件内切换页面或选中对象时使用 `work.focus(location)` 同步位置。仅被宿主打开为事项入口的页面可以调用 `focus`。有项目或任务的分栏位置会同步到主对话上下文，隐藏分栏时清除该上下文。
+
+| SDK 方法 | DevTools Network 中的资源 | 用法 |
+| --- | --- | --- |
+| `work.openSource(kind, id)` | `GET /api/work/{goals,items,results}/{id}?view=source` 或 `GET /api/subagent/tasks/{id}?view=source` | 宿主切换到记录关联的对话，并定位到原消息。仅在记录含 `hasSource` 时展示 |
+| `work.results.get(id)` | `GET /api/work/results/{id}?view=overview` | 按交付 ID 定位指定版本 |
+| `work.previewFile(resultId, fileId)` | `GET /api/work/results/{id}/files/{fileId}` | 宿主预览归档文件。文件 ID 来自该交付的 `files` |
+| `work.sessions.list()` / `get(id)` | `GET /api/subagent/tasks?view=overview` / `GET /api/subagent/tasks/{id}?view=overview` | 读取可见的执行记录及其对话轮次 |
+| `work.imports.list()` / `change({ add, remove })` | `GET / PATCH /api/work/imports?view=overview` | 需要 `work.import`。只提交本次勾选变更，按 Being 保存 |
+
+表中路径使用 `beings://desktop`。预览通过宿主的只读文件预览打开，插件获得交付 ID、文件 ID 和显示名。同步原生会话沿用事项的导入规则。
 
 ### 插件行为与 Being 双向协作（SDK 1.4）
 
@@ -618,7 +670,7 @@ Content-Type: application/json
 
 ## DSH 插件兼容接口（SDK 包 1.6）
 
-DSH 插件使用 Cordis Context，与 `window.grove` 分开。SDK 包 1.6 的 [dsh.d.ts](plugins/sdk/dsh.d.ts) 从根入口导出通用 Host/Client 类型；Grove 运行时仍为 1.5.0。
+DSH 插件使用 Cordis Context，与 `window.grove` 分开。自 SDK 包 1.6 起，[dsh.d.ts](plugins/sdk/dsh.d.ts) 从根入口导出通用 Host/Client 类型。
 
 宿主对照 DeepSeek Harness 的公开契约实现 Loader、依赖注入、路由、生命周期、配置、插槽、命令、快捷键、模型/凭证、附件和语音服务子集。`webServer` 在插件 apply 时提供真实 host/protocol/port/getOrigin；`connection` 提供认证启动 URL 和请求鉴权。桌面窗口由插件自己的辅助进程创建，宿主不按插件名称加载内部模块、不注入私有变量、不调用私有 HTTP 路由。插件应通过 Cordis disposer 关闭自己的进程。
 

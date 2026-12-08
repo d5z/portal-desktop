@@ -394,21 +394,21 @@
     gap: 12px;
   }
   .questionnaire {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 4px 10px;
-    nav {
-      justify-self: end;
-    }
     .questionBody,
     .questionNext,
     .answerList {
-      grid-column: 1 / -1;
+      flex: 0 0 100%;
+      min-width: 0;
     }
     > .disclosure {
       width: auto;
       justify-content: start;
+      white-space: nowrap;
       small {
         margin-inline-start: 0;
       }

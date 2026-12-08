@@ -290,7 +290,7 @@ export function ChatView({
   const isMainChat = !state.mainSceneId || state.currentScene.sceneId === state.mainSceneId;
   const inferredPushes = isMainChat && state.currentScene.sceneId
     ? inferredPushMessages(timelineItems, state.currentScene.sceneId) : undefined;
-  const planReceipts = submittedPlanReceipts(timelineItems);
+  const planReceipts = submittedPlanReceipts(timelineItems, state.mainSceneId || state.currentScene.sceneId);
   const progress = state.workSplits?.sceneId === state.currentScene.sceneId ? state.workSplits?.progress : undefined;
   const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const historyWindow=useHistoryWindow(state.historyLoading ? [] : placeReplyActivity(timelineItems),JSON.stringify([state.historyScope,state.currentScene.sceneId,state.showSbsMessages]),before=>runtime.loadOlderHistory(before));
@@ -644,7 +644,7 @@ export function ChatView({
   const [peek, setPeek] = useState<{ id: string; sceneId?: string }>();
   const peekTask = peek && peek.sceneId === state.currentScene.sceneId ? progress?.targets.find(row => row.id === peek.id) : undefined;
   const openFromFlow = useMemoizedFn((target: import('../shared/lib/navigation').PlaceTarget) => {
-    if (target.view === 'work' && target.id?.startsWith('work_') && progress?.targets.some(row => row.id === target.id))
+    if (!state.workPluginActive && target.view === 'work' && target.id?.startsWith('work_') && progress?.targets.some(row => row.id === target.id))
       setPeek({ id: target.id, sceneId: state.currentScene.sceneId });
     else openPlace(target);
   });
@@ -1010,6 +1010,7 @@ export function ChatView({
             </Fragment>;
             if (attachedNoticeIds.has(item.id)) return null;
             const globalBeingMessage = isGlobalBeingMessage(item);
+            const canWriteWorkPlan = globalBeingMessage ? isMainChat : inCurrentScene(item, state.currentScene);
             const showPushLabel = isMainChat && item.role === 'being' &&
               (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
             const attachment = hasAttachmentMessage(item);
@@ -1082,10 +1083,8 @@ export function ChatView({
                   sceneLabel={state.historyScope === "all" ? sceneName(item, state.currentScene, state.sceneNames) : undefined}>
                   <CopyMessage appearance="chat" text={item.text} copy={bridge.copyText} />
                 </SystemStatusRow> : <>
-                <div className={`meta${item.consecutive ? " time-only" : ""}`}>
-                  {state.historyScope === "all" && !globalBeingMessage && <span className="message-scene" title={item.sceneId || "这条历史消息未提供场景标记"}>{sceneName(item, state.currentScene, state.sceneNames)}</span>}
-                </div>
                 <MessageHoverRow sent={item.role === 'user'} showPushLabel={showPushLabel}
+                  sceneLabel={state.historyScope === "all" && !globalBeingMessage ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
                   bodyProps={hasExtraActions => ({ className: 'message-bubble-body', tabIndex: 0, role: 'group',
                     'aria-label': `${item.role === 'user' ? '你' : item.label}的消息`, 'aria-haspopup': 'menu',
                     'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),
@@ -1126,11 +1125,14 @@ export function ChatView({
                       text={item.role === 'being' ? text : item.text}
                       messageId={item.id}
                       planReceipts={planReceipts.get(item.id)}
-                      sendWorkPlan={message => new Promise<void>((resolve, reject) => {
+                      sendWorkPlan={canWriteWorkPlan ? message => new Promise<void>((resolve, reject) => {
                         const failed = () => reject(new Error('方案未能提交，请重试。'));
                         void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() : failed() }).catch(reject);
-                      })}
+                      }) : undefined}
+                      workPlanReadOnlyMessage={canWriteWorkPlan ? undefined : globalBeingMessage
+                        ? '请回到主对话编辑和提交这份草案。' : '请打开这条消息所属的对话，编辑和提交草案。'}
                       workScope={() => {
+                        if (globalBeingMessage) return '';
                         const at = state.items.findIndex(entry => entry.id === item.id || item.sourceMessageIds?.includes(entry.id));
                         for (let i = at - 1; i >= 0; i--) {
                           const entry = state.items[i];

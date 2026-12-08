@@ -50,7 +50,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
     (row || panel.current)?.focus();
     work.attentionReturnItem = '';
   }, [full, entries, work]);
-  if (!full && !entries?.length && !error) return null;
+  if (!full && !entries && !error) return null;
   const active = entries?.filter(item => workNeedsAttention(item));
   const groups = {
     all: active, questions: active?.filter(item => item.questions?.some(q => q.status === 'open')),
@@ -59,8 +59,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
   };
   const visible = full ? groups[stage] : active?.slice(0, 5);
   const tabs: (typeof stage)[] = ['all', 'questions', 'review', 'blocked', 'deferred'];
-  return <section ref={panel} tabIndex={full ? -1 : undefined} className={styles.decisionQueue} aria-label={full ? '待判断任务列表' : '待你判断'}>
-    {full && <h2 className={styles.attentionHeading}>待你判断</h2>}
+  return <section ref={panel} tabIndex={full ? -1 : undefined} className={styles.decisionQueue} aria-label={full ? '待我处理的任务' : '待我处理'}>
     <header className={styles.collectionHeading}>
       {full ? <SegmentedTabs choice label="筛选待判断任务" value={stage} onChange={value => {
         work.attentionStage = value; work.changed();
@@ -69,20 +68,20 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
         const count = groups[value]?.length;
         return { value, ariaLabel: count === undefined ? label : `${label}，${count} 项`,
           label: <>{label}{count !== undefined && <small>{count}</small>}</> };
-      })} /> : <h2>待你判断 {entries && <small>{active?.length} 项</small>}</h2>}
+      })} /> : <h2>待我处理 {!!active?.length && <small>{active.length} 项</small>}</h2>}
       {!!visible?.length && !error && <button type="button" onClick={() => discussAll(queueFilters[stage].prompt)}>与 Being 一起看</button>}
     </header>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>重试</button></p>
-      : !entries ? <p className={styles.hint} role="status">正在读取待判断的任务…</p>
+      : !entries ? <p className={styles.hint} role="status">正在读取待处理事项…</p>
       : !visible?.length ? <p className={styles.hint} role="status">{stage === 'all'
-        ? '当前没有需要你判断的事项。' : `当前没有「${queueFilters[stage].label}」的任务。`}</p>
+        ? '当前没有需要你处理的事项。' : `当前没有「${queueFilters[stage].label}」的任务。`}</p>
       : <ul className={styles.attentionList}>{visible.map(item =>
         <li key={item.id}>
           <button type="button" data-work-item={item.id} onClick={() => work.select(item.id)}>
             <strong>{item.title}</strong>
             <small className={styles.attentionMeta}><span><WorkStageMark stage={item.stage} />{workStages[item.stage]}</span>
               <span title={item.project}>{item.project || (item.projectId ? '未同步项目' : '未分配项目')}</span></small>
-            {item.stage === 'review' && item.deliveryVersion && <small>待核对交付 v{item.deliveryVersion}</small>}
+            {item.stage === 'review' && <small>待核对{item.deliveryVersion ? `交付 v${item.deliveryVersion}` : '执行结果'}</small>}
             {!full && item.questions?.some(q => q.status === 'open') && <small className={styles.attentionReason}>{item.questions.find(q => q.status === 'open')?.prompt}</small>}
             {item.reason && <small className={styles.attentionReason} title={item.reason}>{item.reason}</small>}
           </button>
@@ -96,8 +95,8 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
             setRetry(value => value + 1);
           }} />)}
         </li>)}</ul>}
-    {!full && <button type="button" className={styles.factLink} onClick={() => {
+    {!full && (!!active?.length || !!groups.deferred?.length) && <button type="button" className={styles.factLink} onClick={() => {
       work.attentionStage = !active?.length && groups.deferred?.length ? 'deferred' : 'all'; work.openPanel('attention');
-    }}>{!active?.length && groups.deferred?.length ? `查看已暂缓的 ${groups.deferred.length} 项` : active && active.length > 5 ? `查看全部 ${active.length} 项` : '打开待判断列表'}<Icon name="chat-chevron-right" width="14" height="14" /></button>}
+    }}>{!active?.length && groups.deferred?.length ? `查看已暂缓的 ${groups.deferred.length} 项` : `查看全部 ${active?.length} 项`}<Icon name="chat-chevron-right" width="14" height="14" /></button>}
   </section>;
 }
