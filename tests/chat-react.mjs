@@ -193,7 +193,7 @@ try {
   assert(gaps.every(gap=>gap>=14),JSON.stringify(gaps));
   await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing.png'});
   assert.deepEqual(await bubbleGaps(submittedPlan),gaps);
-  const sectionButton=plan.getByRole('button',{name:/^执行步骤/});
+  const sectionButton=plan.getByRole('button',{name:/^初始任务/});
   const scopeButton=plan.getByRole('button',{name:/^范围选择/});
   const detailsMode=plan.getByRole('button',{name:'编辑目标',exact:true});
   const briefMode=plan.getByRole('button',{name:'返回简要',exact:true});
@@ -201,7 +201,7 @@ try {
   assert(await sectionButton.isHidden());
   assert.equal(await plan.getByRole('textbox').count(),0);
   await plan.getByText('交付可直接在浏览器预览的官网原型。',{exact:true}).waitFor();
-  assert.deepEqual(await plan.getByRole('list',{name:'执行步骤预览'}).getByRole('listitem').allTextContents(),['1制作官网','2检查布局']);
+  assert.deepEqual(await plan.getByRole('list',{name:'初始任务预览'}).getByRole('listitem').allTextContents(),['1制作官网','2检查布局']);
   await plan.screenshot({path:'test-results/work-plan-goal-brief.png'});
   await page.setViewportSize({width:390,height:720});
   assert.deepEqual(await bubbleGaps(submittedPlan),await bubbleGaps(plan));
@@ -270,25 +270,25 @@ try {
   await detailsMode.click();
   assert(await savedAnswer.isVisible());
   await plan.getByRole('button',{name:/2. 检查布局/}).click();
-  const stepForm=plan.getByRole('form',{name:'编辑执行步骤'});
+  const stepForm=plan.getByRole('form',{name:'编辑初始任务'});
   assert.equal(await frame.locator('dialog[open]').count(),0);
   assert(await stepForm.evaluate(form=>form.closest('li')?.textContent.includes('检查布局')));
   await stepForm.getByLabel('执行器',{exact:true}).selectOption('codex');
-  await stepForm.getByLabel('执行指令',{exact:true}).fill('检查手机和桌面布局并附截图');
+  await stepForm.getByLabel('交付要求',{exact:true}).fill('检查手机和桌面布局并附截图');
   await briefMode.click();
   assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isDisabled());
   await detailsMode.click();
-  assert.equal(await stepForm.getByLabel('执行指令',{exact:true}).inputValue(),'检查手机和桌面布局并附截图');
-  await plan.getByRole('region',{name:'执行步骤'}).screenshot({path:'test-results/work-plan-inline-edit.png'});
+  assert.equal(await stepForm.getByLabel('交付要求',{exact:true}).inputValue(),'检查手机和桌面布局并附截图');
+  await plan.getByRole('region',{name:'初始任务'}).screenshot({path:'test-results/work-plan-inline-edit.png'});
   await stepForm.getByRole('button',{name:'保存',exact:true}).click();
-  await plan.getByRole('button',{name:/添加步骤/}).click();
-  await stepForm.getByLabel('步骤名称').fill('临时步骤');
+  await plan.getByRole('button',{name:/添加任务/}).click();
+  await stepForm.getByLabel('任务名称').fill('临时步骤');
   assert.equal(await stepForm.getByRole('button',{name:'保存'}).isEnabled(),false);
   await stepForm.getByRole('button',{name:'取消'}).click();
   assert.equal(await plan.getByRole('button',{name:/临时步骤/}).count(),0);
-  await plan.getByRole('button',{name:/添加步骤/}).click();
-  await stepForm.getByLabel('步骤名称').fill('发布预览');
-  await stepForm.getByLabel('执行指令').fill('提供预览地址');
+  await plan.getByRole('button',{name:/添加任务/}).click();
+  await stepForm.getByLabel('任务名称').fill('发布预览');
+  await stepForm.getByLabel('交付要求').fill('提供预览地址');
   assert.equal(await stepForm.getByLabel('前置任务').inputValue(),'0');
   await stepForm.getByLabel('前置任务').selectOption('2');
   await stepForm.getByRole('button',{name:'保存'}).click();
@@ -317,7 +317,7 @@ try {
   await plan.getByLabel('创建后开工').check();
   await briefMode.click();
   assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
-  assert(await plan.getByRole('list',{name:'执行步骤预览'}).getByText('发布预览',{exact:false}).isVisible());
+  assert(await plan.getByRole('list',{name:'初始任务预览'}).getByText('发布预览',{exact:false}).isVisible());
   await detailsMode.click();
   assert(await plan.getByLabel('创建后开工').isChecked());
   await plan.getByLabel('创建后开工').uncheck();
@@ -328,15 +328,44 @@ try {
   assert.match(preparedPlan,/搭建 D5 渲染器官网/);
   assert.equal(await frame.locator('#input').getByText('@D5 官网',{exact:true}).count(),1);
   assert.match(preparedPlan,/交付可离线浏览的 D5 官网/);
-  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待步骤 2/);
+  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待任务 2/);
   assert.match(preparedPlan,/可选，人工确认/);
   assert.match(preparedPlan,/断网打开首页后可跳转至案例/);
   assert.match(preparedPlan,/已选：单页落地页/);
   assert.match(preparedPlan,/自定义：优先展示建筑案例/);
   assert.match(preparedPlan,/已跳过/);
-  assert.match(preparedPlan,/Codex｜等待步骤 1/);
+  assert.match(preparedPlan,/Codex｜等待任务 1/);
   assert.match(preparedPlan,/检查手机和桌面布局并附截图/);
   assert.match(preparedPlan,/先建成待办，等我确认后再开工/);
+  // A goal can delegate task discovery, while explicit exclusions and real dependencies remain binding.
+  await detailsMode.click();
+  await plan.getByLabel('纳入任务 1 制作官网',{exact:true}).uncheck();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isDisabled());
+  await plan.getByLabel('纳入任务 2 检查布局',{exact:true}).uncheck();
+  await plan.getByLabel('纳入任务 3 发布预览',{exact:true}).uncheck();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isEnabled());
+  await frame.locator('#input').press('ControlOrMeta+a');
+  await frame.locator('#input').press('Backspace');
+  await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
+  const deferredTasks = await frame.locator('#input').innerText();
+  assert.match(deferredTasks,/【纳入的任务】\s+由 Being 根据目标与已有任务动态拓展/);
+  assert.match(deferredTasks,/【未纳入的任务】\s+制作官网/);
+  assert.match(deferredTasks,/保留明确排除项和执行约束/);
+  for (const title of ['发布预览','检查布局','制作官网']) {
+    await plan.getByRole('button',{name:new RegExp(title)}).click();
+    await stepForm.getByRole('button',{name:'删除此项'}).click();
+  }
+  await briefMode.click();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isEnabled());
+  await frame.locator('#input').press('ControlOrMeta+a');
+  await frame.locator('#input').press('Backspace');
+  await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
+  const goalOnly = await frame.locator('#input').innerText();
+  assert.match(goalOnly,/我已确认/);
+  assert.match(goalOnly,/初始任务不代表固定流程/);
+  assert.match(goalOnly,/断网打开首页后可跳转至案例/);
+  assert.doesNotMatch(goalOnly,/【未纳入的任务】|完善目标计划|发布预览/);
+  await plan.screenshot({path:'test-results/work-plan-dynamic-goal.png'});
   await frame.locator('#input').press('ControlOrMeta+a');
   await frame.locator('#input').press('Backspace');
   await child().evaluate(() => {
@@ -703,15 +732,15 @@ try {
   await frame.locator('.thinking-bubble').waitFor({state:'detached'});
   event(heldResponse, 'tool_use', {id:'after-commentary',name:'read_file',input:{path:'/tmp/current-turn.txt'}});
   await frame.locator('.run-activity[data-status="working"]').waitFor();
-  const activityAfterCommentary = () => frame.locator('#messages').evaluate(el => {
+  const activityBeforeCommentary = () => frame.locator('#messages').evaluate(el => {
     const commentary = [...el.querySelectorAll('.message.being')].find(message=>message.textContent.includes('正在核对本轮请求。'));
     const activity = el.querySelector('.quiet-activity, .run-activity[data-status="working"]');
-    return !!commentary && !!activity && !!(commentary.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!commentary && !!activity && !!(activity.compareDocumentPosition(commentary) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
-  assert.equal(await activityAfterCommentary(),true,'the live tool belongs after the commentary');
+  assert.equal(await activityBeforeCommentary(),true,'the live tool stays above the first commentary');
   await post({type:'beings:reasoning-display',show:false});
   await frame.locator('.quiet-activity[data-status="working"]').waitFor();
-  assert.equal(await activityAfterCommentary(),true,'quiet progress uses the same position');
+  assert.equal(await activityBeforeCommentary(),true,'quiet progress uses the same position');
   event(heldResponse, 'tool_result', {toolCallId:'after-commentary',content:'current turn checked'});
   await frame.locator('.quiet-activity[data-status="thinking"]').waitFor();
   await post({type:'beings:reasoning-display',show:true});

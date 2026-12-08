@@ -37,12 +37,12 @@ sockets.on('connection', socket => {
   });
 });
 
-function call(name, args) {
+function call(name, args, sceneId = scene) {
   const requestId = ++nextId;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { pending.delete(requestId); reject(new Error(`Portal tool timed out: ${name}`)); }, 12000);
     pending.set(requestId, message => { clearTimeout(timer); pending.delete(requestId); resolve(message); });
-    relay.send(JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/call', params: { name, arguments: args, _meta: { scene_id: scene } } }));
+    relay.send(JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/call', params: { name, arguments: args, ...(sceneId && { _meta: { scene_id: sceneId } }) } }));
   });
 }
 
@@ -183,6 +183,28 @@ try {
   assert.equal(requirementsPage.map(row => row.text).join(''), '任务目标：验证桌面新包\n\n规格：' + requirements);
   await read(`/api/work/items/${itemId(999)}`, { view: 'summary' }, 'task.get', { id: itemId(999) }, 404);
   await read('/api/work/attention', { view: 'summary', cursor: 'obsolete' }, 'task.attention', { input: { cursor: 'obsolete' } }, 400);
+  const invalidBody = { title: 'Invalid criterion shape', acceptanceCriteria: 'must be an array' };
+  const createURL = 'beings://desktop/api/work/items';
+  const invalidResponse = page.waitForResponse(response => response.url() === createURL && response.request().method() === 'POST');
+  const invalidText = await page.evaluate(async ({ url, body, endpoint }) => {
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint }, body: JSON.stringify(body) });
+    return response.text();
+  }, { url: createURL, body: invalidBody, endpoint });
+  const rejected = await invalidResponse;
+  assert.equal(rejected.status(), 400);
+  assert.deepEqual(JSON.parse(rejected.request().postData()), invalidBody);
+  assert.match(invalidText, /acceptanceCriteria 必须是字符串数组/);
+  captures.push({ operation: 'task.create', method: 'POST', url: createURL, status: rejected.status(),
+    contentType: rejected.headers()['content-type'], body: invalidText });
+  const help = await call('portal_work', { operation: 'task.create.help' });
+  const example = JSON.parse(help.result.content[0].text).actions[0].toolExample.input;
+  delete example.projectId;
+  const created = await call('portal_work', { operation: 'task.create', input: example }, null);
+  assert.equal(!!created.result?.isError, false, JSON.stringify(created));
+  const createdItem = JSON.parse(created.result.content[0].text);
+  assert.deepEqual(createdItem.acceptanceCriteria, example.acceptanceCriteria);
+  assert.equal(createdItem.planHistory[0].source, 'being');
+  assert.equal(createdItem.sourceSceneId, undefined);
   console.log(`PASS: packaged Portal tool and renderer Network agree on ${captures.length} responses, including scoped task summaries, UTF-8 pages, delivery and logs.`);
 } finally {
   await app?.close();

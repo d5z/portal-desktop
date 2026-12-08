@@ -11,7 +11,8 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   const plugin = page.frameLocator('iframe.plugin-frame');
   const nav = plugin.getByRole('navigation', { name: '事项页面' });
   const entry = id => plugin.locator(`[data-entry="${id}"]`);
-  const currentTask = id => callWork('cli task get ' + id);
+  // Fixture assertions inspect internal run/dependency fields; task.get is a public summary.
+  const currentTask = id => callWork('item', { item_id: id });
   const resource = (id, operation) => '/api/work/items/' + id + '/' + operation;
   const observe = async (method, pathname, action) => {
     const response = page.waitForResponse(response => new URL(response.url()).pathname === pathname && response.request().method() === method);
@@ -114,9 +115,11 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   await entry(secondRun).getByRole('button', { name: '核对交付' }).click();
   await entry(secondRun).getByText('核对任务要求 v2', { exact: false }).waitFor();
   const archived = await callWork('cli delivery get ' + secondRun);
-  assert.equal(archived.deliveryVersion, 2);
-  assert.equal(archived.planVersion, 2);
-  assert.deepEqual(archived.files.map(file => file.name), ['second.html']);
+  assert.equal(archived.next_cursor, null);
+  const delivery = archived.entries.find(row => row.field === 'delivery');
+  assert.equal(delivery.version, 2);
+  assert.equal(delivery.plan_version, 2);
+  assert.deepEqual(archived.entries.filter(row => row.field === 'file').map(file => file.name), ['second.html']);
   const staleResultBody = { error: '交付结果已变化，请查看最新结果再验收。' };
   const staleResult = await observe('POST', resource(primary.id, 'acceptance'), async () => {
     const failure = await plugin.locator('body').evaluate(async (_element, { id, resultId }) => {

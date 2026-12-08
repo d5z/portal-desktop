@@ -26,8 +26,7 @@ describe('progressive chat history window',()=>{
   const run={kind:'run',id:'run',sceneId:'main',progressMessageId:'second',entries:[],start:1,label:'思考中',hint:'',arg:''} satisfies Run;
   expect(placeReplyActivity(replyBubbles([first,second,next,run])).map(item=>item.id)).toEqual(['run','first','next']);
   expect(placeReplyActivity(replyBubbles([run,first,second,next])).map(item=>item.id)).toEqual(['run','first','next']);
-  expect(placeReplyActivity(replyBubbles([{...run,progressAfterMessage:true},first,second,next])).map(item=>item.id)).toEqual(['first','run','next']);
-  expect(placeReplyActivity([{...first,interim:true}, {...run,progressMessageId:first.id}]).map(item=>item.id)).toEqual(['first','run']);
+  expect(placeReplyActivity([{...first,interim:true}, {...run,progressMessageId:first.id}]).map(item=>item.id)).toEqual(['run','first']);
   const question={...first,id:'question',role:'user',text:'question'} as Message;
   expect(placeReplyActivity([{...run,progressMessageId:question.id},question]).map(item=>item.id)).toEqual(['question','run']);
  });

@@ -23,6 +23,17 @@ it('archives the declared output without capturing a parallel task or its refere
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it.each(['交付文件：', '已新建 '])('uses the %s delivery paragraph instead of unchanged files mentioned in a scope check', async prefix => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-delivery-scope-')));
+  try {
+    await writeFile(path.join(root, 'REVIEW-1208-R1.txt'), 'REVIEW-SUBAGENT-OK\n');
+    await writeFile(path.join(root, 'previous.txt'), 'Earlier delivery');
+    const summary = `## Result\n\n${prefix}\`${path.join(root, 'REVIEW-1208-R1.txt')}\`，未改动目录内任何已有文件。\n\n- 范围核对：目录内仅有原文件 \`previous.txt\`（sha256 与 mtime 均未变）和本任务新建的 \`REVIEW-1208-R1.txt\`，未修改/新建其他文件`;
+    const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, summary);
+    expect(files.map(file => file.name)).toEqual(['REVIEW-1208-R1.txt']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it('keeps the offline package and its assets across three delivery revisions', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-offline-')));
   const names = ['showcase.zip', 'styles.css', 'filter.js'];
@@ -1065,6 +1076,16 @@ it('restores independent chat split choices and task progress after restart, inc
     const splits = submittedWorkSplits(incoming + '\n\n' + incoming.replace('先做产品首页', '已跳过') + '\n\n[客户端斜杠功能上下文]\ntransport instructions');
     expect(splits).toHaveLength(2);
     expect(splits[0].body).toBe(body);
+    const dynamicBody = '交付可离线浏览的官网\n\n【纳入的任务】\n由 Being 根据目标与已有任务动态拓展。\n\n【验收标准】\n断网可浏览\n\n【执行方式】\n先建成待办。';
+    const [dynamicSplit] = submittedWorkSplits('/work 我已确认以下目标方案，请按此创建：离线官网\n\n' + dynamicBody);
+    expect(dynamicSplit).toEqual({ title: '离线官网', body: dynamicBody, scope: undefined });
+    const dynamicRef = await original.saveSplit(endpoint, 'dynamic', dynamicSplit);
+    const dynamicGoal = JSON.parse(await original.context('create-goal ' + JSON.stringify({
+      title: dynamicSplit.title, outcome: '交付可离线浏览的官网', acceptanceCriteria: ['断网可浏览'], status: 'active',
+      splitRef: dynamicRef, quote: '交付可离线浏览的官网',
+    }), undefined, 'dynamic'));
+    const dynamicProgress = JSON.parse(await open().context('progress', undefined, 'dynamic'));
+    expect(dynamicProgress.records[0]).toMatchObject({ body: dynamicBody, targets: [{ id: dynamicGoal.id }] });
     const refs = await Promise.all(splits.map(split => original.saveSplit(endpoint, 'main', split)));
     expect(await original.saveSplit(endpoint, 'main', splits[0])).toBe(refs[0]);
     expect(refs[1]).not.toBe(refs[0]);

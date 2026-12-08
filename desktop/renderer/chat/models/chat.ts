@@ -119,10 +119,8 @@ export interface Run extends MessageScene {
   hint: string;
   context?: string;
   arg: string;
-  /** Keep live activity next to the latest visible message in this run. */
+  /** Anchor activity above the first reply, or after the question before a reply arrives. */
   progressMessageId?: string;
-  /** Keep the activity after a reply whose commentary was already on screen. */
-  progressAfterMessage?: boolean;
   waitingForReply?: boolean;
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */

@@ -46,7 +46,7 @@ export function quietProgressRuns(items: ChatItem[]): Set<string> {
   }));
 }
 
-/** Show activity above its reply, or after the question and interim commentary while waiting. */
+/** Keep activity above its reply, or after the question before a reply arrives. */
 export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
   if (!items.some(item => item.kind === 'run' && item.progressMessageId)) return items;
   const messages = new Map<string, Message>();
@@ -71,10 +71,8 @@ export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
   const timeline: ChatItem[] = [];
   for (const item of remaining) {
     const runs = item.kind === 'message' ? activity.get(item) : undefined;
-    if (runs && item.kind === 'message' && item.role === 'being' && !item.interim) {
-      for (const run of runs) if (!run.progressAfterMessage) timeline.push(run);
-      timeline.push(item);
-      for (const run of runs) if (run.progressAfterMessage) timeline.push(run);
+    if (runs && item.kind === 'message' && item.role === 'being') {
+      timeline.push(...runs, item);
     } else {
       timeline.push(item);
       if (runs) timeline.push(...runs);
