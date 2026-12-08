@@ -998,7 +998,7 @@ export class TownModel extends Store {
     this.toolSelection = entry?.key || '';
     this.scenes.update({ title: entry?.name || definitions.kits.title, selection: undefined,
       status: 'ready', scope: '工具库当前条目' });
-    if (entry?.remote && !entry.plugin) void this.loadDetail({ kind: 'kit', id: str(entry.remote.id) });
+    if (entry?.remote && !entry.plugin && !entry.official) void this.loadDetail({ kind: 'kit', id: str(entry.remote.id) });
     else this.changed();
   }
   selectLocal(kit: LocalKit) {

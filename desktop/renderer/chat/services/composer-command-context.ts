@@ -1,4 +1,4 @@
-import { workPlanningInstructions, workReviewerInstructions } from '../../../shared/work-split';
+import { workFallbackInstructions, workPlanningInstructions, workReviewerInstructions } from '../../../shared/work-split';
 import { marked } from 'marked';
 import { parseComposerCommands } from '../models/composer-commands';
 import { stripSceneTransition } from '../models/scenes';
@@ -53,7 +53,7 @@ export function composerWorkReferences(text: string) {
   });
 }
 
-function scopedWorkInstructions(text: string) {
+function scopedWorkInstructions(text: string, sceneId?: string) {
   const instructions: string[] = [];
   const references = composerWorkReferences(text);
   const planning = references.some(reference => reference.kind === 'plan');
@@ -61,7 +61,7 @@ function scopedWorkInstructions(text: string) {
     const { id } = reference;
     switch (reference.kind) {
       case 'run': {
-        const request = JSON.stringify({ item_id: id, request_id: reference.value });
+        const request = JSON.stringify({ item_id: id, scene_id: sceneId || '<当前场景 ID>', request_id: reference.value });
         instructions.push(`先用 @work ${id} 读最新任务和要求。来自待办的安排请求应在任务仍为待办、用户要求开工时用 @work run ${request} 派发。状态已变化时先报告最新状态。保留任务执行器；未指定时用 @work agents 选可用执行器，优先项目默认，并在请求中加 executor。${workDispatchReply}收到 starting 就回复「正在启动」。超时或启动回执未确认时，先用 @work status ${id} 查原派发；确认未接收才可重试，沿用同一 request_id。`);
         break;
       }
@@ -111,7 +111,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   const clean = stripComposerCommandContext(text);
   const { commands } = parseComposerCommands(stripSceneTransition(clean));
   const context: string[] = [];
-  const scopedWork = scopedWorkInstructions(clean);
+  const scopedWork = scopedWorkInstructions(clean, sceneId);
   if (scopedWork.length) context.push('按用户实际请求处理本条引用。通过 portal_exec 调用下列事项命令；用户只要求查看时只读。用普通语言回复。', ...scopedWork);
   if (commands.includes('work') && !scopedWork.includes(workPlanningInstructions)) context.push(workPlanningInstructions);
   if (visibleWorkCommand && !dispatch && !scopedWork.length && (!commands.length || commands.includes('work')))
@@ -127,10 +127,10 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     '1. 建待办。用 @work projects 找项目，用 @work project <project_id> 找已有任务。新建用 @work create {"title":"标题","description":"背景","specification":"规格","acceptanceCriteria":["本次交付的验收条件"],"projectId":"项目 ID"}。新任务默认待办，省略未指定的属性。修改已有任务用 @work update，仅提交 item_id、要改的字段及核对时的 expectedVersion。用户指定执行器时加 executor，子任务用 parentId 指向同项目父任务。只在用户要求开工时派发。',
     '用户明确指定状态时，按事项状态保存：待规划 backlog、待办 todo、进行中 in_progress、待审核 review、已阻塞 blocked、已完成 done、已取消 cancelled。真正开工后由执行回执更新状态。',
     '2. 选执行器。用 @work agents 读取当前项目可用的执行器。保留用户指定的执行器；未指定时选择 available 且 canExecute 的执行器，优先项目默认。',
-    `3. 派发。用 @work run {"item_id":"work_…","executor":"执行器 ID"} 启动原任务，独立任务可并行。${workLaunchInstructions}`,
+    `3. 派发。用 @work run ${JSON.stringify({ item_id: 'work_…', scene_id: sceneId || '<当前场景 ID>', executor: '<执行器 ID>' })} 启动原任务，独立任务可并行。${workLaunchInstructions}`,
     `4. 查结果和结案。${workResultInstructions}${workCloseInstructions}需要详情时用 @work <work_id> 或 @work <task_id>，按 next 翻页并按 offset 拼接。`,
     '用普通语言回复。目标入口写成 [目标标题](beings://work/<goal_id>)，任务入口写成 [任务标题](beings://work/<work_id>)。用 @work goal <goal_id> 汇总所属项目和任务，再查交付。修改目标用 @work update-goal，提交目标字段、goal_id 和 expectedVersion，确认满足目标验收条件后再将其 status 改为 done。',
-    '按需用 @work add-project {"directory":"绝对路径"} 让用户确认目录；用 @work send、@work steer、@work cancel、@work retry 续聊、追加、停止和重试。交接或唤醒用 @work automate（item_id 加 handoff 或 wakeup；填 executor、instruction，唤醒 kind 为 at、task_done 或 children_done）。',
+    '用 @work send、@work steer、@work cancel、@work retry 续聊、追加、停止和重试。交接或唤醒用 @work automate（item_id、scene_id 加 handoff 或 wakeup；填 executor、instruction，唤醒 kind 为 at、task_done 或 children_done）。',
   );
   if (!commands.includes('work') && !dispatch && !scopedWork.length && workFollowup) context.push(
     '通过 portal_exec 处理本对话已链接的事项任务。',
@@ -140,8 +140,11 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     workCloseInstructions,
     `用户要求开工时，用 @work run 派发原任务。${workLaunchInstructions}`,
   );
-  if (commands.includes('work') || dispatch || (workFollowup && !scopedWork.length) || scopedWork.some(instruction => instruction.includes('@work run'))) context.push(workSupplementInstructions);
-  if ((commands.includes('work') || scopedWork.length || workFollowup) && sceneId) context.push(`启动、派发、自动规则和续聊使用当前场景 "scene_id":${JSON.stringify(sceneId)}。`);
+  if (commands.includes('work') || dispatch || (workFollowup && !scopedWork.length) || scopedWork.some(instruction => instruction.includes('@work run'))) {
+    if (!context.includes(workPlanningInstructions) && !scopedWork.includes(workPlanningInstructions)) context.push(workFallbackInstructions);
+    context.push(workSupplementInstructions);
+  }
+  if ((commands.includes('work') || scopedWork.length || workFollowup) && sceneId) context.push(`需要场景的事项操作使用当前对话 "scene_id":${JSON.stringify(sceneId)}。`);
   if (commands.includes('work') || scopedWork.length || dispatch || workFollowup) context.push(workReplyInstructions);
   if (commands.includes('computer')) context.push('用户通过 /computer 请求使用云电脑。请先读取 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg，作为本次任务的参考上下文。');
   if (commands.includes('doc')) context.push('用户通过 /doc 请求生成 HTML 或 Markdown（.md）文档。请先读取 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3 中的文档生成说明，作为本次生成文档的参考上下文。结合本条需求、相关对话和已附资料，按用户要求的格式生成文档。');

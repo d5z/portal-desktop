@@ -86,8 +86,8 @@ export function HistoricalSubagentActivity({ tasks, onOpen }: { tasks: SceneTask
     <div className="run-body">{onOpen ? <SubagentActivity tasks={tasks} onOpen={onOpen} /> : <SceneScheduling tasks={tasks} hint="" />}</div>
   </details></div>;
 }
-export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
-  run: Run; sceneLabel?: string; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
+export function ChatActivity({ run, showDetails = true, showProgress = true, showDuration = true, onOpenSubagents, errorAlreadyShown = false, superseded = false }: {
+  run: Run; showDetails?: boolean; showProgress?: boolean; showDuration?: boolean; errorAlreadyShown?: boolean; superseded?: boolean; onOpenSubagents?: (taskIds: string[], selectedId?: string) => void;
 }) {
   const status = run.status || run.outcome || "thinking";
   const repeatError = status === 'error' && errorAlreadyShown;
@@ -96,7 +96,7 @@ export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress
     if (superseded) return null;
     return <div className="chat-run"><ChatStatusRow
       title={`${run.label || '已停止'} · 用时 ${duration(Math.max(0, Math.floor((run.end - run.start) / 1000)))}`}
-      tone="stopped" detail={sceneLabel} /></div>;
+      tone="stopped" /></div>;
   }
   if (run.end && status === 'done' && !run.entries.length && !run.scheduling?.tasks.length) {
     if (!showDetails) return null;
@@ -107,7 +107,7 @@ export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress
   }
   const replyWait = run.replyWait && !supersededNotice && (status === 'timeout' || (run.waitingForReply && showProgress)) ? run.replyWait : undefined;
   if (showDetails || replyWait || (onOpenSubagents && run.scheduling?.tasks.length) || (run.end && run.entries.some(entry => entry.type === 'tool' && entry.error))) {
-    return <DetailedChatActivity run={run} sceneLabel={sceneLabel} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait} />;
+    return <DetailedChatActivity run={run} repeatError={repeatError} superseded={supersededNotice} onOpenSubagents={onOpenSubagents} showTrace={showDetails} showDuration={showDuration} replyWait={replyWait} />;
   }
   const attention = !superseded && !repeatError && ["error", "timeout", "stopped"].includes(status);
   const artifacts = [...new Set(run.entries.flatMap(entry => entry.artifactPath ? [entry.artifactPath] : []))];
@@ -115,12 +115,11 @@ export function ChatActivity({ run, sceneLabel, showDetails = true, showProgress
   if (!attention && !progress && !artifacts.length && !run.entries.some(entry => entry.workspaceFile || entry.workspaceError)) return null;
   return <div className="chat-run">
     {attention ? <ChatStatusRow title={CHAT_SCENE_ACTIVITY_LABELS[status]}
-      detail={[sceneLabel, run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : '')].filter(Boolean).join(' · ')}
+      detail={run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : undefined)}
       tone={status === 'stopped' ? 'stopped' : 'error'} />
     : progress && (status === 'queued' || status === 'waiting' || status === 'reconnecting')
-      ? <ChatStatusRow title={run.label || CHAT_SCENE_ACTIVITY_LABELS[status]} detail={sceneLabel} />
+      ? <ChatStatusRow title={run.label || CHAT_SCENE_ACTIVITY_LABELS[status]} />
     : progress && <div className="quiet-activity" data-status={status}>
-      {sceneLabel && <span className="quiet-activity-scene">{sceneLabel}</span>}
       <div className="thinking-bubble" role="status" aria-label={CHAT_SCENE_ACTIVITY_LABELS[status]}>
         <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
       </div>
@@ -149,7 +148,6 @@ const replyCheckTime = (at: number) => new Date(at).toLocaleTimeString();
 
 function DetailedChatActivity({
   run,
-  sceneLabel,
   repeatError,
   superseded,
   onOpenSubagents,
@@ -158,7 +156,6 @@ function DetailedChatActivity({
   replyWait,
 }: {
   run: Run;
-  sceneLabel?: string;
   repeatError: boolean;
   superseded: boolean;
   showTrace?: boolean;
@@ -225,9 +222,7 @@ function DetailedChatActivity({
             {settledSummary || showTrace || replyWait ? summary : run.end ? '思考过程' : run.label}
           </span>
           {!settledSummary && showElapsed && <span className="run-elapsed">{`· ${duration(Math.max(0, Math.floor(((run.end || now) - run.start) / 1000)))}`}</span>}
-          {run.autonomousOrigin
-            ? <span className="message-scene" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>
-            : sceneLabel && <span className="message-scene" title={run.sceneId}>{sceneLabel}</span>}
+          {run.autonomousOrigin && <span className="run-origin" title="后台自主活动，与当前对话分别显示">{run.autonomousOrigin === 'callback' ? 'SBS 自主回调' : 'SBS 自主活动'}</span>}
         </span>
         {(!superseded || !showTrace) && failed > 0 && <span className="run-failures">{failed} 次工具调用失败</span>}
         {(showTrace || replyWait) && run.end && unconfirmed > 0 && <span>{unconfirmed} 次结果未确认</span>}

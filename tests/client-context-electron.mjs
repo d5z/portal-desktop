@@ -38,12 +38,12 @@ sockets.on('connection', socket => {
 });
 await new Promise(resolve => relayServer.listen(0, '127.0.0.1', resolve));
 const endpoint = `http://127.0.0.1:${relayServer.address().port}/client-context-fixture`;
-const rpc = (command, sceneId) => new Promise((resolve, reject) => {
+const rpc = (name, args, sceneId) => new Promise((resolve, reject) => {
   const id = ++nextId;
   const timer = setTimeout(() => { pending.delete(id); reject(new Error('Rust client command timed out')); }, 15000);
   pending.set(id, { resolve, timer });
   relay.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: {
-    name: 'portal_exec', arguments: { command }, _meta: { scene_id: sceneId },
+    name, arguments: args, _meta: { scene_id: sceneId },
   } }));
 });
 try {
@@ -53,6 +53,7 @@ try {
     import { registerLocalProtocol, configureLocalSession } from './desktop/main/app/protocol';
     import { ClientContextReader } from './desktop/main/chat/client-context';
     import { ClientCommandServer } from './desktop/main/chat/client-server';
+    import { WorkNetwork } from './desktop/main/portal/work-network';
     import { readFile } from 'node:fs/promises';
     const disabled = app.commandLine.getSwitchValue('disable-features').split(',').filter(name => name !== 'ThirdPartyStoragePartitioning');
     app.commandLine.removeSwitch('disable-features');
@@ -64,7 +65,11 @@ try {
       registerLocalProtocol(${JSON.stringify(path.resolve('desktop/generated'))}, { handle: async () => new Response('', {status:404}) });
       configureLocalSession();
       const reader = new ClientContextReader(${JSON.stringify(new URL('/', endpoint).href)});
-      const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => ${JSON.stringify(endpoint)}, request => reader.execute({...request, scenes: [{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]}));
+      const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:${JSON.stringify(directory)},endpoint:${JSON.stringify(endpoint)}}));
+      work.readTasks = async () => ({endpoint:${JSON.stringify(endpoint)},tasks:[],subagentReady:false});
+      const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => ${JSON.stringify(endpoint)}, (request, signal) =>
+        request.verb === 'work' ? work.context(request.args, signal, request.sceneId)
+          : reader.execute({...request, scenes: [{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]}));
       await server.start();
       globalThis.fixture = { reader, server, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
       const seed = new BrowserWindow({show:false, webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}});
@@ -112,17 +117,29 @@ try {
   let readyTimer;
   try { await Promise.race([ready, new Promise((_, reject) => { readyTimer = setTimeout(() => reject(new Error('Relay did not connect: ' + diagnostics)), 15000); })]); }
   finally { clearTimeout(readyTimer); }
-  const contextResult = await rpc('@context', 'scene-b');
+  const contextResult = await rpc('portal_exec', { command: '@context' }, 'scene-b');
   assert.equal(contextResult.error, undefined);
   assert.match(contextResult.result.content[0].text, /跨场景 Electron 历史/);
-  const scenesResult = await rpc('@scenes');
+  const scenesResult = await rpc('portal_exec', { command: '@scenes' });
   assert.match(scenesResult.result.content[0].text, /scene-b.*messages: 1/);
   assert.match(scenesResult.result.content[0].text, /desktop-empty — 新会话.*messages: 0/);
   // Reserved client verbs must never execute their arguments as shell syntax.
-  const unknown = await rpc('@context missing-scene ; echo forbidden');
+  const unknown = await rpc('portal_exec', { command: '@context missing-scene ; echo forbidden' });
   assert.ok(unknown.error || unknown.result?.isError);
+  const resultValue = reply => {
+    assert.equal(reply.error, undefined);
+    assert(!reply.result.isError);
+    return JSON.parse(reply.result.content[0].text);
+  };
+  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')), { capabilities: ['work'] });
+  const help = resultValue(await rpc('portal_exec', { command: 'heart-portal work task --help' }, 'scene-b'));
+  assert(help.actions.some(row => row.operation === 'task.create'));
+  const created = resultValue(await rpc('portal_client', { capability: 'work', operation: 'task.create', input: { title: '原子事项测试' } }, 'scene-b'));
+  const workItem = resultValue(await rpc('portal_exec', { command: 'heart-portal work task get ' + created.id }, 'scene-b'));
+  assert.equal(workItem.title, '原子事项测试');
+  assert.equal(workItem.sourceSceneId, 'scene-b');
   await application.evaluate(async () => { globalThis.fixture.reader.close(); await globalThis.fixture.server.close(); });
-  console.log('PASS: Rust MCP relay → authenticated Desktop bridge → sandboxed Electron IDB, with scene metadata and no visible chat.');
+  console.log('PASS: Rust MCP relay → authenticated Desktop bridge → Electron history and Work, including structured and CLI-style calls.');
 } finally {
   if (portal && portal.exitCode === null) {
     portal.kill('SIGTERM');

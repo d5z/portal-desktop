@@ -47,6 +47,7 @@ export function registerChatIpc(options: {
   };
   const sceneTasks = new SceneTaskObserver(() => {
     publishPluginEvent('tasks.changed');
+    publishPluginEvent('work.changed');
     publishTasks();
   }, () => new Set((chatSessions?.list(store.connection?.endpoint) || []).map(scene => scene.scene_id)),
   () => [store.connection?.token || '', store.connection?.relaySecret || '']);

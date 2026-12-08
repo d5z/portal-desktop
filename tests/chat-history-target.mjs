@@ -68,7 +68,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port);
   const frame=page.frameLocator('#chat');
-  await frame.getByText('缓存回复 500',{exact:true}).waitFor();
+  await frame.getByText('缓存回复 1000',{exact:true}).waitFor();
   // The activity has equal text in many scenes; seq, never text, chooses the target.
   const jump=async seq=>{
     await page.getByRole('button',{name:'打开动态',exact:true}).click();

@@ -193,6 +193,7 @@ export class ChatState extends Store {
   }
   workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null };
   visibleWorkCommand = '';
+  workPluginActive = false;
   intelligentUIEnabled = readIntelligentUIPreference();
   permissionMode?: import('../../../shared/security').PermissionMode;
   permissionMenuOpen = false;
@@ -280,7 +281,7 @@ export interface ChatSendOptions {
 export interface ChatRuntime {
   updateSceneTasks(tasks: import("../../../shared/types").SceneTask[], subagentReady?: boolean): void;
   start(): Promise<void>;
-  selectScene(scene: MessageScene): Promise<void>;
+  selectScene(scene: MessageScene, scope?: HistoryScope): Promise<void>;
   dispose(): void;
   send(text: string, files?: Attachment[] | null, options?: ChatSendOptions): Promise<void>;
   stopCurrentTurn(): Promise<void>;

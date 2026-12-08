@@ -12,7 +12,6 @@ import { workTaskWait, workCompletion, workStages, workVerdicts, type WorkStage,
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { beingMonogram } from '../lib/being-monogram';
-import { WorkTopology } from './work-topology';
 import { WorkCriteria, WorkCriteriaList } from './work-criteria';
 import { WorkViewSwitch } from './work-view-switch';
 import { WorkTaskRow } from './work-task-row';
@@ -96,8 +95,8 @@ type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 
 export function WorkGoalsPanel({ openSource, work, beingName, beingId, children, projects, addProject, discuss, plan, openCanvas, delegate,
   onPlace, openArtifact, toastError, goalMenu, projectMenu, taskMenu, deleteGoal }: {
   openSource: (scene: string, seq?: number) => void;
-  work: WorkModel;
   children: ReactNode;
+  work: WorkModel;
   beingName: string;
   beingId: string;
   projects: Array<WorkProject & { total: number; items: WorkItem[] }>;
@@ -123,7 +122,6 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
   const completion = workCompletion(goalTasks);
   const splits = goal ? work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id)) : undefined;
   const list = work.taskLayout === 'list';
-  const topology = work.taskLayout === 'graph';
   const [stage, setStage] = useState<WorkStage>();
   const visibleProjects = list ? goalProjects.flatMap(project => {
     const items = project.items.filter(item => !stage || item.stage === stage || deliveries?.[item.id]);
@@ -217,7 +215,7 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
                 </button>
               </div>
             </div>
-            {!topology && !!stages.length && <div className={styles.stageOverview} role="group" aria-label="按任务状态筛选">
+            {!!stages.length && <div className={styles.stageOverview} role="group" aria-label="按任务状态筛选">
               <button type="button" aria-pressed={!stage} onClick={() => setStage(undefined)}>全部</button>
               {stages.map(key => <button key={key} type="button" aria-pressed={stage === key} onClick={() => setStage(key)}>
                 <WorkStageMark stage={key} />{workStages[key]} <span>{counts.get(key) || 0}</span>
@@ -243,11 +241,9 @@ export function WorkGoalsPanel({ openSource, work, beingName, beingId, children,
               </li>)}
             </ul>}
             {!goalProjects.length && <p className={styles.hint}>这个目标下还没有项目。</p>}
-            {!topology && stage && !counts.has(stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
-            {!list && !!goalProjects.length && (topology
-              ? <WorkTopology items={goalTasks} projects={goalProjects} open={id => work.select(id)} />
-                : <WorkTaskBoard rows={goalTasks} projects={goalProjects} showProject stageFilter={stage} open={row => work.select(row.id)} menu={taskMenu}
-                  move={(row, next) => perform(() => work.moveItems([row.id], next))} busy={busy} />)}
+            {stage && !counts.has(stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
+            {!list && !!goalProjects.length && <WorkTaskBoard rows={goalTasks} projects={goalProjects} showProject stageFilter={stage} open={row => work.select(row.id)} menu={taskMenu}
+              move={(row, next) => perform(() => work.moveItems([row.id], next))} busy={busy} />}
             {!!viewDeliveries.length && <section aria-label="交付成果" className={detail.viewDeliveries}>
               <h4 ref={deliveryHeading} tabIndex={-1}>交付成果</h4>
               <ul>{viewDeliveries.map(({ item, project, delivery }) => <li key={item.id}>

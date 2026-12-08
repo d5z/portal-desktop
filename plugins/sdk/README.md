@@ -1,4 +1,4 @@
-# Town Plugin SDK package 1.6
+# Town Plugin SDK package 1.9
 
 TypeScript types for the host-injected `window.grove`. This package has no runtime and is not published to npm.
 
@@ -16,7 +16,13 @@ SDK 1.4 adds opt-in plugin agent contracts and Being-scoped records through `gro
 
 SDK 1.5 adds clickable HTTP(S) links and `grove.ui.openExternal()` (`external.open` capability), plus unrestricted HTTP(S) API access (`network` capability). Use browser `fetch` for CORS-enabled endpoints or `grove.network.fetch()` for host requests without browser CORS restrictions. No domain allowlist is required.
 
-Package 1.6 adds the DSH compatibility type entry [dsh.d.ts](dsh.d.ts), also exported from the package root. The Grove runtime remains `sdkVersion: '1.5.0'`; these new services live on a DSH Cordis Context, **not** `window.grove`.
+Package 1.6 adds the DSH compatibility types in [dsh.d.ts](dsh.d.ts), also exported from the package root. DSH services use a Cordis Context.
+
+Grove SDK 1.7 adds `grove.work` for reading the connected Being's goals, tasks, attention queue and paged results. Declare `work.read` and `minSdkVersion: "1.7.0"` in the manifest. Subscribe with `grove.work.onChange()`, then load the visible list again on each invalidation. See [the Work API types](work.d.ts) and the [Work example](../work-example).
+
+Grove SDK 1.8 adds `work.write` for creating and editing goals and tasks, linking registered projects and accepting a delivery. Declare `work.execute` to start a task and configure a dependency wake-up. Set `minSdkVersion: "1.8.0"` for these additions. Retain the original `requestId` to check an uncertain launch. When accepting a delivery, submit the result ID and task plan version that the user reviewed.
+
+Grove SDK 1.9 adds `contributes.workView` for an enabled plugin to provide the Work surface. Declare `work.read` and `work.view` to receive Work links and report the current selection. The host can navigate to a source message or preview an archived delivery file. Declare `work.import` to show and update the current Being’s external session selection.
 
 The DSH subset includes local commands, sidebar tabs, default shortcuts, Town scene navigation, settings navigation, host-selected OpenAI-compatible streaming text/image generation, image storage and credential resolution. Installed service providers take precedence. See [DSH compatibility](../DSH-COMPATIBILITY.md) and [dsh-pet support and limitations](../../docs/dsh-pet-compatibility.md) before depending on an API. The host types describe Town's supported subset; continue using the upstream DSH packages for Cordis Context augmentation.
 

@@ -82,7 +82,11 @@ review: try {
       await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy]}}}));
       const sessions = new ChatSessions(${JSON.stringify(directory)}, original); await sessions.load();
       const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
-      const requests = [], history = [{seq:1,role:"being",content:"SBS 全局测试消息"}]; globalThis.fixture = {requests, history, streams: new Map()};
+      const requests = [], history = [
+        {seq:1,role:'being',content:'SBS 全局测试消息'},
+        {seq:2,role:'user',scene_id:'feishu-shared',content:'升级前的旧消息'},
+        {seq:3,role:'being',scene_id:'another-device',content:'来自另一台设备的回复'},
+      ]; globalThis.fixture = {requests, history, streams: new Map()};
       const proxy = new ChatProxy(() => connection, async (url, init) => {
         const route = new URL(url).pathname;
         if (route.endsWith('/api/history')) return Response.json({messages:history});
@@ -167,7 +171,8 @@ review: try {
       for (const name of ['.portal-ready.json','.portal-work.json']) await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},name),JSON.stringify({pid:7,nonce:'dock',port:1,token:'fixture'}));
       work.sceneIds=()=>sessions.list(connection.endpoint).map(row=>row.scene_id);
       globalThis.fixture.work = work;
-      work.chooseProject = async directory => directory;
+      work.permissionMode = () => 'full-access';
+      work.workspace = () => ${JSON.stringify(directory)};
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
       registerLocalProtocol(${JSON.stringify(directory)},proxy,undefined,undefined,undefined,undefined,undefined,undefined,undefined,work);
@@ -222,17 +227,22 @@ review: try {
   const picker = page.getByRole('combobox',{name:'查看历史对话'});
   assert.equal(await picker.inputValue(),original);
   assert.equal(await page.getByRole('button',{name:'新建场景',exact:true}).count(),0);
+  const legacyHistory = chat.getByText('升级前的旧消息',{exact:true});
+  const otherHistory = chat.getByText('来自另一台设备的回复',{exact:true});
+  await legacyHistory.waitFor();
+  await otherHistory.waitFor();
+  const sbsPush = chat.locator('.message.being').filter({hasText:'SBS 全局测试消息'});
+  await sbsPush.getByText('主动推送',{exact:true}).waitFor();
+  await chat.locator('#input').fill('原会话草稿');
+  await picker.selectOption('feishu-shared');
+  await otherHistory.waitFor({state:'hidden'});
+  await legacyHistory.waitFor();
   await page.getByRole('button',{name:'SBS 状态与显示设置',exact:true}).click();
   const sbsContent = page.getByRole('switch',{name:'显示 SBS 消息正文'});
   await sbsContent.check();
-  const sbsPush = chat.locator('.message.being').filter({hasText:'SBS 全局测试消息'});
-  await sbsPush.getByText('主动推送',{exact:true}).waitFor();
+  await sbsPush.waitFor();
   await sbsContent.uncheck();
   await page.getByRole('button',{name:'关闭 SBS 设置',exact:true}).click();
-  await chat.locator('#input').fill('原会话草稿');
-  await application.evaluate(()=>globalThis.fixture.history.push({seq:2,role:'user',scene_id:'feishu-shared',content:'升级前的旧消息'}));
-  await picker.selectOption('feishu-shared');
-  await chat.getByText('升级前的旧消息',{exact:true}).waitFor();
   const legacyMessage = '继续上次的对话';
   await chat.locator('#input').fill(legacyMessage);
   const legacySend = page.waitForResponse(r => r.url().endsWith('/api/chat/stream') && r.request().postData()?.includes(legacyMessage));
@@ -241,9 +251,15 @@ review: try {
   await chat.locator('.message.being').getByText('回复：'+legacyMessage,{exact:true}).waitFor();
   const legacyRequests = await application.evaluate((_,text)=>globalThis.fixture.requests.filter(row=>row.message.includes(text)),legacyMessage);
   assert.deepEqual(legacyRequests.map(row=>row.scene_id),['feishu-shared']);
+  const mainHistory = page.waitForResponse(response => response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await picker.selectOption(original);
+  const historyResponse = await mainHistory;
+  assert.equal(historyResponse.status(),200);
+  assert((await historyResponse.json()).messages.some(row => row.scene_id === 'another-device'));
   await chat.locator('#input').waitFor();
   await page.waitForFunction(()=>window.fixtureApp.snapshot.chatScene.scene_id===window.fixtureApp.snapshot.chatSessions[0].scene_id);
+  await legacyHistory.waitFor();
+  await otherHistory.waitFor();
   assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
   await chat.locator('#input').fill('');
   // Real sandboxed chat -> source/revision checked shell -> exact Work selection.
@@ -343,7 +359,9 @@ review: try {
   const sentBubble = chat.locator('.message.user').filter({hasText:'已有的对话草稿'});
   assert(!(await sentBubble.innerText()).includes('@work run'));
   const scopedRequest = (await scopedSend).postDataJSON();
-  assert(scopedRequest.message.includes(`@work run {"item_id":"${itemIds[0]}","request_id":"after-fixture-run"}`));
+  const dispatch = /@work run (\{[^\n]+?\})/.exec(scopedRequest.message)?.[1];
+  assert(dispatch);
+  assert.deepEqual(JSON.parse(dispatch), { item_id: itemIds[0], scene_id: original, request_id: 'after-fixture-run' });
   assert(scopedRequest.message.includes(`@work status ${itemIds[0]}`));
   await dispatchChip.click();
   await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.chatSplitOpen && window.fixtureApp.work.itemId===id, itemIds[0]);

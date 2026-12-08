@@ -1,14 +1,13 @@
 import { workExecutors, workPromptImages } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { workReviewExecution, WorkSubmissionRejected, workTitleFromMessage, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { workReviewExecution, WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
+import { workThreads } from '../../../shared/work-view';
+
+export { workSessionStages, workTaskList, workThreads } from '../../../shared/work-view';
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
-export const workSessionStages: Record<SceneTask['status'], WorkStage> = {
-  queued: 'todo', running: 'in_progress', unknown: 'in_progress', done: 'done', cancelled: 'cancelled',
-  failed: 'blocked', interrupted: 'blocked', budget_exhausted: 'blocked', timeout: 'blocked',
-};
 export const workActive = (task: SceneTask) => task.status === 'running' || task.status === 'queued';
 export function workTurnRequest(request: string | undefined, item: WorkItem | undefined, firstRunId: string | undefined, goals: readonly WorkGoal[]) {
   if (!request || !item) return request;
@@ -29,50 +28,7 @@ export function workTurnRequest(request: string | undefined, item: WorkItem | un
   return boundary >= 0 && request.endsWith(workDeliveryInstruction) ? request.slice(0, boundary) : request;
 }
 
-export function workThreads(tasks: SceneTask[]) {
-  const roots = new Map<string, SceneTask[]>();
-  const byId = new Map(tasks.map(task => [task.id, task]));
-  for (const task of tasks) {
-    let root = task;
-    while (root.parentTaskId && byId.has(root.parentTaskId)) root = byId.get(root.parentTaskId)!;
-    const thread = roots.get(root.id) || [];
-    thread.push(task);
-    roots.set(root.id, thread);
-  }
-  return [...roots].map(([id, tasks]) => ({ id, tasks: tasks.sort((a, b) => a.createdAt - b.createdAt) }))
-    .sort((a, b) => b.tasks.at(-1)!.createdAt - a.tasks.at(-1)!.createdAt);
-}
-
-export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined, threads: ReturnType<typeof workThreads>, includeNativeSessions = false): WorkItem[] {
-  const items = snapshot?.items || [];
-  const hidden = new Set([...items.flatMap(item => item.runIds), ...(snapshot?.hiddenProjectSessionIds || []), ...(snapshot?.removedItemRunIds || [])]);
-  const directTasks: WorkItem[] = [];
-  for (const thread of threads) {
-    const native = includeNativeSessions && thread.id.startsWith('agent_');
-    if ((!native && !thread.id.startsWith('sub_')) || thread.tasks.some(task => hidden.has(task.id))) continue;
-    const root = thread.tasks.find(task => task.id === thread.id)!;
-    // Portal reserves work-<launch UUID> for the Work API, including launches awaiting a receipt.
-    if (!native && (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || ''))) continue;
-    const latest = thread.tasks.at(-1)!;
-    const description = root.userMessage || root.brief || '';
-    directTasks.push({ id: root.id, title: workTitleFromMessage(description) || (native ? '未命名会话' : '子智能体任务'), description,
-      stage: workSessionStages[latest.status], projectId: root.projectId || '', executor: root.executor || 'internal', sourceSceneId: root.sceneId,
-      createdAt: root.createdAt, updatedAt: latest.endedAt || latest.createdAt, runIds: [root.id],
-      priority: 'none', labels: [], dueDate: '', parentId: '', notes: [], artifacts: [] });
-  }
-  return [...items, ...directTasks];
-}
-
-export type WorkTaskLayout = 'list' | 'board' | 'graph';
-
-export interface WorkSavedView {
-  name: string;
-  query: string;
-  projectId: string;
-  stage: WorkStage | '';
-  priority: WorkItemFields['priority'] | '';
-  layout: WorkTaskLayout;
-}
+export type WorkTaskLayout = 'list' | 'board';
 
 export class WorkModel extends Store {
   private taskLayouts = new Map<string, WorkTaskLayout>();
@@ -98,9 +54,7 @@ export class WorkModel extends Store {
   itemId = '';
   itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number; draftKey?: string };
   private manualTaskDrafts = new Map<string, WorkItemFields>();
-  savedViews: WorkSavedView[] = [];
-  taskStage: WorkSavedView['stage'] = '';
-  taskPriority: WorkSavedView['priority'] = '';
+  taskStage: WorkStage | '' = '';
   filter = 'all';
   query = '';
   projectId = '';
@@ -215,13 +169,10 @@ export class WorkModel extends Store {
     this.taskStageExpansion.clear();
     this.taskLayouts.clear();
     this.manualTaskDrafts.clear();
-    this.savedViews = [];
     try {
       this.manualTaskDrafts = new Map(JSON.parse(globalThis.localStorage?.getItem('beings:work-drafts:' + endpoint) || '[]'));
-      const views = JSON.parse(globalThis.localStorage?.getItem('beings:work-views:' + endpoint) || '[]');
-      if (Array.isArray(views)) this.savedViews = views;
     } catch { /* Local preferences may be unavailable during startup. */ }
-    this.taskStage = ''; this.taskPriority = '';
+    this.taskStage = '';
     this.attentionStage = 'all';
     this.attentionReturnItem = '';
     this.requestRevision++; this.selectionRevision++;
@@ -284,7 +235,7 @@ export class WorkModel extends Store {
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importSaving = false; this.changed(); } }
   }
-  selectProject(id: string) { this.taskStage = ''; this.taskPriority = ''; this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
+  selectProject(id: string) { this.taskStage = ''; this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
   openGoals(id = '') {
     this.projectId = ''; this.filter = 'all'; this.query = '';
     this.goalId = id;
@@ -406,8 +357,16 @@ export class WorkModel extends Store {
     }
     return item;
   }
-  async deleteEntry(kind: 'project' | 'goal' | 'item', id: string, removeRelated: boolean) {
+  async deleteEntry(kind: 'project' | 'goal' | 'item' | 'importedTask', id: string, removeRelated: boolean) {
     const endpoint = this.endpoint;
+    if (kind === 'importedTask') {
+      await this.workRequest('imports', 'PATCH', { remove: { projectIds: [], taskIds: [id] } });
+      if (endpoint !== this.endpoint) return;
+      if (this.selectedId === id) this.back();
+      await this.refresh();
+      if (endpoint === this.endpoint && this.projectId && this.projectId !== 'unassigned' && !this.project) this.selectProject('');
+      return;
+    }
     const resource = kind === 'project' ? 'projects' : kind === 'goal' ? 'goals' : 'items';
     const query = removeRelated ? (kind === 'goal' ? '?deleteProjects=true' : kind === 'project' ? '?deleteTasks=true' : '') : '';
     await this.workRequest(`${resource}/${id}${query}`, 'DELETE', undefined, kind === 'project' ? 'subagent' : 'work');
@@ -435,11 +394,6 @@ export class WorkModel extends Store {
     if (fields) this.manualTaskDrafts.set(key, fields);
     else this.manualTaskDrafts.delete(key);
     globalThis.localStorage?.setItem('beings:work-drafts:' + this.endpoint, JSON.stringify([...this.manualTaskDrafts]));
-  }
-  saveViews(views: WorkSavedView[]) {
-    globalThis.localStorage?.setItem('beings:work-views:' + this.endpoint, JSON.stringify(views));
-    this.savedViews = views;
-    this.changed();
   }
   keepItemDraft() {
     const editor = this.itemEditor;

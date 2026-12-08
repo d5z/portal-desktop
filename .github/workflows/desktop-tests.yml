@@ -121,7 +121,8 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
-      - run: npm run test:all
+      - run: npm run package
+      - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: always()
         with:

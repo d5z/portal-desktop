@@ -41,7 +41,9 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.bridge = new AgentBridge(adapters);
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['calling-scene'];
-  network.chooseProject = async suggested => suggested || null;
+  network.workspace = () => root;
+  network.permissionMode = () => 'full-access';
+  network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');
   const server = new ClientCommandServer(clientFile, () => endpoint, (request, signal) => network.context(request.args, signal, request.sceneId));
   try {
@@ -52,14 +54,20 @@ it('lets Being discover projects, launch independent executors, continue, cancel
       expect(response.status).toBe(200);
       return response.json() as Promise<{ text?: string; error?: string }>;
     };
-    expect(JSON.parse((await command('add-project')).text!)).toEqual({ cancelled: true });
+    const help = JSON.parse((await command('cli --help')).text!);
+    expect(help.groups).toEqual(['goal', 'project', 'task', 'run', 'delivery']);
+    const taskHelp = JSON.parse((await command('cli task --help')).text!);
+    expect(taskHelp.actions).toContainEqual({ operation: 'task.delete', command: 'heart-portal work task delete --input {JSON}', requiredId: 'item_id', approval: '删除任务' });
+    expect((await command('cli task list && other-command')).error).toContain('无需额外参数');
+    expect((await command('cli task create')).error).toContain('--input');
+    expect(JSON.parse((await command('cli project add')).text!)).toEqual({ cancelled: true });
     for (const directory of directories) await command(`add-project ${JSON.stringify({ directory })}`);
-    const projects = JSON.parse((await command('projects')).text!).projects.sort((a: { directory: string }, b: { directory: string }) => directories.indexOf(a.directory) - directories.indexOf(b.directory));
+    const projects = JSON.parse((await command('cli project list')).text!).projects.sort((a: { directory: string }, b: { directory: string }) => directories.indexOf(a.directory) - directories.indexOf(b.directory));
     expect(projects.map((project: { directory: string }) => project.directory)).toEqual(directories);
     expect(JSON.parse((await command('agents')).text!)).toMatchObject([
       { id: 'internal', available: true, canExecute: true }, { id: 'codex' }, { id: 'deepseek' },
     ]);
-    const goal = JSON.parse((await command(`create-goal ${JSON.stringify({
+    const goal = JSON.parse((await command(`cli goal create --input ${JSON.stringify({
       title: '线下活动工具包', outcome: '让志愿者离线查找信息', acceptanceCriteria: ['手机可读'], status: 'active',
     })}`)).text!);
     await command(`link-project ${JSON.stringify({ project_id: projects[1].id, goal_id: goal.id })}`);
@@ -70,17 +78,18 @@ it('lets Being discover projects, launch independent executors, continue, cancel
       const fields = { title: ['生成欢迎页', '生成说明页'][index], description: '生成带分类筛选、计数与空态的自包含 HTML 页面。', projectId: project.id,
         executor: ['codex', 'deepseek'][index], modelSelection: models[index] };
       const payload = JSON.stringify(fields);
-      return JSON.parse((await command(`create ${index ? JSON.stringify(payload) : payload}`)).text!);
+      return JSON.parse((await command(index ? `create ${JSON.stringify(payload)}` : `cli task create --input ${payload}`)).text!);
     }));
     expect(planned.map(item => [item.stage, item.executor, item.runIds])).toEqual([['todo', 'codex', []], ['todo', 'deepseek', []]]);
     expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: '' });
+    expect(JSON.parse((await command(`cli task get ${planned[0].id}`)).text!)).toMatchObject({ id: planned[0].id });
     const { modelSelection: _selection, ...legacyFields } = planned[0];
     await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id })}`);
     expect(starts).toHaveLength(0);
     const extraInstruction = '志愿者需要离线查看。完成后请用 Markdown 链接列出交付文件。';
     const receipts = await Promise.all(['codex', 'deepseek'].map((executor, index) => {
       const payload = JSON.stringify({ item_id: planned[index].id, executor, ...(index && { request_id: 'after-prior-run', instruction: extraInstruction }) });
-      return command(`run ${index ? `'${payload}'` : payload}`);
+      return command(index ? `run '${payload}'` : `cli run start --input ${payload}`);
     }));
     const ids = receipts.map(receipt => JSON.parse(receipt.text!).task_id as string);
     const repeated = await command(`run ${JSON.stringify({ item_id: planned[1].id, executor: 'deepseek', request_id: 'after-prior-run' })}`);
@@ -101,7 +110,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     const cancelled = JSON.parse((await command(ids[1])).text!);
     // Large histories are immutable JSON text pages, including partial cancelled output.
     expect(cancelled.next).toContain('@work context ');
-    let page = JSON.parse((await command(ids[0])).text!);
+    let page = JSON.parse((await command(`cli run history ${ids[0]}`)).text!);
     let text = page.content, pageCount = 1;
     while (page.next) {
       page = JSON.parse((await command(page.next.slice('@work '.length))).text!);

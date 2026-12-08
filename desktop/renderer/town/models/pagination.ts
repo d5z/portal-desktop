@@ -14,9 +14,9 @@ export function paginate<T>(entries: T[], offset: number) {
 }
 
 export function toolPage(town: TownModel) {
-  const entries = toolEntries(array(town.data, 'kits'), town.installedLibrary?.kits || [], town.plugins?.library.plugins || [], town.localApps || []);
+  const entries = toolEntries(array(town.data, 'kits'), town.installedLibrary?.kits || [], town.plugins?.library.plugins || [], town.localApps || [], town.plugins?.library.official);
   return paginate(entries.filter(entry => (!town.groveKind || town.groveKind === entry.kind) && (!town.localOnly || entry.local) &&
-    town.matches(entry.name, entry.description, entry.kind, entry.plugin?.manifest.author,
+    town.matches(entry.name, entry.description, entry.kind, entry.plugin?.manifest.author, entry.official?.author,
       entry.remote?.name, entry.remote?.title, entry.remote?.description, entry.remote?.display_name,
       entry.remote?.being_id, entry.remote?.kind, entry.remote?.status,
       ...(Array.isArray(entry.remote?.tags) ? entry.remote.tags.map(tag => typeof tag === 'string' ? tag : tag?.name) : []))), town.offset);

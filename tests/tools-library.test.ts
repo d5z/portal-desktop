@@ -4,7 +4,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { LocalApps } from '../desktop/main/app/local-apps';
 import { toolEntries } from '../desktop/renderer/town/components/tools-library';
-import type { InstalledPlugin } from '../desktop/shared/plugins';
+import { parsePluginManifest, pluginUpgradeAvailable, type InstalledPlugin } from '../desktop/shared/plugins';
+import officialWork from '../plugins/work-example/desktop.plugin.json';
 import type { LocalKit } from '../desktop/shared/types';
 const temporary: string[] = [];
 afterEach(async () => { for (const folder of temporary.splice(0)) await rm(folder, { recursive: true, force: true }); });
@@ -40,6 +41,19 @@ it('matches a sideloaded plugin only when Grove supplies its explicit plugin ID'
   expect(entries).toHaveLength(2);
   expect(entries[0].remote).toBe(remote[0]);
   expect(entries[1].remote).toBe(remote[1]);
+});
+it('keeps the bundled Work entry at the same key through import and update', () => {
+  const release = parsePluginManifest(officialWork);
+  const catalog = [{ id: 'work', kind: 'plugin', plugin_id: release.id, name: release.name }];
+  const [available] = toolEntries(catalog, [], [], [], [release]);
+  expect(available).toMatchObject({ key: `plugin:${release.id}`, local: false, official: release });
+  expect(toolEntries(catalog, [], [], [], [release])).toHaveLength(1);
+  const previous = { manifest: { ...release, version: '1.1.0' }, enabled: false, source: { kind: 'local' } } as InstalledPlugin;
+  const [existing] = toolEntries(catalog, [], [previous], [], [release]);
+  expect(existing).toMatchObject({ key: available.key, local: true, plugin: previous, official: release });
+  expect(pluginUpgradeAvailable(release.version, previous.manifest.version)).toBe(true);
+  expect(pluginUpgradeAvailable(release.version, release.version)).toBe(false);
+  expect(pluginUpgradeAvailable(previous.manifest.version, release.version)).toBe(false);
 });
 it('only confirms local Apps when their chosen program still exists; unlink preserves the program', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'local-app-test-')); temporary.push(root);

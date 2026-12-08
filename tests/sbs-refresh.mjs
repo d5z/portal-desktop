@@ -151,8 +151,11 @@ try {
 
   const chat = page.frameLocator('#chat-frame');
   await chat.getByText('当前桌面的对话', { exact: true }).waitFor();
+  await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.sbsApp.chatHistoryScopeKnown && window.sbsApp.chatHistoryScope === 'all');
   assert.equal(await chat.locator('.chat-history-scope').count(), 0, 'Embedded chat has no duplicate scope toolbar');
-  assert.equal(await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).count(), 0);
+  await page.evaluate(() => window.sbsApp.changeChatHistoryScope('current'));
+  await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).waitFor({ state: 'hidden' });
   await chat.locator('#input').fill('切换时保留的草稿');
   await page.evaluate(() => { window.sbsApp.clientSettingsOpen = true; window.sbsApp.changed(); });
   await page.getByRole('tab', { name: '外观与阅读' }).click();

@@ -231,10 +231,10 @@ export function createChatBridge(state: ChatState) {
           const request = ++selectionRequest;
           const sceneId = data.scene.scene_id;
           const current = () => !disposed && request === selectionRequest && state.currentScene.sceneId === sceneId;
-          selectingScene = runtime.selectScene({ sceneId, sceneLabel: data.scene.scene_meta.scene_label, strict: true });
+          selectingScene = runtime.selectScene({ sceneId, sceneLabel: data.scene.scene_meta.scene_label, strict: true },
+            data.scope === "all" ? "all" : "current");
           void selectingScene.then(async () => {
             if (!current()) return;
-            ui.scope(data.scope === "all" ? "all" : "current");
             send({ type: "beings:history-scope-state", scope: state.historyScope });
             send({ type: 'beings:session-selected', sceneId: state.currentScene.sceneId });
             send({ type: 'beings:scene-sbs-state', sceneId: state.currentScene.sceneId, show: state.showSbsMessages });
@@ -331,6 +331,9 @@ export function createChatBridge(state: ChatState) {
           if (data.revision !== revision || typeof data.sceneId !== 'string' || (data.progress !== null && (!Array.isArray(data.progress?.records) || !Array.isArray(data.progress?.targets)))) return;
           state.workSplits = { sceneId: data.sceneId, progress: data.progress };
           state.changed();
+          return;
+        case 'beings:work-provider':
+          if (data.revision === revision && typeof data.active === 'boolean') state.workPluginActive = data.active;
           return;
         case 'beings:work-view': {
           if (data.revision !== revision || typeof data.href !== 'string') return;

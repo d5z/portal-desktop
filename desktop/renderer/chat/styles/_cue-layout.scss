@@ -52,10 +52,6 @@
   margin-inline: 0;
 }
 
-.message.being .message-scene {
-  margin-inline-start: 0;
-}
-
 .message.being .message-push-bubble {
   max-width: 100%;
 
@@ -84,18 +80,15 @@
 
 .message-scene {
   opacity: 0;
-  pointer-events: none;
 }
 
-.message:has([data-message-hover]:is(:hover, :focus-within)) .message-scene {
+.message-bubble-row:is(:focus-within, :has(> .message-bubble-body:hover)) + .message-scene {
   opacity: 1;
-  pointer-events: auto;
 }
 
 @media (hover: none) {
   .message-scene {
     opacity: 1;
-    pointer-events: auto;
   }
 }
 

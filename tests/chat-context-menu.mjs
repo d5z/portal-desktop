@@ -103,6 +103,7 @@ try {
   app = await launchDesktop({ executablePath: require('electron'), args: [path.join(dir, 'main.cjs')], env, timeout: 20000 });
   const page = await app.firstWindow();
   page.setDefaultTimeout(5000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const frame = page.frameLocator('#chat'), input = frame.locator('#input');
   await input.waitFor();
@@ -163,6 +164,7 @@ try {
   await page.keyboard.press('ArrowDown');
   assert.equal(await menu.getByRole('menuitem', { name: /^粘贴/ }).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
   await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
   await open(); await page.keyboard.press('ArrowUp');
   assert.equal(await menu.getByRole('menuitem', { name: /^全选/ }).evaluate(el => el === document.activeElement), true);
   await choose('全选');

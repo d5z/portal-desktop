@@ -105,7 +105,7 @@ npm run test:settings-navigation
 
 参考基线：[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.1-rc.5)。
 
-SDK 包 1.6 在 [dsh.d.ts](sdk/dsh.d.ts) 导出 Town 支持的 DSH 服务子集。它们属于 Cordis，不属于 `window.grove`；Grove 运行时版本仍为 1.5。
+自 SDK 包 1.6 起，[dsh.d.ts](sdk/dsh.d.ts) 导出 Town 支持的 DSH Cordis 服务子集。
 
 ## 通用扩展原则与原生辅助进程
 

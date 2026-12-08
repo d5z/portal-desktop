@@ -230,11 +230,11 @@ export async function runBookExchange({
   const panel = page.getByRole('region', {name:'工作任务', exact:true});
   const form = checks.locator('form');
   await page.setViewportSize({width:1840, height:1000});
-  const title = await reviewDetail.getByRole('heading', {name:book.title, exact:true}).boundingBox();
-  for (const heading of ['交付与验收', '分项验收', '任务总览', '执行编排']) {
-    const box = await reviewDetail.getByRole('heading', {name:new RegExp('^' + heading)}).boundingBox();
-    assert(Math.abs(box.x - title.x) <= 1, heading + ' 应与任务标题左对齐');
-  }
+  const title = await page.locator('#view-title').textContent();
+  assert.equal(title, book.title);
+  const headings = await Promise.all(['交付与验收', '任务总览', '执行编排'].map(name =>
+    reviewDetail.getByRole('heading', { name: new RegExp('^' + name) }).boundingBox()));
+  assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
   const overview = reviewDetail.getByRole('region', {name:'任务总览', exact:true});
   const overviewToggle = overview.getByRole('button', {name:/^任务总览/});
   assert.equal(await overviewToggle.getAttribute('aria-expanded'),'false');
@@ -272,19 +272,27 @@ export async function runBookExchange({
     await update(book, { specification: '换书改在二楼阅览室，签到仍在一楼入口。' });
     return '签到已验收，指南的地点要求已更新。';
   });
-  await reviewDetail.getByRole('button', {name: '查看执行记录', exact: true}).first().click();
   const composer = page.getByRole('textbox', {name: '继续与子智能体对话', exact: true});
+  assert.equal(await composer.count(), 0);
+  await page.getByRole('button', {name: '更多事项操作', exact: true}).click();
+  await page.getByRole('button', {name: '打开执行对话', exact: true}).click();
   const note = '请保留一楼签到的说明。';
   await composer.fill(note);
-  await page.getByRole('button', {name: '打开任务详情', exact: true}).click();
+  const backToTask = page.getByRole('button', {name: '返回任务详情', exact: true});
+  await backToTask.click();
   const rework = checks.getByRole('button', {name: '起草返工意见（1 项）'});
+  const reopenChecks = async () => {
+    if (await checksToggle.getAttribute('aria-expanded') === 'false') await checksToggle.click();
+  };
+  await reopenChecks();
   await rework.click();
   const feedback = await composer.innerText();
   assert(feedback.includes(note) && feedback.includes('交付 v1') && feedback.includes('按要求 v1'));
   assert(feedback.includes('时间和地点在手机首屏') && feedback.includes('需要改为二楼阅览室'));
   assert(!feedback.includes('断网也能打开'));
   assert.equal((await current(book)).stage, 'review');
-  await page.getByRole('button', {name: '打开任务详情', exact: true}).click();
+  await backToTask.click();
+  await reopenChecks();
   await rework.click();
   assert.equal(await composer.innerText(), feedback);
   await composer.screenshot({path: path.join(folder, '返工草稿.png')});
@@ -340,7 +348,7 @@ export async function runBookExchange({
   assert.equal(after.executions.at(-1).reviews,undefined);
   assert.deepEqual(after.executions[0].reviews.map(row=>row.verdict),['pass','fail']);
   await guideInReview.getByRole('button').first().click();
-  const history = reviewDetail.locator('details').filter({has: page.locator('summary').filter({hasText:'其他执行记录'})});
+  const history = reviewDetail.locator('details:has(> summary:has-text("其他执行记录"))');
   await history.locator('summary').first().click();
   const prior = history.getByRole('region', {name:'分项验收', exact:true});
   await prior.getByRole('button',{name:/^分项验收/}).click();

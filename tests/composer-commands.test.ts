@@ -30,7 +30,7 @@ it('expands Work references into scoped commands only while sending', () => {
   const assignment = workDraftLink('报表', item, { kind: 'assign', value: 't_fixture_collaborator' });
   const share = workDraftLink('报表', item, { kind: 'share', value: 't_status_recipient' });
   const inputs = [
-    [`请为 ${run} 安排下一轮执行。`, [`@work ${item}`, `@work run {"item_id":"${item}","request_id":"after-original-run"}`, `@work status ${item}`, '确认未接收才可重试', '收到各项启动回执后立即结束本轮']],
+    [`请为 ${run} 安排下一轮执行。`, [`@work ${item}`, `@work run {"item_id":"${item}","scene_id":"desktop-scene","request_id":"after-original-run"}`, `@work status ${item}`, '确认未接收才可重试', '收到各项启动回执后立即结束本轮']],
     [`一起看看 ${result} 的第 2 版交付。`, [`@work result ${session}:turn-28`, 'files[].path']],
     [`一起看看 ${workDraftLink('报表', item)} 的进度。`, [`@work ${item}`, `@work results ${item}`]],
     [`一起看看 ${workDraftLink('会话', session)} 的执行情况。`, [`@work ${session}`, '按 next 翻页']],
@@ -121,7 +121,7 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(withComposerCommandContext(request, false)).toBe(request);
   expect(stripClientMessageContext(request)).toBe(text);
   const scoped = withComposerCommandContext(text, false, undefined, undefined, 'desktop-work-scene');
-  expect(scoped).toContain('"scene_id":"desktop-work-scene"');
+  expect(scoped).toContain('@work run {"item_id":"work_…","scene_id":"desktop-work-scene"');
   expect(stripClientMessageContext(scoped)).toBe(text);
 });
 

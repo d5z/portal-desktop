@@ -42,9 +42,9 @@ export function WorkPlanLoading() {
   </section>;
 }
 
-export function WorkPlan({ plan, confirmed, prepare, send, manual = false, available, scope }: {
+export function WorkPlan({ plan, confirmed, prepare, send, manual = false, available, scope, readOnlyMessage }: {
   plan: Plan; confirmed?: SubmittedWorkSplit; scope?: () => string; prepare?: (message: string) => void | Promise<void>; send?: (message: string) => Promise<void>;
-  manual?: boolean; available?: string[];
+  manual?: boolean; available?: string[]; readOnlyMessage?: string;
 }) {
   const writable = !!(prepare || send);
   const [fullSummary, setFullSummary] = useState(false);
@@ -174,6 +174,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
         {!brief ? '返回简要' : writable ? '编辑目标' : '查看详情'}
       </button>}
     </header>}
+    {!writable && readOnlyMessage && <small>{readOnlyMessage}</small>}
     {sent && !manual && <div className={styles.confirmedPlan}><strong>{title}</strong>
       <small>{[!standalone && included.length + ' 个执行步骤', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
     </div>}

@@ -221,7 +221,10 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   assert.deepEqual(await roomGeometry(), beforeRoomRefresh);
   await page.waitForFunction(() => !document.querySelector('#town-body').hasAttribute('aria-busy'));
   assert.deepEqual(await roomGeometry(), beforeRoomRefresh);
-  await nav('kits'); await page.locator('.catalog-item').first().click(); await page.getByText('test_tool', { exact: true }).waitFor();
+  await nav('kits');
+  await page.getByRole('radio', { name: 'Kit', exact: true }).click();
+  await page.getByRole('button', { name: /downloaded-kit/ }).click();
+  await page.getByText('test_tool', { exact: true }).waitFor();
   await page.locator('.tool-item summary').click(); await page.getByText('"query":', { exact: false }).waitFor();
   await page.getByRole('button', { name: '查看经验墙', exact: true }).click();
   await page.waitForFunction(() => document.body.dataset.view === 'seeds' && !document.querySelector('#town-body').hasAttribute('aria-busy'));
@@ -251,7 +254,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
     await nav('embers'); await page.locator('.catalog-item').first().waitFor();
   }
   await nav('kits'); await page.getByRole('checkbox', { name: '仅本机存在' }).uncheck();
-  await page.locator('.catalog-item').first().click(); await page.getByRole('button', { name: '安装', exact: true }).click();
+  await page.getByRole('button', { name: /downloaded-kit/ }).click(); await page.getByRole('button', { name: '安装', exact: true }).click();
   await page.getByRole('heading', { name: '安装 downloaded-kit', exact: true }).waitFor();
   await page.locator('#kit-env-FIXTURE_API_KEY').fill('fixture-value');
   await mkdir('test-results', { recursive: true }); await page.screenshot({ path: 'test-results/kit-install.png' });

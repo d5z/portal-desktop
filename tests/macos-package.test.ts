@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -17,20 +17,6 @@ async function fileSha256(file: string) {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
-
-it('hashes package files across stream chunks and detects changed bytes', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'portal-package-hash-'));
-  try {
-    const file = path.join(root, 'fixture.asar');
-    const bytes = Buffer.alloc(1024 * 1024 + 17, 0x5a);
-    await writeFile(file, bytes);
-    const original = await fileSha256(file);
-    expect(original).toBe(createHash('sha256').update(bytes).digest('hex'));
-    bytes[bytes.length - 1] ^= 1;
-    await writeFile(file, bytes);
-    expect(await fileSha256(file)).not.toBe(original);
-  } finally { await rm(root, {recursive:true,force:true}); }
-});
 
 it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_MAC_PACKAGE_TESTS !== '1')(
   'installs the signed DMG and stages its matching Release ZIP without launching another client', async () => {

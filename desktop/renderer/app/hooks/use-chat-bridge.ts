@@ -321,7 +321,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
-        if (message.view === 'work') app.openWork(message.id, true);
+        if (message.view === 'work') app.openWork(message.id, true, message.resultId);
         else app.navigate(message.view, message.id);
         return;
       }
