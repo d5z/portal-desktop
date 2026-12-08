@@ -113,7 +113,9 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 
 ## Being 主对话的事项操作
 
-Being 可以直接使用 Portal 的 `portal_client` 工具调用已注册的 Desktop 能力。传 `{}` 可发现能力，传 `{"capability":"work"}` 获取 Work 命令组，再传 `{"capability":"work","operation":"run"}` 查看执行操作及参数。读取单个资源时传 `id`，需要更多参数时将资源 ID 与参数一起传在 `input` 对象里，也可使用 `input_json` 字符串。
+Being 优先使用 Portal 的 `portal_work` 调用已连接桌面客户端的事项能力。传 `{}` 查看命令组，传 `{"operation":"task"}` 查看任务操作及用途，传 `{"operation":"task.get.help"}` 查看单项用途、参数和示例。这三种用法都只读帮助。
+
+用 `{"operation":"task.get","id":"work_…"}` 读取任务摘要。需要验收要求时，把资源 ID 和其他参数一起放进 `input`，例如 `{"operation":"task.get","input":{"item_id":"work_…","section":"requirements"}}`。只支持扁平参数的调用方可用 `input_json` 传 JSON 字符串。每次任选 `id`、`input` 或 `input_json` 一种。旧的 `portal_client` 调用可继续传 `capability:"work"`。
 
 已知任务 ID 时先读 `task.get`。摘要包含任务阶段、最近执行、交付和待处理原因。查本轮哪些任务需要处理时用 `task.attention` 或 `task.list`，默认取当前对话，显式传 `scope: "all"` 可扩大范围。需要实际证据时，用 `run.list` 查执行和失败原因，`delivery.for-task`、`delivery.get` 查交付与文件索引，`run.history` 读取指定执行的日志。外部执行器有多轮时，沿用 `run.list` 返回的 `turn_id` 定位那一轮。查原文要求可给 `task.get` 传 `section: "requirements"`。
 

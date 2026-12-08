@@ -31,7 +31,7 @@ export const workCommands: Record<string, WorkCommand> = {
   dispatch: { method: 'POST', path: '/api/work/items/:item_id/dispatch', requiresScene: true, args: `${sceneField}, before (empty for last)` },
   decline: { method: 'PATCH', path: '/api/work/items/:item_id/dispatch', requiresScene: true, args: `${sceneField}, dispatch_id, error` },
   ask: { method: 'POST', path: '/api/work/items/:item_id/questions', args: 'prompt, options?' },
-  answer: { method: 'POST', path: '/api/work/items/:item_id/questions', args: 'id, action: answer | defer | reopen, answer?' },
+  answer: { method: 'POST', path: '/api/work/items/:item_id/questions', args: 'id (问题 ID，填在 input 内), action: answer | defer | reopen, answer (action 为 answer 时必填)' },
   accept: { method: 'POST', path: '/api/work/items/:item_id/acceptance', args: 'resultId, expectedVersion' },
   'file-diff': { method: 'POST', path: '/api/work/items/:item_id/file-diff', args: 'source, resultId, from (result ID or null)' },
   'file-copy': { method: 'POST', path: '/api/work/items/:item_id/file-copy', args: 'source, resultId' },
@@ -57,43 +57,96 @@ export const workCommands: Record<string, WorkCommand> = {
   cancel: { method: 'POST', path: '/api/subagent/tasks/:task_id/cancel' },
 };
 
+type WorkAction = readonly [command: string, description: string, example?: { id: string } | { input: Record<string, unknown> }];
+
 const workCliGroups = {
-  goal: { list: 'goals', get: 'goal <goal_id>', create: 'create-goal --input', update: 'update-goal --input' },
-  project: { list: 'projects', get: 'project <project_id>', add: 'add-project --input?', 'attach-directory': 'attach-directory --input', link: 'link-project --input' },
-  task: { list: 'read-items --input?', get: 'read-item <item_id>', attention: 'read-attention --input?', create: 'create --input', update: 'update --input',
-    automate: 'automate --input', delete: 'delete --input' },
-  run: { executors: 'agents', start: 'run --input', 'start-session': 'start --input', status: 'status <item_id>', list: 'read-runs <item_id>', history: 'read-run-log <task_id>', page: 'context --input',
-    send: 'send --input', steer: 'steer --input', retry: 'retry --input', cancel: 'cancel --input' },
-  delivery: { list: 'read-deliveries --input?', 'for-task': 'read-item-deliveries <item_id>', get: 'read-delivery <result_id>', accept: 'accept --input' },
-} as const satisfies Record<string, Record<string, string>>;
+  goal: { description: '管理预期成果、整体进度和验收条件。', actions: {
+    list: ['goals', '列出当前 Being 的目标和进度，适合按标题定位。'],
+    get: ['goal <goal_id>', '读取指定目标的预期成果、验收条件、项目和任务进度。'],
+    create: ['create-goal --input', '创建目标。用于多个交付共同达成的结果。'],
+    update: ['update-goal --input', '修改已有目标的字段。可传 expectedVersion 避免覆盖其他更新。'],
+  } },
+  project: { description: '查询可用项目，登记工作目录或关联目标。', actions: {
+    list: ['projects', '列出当前 Being 的项目和已登记目录，派发前可用它选项目。'],
+    get: ['project <project_id>', '读取指定项目、目录、关联目标、任务及项目执行规则。'],
+    add: ['add-project --input?', '登记已有目录、创建并登记目录，或建立无目录项目。不传目录也不传名称时会弹出目录选择窗口。自动化时传绝对路径；创建目录时传 create_directory:true，父目录须已存在。仅传名称可建立无目录项目。',
+      { input: { name: '项目名称', directory: '<绝对路径>', create_directory: true } }],
+    'attach-directory': ['attach-directory --input', '为已有的无目录项目绑定绝对路径。create_directory:true 可新建目录，客户端按路径和现有权限决定是否需要确认。'],
+    link: ['link-project --input', '把已有项目关联到目标。goal_id 为空时解除关联。'],
+  } },
+  task: { description: '从任务摘要或待处理列表开始，管理待办、要求和决策。', actions: {
+    list: ['read-items --input?', '分页列出当前对话需处理的任务摘要。显式传 scope:"all" 可查看当前 Being 的全部任务。'],
+    get: ['read-item <item_id>', '已知任务 ID 时先读摘要，包括状态、项目、执行器、最近执行及交付。需要验收要求原文时传 section:"requirements"。', { id: 'work_…' }],
+    attention: ['read-attention --input?', '分页列出需要回答、解阻或审核的任务。默认当前对话，scope:"all" 可跨对话查看。'],
+    create: ['create --input', '登记一项任务，默认待办。实际开工需要再用 run.start。', { input: { title: '写交付说明', projectId: 'proj_…' } }],
+    update: ['update --input', '修改已有任务的指定字段。只填有变化的字段，可带 expectedVersion。交付验收用 delivery.accept。'],
+    note: ['note --input', '给已有任务添加备注或证据，保留任务要求和状态。'],
+    artifact: ['artifact --input', '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。'],
+    ask: ['ask --input', '记录需要用户决定的问题，可提供选项。'],
+    answer: ['answer --input', '按用户已给的决定记录答复，或暂缓、重开该问题。'],
+    automate: ['automate --input', '设置或清除一次性审核交接或唤醒规则，适合有前置任务的工作。'],
+    delete: ['delete --input', '删除指定任务，按当前客户端权限处理。'],
+  } },
+  run: { description: '查看可用执行器，在任务上派发、续跑及读取运行日志。', actions: {
+    executors: ['agents', '读取可用执行器、连接状态、执行权限和能力。派发前用它选择可用主执行器和备用执行器。'],
+    start: ['run --input', '派发已有任务。返回启动回执；超时或仅返回 starting 时用 run.status 核对。用相同 request_id 重试同一次派发。',
+      { input: { item_id: 'work_…', executor: 'codex', fallback_executor: 'internal', request_id: 'first-run' } }],
+    'start-session': ['start --input', '在已登记目录中直接开一个独立执行会话。已有工作任务时用 run.start。'],
+    status: ['status <item_id>', '核对同一任务的启动回执，区分启动中、已启动、失败和未确认。执行历史用 run.list。', { id: 'work_…' }],
+    list: ['read-runs <item_id>', '分页查看该任务的运行和结果，包括执行器、状态、失败原因和对应的交付版本。'],
+    history: ['read-run-log <task_id>', '按 run_id 分页读取指定运行的日志。外部会话有多轮时可传 run.list 返回的 turn_id。', { id: 'sub_…' }],
+    page: ['context --input', '续读旧版上下文快照，把 next 指针里的 snapshot 和 offset 一起传入。结构化分页用原操作的 cursor。',
+      { input: { snapshot: '<快照 ID>', offset: 24000 } }],
+    send: ['send --input', '在已有执行会话中发起下一轮，沿用原会话上下文。'],
+    steer: ['steer --input', '向仍在运行的执行会话补充指令。'],
+    retry: ['retry --input', '沿用原任务要求和执行会话，重试已经失败的一轮。'],
+    cancel: ['cancel --input', '停止仍在运行的执行会话。'],
+  } },
+  delivery: { description: '查询、核验及验收实际交付。', actions: {
+    list: ['read-deliveries --input?', '分页读取交付摘要，默认当前对话。知道任务 ID 时优先用 delivery.for-task。'],
+    'for-task': ['read-item-deliveries <item_id>', '列出指定任务的交付和版本，用于定位需要检查的交付 ID。'],
+    get: ['read-delivery <result_id>', '分页读取单次交付的正文、版本和归档文件。', { id: '<交付 ID>' }],
+    accept: ['accept --input', '用户确认后验收指定交付。用 task.get 返回的当前 plan_version 填 expectedVersion，提交核对过的 resultId。'],
+  } },
+} as const satisfies Record<string, { description: string; actions: Record<string, WorkAction> }>;
 
 /** Normalize one Portal CLI invocation before approval and dispatch. */
 export function workCliCommand(input: string): { command: string } | { help: string } {
   const args = input.trim();
   const usage = 'heart-portal work <group> <action> [<id> | --input {JSON}]';
   if (!args || args === '--help') return { help: JSON.stringify({ usage, groups: Object.keys(workCliGroups),
+    descriptions: Object.fromEntries(Object.entries(workCliGroups).map(([group, { description }]) => [group, description])),
+    tool: 'portal_work', toolHelp: { operation: 'task.get.help' },
     example: 'heart-portal work task create --input {"title":"写交付说明","projectId":"…"}',
     next: 'heart-portal work <group> --help' }) };
   const [, group = '', action = '', argument = ''] = /^([a-z]+)(?:\s+([a-z]+(?:-[a-z]+)*|--help))?(?:\s+([\s\S]*))?$/.exec(args) || [];
   if (!Object.hasOwn(workCliGroups, group)) throw new Error(`未知事项命令组。使用 ${usage}。`);
-  const actions: Record<string, string> = workCliGroups[group as keyof typeof workCliGroups];
+  const { description, actions }: { description: string; actions: Record<string, WorkAction> } = workCliGroups[group as keyof typeof workCliGroups];
   const groupHelp = (!action || action === '--help') && !argument;
   if (!groupHelp && !Object.hasOwn(actions, action)) throw new Error(`未知事项操作。使用 heart-portal work ${group} --help。`);
-  if (groupHelp || argument === '--help') return { help: JSON.stringify({ usage, group,
-    actions: (groupHelp ? Object.entries(actions) : [[action, actions[action]]]).map(([name, spec]) => {
-      const [command, option] = spec.split(' ');
-      const work = workCommands[command];
-      const suffix = option === '--input' ? ' --input {JSON}' : option === '--input?' ? ' [--input {JSON}]'
-        : option ? ` ${option}${work?.view ? ' | --input {JSON}' : ''}` : '';
-      return { operation: `${group}.${name}`, command: `heart-portal work ${group} ${name}${suffix}`,
-        fields: work?.args || (command === 'add-project' ? 'name?, directory? (绝对路径), create_directory?, goal_id?'
-          : command === 'attach-directory' ? 'project_id, directory (绝对路径), create_directory?' : undefined), requiredId: work?.path.match(/:[a-z_]+/)?.[0].slice(1),
-        scene: work?.requiresScene ? workSceneInstructions : undefined,
-        example: command === 'run' ? 'heart-portal work run start --input {"item_id":"<事项 ID>","scene_id":"<当前场景 ID>","executor":"codex"}' : undefined,
-        fallback: command === 'run' ? 'fallback_executor 可指定一个备用执行器。主执行器不可用或明确因额度、连接失败时，Work 为原任务切换一次。执行是否已启动不明确时等待原回执。' : undefined,
-        approval: work?.confirm };
-    }) }) };
-  const [command, option] = actions[action].split(' ');
+  if (groupHelp || argument === '--help') {
+    const selected: [string, WorkAction][] = groupHelp ? Object.entries(actions) : [[action, actions[action]]];
+    return { help: JSON.stringify({ usage, group, description,
+      actions: selected.map(([name, [syntax, description, example]]) => {
+        const [command, option] = syntax.split(' ');
+        const work = workCommands[command];
+        const operation = `${group}.${name}`;
+        const suffix = option === '--input' ? ' --input {JSON}' : option === '--input?' ? ' [--input {JSON}]'
+          : option ? ` ${option}${work?.view ? ' | --input {JSON}' : ''}` : '';
+        return { operation, description, command: `heart-portal work ${group} ${name}${suffix}`,
+          fields: work?.args || (command === 'add-project' ? 'name?, directory? (绝对路径), create_directory?, goal_id?'
+            : command === 'attach-directory' ? 'project_id, directory (绝对路径), create_directory?'
+              : command === 'context' ? 'snapshot, offset (从 next 原样复制)' : undefined),
+          requiredId: work?.path.match(/:([a-z_]+)/)?.[1] || option?.match(/^<([a-z_]+)>$/)?.[1] || (command === 'attach-directory' ? 'project_id' : undefined),
+          toolExample: example && { operation, ...example },
+          pagination: work?.query?.includes('cursor') ? '续读时把 next_cursor 作为 cursor 放入 input 或 input_json，保留同一操作和其他参数。' : undefined,
+          scene: work?.requiresScene ? workSceneInstructions : undefined,
+          example: command === 'run' ? 'heart-portal work run start --input {"item_id":"<事项 ID>","scene_id":"<当前场景 ID>","executor":"codex"}' : undefined,
+          fallback: command === 'run' ? 'fallback_executor 可指定一个备用执行器。主执行器不可用或明确因额度、连接失败时，Work 为原任务切换一次。执行是否已启动不明确时等待原回执。' : undefined,
+          approval: work?.confirm };
+      }) }) };
+  }
+  const [command, option] = actions[action][0].split(' ');
   if (option === '--input' || option === '--input?') {
     if (!argument && option === '--input?') return { command };
     const body = /^--input(?:\s+|=)([\s\S]+)$/.exec(argument)?.[1];

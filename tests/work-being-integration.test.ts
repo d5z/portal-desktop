@@ -56,8 +56,11 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     };
     const help = JSON.parse((await command('cli --help')).text!);
     expect(help.groups).toEqual(['goal', 'project', 'task', 'run', 'delivery']);
+    expect(help).toMatchObject({ tool: 'portal_work', toolHelp: { operation: 'task.get.help' } });
     const taskHelp = JSON.parse((await command('cli task --help')).text!);
-    expect(taskHelp.actions).toContainEqual({ operation: 'task.delete', command: 'heart-portal work task delete --input {JSON}', requiredId: 'item_id', approval: '删除任务' });
+    expect(taskHelp.actions.find((row: { operation: string }) => row.operation === 'task.delete')).toMatchObject({
+      operation: 'task.delete', description: expect.any(String), command: 'heart-portal work task delete --input {JSON}', requiredId: 'item_id', approval: '删除任务',
+    });
     expect((await command('cli task list && other-command')).error).toContain('请通过 --input');
     expect((await command('cli task create')).error).toContain('--input');
     expect(JSON.parse((await command('cli project add')).text!)).toEqual({ cancelled: true });

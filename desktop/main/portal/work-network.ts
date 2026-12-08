@@ -568,7 +568,7 @@ export class WorkNetwork {
         ? `[查看事项任务](beings://work/${item.id})\n执行结束（${run.status}）：${worker.summary.slice(-1500) || run.status}`
         : [
         '事项自动审核请求。请在来源对话主动办理这项验收，无需等待用户再次发消息。',
-        `先用 @work ${item.id} 读任务摘要，再用 portal_client 的 delivery.get 读取回执 ${worker.id}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
+        `先用 portal_work 的 task.get 读任务 ${item.id} 摘要，再用 delivery.get 读取回执 ${worker.id}。用 task.get 的 requirements 核对验收标准，并检查交付 v${run.deliveryVersion} 的文件与证据。`,
         ...(item.workspace ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`] : []),
         `审核要求：${rule.instruction}`,
         `通过后登记产物，用 @work accept 提交 item_id、resultId:"${worker.id}" 和核对时的 expectedVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
@@ -1933,6 +1933,8 @@ export class WorkNetwork {
     if (Object.hasOwn(workCommands, command)) {
       const spec = workCommands[command];
       const input = separator < 0 ? {} : workCommandPayload(id.slice(separator + 1));
+      if (command === 'ask' && Object.hasOwn(input, 'id')) throw new AgentError('请用 task.answer 操作已有问题。', 400);
+      if (command === 'answer' && !Object.hasOwn(input, 'id')) throw new AgentError('请在参数中提供要操作的问题 ID。', 400);
       const body = { ...input };
       const pathname = spec.path.replace(/:(\w+)/g, (_match, key: string) => {
         const value = body[key];
@@ -2067,7 +2069,7 @@ export class WorkNetwork {
     if (id === 'sessions') return this.pagedContext(endpoint, id, JSON.stringify(snapshot.tasks.map(({ userMessage: _message, ...task }) => task)));
     if (id === 'agents') return JSON.stringify(snapshot.agents);
     const usage = [
-      '通过 portal_exec 执行 heart-portal work --help 或 @work cli --help，查看目标、项目、任务、执行和交付命令。',
+      '用 portal_work 查看目标、项目、任务、执行和交付命令。也可通过 portal_exec 执行 heart-portal work --help 或 @work cli --help。',
       '先用 project list 查授权目录，用 task create 登记任务，再用 run executors 和 run start 派发。派发成功后回复用户并结束当前轮。',
       workSceneInstructions,
       '已知事项 ID 先用 task.get 读摘要；需要执行、交付和日志时再用 run.list、delivery.for-task、delivery.get 或 run.history。需要判断本轮有哪些事情要处理时用 task.attention。',

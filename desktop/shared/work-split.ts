@@ -81,7 +81,7 @@ export const workSceneInstructions = '启动执行、派发和保存自动规则
 export const workFallbackInstructions = '用户把执行器交给你选择或允许换用时，用 @work agents 查看执行器状态，为 @work run 选择一个可执行的 fallback_executor。主执行器不可用或明确因服务额度、连接、模型不可用失败时，客户端继续派发同一任务一次。原派发未确认时用 @work status 核对。用户要求只能用某个执行器时省略备用执行器。';
 
 export const workPlanningInstructions = [
-  'portal_exec 每次单独执行一条 @work 命令。不加 cd、管道、2>&1 或其他 shell 命令；长回执按返回的 next 续读。',
+  '优先用 portal_work。传 {} 查看命令组，用 operation="task" 查看该组，用 operation="task.get.help" 查看指定操作的用途、参数和示例。已有 @work 示例可交给 portal_exec，每次传一条独立命令。',
   workSceneInstructions,
   workFallbackInstructions,
   '用户只需描述想得到的结果。由你担任编排者：识别单项任务或目标；有多项交付时拆成步骤，选择可用执行器并安排依赖，最后按交付物和验收标准核验。',
