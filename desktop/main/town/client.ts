@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { SecretStorage } from '../app/settings';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
@@ -17,6 +17,10 @@ export class TownCredentials {
       this.beingId = validTownIdentity(data.beingId) ? data.beingId : '';
       this.display = this.token && this.beingId ? normalizeTownDisplay(data.display) : '';
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Town 凭据无法解密，请在 Town 设置中重新保存。'); }
+  }
+  async clear() {
+    this.token = ''; this.beingId = ''; this.display = '';
+    await rm(path.join(this.directory, 'town-credential.json'), { force: true });
   }
   async save(token: string, beingId = '', display = '') {
     if (typeof token !== 'string' || (token && !/^[a-zA-Z0-9._~-]{16,2048}$/.test(token))) throw new Error('请输入有效的 Town 专用凭据。');

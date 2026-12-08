@@ -227,7 +227,8 @@ export class ChatState extends Store {
   historyScope: HistoryScope = this.currentScene.sceneId && new URLSearchParams(location.search).get("scene_scope") !== "all" ? "current" : "all";
   private sbsVisibility = new Map<string, boolean>();
   private get sbsVisibilityKey() {
-    const endpoint = new URLSearchParams(location.search).get("history_scope") || location.origin;
+    const params = new URLSearchParams(location.search);
+    const endpoint = params.get("chat_cache_scope") || params.get("history_scope") || location.origin;
     return `beings:scene-sbs:${JSON.stringify([endpoint, this.currentScene.sceneId || ""])}`;
   }
   get showSbsMessages(): boolean {
@@ -308,5 +309,6 @@ export interface RuntimeOptions {
   onSceneActivity?(activity: Record<string, import("../../../shared/types").ChatSceneActivity>): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
+  onHomeConflict?(): void;
   beforeSend?(text: string): Promise<((ok: boolean) => void) | undefined>;
 }

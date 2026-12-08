@@ -132,7 +132,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
       aria-label={name + ' · 返回主对话'} title="返回主对话" onClick={() => void app.returnToMainChat()}>
       <span className="rail-scene-avatar" aria-hidden="true">{initial}</span>
     </button>}
-    <DockTooltipGroup rail={railNavigation}>
+    {!app.homeOnly && <DockTooltipGroup rail={railNavigation}>
       <div className="rail-navigation" ref={railNavigation} data-warm-tooltip-scope>
         <div className="rail-links" {...sort}>
           {orderedKeys.map(key => {
@@ -151,7 +151,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
           <NavigationIcon name={moreOpen ? "rail-collapse" : "rail-more"} />
         </RailButton>
       </div>
-    </DockTooltipGroup>
+    </DockTooltipGroup>}
     <div className="rail-settings-placeholder" aria-hidden="true" />
     {createPortal(<AnimatePresence>{moreOpen && <DockMorePanel key="dock-more" panel={morePanel} onClose={closeMore}>
       <header>

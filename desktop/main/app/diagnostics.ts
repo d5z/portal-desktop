@@ -36,15 +36,16 @@ export function registerDiagnosticsIpc(options: {
       checks.push({ name: 'Being', status: 'ok', detail: 'HTTP 状态接口可访问；Relay 连接结果请查看 Portal 状态' }); }
     catch (error) { checks.push({ name: 'Being', status: 'warning', detail: errorLog.report('being-diagnostics', error, 'Being 连接检查失败，请稍后重试。') }); }
     if (connection !== store.connection) throw new Error('连接已切换，请重新检查。');
-    checks.push({ name: 'Portal', status: portal.state.phase === 'connected' ? 'ok' : portal.state.phase === 'error' ? 'error' : 'warning', detail: portal.state.message });
-    checks.push({ name: 'Town', status: townLive.state.phase === 'connected' ? 'ok' : 'warning', detail: townLive.state.message });
+    if (store.connectionAllowed) checks.push({ name: 'Portal', status: portal.state.phase === 'connected' ? 'ok' : portal.state.phase === 'error' ? 'error' : 'warning', detail: portal.state.message });
+    if (store.connectionAllowed) checks.push({ name: 'Town', status: townLive.state.phase === 'connected' ? 'ok' : 'warning', detail: townLive.state.message });
     return {
       version: app.getVersion(), build: options.build, platform: `${process.platform}/${process.arch}`, pid: process.pid, startedAt, checkedAt: new Date().toISOString(), checks,
-      logs: portal.state.logs.slice(-60).map(line => redact(line, [connection?.token || '', connection?.relaySecret || '']).replaceAll(os.homedir(), '~'))
+      logs: store.connectionAllowed ? portal.state.logs.slice(-60).map(line => redact(line, [connection?.token || '', connection?.relaySecret || '']).replaceAll(os.homedir(), '~')) : []
     };
   };
   handle('beings:diagnostics', diagnose);
   const capturePortalLogs = async () => {
+    if (!store.connectionAllowed) throw new Error('请先登录已关联此 Being 的 Home 账号。');
     const state = { ...portal.state, logs: [...portal.state.logs] };
     await errorLog.exportSnapshot(state.logs, {
       version: app.getVersion(), platform: `${process.platform}/${process.arch}`,

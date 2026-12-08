@@ -4,7 +4,7 @@ import type { HomeViewer } from './viewer';
 import type { HomeFiles } from './files';
 import type { HomeConnectors } from './connectors';
 import type { ConnectorNetwork } from './network';
-export function registerHomeIpc(handle: (channel: string, callback: (...args: any[]) => unknown) => void, home: HomeService, viewer: HomeViewer, files: HomeFiles, connectors?: HomeConnectors, network?: ConnectorNetwork) {
+export function registerHomeIpc(handle: (channel: string, callback: (...args: any[]) => unknown) => void, home: HomeService, viewer: HomeViewer, files: HomeFiles, connectors?: HomeConnectors, network?: ConnectorNetwork, logout?: import('../app/mutations').Exclusive) {
   handle('beings:home-files-list', (path: unknown) => files.list(path));
   handle('beings:home-files-preview', (path: unknown) => files.preview(path));
   handle('beings:home-files-download', (path: unknown) => files.download(path));
@@ -12,7 +12,7 @@ export function registerHomeIpc(handle: (channel: string, callback: (...args: an
   handle('beings:home-refresh', () => home.refresh());
   handle('beings:home-action', (action: HomeAction) => {
     if (!['login', 'cancel-login', 'initialize', 'bind', 'wake', 'stop', 'recreate', 'open', 'close', 'logout'].includes(action)) throw new Error('不支持的云电脑操作。');
-    return home.action(action);
+    return action === 'logout' && logout ? logout(() => home.action(action)) : home.action(action);
   });
   handle('beings:home-preview', () => { home.contextChanged(); return viewer.preview(); });
   handle('beings:home-bounds', (bounds: HomeBounds) => viewer.setBounds(bounds));

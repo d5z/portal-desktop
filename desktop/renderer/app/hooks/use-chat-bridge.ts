@@ -212,6 +212,7 @@ export function useChatBridge(
         }).catch(() => {});
         return;
       }
+      if (message.type === 'beings:home-chat-conflict') { app.refreshHome(); return; }
       if (
         message.type === "beings:connection" &&
         [

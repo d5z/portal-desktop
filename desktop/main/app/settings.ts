@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createHmac } from 'node:crypto';
@@ -10,7 +10,11 @@ import { permissionMode } from '../../shared/security';
 export interface SecretStorage { isEncryptionAvailable(): boolean; encryptString(value: string): Buffer; decryptString(value: Buffer): string }
 interface Stored { version: 1; settings: Omit<Settings, 'hasToken'>; credential: string }
 export class SettingsStore {
-  connection: Connection | null = null;
+  private storedConnection: Connection | null = null;
+  connectionAllowed = true;
+  get savedConnection() { return this.storedConnection; }
+  get connection() { return this.connectionAllowed ? this.storedConnection : null; }
+  set connection(value: Connection | null) { this.storedConnection = value; }
   settings: Settings;
   constructor(private directory: string, private storage: SecretStorage, private binary: string) {
     this.settings = { endpoint: '', being: '', hasToken: false, workspace: path.join(os.homedir(), 'portal-desktop Workspace'),
@@ -40,6 +44,11 @@ export class SettingsStore {
         this.settings.portalConfigPath = undefined;
       }
     }
+  }
+  async forgetConnection() {
+    this.connection = null;
+    this.settings = { ...this.settings, endpoint: '', being: '', hasToken: false, portalConfigPath: undefined };
+    await rm(path.join(this.directory, 'connection.json'), { force: true });
   }
   async reusePortalConfig(candidates: string[]) {
     if (this.settings.portalConfigPath) return;
@@ -96,6 +105,7 @@ export class SettingsStore {
     this.settings = next;
   }
   resolveConnection(input: Pick<SaveSettings, 'connectionLink'>): Connection {
+    if (!this.connectionAllowed) throw new Error('请先登录已关联此 Being 的 Home 账号。');
     const connection = input.connectionLink?.trim() ? parseConnection(input.connectionLink) : this.connection;
     if (!connection) throw new Error('请先输入 Being 链接。');
     return { ...connection };

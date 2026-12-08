@@ -214,7 +214,7 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
-          activityCache ||= new HistoryCache(historyEndpoint);
+          activityCache ||= new HistoryCache(new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint);
           void localActivityHistory(activityCache, state).then(
             rows => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, rows, ok: true }); },
             () => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, ok: false }); },

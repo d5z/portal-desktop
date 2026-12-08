@@ -19,7 +19,14 @@ export function matchesHomeHeart(connection: { endpoint: string; being: string }
 export interface HomeComputer { id: string; being_profile_id: string; status: string; desired_state: string; generation: number }
 export interface HomeOperation { id: string; computer_id: string; kind: string; status: string; target_generation: number; error_code: string | null }
 export type HomeAction = 'login' | 'cancel-login' | 'initialize' | 'bind' | 'wake' | 'stop' | 'recreate' | 'open' | 'close' | 'logout';
+export const HOME_CHAT_PATH = '/v1/me/heart/chat';
+export type HomeDesktopAccess = 'legacy' | 'locked' | 'linked' | 'home';
 export interface HomeState {
+  desktopAccess?: HomeDesktopAccess;
+  relinkRequired?: boolean;
+  accountId?: string;
+  sessionVersion?: number;
+  chatBeingId?: string;
   contextVersion?: string;
   authenticated: boolean;
   authenticating: boolean;

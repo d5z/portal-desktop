@@ -1,4 +1,5 @@
 import { HomeConnectorResources } from './connector-resources';
+import { HomeChat } from './chat';
 import { dialog, shell, type BrowserWindow } from 'electron';
 import type { RegisterHandler } from '../app/ipc';
 import type { SecretStorage } from '../app/settings';
@@ -14,20 +15,31 @@ import type { HomeViewerLog } from './transport';
 import type { DesktopTheme } from '../../shared/desktop-theme';
 import { HomeWebTools } from './web-tools';
 export async function createDesktopHome(options: {
+  client?: HomeClient; connectionChanged?(): void; clearTown?(): Promise<void>; logout?: import('../app/mutations').Exclusive;
   directory: string; assets: string; secretStorage: SecretStorage; store: SettingsStore;
   window(): BrowserWindow | null; handle: RegisterHandler; network: ConnectorNetwork;
   log: HomeViewerLog; palette?(): DesktopTheme | undefined;
 }) {
   const { directory, secretStorage, store, window: getWindow, handle } = options;
-  const homeClient = new HomeClient(directory, secretStorage, url => shell.openExternal(url));
+  const homeClient = options.client ?? new HomeClient(directory, secretStorage, url => shell.openExternal(url));
+  const chat = new HomeChat(homeClient, () => void home.refresh(), () => !!home.state.chatBeingId);
+  let mode = '';
+  let account = '';
   const webTools = new HomeWebTools(directory, homeClient, () => store.connection);
   const homeViewer = new HomeViewer(getWindow, viewer => home?.update({ viewer }), options.assets, options.log, options.palette);
-  const home = new HomeService(homeClient, homeViewer, () => store.connection, state => {
+  const home = new HomeService(homeClient, homeViewer, () => store.savedConnection, state => {
+    if (mode !== state.desktopAccess || account !== state.accountId) {
+      mode = state.desktopAccess || '';
+      account = state.accountId || '';
+      store.connectionAllowed = mode === 'legacy' || mode === 'linked';
+      chat.abortAll();
+      options.connectionChanged?.();
+    }
     const window = getWindow();
     if (window && !window.isDestroyed()) window.webContents.send('beings:home-state', state);
-  }, () => webTools.close());
+  }, () => { webTools.close(); chat.abortAll(); });
   home.contextChanged();
-  try { await homeClient.load(); home.update(); }
+  try { if (!options.client) await homeClient.load(); home.update(); }
   catch { home.update({ error: '无法读取 Home 登录信息，请重新连接。' }); }
   const homeFiles = new HomeFiles(homeClient, home, {
     chooseDownload: async name => {
@@ -40,8 +52,10 @@ export async function createDesktopHome(options: {
   const connectors = new HomeConnectors(homeClient, url => shell.openExternal(url));
   const resources = new HomeConnectorResources(homeClient, home, () => store.connection?.endpoint || '');
   home.beforeLogout = () => resources.cancelBeforeLogout();
+  home.clearDesktopConnection = async () => { await Promise.all([store.forgetConnection(), options.clearTown?.()]); };
   options.network.resource = request => resources.handle(request);
   handle('beings:home-connector-context', () => resources.context());
-  registerHomeIpc(handle, home, homeViewer, homeFiles, connectors, options.network);
-  return { home, connectors, webTools, refreshAppearance: () => homeViewer.refreshAppearance() };
+  registerHomeIpc(handle, home, homeViewer, homeFiles, connectors, options.network, options.logout);
+  if (homeClient.authenticated) void home.refresh();
+  return { home, chat, connectors, webTools, refreshAppearance: () => homeViewer.refreshAppearance() };
 }

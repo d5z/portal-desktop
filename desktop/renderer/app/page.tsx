@@ -140,7 +140,7 @@ export function App({ model }: { model: AppModel }) {
               <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
               <div
                 id="welcome"
-                hidden={!app.snapshot || app.snapshot.settings.hasToken}
+                hidden={!app.snapshot || !!app.chatSource}
               >
                 <div className="welcome-intro">
                   <img
@@ -151,23 +151,26 @@ export function App({ model }: { model: AppModel }) {
                     height={88}
                   />
                   <img className="welcome-logo town-logo-dark" src={logoWhite} alt="Portal Desktop" width={88} height={88} />
-                  <h1>从一个想法开始</h1>
-                  <p>连接你的 Being，在同一个工作台里对话、读资料、逛小镇。</p>
+                  <h1>{app.homeOnly ? (app.homeState?.authenticated ? 'Being Home' : '登录 Being Home') : '从一个想法开始'}</h1>
+                  {app.homeState?.relinkRequired && <p>{app.homeState.authenticated ? '已登录 Being Home，请重新连接你的 Being。' : '登录 Being Home 后，重新输入 Being 链接。'}</p>}
+                  {app.homeOnly && app.homeState?.authenticated && !app.homeState.relinkRequired && <p>{app.homeState.binding ? '当前账号尚无可用的 Being。' : '正在确认账号的 Being…'}</p>}
                 </div>
-                <button
-                  className="welcome-connect"
-                  id="connect-button"
-                  onClick={() => app.showSettings()}
-                >
-                  <span>连接我的 Being</span>
-                  <Icon name="arrow-up-right-16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                </button>
+                {app.homeState?.authenticating ? <button className="welcome-connect" type="button"
+                  onClick={() => void app.homeAction('cancel-login')}>取消登录</button>
+                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect" type="button"
+                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>通过 Being Home 登录</button>}
+                {!app.homeOnly && <button className="button" id="connect-button" onClick={() => app.showSettings()}>连接我的 Being</button>}
+                {app.homeState?.authenticated && app.homeState.relinkRequired
+                  ? <button className="welcome-connect" id="connect-button" type="button" disabled={!!app.homeBusy}
+                    onClick={() => app.showSettings()}>重新连接 Being</button>
+                  : app.homeOnly && app.homeState?.authenticated && <button className="button" type="button" onClick={app.refreshHome}>刷新状态</button>}
+                {app.homeState?.error && <p className="form-error" role="alert">{app.homeState.error}</p>}
               </div>
               <iframe
                 id="chat-frame"
                 ref={frame}
                 aria-label="Being 对话"
-                hidden={!app.snapshot?.settings.hasToken}
+                hidden={!app.chatSource}
                 sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
                 src={app.chatSource || undefined}
                 onLoad={() => {

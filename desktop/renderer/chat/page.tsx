@@ -242,6 +242,7 @@ export function ChatView({
   mobileWeb: boolean;
 }) {
   useModel(state);
+  const homeChat = location.protocol === 'beings:' && new URLSearchParams(location.search).has('home_session');
   const floating = useFloatingComposer(bridge);
   const [floatingAcceptedSend, setFloatingAcceptedSend] = useState(0);
   const floatingDocument = floating.expanded ? floating.popup?.document : undefined;
@@ -353,8 +354,9 @@ export function ChatView({
     if (editingQueued && !queuedMessages.includes(editingQueued.item)) endQueueEdit(editingQueued.item);
   }, [editingQueued, queuedMessages, endQueueEdit]);
   const historyEndpoint = useMemo(() => new URLSearchParams(location.search).get('history_scope') || '', []);
+  const historyStorageScope = new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint || location.origin;
   const surfaceTimeline = useRef(new SurfaceTimeline());
-  const surfaceScope = (sceneId?: string) => JSON.stringify([historyEndpoint || location.origin, state.soul.being_id || state.name, sceneId || 'global']);
+  const surfaceScope = (sceneId?: string) => JSON.stringify([historyStorageScope, state.soul.being_id || state.name, sceneId || 'global']);
   const surfaceBlocks = surfaceTimeline.current.build(visibleItems.filter((item): item is Message => item.kind === 'message' && item.role === 'being').map(item => ({
     id: item.id, identity: String(item.historySeq ?? item.id), scope: surfaceScope(item.sceneId), text: splitSchedulingHint(item.text).text, streaming: item.streaming,
   })));
@@ -501,7 +503,7 @@ export function ChatView({
   });
   const composing = useRef(false),
     compositionEnd = useRef(0);
-  const { dragging, dropHandlers } = useFileDrop(JSON.stringify([state.currentScene.sceneId, state.historyScope]), files => runtime.handleFiles(files));
+  const { dragging, dropHandlers } = useFileDrop(JSON.stringify([state.currentScene.sceneId, state.historyScope]), files => runtime.handleFiles(files), !homeChat);
   const [highlighted, setHighlighted] = useState<string | null>(null),
     [panel, setPanel] = useState<ChatPanel>(null),
     [panelReturnsToSettings, setPanelReturnsToSettings] = useState(false);
@@ -750,7 +752,7 @@ export function ChatView({
           </div></ChatTooltipGroup>
         </div>
         <div id="input-row">
-          {!editingQueued && <ComposerAddMenu state={state} floating={inPopup}
+          {!homeChat && !editingQueued && <ComposerAddMenu state={state} floating={inPopup}
             onReturnFocus={inPopup ? () => editor.current?.focus() : undefined} onUpload={() => chooser.current?.click()}
             onSelect={command => {
               if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' }, inPopup);
@@ -866,7 +868,7 @@ export function ChatView({
           .filter((item) => item.kind === "file")
           .map((item) => item.getAsFile())
           .filter((file): file is File => !!file);
-        if (files.length) {
+        if (files.length && !homeChat) {
           event.preventDefault();
           runtime.handleFiles(files);
         }
@@ -878,9 +880,9 @@ export function ChatView({
       </div>
       <div id="app" ref={chatApp} inert={(nativeTouch && panel === 'model') || (showIntelligentUI && narrow)}>
         <header id="header">
-          <SbsControl known={state.sbsKnown} enabled={state.sbsEnabled} origin={state.sbsStreamingOrigin} phase={state.sbsActivityPhase}
+          {!homeChat && <SbsControl known={state.sbsKnown} enabled={state.sbsEnabled} origin={state.sbsStreamingOrigin} phase={state.sbsActivityPhase}
             showContent={state.showSbsMessages} allScenes={state.historyScope==='all'}
-            onVisibility={show=>state.setShowSbsMessages(show)} onToggle={()=>void runtime.toggleSbs()} />
+            onVisibility={show=>state.setShowSbsMessages(show)} onToggle={()=>void runtime.toggleSbs()} />}
           <button
             id="being-name"
             type="button"
@@ -911,6 +913,7 @@ export function ChatView({
             id="settings-btn"
             className="btn-icon"
             type="button"
+            hidden={homeChat}
             onClick={() => parent !== window && location.protocol === "beings:" ? bridge.send({ type: "beings:model-settings" }) : setPanel("model")}
             aria-label="模型设置"
           >
@@ -951,7 +954,7 @@ export function ChatView({
           )}
           {!state.historyLoading && !state.historyRefreshing && !state.historyLoadFailed && !visibleItems.some(item => item.kind === "message") && !state.thinking && (
             <div className="chat-scope-empty" role="status">
-              暂无对话记录。
+              {homeChat ? '给你的 Being 发第一条消息。' : '暂无对话记录。'}
               {!state.mainSceneId && state.historyScope === "current" && <button type="button" onClick={() => changeScope("all")}>查看所有场景的消息</button>}
             </div>
           )}
@@ -1143,7 +1146,7 @@ export function ChatView({
                       }}
                       intelligentUI={item.role === "being"}
                       commandLabels={item.role === 'user'}
-                      storageKey={JSON.stringify([historyEndpoint || location.origin, state.soul.being_id || state.name, item.sceneId || 'global', item.historySeq ?? item.id]) + (blockId ? `:${blockId}` : '')}
+                      storageKey={JSON.stringify([historyStorageScope, state.soul.being_id || state.name, item.sceneId || 'global', item.historySeq ?? item.id]) + (blockId ? `:${blockId}` : '')}
                       onContinue={text => { state.draft = appendComposerDraft(state.draft, text); state.changed(); composer.current?.focus(); }}
                       onEdit={inCurrentScene(item, state.currentScene) ? () => {
                         state.setIntelligentUIEnabled(true);
