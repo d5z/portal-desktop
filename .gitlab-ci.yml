@@ -1,0 +1,134 @@
+# GitHub hosts source/tags only. All coordination, tests and releases run here.
+stages: [coordinate, test, build, stage, publish]
+
+variables:
+  GIT_DEPTH: "0"
+  GIT_SUBMODULE_STRATEGY: none
+  RELEASE_GITHUB_URL: "git@github.com:d5z/portal-desktop.git"
+  RELEASE_GITLAB_URL: "ssh://git@newgit.d5techs.com.cn:8084/Beings/beings-desktop.git"
+  CI_CONTROL_RUNNER: "beings-ci-control"
+  CI_TESTS_ENABLED: "false"
+  RELEASE_BUILD_ENABLED: "false"
+  RELEASE_UPLOAD_ENABLED: "false"
+  CI_MACOS_ARM64_TEST_RUNNER: "beings-test-macos-arm64"
+  CI_MACOS_X64_TEST_RUNNER: "beings-test-macos-x64"
+  CI_WINDOWS_X64_TEST_RUNNER: "beings-test-windows-x64"
+  CI_MACOS_ARM64_BUILD_RUNNER: "beings-release-macos-arm64"
+  CI_MACOS_X64_BUILD_RUNNER: "beings-release-macos-x64"
+  CI_WINDOWS_X64_BUILD_RUNNER: "beings-release-windows-x64"
+  CI_OSS_RUNNER: "beings-release-oss"
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_TESTS_ENABLED == "true"'
+    - when: never
+
+release:tags:
+  stage: coordinate
+  tags: ["$CI_CONTROL_RUNNER"]
+  resource_group: release-tags
+  environment:
+    name: release/sync
+    action: prepare
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - node scripts/ci/release-tags.mjs
+  artifacts:
+    paths: [release-source.json]
+    expire_in: 30 days
+
+test:desktop:
+  stage: test
+  tags: ["$RUNNER_TAG"]
+  timeout: 3h
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    PORTAL_DESKTOP_MAC_LOCAL_TEST: "1"
+    PORTAL_DESKTOP_TEST_BACKGROUND: "0"
+  rules:
+    - if: '$CI_TESTS_ENABLED == "true" && $CI_PIPELINE_SOURCE != "schedule" && $CI_COMMIT_TAG == null'
+  parallel:
+    matrix:
+      - RUNNER_TAG: ["$CI_MACOS_ARM64_TEST_RUNNER", "$CI_MACOS_X64_TEST_RUNNER", "$CI_WINDOWS_X64_TEST_RUNNER"]
+  script:
+    - npm ci
+    - npm run test:all
+  artifacts:
+    when: always
+    name: "test-results-$CI_NODE_INDEX"
+    paths: [test-results/]
+    reports:
+      junit: test-results/unit.xml
+    expire_in: 14 days
+
+release:build:
+  stage: build
+  tags: ["$RUNNER_TAG"]
+  timeout: 3h
+  needs: ["release:tags"]
+  environment:
+    name: release/build/$RELEASE_PLATFORM-$RELEASE_ARCH
+    action: prepare
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    PORTAL_DESKTOP_TEST_BACKGROUND: "1"
+    PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: "1"
+  rules:
+    - if: '$CI_COMMIT_TAG && $RELEASE_BUILD_ENABLED == "true"'
+  parallel:
+    matrix:
+      - RELEASE_PLATFORM: darwin
+        RELEASE_ARCH: arm64
+        RUNNER_TAG: "$CI_MACOS_ARM64_BUILD_RUNNER"
+        RELEASE_ARTIFACT: portal-desktop-macos-14
+      - RELEASE_PLATFORM: darwin
+        RELEASE_ARCH: x64
+        RUNNER_TAG: "$CI_MACOS_X64_BUILD_RUNNER"
+        RELEASE_ARTIFACT: portal-desktop-macos-15-intel
+      - RELEASE_PLATFORM: win32
+        RELEASE_ARCH: x64
+        RUNNER_TAG: "$CI_WINDOWS_X64_BUILD_RUNNER"
+        RELEASE_ARTIFACT: portal-desktop-windows-latest
+  script:
+    - npm ci
+    - node scripts/ci/build-release.mjs
+  artifacts:
+    name: "$RELEASE_ARTIFACT"
+    paths: ["artifacts/$RELEASE_ARTIFACT/"]
+    expire_in: 30 days
+
+release:stage:
+  stage: stage
+  tags: ["$CI_CONTROL_RUNNER"]
+  needs: ["release:tags", "release:build"]
+  rules:
+    - if: '$CI_COMMIT_TAG && $RELEASE_BUILD_ENABLED == "true"'
+  script:
+    - |
+      node --input-type=module -e '
+        import { readFileSync } from "node:fs";
+        import { execFileSync } from "node:child_process";
+        const { version } = JSON.parse(readFileSync("release-source.json", "utf8"));
+        execFileSync(process.execPath, ["scripts/stage-release.mjs", "artifacts", "release", version], { stdio: "inherit" });
+      '
+  artifacts:
+    paths: [release/, release-source.json]
+    expire_in: 30 days
+
+release:oss:
+  stage: publish
+  tags: ["$CI_OSS_RUNNER"]
+  needs: ["release:stage"]
+  resource_group: oss-release
+  environment:
+    name: release/oss
+  rules:
+    - if: '$CI_COMMIT_TAG && $RELEASE_BUILD_ENABLED == "true" && $RELEASE_UPLOAD_ENABLED == "true"'
+  script:
+    # Upload must finish every asset before promote updates the public channel.
+    - node scripts/ci/private-release-step.mjs RELEASE_UPLOAD_SCRIPT upload release release-source.json
+    - node scripts/ci/private-release-step.mjs RELEASE_UPLOAD_SCRIPT promote release release-source.json

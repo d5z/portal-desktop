@@ -20,7 +20,7 @@ if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
 const rendererName = 'main_window';
 const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
 const macIdentity = macLocalTest ? '-' : signing.identity;
-if (process.platform === 'darwin' && macLocalTest && process.env.GITHUB_REF?.startsWith('refs/tags/')) {
+if (process.platform === 'darwin' && macLocalTest && (process.env.CI_COMMIT_TAG || process.env.GITHUB_REF?.startsWith('refs/tags/'))) {
   throw new Error('Local-test macOS signatures cannot be published as a release.');
 }
 // Packager supports continueOnError at runtime but omits it from its public type.

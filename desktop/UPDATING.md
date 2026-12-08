@@ -49,10 +49,10 @@ macOS 更新流程读取 GitHub `releases/latest`，使用 `vX.Y.Z` 正式 tag �
 
 - `npm version X.Y.Z --no-git-tag-version` 同步客户端与 lockfile 版本。
 - `npm run build:portal` 构建配套源码；`npm run make` 打包时从实际二进制读取版本、计算摘要并生成清单。不要复用未知来源或不对应源码的二进制。
-- `.github/workflows/release.yml` 只由版本 tag 触发。macOS arm64、macOS x64 和 Windows x64 三组构建、各 Mac 架构的 DMG 安装及 ZIP 暂存验证和 Windows 原生升级测试通过、包内引擎摘要核对后，先创建草稿并上传全部安装包、清单及摘要，最后公开为正式 Release。每个 Mac 架构必须同时提供一个 DMG 和一个 ZIP，各自写入 `SHA256SUMS.txt`；缺包或上传失败不发布正式版本。重试发布同样检查三组原生构建结果。
-- 更新 `desktop/RELEASE_NOTES.md` 后再创建版本 tag；草稿和预发布不会提示用户更新。
-- 默认更新源为 `d5z/portal-desktop`。私有仓库无法匿名检测：应在构建时设置 `PORTAL_DESKTOP_UPDATE_REPOSITORY=owner/public-release-repo`（Actions 中使用同名 repository variable），只公开版本及二进制；不内置 GitHub token。保持私有时可在浏览器登录发布页下载。
-- 下载和安装由用户手动触发。macOS 与 Portal 源仓使用相同的 D5 Developer ID、固定标识、Hardened Runtime 和安全时间戳；公证同样暂缓。签发和 Secrets 配置见 [BUILDING.md](BUILDING.md)。Windows Authenticode 尚未配置。SHA-256 检查不能代替签名和来源信任。
+- `.gitlab-ci.yml` 接受 GitHub/GitLab 两端版本 Tag，先校验 main 主线和 Tag 对象一致，再在启用构建后生成三平台候选包。Mac 最终公证产物、DMG/ZIP 验证和 Windows 原生升级测试通过后汇总摘要，私有 OSS 适配器先上传、再登记版本。每个 Mac 架构必须同时提供 DMG 和 ZIP；缺包或上传失败不能登记正式版本。配置和预留接口见 [RELEASING.md](RELEASING.md)。
+- 更新 `desktop/RELEASE_NOTES.md`，将版本提交合入两端 main 后再在任一端创建版本 Tag。
+- 客户端目前仍从 `d5z/portal-desktop` 的 GitHub Release 检查和下载更新，可用 `PORTAL_DESKTOP_UPDATE_REPOSITORY` 指定其他公开仓库。GitLab 新流程不发布 GitHub Release；OSS 下载域名及更新协议尚未接入客户端，上传 OSS 本身不会产生应用内更新提示。
+- 下载和安装由用户手动触发。macOS 与 Portal 源仓使用相同 Developer ID、固定标识、Hardened Runtime 和安全时间戳。本地 make 不自动公证，GitLab 正式构建要求私有公证适配器。签发配置见 [BUILDING.md](BUILDING.md)。Windows Authenticode 尚未配置。SHA-256 检查不能代替签名和来源信任。
 
 ## 验证
 
