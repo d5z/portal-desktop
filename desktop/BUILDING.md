@@ -163,6 +163,6 @@ npm run make
 
 静态类型检查：`npm run typecheck`。完整测试及覆盖边界见 [TESTING.md](TESTING.md)。`npm run test:all` 会构建 package，但本地不会顺带生成 make 分发包；发布前还需执行 `npm run make`。
 
-测试和发布集中在 `.gitlab-ci.yml`，默认等待 Runner 接入后启用。普通测试矩阵使用无发布凭据的 Runner；Tag 校验与同步完成后才可进入三平台正式构建。Mac 的 DMG 和 ZIP 必须共同通过 `test:macos-package`，正式构建还验证公证票据及升级流程。机器、私有变量和 OSS 适配器配置见 [RELEASING.md](RELEASING.md)。Windows 原生后台任务、睡眠唤醒以及其他平台仍需实机验收。
+测试和发布由独立 GitLab 发布仓库维护，构建时临时拉取本 GitHub 仓库的固定版本。只有 GitHub Tag 通过 main 主线和版本校验后才可进入三平台正式构建。Mac 的 DMG 和 ZIP 必须共同通过 test:macos-package，正式构建还验证公证票据及升级流程。机器、私有变量和 OSS 适配器入口见 [RELEASING.md](RELEASING.md)。Windows 原生后台任务、睡眠唤醒以及其他平台仍需实机验收。
 
 每次交付记录客户端 commit、桌面版本、Portal commit、平台/架构和验证范围。更新桌面版本使用 `npm version <新版本> --no-git-tag-version` 同步 `package.json` / lockfile，然后重新构建；不要只改原网页的 `VERSION`。依赖风险应以交付时重新执行的 `npm audit` 为准，README 中的历史构建记录不代表永久无漏洞。

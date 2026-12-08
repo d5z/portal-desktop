@@ -150,7 +150,7 @@ npm run test:browser
 
 The full suite uses isolated profiles, local service fixtures, and a real Portal, and writes reports to `test-results/`. On macOS, local tests may also register temporary LaunchAgents. Electron E2E tests open windows, permit one test instance at a time, and clean up their own processes. They do not use real Being credentials or post to the live Town.
 
-All CI runs in [GitLab](.gitlab-ci.yml); GitHub hosts source and tags only. Version tags created on either service must match the version on both main branches before synchronization and release builds. Platform runners, macOS finalization and private OSS upload adapters are reserved and disabled until configured. See [Release setup](desktop/RELEASING.md) and [Testing](desktop/TESTING.md). The client updater still uses GitHub Releases; OSS download integration is a separate pending step.
+Source and release tags are maintained only on GitHub. The separate [GitLab release repository](http://git.d5techs.com.cn/Beings/beings-desktop) stores CI scripts, checks GitHub tags and temporarily checks out the exact source revision to build. GitHub Actions are disabled. Platform runners, macOS finalization and private OSS upload adapters are reserved until configured. See [Release setup](desktop/RELEASING.md) and [Testing](desktop/TESTING.md). The client updater still uses GitHub Releases; OSS download integration is a separate pending step.
 
 ### Repository layout
 
@@ -164,7 +164,6 @@ heart-portal/      Pinned Rust Portal submodule
 scripts/           Asset preparation, builds, tests, and release scripts
 tests/             Client unit and integration tests
 resources/         Branding, upstream licenses, and local build outputs
-.gitlab-ci.yml     GitLab tests, tag synchronization, builds and private publication
 loom.html          React chat HTML entry
 ```
 

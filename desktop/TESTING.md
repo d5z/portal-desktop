@@ -77,11 +77,11 @@ Windows 的离线升级、坏引擎回滚与独立 Portal 接管另用 PowerShel
 
 ## CI 接入
 
-`.gitlab-ci.yml` 集中运行 CI；GitHub 不运行 Actions。配置测试 Runner 并开启 `CI_TESTS_ENABLED` 后，main 和 GitLab MR 流水线执行 macOS arm64、macOS x64 和 Windows x64 的 `test:all` 矩阵，包括客户端单元测试、Rust、原生 Portal 和 Electron 回归。普通 CI 的 macOS 包使用本地测试签名，不接收发布凭据。接入步骤见 [RELEASING.md](RELEASING.md)。
+CI 配置位于独立 GitLab 发布仓库，GitHub 只维护应用源码和版本 Tag，不运行 Actions。GitLab 临时检出已校验的 GitHub 源码 SHA 后运行源码仓库中的测试；CI 仓库本身不维护第二份应用源码。接入步骤见 [RELEASING.md](RELEASING.md)。
 
-两端版本 Tag 先验证 main 主线提交、版本一致和对象同步。开启 `RELEASE_BUILD_ENABLED` 后，GitLab 执行 make、完整测试、公证适配器和 Mac DMG／ZIP 安装及替换、Windows 上一正式版 NSIS 升级。Portal 源码由客户端仓库的子模块引用锁定。实际签名和公证仍需内部 Runner 及凭据。
+GitHub 版本 Tag 先验证 main 主线提交及 package/lockfile 版本。开启 RELEASE_BUILD_ENABLED 后，GitLab 执行 make、完整测试、公证适配器和 Mac DMG／ZIP 安装及替换、Windows 上一正式版 NSIS 升级。Portal 源码由客户端仓库的子模块引用锁定。实际签名和公证仍需内部 Runner 及凭据。
 
-`tests/release-tags.test.ts` 在临时 Git 仓库覆盖 GitHub/GitLab 双向同步、重复执行、annotated Tag 冲突、feature 提交拒绝、两端 main、版本与 lockfile 校验，以及私有上传适配器的参数和失败退出码。
+Tag 协调、源码检出和私有上传适配器的测试保存在 GitLab 发布仓库，使用历史独立的临时 Git 仓库验证，不写入真实远端。
 
 `tests/release-assets.test.ts` 验证三组发布资产、各自的校验摘要，以及 Intel 产物缺失、
 架构错配、引擎损坏和任一 Mac 架构的 DMG/ZIP 缺失或重复时拒绝发布。

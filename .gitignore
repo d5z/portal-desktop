@@ -18,8 +18,3 @@ resources/.portal-ready.json
 resources/macos-floating-window.node
 
 resources/portal-runtime/
-
-# GitLab release coordination and staged CI artifacts.
-/release-source.json
-/artifacts/
-/release/
