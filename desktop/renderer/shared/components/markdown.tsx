@@ -716,14 +716,18 @@ function MarkdownCodeBlock({ text, language, streaming }: { text: string; langua
 function CopyCode({ text }: { text: string }) {
   const copy = useContext(CodeClipboard);
   const [status, setStatus] = useState('复制代码');
+  const copying = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const failed = status.startsWith('复制失败');
   return <ChatActionTooltip content={status} disabled={status === '已复制'}>
     <button type="button" className={codeStyles.copy} data-failed={failed || undefined} aria-label={status} onClick={async () => {
+      if (copying.current) return;
+      copying.current = true;
       clearTimeout(timer.current);
       try { await copy(text); setStatus('已复制'); }
       catch { setStatus('复制失败，请重试'); }
+      finally { copying.current = false; }
       timer.current = setTimeout(() => setStatus('复制代码'), 2000);
     }}>
       <CopyFeedbackIcon copied={status === '已复制'}>

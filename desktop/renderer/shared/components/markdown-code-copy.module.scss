@@ -1,13 +1,27 @@
 /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
 :global(.markdown-code-modes) button.copy {
+  position: relative;
+  appearance: none;
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  min-height: 26px;
+  inline-size: 28px;
+  block-size: 28px;
   padding: 0;
+  border: 0;
+  border-radius: var(--radius-compact, 6px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 
-  > svg {
+  &:hover { background: var(--hover-overlay, color-mix(in srgb, currentColor 10%, transparent)); }
+  &:active { background: color-mix(in srgb, currentColor 18%, transparent); }
+  &:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -2px;
+  }
+
+  svg {
     display: block;
     width: var(--chat-icon-action, 16px);
     height: var(--chat-icon-action, 16px);
