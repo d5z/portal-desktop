@@ -35,7 +35,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`一起看看 ${workDraftLink('报表', item)} 的进度。`, [`@work ${item}`, '查询任务摘要', '按需用 task.get']],
     [`一起看看 ${workDraftLink('会话', session)} 的执行情况。`, [`run.history 读取 ${session}`, '使用 next_cursor 续读']],
     [`帮我为 ${workDraftLink('目标', goal, { kind: 'plan' })} 编排`, [`@work goal ${goal}`, '可编辑的 work-plan', '复用已有任务']],
-    [`帮我为 ${workDraftLink('报表', item, { kind: 'plan' })} 编排`, [`@work ${item}`, `parentId 固定为 ${item}`, '单一步骤沿用该任务']],
+    [`帮我为 ${workDraftLink('报表', item, { kind: 'plan' })} 编排`, [`@work ${item}`, `parentId 固定为 ${item}`, '单项交付沿用该任务']],
     [`双击说明也加到 ${workDraftLink('目标', goal, { kind: 'continue' })}`, [`@work goal ${goal}`, '@work update-goal', 'expectedVersion']],
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`@work goal ${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`@work project ${project}`, `projectId 固定为 ${project}`, '@work create', '用户明确要求开工时']],
@@ -77,11 +77,13 @@ it('scopes Being interaction by task state without dispatching on review or prog
   ];
   for (const [stage, instructions] of scenarios) {
     const text = `帮我看看 ${workDraftLink('库存看板', item, { kind: 'stage', value: stage })}。`;
-    const transport = withComposerCommandContext(text, false);
-    expect(stripClientMessageContext(transport)).toBe(text);
-    expect(transport).toContain(`@work ${item}`);
-    for (const instruction of instructions) expect(transport).toContain(instruction);
-    for (const mutation of ['@work run ', '@work update ', '@work send ']) expect(transport).not.toContain(mutation);
+    for (const visible of [text, '/work ' + text]) {
+      const transport = withComposerCommandContext(visible, false);
+      expect(stripClientMessageContext(transport)).toBe(visible);
+      expect(transport).toContain(`@work ${item}`);
+      for (const instruction of instructions) expect(transport).toContain(instruction);
+      for (const mutation of ['@work run ', '@work update ', '@work send ', '@work create ', 'work-plan 围栏']) expect(transport).not.toContain(mutation);
+    }
   }
 });
 

@@ -294,12 +294,9 @@ function createStreamRuntime(state: any, options: any): any {
   const pendingPersistedGroups = new Map<number, { fragments: SpeechFragment[]; persisted: any }>();
   function anchorRunToMessage(message: Message) {
     if (!currentRun || currentRun.end || currentRun.sceneId !== message.sceneId) return;
-    const previous = currentRun.progressMessageId
-      ? state.items.findIndex((item: ChatItem) => item.id === currentRun.progressMessageId)
-      : -1;
-    const messageIndex = state.items.indexOf(message);
-    if (messageIndex > previous) currentRun.progressMessageId = message.id;
-    if (currentRun.progressMessageId === message.id && message.interim) currentRun.progressAfterMessage = true;
+    const previous = state.items.find((item: ChatItem) => item.id === currentRun.progressMessageId);
+    if (message.role === 'user' || previous?.kind !== 'message' || previous.role !== 'being')
+      currentRun.progressMessageId = message.id;
   }
   function splitStreamProgress(type: string, data: any) {
     const reasoning = (type === "thinking" || type === "reasoning") &&
@@ -3298,7 +3295,7 @@ function createStreamRuntime(state: any, options: any): any {
     stopCatchUpWatcher();
     actionLogFinalizePending();
     if (currentRun && !currentRun.end) {
-      if (answer) currentRun.progressMessageId = answer.id;
+      if (answer) anchorRunToMessage(answer);
       currentRun.entries = actionLog.map(entry => ({ ...entry }));
       currentRun.end = Date.now();
       currentRun.waitingForReply = false;
@@ -3933,7 +3930,8 @@ function createStreamRuntime(state: any, options: any): any {
         if (!answer) return;
         // Only reconcile the latest unresolved request. A newer send clears
         // this reference, so its answer cannot retroactively finish this run.
-        currentRun.progressMessageId = answer.id;
+        const anchor = state.items.find((item: ChatItem) => item.id === currentRun.progressMessageId);
+        if (anchor?.kind !== 'message' || anchor.role !== 'being') currentRun.progressMessageId = answer.id;
         currentRun.end = Date.now();
         currentRun.outcome = currentRun.status = 'done';
         currentRun.replyConfirmed = true;

@@ -4,10 +4,58 @@ import os from 'node:os';
 import path from 'node:path';
 import { ClientCommandServer } from '../desktop/main/chat/client-server';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
+import { workCliCommand } from '../desktop/main/portal/work-commands';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
 import type { WorkModelSelection } from '../desktop/shared/work';
+
+it('keeps Being authorship when a Work command has no scene metadata', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-being-source-'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'being' }));
+  try {
+    const help = workCliCommand('task create --help');
+    const createHelp = JSON.parse('help' in help ? help.help : '').actions[0];
+    const { projectId: _project, ...example } = createHelp.toolExample.input;
+    const exampleItem = JSON.parse(await network.context('create ' + JSON.stringify(example)));
+    expect(exampleItem.acceptanceCriteria).toEqual(['README.md 包含交付内容和验证方法。']);
+    await expect(network.context('create ' + JSON.stringify({ ...example, acceptanceCriteria: 'A string instead of an array' })))
+      .rejects.toThrow('acceptanceCriteria 必须是字符串数组');
+    const item = JSON.parse(await network.context('create {"title":"No scene"}'));
+    expect(item.planHistory[0].source).toBe('being');
+    expect(item.sourceSceneId).toBeUndefined();
+    const updated = JSON.parse(await network.context(`update ${JSON.stringify({ item_id: item.id, description: 'Changed by Being' })}`));
+    expect(updated.planHistory.at(-1).source).toBe('being');
+    const user = await network.handle(new Request(`beings://desktop/api/work/items/${item.id}`, {
+      method: 'PATCH', headers: { 'X-Being-Endpoint': 'being', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description: 'Changed in the desktop' }),
+    }));
+    expect((await user.json()).planHistory.at(-1).source).toBe('user');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('links confirmed goals and tasks when the dedicated tool omits scene metadata', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-being-confirmation-'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'being' }));
+  network.sceneIds = () => ['source-scene', 'other-scene'];
+  try {
+    const quote = '制作离线报名网页并实际验证导出。';
+    const splitRef = await network.saveSplit('being', 'source-scene', { title: '社区活动', body: quote });
+    const goal = JSON.parse(await network.context('create-goal ' + JSON.stringify({
+      title: '社区活动', outcome: quote, acceptanceCriteria: ['导出内容与报名一致'], status: 'active', splitRef,
+    })));
+    const item = JSON.parse(await network.context('create ' + JSON.stringify({ title: '报名网页', splitRef, quote })));
+    expect(item).toMatchObject({ sourceSceneId: 'source-scene', confirmedExcerpt: { splitId: splitRef, text: quote } });
+    const savedGoal = JSON.parse(await network.context('goal ' + goal.id));
+    expect(savedGoal.splits[0].targetIds).toEqual([goal.id, item.id]);
+    await expect(network.context('create ' + JSON.stringify({ title: 'Wrong scene', splitRef }), undefined, 'other-scene'))
+      .rejects.toThrow('找不到本次对话确认的拆分记录');
+    const explicit = JSON.parse(await network.context('create ' + JSON.stringify({ title: 'Explicit source', scene_id: 'source-scene' })));
+    expect(explicit.sourceSceneId).toBe('source-scene');
+    await expect(network.context('create ' + JSON.stringify({ title: 'Invalid scene', scene_id: 'missing-scene' })))
+      .rejects.toThrow('请选择当前客户端对话');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 it('lets Being discover projects, launch independent executors, continue, cancel and collect complete histories through its authenticated command channel', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-being-')));
@@ -96,6 +144,12 @@ it('lets Being discover projects, launch independent executors, continue, cancel
       return command(index ? `run '${payload}'` : `cli run start --input ${payload}`);
     }));
     const ids = receipts.map(receipt => JSON.parse(receipt.text!).task_id as string);
+    for (const [index, item] of planned.entries()) {
+      expect(JSON.parse((await command(`cli task get ${item.id}`)).text!).latest_run)
+        .toMatchObject({ id: ids[index], status: 'running', executor: item.executor });
+      expect(JSON.parse((await command(`cli run list ${item.id}`)).text!).entries[0])
+        .toMatchObject({ run_id: ids[index], status: 'running', executor: item.executor });
+    }
     const repeated = await command(`run ${JSON.stringify({ item_id: planned[1].id, executor: 'deepseek', request_id: 'after-prior-run' })}`);
     expect(JSON.parse(repeated.text!)).toMatchObject({ task_id: ids[1], status: 'started' });
     expect(starts).toHaveLength(2);

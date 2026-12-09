@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatState, type Run, type Message } from '../desktop/renderer/chat/models/chat';
 import { ChatActivity } from '../desktop/renderer/chat/components/messages';
 import { createChatRuntime } from '../desktop/renderer/chat/services/runtime';
+import { placeReplyActivity, replyBubbles } from '../desktop/renderer/chat/models/reply-bubbles';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -52,6 +53,30 @@ async function fixture(initial: 'live' | 'queued' | 'empty' = 'live') {
     close() { runtime.dispose(); try { stream?.close(); } catch {} },
   };
 }
+
+it('keeps activity anchored above the first commentary across tools, later speech and completion', async () => {
+  const f = await fixture();
+  try {
+    f.emit('content_block_delta', {delta: {text: '先核对材料。'}});
+    await vi.advanceTimersByTimeAsync(50);
+    const run = f.runs()[0];
+    const firstId = run.progressMessageId;
+    expect(f.state.items.find(item => item.id === firstId)).toMatchObject({role: 'being'});
+    for (const text of ['材料已核对，继续检查。', '检查完成。']) {
+      f.emit('tool_use', {id: text, name: 'read_file', input: {path: '/tmp/fixture.txt'}});
+      f.emit('tool_result', {toolCallId: text, content: 'ok'});
+      f.emit('content_block_delta', {delta: {text}});
+      await vi.advanceTimersByTimeAsync(50);
+      expect(run.progressMessageId).toBe(firstId);
+      const timeline = placeReplyActivity(replyBubbles(f.state.items));
+      expect(timeline.findIndex(item => item.id === run.id)).toBeLessThan(timeline.findIndex(item => item.id === firstId));
+    }
+    f.emit('message_stop');
+    f.finishStream();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(run).toMatchObject({status: 'done', progressMessageId: firstId});
+  } finally { f.close(); }
+});
 
 it('resumes a server-queued input and keeps a long task active, then waits afresh for its final reply', async () => {
   const f = await fixture();

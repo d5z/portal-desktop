@@ -857,9 +857,13 @@ export class WorkNetwork {
 
   private async taskReadStatuses(endpoint: string, items: WorkItem[]) {
     if (!items.some(item => item.runIds.length || item.activeRun)) return new Map<string, SceneTask>();
-    const snapshot = await this.readTasks();
+    const nativeIds = [...new Set(items.flatMap(item => [...item.runIds, ...(item.activeRun ? [item.activeRun.taskId] : [])]))]
+      .filter(id => id.startsWith('agent_'));
+    const [snapshot, external] = await Promise.all([
+      this.readTasks(), nativeIds.length ? this.bridge?.snapshot(nativeIds) : undefined,
+    ]);
     if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新读取事项。', 409);
-    return new Map(snapshot.tasks.map(task => [task.id, task]));
+    return new Map([...snapshot.tasks, ...(external?.tasks || [])].map(task => [task.id, task]));
   }
 
   private async taskReadPage(request: Request, endpoint: string, query: URLSearchParams, attentionOnly: boolean) {
@@ -1935,6 +1939,15 @@ export class WorkNetwork {
       const input = separator < 0 ? {} : workCommandPayload(id.slice(separator + 1));
       if (command === 'ask' && Object.hasOwn(input, 'id')) throw new AgentError('请用 task.answer 操作已有问题。', 400);
       if (command === 'answer' && !Object.hasOwn(input, 'id')) throw new AgentError('请在参数中提供要操作的问题 ID。', 400);
+      let commandScene = sceneId;
+      if (!commandScene && input.scene_id !== undefined) {
+        if (typeof input.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id)) throw new AgentError('请选择当前客户端对话。', 400);
+        commandScene = input.scene_id;
+      }
+      // Dedicated Work tools may omit transport metadata. A saved confirmation
+      // already owns its source scene; keep that association when applying it.
+      if (!commandScene && typeof input.splitRef === 'string')
+        commandScene = (await this.items.read(endpoint)).splits?.find(row => row.id === input.splitRef)?.sceneId;
       const body = { ...input };
       const pathname = spec.path.replace(/:(\w+)/g, (_match, key: string) => {
         const value = body[key];
@@ -1951,7 +1964,7 @@ export class WorkNetwork {
         }
         if (signal?.aborted || this.runtime().endpoint !== endpoint) throw new Error('操作已取消或 Being 已切换。');
       }
-      if (spec.requiresScene) body.scene_id = sceneId || input.scene_id;
+      if (spec.requiresScene) body.scene_id = commandScene;
       if (command === 'link-project') { body.goalId = input.goal_id; delete body.goal_id; }
       if (command === 'project-rules' && Object.hasOwn(body, 'goalId')) throw new AgentError('请使用 link-project 变更项目所属目标。', 400);
       const url = new URL(pathname, 'beings://desktop');
@@ -1966,7 +1979,8 @@ export class WorkNetwork {
       const hasBody = spec.method === 'PATCH' || spec.method === 'POST';
       const operation = this.handle(new Request(url, {
         method: spec.method, headers: { 'X-Being-Endpoint': endpoint, ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-          ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) },
+          // Presence identifies a Being command even when its transport omits the scene.
+          'X-Work-Scene': commandScene || '' },
         body: hasBody ? JSON.stringify(body) : undefined, signal,
       }));
       let timer: ReturnType<typeof setTimeout> | undefined;

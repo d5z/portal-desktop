@@ -134,7 +134,7 @@ review: try {
             reply='已创建 [D5 首页预览](beings://work/'+item.id+')。';
           }
           if(content.startsWith('/work 规划 D5 发布目标') || content.startsWith('/work 请为目标「D5 发布」补全')) {
-            const plan={kind:'goal',title:'D5 发布',summary:'发布可访问的官网',questions:[],criteria:['官网可访问'],
+            const plan={kind:'goal',title:'D5 发布',summary:'发布可访问的官网',questions:[],criteria:content.startsWith('/work 请为目标')?['官网可访问']:[],
               steps:content.startsWith('/work 请为目标')?[{title:'准备站点',instruction:'生成页面',executor:'internal',after:0},{title:'发布站点',instruction:'部署并验证',executor:'internal',after:1}]:[]};
             reply=String.fromCharCode(96,96,96)+'work-plan'+String.fromCharCode(10)+JSON.stringify(plan)+String.fromCharCode(10,96,96,96);
           }
@@ -450,7 +450,7 @@ review: try {
   await proposal.getByRole('button',{name:'编辑目标',exact:true}).click();
   await proposal.getByRole('button',{name:/单页/}).click();
   await proposal.getByRole('button',{name:'完成范围选择'}).click();
-  await proposal.getByLabel('纳入步骤 3 制作下载页').uncheck();
+  await proposal.getByLabel('纳入任务 3 制作下载页').uncheck();
   const progressResponse=page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200);
   await proposal.getByRole('button',{name:'返回简要',exact:true}).click();
   await proposal.getByRole('button',{name:'创建目标',exact:true}).click();
@@ -458,9 +458,9 @@ review: try {
   assert(await proposal.getByRole('region',{name:'范围选择'}).isHidden());
   await proposal.getByRole('button',{name:'调整提交选项'}).click();
   assert(await proposal.getByRole('button',{name:'返回简要',exact:true}).isVisible());
-  assert(!(await proposal.getByLabel('纳入步骤 3 制作下载页').isChecked()));
+  assert(!(await proposal.getByLabel('纳入任务 3 制作下载页').isChecked()));
   assert(Array.isArray((await (await progressResponse).json()).records));
-  const split=chat.getByRole('region',{name:'任务拆分记录'});
+  const split=chat.getByRole('region',{name:'方案确认记录'});
   const dock=chat.getByRole('complementary',{name:'正在跟进的任务'});
   const toggle=dock.getByRole('button',{name:/^任务进度，/});
   const detail=dock.getByRole('dialog',{name:'任务进度详情'});
@@ -488,11 +488,11 @@ review: try {
   await page.keyboard.press('Escape');
   await detail.waitFor({state:'hidden'});
   await frame.evaluate((el,width)=>{el.style.width=width;},frameWidth);
-  const splitDisclosure = split.locator('summary').filter({hasText:'查看拆分详情与选择'});
+  const splitDisclosure = split.locator('summary').filter({hasText:'查看方案详情与选择'});
   await splitDisclosure.press('Enter');
   const splitRequirements = split.locator('details[open]');
   await splitRequirements.getByText('已选：单页',{exact:false}).waitFor();
-  assert.match(await splitRequirements.innerText(),/未纳入的步骤[\s\S]*制作下载页/);
+  assert.match(await splitRequirements.innerText(),/未纳入的任务[\s\S]*制作下载页/);
   assert.equal(await split.getByRole('list',{name:'关联目标和任务'}).count(),0);
   await application.evaluate(async (_,scene)=>{
     const {work,splitTask}=globalThis.fixture;
@@ -513,7 +513,7 @@ review: try {
   await receipt.waitFor();
   assert.equal(await chat.locator('#messages').getByText('状态记录',{exact:true}).count(),0);
   assert.equal(await chat.getByRole('region',{name:'编排动态'}).count(),0);
-  await split.getByText('查看拆分详情与选择').click();
+  await split.getByText('查看方案详情与选择').click();
   await mkdir('test-results/work',{recursive:true});
   await split.screenshot({path:'test-results/work/d5-chat-live-split.png'});
   await toggle.click();
@@ -750,7 +750,7 @@ review: try {
   const restored=page.waitForResponse(r=>r.url().endsWith('/api/work/progress') && r.request().headers()['x-work-scene']===original);
   await picker.selectOption(original);
   await restored;
-  await split.getByText('查看拆分详情与选择').waitFor();
+  await split.getByText('查看方案详情与选择').waitFor();
   assert.equal(await dock.count(),0);
   const submitted = chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'D5 官网交付'});
   const messageCount = await chat.locator('.message.user').count();
@@ -769,7 +769,7 @@ review: try {
   await chat.locator('#send-btn').click();
   const interview=chat.getByRole('region',{name:'Being 工作计划'}).last();
   await interview.getByRole('heading',{name:'整理访谈纪要'}).waitFor();
-  assert.equal(await interview.getByRole('region',{name:'执行步骤'}).count(),0);
+  assert.equal(await interview.getByRole('region',{name:'初始任务'}).count(),0);
   await interview.getByRole('button',{name:'编辑任务'}).click();
   await interview.getByLabel('计划标题').fill('访谈摘要');
   await interview.getByLabel('预期结果').fill('输出访谈摘要与出处');
@@ -782,7 +782,7 @@ review: try {
   assert.match(interviewRequest,/输出访谈摘要与出处/);
   assert.match(interviewRequest,/仅使用已授权的访谈原文/);
   assert.match(interviewRequest,/【任务交付】/);
-  assert(!interviewRequest.split('[客户端斜杠功能上下文]')[0].includes('【纳入的步骤】'));
+  assert(!interviewRequest.split('[客户端斜杠功能上下文]')[0].includes('【纳入的任务】'));
   assert.match(interviewRequest,/引文可追溯（必选，人工确认）/);
   await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'访谈摘要'}).waitFor();
   await dock.getByRole('button',{name:'任务进度，访谈摘要，待办'}).waitFor();
@@ -811,12 +811,12 @@ review: try {
   assert.equal(await dock.count(),0,'an earlier task must not cover a new goal plan');
   await complete.getByRole('button',{name:'编辑目标',exact:true}).click();
   await complete.getByRole('button',{name:'编排画布'}).click();
-  const canvas=complete.getByLabel('步骤依赖图');
-  await canvas.getByRole('button',{name:/等待步骤 1.*发布站点/}).click();
-  const stepEditor=complete.getByRole('form',{name:'编辑执行步骤'});
-  await stepEditor.getByLabel('步骤名称').fill('发布并检查官网');
+  const canvas=complete.getByLabel('任务依赖图');
+  await canvas.getByRole('button',{name:/等待任务 1.*发布站点/}).click();
+  const stepEditor=complete.getByRole('form',{name:'编辑初始任务'});
+  await stepEditor.getByLabel('任务名称').fill('发布并检查官网');
   await stepEditor.getByRole('button',{name:'保存'}).click();
-  await canvas.getByRole('button',{name:/等待步骤 1.*发布并检查官网/}).waitFor();
+  await canvas.getByRole('button',{name:/等待任务 1.*发布并检查官网/}).waitFor();
   await complete.screenshot({path:'test-results/work/d5-chat-plan-canvas.png'});
 
   assert.deepEqual(errors,[]);
