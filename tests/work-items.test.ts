@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,107 @@ import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/type
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
 import { submittedWorkSplits } from '../desktop/shared/work-split';
 import type { WorkItem, WorkItemFields } from '../desktop/shared/work';
+
+it('reruns the job Arco brief after trouble shooting ends without exposing that conversation', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-job-rerun-')));
+  const brief = (await readFile(new URL('./fixtures/work-job-arco-brief.txt', import.meta.url), 'utf8')).trimEnd();
+  const endpoint = 'fixture', tasks: SceneTask[] = [];
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async (url, init) => {
+    if (String(url).endsWith('/results')) return Response.json({ delivered: true });
+    expect(String(url)).toMatch(/\/tasks$/);
+    const body = JSON.parse(String(init?.body));
+    const id = 'sub_round' + (tasks.length + 1);
+    tasks.push({ id, sceneId: body.scene_id, brief: body.brief, status: 'running', createdAt: Date.now() });
+    return Response.json({ task_id: id });
+  });
+  network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+  network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ kind: 'tool-result', at: 1, output: 'private-log-' + taskId + 'x'.repeat(13000) }] }));
+  network.sceneIds = () => ['job', 'trouble shooting'];
+  network.chooseProject = async () => directory;
+  const query = async (scene: string, command: string) => JSON.parse(await network.context(command, undefined, scene));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'test' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'test', port: 4321, token: 'fixture' }));
+    const { project } = await query('job', 'add-project');
+    const item = await query('job', 'create ' + JSON.stringify({ projectId: project.id, executor: 'internal', title: '画布文字卡片的编辑与保存验证', specification: brief }));
+    const run = (scene: string, request_id: string, instruction: string) => query(scene, 'run ' + JSON.stringify({ item_id: item.id, request_id, instruction }));
+    const fail = async (index: number, error: string) => {
+      Object.assign(tasks[index], { status: 'failed', endedAt: Date.now(), error });
+      await network.collectResults();
+    };
+    await run('job', 'initial', brief);
+    await fail(0, 'HTTP 413');
+    const prior = await run('trouble shooting', 'after-sub-round1', 'private-instruction');
+    const status = () => query('job', 'status ' + item.id);
+    expect(await status()).toMatchObject({ status: 'started', latest_run: { task_id: prior.task_id, status: 'running', ended: false }, can_rerun: false });
+    await expect(run('job', 'after-sub-round2', brief)).rejects.toThrow(/上一轮|尚未结束/);
+    expect(tasks).toHaveLength(2);
+    tasks[1].status = 'unknown';
+    expect(await status()).toMatchObject({ latest_run: { status: 'unknown', ended: false }, can_rerun: false });
+    const handoff = await network.handle(new Request('beings://desktop/api/work/items/' + item.id + '/dispatch', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': 'job', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scene_id: 'job', before: '' }),
+    }));
+    expect(handoff.status).toBe(409);
+    expect((await query('job', 'item ' + JSON.stringify({ item_id: item.id }))).dispatch).toBeUndefined();
+    expect(tasks).toHaveLength(2);
+    await fail(1, 'private-failure');
+    expect(await status()).toMatchObject({ status: 'started', latest_run: { task_id: prior.task_id, status: 'failed', ended: true }, can_rerun: true });
+    expect((await query('job', 'results ' + item.id))[0].result).toBeNull();
+    expect((await query('trouble shooting', 'results ' + item.id))[0].result.summary).toBe('private-failure');
+    for (const command of ['progress', 'attention', 'blockers', 'result-page', 'items', item.id, 'read-attention {}', 'read-runs ' + JSON.stringify({ item_id: item.id }), 'item ' + JSON.stringify({ item_id: item.id })]) {
+      expect(JSON.stringify(await query('job', command))).not.toMatch(/private-instruction|private-failure|private-log-sub_round2/);
+    }
+    await expect(query('job', prior.task_id)).rejects.toThrow();
+    const read = (scene: string, suffix: string) => network.handle(new Request('beings://desktop/api/subagent/tasks' + suffix,
+      { headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': scene } }));
+    expect((await read('job', '/' + prior.task_id)).status).toBe(404);
+    expect(await (await read('trouble shooting', '/' + prior.task_id)).text()).toContain('private-log-sub_round2');
+    expect(await (await read('job', '')).text()).not.toMatch(/private-instruction|private-failure|private-log-sub_round2/);
+    const privateResult = (await query('trouble shooting', 'results ' + item.id))[0].result.id;
+    for (const [name, args, content] of [
+      ['read-run-log', { task_id: prior.task_id }, 'private-log-sub_round2'],
+      ['read-delivery', { result_id: privateResult }, 'private-failure'],
+    ] as const) {
+      const command = name + ' ' + JSON.stringify(args);
+      expect(JSON.stringify(await query('trouble shooting', command))).toContain(content);
+      await expect(query('job', command)).rejects.toThrow();
+      await expect(network.context(command)).rejects.toThrow();
+    }
+    expect(JSON.stringify(await network.context('status ' + item.id))).not.toContain('private-failure');
+    const history = await query('trouble shooting', prior.task_id);
+    expect(history.next).toBeTruthy();
+    await expect(query('job', history.next.slice('@work '.length))).rejects.toThrow();
+    const goal = await query('job', 'create-goal ' + JSON.stringify({ title: 'Arco 测试', outcome: '验证卡片持久化', acceptanceCriteria: ['内容保留'], status: 'active' }));
+    for (const scope of [item.id, goal.id]) {
+      await network.saveSplit(endpoint, 'trouble shooting', { scope, title: '拆分方案', body: 'x'.repeat(13000) + 'private-split' });
+    }
+    const readHistory = async (scene: string, command: string) => {
+      let page = await query(scene, command);
+      if (!page.next) return JSON.stringify(page);
+      let text = page.content;
+      while (page.next) { page = await query(scene, page.next.slice('@work '.length)); text += page.content; }
+      return text as string;
+    };
+    for (const scene of ['job', 'trouble shooting']) {
+      const snapshot = await (await read(scene, '')).json();
+      expect(JSON.stringify(snapshot.splits).includes('private-split')).toBe(scene === 'trouble shooting');
+    }
+    for (const scene of ['job', 'trouble shooting'])
+      expect((await readHistory(scene, 'goal ' + goal.id)).includes('private-split')).toBe(scene === 'trouble shooting');
+    const ownHistory = await readHistory('job', tasks[0].id);
+    expect(ownHistory).toContain('private-log-sub_round1');
+    expect(ownHistory).not.toMatch(/private-instruction|private-failure|private-log-sub_round2|private-split/);
+    const next = await run('job', 'after-sub-round2', brief);
+    expect(next.task_id).toBe('sub_round3');
+    expect(await status()).toMatchObject({ status: 'started', latest_run: { task_id: next.task_id, status: 'running' }, can_rerun: false });
+    expect(tasks[2].sceneId).toBe('job');
+    expect(tasks[2].brief).toContain(brief);
+    expect(tasks[2].brief).not.toMatch(/private-instruction|private-failure/);
+    expect((await run('job', 'after-sub-round2', brief)).task_id).toBe(next.task_id);
+    expect(tasks).toHaveLength(3);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 it('archives the declared output without capturing a parallel task or its reference page', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-parallel-files-')));
@@ -126,6 +228,12 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const plan = { title: '会议议程', description: '', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
       goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'] };
     const item = await (await request('work/items', 'POST', plan)).json();
+    if (executor === 'codex') {
+      const rejected = await request(`work/items/${item.id}/dispatch`, 'POST', { scene_id: 'scene', before: '', stop_on_error: true });
+      expect(rejected.status).toBe(400);
+      expect(await rejected.text()).toContain('stop_on_error');
+      expect((await (await request('work/items/' + item.id)).json()).dispatch).toBeUndefined();
+    }
     const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
@@ -195,6 +303,28 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(diff.status).toBe(200);
     expect(await diff.json()).toMatchObject({ added: 1, removed: 1, lines: expect.arrayContaining(['-<h1>首版议程</h1>']) });
     expect((await request(`work/items/${item.id}/file-diff`, 'POST', { ...selection, source: related })).status).toBe(404);
+    if (executor === 'internal') {
+      const store = new WorkItems(path.join(directory, 'work-projects', 'items'));
+      const setFirstScene = (sceneId: string) => store.update(endpoint, data => {
+        data.results.find(row => row.id === v1.resultId)!.sceneId = sceneId;
+      });
+      await setFirstScene('original');
+      network = createNetwork();
+      const compare = (from: string | null, scene?: string) => request(`work/items/${item.id}/file-diff`, 'POST',
+        { ...selection, from }, scene === undefined ? {} : { 'X-Work-Scene': scene });
+      expect((await compare(null, 'scene')).status).toBe(200);
+      expect((await compare(v1.resultId)).status).toBe(200);
+      for (const scene of ['', 'third', 'original']) expect((await compare(null, scene)).status).toBe(404);
+      expect((await compare(v1.resultId, 'scene')).status).toBe(404);
+      const asBeing = 'file-diff ' + JSON.stringify({ item_id: item.id, ...selection, from: null, scene_id: 'scene' });
+      await expect(network.context(asBeing)).rejects.toThrow();
+      for (const scene of ['scene', 'original', '', 'third']) {
+        const scoped = await (await request(`work/items/${item.id}`, 'GET', undefined, { 'X-Work-Scene': scene })).json();
+        expect(scoped.executions.map((run: { files?: unknown }) => !!run.files)).toEqual([scene === 'original', scene === 'scene']);
+      }
+      await setFirstScene('scene');
+      network = createNetwork();
+    }
     const copy = () => request(`work/items/${item.id}/file-copy`, 'POST', { source: html, resultId: v1.resultId });
     const restored = await copy();
     expect(restored.status).toBe(201);
@@ -254,10 +384,17 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-it('archives a result when its task starts and finishes during a ledger read', async () => {
+it.each(['restore', 'abandon'])('handles pending delivery (%s) when a task finishes during a ledger read', async decision => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-fast-result-')));
   const endpoint = 'fixture';
-  const html = path.join(directory, 'gallery.html');
+  const folder = path.join(directory, 'work-deliveries', 'sub_gallery');
+  const image = path.join(folder, 'evidence_round5', '09_reopened_full.png');
+  const report = '![重新打开](evidence_round5/09_reopened_full.png)';
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+  const manifest = JSON.stringify({ task_id: 'sub_gallery', report_sha256: digest(report), files: [
+    { file: 'evidence_round5/09_reopened_full.png', sha256: digest('original pixels') },
+    { file: 'README', sha256: digest('evidence notes') },
+  ] });
   const tasks: SceneTask[] = [];
   let blockLedger = false;
   let ledgerReadStarted!: () => void;
@@ -282,13 +419,20 @@ it('archives a result when its task starts and finishes during a ledger read', a
     }
     return { endpoint, tasks, subagentReady: true };
   };
-  network.readDetails = async () => [{ taskId: 'sub_gallery', steps: [{ kind: 'message', at: Date.now(), output: `[照片墙](<${html}>)` }] }];
+  network.readDetails = async () => [{ taskId: 'sub_gallery', steps: [
+    { kind: 'tool-result', name: 'portal_archive_deliverables', at: Date.now(), output: 'manifest_sha256: ' + digest(manifest) },
+    { kind: 'message', at: Date.now(), output: '照片墙已经归档。' },
+  ] }];
   const command = async (args: string) => JSON.parse(await network.context(args, undefined, 'scene'));
   let collecting: Promise<void> | undefined;
   try {
     await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
     await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
-    await writeFile(html, '<h1>照片墙</h1>');
+    await mkdir(path.dirname(image), { recursive: true });
+    await writeFile(path.join(folder, 'manifest.json'), manifest);
+    await writeFile(path.join(folder, 'report.md'), report);
+    await writeFile(path.join(folder, 'README'), 'evidence notes');
+    await writeFile(image, 'changed after publication');
     const { project } = await command(`add-project ${JSON.stringify({ directory })}`);
     const item = await command(`create ${JSON.stringify({ title: '生成照片墙', projectId: project.id, executor: 'internal' })}`);
     blockLedger = true;
@@ -298,8 +442,35 @@ it('archives a result when its task starts and finishes during a ledger read', a
     resumeLedgerRead();
     await collecting;
     const [outcome] = await command(`results ${item.id}`);
-    expect(outcome).toMatchObject({ stage: 'review', result: { deliveryVersion: 1, files: [{ source: html }] } });
-    expect(await readFile(outcome.result.files[0].path, 'utf8')).toBe('<h1>照片墙</h1>');
+    expect(outcome?.result?.files).toBeUndefined();
+    const pending = await new WorkItems(path.join(directory, 'work-projects', 'items')).read(endpoint);
+    expect(pending.results).toHaveLength(0);
+    expect(pending.items.find(row => row.id === item.id)?.stage).toBe('in_progress');
+    expect(pending.blockers?.[0].reason).toContain('归档文件内容已改变');
+    const resolveDelivery = (action: 'abandon' | 'retry') => network.handle(new Request('beings://desktop/api/work/blockers', {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: pending.blockers![0].id, action }),
+    }));
+    expect((await resolveDelivery('retry')).status).toBe(409);
+    if (decision === 'abandon') {
+      expect((await resolveDelivery('abandon')).status).toBe(200);
+      await network.collectResults();
+      const [abandoned] = await command('results ' + item.id);
+      expect(abandoned.stage).toBe('cancelled');
+      expect(abandoned.result).toMatchObject({ status: 'cancelled', summary: expect.stringContaining('归档文件内容已改变') });
+      expect(abandoned.result.deliveryVersion).toBeUndefined();
+      expect(abandoned.result.files).toBeUndefined();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      return;
+    }
+    await writeFile(image, 'original pixels');
+    expect((await resolveDelivery('retry')).status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [completed] = await command('results ' + item.id);
+    expect(completed.result.files.map((file: { name: string }) => file.name)).toEqual(['manifest.json', 'report.md', '09_reopened_full.png', 'README']);
+    const storedReport = completed.result.files[1].path;
+    expect(await readFile(storedReport, 'utf8')).toBe(report);
+    expect(await readFile(path.join(path.dirname(storedReport), 'evidence_round5/09_reopened_full.png'), 'utf8')).toBe('original pixels');
   } finally { resumeLedgerRead(); await collecting; await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -338,11 +509,67 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
+it('passes the Work stop policy to the internal executor on dispatch and later rounds', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-stop-policy-')));
+  const endpoint = 'fixture';
+  const tasks: SceneTask[] = [];
+  const policies: Array<boolean | undefined> = [];
+  const targets: Array<string | undefined> = [];
+  const connect = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async (_url, init) => {
+      const { stop_on_error, ui_target } = JSON.parse(String(init?.body));
+      targets.push(ui_target);
+      policies.push(stop_on_error);
+      const id = 'sub_policy' + policies.length;
+      tasks.push({ id, status: 'failed', createdAt: Date.now(), endedAt: Date.now(), sceneId: 'scene', workdir: directory });
+      return Response.json({ task_id: id });
+    });
+    network.sceneIds = () => ['scene'];
+    network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+    network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [] }));
+    network.chooseProject = async () => directory;
+    network.confirmCommand = vi.fn(async () => true);
+    return network;
+  };
+  let network = connect();
+  const command = async (name: string, args: object) => JSON.parse(await network.context(name + ' ' + JSON.stringify(args), undefined, 'scene'));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    const { project } = await command('add-project', { directory });
+    const fields = { title: '读取文件', projectId: project.id, executor: 'internal' };
+    await expect(command('create', { ...fields, stop_on_error: 'true' })).rejects.toThrow(/stop_on_error/);
+    const item = await command('create', { ...fields, stop_on_error: true });
+    network = connect();
+    const run = { item_id: item.id };
+    await command('run', run);
+    await network.collectResults();
+    await command('run', { ...run, request_id: 'next-round', stop_on_error: false, ui_target: 'none' });
+    await network.collectResults();
+    await command('update', { ...run, stop_on_error: false });
+    const dispatch = await command('dispatch', { ...run, before: '', stop_on_error: true, ui_target: 'arco' });
+    await expect(command('run', { ...run, dispatch_id: dispatch.id, executor: 'internal', ui_target: 'none' })).rejects.toThrow('ui_target');
+    await command('run', { ...run, dispatch_id: dispatch.id, executor: 'internal' });
+    await expect(command('run', { ...run, dispatch_id: dispatch.id, executor: 'internal', ui_target: 'none' })).rejects.toThrow('ui_target');
+    await network.collectResults();
+    await command('run', { ...run, request_id: 'ordinary' });
+    expect(policies).toEqual([true, true, true, undefined]);
+    expect(targets).toEqual([undefined, 'none', 'arco', undefined]);
+    const unassigned = await command('create', { ...fields, executor: '' });
+    const snapshot = await network.snapshot();
+    const onlyExternal = vi.spyOn(network, 'snapshot').mockResolvedValue({ ...snapshot,
+      agents: [{ id: 'codex', name: 'Codex', available: true, canExecute: true }] });
+    await expect(command('dispatch', { item_id: unassigned.id, before: '', stop_on_error: true })).rejects.toThrow('执行器当前不可用');
+    onlyExternal.mockRestore();
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['flag', 'instruction'])('recovers the original %s policy only after Portal proves the dispatch was never accepted', async policy => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-missing-admission-')));
   const endpoint = 'fixture';
   const runtime = () => ({ directory, pid: 7, endpoint });
   const keys: string[] = [];
+  const instruction = '再按原任务完整执行，遇任何问题立即停止问用户，不自动重试或续跑。';
   let verified = false;
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const route = new URL(String(url)).pathname;
@@ -351,6 +578,9 @@ it('allows a fresh launch only after the original Portal admission is proven abs
       expect(JSON.parse(String(init?.body))).toEqual({ admission: 'fixture-epoch' });
       return Response.json({ status: verified ? 'not_accepted' : 'unconfirmed' });
     }
+    const body = JSON.parse(String(init?.body));
+    expect(body.stop_on_error).toBe(policy === 'flag' ? true : undefined);
+    if (policy === 'instruction') expect(body.brief).toContain(instruction);
     keys.push(new Headers(init?.headers).get('X-Work-Launch')!);
     return keys.length === 1 ? new Response('not connected', { status: 408 }) : Response.json({ task_id: 'sub_retried' });
   });
@@ -366,13 +596,14 @@ it('allows a fresh launch only after the original Portal admission is proven abs
     const project = await (await request('subagent/projects', 'POST', { directory })).json();
     const item = await (await request('work/items', 'POST', { title: '生成 HTML', description: '', stage: 'todo', executor: 'internal',
       projectId: project.id, priority: 'none', labels: [], dueDate: '', parentId: '' })).json();
-    const launch = () => request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
-    expect((await launch()).status).toBe(408);
+    const launch = (options = {}) => request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene', ...options });
+    expect((await launch(policy === 'flag' ? { stop_on_error: true } : { instruction })).status).toBe(408);
     expect(await (await launch()).json()).toMatchObject({ status: 'unconfirmed' });
     expect(keys).toHaveLength(1);
     verified = true;
     expect(await (await request(`work/items/${item.id}/dispatch`)).json()).toMatchObject({ status: 'failed' });
-    expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried' });
+    const [blocker] = await (await request('work/blockers')).json();
+    expect((await request('work/blockers', 'POST', { id: blocker.id, action: 'retry', note: '保留现场' })).ok).toBe(true);
     expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried', status: 'started' });
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
@@ -523,7 +754,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     await network.collectResults();
     expect(posted).toHaveLength(2);
     expect(posted).toEqual(expect.arrayContaining([expect.objectContaining({ event_id: 'agent_codex_bad:bad' }), expect.objectContaining({ task_id: receipt.task_id, scene_id: 'scene', summary: '完成验收' })]));
-    const result = JSON.parse(await network.context('results'));
+    expect(JSON.parse(await network.context('results'))).toEqual([]);
+    const result = (await network.snapshot()).results!.entries;
     expect(result).toHaveLength(3);
     expect(result.find((row: { id: string }) => row.id === 'agent_codex_bad:bad')).toMatchObject({ delivered: false, delivery: { error: '回执送达失败（HTTP 400）' } });
     expect(result.find((row: { taskId: string }) => row.taskId === receipt.task_id)).toMatchObject({ delivered: true, status: 'done', planVersion: 1, deliveryVersion: 1 });
@@ -543,7 +775,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(full).toMatchObject({ stage: 'review', runIds: [receipt.task_id], artifacts: [path.join(project, 'result.txt')],
       stageHistory: [{ from: 'todo', to: 'in_progress', at: expect.any(Number) }, { from: 'in_progress', to: 'review', at: expect.any(Number) }],
       notes: [expect.objectContaining({ text: '只检查项目范围。' })] });
-    const log = JSON.parse(await network.context('read-run-log ' + JSON.stringify({ task_id: receipt.task_id })));
+    const log = JSON.parse(await network.context('read-run-log ' + JSON.stringify({ task_id: receipt.task_id }), undefined, 'scene'));
     expect(log.entries.at(-1).text).toBe('完成验收');
     expect((await request(`subagent/tasks/${receipt.task_id}/messages`, 'POST', { message: '补充说明' }, 'other-scene')).status).toBe(200);
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
@@ -678,7 +910,9 @@ it('finds a late launch after the Being command stops waiting and replays the sa
     caller.abort();
     vi.useRealTimers();
     expect(pending).toMatchObject({ work_id: plan.id, status: 'starting' });
-    expect(pending).toMatchObject(JSON.parse(await network.context('status ' + plan.id)));
+    expect(JSON.parse(await network.context('status ' + plan.id))).toMatchObject({
+      work_id: pending.work_id, request_id: pending.request_id, status: pending.status, stage: pending.stage, latest_run: null, can_rerun: false,
+    });
     expect(JSON.parse(await network.context(run, undefined, 'scene'))).toEqual(pending);
     release();
     await vi.waitFor(async () => {

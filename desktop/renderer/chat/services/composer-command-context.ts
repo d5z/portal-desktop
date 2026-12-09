@@ -10,7 +10,7 @@ import type { ChatSendOptions } from '../models/chat';
 const start = '\n\n[客户端斜杠功能上下文]\n';
 const end = '\n[/客户端斜杠功能上下文]';
 const workSupplementInstructions = '如本轮确实需要补充目标、验收条件或交付格式，读取相关记录后，把需要的内容写入 @work run 的可选 instruction 字段。';
-const workLaunchInstructions = `${workDispatchReply}收到 starting 就回复「正在启动」。派发超时先用 @work status <work_id> 查原派发；未确认时报告当前状态，确认未接收后可以重试。重试沿用原任务和派发请求（有 dispatch_id 就复用），避免重复派发。用户要求继续原执行会话时，先用 run.list 取得最近执行的 task_id；运行中用 @work steer，已结束用 run.send 传 task_id 和 message，保留会话上下文，不用 run.start 替代。用户明确要求另开一轮执行时，保留 item_id，以 after- 加上一轮 run ID（非字母数字和连字符换成连字符，ID 部分取末 70 字符）作为新的 request_id，再用 @work run 传本轮 instruction。`;
+const workLaunchInstructions = `${workDispatchReply}收到 starting 就回复「正在启动」。派发超时先用 @work status <work_id> 查原派发；未确认时报告当前状态，确认未接收后可以重试。重试沿用原任务和派发请求（有 dispatch_id 就复用），避免重复派发。用户要求继续原执行会话时，先用 run.list 取得最近执行的 task_id；运行中用 @work steer，已结束用 run.send 传 task_id 和 message，保留会话上下文，不用 run.start 替代。跨对话重跑先用 @work status <work_id> 查 latest_run 和 can_rerun。started 只表示派发已受理。can_rerun 为 false 时不要重复派发。can_rerun 为 true 且用户明确要求在原任务开新一轮时，保留 item_id，以 after- 加latest_run.task_id（非字母数字和连字符换成连字符，ID 部分取末 70 字符）作为新的 request_id，再用 @work run 传本轮 instruction。`;
 const workResultInstructions = [
   '已知任务时逐项用 portal_work 的 task.get（或 @work <work_id>）读摘要。用户说「这几项」时，只查刚才回执里的任务。需要看当前对话有哪些事待处理时用 task.attention，用户明确查询整个 Being 时才传 scope: "all"。',
   '按需用 run.list 查执行、delivery.for-task 和 delivery.get 查交付、run.history 查指定运行日志。需要续读时沿用当前操作和资源 ID，把 next_cursor 传为 cursor。',

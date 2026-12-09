@@ -40,6 +40,41 @@ export async function archiveWorkDeliveries(directory: string, projectDirectory:
   return [...new Map(files.map(file => [file.source, file])).values()];
 }
 
+/** Collect a native run against its tool receipt. Keep the report and its relative assets together. */
+export async function collectPublishedDelivery(directory: string, workspace: string, taskId: string, receipt: string) {
+  const digest = /^manifest_sha256: ([a-f0-9]{64})$/m.exec(receipt)?.[1];
+  if (!digest || !/^sub_[\w-]+$/.test(taskId)) throw new Error('归档回执无效');
+  const root = await realpath(workspace);
+  const folder = await realpath(path.join(root, 'work-deliveries', taskId));
+  if (path.relative(path.join(root, 'work-deliveries', taskId), folder)) throw new Error('归档目录已改变');
+  const store = path.join(directory, 'runs', digest);
+  const files: WorkDeliveryFile[] = [];
+  const collect = async (file: string, expected: string) => {
+    const source = path.join(folder, file);
+    if (file.split(/[\\/]/).some(part => !part || part === '.' || part === '..' || part.includes(':')) ||
+        path.relative(source, await realpath(source))) throw new Error('归档文件路径无效');
+    const info = await stat(source);
+    if (!info.isFile() || info.size > 32 * 1024 * 1024) throw new Error('归档文件不可读：' + file);
+    const bytes = await readFile(source);
+    if (createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error('归档文件内容已改变：' + file);
+    const archived = path.join(store, file);
+    await mkdir(path.dirname(archived), { recursive: true });
+    const temporary = path.join(path.dirname(archived), '.' + randomUUID() + '.tmp');
+    try {
+      await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
+      await rename(temporary, archived);
+    } finally { await rm(temporary, { force: true }); }
+    files.push({ source, path: archived, name: path.basename(file), bytes: bytes.length, sha256: expected });
+    return bytes;
+  };
+  // Only parse a manifest which matches the digest emitted by the successful tool call.
+  const manifest = JSON.parse((await collect('manifest.json', digest)).toString('utf8'));
+  if (manifest.task_id !== taskId) throw new Error('交付清单与本轮任务不符');
+  await collect('report.md', manifest.report_sha256);
+  for (const entry of manifest.files) await collect(entry.file, entry.sha256);
+  return files;
+}
+
 export async function archiveWorkDelivery(directory: string, projectDirectory: string, value: string): Promise<WorkDeliveryFile | undefined> {
   const reference = localFileReference(value, true);
   if (!reference) return;
