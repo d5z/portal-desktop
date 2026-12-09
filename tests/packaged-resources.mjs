@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { createServer as createProxyServer } from 'node:http';
 import { createServer } from 'node:https';
+import { connect } from 'node:net';
 import { X509Certificate } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +15,7 @@ const profile = await mkdtemp(path.join(os.tmpdir(), 'portal packaged resources 
 const options = { executablePath: await desktopExecutable(), cwd: profile, env: {
   ...process.env, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1',
 } };
-let app, server;
+let app, server, proxy;
 try {
   app = await launchDesktop(options);
   assert(await app.evaluate(({ app }) => app.isPackaged));
@@ -70,20 +72,35 @@ try {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  app = await launchDesktop({ ...options, args: ['--no-proxy-server', '--host-resolver-rules=MAP ' + host + ' 127.0.0.1:' + port] });
+  // Route the main process's first Home request to the fixture, before the window opens.
+  proxy = createProxyServer();
+  proxy.on('connect', (request, socket, head) => {
+    if (request.url !== `${host}:443`) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    const upstream = connect(port, '127.0.0.1', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    socket.on('error', () => upstream.destroy());
+    socket.on('close', () => upstream.destroy());
+    upstream.on('error', () => socket.destroy());
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
+  app = await launchDesktop({ ...options,
+    env: { ...options.env, NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl,
+      NO_PROXY: '', no_proxy: '', NODE_EXTRA_CA_CERTS: path.join(profile, 'cert.pem') },
+    args: ['--no-proxy-server', '--host-resolver-rules=MAP ' + host + ' 127.0.0.1:' + port],
+  });
   const page = await app.firstWindow();
-  await app.evaluate(({ app }, { host, port, cert, fingerprint }) => {
-    // Chromium's host mapping does not apply to the main process's Node fetch.
-    const tls = process.getBuiltinModule('node:tls'), connect = tls.connect;
+  await app.evaluate(({ app }, { host, fingerprint }) => {
     const { X509Certificate } = process.getBuiltinModule('node:crypto');
-    tls.connect = function (options, ...args) {
-      if (options.host === host) options = { ...options, host: '127.0.0.1', port, servername: host, ca: cert };
-      return connect.call(this, options, ...args);
-    };
     app.on('session-created', jar => jar.setCertificateVerifyProc((request, done) => done(
       request.hostname === host && new X509Certificate(request.certificate.data).fingerprint256 === fingerprint ? 0 : -3
     )));
-  }, { host, port, cert, fingerprint: new X509Certificate(cert).fingerprint256 });
+  }, { host, fingerprint: new X509Certificate(cert).fingerprint256 });
+  const homeState = await page.evaluate(() => window.beings.home.refresh());
+  assert.equal(homeState.binding, 'matched', homeState.error);
   await page.frameLocator('#chat-frame').locator('#input').waitFor({ state: 'attached' });
   // Exercise the shipped PdfPreview, worker and dynamically imported decoders.
   // A canvas can render successfully while PDF.js silently omits failed images,
@@ -128,6 +145,7 @@ try {
   console.log('PASS packaged Home: production open action, local document, preload and first frame.');
 } finally {
   if (app) await app.close();
+  if (proxy) await new Promise(resolve => proxy.close(resolve));
   if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   await rm(profile, { recursive: true, force: true });
 }
