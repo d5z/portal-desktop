@@ -578,7 +578,7 @@ async function runFailurePolicyCases() {
  const images=await finish(await workTask('CASE:imageHistory',{
   attachments:[{name:'user.png',mediaType:'image/png',data:userImage}],
  }));
- assert.equal(images.result_head,'CASE_DONE:imageHistory');
+ assert.equal(images.result_head,'CASE_DONE:imageHistory',JSON.stringify(images));
  assert.equal(requests.filter(r=>r.case==='imageHistory').length,3);
  for (const [name,options,count,error] of [
   ['strictBatch',{stop_on_error:'true'},1,/Failure: portal_file_read:.*missing-policy-file/s],
