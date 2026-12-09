@@ -18,6 +18,10 @@ const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
 const extraResource = [binary, path.resolve('resources/portal-runtime'), path.resolve('resources/HEART-PORTAL-LICENSE'), path.resolve('resources/branding'), path.resolve('resources/runtime-bundle.json'), path.resolve('node_modules/npm'), path.resolve('resources/node-bin'), path.resolve('plugins/work-example')];
 if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
 const rendererName = 'main_window';
+if (process.platform === 'win32') extraResource.push(
+  path.resolve('node_modules/koffi/build/koffi', `win32_${process.arch}`, 'koffi.node'),
+  path.resolve('node_modules/koffi/LICENSE.txt'),
+);
 const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
 const macIdentity = macLocalTest ? '-' : signing.identity;
 if (process.platform === 'darwin' && macLocalTest && process.env.GITHUB_REF?.startsWith('refs/tags/')) {

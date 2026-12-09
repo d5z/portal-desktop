@@ -78,6 +78,7 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
   const tasks: SceneTask[] = [];
   const add = (id: string) => tasks.push({ ...rootTask, id: `agent_codex_${id}`, nativeId: id, workdir: directory, executor: 'codex' });
   add('manual'); add('linked');
+  const send = vi.fn(async () => {});
   const bridge = new AgentBridge([{
     id: 'codex', name: 'Codex', status: async () => ({ id: 'codex', name: 'Codex', available: true }),
     list: async () => ({ projects: [], tasks: [...tasks] }),
@@ -88,7 +89,7 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
       await lifecycle.created('work-ui');
       return Response.json({ thread: { id: 'work-ui' } });
     },
-    send: async () => {}, cancel: async () => {}, close: () => {},
+    send, cancel: async () => {}, close: () => {},
   }]);
   const open = () => {
     const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
@@ -108,6 +109,10 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     await request(network, 'subagent/projects', { directory });
     await request(network, 'work/imports', { projectIds: [], taskIds: ['agent_codex_manual', 'agent_codex_linked'] });
     expect((await network.snapshot()).importedTaskIds).toEqual(['agent_codex_manual']);
+    const guarded = await request(network, 'subagent/tasks/agent_codex_manual/messages', { message: '操作 Arco', ui_target: 'arco' });
+    expect(guarded.status).toBe(400);
+    expect(await guarded.text()).toContain('ui_target');
+    expect(send).not.toHaveBeenCalled();
     const submit = (brief: string) => network.context('start ' + JSON.stringify({ executor: 'codex', workdir: directory, brief }), undefined, 'scene-main');
     const [first, second, ui, selection] = await Promise.all([
       submit('being-one'), submit('being-two'),
@@ -752,13 +757,82 @@ it('relays real HTTP path, message, status and error body without exposing the P
     endpoint = 'two';
     expect((await network.handle(request(rootTask.id, 'one'))).status).toBe(409);
     expect(upstream).toHaveBeenCalledTimes(1);
-    const context = JSON.parse(await network.context(childTask.id));
+    if (process.platform === 'win32') {
+      const resumeRequest = () => new Request(request(), {
+        body: JSON.stringify({ message: '继续', resume_window: true }),
+      });
+      await network.handle(resumeRequest());
+      expect(upstream).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ body: '{"message":"继续"}' }));
+      await network.handle(resumeRequest(), undefined, true);
+      expect(upstream).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ body: '{"message":"继续","resume_window":true}' }));
+      network.readTasks = async () => ({ endpoint, tasks: [{ ...rootTask, status: 'failed' }, childTask] });
+      const retryRequest = () => new Request(request().url.replace(/messages$/, 'retry'), {
+        method: 'POST', headers: request().headers, body: JSON.stringify({ resume_window: true }),
+      });
+      await network.handle(retryRequest());
+      expect(upstream).toHaveBeenLastCalledWith(expect.stringMatching(/\/retry$/), expect.objectContaining({ body: '{}' }));
+      await network.handle(retryRequest(), undefined, true);
+      expect(upstream).toHaveBeenLastCalledWith(expect.stringMatching(/\/retry$/), expect.objectContaining({ body: '{"resume_window":true}' }));
+    }
+    const context = JSON.parse(await network.context(childTask.id, undefined, rootTask.sceneId));
     expect(context.conversation.map((turn: { taskId: string }) => turn.taskId)).toEqual([rootTask.id, childTask.id]);
     expect(context.conversation[1].request).toBe('Follow up');
     expect(context.conversation[0]).not.toHaveProperty('records');
     expect(context.conversation[0].steps[0].attachments).toEqual([{ type: 'image', name: 'shot.png' }]);
     await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 122, nonce: 'old', port: 39001, token: 'secret' }));
     expect((await network.handle(request())).status).toBe(503);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('offers window recovery only for a failed guarded Windows task awaiting confirmation', () => {
+  const row = { created_ms: 1, task_id: 'sub_arco', status: 'failed', arco_ui_task: true, error: '窗口已变化\nunconfirmed_foreground' };
+  const rows = publicSceneTasks({ tasks: [row, { ...row, arco_window: { root: 42, pid: 12, process_started: 123 } }, { ...row, arco_ui_task: false }, { ...row, error: 'HTTP 413' }] }, new Set());
+  expect(rows.map(task => task.windowRecovery)).toEqual(process.platform === 'win32' ? ['new-run', 'resume', undefined, undefined] : Array(4).fill(undefined));
+});
+
+it('offers the newest resumable run of a work item to the chat task preview', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-preview-recovery-'));
+  const endpoint = 'one';
+  const upstream = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ task_id: 'sub_new' }));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 123 }), upstream);
+  const failed: SceneTask = { ...rootTask, status: 'failed', windowRecovery: 'resume' };
+  const resumed: SceneTask = { ...childTask, status: 'failed', windowRecovery: 'resume' };
+  network.readTasks = async () => ({ endpoint, tasks: [resumed, failed] });
+  try {
+    const ledger = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    const item = await ledger.create(endpoint, { title: 'Arco test', description: '', projectId: '', executor: 'internal', stage: 'blocked', priority: 'none', labels: [], dueDate: '', parentId: '' });
+    await ledger.update(endpoint, data => {
+      const row = data.items.find(entry => entry.id === item.id)!;
+      row.runIds.push(rootTask.id);
+      row.sourceSceneId = 'scene-main';
+    });
+    const preview = async () => {
+      const response = await network.handle(new Request('beings://desktop/api/work/progress', { headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': 'scene-main' } }));
+      expect(response.status, await response.clone().text()).toBe(200);
+      return (await response.json()).targets.find((target: { id: string }) => target.id === item.id);
+    };
+    expect((await preview()).windowRecovery).toBe(childTask.id);
+    const submit = (scene: string) => network.handle(new Request(
+      'beings://desktop/api/subagent/tasks/' + childTask.id + '/messages?recoveryItem=' + item.id, {
+        method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': scene, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: '继续' }),
+      }), undefined, true);
+    Object.assign(resumed, { sceneId: 'scene-other' });
+    expect((await preview()).windowRecovery).toBeUndefined();
+    expect((await submit('scene-main')).status).toBe(409);
+    Object.assign(resumed, { sceneId: 'scene-main' });
+    if (process.platform === 'win32') {
+      await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 123, nonce: 'launch' }));
+      await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 123, nonce: 'launch', port: 39001, token: 'test' }));
+      expect((await submit('scene-main')).ok).toBe(true);
+      expect(upstream).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/sub_child/messages'),
+        expect.objectContaining({ body: '{"message":"继续","resume_window":true}' }));
+      expect((await preview()).windowRecovery).toBeUndefined();
+      expect((await submit('scene-main')).status).toBe(409);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    }
+    Object.assign(resumed, { status: 'running', windowRecovery: undefined });
+    expect((await preview()).windowRecovery).toBeUndefined();
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -830,7 +904,7 @@ it('exposes project creation and context through real resources and authorizes o
     expect(JSON.parse(await network.context('projects')).projects).toEqual([project]);
     await expect(network.context('link-task {"item_id":"work_example"}')).rejects.toThrow('请用 @work help');
     await expect(network.context('results work_example 2>&1 | head')).rejects.toThrow('单独执行一条 @work 命令');
-    expect(JSON.parse(await network.context(`project ${project.id}`)).tasks.map((task: SceneTask) => task.id)).toEqual([rootTask.id]);
+    expect(JSON.parse(await network.context(`project ${project.id}`, undefined, rootTask.sceneId)).tasks.map((task: SceneTask) => task.id)).toEqual([rootTask.id]);
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(projectDirectory)}`))).toEqual({ allowed: true });
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: false });
     if (process.platform !== 'win32') {
@@ -952,17 +1026,17 @@ it('reads every follow-up and paginates immutable full tool records without losi
   network.readTasks = async () => ({ endpoint, tasks });
   network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ at: 1, kind: 'tool', input: 'write data' }, { at: 2, kind: 'tool-result', output: taskId === 'sub_0' ? long : 'ok' }] }));
   try {
-    let page = JSON.parse(await network.context('sub_0'));
+    let page = JSON.parse(await network.context('sub_0', undefined, rootTask.sceneId));
     const firstNext = page.next;
     let text = page.content;
     // Later pages must read the same snapshot, even if a native agent advances.
     network.readDetails = async () => { throw new Error('must not refetch'); };
-    while (page.next) { page = JSON.parse(await network.context(page.next.slice('@work '.length))); text += page.content; }
+    while (page.next) { page = JSON.parse(await network.context(page.next.slice('@work '.length), undefined, rootTask.sceneId)); text += page.content; }
     const result = JSON.parse(text);
     expect(result.tasks).toHaveLength(9);
     expect(result.conversation[0].steps[1].output).toBe(long);
     expect(result.conversation[8].request).toBe('request 8');
     endpoint = 'two';
-    await expect(network.context(firstNext.slice('@work '.length))).rejects.toThrow('过期');
+    await expect(network.context(firstNext.slice('@work '.length), undefined, rootTask.sceneId)).rejects.toThrow('过期');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

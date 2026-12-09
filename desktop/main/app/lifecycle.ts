@@ -6,8 +6,10 @@ import type { ClientErrorLog } from './error-log';
 import type { Exclusive } from './mutations';
 import { createMainWindow } from './window';
 import { windowPresentation } from './window-presentation';
+import { installWindowHandoff } from './window-handoff';
 
 interface LifecycleOptions {
+  managedPortalPid?(): number | undefined;
   clientName: string;
   shellURL(): string;
   errorLog: ClientErrorLog;
@@ -180,6 +182,8 @@ export class DesktopLifecycle {
       },
     });
     const window = this.window = created.window;
+    try { installWindowHandoff(window, () => this.options.managedPortalPid?.()); }
+    catch (error) { errorLog.report('window-handoff', error); }
     this.browser = created.browser;
     errorLog.info('client-window', '主窗口已创建');
     window.webContents.on('console-message', (_event, level, message) => errorLog.info(`renderer-${level}`, message));
