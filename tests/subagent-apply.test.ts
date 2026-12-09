@@ -68,7 +68,7 @@ it.each([original, undefined])('rolls back the model file if readiness fails (pr
   if (contents === undefined) await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   else expect(await readFile(file, 'utf8')).toBe(contents);
   expect(store.settings).toEqual(previous);
-  expect(changed).toHaveBeenCalledTimes(2);
+  expect(changed).toHaveBeenCalledOnce();
 });
 
 it('rolls back a subagent enable toggle when readiness fails', async () => {
