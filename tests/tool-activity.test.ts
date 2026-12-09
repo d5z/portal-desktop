@@ -1,8 +1,65 @@
 import { describe, expect, it } from 'vitest';
 import { newToolActivity, completeToolActivity } from '../desktop/renderer/chat/models/tool-activity';
-import type { ActivityEntry } from '../desktop/renderer/chat/models/chat';
+import type { ActivityEntry, ChatItem } from '../desktop/renderer/chat/models/chat';
+import { connectorCards } from '../desktop/renderer/chat/models/connector-cards';
+import { CHAT_HOME_PLACE } from '../desktop/shared/chat-connectors';
 
 const start = (id?: string, name = 'portal_exec') => newToolActivity([], { call_id: id, name, input: { command: 'echo hello' } }, `row-${id}`, 1)!;
+
+const enablementAction = (request: number, binding: number) => {
+  const bytes = Buffer.alloc(56);
+  bytes[31] = request;
+  bytes.writeBigUInt64BE(1_900_000_000n, 32);
+  bytes[55] = binding;
+  return { kind: 'enable_tool', reference: bytes.toString('base64url') };
+};
+
+describe('structured Connector tool events', () => {
+  const act = (body: string) => newToolActivity([], { call_id: 'act-1', name: 'act', input: { body } }, 'row-act', 1)!;
+  const summary = (steps: number, place = CHAT_HOME_PLACE) => `[${place}] [act ✓ ${steps}step completed] 截短的展示摘要`;
+
+  it('renders a single exact installation lookup from the unified field', () => {
+    const entry = act('kit_list_installed tool="feishu.create_calendar_event"');
+    const action = enablementAction(1, 1);
+    completeToolActivity([entry], { call_id: 'act-1', summary: summary(1), structuredContent: { _connector_action_v1: action } });
+    expect(entry.connectorActions).toMatchObject([{ kind: 'connector_tool_enablement_ref', reference: action.reference }]);
+  });
+
+  it('preserves distinct receipts from a multi-step act and keeps the latest receipt for each tool', () => {
+    const entry = act('kit_list_installed tool="feishu.create_calendar_event"\nkit_prepare_tool_enablement export="create_document"');
+    const first = enablementAction(1, 1);
+    const latest = enablementAction(2, 1);
+    const other = enablementAction(3, 2);
+    completeToolActivity([entry], { call_id: 'act-1', summary: '展示摘要不参与卡片校验', result: {
+      structuredContent: { place: CHAT_HOME_PLACE, _connector_action_v1: [first, latest, other] },
+    } });
+    expect(entry.connectorActions).toMatchObject([{ reference: latest.reference }, { reference: other.reference }]);
+    const items: ChatItem[] = [
+      { kind: 'run', id: 'run', entries: [entry], start: 1, end: 2, label: '', hint: '', arg: '' },
+      { kind: 'message', id: 'reply', role: 'being', text: '等你确认。', streaming: false, timestamp: '', label: '', consecutive: false },
+    ];
+    expect([...connectorCards(items, {}).get('reply')!.values()]).toMatchObject([
+      { action: { reference: latest.reference } },
+      { action: { reference: other.reference } },
+    ]);
+  });
+
+  it('rejects legacy or incomplete references, failed calls and receipts from another Home', () => {
+    const action = enablementAction(1, 1);
+    const otherHome = CHAT_HOME_PLACE === 'being-home' ? 'being-home-dev' : 'being-home';
+    const receipt = { _connector_action_v1: action };
+    for (const event of [
+      { summary: summary(1), structuredContent: { _enablement_v1: action.reference } },
+      { summary: summary(2), structuredContent: { _connector_action_v1: { ...action, reference: action.reference.slice(0, 31) } } },
+      { summary: summary(2), structuredContent: receipt, is_error: true },
+      { summary: summary(2, otherHome), structuredContent: receipt },
+    ]) {
+      const entry = act('kit_list_installed tool="feishu.create_calendar_event"');
+      completeToolActivity([entry], { call_id: 'act-1', ...event });
+      expect(entry.connectorActions ?? []).toEqual([]);
+    }
+  });
+});
 
 describe('tool activity identity and details', () => {
   it('shows the recovery action returned by Portal for a failed execution', () => {

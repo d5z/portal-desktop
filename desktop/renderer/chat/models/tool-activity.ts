@@ -1,5 +1,5 @@
 import { connectorImport, isConnectorImportId } from '../../../shared/connector-resources';
-import { CHAT_HOME_PLACE, connectorToolResult } from '../../../shared/chat-connectors';
+import { CHAT_HOME_PLACE, chatConnectorAction, connectorToolResult, type ChatConnectorToolLookup } from '../../../shared/chat-connectors';
 import type { ActivityEntry } from './chat';
 import { localFileReference } from '../../../shared/local-file';
 
@@ -11,7 +11,30 @@ const nonnegative = (value: unknown) => { const n = finite(value); return n !== 
 const callId = (data: Payload) => [data.tool_call_id, data.tool_use_id, data.call_id, data.toolCallId, data.id]
   .find((id): id is string => typeof id === 'string' && id.length > 0);
 const homeActSuccess = /^\[being-home(?:-dev)?\] \[act ✓ 1step completed\]\s+/;
+const connectorActSuccess = /^\[(being-home(?:-dev)?)\] \[act ✓ [1-9]\d*step completed\]\s+/;
 const homeResult = /^\[(being-home(?:-dev)?)\]\s+(?:\[act [^\]\r\n]+\]\s+)?(?=\{)/;
+
+function devToolLookup(command: string): ChatConnectorToolLookup | undefined {
+  const lines = command.split(/\r?\n/).reverse();
+  for (const line of lines) {
+    const parsed = /^(kit_prepare_tool_enablement|kit_list_installed|kit_search_tools)((?:\s+\w+=(?:"[\w.:-]+"|'[\w.:-]+'|[\w.:-]+))+)\s*$/.exec(line.trim());
+    if (!parsed) continue;
+    const [, name, raw] = parsed;
+    const args = [...raw.matchAll(/(\w+)=(?:"([\w.:-]+)"|'([\w.:-]+)'|([\w.:-]+))/g)];
+    const params = new Map(args.map(([, key, double, single, bare]) => [key, double ?? single ?? bare]));
+    if (params.size !== args.length || (params.has('place') && params.get('place') !== 'being-home-dev')) continue;
+    const target = params.get(name === 'kit_prepare_tool_enablement' ? 'export' : name === 'kit_list_installed' ? 'tool' : 'query');
+    if (name === 'kit_prepare_tool_enablement' && (!params.has('component_id') || !params.has('connection_id'))) continue;
+    if (name === 'kit_search_tools' && params.get('effect') !== 'write') continue;
+    const lookup = chatConnectorAction({
+      kind: 'connector_tool_enablement_lookup', installation_id: params.get('installation_id'),
+      component_id: params.get('component_id'), connection_id: params.get('connection_id'),
+      export: target?.replace(/^feishu\./, ''),
+      request_id: crypto.randomUUID(), expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    if (lookup?.kind === 'connector_tool_enablement_lookup') return lookup;
+  }
+}
 
 function jsonObject(text: string): Payload {
   if (!text.trimStart().startsWith('{')) return {};
@@ -90,11 +113,13 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
   if (errorCode === 'connection_reauth_required') {
     entry.error = true; entry.nextAction = '微信授权已失效，请到应用设置重新连接所选账户，再刷新工具。不要自动重发消息。';
   }
-  const connectorName = actCommand ? actCommand.split(/\s/, 1)[0] : name;
+  const connectorNames = name === 'act'
+    ? actCommand.split(/\r?\n/).map(line => line.trim().split(/\s/, 1)[0])
+    : name ? [name] : [];
   if (errorCode === 'feishu_app_scope_required' || [metadata.error, structured.error, output.error].includes('feishu_app_scope_required')) {
     entry.error = true;
     entry.nextAction = '请应用负责人在飞书开放平台开通并发布所需权限。';
-  } else if (connectorName) {
+  } else if (connectorNames.length) {
     const sources = [detail, receiptSummary].flatMap(text => {
       if (!text) return [];
       const origin = /^\[(being-home(?:-dev)?)\]/.exec(text)?.[1];
@@ -103,14 +128,22 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
       return [text.replace(homeResult, '')];
     });
     // Some Streams carry readable content and the compact Home receipt separately.
-    const foreignPlace = place && place !== CHAT_HOME_PLACE;
-    const boundResult = name !== 'act' || sources.length > 0;
+    const structuredHome = structured.place === CHAT_HOME_PLACE;
+    const foreignPlace = [place, structured.place].some(origin =>
+      typeof origin === 'string' && origin !== CHAT_HOME_PLACE);
+    const boundResult = name !== 'act' || structuredHome || sources.length > 0;
     if (!foreignPlace && boundResult) {
-      entry.connectorAction = connectorToolResult(connectorName, [structured, ...sources.map(jsonObject), result, data],
-        sources, entry.error || (name === 'act' && ![detail, receiptSummary].some(text =>
-          text.startsWith('[' + CHAT_HOME_PLACE + ']') && homeActSuccess.test(text))));
+      const successfulAct = [detail, receiptSummary].some(text =>
+        connectorActSuccess.exec(text)?.[1] === CHAT_HOME_PLACE);
+      entry.connectorActions = connectorToolResult(connectorNames, [structured, ...sources.map(jsonObject), result, data],
+        sources, entry.error || (name === 'act' && !structuredHome && !successfulAct));
+      if (!entry.connectorActions.length && !entry.error && !errorCode &&
+          name === 'act' && successfulAct && CHAT_HOME_PLACE === 'being-home-dev') {
+        const lookup = devToolLookup(actCommand);
+        if (lookup) entry.connectorActions = [lookup];
+      }
     }
-    if (entry.connectorAction?.kind === 'reauthorize') {
+    if (entry.connectorActions?.some(action => action.kind === 'reauthorize')) {
       entry.error = true;
       entry.nextAction = '当前飞书账号缺少用户授权。请重新授权后回到聊天，核对原操作结果后再试。';
     }

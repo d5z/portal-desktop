@@ -49,15 +49,22 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
       if (!reply || reply.streaming || !item.end || item.waitingForReply) continue;
       const host = reply;
       const turnId = latestUser >= 0 && i > latestUser && item.outcome !== 'stopped' ? items[latestUser].id : undefined;
-      for (const { connectorAction: action } of item.entries) {
-        if (!action) continue;
+      const actions = item.entries.flatMap(entry => entry.connectorActions ?? []);
+      const containsReceipt = actions.some(action =>
+        action.kind === 'connector_tool_enablement_ref' || action.kind === 'connector_tool_enablement');
+      for (const action of actions) {
+        if (action.kind === 'connector_tool_enablement_lookup') {
+          const latest = actions.findLast(candidate => candidate.kind === 'connector_tool_enablement_lookup' &&
+            candidate.installation_id === action.installation_id && candidate.export === action.export);
+          if (!turnId || containsReceipt || latest !== action) continue;
+        }
         const key = connectorCardKey(action);
         const entries = entriesFor(host.id);
         const saved = entries.get(key);
         if (saved && 'action' in saved && saved.savedRecord) continue;
         if (saved && 'record' in saved && (i <= latestUser || action.kind === 'connect') &&
             ['ready', 'cancelled', 'expired'].includes(saved.record.status)) continue;
-        entries.set(key, { action, turnId: action.kind === 'reauthorize' ? undefined : turnId });
+        entries.set(key, { action, turnId: action.kind === 'reauthorize' || action.kind === 'connector_tool_enablement_lookup' ? undefined : turnId });
       }
     }
   }

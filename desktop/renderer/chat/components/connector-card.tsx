@@ -117,7 +117,12 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     const resolved = new Map<string, ChatConnectorCardState | null | undefined>();
     let ready = true;
     const apply = async ({ key, action }: typeof targets[number]) => {
-      const result = await bridge.connectorCard(read ? toolBindings.current.get(key) ?? action : action, requestedOperation);
+      const binding = toolBindings.current.get(key);
+      if (!read && action.kind === 'connector_tool_enablement_lookup' && !binding) return false;
+      const result = await bridge.connectorCard(
+        read || action.kind === 'connector_tool_enablement_lookup' ? binding ?? action : action,
+        requestedOperation,
+      );
       if (request !== sequence.current) return false;
       if (result?.toolBinding) toolBindings.current.set(key, result.toolBinding);
       resolved.set(key, result);
@@ -135,7 +140,8 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
           const next = new Map(previous);
           for (const [key, result] of resolved) next.set(key, {
             card: result ?? (result === undefined || !isConnection ? previous.get(key)?.card : undefined),
-            failed: result === undefined || (!isConnection && result === null),
+            failed: result === undefined || (!isConnection && result === null &&
+              targets.find(target => target.key === key)?.action.kind !== 'connector_tool_enablement_lookup'),
           });
           return next;
         });

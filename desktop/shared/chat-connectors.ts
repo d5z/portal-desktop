@@ -19,10 +19,19 @@ type ToolReference = {
   kind: 'connector_tool_enablement_ref'; reference: string;
   request_id: string; installation_id: string; expires_at: string; bindingDigest: string;
 };
+export type ChatConnectorToolLookup = {
+  kind: 'connector_tool_enablement_lookup';
+  installation_id: string;
+  request_id: string;
+  expires_at: string;
+  export: string;
+  component_id?: string;
+  connection_id?: string;
+};
 export type ChatConnectorReauthorization = {
   kind: 'reauthorize'; reference: string; releaseId: string; connectionId: string; expires_at: string;
 };
-export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference | ChatConnectorReauthorization;
+export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference | ChatConnectorToolLookup | ChatConnectorReauthorization;
 export type ChatConnectorOperation = 'read' | 'connect' | 'enable' | 'reauthorize';
 export function chatConnectorOperation(action: ChatConnectorAction) {
   return action.kind === 'connect' || action.kind === 'reauthorize' ? action.kind : 'enable';
@@ -89,6 +98,14 @@ function toolReference(reference: unknown): ToolReference | undefined {
 
 export function chatConnectorAction(value: unknown): ChatConnectorAction | undefined {
   const receipt = object(value);
+  if (receipt.kind === 'connector_tool_enablement_lookup') {
+    const { installation_id, request_id, expires_at, component_id, connection_id, export: exportName } = receipt;
+    if (!isId(installation_id) || !isId(request_id) || typeof expires_at !== 'string' ||
+        !Number.isFinite(Date.parse(expires_at)) || typeof exportName !== 'string' || !/^[a-z][a-z0-9_]{0,100}$/.test(exportName)) return;
+    if ((component_id !== undefined || connection_id !== undefined) && (!isId(component_id) || !isId(connection_id))) return;
+    return { kind: receipt.kind, installation_id, request_id, expires_at, export: exportName,
+      component_id: isId(component_id) ? component_id : undefined, connection_id: isId(connection_id) ? connection_id : undefined };
+  }
   if (receipt.kind === 'reauthorize') return reauthorizationReference(receipt.reference);
   if (receipt.kind === 'connector_tool_enablement_ref') return toolReference(receipt.reference);
   if (receipt.kind === 'connect') {
@@ -118,35 +135,35 @@ export function chatConnectorAction(value: unknown): ChatConnectorAction | undef
   };
 }
 
-export function connectorToolResult(name: string, results: readonly unknown[], text: string | readonly string[], failed = false): ChatConnectorAction | undefined {
+export function connectorToolResult(names: readonly string[], results: readonly unknown[], text: readonly string[], failed = false): ChatConnectorAction[] {
   const payloads = results.map(object);
-  const unified = (kind: string) => payloads.map(payload => object(payload._connector_action_v1))
-    .find(action => action.kind === kind)?.reference;
-  // Heart can retain only the first 120 characters of the Home tool result.
+  const actions = payloads.flatMap(payload => {
+    const field = payload._connector_action_v1;
+    return (Array.isArray(field) ? field : [field]).map(object);
+  });
+  const unified = (kind: string) => actions.find(action => action.kind === kind)?.reference;
   const legacy = (field: string) => {
     const prefix = new RegExp(`^\\s*\\{\\s*"${field}"\\s*:\\s*"([^"]+)"`);
-    const sources = typeof text === 'string' ? [text] : text;
     return payloads.find(payload => typeof payload[field] === 'string')?.[field] ??
-      sources.map(source => prefix.exec(source)?.[1]).find(value => value !== undefined);
+      text.map(source => prefix.exec(source)?.[1]).find(value => value !== undefined);
   };
   const reauthorization = reauthorizationReference(unified('reauthorize')) ?? reauthorizationReference(legacy('_reauthorization_v1'));
-  if (reauthorization || failed) return reauthorization;
-  if (name === 'kit_market_search') {
+  const cards: ChatConnectorAction[] = reauthorization ? [reauthorization] : [];
+  if (failed) return cards;
+  if (names.includes('kit_market_search')) {
     const releaseId = [unified('connect'), legacy('_connection_v1')]
       .map(reference => typeof reference === 'string' ? connection.exec(reference)?.[1] : undefined)
       .find(value => value !== undefined);
-    if (releaseId) return { kind: 'connect', releaseId: releaseId.toLowerCase() };
+    if (releaseId) cards.push({ kind: 'connect', releaseId: releaseId.toLowerCase() });
   }
-  if (name === 'kit_prepare_tool_enablement' || name === 'kit_search_tools') {
-    const reference = toolReference(unified('enable_tool'));
-    if (reference) return reference;
-    for (const payload of payloads) {
-      const receipt = name === 'kit_search_tools' ? object(payload.diagnostics).enablement : payload;
-      const action = chatConnectorAction(receipt);
-      if (action?.kind === 'connector_tool_enablement') return action;
-    }
-    return toolReference(legacy('_enablement_v1'));
+  if (!names.some(name => ['kit_prepare_tool_enablement', 'kit_search_tools', 'kit_list_installed'].includes(name))) return cards;
+  const toolActions = new Map<string, ToolReference>();
+  for (const action of actions) {
+    if (action.kind !== 'enable_tool') continue;
+    const reference = toolReference(action.reference);
+    if (reference) toolActions.set(reference.installation_id + '/' + reference.bindingDigest, reference);
   }
+  return [...cards, ...toolActions.values()];
 }
 
 /** Only a reply made entirely of install links can substitute for a tool result. */

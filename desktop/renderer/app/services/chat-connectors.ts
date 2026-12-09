@@ -1,5 +1,5 @@
 import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation, ChatConnectorReauthorization } from '../../../shared/chat-connectors';
-import { matchesHomeHeart, resolveHomeResource, type HomeAppDetail, type HomeConnectorBeingAccess, type HomeConnectorDetail, type HomeConnectorEnableState, type HomeConnectorInstallation, type HomeConnectorTool, type HomeConnectorToolChange, type HomeHeart } from '../../../shared/home';
+import { HOME_DEV, matchesHomeHeart, resolveHomeResource, type HomeAppDetail, type HomeConnectorBeingAccess, type HomeConnectorDetail, type HomeConnectorEnableState, type HomeConnectorInstallation, type HomeConnectorTool, type HomeConnectorToolChange, type HomeHeart } from '../../../shared/home';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import type { AppModel } from '../models/app';
 
@@ -39,6 +39,8 @@ export function matchesReauthorizationIntent(state: HomeConnectorEnableState, id
 export async function runChatConnectorAction(
   app: AppModel, action: ChatConnectorAction, operation: ChatConnectorOperation, current: () => boolean,
 ): Promise<ChatConnectorCardState | null> {
+  const lookup = action.kind === 'connector_tool_enablement_lookup' ? action : undefined;
+  if (lookup && (!HOME_DEV || operation !== 'read' || Date.parse(lookup.expires_at) <= Date.now())) return null;
   const access = app.api.home?.connectorResources;
   const settings = app.snapshot?.settings;
   const home = app.homeState;
@@ -118,6 +120,11 @@ export async function runChatConnectorAction(
     }));
     const matching = matches.filter(item => item !== undefined);
     if (matching.length === 1) tool = matching[0];
+  } else if (action.kind === 'connector_tool_enablement_lookup') {
+    const matches = tools.filter(item =>
+      item.action === 'feishu.' + action.export && item.export === action.export &&
+      (!action.component_id || item.component_id === action.component_id && item.connection_id === action.connection_id));
+    if (matches.length === 1 && matches[0].account_authorized && !matches[0].enabled) tool = matches[0];
   } else {
     if (beingAccess.being_profile_id !== action.being_profile_id) return null;
     tool = authorized.find(item => item.component_id === action.component_id && item.connection_id === action.connection_id &&
@@ -130,6 +137,7 @@ export async function runChatConnectorAction(
     get<HomeAppDetail>('app-catalog/' + releaseId).catch(() => undefined),
   ]);
   const appInfo = listing?.kind === 'cloud_connector' && listing.app.release_id === installation.root_release_id ? listing.app : undefined;
+  if (lookup && !appInfo?.account_providers.includes('feishu')) return null;
   const icon = appInfo?.icon_url || connector.icon_url;
   const catalogEntry = (await chatConnectorIcons(app).catch(() => [])).find(entry => entry.releaseId === installation.root_release_id);
   const iconURL = catalogEntry?.iconURL ?? (icon ? resolveHomeResource(icon).href : undefined);
@@ -137,7 +145,7 @@ export async function runChatConnectorAction(
   if (!account?.usable || account.grant_revoked || !account.installation_ids.includes(action.installation_id)) return null;
 
   const skill = connector.skills.find(item => item.export === tool.export);
-  const toolBinding: ChatConnectorCardState['toolBinding'] = action.kind === 'connector_tool_enablement_ref' ? {
+  const toolBinding: ChatConnectorCardState['toolBinding'] = action.kind === 'connector_tool_enablement_ref' || lookup ? {
     kind: 'connector_tool_enablement', version: 1, status: 'confirmation_required',
     installation_id: action.installation_id, request_id: action.request_id, expires_at: action.expires_at,
     being_profile_id: beingAccess.being_profile_id, component_id: tool.component_id, connection_id: tool.connection_id,
