@@ -17,6 +17,18 @@ it('compares semantic versions and constructs release links from the trusted rep
 });
 
 it.each([
+  ['0.1.18-test', 'v0.1.18', 'available'],
+  ['0.1.18-test.2', 'v0.1.18', 'available'],
+  ['0.1.18-test', 'v0.1.19', 'available'],
+  ['0.1.18-test', 'v0.1.17', 'current'],
+  ['0.1.18', 'v0.1.18', 'current'],
+])('compares installed %s with stable %s and reports %s', async (version, tag, phase) => {
+  const checker = new UpdateChecker(version, 'd5z/portal-desktop', (async () => Response.json(release(tag))) as typeof fetch,
+    undefined, 'darwin', 'arm64');
+  expect(await checker.check()).toMatchObject({ phase, currentVersion: version, latestVersion: tag.slice(1) });
+});
+
+it.each([
   ['timeout', () => { throw new DOMException('deadline', 'TimeoutError'); }, '超时'],
   ['network', () => { throw new TypeError('net::ERR_NETWORK_CHANGED'); }, '网络或代理'],
   ['rate limit', () => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }), '限流'],
@@ -48,8 +60,9 @@ it('handles private/missing releases without claiming that the installed version
   const checker = new UpdateChecker('0.1.1', 'd5z/portal-desktop', (async () => new Response('', { status: 404 })) as typeof fetch);
   expect((await checker.check()).phase).toBe('unavailable');
 });
-it('ignores older, incomplete and prerelease releases and bounds metadata', async () => {
-  for (const metadata of [release('v0.1.0'), { ...release(), assets: [] }, { ...release(), prerelease: true }, { ...release(), body: 'x'.repeat(260000) }]) {
+it('ignores older, incomplete, test and prerelease releases and bounds metadata', async () => {
+  for (const metadata of [release('v0.1.0'), { ...release(), assets: [] }, release('v0.1.19-test'),
+    { ...release(), prerelease: true }, { ...release(), body: 'x'.repeat(260000) }]) {
     const checker = new UpdateChecker('0.1.1', 'd5z/portal-desktop', (async () => Response.json(metadata)) as typeof fetch);
     expect((await checker.check()).phase).toBe(metadata.tag_name === 'v0.1.0' ? 'current' : 'unavailable');
   }
