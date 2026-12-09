@@ -973,13 +973,13 @@ export function ChatView({
                     !!item.sourceMessageIds?.includes(entry.id))?.historySeq
                 : item.historySeq
               : undefined;
-            const groups = new Map<string, { entries: { key: string; action: import('../../../shared/chat-connectors').ChatConnectorAction }[]; turnId?: string }>();
+            const groups = new Map<string, { entries: { key: string; action: import('../../../shared/chat-connectors').ChatConnectorAction; savedRecord?: import('../../../shared/chat-connectors').ChatConnectorRecord }[]; turnId?: string }>();
             const records = [];
             for (const [key, entry] of connectorEntries ?? []) {
               if ('record' in entry) { records.push(entry.record); continue; }
               const groupKey = entry.action.kind === 'connect' || entry.action.kind === 'reauthorize' ? key : `tools:${entry.turnId ?? ''}`;
               const group = groups.get(groupKey);
-              const action = { key, action: entry.action };
+              const action = { key, action: entry.action, savedRecord: entry.savedRecord };
               if (group) group.entries.push(action);
               else groups.set(groupKey, { entries: [action], turnId: entry.turnId });
             }

@@ -59,7 +59,7 @@ export function ConnectorRecord({ record, bridge }: { record: ChatConnectorRecor
     description={record.appDescription} status={status} ready={record.status === 'ready'} />;
 }
 
-type CardEntry = { action: ChatConnectorAction; key: string };
+type CardEntry = { action: ChatConnectorAction; key: string; savedRecord?: ChatConnectorRecord };
 type CardResult = { card?: ChatConnectorCardState; failed: boolean };
 
 export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue, continueDisabled, historySeq, onRecord }: {
@@ -147,7 +147,10 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   });
   useEffect(() => { remember(); }, [results, cancelled, historySeq, nextExpiry]);
 
-  if (!cards.some(item => item.card) && (isConnection || !failed)) return null;
+  if (!cards.some(item => item.card) && (isConnection || !failed)) {
+    const savedRecord = entries[0].savedRecord;
+    return savedRecord ? <ConnectorRecord record={savedRecord} bridge={bridge} /> : null;
+  }
   const status = (item: typeof cards[number]) => {
     const { card } = item;
     if (cancelled && card?.status === 'available') return '已暂缓。';

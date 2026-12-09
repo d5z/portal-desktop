@@ -1,4 +1,4 @@
-import { connectorInstallReply, type ChatConnectorAction, type ChatConnectorRecord } from '../../../shared/chat-connectors';
+import { chatConnectorAction, connectorInstallReply, type ChatConnectorAction, type ChatConnectorRecord } from '../../../shared/chat-connectors';
 import type { ChatItem, Message } from './chat';
 import { inCurrentScene, type MessageScene } from './scenes';
 
@@ -8,7 +8,7 @@ export function connectorCardKey(action: ChatConnectorAction) {
   return 'enable:' + action.request_id;
 }
 
-type ConnectorEntry = { action: ChatConnectorAction; turnId?: string } | { record: ChatConnectorRecord };
+type ConnectorEntry = { action: ChatConnectorAction; turnId?: string; savedRecord?: ChatConnectorRecord } | { record: ChatConnectorRecord };
 
 export function connectorCards(items: ChatItem[], scene: MessageScene) {
   const cards = new Map<string, Map<string, ConnectorEntry>>();
@@ -24,7 +24,12 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
     if (item.kind === 'message' && item.role === 'user') {
       replies.delete(item.sceneId);
     } else if (item.kind === 'message' && item.role === 'being') {
-      for (const record of item.connectorRecords ?? []) entriesFor(item.id).set(record.key, { record });
+      for (const record of item.connectorRecords ?? []) {
+        const action = record.kind === 'connect' && record.key.startsWith('connect:') &&
+          (record.status === 'available' || record.status === 'connecting') && inCurrentScene(item, scene)
+          ? chatConnectorAction({ kind: 'connect', releaseId: record.key.slice('connect:'.length) }) : undefined;
+        entriesFor(item.id).set(record.key, action ? { action, savedRecord: record } : { record });
+      }
       if (item.interim || item.persistedFrom === 'partial' || !item.text.trim()) continue;
       if (!replies.has(item.sceneId)) replies.set(item.sceneId, item);
       if (item.streaming || !inCurrentScene(item, scene)) continue;
@@ -32,7 +37,7 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
       if (action) {
         const key = connectorCardKey(action);
         const entries = entriesFor(item.id);
-        if (i > latestUser || !entries.has(key)) entries.set(key, { action });
+        if (!entries.has(key)) entries.set(key, { action });
       }
     }
     if (item.kind === 'run' && !item.autonomousOrigin && inCurrentScene(item, scene)) {
@@ -45,7 +50,9 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
         const key = connectorCardKey(action);
         const entries = entriesFor(host.id);
         const saved = entries.get(key);
-        if (i <= latestUser && saved && 'record' in saved && ['ready', 'cancelled', 'expired'].includes(saved.record.status)) continue;
+        if (saved && 'action' in saved && saved.savedRecord) continue;
+        if (saved && 'record' in saved && (i <= latestUser || action.kind === 'connect') &&
+            ['ready', 'cancelled', 'expired'].includes(saved.record.status)) continue;
         entries.set(key, { action, turnId: action.kind === 'reauthorize' ? undefined : turnId });
       }
     }
