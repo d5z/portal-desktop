@@ -27,10 +27,7 @@ if (isTest) {
   const runUrl = `${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}`;
   const available = packages.map(({ artifact }) => artifacts.find(item =>
     item.name === `test-build-${tag}-${artifact}` && !item.expired));
-  if (available.some(artifact => !artifact)) {
-    console.log('::notice::Test changelog skipped because an installer or ZIP artifact is missing.');
-    process.exit(0);
-  }
+  if (available.some(artifact => !artifact)) throw new Error('Test changelog requires all six installer and ZIP artifacts');
   notes = await readFile('desktop/RELEASE_NOTES.md', 'utf8');
   downloads = available.map((artifact, index) => `- [${packages[index].label}](${runUrl}/artifacts/${artifact.id})`);
   downloadNote = `下载需登录 GitHub 并拥有仓库读取权限。Actions 产物保留 30 天，下载后需解压。查看 [Actions 构建](${runUrl})。`;

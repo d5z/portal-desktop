@@ -284,7 +284,7 @@ jobs:
           gh release edit "$RELEASE_TAG" --draft=false --latest
   changelog:
     needs: [preflight, build, publish]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.preflight.outputs.publish == 'false' || needs.publish.result == 'success') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.outputs.publish == 'false' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
