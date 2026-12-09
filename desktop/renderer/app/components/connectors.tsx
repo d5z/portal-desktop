@@ -7,8 +7,9 @@ import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   HomeConnectorAccount, HomeConnectorBeingAccess, HomeConnectorCatalogItem, HomeConnectorDetail, HomeConnectorEnableState,
-  HomeConnectorInstallation, HomeConnectorPreview, HomeConnectorTool, HomeLocalKitDetail,
+  HomeConnectorEnableAll, HomeConnectorInstallation, HomeConnectorPreview, HomeConnectorTool, HomeLocalKitDetail,
 } from '../../../shared/home';
+import type { ConnectorContext } from '../../../shared/connector-resources';
 import type { AppModel, ChatReauthorizationIntent, ChatReauthorizationTarget } from '../models/app';
 import { matchesReauthorizationIntent } from '../services/chat-connectors';
 import type { KitTool, LocalKit } from '../../../shared/types';
@@ -84,6 +85,9 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const [flow, setFlow] = useState<HomeConnectorEnableState>();
   const [tools, setTools] = useState<HomeConnectorTool[]>();
   const [toolBusy, setToolBusy] = useState<Set<string>>(new Set());
+  const [enablingAll, setEnablingAll] = useState(false);
+  const enablingTools = useRef(false);
+  const pendingToolBatch = useRef<{ context: ConnectorContext; installationId: string; accountId: string; input: HomeConnectorEnableAll } | undefined>(undefined);
   const [installationAccess, setBeingAccess] = useState<{ installationId: string; access: HomeConnectorBeingAccess }>();
   const [method, setMethod] = useState<string>();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -194,6 +198,9 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const activeAccount = detail?.accounts.find(account => account.id === accountId);
   const activeInstallation = accountInstallation(activeAccount, installations);
   const activeInstallationId = activeInstallation?.id;
+  const canEnableAll = !!resources && !!activeAccount?.usable && activeInstallation?.desired_state === 'enabled' &&
+    toolsInstallation.current === activeInstallationId && toolsAccount.current === accountId &&
+    tools?.some(tool => tool.connection_id === accountId && !tool.enabled && tool.account_authorized);
   const beingAccess = installationAccess?.installationId === activeInstallationId ? installationAccess?.access : undefined;
   useEffect(() => {
     if (!town.prepareBusy && !town.plan) setPreparingSourceId(undefined);
@@ -652,8 +659,78 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     }
   };
 
+  const enableAllTools = async () => {
+    if (!resources || !canEnableAll || !activeInstallationId || !accountId || !tools || toolsLoading ||
+        toolBusy.size || enablingTools.current) return;
+    const request = toolRequest.current;
+    const view = navigation.current;
+    const session = model.homeState?.sessionVersion;
+    const sameAccount = () => view === navigation.current && model.homeState?.sessionVersion === session &&
+      page.current && preferredAccounts.current.get(page.current.release_id) === accountId;
+    const current = () => request === toolRequest.current && sameAccount();
+    enablingTools.current = true;
+    setEnablingAll(true);
+    setToolsError('');
+    let submitting = false;
+    try {
+      const context = await resources.context();
+      if (!current()) return;
+      const previous = pendingToolBatch.current;
+      const replay = previous && previous.installationId === activeInstallationId && previous.accountId === accountId &&
+        previous.context.session === context.session && previous.context.account === context.account && previous.context.endpoint === context.endpoint;
+      const path = '/v1/me/kit-installations/' + encodeURIComponent(activeInstallationId) + '/connector-tools';
+      let snapshot = tools;
+      let input: HomeConnectorEnableAll;
+      if (replay) {
+        input = previous.input;
+      } else {
+        snapshot = await resources.request<HomeConnectorTool[]>(context, path);
+        if (!current()) return;
+        const cached = toolsCache.current.get(activeInstallationId);
+        if (cached) toolsCache.current.set(activeInstallationId, { ...cached, tools: snapshot });
+        setTools(snapshot);
+        const candidates = snapshot.filter(tool => tool.connection_id === accountId && !tool.enabled && tool.account_authorized);
+        if (!candidates.length) return;
+        const writes = candidates.filter(tool => !tool.read_only).length;
+        if (writes && !window.confirm(`即将开启 ${candidates.length} 项工具，其中 ${writes} 项可修改第三方数据。确认开启吗？`)) return;
+        input = { tools: candidates.map(tool => ({
+          component_id: tool.component_id, connection_id: tool.connection_id, export: tool.export,
+          contract_digest: tool.contract_digest, request_id: crypto.randomUUID(), expected_revision: tool.revision,
+          enabled: true, confirm_write: !tool.read_only,
+        })) };
+      }
+      pendingToolBatch.current = { context, installationId: activeInstallationId, accountId, input };
+      submitting = true;
+      const updated = await resources.request<HomeConnectorTool[]>(context, path + '/enable-all', 'POST', input);
+      pendingToolBatch.current = undefined;
+      if (!current()) {
+        toolsCache.current.delete(activeInstallationId);
+        return;
+      }
+      const updates = new Map(updated.map(tool => [toolKey(tool), tool]));
+      const next = snapshot.map(tool => updates.get(toolKey(tool)) ?? tool);
+      const cached = toolsCache.current.get(activeInstallationId);
+      if (cached) toolsCache.current.set(activeInstallationId, { ...cached, tools: next });
+      setTools(next);
+    } catch (error) {
+      const status = (error as { status?: number } | undefined)?.status;
+      if (submitting && status && status < 500) pendingToolBatch.current = undefined;
+      if (submitting) toolsCache.current.delete(activeInstallationId);
+      if (current()) {
+        const message = status === 409 ? '工具状态已变化，请核对最新权限后重试。'
+          : status === 403 ? '当前 Home 账号没有开启这些工具所需的权限。'
+          : publicErrorMessage(error, '无法全部开启工具。');
+        if (submitting) await loadTools(activeInstallationId, true);
+        if (sameAccount()) setToolsError(message);
+      }
+    } finally {
+      enablingTools.current = false;
+      setEnablingAll(false);
+    }
+  };
+
   const toggleTool = async (installationId: string, tool: HomeConnectorTool, enabled: boolean) => {
-    if (!api) return;
+    if (!api || enablingTools.current) return;
     if (enabled && !tool.read_only && !window.confirm('该工具包含写操作，确认启用吗？')) return;
     const request = toolRequest.current;
     const currentPage = navigation.current;
@@ -852,7 +929,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       {!detail && <div className="connector-detail-heading"><h3>{selected.name}</h3></div>}
       {!detail && !busy && <button type="button" onClick={() => void openKit(selected)}>重试</button>}
       {pairingPanel}
-      {detail && <ConnectorDetailView kit={selected} detail={detail} autoChannel={autoChannel} localKit={localInstalled(selected)} localDetail={localDetail} localKitsReady={localKitsReady} localKitsError={localKitsError} localInstallAvailable={catalogEnabled && selected.availability === 'listed' && Boolean(localDetail?.bundle)} localPreparing={town.prepareBusy} onInstallLocal={() => installLocal(selected)} onDeleteLocal={localKit => model.town.requestDeleteKit(localKit)} installations={installations} accountId={accountId} onAccount={account => { setQRTarget(undefined); chooseAccount(account); }} preview={preview} flow={flow} method={method} values={values} adopt={adopt} busy={busy || Boolean(qrTarget)} toolBusy={toolBusy} toolToggleRef={toolToggleRef} onConnect={(account, method) => void connect(selected, account, method)} onValue={(name, value) => setValues(current => ({ ...current, [name]: value }))} onAdopt={setAdopt} onConfirm={() => void confirmConnection()} onAdvance={() => void advance()} onCancel={() => void cancelAuthorization()} onOpenAuthorization={() => void openAuthorization()} beingAccess={beingAccess} onRestoreConnection={restoreConnection} tools={tools} toolsLoading={toolsLoading} toolsError={toolsError} onLoadTools={loadTools} removalPending={Boolean(removals.current.get(selected.release_id)?.size)} onRemove={account => requestDisconnect(selected, account)} onDisconnect={() => requestDisconnect(selected)} />}
+      {detail && <ConnectorDetailView kit={selected} detail={detail} autoChannel={autoChannel} localKit={localInstalled(selected)} localDetail={localDetail} localKitsReady={localKitsReady} localKitsError={localKitsError} localInstallAvailable={catalogEnabled && selected.availability === 'listed' && Boolean(localDetail?.bundle)} localPreparing={town.prepareBusy} onInstallLocal={() => installLocal(selected)} onDeleteLocal={localKit => model.town.requestDeleteKit(localKit)} installations={installations} accountId={accountId} onAccount={account => { setQRTarget(undefined); chooseAccount(account); }} preview={preview} flow={flow} method={method} values={values} adopt={adopt} busy={busy || Boolean(qrTarget)} toolBusy={toolBusy} toolToggleRef={toolToggleRef} onConnect={(account, method) => void connect(selected, account, method)} onValue={(name, value) => setValues(current => ({ ...current, [name]: value }))} onAdopt={setAdopt} onConfirm={() => void confirmConnection()} onAdvance={() => void advance()} onCancel={() => void cancelAuthorization()} onOpenAuthorization={() => void openAuthorization()} beingAccess={beingAccess} onRestoreConnection={restoreConnection} tools={tools} toolsLoading={toolsLoading} toolsError={toolsError} enablingAll={enablingAll} onEnableAll={canEnableAll ? enableAllTools : undefined} onLoadTools={loadTools} removalPending={Boolean(removals.current.get(selected.release_id)?.size)} onRemove={account => requestDisconnect(selected, account)} onDisconnect={() => requestDisconnect(selected)} />}
     </> : catalogLoading && !catalog.length ? null : <>
       {installedKits.length > 0 && <ConnectorGroup title={`已添加（${installedKits.length}）`} kits={installedKits} connected pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
       {usedKits.length > 0 && <ConnectorGroup title={`使用过（${usedKits.length}）`} kits={usedKits} pendingConnection={pendingConnection} localKits={localKits} localKitsReady={localKitsReady} prepareBusy={town.prepareBusy || Boolean(town.plan)} preparingSourceId={preparingSourceId} onOpen={openKit} onConnect={connect} onInstallLocal={installLocal} />}
@@ -939,12 +1016,12 @@ function ConnectorToolList<T>({ tools, searchText, renderTool, declared }: {
   </>;
 }
 
-function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, localKitsReady, localKitsError, localInstallAvailable, localPreparing, onInstallLocal, onDeleteLocal, installations, accountId, onAccount, preview, flow, method, values, adopt, busy, toolBusy, toolToggleRef, onConnect, onValue, onAdopt, onConfirm, onAdvance, onCancel, onOpenAuthorization, beingAccess, onRestoreConnection, tools, toolsLoading, toolsError, onLoadTools, removalPending, onRemove, onDisconnect }: {
+function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, localKitsReady, localKitsError, localInstallAvailable, localPreparing, onInstallLocal, onDeleteLocal, installations, accountId, onAccount, preview, flow, method, values, adopt, busy, toolBusy, toolToggleRef, onConnect, onValue, onAdopt, onConfirm, onAdvance, onCancel, onOpenAuthorization, beingAccess, onRestoreConnection, tools, toolsLoading, toolsError, enablingAll, onEnableAll, onLoadTools, removalPending, onRemove, onDisconnect }: {
   kit: HomeConnectorCatalogItem; detail: HomeConnectorDetail; autoChannel?: ReactNode; localKit?: LocalKit; localDetail?: HomeLocalKitDetail; localKitsReady: boolean; localKitsError: string; localInstallAvailable: boolean; localPreparing: boolean; onInstallLocal: () => void; onDeleteLocal: (kit: LocalKit) => void; installations: HomeConnectorInstallation[]; accountId?: string; onAccount: (account: HomeConnectorAccount) => void;
   preview?: HomeConnectorPreview; flow?: HomeConnectorEnableState; method?: string; values: Record<string, string>; adopt: boolean; busy: boolean; toolBusy: Set<string>; toolToggleRef: { current: ToggleTool };
   onConnect: (account?: HomeConnectorAccount, method?: string) => void; onValue: (name: string, value: string) => void; onAdopt: (value: boolean) => void;
   onConfirm: () => void; onAdvance: () => void; onCancel: () => void; onOpenAuthorization: () => void;
-  beingAccess?: HomeConnectorBeingAccess; onRestoreConnection: (id: string) => void; tools?: HomeConnectorTool[]; toolsLoading: boolean; toolsError: string;
+  beingAccess?: HomeConnectorBeingAccess; onRestoreConnection: (id: string) => void; tools?: HomeConnectorTool[]; toolsLoading: boolean; toolsError: string; enablingAll: boolean; onEnableAll?: () => void;
   onLoadTools: (id: string, force?: boolean) => void; removalPending: boolean; onRemove: (account: HomeConnectorAccount) => void; onDisconnect: () => void;
 }) {
   const [toolsExpanded, setToolsExpanded] = useState(false);
@@ -1022,7 +1099,13 @@ function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, 
     {credentialPreview && <div className="connector-preview"><p>连接成功后，工具会自动准备就绪。</p>{credentialPreview.requires_adoption && <p>接管后，此账号的旧工具入口会停用。</p>}<details open><summary>权限与工具范围</summary><p>初始只读工具：{credentialPreview.read_actions.join('、') || '无'}</p><p>需要明确开启的写工具：{credentialPreview.write_actions.join('、') || '无'}</p><p>第三方授权范围：{credentialPreview.scopes.join('、') || '无额外声明'}</p>{credentialPreview.permission_notes.map(note => <pre key={note}>{note}</pre>)}</details>{fields.map(field => <label className="connector-field" key={field.name}><span>{field.label || field.name}{field.required ? ' *' : ''}</span><input type={field.secret ? 'password' : field.type === 'number' ? 'number' : 'text'} required={field.required} disabled={busy} placeholder={field.placeholder || undefined} autoComplete="off" value={values[field.name] || ''} onChange={event => onValue(field.name, event.target.value)} /><small>{field.description}</small></label>)}{credentialPreview.requires_adoption && <label className="connector-adopt"><input type="checkbox" disabled={busy} checked={adopt} onChange={event => onAdopt(event.target.checked)} />接管并启用</label>}<div className="connector-action-row"><button className="primary" type="button" disabled={busy || credentialPreview.requires_adoption && !adopt || fields.some(field => field.required && !values[field.name]?.trim())} onClick={onConfirm}>连接并启用</button><button type="button" disabled={busy} onClick={onCancel}>取消授权</button></div></div>}
     {!preview && flow && (!account || flow.connection_id === account.id || !detail.accounts.some(item => item.id === flow.connection_id)) && <div className="connector-flow"><p className={flowError ? 'form-error' : undefined} role={flowError ? 'alert' : 'status'}>{statusLabel(flow.status)}</p>{pendingStatuses.includes(flow.status) && <div className="connector-action-row"><button type="button" onClick={onAdvance} disabled={busy}>刷新状态</button>{flow.status === 'awaiting_account' && flow.authorization_url && <button type="button" onClick={onOpenAuthorization} disabled={busy}>继续授权</button>}{!flow.installation_id && <button type="button" onClick={onCancel} disabled={busy}>取消授权</button>}</div>}</div>}
     {connected && installationId && <section className="connector-tools-section" aria-label="工具">
-      <div className="connector-section-heading"><h4>工具</h4><button type="button" className="connector-refresh" aria-label="刷新工具" onClick={() => onLoadTools(installationId, true)} disabled={busy || toolsLoading}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button></div>
+      <div className="connector-section-heading">
+        <h4>工具</h4>
+        <div className="connector-action-row">
+          {(onEnableAll || enablingAll) && <button type="button" disabled={busy || toolsLoading || enablingAll || toolBusy.size > 0} onClick={onEnableAll}>{enablingAll ? '正在开启…' : '全部开启'}</button>}
+          <button type="button" className="connector-refresh" aria-label="刷新工具" onClick={() => onLoadTools(installationId, true)} disabled={busy || toolsLoading || enablingAll}><Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" /></button>
+        </div>
+      </div>
       {!account?.usable && <p className="field-help">账号授权已失效，请重新连接。工具偏好已保留。</p>}
       {installation && installation.desired_state !== 'enabled' && <p className="field-help" role="status">连接已停用，请在账号旁重新连接。</p>}
       <div className="connector-tools"><button className="connector-tools-toggle" type="button" aria-expanded={toolsExpanded} onClick={() => setToolsExpanded(value => !value)}><span className={!tools && !toolsLoading ? 'form-error' : undefined}>{tools ? `已启用 ${tools.filter(tool => tool.enabled).length}/${tools.length} 个` : toolsLoading ? '加载中…' : '加载失败'}</span><Icon className="connector-line-icon" name="chevron-down" aria-hidden="true" style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }} /></button>
@@ -1030,7 +1113,7 @@ function ConnectorDetailView({ kit, detail, autoChannel, localKit, localDetail, 
         {toolsExpanded && tools?.some(tool => tool.enabled && !tool.available) && <p className="field-help">部分已启用的工具暂不可用，请检查账号连接和运行状态。</p>}
         {toolsExpanded && tools && tools.length > 0 && <ConnectorToolList key={installationId} tools={tools}
           searchText={tool => `${tool.action} ${tool.export} ${tool.description}`}
-          renderTool={tool => <ConnectorToolRow key={toolKey(tool)} installationId={installationId} tool={tool} disabled={busy || toolBusy.has(toolKey(tool)) || !tool.enabled && !tool.account_authorized} onToggle={toolToggleRef} />} />}
+          renderTool={tool => <ConnectorToolRow key={toolKey(tool)} installationId={installationId} tool={tool} disabled={busy || enablingAll || toolBusy.has(toolKey(tool)) || !tool.enabled && !tool.account_authorized} onToggle={toolToggleRef} />} />}
       </div>
     </section>}
     <section className="connector-info-section"><h4 className="connector-apps-heading">应用 <span>1</span></h4><div className="connector-app-summary"><span>{kit.name}</span><small>连接器</small></div></section>

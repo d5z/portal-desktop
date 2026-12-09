@@ -153,6 +153,7 @@ export interface HomeConnectorToolChange {
   component_id: string; connection_id: string; export: string; contract_digest: string;
   request_id: string; expected_revision: number; being_profile_id?: string; enabled: boolean; confirm_write: boolean;
 }
+export interface HomeConnectorEnableAll { tools: (Omit<HomeConnectorToolChange, 'being_profile_id' | 'enabled'> & { enabled: true })[] }
 export const CONNECTOR_NETWORK_METHODS = {
   'app-detail': 'GET', 'local-kit-bundle': 'GET',
   catalog: 'GET', 'legacy-catalog': 'GET', 'local-kit-history': 'GET', 'report-local-kit-history': 'POST', installations: 'GET', installation: 'GET', detail: 'GET',

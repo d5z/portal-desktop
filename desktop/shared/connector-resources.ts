@@ -59,6 +59,7 @@ export function connectorResourceMethods(path: string): readonly string[] | unde
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+$/.test(path)) return ['GET'];
   if (/^\/v1\/me\/kit-releases\/[^\/]+\/connector-preview$/.test(path)) return ['POST'];
   if (/^\/v1\/me\/kit-installations\/[^\/]+$/.test(path)) return ['GET'];
+  if (/^\/v1\/me\/kit-installations\/[^/]+\/connector-tools\/enable-all$/.test(path)) return ['POST'];
   if (/^\/v1\/me\/kit-installations\/[^/]+\/connector-tools$/.test(path)) return ['GET', 'PUT'];
   if (/^\/v1\/me\/(?:heart|app-catalog\/[^/]+|kit-installations\/[^/]+\/being-access|kit-releases\/[^/]+\/connector)$/.test(path)) return ['GET'];
   if (path === '/v1\/me\/files/download-reference') return ['POST'];

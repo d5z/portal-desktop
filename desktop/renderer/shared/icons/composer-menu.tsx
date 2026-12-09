@@ -1,10 +1,10 @@
 import { Icon } from './icon';
 
-export type ComposerMenuIconKind = 'file' | 'ui' | 'image' | 'doc' | 'computer' | 'subagent' | 'work' | 'example';
+export type ComposerMenuIconKind = 'file' | 'ui' | 'image' | 'doc' | 'computer' | 'subagent' | 'work' | 'connector' | 'example';
 const chatIcons = {
   file: 'chat-upload', ui: 'chat-spark', image: 'chat-image', doc: 'chat-file',
-  computer: 'chat-screen', subagent: 'chat-agent', work: 'rail-work', example: 'composer-example',
+  computer: 'chat-screen', subagent: 'chat-agent', work: 'rail-work', connector: 'lucide-layout-grid', example: 'composer-example',
 } as const;
 export function ComposerMenuIcon({ kind, chat = false }: { kind: ComposerMenuIconKind; chat?: boolean }) {
-  return <span className="composer-menu-icon" data-kind={kind} aria-hidden="true"><Icon name={chat || kind === 'work' ? chatIcons[kind] : `composer-${kind}`} width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></span>;
+  return <span className="composer-menu-icon" data-kind={kind} aria-hidden="true"><Icon name={chat || kind === 'work' || kind === 'connector' ? chatIcons[kind] : `composer-${kind}`} width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></span>;
 }

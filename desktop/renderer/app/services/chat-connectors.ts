@@ -41,13 +41,20 @@ export async function runChatConnectorAction(
 ): Promise<ChatConnectorCardState | null> {
   const access = app.api.home?.connectorResources;
   const settings = app.snapshot?.settings;
-  if (!access || !settings?.hasToken) return null;
+  const home = app.homeState;
+  if (!access || (!settings?.hasToken && home?.desktopAccess !== 'home')) return null;
   const resources = homeConnectorResources(access);
   const context = await resources.context();
-  if (!context.account || context.endpoint !== settings.endpoint || !current()) return null;
+  const homeChat = home?.desktopAccess === 'home';
+  if (!context.account || !current() || (homeChat
+    ? context.account !== home.accountId || context.session !== home.sessionVersion
+    : context.endpoint !== settings?.endpoint)) return null;
   const get = <T>(path: string) => resources.request<T>(context, '/v1/me/' + path);
   const heart = await get<HomeHeart>('heart');
-  if (!matchesHomeHeart(settings, heart) || !current()) return null;
+  const matchingBeing = homeChat
+    ? heart.configured && !heart.conflicted && !!home.chatBeingId
+    : matchesHomeHeart(settings ?? null, heart);
+  if (!matchingBeing || !current()) return null;
 
   if (action.kind === 'connect' || action.kind === 'reauthorize') {
     const detail = await get<HomeAppDetail>('app-catalog/' + action.releaseId);
