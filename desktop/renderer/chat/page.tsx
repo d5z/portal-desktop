@@ -66,7 +66,7 @@ import {
 import { inCurrentScene, isGlobalBeingMessage, sceneItems, sceneName, type HistoryScope } from "./models/scenes";
 import { useModel } from "../shared/hooks/use-model";
 import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
-import { CodeClipboard, isImageOnlyMarkdown, markdownText, WorkTaskTitles } from "../shared/components/markdown";
+import { CodeClipboard, isImageOnlyMarkdown, WorkTaskTitles } from "../shared/components/markdown";
 import { type ComposerHandle } from "../shared/components/rich-composer";
 import { ChatComposer } from "./components/composer";
 import { FloatingComposer, useFloatingComposer, type FloatingActivity } from './components/floating-composer';

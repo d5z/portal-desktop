@@ -66,6 +66,7 @@ export function useChatBridge(
       revision: new URL(frame.current?.src || 'https://invalid').searchParams.get('revision') });
   }, [app, frame, app.snapshot?.settings.permissionMode, app.permissionSettingsOpen, app.chatSource]);
   useEffect(() => {
+    if (app.usesHome) return;
     let disposed = false;
     const forward = (snapshot: import('../../../shared/types').SceneTaskSnapshot) => {
       if (!disposed && snapshot.endpoint === app.snapshot?.settings.endpoint) app.post({ type: 'beings:scene-tasks', ...snapshot,
@@ -80,7 +81,7 @@ export function useChatBridge(
   }, [app, frame, app.snapshot?.settings.endpoint, app.snapshot?.settings.portalConfigPath, app.snapshot?.portal.phase, app.snapshot?.portal.pid, app.chatSource, app.snapshot?.chatSessions?.map(scene => scene.scene_id).join('|')]);
   useEffect(() => {
     const sceneId = app.snapshot?.chatScene?.scene_id, endpoint = app.work.endpoint;
-    if (!app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
+    if (app.usesHome || !app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
     let sequence = 0;
     const refresh = async () => {
@@ -147,6 +148,10 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:home-chat-conflict') {
+        if (app.homeChat) void app.home.refresh();
+        return;
+      }
       if (message.type === 'beings:chat-connector-icons') {
         const source = target.src;
         const session = app.homeState?.sessionVersion;
@@ -160,6 +165,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:chat-connector' && typeof message.id === 'string' && message.id.length <= 64) {
+        if (app.usesHome) return;
         const action = chatConnectorAction(message.action);
         const operation = message.operation;
         if (!action || (operation !== 'read' && operation !== chatConnectorOperation(action))) return;
@@ -407,7 +413,7 @@ export function useChatBridge(
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
         if (message.view === 'work') app.openWork(message.id, true, message.resultId);
         else app.navigate(message.view, message.id);
-        if (message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
+        if ("fromFloatingComposer" in message && message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
         return;
       }
       if (message.type === "beings:search-index") {

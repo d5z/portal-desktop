@@ -510,7 +510,7 @@ export class AppModel extends Store {
   };
   applySnapshot(next: Snapshot, reload = false) {
     if (this.homeOnly) next = { ...next, settings: { ...next.settings, endpoint: '', being: '', hasToken: false },
-      portal: { phase: 'stopped', logs: [] }, background: undefined, chatScene: undefined, chatSessions: [] };
+      portal: { phase: 'stopped', message: '', logs: [] }, background: undefined, chatScene: undefined, chatSessions: [] };
     const homeScope = this.homeChatScope;
     this.work.configure(next.settings.endpoint);
     const sameBeing = Boolean(this.chatSource &&
