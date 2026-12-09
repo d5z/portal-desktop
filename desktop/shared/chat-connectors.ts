@@ -27,7 +27,7 @@ export type ChatConnectorOperation = 'read' | 'connect' | 'enable' | 'reauthoriz
 export function chatConnectorOperation(action: ChatConnectorAction) {
   return action.kind === 'connect' || action.kind === 'reauthorize' ? action.kind : 'enable';
 }
-export type ChatConnectorIconEntry = { releaseId: string; name: string; iconURL: string };
+export type ChatConnectorIconEntry = { releaseId: string; name: string; iconURL?: string; description?: string };
 
 export type ChatConnectorCardState = {
   releaseId?: string;

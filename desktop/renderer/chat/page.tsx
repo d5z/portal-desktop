@@ -9,7 +9,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { HomeFileAction } from '../shared/components/being-files';
 import { FileName } from '../shared/components/file-name';
 import { beingFileBlocks } from '../../shared/being-files';
-import type { ChatConnectorAction, ChatConnectorRecord } from '../../shared/chat-connectors';
+import type { ChatConnectorRecord } from '../../shared/chat-connectors';
 import { imageGenerationBlocks } from '../../shared/image-generation-blocks';
 import { requestHomeFilePreview } from '../shared/services/home-file-preview';
 import { formatBytes } from '../shared/lib/format-bytes';
@@ -89,7 +89,7 @@ import { composerWorkReferences } from "./services/composer-command-context";
 import { ChatIndex, JumpToLatest } from "./components/navigation";
 import type { ChatBridge } from "./services/bridge";
 import { useChatSession } from "./hooks/use-chat-session";
-import { ConnectorCard, ConnectorRecord } from './components/connector-card';
+import { ConnectorCard, ConnectorRecord, type CardEntry } from './components/connector-card';
 import { connectorCards } from './models/connector-cards';
 
 class ChatErrorBoundary extends Component<
@@ -974,24 +974,30 @@ export function ChatView({
                     !!item.sourceMessageIds?.includes(entry.id))?.historySeq
                 : item.historySeq
               : undefined;
-            const groups = new Map<string, { entries: { key: string; action: ChatConnectorAction; savedRecord?: ChatConnectorRecord }[]; turnId?: string }>();
-            const records = [];
+            const groups = new Map<string, { entries: CardEntry[]; turnId?: string }>();
+            const records: ChatConnectorRecord[] = [];
             for (const [key, entry] of connectorEntries ?? []) {
-              if ('record' in entry) { records.push(entry.record); continue; }
-              const groupKey = entry.action.kind === 'connect' || entry.action.kind === 'reauthorize' ? key : `tools:${entry.turnId ?? ''}`;
-              const group = groups.get(groupKey);
-              const action = { key, action: entry.action, savedRecord: entry.savedRecord };
-              if (group) group.entries.push(action);
-              else groups.set(groupKey, { entries: [action], turnId: entry.turnId });
+              if ('record' in entry) {
+                if (entry.record.kind !== 'enable') { records.push(entry.record); continue; }
+                const group = groups.get('tools') ?? { entries: [] as CardEntry[], turnId: undefined };
+                group.entries.push({ key, savedRecord: entry.record });
+                groups.set('tools', group);
+                continue;
+              }
+              const groupKey = entry.action.kind === 'connect' || entry.action.kind === 'reauthorize' ? key : 'tools';
+              const group = groups.get(groupKey) ?? { entries: [] as CardEntry[], turnId: undefined };
+              group.entries.push({ key, action: entry.action, savedRecord: entry.savedRecord });
+              group.turnId ??= entry.turnId;
+              groups.set(groupKey, group);
             }
             const cards = connectorEntries && <div className="chat-connector-footer">
               {records.map(record => <ConnectorRecord key={record.key} record={record} bridge={bridge} />)}
-              {Array.from(groups.values(), ({ entries, turnId }) =>
-                <ConnectorCard key={entries.map(entry => entry.key).join('|')} entries={entries} bridge={bridge}
+              {Array.from(groups, ([key, { entries, turnId }]) =>
+                <ConnectorCard key={key} entries={entries} bridge={bridge}
                   cancelled={entries.every(entry => cancelledConnectorCards.has(entry.key))}
                   historySeq={replySeq} onRecord={runtime.rememberConnectorRecord}
                   continueDisabled={state.sendWillQueue || state.stopping}
-                  onContinue={entries[0].action.kind !== 'connect' && entries[0].action.kind !== 'reauthorize' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
+                  onContinue={key === 'tools' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
                   onCancel={() => setCancelledConnectorCards(previous => new Set([...previous, ...entries.map(entry => entry.key)]))} />)}
             </div>;
             const groupTime = timeGroups.get(item.id);
@@ -1019,7 +1025,7 @@ export function ChatView({
                   previous.sceneId === item.sceneId && previous.text.startsWith("⚠")}
                 onOpenSubagents={openSubagents}
                 sceneLabel={state.historyScope === "all" ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
-              >{cards}</ChatActivity>
+              />
             </Fragment>;
             if (attachedNoticeIds.has(item.id)) return null;
             const globalBeingMessage = isGlobalBeingMessage(item);

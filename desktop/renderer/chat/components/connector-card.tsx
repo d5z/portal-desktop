@@ -6,6 +6,11 @@ import type { ChatBridge } from '../services/bridge';
 
 type CardKind = ChatConnectorRecord['kind'];
 const cardLabels = { connect: '连接应用', enable: '开启应用权限', reauthorize: '重新授权' };
+const cardDescriptions = {
+  connect: '连接账号后，即可在对话中使用此应用。',
+  enable: '开启后，Being 可以在对话中调用所选工具。',
+  reauthorize: '为原账号补充授权，恢复相关工具的访问权限。',
+};
 
 function ConnectorRow({ kind, name, iconURL, meta, description, detail, status, ready, actions, children }: {
   kind: CardKind; name: string; iconURL?: string; meta?: string; description?: string; detail?: string; status?: string;
@@ -13,12 +18,14 @@ function ConnectorRow({ kind, name, iconURL, meta, description, detail, status, 
 }) {
   return <section className="chat-connector-card" aria-label={cardLabels[kind]}>
     <div className="chat-connector-main">
-      <ConnectorIcon name={name} iconURL={iconURL} />
-      <div className="chat-connector-copy">
-        <div className="chat-connector-heading"><strong>{name}</strong>{meta && <span>{meta}</span>}</div>
-        {description && <p className="chat-connector-description">{description}</p>}
-        {detail && <p>{detail}</p>}
-        {status && <p className="chat-connector-status" data-ready={ready || undefined} role="status">{status}</p>}
+      <div className="chat-connector-identity">
+        <ConnectorIcon name={name} iconURL={iconURL} />
+        <div className="chat-connector-copy">
+          <div className="chat-connector-heading"><strong>{name}</strong>{meta && <span>{meta}</span>}</div>
+          <p className="chat-connector-description">{description?.trim() || cardDescriptions[kind]}</p>
+          {detail && <p>{detail}</p>}
+          {status && <p className="chat-connector-status" data-ready={ready || undefined} role="status">{status}</p>}
+        </div>
       </div>
       {actions}
     </div>
@@ -27,19 +34,20 @@ function ConnectorRow({ kind, name, iconURL, meta, description, detail, status, 
 }
 
 export function ConnectorRecord({ record, bridge }: { record: ChatConnectorRecord; bridge?: ChatBridge }) {
-  const [catalogIcon, setCatalogIcon] = useState<string>();
+  const [catalog, setCatalog] = useState<{ iconURL?: string; description?: string }>();
   useEffect(() => {
-    if (record.iconURL || !bridge) return;
+    if ((record.iconURL && record.appDescription?.trim()) || !bridge) return;
     let active = true;
     void bridge.connectorIcons().then(icons => {
       if (!active) return;
       const releaseId = record.releaseId ?? (record.kind === 'connect' ? record.key.slice('connect:'.length) : undefined);
       if (releaseId) {
-        setCatalogIcon(icons.find(icon => icon.releaseId === releaseId)?.iconURL);
+        setCatalog(icons.find(icon => icon.releaseId === releaseId));
       } else {
         const name = record.appName ?? record.name;
-        const matches = new Set(icons.filter(icon => icon.name === name).map(icon => icon.iconURL));
-        setCatalogIcon(matches.size === 1 ? [...matches][0] : undefined);
+        const matches = icons.filter(icon => icon.name === name);
+        const urls = new Set(matches.flatMap(icon => icon.iconURL ? [icon.iconURL] : []));
+        setCatalog(matches.length === 1 ? matches[0] : { iconURL: urls.size === 1 ? [...urls][0] : undefined });
       }
     });
     return () => { active = false; };
@@ -54,12 +62,13 @@ export function ConnectorRecord({ record, bridge }: { record: ChatConnectorRecor
     ready: kind === 'connect' ? '已连接' : reauthorize ? '已重新授权' : '已开启',
     unavailable: '已开启，暂不可调用', cancelled: '已暂缓', expired: expiryLabel, changed: '工具配置已变化',
   }[record.status];
-  return <ConnectorRow kind={kind} name={record.appName || record.name} iconURL={record.iconURL || catalogIcon}
+  return <ConnectorRow kind={kind} name={record.appName || record.name} iconURL={record.iconURL || catalog?.iconURL}
     meta={[record.appName && record.name !== record.appName ? record.name : undefined, record.accountName].filter(Boolean).join(' · ')}
-    description={record.appDescription} status={status} ready={record.status === 'ready'} />;
+    description={record.appDescription?.trim() || catalog?.description} status={status} ready={record.status === 'ready'} />;
 }
 
-type CardEntry = { action: ChatConnectorAction; key: string; savedRecord?: ChatConnectorRecord };
+export type CardEntry = { key: string; action: ChatConnectorAction; savedRecord?: ChatConnectorRecord } |
+  { key: string; action?: undefined; savedRecord: ChatConnectorRecord };
 type CardResult = { card?: ChatConnectorCardState; failed: boolean };
 
 export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue, continueDisabled, historySeq, onRecord }: {
@@ -72,42 +81,46 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   const pending = useRef(false);
   const sequence = useRef(0);
   const toolBindings = useRef(new Map<string, NonNullable<ChatConnectorCardState['toolBinding']>>());
-  const operation = chatConnectorOperation(entries[0].action);
+  const operation = entries[0].action ? chatConnectorOperation(entries[0].action) : entries[0].savedRecord.kind;
   const isConnection = operation === 'connect';
   const isReauthorization = operation === 'reauthorize';
   const grouped = entries.length > 1;
-  const cards = entries.map(({ action, key }) => {
-    const expiresAt = action.kind === 'connect' ? undefined : action.expires_at;
+  const cards = entries.map(({ action, key, savedRecord }) => {
+    const expiresAt = action && action.kind !== 'connect' ? action.expires_at : savedRecord?.expiresAt;
     const result = results.get(key);
+    const stored = !action && savedRecord && savedRecord.status !== 'cancelled'
+      ? { ...savedRecord, status: savedRecord.status, description: '' } : undefined;
+    const current = result?.card ?? stored;
     const expired = expiresAt !== undefined && Date.parse(expiresAt) <= Date.now() &&
-      (result?.card?.status === 'available' || !isReauthorization && !result?.card);
-    const fallback = action.kind === 'connector_tool_enablement' ? action.export : isReauthorization ? '重新授权' : '工具权限';
+      (current?.status === 'available' || !isReauthorization && !current && savedRecord?.status !== 'cancelled');
+    const fallback = savedRecord?.name ?? (action?.kind === 'connector_tool_enablement' ? action.export : isReauthorization ? '重新授权' : '工具权限');
     const card: ChatConnectorCardState | undefined = expired
-      ? { ...(result?.card || { name: fallback, description: '' }), status: 'expired' as const }
-      : result?.card;
-    return { key, action, expiresAt, card, fallback, failed: !expired && !!result?.failed };
+      ? { ...(current || { name: fallback, description: '' }), status: 'expired' }
+      : current;
+    return { key, action, expiresAt, card, fallback, archivedCancelled: !action && savedRecord?.status === 'cancelled',
+      failed: !expired && !!result?.failed };
   });
-  const available = cards.filter(item => item.card?.status === 'available' && !item.failed);
+  const available = cards.filter(item => item.action && item.card?.status === 'available' && !item.failed);
   const allReady = cards.every(item => item.card?.status === 'ready' && !item.failed);
+  const allExpired = cards.every(item => item.card?.status === 'expired');
+  const allCancelled = cancelled || cards.every(item => item.archivedCancelled);
   const failed = cards.some(item => item.failed);
   const canConfirm = available.length > 0 &&
-    cards.every(item => !item.failed && (item.card?.status === 'available' || item.card?.status === 'ready'));
+    cards.every(item => !item.failed && (item.action && item.card?.status === 'available' || item.card?.status === 'ready'));
   const update = async (requestedOperation: ChatConnectorOperation) => {
-    if (pending.current) return;
+    const read = requestedOperation === 'read';
+    const targets = (read ? cards : available).flatMap(({ action, key }) => action ? [{ action, key }] : []);
+    if (pending.current || !targets.length) return;
     const request = ++sequence.current;
     pending.current = true;
     setBusy(true);
-    const read = requestedOperation === 'read';
-    const targets = read ? cards : available;
+    const resolved = new Map<string, ChatConnectorCardState | null | undefined>();
     let ready = true;
-    const apply = async ({ key, action }: CardEntry) => {
+    const apply = async ({ key, action }: typeof targets[number]) => {
       const result = await bridge.connectorCard(read ? toolBindings.current.get(key) ?? action : action, requestedOperation);
       if (request !== sequence.current) return false;
       if (result?.toolBinding) toolBindings.current.set(key, result.toolBinding);
-      setResults(previous => new Map(previous).set(key, {
-        card: result ?? (result === undefined || !isConnection ? previous.get(key)?.card : undefined),
-        failed: result === undefined || (!isConnection && result === null),
-      }));
+      resolved.set(key, result);
       return result?.status === 'ready';
     };
     try {
@@ -117,7 +130,18 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
         if (!await apply(entry)) ready = false;
       }
     } finally {
-      if (request === sequence.current) { pending.current = false; setBusy(false); }
+      if (request === sequence.current) {
+        setResults(previous => {
+          const next = new Map(previous);
+          for (const [key, result] of resolved) next.set(key, {
+            card: result ?? (result === undefined || !isConnection ? previous.get(key)?.card : undefined),
+            failed: result === undefined || (!isConnection && result === null),
+          });
+          return next;
+        });
+        pending.current = false;
+        setBusy(false);
+      }
     }
     if (!read && ready && request === sequence.current) onContinue?.();
   };
@@ -138,8 +162,8 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
 
   const remember = useEffectEvent(() => {
     if (!historySeq) return;
-    for (const { card, key, expiresAt } of cards) {
-      if (!card) continue;
+    for (const { action, card, key, expiresAt } of cards) {
+      if (!action || !card) continue;
       onRecord(historySeq, { key, kind: operation, name: card.name, appName: card.appName,
         releaseId: card.releaseId, accountName: card.accountName, appDescription: card.appDescription, iconURL: card.iconURL,
         status: cancelled && card.status === 'available' ? 'cancelled' : card.status, expiresAt });
@@ -147,17 +171,18 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   });
   useEffect(() => { remember(); }, [results, cancelled, historySeq, nextExpiry]);
 
-  if (!cards.some(item => item.card) && (isConnection || !failed)) {
+  if (!grouped && !cards.some(item => item.card) && (isConnection || !failed)) {
     const savedRecord = entries[0].savedRecord;
     return savedRecord ? <ConnectorRecord record={savedRecord} bridge={bridge} /> : null;
   }
   const status = (item: typeof cards[number]) => {
     const { card } = item;
-    if (cancelled && card?.status === 'available') return '已暂缓。';
+    if (item.archivedCancelled || cancelled && card?.status === 'available') return '已暂缓。';
     if (item.failed) return '暂时无法核验工具或账号状态。';
     if (!card) return '正在核验权限…';
+    if (!item.action && card.status === 'available') return '待确认开启';
     return {
-      available: isConnection ? '' : isReauthorization ? '此账号需要补充授权。' : card.writes ? '可修改第三方数据' : '只读权限',
+      available: isConnection ? '' : isReauthorization ? '需要补充用户授权' : card.writes ? '可修改第三方数据' : '只读权限',
       connecting: isReauthorization ? '请完成对原账号的重新授权。' : '请在应用设置中完成连接。',
       ready: isConnection ? '已连接。可在对话中说「继续」。' : isReauthorization ? '已重新授权。请核对原操作结果后再试。' : '工具已开启。',
       unavailable: '工具已开启，当前暂不可调用。',
@@ -169,7 +194,9 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   const first = cards[0];
   const sharedApp = cards.every(item => item.card?.appName === first.card?.appName);
   const appName = sharedApp ? first.card?.appName : undefined;
-  const groupStatus = cancelled ? '已暂缓开启。'
+  const groupStatus = allCancelled ? '已暂缓开启。'
+    : allExpired ? '开启请求已过期，请在对话中重新发起。'
+    : busy && !cards.some(item => item.card) ? '正在核验权限…'
     : failed ? '部分权限暂时无法核验。'
     : allReady ? '权限已全部开启。'
     : cards.some(item => ['expired', 'changed', 'unavailable'].includes(item.card?.status ?? ''))
@@ -194,7 +221,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     description={sharedApp ? first.card?.appDescription || (!grouped ? first.card?.description : undefined) : undefined}
     detail={!grouped && operation === 'enable' && first.card?.appDescription ? first.card.description : undefined}
     status={grouped ? groupStatus : status(first) || undefined} ready={allReady} actions={actions}>
-    {grouped && <details className="chat-connector-details">
+    {grouped && <details key={allExpired ? 'expired' : 'permissions'} className="chat-connector-details">
       <summary>
         <Icon name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" />
         <span>查看全部 {cards.length} 项</span>
