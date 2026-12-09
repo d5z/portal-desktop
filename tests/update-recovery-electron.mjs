@@ -43,6 +43,7 @@ try {
     import { app, BrowserWindow, dialog, net, safeStorage } from 'electron';
     import { writeFileSync } from 'node:fs';
     import { BackgroundPortal } from './desktop/main/portal/background';
+    globalThis.fixtureDefaultApp = true;
     safeStorage.isEncryptionAvailable = () => true;
     safeStorage.encryptString = text => Buffer.from(text);
     safeStorage.decryptString = bytes => bytes.toString();
@@ -77,7 +78,8 @@ try {
   ` }, bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'bufferutil', 'utf-8-validate'],
     banner: desktopFixtureBanner,
     define: { PORTAL_DESKTOP_DEV_ASSETS: JSON.stringify(path.resolve('desktop/generated')), MAIN_WINDOW_VITE_DEV_SERVER_URL: JSON.stringify(shell), MAIN_WINDOW_VITE_NAME: '"main_window"',
-      PORTAL_DESKTOP_BUILD: '"recovery-test"', PORTAL_DESKTOP_UPDATE_REPOSITORY: '"fixture/releases"' },
+      PORTAL_DESKTOP_BUILD: '"recovery-test"', PORTAL_DESKTOP_UPDATE_REPOSITORY: '"fixture/releases"',
+      'process.defaultApp': 'globalThis.fixtureDefaultApp' },
     plugins: [{ name: 'installer-boundary-fixture', setup(build) {
       // Replace only main's staging boundary. The production update checker,
       // IPC handlers, cancellation and shutdown orchestration remain intact.
@@ -205,7 +207,10 @@ try {
     if (scenario === 'download-race') {
       // Startup used development paths. Only enable the download gate after
       // initialization; this never stages or replaces a real application.
-      await app.evaluate(({ app }) => { Object.defineProperty(app, 'isPackaged', { value: true }); });
+      await app.evaluate(({ app }) => {
+        Object.defineProperty(app, 'isPackaged', { value: true });
+        globalThis.fixtureDefaultApp = false;
+      });
       const cancelled = page.evaluate(() => Promise.all([window.beings.downloadUpdate(), window.beings.downloadUpdate()]));
       await page.waitForFunction(async () => (await window.beings.updateState()).phase === 'checking');
       await page.evaluate(() => window.beings.cancelUpdate());
