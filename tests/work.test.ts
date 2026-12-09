@@ -920,6 +920,15 @@ it('starts independent work with the selected project directory and preserves th
     const response = await network.handle(request());
     expect(response.status).toBe(200);
     expect(upstream).toHaveBeenCalledWith('http://127.0.0.1:39001/api/subagent/tasks', expect.objectContaining({ body: JSON.stringify(body), method: 'POST' }));
+    upstream.mockResolvedValueOnce(Response.json({ task_id: 'sub_strict', status: 'running' }));
+    const strictStart = { ...body, executor: 'internal', stop_on_error: true };
+    expect(JSON.parse(await network.context('start ' + JSON.stringify(strictStart), undefined, 'main')).task_id).toBe('sub_strict');
+    expect(upstream).toHaveBeenLastCalledWith('http://127.0.0.1:39001/api/subagent/tasks', expect.objectContaining({
+      body: JSON.stringify({ ...body, stop_on_error: true }),
+    }));
+    for (const invalid of [{ ...strictStart, stop_on_error: 'true' }, { ...strictStart, executor: 'codex' }]) {
+      await expect(network.context('start ' + JSON.stringify(invalid), undefined, 'main')).rejects.toThrow(/stop_on_error/);
+    }
     expect((await network.handle(request({ ...body, scene_id: 'other' }))).status).toBe(400);
     const work = new WorkModel(); work.configure('one');
     work.snapshot = { endpoint: 'one', tasks: [], projects: [project], subagentReady: true };
