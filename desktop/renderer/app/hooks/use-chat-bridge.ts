@@ -8,8 +8,8 @@ import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
-import { chatConnectorAction } from '../../../shared/chat-connectors';
-import { runChatConnectorAction } from '../services/chat-connectors';
+import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat-connectors';
+import { chatConnectorIcons, runChatConnectorAction } from '../services/chat-connectors';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
@@ -138,7 +138,7 @@ export function useChatBridge(
     const receive = (event: MessageEvent) => {
       const target = frame.current;
       if (
-        !target?.getAttribute("src") ||
+        !target?.getAttribute("src") || target.src !== app.chatSource ||
         event.origin !== "beings://chat" ||
         event.source !== target.contentWindow
       )
@@ -147,10 +147,22 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:chat-connector-icons') {
+        const source = target.src;
+        const session = app.homeState?.sessionVersion;
+        const account = app.homeState?.accountId;
+        void chatConnectorIcons(app).catch(() => []).then(icons => {
+          if (frame.current === target && target.src === source && app.chatSource === source &&
+              app.homeState?.sessionVersion === session && app.homeState?.accountId === account) {
+            app.post({ type: 'beings:chat-connector-icons', revision: message.revision, icons });
+          }
+        });
+        return;
+      }
       if (message.type === 'beings:chat-connector' && typeof message.id === 'string' && message.id.length <= 64) {
         const action = chatConnectorAction(message.action);
         const operation = message.operation;
-        if (!action || (operation !== 'read' && operation !== (action.kind === 'connect' ? 'connect' : 'enable'))) return;
+        if (!action || (operation !== 'read' && operation !== chatConnectorOperation(action))) return;
         const source = target.src;
         const sceneId = app.snapshot?.chatScene?.scene_id ?? '';
         const current = () => frame.current === target && target.src === source && app.chatSource === source &&

@@ -12,7 +12,7 @@ import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
 import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
 import { appendComposerDraft } from '../models/composer-commands';
-import type { ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
+import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
@@ -35,6 +35,20 @@ export function createChatBridge(state: ChatState) {
   const subagentEnables = new Map<string, (ok: boolean) => void>();
   const connectorRequests = new Map<string, (card?: ChatConnectorCardState | null) => void>();
   const connectorEvents = new EventTarget();
+  let iconCatalog: Promise<ChatConnectorIconEntry[]> | undefined;
+  let finishIconCatalog: ((icons: ChatConnectorIconEntry[]) => void) | undefined;
+  function connectorIcons() {
+    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve([]);
+    return iconCatalog ??= new Promise<ChatConnectorIconEntry[]>(resolve => {
+      const timer = setTimeout(() => finishIconCatalog?.([]), 30_000);
+      finishIconCatalog = icons => {
+        clearTimeout(timer);
+        finishIconCatalog = undefined;
+        resolve(icons);
+      };
+      send({ type: 'beings:chat-connector-icons' });
+    });
+  }
   const subscribeConnectorCards = (listener: () => void) => {
     connectorEvents.addEventListener('refresh', listener);
     return () => connectorEvents.removeEventListener('refresh', listener);
@@ -191,6 +205,9 @@ export function createChatBridge(state: ChatState) {
       const data = event.data;
       if (!data || typeof data !== "object") return;
       switch (data.type) {
+        case 'beings:chat-connector-icons':
+          if (data.revision === revision) finishIconCatalog?.(data.icons);
+          return;
         case 'beings:chat-connector-result':
           if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data.card);
           return;
@@ -460,6 +477,7 @@ export function createChatBridge(state: ChatState) {
     answerQuestion,
     enableSubagent,
     connectorCard,
+    connectorIcons,
     subscribeConnectorCards,
     onSbs,
     beforeSend,
@@ -477,6 +495,7 @@ export function createChatBridge(state: ChatState) {
       questionReplies.forEach(finish => finish('对话已关闭。'));
       subagentEnables.forEach(finish => finish(false));
       subagentEnables.clear();
+      finishIconCatalog?.([]);
       connectorRequests.forEach(finish => finish());
     },
   };

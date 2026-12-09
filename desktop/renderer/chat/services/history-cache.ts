@@ -54,6 +54,7 @@ export function normalizeHistoryRows(messages: unknown, includeLocalRecords = fa
 }
 
 export function historyCacheDatabaseName(endpoint: string) {
+  if (/^home:[^:]+:[^:]+$/.test(endpoint)) return `loom-history-${encodeURIComponent(endpoint)}`;
   try {
     const url = new URL(endpoint);
     if (!["http:", "https:"].includes(url.protocol)) return null;

@@ -973,16 +973,25 @@ export function ChatView({
                     !!item.sourceMessageIds?.includes(entry.id))?.historySeq
                 : item.historySeq
               : undefined;
+            const groups = new Map<string, { entries: { key: string; action: import('../../../shared/chat-connectors').ChatConnectorAction }[]; turnId?: string }>();
+            const records = [];
+            for (const [key, entry] of connectorEntries ?? []) {
+              if ('record' in entry) { records.push(entry.record); continue; }
+              const groupKey = entry.action.kind === 'connect' || entry.action.kind === 'reauthorize' ? key : `tools:${entry.turnId ?? ''}`;
+              const group = groups.get(groupKey);
+              const action = { key, action: entry.action };
+              if (group) group.entries.push(action);
+              else groups.set(groupKey, { entries: [action], turnId: entry.turnId });
+            }
             const cards = connectorEntries && <div className="chat-connector-footer">
-              {Array.from(connectorEntries, ([key, entry]) => {
-                if ('record' in entry) return <ConnectorRecord key={key} record={entry.record} />;
-                const { action, turnId } = entry;
-                return <ConnectorCard key={key} action={action} bridge={bridge}
-                  cancelled={cancelledConnectorCards.has(key)} historySeq={replySeq} onRecord={runtime.rememberConnectorRecord}
+              {records.map(record => <ConnectorRecord key={record.key} record={record} bridge={bridge} />)}
+              {Array.from(groups.values(), ({ entries, turnId }) =>
+                <ConnectorCard key={entries.map(entry => entry.key).join('|')} entries={entries} bridge={bridge}
+                  cancelled={entries.every(entry => cancelledConnectorCards.has(entry.key))}
+                  historySeq={replySeq} onRecord={runtime.rememberConnectorRecord}
                   continueDisabled={state.sendWillQueue || state.stopping}
-                  onContinue={action.kind !== 'connect' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
-                  onCancel={() => setCancelledConnectorCards(previous => new Set(previous).add(key))} />;
-              })}
+                  onContinue={entries[0].action.kind !== 'connect' && entries[0].action.kind !== 'reauthorize' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
+                  onCancel={() => setCancelledConnectorCards(previous => new Set([...previous, ...entries.map(entry => entry.key)]))} />)}
             </div>;
             const groupTime = timeGroups.get(item.id);
             const timeDivider = groupTime === undefined ? null :

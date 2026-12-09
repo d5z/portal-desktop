@@ -3,7 +3,9 @@ import type { ChatItem, Message } from './chat';
 import { inCurrentScene, type MessageScene } from './scenes';
 
 export function connectorCardKey(action: ChatConnectorAction) {
-  return action.kind === 'connect' ? 'connect:' + action.releaseId : 'enable:' + action.request_id;
+  if (action.kind === 'connect') return 'connect:' + action.releaseId;
+  if (action.kind === 'reauthorize') return 'reauthorize:' + action.reference;
+  return 'enable:' + action.request_id;
 }
 
 type ConnectorEntry = { action: ChatConnectorAction; turnId?: string } | { record: ChatConnectorRecord };
@@ -44,7 +46,7 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
         const entries = entriesFor(host.id);
         const saved = entries.get(key);
         if (i <= latestUser && saved && 'record' in saved && ['ready', 'cancelled', 'expired'].includes(saved.record.status)) continue;
-        entries.set(key, { action, turnId });
+        entries.set(key, { action, turnId: action.kind === 'reauthorize' ? undefined : turnId });
       }
     }
   }

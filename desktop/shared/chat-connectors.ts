@@ -19,22 +19,37 @@ type ToolReference = {
   kind: 'connector_tool_enablement_ref'; reference: string;
   request_id: string; installation_id: string; expires_at: string; bindingDigest: string;
 };
-export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference;
-export type ChatConnectorOperation = 'read' | 'connect' | 'enable';
+export type ChatConnectorReauthorization = {
+  kind: 'reauthorize'; reference: string; releaseId: string; connectionId: string; expires_at: string;
+};
+export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference | ChatConnectorReauthorization;
+export type ChatConnectorOperation = 'read' | 'connect' | 'enable' | 'reauthorize';
+export function chatConnectorOperation(action: ChatConnectorAction) {
+  return action.kind === 'connect' || action.kind === 'reauthorize' ? action.kind : 'enable';
+}
+export type ChatConnectorIconEntry = { releaseId: string; name: string; iconURL: string };
+
 export type ChatConnectorCardState = {
+  releaseId?: string;
   name: string;
   description: string;
   appName?: string;
+  appDescription?: string;
+  iconURL?: string;
   accountName?: string;
   toolBinding?: ToolAction;
   writes?: boolean;
   status: 'available' | 'connecting' | 'ready' | 'unavailable' | 'expired' | 'changed';
 };
 export type ChatConnectorRecord = {
+  releaseId?: string;
   key: string;
-  kind: 'connect' | 'enable';
+  kind: ReturnType<typeof chatConnectorOperation>;
   name: string;
   appName?: string;
+  appDescription?: string;
+  iconURL?: string;
+  accountName?: string;
   status: ChatConnectorCardState['status'] | 'cancelled';
   expiresAt?: string;
 };
@@ -43,22 +58,38 @@ const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const isId = (value: unknown): value is string => typeof value === 'string' && id.test(value);
 
+function referenceBytes(reference: string) {
+  const binary = atob(reference.replaceAll('-', '+').replaceAll('_', '/'));
+  if (btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '') !== reference) return;
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+const hexBytes = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+const uuidFromHex = (hex: string) => hex.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+
+function reauthorizationReference(reference: unknown): ChatConnectorReauthorization | undefined {
+  if (typeof reference !== 'string' || !/^[A-Za-z0-9_-]{50}$/.test(reference)) return;
+  const bytes = referenceBytes(reference);
+  if (!bytes || bytes[0] !== (HOME_DEV ? 1 : 0)) return;
+  const expiresAt = new DataView(bytes.buffer).getUint32(33) * 1000;
+  return { kind: 'reauthorize', reference, releaseId: uuidFromHex(hexBytes(bytes.subarray(1, 17))),
+    connectionId: uuidFromHex(hexBytes(bytes.subarray(17, 33))), expires_at: new Date(expiresAt).toISOString() };
+}
+
 function toolReference(reference: unknown): ToolReference | undefined {
   if (typeof reference !== 'string' || !/^[A-Za-z0-9_-]{75}$/.test(reference)) return;
-  const binary = atob(reference.replaceAll('-', '+').replaceAll('_', '/'));
-  if (btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, '') !== reference) return;
-  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  const bytes = referenceBytes(reference);
+  if (!bytes) return;
   const unixSeconds = new DataView(bytes.buffer).getBigUint64(32);
   if (unixSeconds > 8_640_000_000_000n) return;
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-  const [installation_id, request_id] = [hex.slice(0, 32), hex.slice(32, 64)].map(value =>
-    value.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5'));
+  const hex = hexBytes(bytes);
+  const [installation_id, request_id] = [hex.slice(0, 32), hex.slice(32, 64)].map(uuidFromHex);
   return { kind: 'connector_tool_enablement_ref', reference, installation_id, request_id,
     expires_at: new Date(Number(unixSeconds) * 1000).toISOString(), bindingDigest: hex.slice(80) };
 }
 
 export function chatConnectorAction(value: unknown): ChatConnectorAction | undefined {
   const receipt = object(value);
+  if (receipt.kind === 'reauthorize') return reauthorizationReference(receipt.reference);
   if (receipt.kind === 'connector_tool_enablement_ref') return toolReference(receipt.reference);
   if (receipt.kind === 'connect') {
     if (isId(receipt.releaseId)) return { kind: 'connect', releaseId: receipt.releaseId.toLowerCase() };
@@ -87,24 +118,29 @@ export function chatConnectorAction(value: unknown): ChatConnectorAction | undef
   };
 }
 
-export function connectorToolResult(name: string, results: readonly unknown[], text: string): ChatConnectorAction | undefined {
+export function connectorToolResult(name: string, results: readonly unknown[], text: string, failed = false): ChatConnectorAction | undefined {
+  const payloads = results.map(object);
+  const unified = (kind: string) => payloads.map(payload => object(payload._connector_action_v1))
+    .find(action => action.kind === kind)?.reference;
+  // Heart can retain only the first 120 characters of the Home tool result.
+  const legacy = (field: string) => payloads.find(payload => typeof payload[field] === 'string')?.[field] ??
+    new RegExp(`^\\s*\\{\\s*"${field}"\\s*:\\s*"([^"]+)"`).exec(text)?.[1];
+  const reauthorization = reauthorizationReference(unified('reauthorize')) ?? reauthorizationReference(legacy('_reauthorization_v1'));
+  if (reauthorization || failed) return reauthorization;
   if (name === 'kit_market_search') {
-    // The first field survives Hearts that retain only the tool summary.
-    const reference = results.map(value => object(value)._connection_v1).find(value => typeof value === 'string')
-      ?? /^\s*\{\s*"_connection_v1"\s*:\s*"([^"]+)"/.exec(text)?.[1];
+    const reference = unified('connect') ?? legacy('_connection_v1');
     const releaseId = typeof reference === 'string' ? connection.exec(reference)?.[1] : undefined;
     if (releaseId) return { kind: 'connect', releaseId: releaseId.toLowerCase() };
   }
   if (name === 'kit_prepare_tool_enablement' || name === 'kit_search_tools') {
-    const payloads = results.map(object);
+    const reference = toolReference(unified('enable_tool'));
+    if (reference) return reference;
     for (const payload of payloads) {
       const receipt = name === 'kit_search_tools' ? object(payload.diagnostics).enablement : payload;
       const action = chatConnectorAction(receipt);
       if (action?.kind === 'connector_tool_enablement') return action;
     }
-    const reference = payloads.map(payload => payload._enablement_v1).find(value => typeof value === 'string')
-      ?? /^\s*\{\s*"_enablement_v1"\s*:\s*"([^"]+)"/.exec(text)?.[1];
-    return toolReference(reference);
+    return toolReference(legacy('_enablement_v1'));
   }
 }
 

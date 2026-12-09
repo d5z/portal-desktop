@@ -55,7 +55,8 @@ export function connectorResourceMethods(path: string): readonly string[] | unde
   if (/^\/v1\/me\/connector-imports\/[^/]+\/retry$/.test(path)) return ['POST'];
   if (/^\/v1\/me\/kit-installations\/[^/]+\/actions$/.test(path)) return ['POST'];
   if (/^\/v1\/me\/kit-releases\/[^/]+\/connector-accounts\/[^/]+\/remove$/.test(path)) return ['POST'];
-  if (/^\/v1\/me\/kit-connector-enables\/[^/]+(?:\/(?:advance|cancel))?$/.test(path)) return path.endsWith('/advance') || path.endsWith('/cancel') ? ['POST'] : ['GET'];
+  if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/(?:advance|cancel|confirm)$/.test(path)) return ['POST'];
+  if (/^\/v1\/me\/kit-connector-enables\/[^/]+$/.test(path)) return ['GET'];
   if (/^\/v1\/me\/kit-releases\/[^\/]+\/connector-preview$/.test(path)) return ['POST'];
   if (/^\/v1\/me\/kit-installations\/[^\/]+$/.test(path)) return ['GET'];
   if (/^\/v1\/me\/kit-installations\/[^/]+\/connector-tools$/.test(path)) return ['GET', 'PUT'];

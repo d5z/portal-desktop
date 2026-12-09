@@ -1,4 +1,6 @@
-import type { HomeAction, HomeState } from '../../../shared/home';
+import type { ChatConnectorReauthorization } from '../../../shared/chat-connectors';
+import type { ConnectorContext } from '../../../shared/connector-resources';
+import type { HomeConnectorCatalogItem, HomeConnectorDetail, HomeAction, HomeState } from '../../../shared/home';
 import { WorkModel } from './work';
 import { BeingModel } from '../../chat/models/being-model';
 import { beingModelRequest } from '../services/being-model-network';
@@ -29,6 +31,14 @@ import type { PluginWorkLocation } from '../../../../plugins/sdk';
 
 type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
 
+export type ChatReauthorizationTarget = {
+  action: ChatConnectorReauthorization;
+  context: ConnectorContext;
+  detail: HomeConnectorDetail;
+  key: string;
+};
+export type ChatReauthorizationIntent = Pick<ChatReauthorizationTarget, 'action' | 'context'> & { id: string };
+
 export class AppModel extends Store {
   permissionSettingsOpen = false;
   permissionAnchor?: { left: number; top: number; bottom: number };
@@ -49,6 +59,10 @@ export class AppModel extends Store {
         state.sessionVersion < this.homeState.sessionVersion) return;
     const identityChanged = state.accountId !== this.homeState?.accountId || state.desktopAccess !== this.homeState?.desktopAccess;
     this.homeState = state;
+    if (identityChanged) {
+      this.chatConnectorTarget = undefined;
+      this.chatReauthorizationIntents.clear();
+    }
     if (identityChanged && this.snapshot) {
       this.closePlace();
       this.beingInfoOpen = false;
@@ -777,9 +791,10 @@ export class AppModel extends Store {
     this.changed();
   }
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
-  chatConnectorTarget?: import('../../../shared/home').HomeConnectorCatalogItem;
-  openAppSettings(target?: import('../../../shared/home').HomeConnectorCatalogItem) {
-    this.chatConnectorTarget = target;
+  chatConnectorTarget?: { kit: HomeConnectorCatalogItem; reauthorization?: ChatReauthorizationTarget };
+  readonly chatReauthorizationIntents = new Map<string, ChatReauthorizationIntent>();
+  openAppSettings(kit?: HomeConnectorCatalogItem, reauthorization?: ChatReauthorizationTarget) {
+    this.chatConnectorTarget = kit && { kit, reauthorization };
     this.beginSettingsRoute("apps");
   }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }

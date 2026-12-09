@@ -3970,7 +3970,8 @@ function createStreamRuntime(state: any, options: any): any {
     registerPersistedGroup,
     revealHistory: (rows: any[]) => insertCachedHistory(rows),
     rememberConnectorRecord(seq: number, record: ChatConnectorRecord) {
-      const message = state.items.find((item): item is Message => item.kind === 'message' &&
+      const items: ChatItem[] = state.items;
+      const message = items.find((item): item is Message => item.kind === 'message' &&
         item.role === 'being' && item.historySeq === seq);
       if (!message) return;
       const records = message.connectorRecords ?? [];

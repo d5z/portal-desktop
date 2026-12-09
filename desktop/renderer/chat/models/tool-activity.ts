@@ -11,7 +11,7 @@ const nonnegative = (value: unknown) => { const n = finite(value); return n !== 
 const callId = (data: Payload) => [data.tool_call_id, data.tool_use_id, data.call_id, data.toolCallId, data.id]
   .find((id): id is string => typeof id === 'string' && id.length > 0);
 const homeActSuccess = /^\[being-home(?:-dev)?\] \[act ✓ 1step completed\]\s+/;
-const directHomeResult = /^\[(being-home(?:-dev)?)\]\s+(?=\{)/;
+const homeResult = /^\[(being-home(?:-dev)?)\]\s+(?:\[act [^\]\r\n]+\]\s+)?(?=\{)/;
 
 function jsonObject(text: string): Payload {
   if (!text.trimStart().startsWith('{')) return {};
@@ -63,7 +63,9 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
   const statusCommand = actCommand.match(/^connector_workspace_import_status\s+import_id="([a-zA-Z0-9_-]+)"$/);
   const statusCall = name === 'connector_workspace_import_status' || statusCommand !== null;
   const homeAct = !!actCommand && homeActSuccess.test(detail);
-  const output = jsonObject(actCommand ? detail.replace(/^\[being-home(?:-dev)?\] \[act [^\]\r\n]+\]\s+/, '') : detail);
+  const place = /^\[(being-home(?:-dev)?)\]/.exec(detail)?.[1];
+  const raw = detail.replace(homeResult, '');
+  const output = jsonObject(raw);
   const workspaceError = metadata.workspace_error ?? structured.workspace_error ?? output.workspace_error;
   const workspaceCode = typeof workspaceError === 'string' ? workspaceError : object(workspaceError).error_code || object(workspaceError).code;
   if (workspaceError) entry.workspaceError = typeof workspaceCode === 'string' && /^[a-zA-Z0-9_.-]{1,160}$/.test(workspaceCode) ? workspaceCode : '转存登记未完成，请查看工具返回详情';
@@ -87,13 +89,18 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
   if (errorCode === 'connection_reauth_required') {
     entry.error = true; entry.nextAction = '微信授权已失效，请到应用设置重新连接所选账户，再刷新工具。不要自动重发消息。';
   }
-  if (!entry.error) {
-    const connectorName = actCommand ? actCommand.split(/\s/, 1)[0] : name;
-    const place = /^\[(being-home(?:-dev)?)\]/.exec(detail)?.[1];
-    if (connectorName && (!place || place === CHAT_HOME_PLACE) && (!actCommand || homeAct)) {
-      const raw = detail.replace(homeActSuccess, '').replace(directHomeResult, '');
-      entry.connectorAction = connectorToolResult(connectorName, [structured, raw === detail ? output : jsonObject(raw), result], raw);
+  const connectorName = actCommand ? actCommand.split(/\s/, 1)[0] : name;
+  if (errorCode === 'feishu_app_scope_required' || [metadata.error, structured.error, output.error].includes('feishu_app_scope_required')) {
+    entry.error = true;
+    entry.nextAction = '请应用负责人在飞书开放平台开通并发布所需权限。';
+  } else if (connectorName && (!place || place === CHAT_HOME_PLACE) && (entry.name !== 'act' || (actCommand && place))) {
+    entry.connectorAction = connectorToolResult(connectorName, [structured, output, result], raw, entry.error || (entry.name === 'act' && !homeAct));
+    if (entry.connectorAction?.kind === 'reauthorize') {
+      entry.error = true;
+      entry.nextAction = '当前飞书账号缺少用户授权。请重新授权后回到聊天，核对原操作结果后再试。';
     }
+  }
+  if (!entry.error) {
     const workspaceFile = connectorImport(metadata.workspace_file ?? structured.workspace_file ?? output.workspace_file);
     if (statusCall) {
       const status = workspaceFile ?? connectorImport(structured) ?? connectorImport(metadata) ?? connectorImport(output);

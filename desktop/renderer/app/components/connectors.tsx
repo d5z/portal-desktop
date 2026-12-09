@@ -9,11 +9,12 @@ import type {
   HomeConnectorAccount, HomeConnectorBeingAccess, HomeConnectorCatalogItem, HomeConnectorDetail, HomeConnectorEnableState,
   HomeConnectorInstallation, HomeConnectorPreview, HomeConnectorTool, HomeLocalKitDetail,
 } from '../../../shared/home';
-import type { AppModel } from '../models/app';
+import type { AppModel, ChatReauthorizationIntent, ChatReauthorizationTarget } from '../models/app';
+import { matchesReauthorizationIntent } from '../services/chat-connectors';
 import type { KitTool, LocalKit } from '../../../shared/types';
 import { Icon } from '../../shared/icons/icon';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
-import { ConnectorIcon } from './connector-icon';
+import { ConnectorIcon } from '../../shared/components/connector-icon';
 import { publicErrorMessage } from '../../../shared/errors';
 import { useModel } from '../../shared/hooks/use-model';
 
@@ -102,7 +103,8 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const toolToggleRef = useRef<ToggleTool>(() => {});
   const page = useRef<HomeConnectorCatalogItem | undefined>(undefined);
   // Keep in-flight enables when navigating back: OAuth completion still needs /advance.
-  const pending = useRef(new Map<string, { state: HomeConnectorEnableState; polls: number }>());
+  const pending = useRef(new Map<string, { state: HomeConnectorEnableState; polls: number; reauthorization?: ChatReauthorizationIntent }>());
+  const reauthorizationPreview = useRef<{ id: string; target: ChatReauthorizationTarget } | undefined>(undefined);
   const finished = useRef(new Set<string>());
   const lifecycleRequests = useRef(new Map<string, { id: string; revision: number }>());
   const removals = useRef(new Map<string, Map<string, HomeConnectorAccount>>());
@@ -120,9 +122,13 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       const id = localStorage.getItem(key);
       if (!id || pending.current.has(id)) return;
       try {
-        const state = await api.state(id);
+        const reauthorization = [...model.chatReauthorizationIntents.values()].find(attempt => attempt.id === id);
+        const state = reauthorization && resources
+          ? await resources.request<HomeConnectorEnableState>(reauthorization.context, '/v1/me/kit-connector-enables/' + encodeURIComponent(id))
+          : await api.state(id);
+        if (reauthorization && !matchesReauthorizationIntent(state, id, reauthorization.action)) return;
         if (pendingStatuses.includes(state.status)) {
-          pending.current.set(id, { state, polls: 0 });
+          pending.current.set(id, { state, polls: 0, reauthorization });
           localStorage.setItem(pendingKey(id), id);
         } else finished.current.add(id);
         if (key !== pendingKey(id) || !pendingStatuses.includes(state.status)) localStorage.removeItem(key);
@@ -247,7 +253,16 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
         if (!force && entry.polls >= 45) continue;
         entry.polls++;
         let next: HomeConnectorEnableState;
-        try { next = entry.state.installation_id ? await api!.state(id) : await api!.advance(id); }
+        try {
+          const advance = !entry.state.installation_id || (entry.reauthorization && entry.state.status === 'awaiting_account');
+          if (entry.reauthorization && resources) {
+            const path = '/v1/me/kit-connector-enables/' + encodeURIComponent(id);
+            next = await resources.request<HomeConnectorEnableState>(entry.reauthorization.context, advance ? path + '/advance' : path, advance ? 'POST' : 'GET');
+            if (!matchesReauthorizationIntent(next, id, entry.reauthorization.action)) throw new Error('Home 返回的授权账号与原账号不匹配。');
+          } else {
+            next = advance ? await api!.advance(id) : await api!.state(id);
+          }
+        }
         catch (e) {
           if (page.current?.release_id === entry.state.release_id) setError(publicErrorMessage(e, '无法更新连接状态，请重试。'));
           continue; // One failed authorization must not block other applications.
@@ -263,7 +278,13 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
           pending.current.delete(id);
           localStorage.removeItem(pendingKey(next.id));
           changed = true;
-          if (next.status === 'ready' && page.current?.release_id === next.release_id && request === navigation.current) { setFlow(undefined); setPreview(current => current?.id === id ? undefined : current); setError(''); }
+          if (next.status === 'ready' && page.current?.release_id === next.release_id && request === navigation.current) {
+            setFlow(undefined); setPreview(current => current?.id === id ? undefined : current); setError('');
+            if (entry.reauthorization && next.installation_id) {
+              toolsCache.current.delete(next.installation_id);
+              if (toolsInstallation.current === next.installation_id) void loadTools(next.installation_id, true);
+            }
+          }
         }
       }
       return changed;
@@ -407,9 +428,24 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const completeConnection = async (kit: HomeConnectorCatalogItem, intent: HomeConnectorPreview, confirmValues: Record<string, string>, confirmAdopt: boolean, request: number) => {
     // Keep the same preview available for an explicit retry if confirm loses its response.
     enter(kit); setPreview(intent);
-    const next = await api!.confirm(intent.id, { adopt: confirmAdopt, values: confirmValues });
-    if (pendingStatuses.includes(next.status)) { pending.current.set(next.id, { state: next, polls: 0 }); localStorage.setItem(pendingKey(next.id), next.id); }
-    if (next.connection_id) preferredAccounts.current.set(next.release_id, next.connection_id);
+    const reauthorization = reauthorizationPreview.current?.id === intent.id ? reauthorizationPreview.current.target : undefined;
+    if (reauthorization && !resources) throw new Error('无法访问 Home 授权服务。');
+    const next = reauthorization && resources
+      ? await resources.request<HomeConnectorEnableState>(reauthorization.context,
+        '/v1/me/kit-connector-enables/' + encodeURIComponent(intent.id) + '/confirm', 'POST', { adopt: confirmAdopt })
+      : await api!.confirm(intent.id, { adopt: confirmAdopt, values: confirmValues });
+    const authorizedIntent = reauthorization && { id: intent.id, context: reauthorization.context, action: reauthorization.action };
+    if (reauthorization && authorizedIntent) {
+      if (!matchesReauthorizationIntent(next, intent.id, reauthorization.action)) throw new Error('Home 返回的授权账号与原账号不匹配。');
+      model.chatReauthorizationIntents.set(reauthorization.key, authorizedIntent);
+      reauthorizationPreview.current = undefined;
+    }
+    if (pendingStatuses.includes(next.status)) {
+      pending.current.set(next.id, { state: next, polls: 0, reauthorization: authorizedIntent });
+      localStorage.setItem(pendingKey(next.id), next.id);
+    }
+    const connectedAccountId = next.connection_id || reauthorization?.action.connectionId;
+    if (connectedAccountId) preferredAccounts.current.set(next.release_id, connectedAccountId);
     if (request !== navigation.current) return;
     setValues({}); setPreview(undefined); setFlow(next);
     try {
@@ -418,16 +454,19 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     } finally {
       await load();
       if (request === navigation.current) {
-        await refreshDetail(kit.release_id, next.connection_id || undefined);
-        if (next.status === 'ready') setFlow(undefined);
+        await refreshDetail(kit.release_id, connectedAccountId);
+        if (next.status === 'ready') {
+          setFlow(undefined);
+          if (reauthorization && next.installation_id) await loadTools(next.installation_id, true);
+        }
       }
     }
   };
 
-  const connect = async (kit: HomeConnectorCatalogItem, account?: HomeConnectorAccount, chosenMethod?: string, forceWeixinQR = false) => {
+  const connect = async (kit: HomeConnectorCatalogItem, account?: HomeConnectorAccount, chosenMethod?: string, forceWeixinQR = false, reauthorization?: ChatReauthorizationTarget) => {
     if (!api) return;
     const preparedQR = !account && page.current?.release_id === kit.release_id && preview && isWeixinPreview(preview) ? preview : undefined;
-    if (page.current?.release_id === kit.release_id && (detail?.pairing === 'weixin_qr' || preparedQR || forceWeixinQR)) {
+    if (!reauthorization && page.current?.release_id === kit.release_id && (detail?.pairing === 'weixin_qr' || preparedQR || forceWeixinQR)) {
       if (!resources) { setError('当前客户端不支持微信扫码连接，请更新客户端。'); return; }
       ++navigation.current;
       setPreview(undefined); setFlow(undefined); setValues({}); setError('');
@@ -439,9 +478,23 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     setPendingConnection(page.current ? undefined : kit.release_id); setFlow(undefined); setBusy(true); setError(''); setPreview(undefined); setValues({}); setAdopt(false);
     try {
       await syncing.current;
-      const nextDetail = await api.detail(kit.release_id);
+      const nextDetail = reauthorization?.detail ?? await api.detail(kit.release_id);
       if (request !== navigation.current) return;
       setDetail(nextDetail);
+      if (reauthorization) {
+        if (!resources) throw new Error('无法访问 Home 授权服务。');
+        const { action, context } = reauthorization;
+        chooseAccount(nextDetail.accounts.find(item => item.id === action.connectionId));
+        setMethod(undefined);
+        if (Date.parse(action.expires_at) <= Date.now()) throw new Error('重新授权请求已过期，请回到聊天重新发起。');
+        const intent = await resources.request<HomeConnectorPreview>(context,
+          '/v1/me/kit-releases/' + action.releaseId + '/connector-preview', 'POST', { connection_id: action.connectionId, reauthorize: true });
+        if (request !== navigation.current) return;
+        reauthorizationPreview.current = { id: intent.id, target: reauthorization };
+        if (intent.requires_adoption) setPreview(intent);
+        else await completeConnection(kit, intent, {}, false, request);
+        return;
+      }
       if (account) {
         const selectedAccountId = account.id;
         account = nextDetail.accounts.find(item => item.id === selectedAccountId);
@@ -493,7 +546,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       setMethod(nextMethod); enter(kit);
       if (fields.length || nextPreview.requires_adoption) { enter(kit); await refreshDetail(kit.release_id, account?.id); if (request === navigation.current) setPreview(nextPreview); }
       else await completeConnection(kit, nextPreview, {}, false, request);
-    } catch (e) { if (request === navigation.current) setError(publicErrorMessage(e, '无法连接应用。')); }
+    } catch (e) { if (request === navigation.current) setError(publicErrorMessage(e, reauthorization ? '无法重新授权原账号。' : '无法连接应用。')); }
     finally { mutating.current = false; if (request === navigation.current) { setBusy(false); setPendingConnection(undefined); } }
   };
 
@@ -504,8 +557,8 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     void restorePending().then(() => {
       if (request !== navigation.current || model.chatConnectorTarget !== chatTarget) return;
       model.chatConnectorTarget = undefined;
-      enter(chatTarget);
-      void connect(chatTarget);
+      enter(chatTarget.kit);
+      void connect(chatTarget.kit, undefined, undefined, false, chatTarget.reauthorization);
     });
   }, [api, chatTarget, model]);
 
@@ -520,7 +573,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   };
 
   const advance = async () => {
-    if (flow && pendingStatuses.includes(flow.status)) pending.current.set(flow.id, { state: flow, polls: 0 });
+    if (flow && pendingStatuses.includes(flow.status)) pending.current.set(flow.id, { ...pending.current.get(flow.id), state: flow, polls: 0 });
     setError('');
     const request = navigation.current;
     try {
@@ -700,25 +753,6 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     }
   };
 
-  const loginHome = async () => {
-    const home = model.api.home;
-    if (!home) return;
-    setAuthenticating(true);
-    setCatalogError('');
-    try {
-      const result = await home.action('login');
-      setAuthenticating(result.authenticating);
-      if (result.error) throw new Error(result.error);
-      if (result.authenticating) return;
-      await load('');
-      await restorePending();
-      poll.current();
-    } catch (e) {
-      setCatalogError(publicErrorMessage(e, '无法打开 Home 登录。'));
-      setAuthenticating(false);
-    }
-  };
-
   // Account authorization and installation readiness are separate backend states.
   const connected = (kit: HomeConnectorCatalogItem) => installations.some(item => kit.installation_ids.includes(item.id) && item.desired_state !== 'removed');
   const localInstalled = (kit: HomeConnectorCatalogItem) => localKitFor(kit, localKits) || (selected?.release_id === kit.release_id && localDetail ? localKits.find(item => item.name === localDetail.install_manifest.name) : undefined);
@@ -736,7 +770,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
 
   if (!api) return <p className="field-help">当前客户端未启用 Home Connector。</p>;
   if (!authenticated && catalogLoading && !authenticating) return <ConnectorLoading label="正在加载应用…" />;
-  if (!authenticated) return <section className="connector-empty"><h3>连接 Home 后管理应用</h3><p>请先完成 Home 登录，再回来添加应用。</p><div className="connector-action-row"><button className="primary" type="button" onClick={() => void loginHome()} disabled={authenticating} aria-busy={authenticating}>{authenticating ? '登录中…' : '登录 Home'}</button>{authenticating && <button type="button" onClick={() => void model.api.home!.action('cancel-login').catch(e => setCatalogError(publicErrorMessage(e, '取消登录失败，请重试。')))}>取消登录</button>}</div>{catalogError && <p className="form-error" role="alert">{catalogError}</p>}</section>;
+  if (!authenticated) return <section className="connector-empty"><h3>连接 Home 后管理应用</h3><p>请先完成 Home 登录，再回来添加应用。</p><div className="connector-action-row"><button className="primary" type="button" onClick={() => model.openAccountSettings()}>登录 Home</button></div>{catalogError && <p className="form-error" role="alert">{catalogError}</p>}</section>;
 
   const weixinSelected = detail?.pairing === 'weixin_qr' || tools?.some(tool => tool.connection_id === accountId && tool.action.startsWith('weixin_bot.'));
   const autoChannel = selected && resources && activeAccount && activeInstallation && weixinSelected && !authenticating && <WeixinAutoChannelSettingsCard
