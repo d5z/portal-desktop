@@ -24,11 +24,13 @@ export class HomeService {
   beforeLogout?: () => Promise<void>;
   clearDesktopConnection?: () => Promise<void>;
   constructor(private client: HomeClient, private viewer: Viewer, private connection: () => Connection | null,
-    private publish: (state: HomeState) => void, private closeWebTools?: () => void) {}
+    private publish: (state: HomeState) => void, private closeWebTools?: () => void,
+    private directLoom = () => false) {}
   private get desktopAccess() {
     if (this.client.desktopRelinkRequired) return 'locked' as const;
     if (this.client.authenticated && this.authorizedConnection?.session === this.client.sessionVersion &&
         this.authorizedConnection?.link === this.connection()?.link) return 'linked' as const;
+    if (this.connection() && this.directLoom() && (this.client.authenticated || !this.client.desktopLoginRequired)) return 'legacy' as const;
     if (this.client.authenticated && this.readyChat?.session === this.client.sessionVersion) return 'home' as const;
     return this.client.authenticated || this.client.desktopLoginRequired ? 'locked' as const : 'legacy' as const;
   }

@@ -162,7 +162,8 @@ export async function createPortalController(options: {
     return { portalName: previous?.service?.name || store.settings.portalName, source: previous?.root };
   };
   const save = async (input: SaveSettings, modelRequest: typeof fetch = net.fetch.bind(net) as typeof fetch) => {
-    const previous = { ...store.settings }; const previousConnection = store.connection;
+    const previous = { ...store.settings }; const previousConnection = store.savedConnection;
+    const previousDirectLoom = store.directLoom;
     let modelBackup: { path: string; contents: string | null } | undefined;
     let modelWritten = false, restartAttempted = false;
     try {
@@ -174,8 +175,8 @@ export async function createPortalController(options: {
         endpointChanged: previousConnection?.endpoint !== store.connection!.endpoint,
         credentialChanged: previousConnection?.token !== store.connection!.token,
         backgroundEnabled: store.settings.backgroundEnabled, portalName: store.settings.portalName }));
-      options.connectionChanged();
       await verifyConnection();
+      if (input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
       if (input.subagentSetup || input.subagentInherit === true || input.subagentEnabled !== undefined) {
         const file = store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
@@ -216,6 +217,7 @@ export async function createPortalController(options: {
         if (modelBackup.contents === null) await rm(modelBackup.path, { force: true });
         else await atomic(modelBackup.path, modelBackup.contents);
       }
+      store.directLoom = previousDirectLoom;
       if (previousConnection) await store.save({ ...previous, connectionLink: previousConnection.link + '&relay_secret=' + encodeURIComponent(previousConnection.relaySecret) });
       else { store.connection = null; store.settings = previous; }
       options.connectionChanged();

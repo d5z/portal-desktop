@@ -131,7 +131,7 @@ function createStreamRuntime(state: any, options: any): any {
       const headers = new Headers(init.headers);
       headers.set('X-Home-Session', homeSession);
       init = { ...init, headers };
-    } else if (location.protocol === "beings:" && (init.method === "POST" || path.startsWith("/api/llm/")) && params.get("history_scope")) {
+    } else if (location.protocol === "beings:" && params.get("history_scope")) {
       const headers = new Headers(init.headers);
       headers.set("X-Portal-Being-Endpoint", params.get("history_scope")!);
       if (path === "/api/chat/stream" && requestScene)

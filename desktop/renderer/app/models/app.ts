@@ -50,7 +50,7 @@ export class AppModel extends Store {
   refreshHome = () => { void this.api.home?.refresh().then(state => this.updateHome(state)).catch(this.toastError); };
   private get homeChatScope() {
     const state = this.homeState;
-    if (!state?.chatBeingId || !state.accountId) return '';
+    if (state?.desktopAccess !== 'home' || !state.chatBeingId || !state.accountId) return '';
     return `home:${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
   }
   get homeOnly() { return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home'; }
@@ -522,7 +522,7 @@ export class AppModel extends Store {
       this.logsRequest = "";
       this.logsLoading = false;
     }
-    reload ||= Boolean(this.snapshot && next.settings.endpoint !== this.snapshot.settings.endpoint);
+    reload ||= Boolean(this.snapshot && !sameBeing);
     if (!sameChat || reload) this.chatSbsSceneId = undefined;
     // SBS belongs to the Being, not the selected room. The existing bridge
     // only publishes changes, so a scene switch must retain its last status.
@@ -548,7 +548,8 @@ export class AppModel extends Store {
       if (homeScope && !next.settings.hasToken) {
         this.chatSource = `beings://chat/?name=${encodeURIComponent(this.homeState?.beingName || 'Being')}&history_scope=${encodeURIComponent(homeScope)}&history_limit=${this.chatHistoryLimit}&home_session=${this.homeState?.sessionVersion}&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       } else {
-        if (homeScope) this.chatSource += `&chat_cache_scope=${encodeURIComponent(homeScope)}`;
+        if (this.homeState?.desktopAccess === 'linked' && this.homeState.accountId)
+          this.chatSource += `&chat_cache_scope=${encodeURIComponent(`loom:${encodeURIComponent(this.homeState.accountId)}:${encodeURIComponent(next.settings.endpoint)}`)}`;
         if (next.chatScene) this.chatSource += `&main_scene_id=${encodeURIComponent(next.chatSessions?.[0]?.scene_id || next.chatScene.scene_id)}&scene_id=${encodeURIComponent(next.chatScene.scene_id)}&scene_label=${encodeURIComponent(next.chatScene.scene_meta.scene_label)}`;
       }
     }

@@ -322,7 +322,12 @@ export function createDesktopApplication(options: DesktopOptions) {
       network: subagentNetwork, isQuitting: () => lifecycle.quitting,
       beforeSave: () => { cancelTownPairing?.(); approvalDialogs.cancel('settings-change'); },
       prepareConnection: async input => {
-        if (!homeClient.desktopRelinkRequired) return;
+        if (!homeClient.desktopRelinkRequired) {
+          if (!input.connectionLink?.trim() || (!homeClient.authenticated && homeClient.desktopLoginRequired)) return;
+          const previous = store.connectionAllowed;
+          store.connectionAllowed = true;
+          return async saved => { if (!saved) store.connectionAllowed = previous; };
+        }
         if (!input.connectionLink?.trim()) throw new Error('请重新输入 Being 链接。');
         await desktopHome.home.authorizeRelink(parseConnection(input.connectionLink));
         store.connectionAllowed = true;
@@ -341,6 +346,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       },
       afterSave: async () => {
         closePluginSessions(); proxy.abortAll();
+        desktopHome.home.contextChanged();
+        await desktopHome.home.refresh();
         await dshPlugins?.whenReady();
         await dshPlugins?.refreshModelCompatibility();
       }

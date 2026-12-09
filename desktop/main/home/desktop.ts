@@ -37,7 +37,7 @@ export async function createDesktopHome(options: {
     }
     const window = getWindow();
     if (window && !window.isDestroyed()) window.webContents.send('beings:home-state', state);
-  }, () => { webTools.close(); chat.abortAll(); });
+  }, () => { webTools.close(); chat.abortAll(); }, () => store.directLoom);
   home.contextChanged();
   try { if (!options.client) await homeClient.load(); home.update(); }
   catch { home.update({ error: '无法读取 Home 登录信息，请重新连接。' }); }

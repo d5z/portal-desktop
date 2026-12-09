@@ -12,6 +12,7 @@ interface Stored { version: 1; settings: Omit<Settings, 'hasToken'>; credential:
 export class SettingsStore {
   private storedConnection: Connection | null = null;
   connectionAllowed = true;
+  directLoom = false;
   get savedConnection() { return this.storedConnection; }
   get connection() { return this.connectionAllowed ? this.storedConnection : null; }
   set connection(value: Connection | null) { this.storedConnection = value; }
@@ -31,6 +32,7 @@ export class SettingsStore {
     const connection = parseConnection(secrets.link);
     connection.relaySecret = secrets.relaySecret || connection.token;
     this.connection = connection;
+    this.directLoom = secrets.directLoom === true;
     this.settings = { ...this.settings, ...saved.settings, portalBinary: this.binary, endpoint: connection.endpoint, being: connection.being, hasToken: true };
     this.settings.permissionMode = permissionMode(saved.settings.permissionMode);
     // A path persisted by an older client is only a hint. If it was removed or
@@ -47,6 +49,7 @@ export class SettingsStore {
   }
   async forgetConnection() {
     this.connection = null;
+    this.directLoom = false;
     this.settings = { ...this.settings, endpoint: '', being: '', hasToken: false, portalConfigPath: undefined };
     await rm(path.join(this.directory, 'connection.json'), { force: true });
   }
@@ -92,7 +95,7 @@ export class SettingsStore {
       backgroundEnabled: input.backgroundEnabled ?? this.settings.backgroundEnabled,
       portalConfigPath: input.portalConfigPath || undefined, portalEnvironmentPath: input.portalEnvironmentPath || undefined };
     const { hasToken: _, ...publicSettings } = next;
-    const credential = this.storage.encryptString(JSON.stringify({ link: connection.link, relaySecret: connection.relaySecret })).toString('base64');
+    const credential = this.storage.encryptString(JSON.stringify({ link: connection.link, relaySecret: connection.relaySecret, directLoom: this.directLoom })).toString('base64');
     if (persist) {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       const temporary = path.join(this.directory, 'connection.json.tmp');
