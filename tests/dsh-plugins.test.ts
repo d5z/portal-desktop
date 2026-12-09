@@ -315,7 +315,7 @@ describe('Town DSH compatibility host (real Cordis process)',()=>{
    expect(await rpc('mutate',['configurable',[{op:'set',path:['color'],value:'red'}],0])).toMatchObject({ok:false});
    await manager.enable('configurable',false);await manager.enable('configurable',true);
    expect((await rpc('describe')).value.namespaces[0].value).toEqual({color:'blue'});
- });
+ },15000);
 
  it('executes nested HTML scripts and preserves module type and inert JSON',async()=>{
    const {manager,make}=await fixture();

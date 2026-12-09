@@ -151,7 +151,6 @@ jobs:
           key: windows-task-node-${{ hashFiles('client/scripts/portal-runtime/lock.json', 'client/scripts/portal-runtime/libuv-appcontainer.patch', 'client/scripts/portal-runtime/build-windows-node.mjs') }}
       - run: npm run typecheck
       - run: npm run make
-        id: make
         env:
           PORTAL_DESKTOP_TEST_SUFFIX: ${{ needs.preflight.outputs.test_suffix }}
       - name: Save completed Windows Node build
@@ -239,7 +238,7 @@ jobs:
           retention-days: 30
       - name: Upload test installer
         uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && needs.preflight.outputs.publish == 'false' && steps.make.outcome == 'success' }}
+        if: needs.preflight.outputs.publish == 'false'
         with:
           name: test-build-${{ needs.preflight.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}-installer
           path: ${{ runner.os == 'Windows' && 'client/out/make/nsis/*-Setup.exe' || 'client/out/make/*.dmg' }}
@@ -247,7 +246,7 @@ jobs:
           retention-days: 30
       - name: Upload test ZIP
         uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && needs.preflight.outputs.publish == 'false' && steps.make.outcome == 'success' }}
+        if: needs.preflight.outputs.publish == 'false'
         with:
           name: test-build-${{ needs.preflight.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}-zip
           path: client/out/make/**/*.zip
