@@ -81,10 +81,6 @@ describe('scene Portal identity', () => {
     const first = await send();
     expect(first).toContain('场景 ID：desktop-a；本机 Portal：laptop；状态：已连接');
     expect(first).toContain('派发内置子代理时');
-    expect(first).toContain('@work help run');
-    expect(first).toContain('Being 先在自己的工具目录查找所需操作');
-    expect(first).toContain('找不到时向用户说明当前缺少的具体操作');
-    expect(first).toContain('本次有相应的 Being Home 网页工具时，可将公开网页研究交给内置子代理');
     expect(first).toContain('收到各项启动回执后立即结束本轮');
     expect(first).toContain('在原对话汇总交付');
     expect(first).not.toMatch(/\bpi\b/i);

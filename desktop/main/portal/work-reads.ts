@@ -4,11 +4,6 @@ import type { WorkBlocker, WorkItem, WorkResult } from '../../shared/work';
 
 const pageBytes = 8192;
 
-// Desktop reads omit the scene. A Being request with missing metadata carries an empty scene.
-export function canReadWorkScene(viewer: string | null | undefined, source?: string | null) {
-  return viewer == null || (viewer !== '' && viewer === source);
-}
-
 export function workReadPage<T extends { id: string }>(rows: T[], after: string | null) {
   const offset = after === null ? 0 : rows.findIndex(row => row.id === after) + 1;
   if (after !== null && !offset) throw new AgentError('分页游标已失效，请重新读取第一页。', 400);
@@ -58,7 +53,7 @@ export function workReadLog(steps: SubagentStep[]) {
   });
 }
 
-export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, blocker?: WorkBlocker, scene?: string | null) {
+export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, blocker?: WorkBlocker) {
   const execution = item.executions?.at(-1);
   const runId = item.activeRun?.taskId || item.runIds.at(-1) || execution?.taskId;
   const session = runId ? tasks.get(runId) : undefined;
@@ -72,7 +67,7 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
   const question = item.questions?.find(question => question.status === 'open');
   const closed = item.stage === 'done' || item.stage === 'cancelled';
   const attention = closed ? null : question ? { kind: 'answer_question' as const, id: question.id, reason: workReadExcerpt(question.prompt, 200) }
-    : blocker || item.stage === 'blocked' ? { kind: 'inspect_blocker' as const, id: blocker?.id, reason: workReadExcerpt((canReadWorkScene(scene, blocker?.sceneId) ? blocker?.reason : undefined) || (canReadWorkScene(scene, session?.sceneId) ? session?.error : undefined), 200) }
+    : blocker || item.stage === 'blocked' ? { kind: 'inspect_blocker' as const, id: blocker?.id, reason: workReadExcerpt(blocker?.reason || session?.error, 200) }
     : item.stage === 'review' && delivery ? { kind: 'review_delivery' as const, id: delivery.resultId }
     : pendingDelivery ? { kind: 'check_delivery' as const, id: runId } : null;
   return { id: item.id, title: workReadExcerpt(item.title, 120), goal: workReadExcerpt(item.goal || item.description, 180), stage: item.stage,

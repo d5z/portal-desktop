@@ -80,7 +80,7 @@ export interface WorkSnapshot extends SceneTaskSnapshot {
 }
 export const CALLBACK_STATES = ['pending', 'sent', 'failed', 'suppressed', 'unconfirmed'] as const;
 export type TaskCallbackState = typeof CALLBACK_STATES[number];
-export interface SceneTask { windowRecovery?: 'resume' | 'new-run'; callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
+export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
 export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
 export interface SubagentStep {
   at: number;

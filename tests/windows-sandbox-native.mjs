@@ -81,10 +81,6 @@ try {
   result = run("Set-Content -LiteralPath powershell.txt -Value ok -NoNewline", true);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(path.join(root, 'powershell.txt'), 'utf8').replace(/^\uFEFF/, ''), 'ok');
-  result = run("$a = 1\nGet-Item -LiteralPath 'missing-line-two.txt'", true);
-  assert.notEqual(result.status, 0);
-  // Raw sandbox stderr is in the OEM code page; the ASCII "<label>:2 " survives any decoding.
-  assert.match(result.stderr, /\D:2 /, 'Sandbox setup must not shift caller line numbers');
   result = run("if ($env:PORTAL_SANDBOX_TEST_SECRET) { exit 17 }; Write-Output 'clean-env'", true);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /clean-env/);
@@ -109,20 +105,21 @@ try {
   assert.equal(existsSync(started), true, 'Child must actually start before testing tree termination');
   await new Promise(resolve => setTimeout(resolve, 3000));
   assert.equal(existsSync(late), false, 'Descendants must not survive the command');
-  // After the first successful run the workspace keeps its standing grant, so
-  // only host objects outside the workspace must keep their original ACLs.
-  const hostAcl = readAcls([privateFile]);
   linkSync(privateFile, path.join(root, 'hardlink.txt'));
   result = run('type hardlink.txt');
-  assert.equal(readAcls([privateFile]), hostAcl, 'Hard-link rejection must not change target ACLs');
+  assert.equal(readAcls(originalAclPaths), originalAcls, 'Hard-link rejection must not change target ACLs');
   assert.notEqual(result.status, 0, 'A workspace hard link must not grant access to the host file');
   rmSync(path.join(root, 'hardlink.txt'));
   symlinkSync(fixture, path.join(root, 'junction'), 'junction');
   result = run('type junction\\private.txt');
   assert.notEqual(result.status, 0, 'A junction must not grant access outside the workspace');
-  // The stable workspace SID's standing grant stays on the workspace by design.
-  // Host objects outside it must never receive a package grant.
-  assert.equal(readAcls([privateFile]), hostAcl, 'Host ACLs outside the workspace must be unchanged');
-  assert.doesNotMatch(readAcls([privateFile]), /S-1-15-2-\d/, 'No sandbox package grant may reach host files');
+  // Check ACL restoration on existing objects and no invocation-specific SID
+  // left on newly created descendants. Do not traverse the junction fixture.
+  const aclPaths = [root, path.join(root, '.git'), path.join(root, '.git', 'config'),
+    privateFile, path.join(root, 'fresh'), path.join(root, 'fresh', 'nested', 'file.txt'),
+    path.join(root, 'renamed'), path.join(root, 'renamed', 'child.txt')];
+  const acls = readAcls(aclPaths);
+  assert.equal(readAcls(originalAclPaths), originalAcls, 'Existing ACLs and inheritance must be restored exactly');
+  assert.doesNotMatch(acls, /S-1-15-2-\d/, 'No sandbox package grants may survive cleanup');
   console.log('Windows AppContainer: CMD/PowerShell workspace writes pass; private reads/writes, metadata writes, loopback network, hardlinks, junctions and secret environment inheritance blocked; descendants terminated.');
 } finally { server.close(); delete process.env.PORTAL_SANDBOX_TEST_SECRET; rmSync(fixture, { recursive: true, force: true }); }

@@ -97,7 +97,6 @@ export function createDesktopApplication(options: DesktopOptions) {
   };
   const lifecycle = new DesktopLifecycle({
     clientName: options.clientName, shellURL, errorLog, exclusive,
-    managedPortalPid: () => portal?.managedPid,
     canCleanup: () => Boolean(portal), cleanup: cleanupForQuit, resumeAfterFailedShutdown,
     cancelPairing: () => cancelTownPairing?.(), closePluginSessions: () => closePluginSessions(),
     onWindowClose: () => denyPendingApproval(),

@@ -6,51 +6,6 @@ import { redactSubagentText } from './subagent-activity';
 import { CALLBACK_STATES, type SceneTask } from '../../shared/types';
 
 const statuses = new Set(['queued', 'running', 'done', 'failed', 'cancelled', 'interrupted', 'budget_exhausted', 'timeout']);
-function firstStderrMessage(stderr: string[]) {
-  // Python indents frames and source excerpts. The unindented exception after
-  // the last traceback is the failure that escaped, including for chained errors.
-  const groupTraceback = stderr.lastIndexOf('  + Exception Group Traceback (most recent call last):');
-  const traceback = Math.max(stderr.lastIndexOf('Traceback (most recent call last):'), groupTraceback);
-  if (traceback >= 0) {
-    const record = stderr.slice(traceback + 1);
-    // The outer ExceptionGroup record has a gutter before both frames and its summary.
-    const body = traceback === groupTraceback ? record.map(line => line.replace(/^  \| /, '')) : record;
-    const exception = body.find(line => /^[_\p{ID_Start}][\p{ID_Continue}]*(?:\.(?:<locals>|[_\p{ID_Start}][\p{ID_Continue}]*))*(?::|$)/u.test(line));
-    if (exception) return exception;
-  } else if (stderr.some(line => /^  File ".+", line \d+/.test(line))) {
-    // Compile-time syntax errors can have a source location without a traceback header.
-    const syntax = stderr.find(line => /^(?:SyntaxError|IndentationError|TabError):/.test(line));
-    if (syntax) return syntax;
-  }
-  // Windows PowerShell can serialize errors from -EncodedCommand as CLIXML.
-  const lines = stderr.map(line => line.trim()).flatMap(line => {
-    if (line === '#< CLIXML') return [];
-    if (!line.startsWith('<Objs ')) return [line];
-    const errors = Array.from(line.matchAll(/<S S="Error">([^<]*)<\/S>/g), ([, text]) =>
-      text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
-        .replace(/_x([0-9a-f]{4})_/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))).join('\n').split(/\r?\n/);
-    // Write-Error echoes the whole encoded script, then appends " : diagnostic" to its last line.
-    if (errors[0]?.startsWith("$ProgressPreference = 'SilentlyContinue';")) {
-      const metadata = errors.findIndex(text => /^\s*\+ CategoryInfo\s*:/.test(text));
-      const record = metadata >= 0 ? errors.slice(0, metadata) : errors;
-      const boundary = record.findIndex(text => text.startsWith(' : '));
-      if (boundary >= 0) return [record[boundary].slice(3), ...record.slice(boundary + 1)];
-      // Older engines didn't end the script with a newline. Skip quoted source literals on its final line.
-      const last = record.map(text => text.includes(' : ')).lastIndexOf(true);
-      if (last < 0) return [];
-      const separator = Array.from(record[last].matchAll(/'(?:''|[^'])*'|"(?:`.|[^`"])*"|`.| : /g)).find(match => match[0] === ' : ');
-      return separator ? [record[last].slice(separator.index! + 3), ...record.slice(last + 1)] : [];
-    }
-    // Older ledgers can already contain lossy OEM text. Keep the stable
-    // PowerShell error ID if there is no readable diagnostic in that record.
-    const errorId = errors.map(text => /^\s*\+ FullyQualifiedErrorId\s*:\s*(\S+)/.exec(text)?.[1]).find(Boolean);
-    if (errorId && errors.some(text => text.includes('\uFFFD'))) {
-      return [...errors.filter(text => !text.includes('\uFFFD')), 'PowerShell：' + errorId];
-    }
-    return errors;
-  });
-  return lines.map(line => line.trim()).find(line => line && !/^(?:At (?:line:\d+|.*:\d+ char:\d+)|所在位置\s|\+\s|[~^]+$)/i.test(line));
-}
 export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets: string[] = []): SceneTask[] {
   const tasks = (document as { tasks?: unknown })?.tasks;
   if (!Array.isArray(tasks)) return [];
@@ -63,9 +18,6 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
           ? { resultPreview: redactSubagentText(t.result_head, secrets).slice(0, 2048) } : {}),
       } : {}),
       id: t.task_id.slice(0, 256),
-      ...(process.platform === 'win32' && t.status === 'failed' && t.arco_ui_task === true &&
-        typeof t.error === 'string' && /\n(?:unconfirmed_foreground|missing_window_identity)$/.test(t.error.trimEnd())
-        ? { windowRecovery: t.arco_window ? 'resume' as const : 'new-run' as const } : {}),
       ...(typeof t.workdir === 'string' ? { workdir: t.workdir } : {}),
       ...(typeof t.parent_task_id === 'string' ? { parentTaskId: t.parent_task_id } : {}),
       ...(typeof t.user_message === 'string' ? { userMessage: redactSubagentText(t.user_message, secrets) } : {}),
@@ -76,23 +28,6 @@ export function publicSceneTasks(document: unknown, scenes: Set<string>, secrets
       // Render a short reason; keep the original provider response in diagnostics.
       error: t.status === 'failed' ? (() => {
         const raw = String(t.error || '').trim();
-        const delivery = /^Stopped on first error\. Last completed tool: [^\r\n]+?\. Failure: portal_archive_deliverables:\s*([^\r\n]+)/.exec(raw);
-        if (delivery) return '交付文件归档失败，本轮已停止。' + redactSubagentText(delivery[1], secrets).slice(0, 400);
-        const exec = /^Stopped on first error\. Last completed tool: ([^\r\n]+?)\. Failure: portal_exec:\s*/.exec(raw);
-        if (exec) {
-          const output = raw.slice(exec[0].length);
-          const exit = /(?:^|\n)\(exit code: (-?\d+)\)(?:\r?\ncommand_(?:exit|not_found)(?:\r?\n[^\r\n]*)?)?\s*$/.exec(output);
-          const lines = (exit ? output.slice(0, exit.index) : output).split(/\r?\n/);
-          const marker = lines.findIndex(line => line.trim() === '--- stderr ---');
-          const stderr = marker >= 0 ? lines.slice(marker + 1) : [];
-          const timeout = /(?:^|\n)command_timeout(?:\r?\n[^\r\n]*)?\s*$/.test(output);
-          const seconds = timeout && /Command timed out after (\d+)s; the process tree was terminated\./.exec(output)?.[1];
-          const message = timeout ? (seconds ? `命令在 ${seconds} 秒后超时` : '命令执行超时')
-            : firstStderrMessage(stderr) ?? (marker < 0 && !exit ? lines[0]?.trim() : '');
-          return '任务在首次工具失败后停止：portal_exec' + (exit ? `（退出码 ${exit[1]}）` : '') +
-            (message ? '：' + redactSubagentText(message, secrets).slice(0, 240) : '。') +
-            (exec[1] === 'none' ? '' : ' 上一个成功工具：' + redactSubagentText(exec[1], secrets).slice(0, 160));
-        }
         const http = raw.match(/^(?:HTTP\s+)?([45]\d\d)\b[:\s-]*/i);
         const status = http?.[1];
         if (/oversized batch of unexecuted web calls/i.test(raw)) return '模型连续生成过多网页请求，切换为逐次检索后仍未能结束本轮。';

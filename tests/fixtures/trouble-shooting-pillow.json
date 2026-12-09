@@ -1,7 +1,0 @@
-{
-  "input": {
-    "command": "python3 -c \"import PIL, sys; print(PIL.__version__)\"",
-    "shell": "powershell"
-  },
-  "output": "\n--- stderr ---\nTraceback (most recent call last):\r\n  File \"<string>\", line 1, in <module>\r\nModuleNotFoundError: No module named 'PIL'\r\n\n(exit code: 1)\ncommand_exit\n查看 stderr 和退出码，修正命令、输入文件或依赖后再试。"
-}

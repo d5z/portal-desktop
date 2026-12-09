@@ -39,8 +39,6 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   waitingFor?: string;
   deliveries?: { id: string; at: number }[];
   result?: Pick<WorkResult, 'id' | 'at' | 'status' | 'summary'> & { files: Pick<WorkDeliveryFile, 'name' | 'path'>[] };
-  /** Newest run that a desktop "继续" can resume in its recorded window. */
-  windowRecovery?: string;
 }
 
 export interface WorkSceneProgress {

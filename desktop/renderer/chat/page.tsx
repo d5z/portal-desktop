@@ -1177,7 +1177,6 @@ export function ChatView({
         </>}
 
         {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} answerQuestion={(id, action, answer) => bridge.answerQuestion(peekTask.id, id, action, answer)} willQueue={state.sendWillQueue} close={() => setPeek(undefined)}
-          resumeWindow={taskId => bridge.resumeWindow(peekTask.id, taskId)}
           openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
           send={(message, onAdmission, acceptResult) => {
             releaseAnchor();

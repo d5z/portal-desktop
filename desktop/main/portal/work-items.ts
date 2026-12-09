@@ -81,11 +81,8 @@ export function workItemFields(input: unknown): WorkItemFields {
   if (body.acceptanceCriteria !== undefined && (!Array.isArray(body.acceptanceCriteria) || body.acceptanceCriteria.length > 20 ||
       !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400)))
     throw new AgentError('acceptanceCriteria 必须是字符串数组，最多 20 项，每项最多 400 字节。', 400);
-  if (body.stop_on_error !== undefined && (typeof body.stop_on_error !== 'boolean' || (body.stop_on_error && body.executor && body.executor !== 'internal')))
-    throw new AgentError('stop_on_error 仅适用于内置执行器，值须为布尔值。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
     ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
-    ...(body.stop_on_error === undefined ? {} : { stop_on_error: body.stop_on_error }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
     ...(body.acceptanceCriteria === undefined ? {} : { acceptanceCriteria: body.acceptanceCriteria.map(value => value.trim()).filter(Boolean) }),

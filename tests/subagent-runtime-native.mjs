@@ -1,15 +1,13 @@
 // Real Portal + pinned Pi + bundled interpreters; deterministic local model service.
 // Never sends fixtures or credentials to a production model.
 import assert from 'node:assert/strict';
-import {createHash,randomFillSync} from 'node:crypto';
-import {crc32,deflateSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {WebSocketServer} from 'ws';
-import {execFileSync,spawn} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {constants} from 'node:fs';
-import {cp,mkdtemp,mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
+import {cp,mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -31,7 +29,6 @@ const workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
 const budgetOnly=process.argv.includes('--budget-only');
-const failurePolicyOnly=process.argv.includes('--failure-policy-only');
 const binary=path.resolve(process.env.PORTAL_SUBAGENT_BINARY|| (windows ? 'resources/heart-portal.exe' : 'resources/heart-portal'));
 const sourceRuntime=process.env.PORTAL_SUBAGENT_RUNTIME||path.join(path.dirname(binary),'portal-runtime');
 const runtimeManifest=JSON.parse(await readFile(path.join(sourceRuntime,'runtime.json'),'utf8'));
@@ -47,14 +44,6 @@ const stressDeltas=512;
 const complexProject='complex-project';
 const complexFiles=Array.from({length:8},(_,index)=>`complex-input-${index+1}.json`);
 const livePrompts=[];
-const cloudDriveExec=JSON.parse(await readFile(new URL('./fixtures/cloud-drive-powershell.json',import.meta.url),'utf8'));
-const codeReviewExec=JSON.parse(await readFile(new URL('./fixtures/code-review-powershell.json',import.meta.url),'utf8'));
-const troubleShooting=JSON.parse(await readFile(new URL('./fixtures/trouble-shooting-pillow.json',import.meta.url),'utf8'));
-const usageSkill=JSON.parse(await readFile(new URL('./fixtures/usage-skill-foreground.json',import.meta.url),'utf8'));
-let compactionProbe, patternRegion, patternFile;
-let resumeClient, foreignWindow, interruptedToken;
-const userImage='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
-const latestImage='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6b0sAAAAASUVORK5CYII=';
 const pending=new Map(), requests=[],callbacks=[],approvals=[],webRequests=[],held=[];
 const report={kind:'real Portal/Pi with local model fixture',cases:[],requests};
 const longUrl='https://doc.rust-lang.org/book/ch17-00-async-await.html';
@@ -79,12 +68,7 @@ const steps={
  python:[['portal_exec',script(`python3 -c ${quote(python)}`)]],
  node:[['portal_exec',script(`node -e ${quote(node)}`)]],
  readImage:[['portal_file_read',{path:'wide.png'}]],
- readWideUnscaled:[['portal_file_read',{path:'wide.png'}]],
- readLargeUnscaled:[['portal_file_read',{path:'noisy.png'}]],
- badLarge:[['portal_file_read',{path:'invalid-large.png'}]],
- readLarge:[['portal_file_read',{path:'noisy.png'}]],
- imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'latest.png'}]],
- compactionSeed:[['portal_file_list',{}],['portal_file_list',{}]],
+ imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
  files:[['portal_file_write',{path:'edit.txt',content:'before 你好'}],['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],['portal_file_read',{path:'edit.txt'}]],
  denied:[['portal_file_write',{path:'denied.txt',content:'must not be written'}]],
  allowed:[['portal_file_write',{path:'allowed.txt',content:'approved'}]],
@@ -169,16 +153,9 @@ const server=createServer(async(req,res)=>{
   res.end(JSON.stringify({text:d.args.includes('denied.txt')?'deny':'allow-once'}));return;
  }
  if(req.url?.includes('/v1/chat/completions')){
-  let raw='';for await(const b of req)raw+=b;const d=JSON.parse(raw);
-  if(compactionProbe) {
-   const summary=d.messages.some(m=>m.role==='system' && String(m.content).includes('context summarization assistant'));
-   compactionProbe.push(summary?'compaction':'inference');
-   res.writeHead(413,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{code:413,message:'Request too large'}}));return;
-  }
-  if(d.stream===false){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:'OK'},finish_reason:'stop'}]}));return;}const text=JSON.stringify(d.messages);
-  const recoveryIndex=d.messages.findLastIndex(m=>m.role==='user' && JSON.stringify(m.content).includes('Freshly verified target after the user resumed'));
-  const promptIndex=recoveryIndex>=0?recoveryIndex:d.messages.findLastIndex(message=>message.role==='user'&&/CASE:[A-Za-z]+/.test(JSON.stringify(message.content)));
-  const name=recoveryIndex>=0?'focusRestored':JSON.stringify(d.messages[promptIndex]?.content||'').match(/CASE:([A-Za-z]+)/)?.[1]||'unknown';
+  let raw='';for await(const b of req)raw+=b;const d=JSON.parse(raw);if(d.stream===false){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:'OK'},finish_reason:'stop'}]}));return;}const text=JSON.stringify(d.messages);
+  const promptIndex=d.messages.findLastIndex(message=>message.role==='user'&&/CASE:[A-Za-z]+/.test(JSON.stringify(message.content)));
+  const name=JSON.stringify(d.messages[promptIndex]?.content||'').match(/CASE:([A-Za-z]+)/)?.[1]||'unknown';
   const currentMessages=d.messages.slice(promptIndex+1);
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
   requests.push({case:name,mode:permissionMode,model:d.model,tools:d.tools?.map(t=>t.function.name),authorized:req.headers.authorization==='Bearer fixture-model-key'});
@@ -186,28 +163,7 @@ const server=createServer(async(req,res)=>{
    assert.match(text,/original 2200x22, displayed at 2000x20/);
    assert.match(text,/data:image\/png;base64,/);
   }
-  if(name==='readWideUnscaled' && currentMessages.some(message=>message.role==='tool')){
-   assert.doesNotMatch(text,/Multiply coordinates/);
-   const encoded=text.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)[1];
-   assert.equal(Buffer.from(encoded,'base64').readUInt32BE(16),2200);
-  }
-  if(['readLarge','readLargeUnscaled'].includes(name) && currentMessages.some(message=>message.role==='tool')){
-   // A screenshot over the gateway's budget is re-encoded at the same size, so coordinates still match.
-   const sent=text.match(/data:image\/jpeg;base64,([A-Za-z0-9+/=]+)/)?.[1];
-   assert.ok(sent,'an oversized PNG must reach the model as JPEG');
-   assert.ok(sent.length<1024*1024,`image payload ${sent.length} must stay within 1 MiB`);
-   const jpeg=Buffer.from(sent,'base64');
-   const frame=[0xc0,0xc2].map(marker=>jpeg.indexOf(Buffer.from([0xff,marker]))).filter(index=>index>=0).sort((a,b)=>a-b)[0];
-   assert.deepEqual([jpeg.readUInt16BE(frame+7),jpeg.readUInt16BE(frame+5)],[1280,900]);
-   assert.doesNotMatch(text,/Multiply coordinates/);
-  }
   if(name==='fileTools') assert.equal(d.reasoning_effort,undefined,'custom endpoints keep their default off behavior');
-  if(name==='reviewReadOnly'){
-   assert.ok(d.tools.some(t=>t.function.name==='portal_file_read'));
-   assert.ok(!d.tools.some(t=>t.function.name==='portal_screenshot'));
-   assert.match(d.messages.find(m=>['developer','system'].includes(m.role)).content,/When the user requires UI-only interaction/);
-   assert.match(d.messages.find(m=>['developer','system'].includes(m.role)).content,/saved PNG.*portal_file_read/);
-  }
   if(name==='files'){
    const system=d.messages.find(message=>['developer','system'].includes(message.role)).content;
    assert.match(system,/Available tools:\n[\s\S]*- portal_file_read:/);
@@ -278,224 +234,19 @@ const server=createServer(async(req,res)=>{
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
   let batch;
   let step=steps[name]?.[index];
-  if (name==='archiveRound') {
-   assert.ok(d.tools.some(t=>t.function.name==='portal_archive_deliverables'));
-   if (index===0) batch=[['portal_exec',{command:'cd /d D:\\test\\being\\arco-text-save-test & copy manifest.json archive_manifest_round4.json >nul & copy measurements.md archive_measurements_round4.md >nul & dir archive_*.* /b'}],
-    ['portal_file_write',{path:'after-archive-shell.txt',content:'unexpected'}]];
-   if (index===2) step=['portal_archive_deliverables',{report:'Reopened and measured.',files:['measurements_round5.md']}];
-  }
-  if (name==='archiveMissing' && index===0) batch=[
-   ['portal_archive_deliverables',{report:'Reopened and measured.',files:['missing-evidence.png']}],
-   ['portal_file_write',{path:'after-missing-evidence.txt',content:'unexpected'}],
-  ];
-  if (name==='focusLoss') {
-   if (index===0) step=['portal_screenshot',{region:'full',path:'first-arco.png'}];
-   if (index===1) step=['portal_file_read',{path:'first-arco.png'}];
-   if (index===2) {
-    interruptedToken=JSON.stringify(results[1].content).match(/screenshot_id: ([0-9a-f-]{36})/)[1];
-    foreignWindow=spawn(path.join(root,'Feishu.exe'),['interrupt'],{cwd:root});
-    await until(()=>readFile(path.join(root,'interrupt-foreground')).then(()=>true,()=>false));
-    batch=[['portal_ui_input',{action:'click',x:315,y:56,screenshot_id:interruptedToken}],
-           ['portal_file_write',{path:'after-loss.txt',content:'unexpected'}]];
-   }
-  }
-  if (name==='focusRestored' && index===0) {
-   const view=JSON.stringify(d.messages[promptIndex].content);
-   const images=d.messages[promptIndex].content.filter(part=>part.type==='image_url');
-   assert.equal(images.length,1,'the resumed prompt must include the fresh observation');
-   assert.equal(text.match(/data:image\/[^;]+;base64,/g)?.length,2,'only the user attachment and fresh observation may reach inference');
-   const url=images[0].image_url.url, bytes=Buffer.from(url.slice(url.indexOf(',')+1),'base64');
-   const jpeg=url.startsWith('data:image/jpeg;');
-   const frame=jpeg && [0xc0,0xc2].map(marker=>bytes.indexOf(Buffer.from([0xff,marker]))).filter(offset=>offset>=0).sort((a,b)=>a-b)[0];
-   const actual=jpeg?[bytes.readUInt16BE(frame+7),bytes.readUInt16BE(frame+5)]:[bytes.readUInt32BE(16),bytes.readUInt32BE(20)];
-   const ledger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));
-   const running=ledger.tasks.findLast(task=>task.status==='running');
-   const original=await readFile(path.join(workspace,'.screenshots','resume-'+running.task_id+'.png'));
-   const displayed=view.match(/displayed at (\d+)x(\d+)/);
-   assert.deepEqual(actual,displayed?displayed.slice(1).map(Number):[original.readUInt32BE(16),original.readUInt32BE(20)]);
-   const token=view.match(/screenshot_id: ([0-9a-f-]{36})/)[1];
-   assert.notEqual(token,interruptedToken);
-   const [x,y]=patternRegion.split(',').map(Number);
-   step=['portal_ui_input',{action:'click',x:x+8,y:y+8,screenshot_id:token}];
-  }
-  if (name==='focusObserve' && index===0) batch=[
-   ['portal_screenshot',{region:'full',path:'unauthorized-resume.png'}],
-   ['portal_file_write',{path:'after-unrequested-handoff.txt',content:'unexpected'}],
-  ];
-  if (name==='focusHistory') {
-   assert.ok(text.includes(userImage),'keep the original user attachment across recovery');
-   assert.equal(text.match(/data:image\/[^;]+;base64,/g)?.length,1,'omit tool pictures from before the recovery boundary');
-  }
-  if (['strictBatch','workBrief','workFlag','normalBatch'].includes(name) && index===0) {
-   batch=[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'unreadable-policy-file.txt'}],
-    ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
-  }
-  if (name==='workDev' && index===0) {
-   batch=[['portal_file_read',{path:'unreadable-policy-file.txt'}],
-    ['portal_file_write',{path:'workDev-after-failure.txt',content:'unexpected'}]];
-  }
-  if ((name==='cloudNested' || name==='cloudDirect') && index===0) {
-   batch=[['portal_exec',cloudDriveExec]];
-   if (name==='cloudDirect') {
-    // Replay the intended script against this test process, without requiring an Arco window.
-    const source=cloudDriveExec.command.match(/^powershell -NoProfile -Command "([\s\S]+)"$/)[1]
-     .replaceAll('\\"','"').replaceAll('\\$','$').replace('Get-Process arco','Get-Process -Id $PID');
-    batch=[['portal_exec',script(source)], ['portal_exec',script(
-     "[Console]::WriteLine('o' * 10000); [Console]::Error.WriteLine('cloud-drive stderr'); [Console]::Error.WriteLine('e' * 12000); exit 23")]];
-   }
-   batch.push(['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]);
-  }
-  if (name==='cloudWriteError' && index===0) {
-   batch=[['portal_exec',script("Write-Error 'open file : access denied'; exit 7")],
-    ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
-  }
-  if (name==='reviewFile' || name==='reviewHeredoc') {
-   const system=d.messages.find(message=>['developer','system'].includes(message.role)).content;
-   assert.match(system,/& '\.\/tools\/activate\.ps1' -ProcId 123/);
-   assert.ok(system.includes("@'\nprint(42)\n'@ | python3 -"));
-   assert.match(system,/UI-only interaction/);
-   if (index===0) batch=[['portal_exec',name==='reviewFile'?codeReviewExec.file:codeReviewExec.heredoc],
-    ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
-  }
-  if (name==='conditionalExit' && index===0) batch=[['portal_exec',{command:'cmd /c exit 1 && findstr needle nonexistent.txt'}],
-   ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
-  if (name==='cardBoxReplay' && index===0) {
-   step=['portal_exec',{command:(await readFile(new URL('./fixtures/arco-cardbox.ps1',import.meta.url),'utf8')).trimEnd()}];
-  }
-  if (name==='cardBoxReplay' && index===1) {
-   for (const [file,x] of [['r4_before_leave_full',940],['r4_reopened2',950]]) {
-    assert.ok(results[0].content.includes(file+'.png rows=100 y=420..519 typicalX='+x+'..'+(x+299)),results[0].content);
-   }
-  }
-  if (name==='autoPowerShell' && index===0) step=['portal_exec',{command:'Write-Output 1; Write-Output 2'}];
-  if (name==='autoPowerShell' && index===1) assert.match(results[0].content,/1\r?\n2/);
-  if (name==='reviewParse' && index===0) batch=[['portal_exec',{shell:'powershell',command:"Write-Output ('unterminated'"}],
-   ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
-  if (['cloudNested','reviewFile','reviewHeredoc'].includes(name) && index>0) {
-   assert.match(JSON.stringify(results[0].content),/This command did not run\.[\s\S]*command_rejected/);
-   if (name!=='cloudNested') assert.match(JSON.stringify(results[1].content),/an earlier operation in this batch did not run/);
-  }
-  if (name==='reviewExamples' && index===0) {
-   batch=[['portal_exec',script("& './tools/activate.ps1' -ProcId 123")],
-    ['portal_exec',script("@'\nprint(42)\n'@ | python3 -")]];
-  }
-  if (name==='reviewExamples' && index===2) {
-   assert.match(results[0].content,/ACTIVATED 123/);
-   assert.match(results[1].content,/\b42\b/);
-  }
-  if (name==='troublePillow' && index===0) {
-   batch=[['portal_file_read',{path:'latest.png'}],['portal_exec',troubleShooting.input],
-    ['portal_file_write',{path:name+'-after-failure.txt',content:'unexpected'}]];
-  }
-  if (name==='troubleCapture') {
-   const system=d.messages.find(m=>['developer','system'].includes(m.role)).content;
-   assert.match(system,/Prefer portal_screenshot.*region='x,y,w,h'/);
-   assert.match(system,/saved PNG.*portal_file_read.*do not probe for, import or install Pillow/);
-   if (index===0) step=['portal_screenshot',{region:'0,0,8,8',path:'trouble-corner.png'}];
-   if (index===1) {
-    const captured=JSON.parse(results[0].content);
-    assert.deepEqual(captured.dimensions,{width:8,height:8});
-    step=['portal_file_read',{path:captured.path}];
-   }
-   if (index===2) assert.match(JSON.stringify(currentMessages),/data:image\/png;base64,/);
-  }
-  if (['usageSkill','usageOrdinary','usageContinueUI','usageObscured','usageLegacy'].includes(name) && index===0) {
-   const system=d.messages.find(m=>['developer','system'].includes(m.role)).content;
-   assert.match(system,/cannot confirm the target.*specific question/s);
-   const clickScript="& './arco-text-save-20261207-1036/click.ps1' -X 211 -Y 986";
-   batch=[
-    ['portal_exec',['usageSkill','usageLegacy'].includes(name)?usageSkill.click:script(clickScript)],
-    ['portal_file_write',{path:'after-uncertain-window.txt',content:'unexpected'}],
-   ];
-   if (name==='usageOrdinary') batch=[['portal_exec',script(clickScript)]];
-   if (name==='usageObscured') batch=[
-    ['report_uncertain_window',{observation:'截图中只有空白终端，无法确认点击位置'}],
-    ['portal_exec',script(clickScript)],
-   ];
-  }
-  if (name==='usageOrdinary' && index>0) {
-   // The script ran in the sandbox, and Windows refused every route to the window.
-   assert.match(JSON.stringify(results[0].content),/post-click=False err=5[\s\S]*send-char=0 err=5/);
-  }
-  if (name==='usageTextOnly' && index===0) batch=[
-   ['portal_ui_input',{action:'click',x:211,y:986,screenshot_id:'unseen'}],
-   ['portal_file_write',{path:'after-uncertain-window.txt',content:'unexpected'}],
-  ];
-  if (name==='usageBounds' && index>=4) {
-   // The refused click sent nothing, so its screenshot still authorizes a corrected
-   // click; that delivered click then invalidates it for any further input.
-   const id=JSON.stringify(results[1].content).match(/screenshot_id: ([0-9a-f-]{36})/)[1];
-   if (index===5) assert.match(JSON.stringify(results[4].content),/Input delivered/);
-   if (index===6) assert.match(JSON.stringify(results[5].content),/当前没有可用的截图[\s\S]*screenshot_required/);
-   if (index<6) step=['portal_ui_input',{action:'click',x:8,y:8,screenshot_id:id}];
-  }
-  if (['usageStale','usageUnseen','usageBounds'].includes(name) && index<=4 && results.some(result=>/screenshot_required|input_rejected/.test(JSON.stringify(result.content)))) {
-   assert.match(JSON.stringify(results.at(-2).content),name==='usageBounds'?/不在截图内[\s\S]*同一个 screenshot_id[\s\S]*input_rejected/:/portal_screenshot[\s\S]*portal_file_read[\s\S]*screenshot_required/);
-   assert.match(JSON.stringify(results.at(-1).content),/an earlier operation in this batch did not run/);
-  }
-  if (name==='rejectBudget' || name==='guardedBudget') {
-   if (index && index!==2) assert.match(JSON.stringify(results.at(-1).content),/This command did not run\.[\s\S]*command_rejected/);
-   step=['portal_exec',{command:index===1?'echo corrected':'powershell -Command echo' }];
-  }
-  if (['usageOutside','usageConfirmed','usageStale','usageFocus','usageRead','usageUnseen','usageForeignKeys','usageEditor','usageBounds'].includes(name)) {
-   const actions=name==='usageConfirmed'?['click','double_click','drag','text','key']:
-    name==='usageEditor'?['text','key','key']:['usageFocus','usageForeignKeys'].includes(name)?['text']:['click'];
-   const action=actions[Math.floor(index/3)];
-   if (action) {
-    if (index%3===0) {
-     if(name==='usageEditor' && index) assert.equal(await readFile(patternFile+'.edit','utf8'),index===3?'abc':'ab');
-     const region=name==='usageOutside'?'full':name==='usageForeignKeys'?'199,974,24,24':patternRegion;
-     step=['portal_screenshot',{region,path:'input-observation.png'}];
-    }
-    if (index%3===1) {
-     const captured=JSON.parse(results[index-1].content);
-     assert.equal(captured.screenshot_id,undefined,'unread capture cannot authorize input');
-     if (name==='usageUnseen') batch=[
-      ['portal_ui_input',{action:'click',x:8,y:8,screenshot_id:'unread'}],
-      ['portal_file_write',{path:'after-uncertain-window.txt',content:'unexpected'}],
-     ];
-     else step=['portal_file_read',{path:captured.path}];
-    }
-    if (index%3===2) {
-     const id=JSON.stringify(results[index-1].content).match(/screenshot_id: ([0-9a-f-]{36})/)?.[1];
-     assert.ok(id,'the PNG image result must carry its own input token');
-     if (name==='usageFocus') {
-      await writeFile(patternFile+'.change-focus','');
-      await until(()=>readFile(patternFile+'.editor-focused','utf8').catch(()=>false));
-     }
-     const [x,y]=name==='usageOutside'?usageSkill.click.command.match(/-X (\d+) -Y (\d+)/).slice(1).map(Number):name==='usageBounds'?[9999,9999]:[8,8];
-     const args={action,x,y,screenshot_id:name==='usageStale'?'stale-observation':id};
-     if (action==='text') args.text=name==='usageEditor'?'abc':'光';
-     if (action==='key') args.key=name==='usageEditor'?(index===5?'Backspace':'Enter'):'Home';
-     if (action==='drag') Object.assign(args,{to_x:24,to_y:8});
-     batch=[['portal_ui_input',args]];
-     if (name==='usageRead') batch.unshift(['portal_file_read',{path:'unreadable-observation.png'}]);
-     if (!['usageConfirmed','usageEditor'].includes(name))
-      batch.push(['portal_file_write',{path:'after-uncertain-window.txt',content:'unexpected'}]);
-    }
-   }
-  }
-  if (name==='usageReport' && index===0) {
-   assert.ok(!d.tools.some(tool=>tool.function.name==='report_uncertain_window'));
-   step=['portal_exec',script("Set-Content usage-report.txt 'report only'")];
-  }
-  if (name==='strictSize') step=steps.imageHistory[index];
-  if (['imageHistory','strictSize'].includes(name) && index===2) {
+  if (name==='imageHistory' && index===2) {
    const images = (text.match(/data:image\/png;base64,/g) || []).length;
-   assert.equal(images,name==='imageHistory'?2:1);
-   assert.ok(text.includes('data:image/png;base64,'+latestImage));
-   if(name==='imageHistory') assert.ok(JSON.stringify(d.messages[promptIndex]).includes(userImage));
-   assert.match(results[0].content,/Earlier tool image omitted/);
-   for (const [i,result] of results.entries()) assert.equal(result.tool_call_id,`call_${name}_${i}_0`);
-   if (name==='strictSize') {
+   if (images === 2) {
     res.writeHead(413,{'Content-Type':'text/plain'});res.end('Request Entity Too Large');return;
    }
+   assert.equal(images,1);
+   assert.match(results[0].content,/Earlier tool image omitted/);
+   assert.match(results[1].content,/original 2200x22/);
   }
   if(name==='clippedWrite'){
-   if(index===0)batch=[['portal_file_write',{path:'clipped.md',content:'unfinished'}],['portal_file_write',{path:'incomplete.md'}]];
-   if(index===2){
+   if(index===0)step=['portal_file_write',{path:'clipped.md',content:'unfinished'}];
+   if(index===1){
     assert.match(results[0].content,/output limit.*did not run/);
-    assert.match(results[1].content,/content/);
     step=['portal_file_write',{path:'complete.md',content:'Complete.'}];
    }
   }
@@ -707,7 +458,7 @@ const server=createServer(async(req,res)=>{
    chunk({},'stop');
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
   else {chunk({role:'assistant',content:name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
-  res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:['budget','compactionSeed'].includes(name)?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
+  res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
   res.end('data: [DONE]\n\n');return;
  }
  if(new URL(req.url,'http://127.0.0.1').pathname.endsWith('/api/callback')){
@@ -733,7 +484,7 @@ async function start(mode='full-access',signal='SIGTERM'){
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{windowsHide:true,env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
+ child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
 }
@@ -793,415 +544,6 @@ async function runBudgetCases() {
   console.log('PASS restart-ledger');
  }
 }
-async function verifyForeground(workTask, capability) {
- let missingTargetTask;
- async function userResume(id, retry=false) {
-  const reply=await fetch(`http://127.0.0.1:${capability.port}/api/subagent/tasks/${id}/${retry?'retry':'messages'}`,{
-   method:'POST',headers:{Authorization:`Bearer ${capability.token}`,'Content-Type':'application/json'},
-   body:JSON.stringify(retry?{resume_window:true}:{message:'继续',resume_window:true}),
-  });
-  assert.equal(reply.status,200,reply.ok?undefined:await reply.text());
-  const body=await reply.json();
-  return retry?JSON.parse(body.content[0].text):body;
- }
- const executable=path.join(root,'ForegroundPattern.exe');
- execFileSync(path.join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
-  ['/nologo','/target:winexe','/out:'+executable,'/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
-   fileURLToPath(new URL('./fixtures/ForegroundPattern.cs',import.meta.url))],{windowsHide:true});
- const incidentDir=path.join(workspace,'arco-text-save-20261207-1036');
- await mkdir(incidentDir);
- // The click script really tries to reach the foreground window; the UI-task sandbox must block it.
- execFileSync(path.join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
-  ['/nologo','/target:exe','/out:'+path.join(incidentDir,'inject.exe'),
-   fileURLToPath(new URL('./fixtures/SandboxInput.cs',import.meta.url))],{windowsHide:true});
- await writeFile(path.join(incidentDir,'click.ps1'),"param([int]$X,[int]$Y)\n& \"$PSScriptRoot\\inject.exe\"\nSet-Content 'click-marker.txt' \"$X,$Y\"");
- for (const confirmed of [false,true]) {
-  const app=confirmed?path.join(root,'Arco.exe'):executable;
-  if (confirmed) await cp(executable,app);
-  const png=confirmed?'confirmed-pattern.png':'pattern.png';
-  const file=path.join(workspace,png);
-  const window=spawn(app,[file],{stdio:['ignore','pipe','pipe']});
-  const closed=once(window,'close');
-  let output='';
-  for (const stream of [window.stdout,window.stderr]) stream.on('data',data=>{output+=data;});
-  try {
-   const region=await until(()=>{
-    assert.equal(window.exitCode,null,output);
-    return output.match(/READY (\d+,\d+,32,16)/)?.[1];
-   },15000);
-   patternRegion=region;
-   patternFile=file;
-   await call('portal_screenshot',{region,path:png});
-   await writeFile(file+'.done','');
-   await until(()=>{
-    assert.equal(window.exitCode,null,output);
-    return output.includes('PASS 512 pixels');
-   });
-   console.log(output.trim());
-   if (confirmed && resumeClient) {
-    const oldLedger=JSON.parse(await readFile(path.join(root,'state','ledger.json'),'utf8'));
-    assert.ok(!Object.hasOwn(oldLedger.tasks.find(t=>t.task_id===missingTargetTask),'arco_window'));
-    const beingRetry=await call('portal_subagent_control',{task_id:'sub_legacy_being_retry',action:'retry'});
-    assert.equal((await finish(beingRetry)).status,'failed');
-    const beingError=await until(()=>callbacks.find(row=>row.task_id===beingRetry.task_id));
-    assert.match(beingError.result.error,/missing_window_identity/);
-    const beingLog=await readFile(path.join(root,'state','task-'+beingRetry.task_id+'.jsonl'),'utf8');
-    assert.ok(!beingLog.trim().split('\n').map(JSON.parse).some(e=>e.kind==='tool'));
-    const legacyRetry=await userResume('sub_legacy_retry',true);
-    assert.equal((await finish(legacyRetry)).status,'failed');
-    const legacyError=await until(()=>callbacks.find(row=>row.task_id===legacyRetry.task_id));
-    assert.match(legacyError.result.error,/missing_window_identity/);
-    assert.ok(!requests.some(row=>row.case==='legacyRetry'));
-    const legacyLog=await readFile(path.join(root,'state','task-'+legacyRetry.task_id+'.jsonl'),'utf8');
-    assert.ok(!legacyLog.trim().split('\n').map(JSON.parse).some(e=>e.kind==='tool'));
-    console.log('PASS legacy desktop Retry with incomplete ledger stopped before inference and input');
-    const unbound=await userResume(missingTargetTask);
-    assert.equal((await finish(unbound)).status,'failed');
-    const refused=await until(()=>callbacks.find(row=>row.task_id===unbound.task_id));
-    assert.match(refused.result.error,/没有记录可核实的原 Arco 窗口/);
-    const activity=await readFile(path.join(root,'state',`task-${unbound.task_id}.jsonl`),'utf8');
-    assert.ok(!activity.trim().split('\n').map(JSON.parse).some(e=>e.kind==='tool'));
-    console.log('PASS no original window identity: another foreground Arco receives no input');
-    const reportOnly=await call('portal_subagent_control',{task_id:unbound.task_id,action:'continue',message:'CASE:focusReport 只整理报告。',ui_target:'none'});
-    assert.equal((await finish(reportOnly)).status,'done');
-    const afterReport=await call('portal_subagent_control',{task_id:reportOnly.task_id,action:'continue',message:'CASE:focusAfterReport 继续在 Arco 窗口点击保存'});
-    assert.equal((await finish(afterReport)).status,'failed');
-    const stillMissing=await until(()=>callbacks.find(row=>row.task_id===afterReport.task_id));
-    assert.match(stillMissing.result.error,/missing_window_identity$/);
-    assert.ok(!requests.some(r=>r.case==='focusAfterReport'));
-    const afterReportLog=await readFile(path.join(root,'state',`task-${afterReport.task_id}.jsonl`),'utf8');
-    assert.ok(!afterReportLog.trim().split('\n').map(JSON.parse).some(e=>e.kind==='tool'));
-    for(const marker of [file+'.input',file+'.outside']) await assert.rejects(readFile(marker),{code:'ENOENT'});
-    console.log('PASS report-only continuation preserved the missing identity and later UI stopped before model or input');
-    const first=await workTask('CASE:focusLoss\n'+usageSkill.brief,{ui_target:'arco',stop_on_error:true,
-     attachments:[{name:'user.png',mediaType:'image/png',data:userImage}]});
-    assert.equal((await finish(first)).status,'failed');
-    const blocked=await until(()=>callbacks.find(row=>row.task_id===first.task_id));
-    assert.match(blocked.result.error,/portal_ui_input:.*Feishu\.exe/i);
-    for(const marker of [file+'.input',file+'.outside',path.join(workspace,'after-loss.txt')])
-     await assert.rejects(readFile(marker),{code:'ENOENT'});
-    await writeFile(path.join(root,'resume-request'),String(child.pid));
-    await until(()=>readFile(path.join(root,'broker-foreground')).then(()=>true,()=>false));
-    const ordinary=await call('portal_subagent_control',{task_id:first.task_id,action:'continue',message:'CASE:focusObserve 继续操作'});
-    assert.equal((await finish(ordinary)).status,'failed');
-    const noHandoff=await until(()=>callbacks.find(row=>row.task_id===ordinary.task_id));
-    assert.match(noHandoff.result.error,/portal_screenshot:.*resume-client\.exe/i);
-    for (const item of ['unauthorized-resume.png','after-unrequested-handoff.txt'])
-     await assert.rejects(readFile(path.join(workspace,item)),{code:'ENOENT'});
-    console.log('PASS ordinary continuation cannot acquire foreground or execute its queued write');
-    const shotDirectory=path.join(workspace,'.screenshots');
-    const savedShots=shotDirectory+'-before-preflight';
-    const preserved=await rename(shotDirectory,savedShots).then(()=>true,error=>{if(error.code==='ENOENT') return false; throw error;});
-    await writeFile(shotDirectory,'block the recovery capture directory',{flag:'wx'});
-    const preflight=await userResume(ordinary.task_id);
-    assert.equal((await finish(preflight)).status,'failed');
-    const error=await until(()=>callbacks.find(row=>row.task_id===preflight.task_id));
-    assert.match(error.result.error,/Failure: portal_screenshot:[\s\S]*\nunconfirmed_foreground$/);
-    await rm(shotDirectory);
-    if (preserved) await rename(savedShots,shotDirectory);
-    const round=await userResume(preflight.task_id,true), end=await finish(round);
-    assert.equal(end.status,'done',JSON.stringify(end));
-    const events=(await readFile(path.join(root,'state',`task-${round.task_id}.jsonl`),'utf8')).trim().split('\n').map(JSON.parse);
-    assert.deepEqual(events.filter(e=>e.kind==='tool').map(e=>e.name),['portal_screenshot','portal_file_read','portal_ui_input']);
-    assert.match(await readFile(file+'.input','utf8'),/^513 /m);
-    await rm(file+'.input');
-    await assert.rejects(readFile(file+'.outside'),{code:'ENOENT'});
-    console.log('PASS Work Retry reacquired the recorded Arco window after Feishu interruption and clicked using only fresh evidence');
-    const follow=await call('portal_subagent_control',{task_id:round.task_id,action:'continue',message:'CASE:focusHistory 只整理报告。'});
-    assert.equal((await finish(follow)).status,'done');
-    assert.ok(requests.some(r=>r.case==='focusHistory'));
-    console.log('PASS resumed after a preflight error; later ordinary turn retained attachment and omitted stale screenshot');
-   }
-   for (const name of confirmed?['usageLegacy','usageOutside','usageStale','usageRead','usageUnseen','usageBounds','usageForeignKeys','usageObscured','usageConfirmed','usageFocus','usageEditor']:['usageSkill','usageOrdinary']) {
-    const strict=name==='usageSkill'||name==='usageOutside';
-    const brief=(strict||name==='usageLegacy')?usageSkill.brief:name==='usageOrdinary'?'按本轮派发的目标进行验证。':'请在 Arco 窗口点击保存，如果不能确认是 Arco 就停下来问我';
-    const task=await workTask('CASE:'+name+'\n'+brief,{stop_on_error:strict,...(name==='usageOrdinary'&&{ui_target:'arco'})});
-    const result=await finish(task);
-    if (name==='usageEditor') {
-     assert.equal(result.status,'done',JSON.stringify(result));
-     assert.equal(await readFile(file+'.edit','utf8'),'ab\r\n');
-    } else if (name==='usageConfirmed') {
-     assert.equal(result.status,'done',JSON.stringify(result));
-     const rows=(await readFile(file+'.input','utf8')).trim().split(/\r?\n/).map(row=>row.split(' ').map(Number));
-     const clicks=rows.filter(([msg])=>msg===0x201);
-     assert.equal(clicks.length,3);
-     assert.ok(clicks.every(([, ,point])=>(point&65535)===112 && (point>>16)===50));
-     assert.ok(rows.some(([msg])=>msg===0x203));
-     assert.ok(rows.some(([msg,,point])=>msg===0x200 && (point&65535)===128));
-     assert.ok(rows.some(([msg,key])=>msg===0x102 && key==='光'.charCodeAt(0)));
-     assert.ok(rows.some(([msg,key])=>msg===0x100 && key===36));
-     await assert.rejects(readFile(file+'.outside'),{code:'ENOENT'});
-     await rm(file+'.input');
-    } else if (name==='usageBounds') {
-     assert.equal(result.status,'done',JSON.stringify(result));
-     assert.equal(requests.filter(r=>r.case===name).length,6);
-     const rows=(await readFile(file+'.input','utf8')).trim().split(/\r?\n/).map(row=>Number(row.split(' ')[0]));
-     assert.equal(rows.filter(msg=>msg===0x201).length,1,'only the corrected click may be delivered');
-     await rm(file+'.input');
-     await assert.rejects(readFile(path.join(workspace,'after-uncertain-window.txt')),{code:'ENOENT'});
-    } else if (['usageStale','usageUnseen'].includes(name)) {
-     assert.equal(result.status,'done',JSON.stringify(result));
-     assert.equal(requests.filter(r=>r.case===name).length,name==='usageUnseen'?3:4);
-     for(const receiver of [file+'.input',file+'.outside',file+'.edit']) await assert.rejects(readFile(receiver),{code:'ENOENT'});
-     await assert.rejects(readFile(path.join(workspace,'after-uncertain-window.txt')),{code:'ENOENT'});
-    } else if (['usageSkill','usageOrdinary','usageLegacy'].includes(name)) {
-     // Shell calls no longer end a UI task: they run sandboxed and cannot reach the window.
-     assert.equal(result.status,'done',JSON.stringify(result));
-     assert.equal(requests.filter(r=>r.case===name).length,2);
-     for(const receiver of [file+'.input',file+'.outside',file+'.edit']) await assert.rejects(readFile(receiver),{code:'ENOENT'});
-     for(const marker of ['click-marker.txt','after-uncertain-window.txt']) await rm(path.join(workspace,marker),{force:true});
-    } else {
-     assert.equal(result.status,'failed',JSON.stringify(result));
-     const receipt=await until(()=>callbacks.find(row=>row.task_id===task.task_id));
-     const reason=name==='usageOutside'?/portal_ui_input:.*落点 \(211, 986\) (?:不属于|不在)/:
-      name==='usageRead'?/portal_file_read:.*unreadable-observation/s:
-      name==='usageForeignKeys'?/portal_ui_input:.*不属于截图中的目标窗口/:
-      name==='usageFocus'?/portal_ui_input:.*键盘焦点已变化/:/report_uncertain_window:.*截图中只有空白终端/;
-     assert.match(receipt.result.error,reason);
-     assert.match(receipt.result.error,name==='usageRead'?/请确认目标窗口后再继续，可以吗？/:/请在 Portal 事项中点“继续”按钮/);
-     assert.match(receipt.summary,/wait for new user instructions before retrying/);
-     assert.equal(requests.filter(r=>r.case===name).length,['usageOutside','usageFocus','usageRead','usageForeignKeys'].includes(name)?3:1);
-     for(const receiver of [file+'.input',file+'.outside',file+'.edit']) await assert.rejects(readFile(receiver),{code:'ENOENT'});
-     for(const marker of ['click-marker.txt','after-uncertain-window.txt'])
-      await assert.rejects(readFile(path.join(workspace,marker)),{code:'ENOENT'});
-    }
-    console.log('PASS',name);
-    if (name==='usageSkill') missingTargetTask=task.task_id;
-    if (name==='usageOrdinary') {
-     const continued=await call('portal_subagent_control',{task_id:task.task_id,action:'continue',message:'CASE:usageContinueUI 继续刚才的操作'});
-     assert.equal((await finish(continued)).status,'failed');
-     const blocked=await until(()=>callbacks.find(row=>row.task_id===continued.task_id));
-     assert.match(blocked.result.error,/没有记录可核实的原 Arco 窗口/);
-     assert.equal(requests.filter(r=>r.case==='usageContinueUI').length,0);
-     const reportRound=await call('portal_subagent_control',{task_id:continued.task_id,action:'continue',message:'只整理报告。\nCASE:usageReport'});
-     assert.equal((await finish(reportRound)).status,'done');
-     assert.equal((await readFile(path.join(workspace,'usage-report.txt'),'utf8')).trim(),'report only');
-     console.log('PASS continuing UI and switching to report only');
-    }
-   }
-   await writeFile(file+'.close','');
-   assert.equal((await closed)[0],0,output);
-  } finally {
-   if (window.exitCode===null) window.kill();
-   await closed;
-  }
- }
-}
-async function runFailurePolicyCases() {
- await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
- await writeFile(path.join(workspace,'latest.png'),Buffer.from(latestImage,'base64'));
- // A missing file is an answer, not a tool failure; these reads fail for real.
- await writeFile(path.join(workspace,'unreadable-policy-file.txt'),Buffer.from([0xff,0xfe,0xfd]));
- await mkdir(path.join(workspace,'unreadable-observation.png'),{recursive:true});
- const capability=JSON.parse(await readFile(path.join(root,'.portal-work.json'),'utf8'));
- async function workTask(brief,options={}) {
-  const response=await fetch(`http://127.0.0.1:${capability.port}/api/subagent/tasks`,{
-   method:'POST',headers:{Authorization:`Bearer ${capability.token}`,'Content-Type':'application/json'},
-   body:JSON.stringify({brief,workdir:workspace,scene_id:'subagent-test-scene',...options}),
-  });
-  assert.equal(response.status,200);
-  return response.json();
- }
- // Screen-like noise defeats PNG compression (about 3.8 MB base64) yet re-encodes
- // as a same-size JPEG under 1 MiB: the case that exceeded a 2 MiB model gateway.
- const row=1280*3+1,raw=Buffer.alloc(row*900),noise=Buffer.alloc(1280*3);
- for(let y=0;y<900;y++){randomFillSync(noise);for(let x=0;x<1280*3;x++)raw[y*row+1+x]=(x*7+y*3)%200+noise[x]%8;}
- const chunk=(type,data)=>{const head=Buffer.alloc(4);head.writeUInt32BE(data.length);const crc=Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type),data])));return Buffer.concat([head,Buffer.from(type),data,crc]);};
- const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(1280,0);ihdr.writeUInt32BE(900,4);ihdr[8]=8;ihdr[9]=2;
- await writeFile(path.join(workspace,'noisy.png'),Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]));
- await run('readLarge');
- const projectSettings=path.join(workspace,'.pi','settings.json');
- await mkdir(path.dirname(projectSettings),{recursive:true});
- await writeFile(projectSettings,JSON.stringify({images:{autoResize:false}}),{flag:'wx'});
- try {
-  await run('readLargeUnscaled');
-  await run('readWideUnscaled');
-  await writeFile(path.join(workspace,'invalid-large.png'),Buffer.alloc(1024*1024,42));
-  const invalid=await workTask('CASE:badLarge',{stop_on_error:true});
-  assert.equal((await finish(invalid)).status,'failed');
-  const failure=await until(()=>callbacks.find(item=>item.task_id===invalid.task_id));
-  assert.match(failure.result.error,/portal_file_read:.*压缩失败/);
-  assert.equal(requests.filter(r=>r.case==='badLarge').length,1);
- } finally { await rm(projectSettings); }
- const images=await finish(await workTask('CASE:imageHistory',{
-  attachments:[{name:'user.png',mediaType:'image/png',data:userImage}],
- }));
- assert.equal(images.result_head,'CASE_DONE:imageHistory',JSON.stringify(images));
- assert.equal(requests.filter(r=>r.case==='imageHistory').length,3);
- const devBrief=await readFile(new URL('./fixtures/work-dev-arco-brief.txt',import.meta.url),'utf8');
- const devTask=await workTask('CASE:workDev\n'+devBrief);
- assert.equal((await finish(devTask)).status,'failed');
- const devCallback=await until(()=>callbacks.find(item=>item.task_id===devTask.task_id));
- assert.equal(devCallback.result.status,'failed');
- assert.match(devCallback.result.error,/Last completed tool: none.*Failure: portal_file_read:.*unreadable-policy-file/s);
- assert.equal(requests.filter(r=>r.case==='workDev').length,1);
- await assert.rejects(readFile(path.join(workspace,'workDev-after-failure.txt')),{code:'ENOENT'});
- console.log('PASS workDev first failure reported and subsequent write skipped');
- if (windows) {
-  const jobBrief=await readFile('tests/fixtures/work-job-arco-brief.txt','utf8');
-  const job=await finish(await workTask('CASE:jobGuard\n'+jobBrief));
-  const jobLedger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));
-  assert.equal(jobLedger.tasks.find(row=>row.task_id===job.task_id)?.arco_ui_task,true);
-  assert.equal(job.status,'done',JSON.stringify(job));
-  assert.ok(requests.find(row=>row.case==='jobGuard')?.tools.includes('portal_ui_input'));
-  const cards=path.join(root,'task-cards.cjs');
-  await build({entryPoints:['desktop/main/portal/subagent-tasks.ts'],bundle:true,platform:'node',format:'cjs',outfile:cards});
-  const {publicSceneTasks}=createRequire(import.meta.url)(cards);
-  for (const name of ['cloudNested','reviewFile','reviewHeredoc']) {
-   const finished=await finish(await workTask('CASE:'+name,{stop_on_error:true}));
-   assert.equal(finished.status,'done',JSON.stringify(finished));
-   assert.equal(finished.result_head,'CASE_DONE:'+name);
-   assert.equal(requests.filter(r=>r.case===name).length,2);
-   await assert.rejects(readFile(path.join(workspace,name+'-after-failure.txt')),{code:'ENOENT'});
-   console.log('PASS',name);
-  }
-  for (const name of ['rejectBudget','guardedBudget']) {
-   const budget=await workTask('CASE:'+name,{stop_on_error:true,...(name==='guardedBudget' && {ui_target:'arco'})});
-   assert.equal((await finish(budget)).status,'failed');
-   const receipt=await until(()=>callbacks.find(item=>item.task_id===budget.task_id));
-   assert.match(receipt.result.error,/Failure: portal_exec: This command did not run\.[\s\S]*portal_exec 已连续 3 次在执行前被拒绝/);
-   assert.doesNotMatch(receipt.result.error,/unconfirmed_foreground/);
-   const ledger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));
-   assert.equal(publicSceneTasks(ledger,new Set(['subagent-test-scene'])).find(t=>t.id===budget.task_id).windowRecovery,undefined);
-   assert.equal(requests.filter(r=>r.case===name).length,5);
-   console.log('PASS',name);
-  }
-  await run('autoPowerShell');
-  // Replay tool call 117 with its original script and two synthetic screenshots in the task sandbox.
-  const imageWidth=1315,imageHeight=700;
-  const header=Buffer.from(ihdr);
-  header.writeUInt32BE(imageWidth,0);header.writeUInt32BE(imageHeight,4);header[9]=0;
-  const screenshotDir=path.join(workspace,'.screenshots');
-  await mkdir(screenshotDir,{recursive:true});
-  for (const [file,x] of [['r4_before_leave_full',940],['r4_reopened2',950]]) {
-   const pixels=Buffer.alloc((imageWidth+1)*imageHeight);
-   for (let y=420;y<520;y++) {
-    const start=y*(imageWidth+1)+1+x;
-    pixels.fill(232,start,start+300);
-   }
-   await writeFile(path.join(screenshotDir,file+'.png'),Buffer.concat([
-    Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0)),
-   ]));
-  }
-  const replay=await finish(await workTask('CASE:cardBoxReplay',{ui_target:'arco',stop_on_error:true}));
-  assert.equal(replay.result_head,'CASE_DONE:cardBoxReplay',JSON.stringify(replay));
-  assert.equal(requests.filter(row=>row.case==='cardBoxReplay').length,2);
-  console.log('PASS original CardBox call on first attempt inside the guarded task sandbox');
-  for (const [name,error,summary] of [
-   ['conditionalExit',/Last completed tool: none\. Failure: portal_exec:/,/（退出码 1）/],
-   ['cloudDirect',/Last completed tool: portal_exec .*Failure: portal_exec:/s,/（退出码 23）：cloud-drive stderr 上一个成功工具：portal_exec/],
-   ['cloudWriteError',/Last completed tool: none\. Failure: portal_exec:/,/（退出码 7）：open file : access denied$/],
-   ['reviewParse',/Last completed tool: none\. Failure: portal_exec:/,/（退出码 1）：\S/],
-   ['troublePillow',/Last completed tool: portal_file_read .*Failure: portal_exec:[\s\S]*ModuleNotFoundError: No module named 'PIL'/,
-    /（退出码 1）：ModuleNotFoundError: No module named 'PIL' 上一个成功工具：portal_file_read/],
-  ]) {
-   const task=await workTask('CASE:'+name,{stop_on_error:true});
-   assert.equal((await finish(task)).status,'failed');
-   const receipt=await until(()=>callbacks.find(item=>item.task_id===task.task_id));
-   assert.equal(receipt.result.status,'failed');
-   assert.match(receipt.summary,/wait for new user instructions before retrying/);
-   assert.match(receipt.result.error,error);
-   const ledger=JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8'));
-   const card=publicSceneTasks(ledger,new Set(['subagent-test-scene'])).find(row=>row.id===task.task_id);
-   assert.match(card.error,summary);
-   if (name==='reviewParse') {
-    assert.doesNotMatch(ledger.tasks.find(row=>row.task_id===task.task_id).error,/\uFFFD/);
-    assert.doesNotMatch(card.error,/PowerShell：/);
-   }
-   assert.equal(requests.filter(r=>r.case===name).length,1);
-   await assert.rejects(readFile(path.join(workspace,name+'-after-failure.txt')),{code:'ENOENT'});
-   console.log('PASS',name);
-  }
-  await mkdir(path.join(workspace,'tools'),{recursive:true});
-  await writeFile(path.join(workspace,'tools/activate.ps1'),'param([int]$ProcId)\nWrite-Output "ACTIVATED $ProcId"');
-  assert.equal((await finish(await workTask('CASE:reviewExamples',{stop_on_error:true}))).status,'done');
-  assert.equal(requests.filter(r=>r.case==='reviewExamples').length,2);
-  console.log('PASS reviewExamples');
- }
- for (const [name,options,count,error] of [
-  ['strictBatch',{stop_on_error:'true'},1,/Failure: portal_file_read:.*unreadable-policy-file/s],
-  ['workBrief',{},1,/unreadable-policy-file/],
-  ['workFlag',{stop_on_error:true},1,/unreadable-policy-file/],
-  ['strictSize',{brief:'CASE:strictSize。遇413或执行错误立即停止，不重试。'},3,/Failure: HTTP 413/],
- ]) {
-  const task=name.startsWith('work')
-   ? await workTask('CASE:'+name+(name==='workBrief'?'。读取文件，遇到错误立即停止并报告。':''),options)
-   : await spawnCase(name,{},options);
-  const finished=await finish(task);
-  assert.equal(finished.status,'failed',JSON.stringify(finished));
-  const receipt=await until(()=>callbacks.find(item=>item.task_id===task.task_id));
-  assert.equal(receipt.result.status,'failed');
-  assert.match(receipt.result.error,/Last completed tool: portal_file_read/);
-  assert.match(receipt.result.error,error);
-  assert.equal(requests.filter(r=>r.case===name).length,count);
-  await assert.rejects(readFile(path.join(workspace,name+'-after-failure.txt')),{code:'ENOENT'});
-  console.log('PASS',name);
- }
- await assert.rejects(spawnCase('badFlag',{},{stop_on_error:'sometimes'}),/stop_on_error must be a boolean/);
- const ordinary=await finish(await spawnCase('normalBatch',{},{stop_on_error:'false'}));
- assert.equal(ordinary.status,'done');
- assert.equal(await readFile(path.join(workspace,'normalBatch-after-failure.txt'),'utf8'),'unexpected');
- await run('compactionSeed');
- compactionProbe=[];
- try {
-  const resumed=await finish(await spawnCase('strictCompaction',{},{session:'compactionSeed',stop_on_error:true}));
-  assert.equal(resumed.status,'failed');
-  const callback=await until(()=>callbacks.find(item=>item.task_id===resumed.task_id));
-  assert.match(callback.result.error,/Last completed tool: none.*Failure: HTTP 413/);
-  assert.deepEqual(compactionProbe,['compaction']);
- } finally { compactionProbe=undefined; }
- console.log('PASS strict preflight compaction');
- if (process.argv.includes('--screen-capture')) {
-  const capture=await finish(await workTask('CASE:troubleCapture',{stop_on_error:true}));
-  assert.equal(capture.result_head,'CASE_DONE:troubleCapture');
-  assert.equal(requests.filter(r=>r.case==='troubleCapture').length,3);
-  console.log('PASS troubleCapture');
-  if (windows) {
-   await writeFile(path.join(workspace,'measurements_round5.md'),'358x211');
-   await writeFile(path.join(workspace,'manifest.json'),'{"round":4}');
-   const archived=await workTask('CASE:archiveRound',{ui_target:'arco',stop_on_error:true});
-   const published=await finish(archived);
-   assert.equal(published.status,'done',JSON.stringify(published));
-   const folder=path.join(workspace,'work-deliveries',archived.task_id);
-   const manifest=JSON.parse(await readFile(path.join(folder,'manifest.json'),'utf8'));
-   assert.equal(manifest.task_id,archived.task_id);
-   assert.equal(await readFile(path.join(folder,'measurements_round5.md'),'utf8'),'358x211');
-   assert.equal(await readFile(path.join(folder,'previous-manifest.json'),'utf8'),'{"round":4}');
-   for(const filename of ['after-archive-shell.txt','archive_manifest_round4.json']) {
-    await assert.rejects(readFile(path.join(workspace,filename)),{code:'ENOENT'});
-   }
-   const missing=await workTask('CASE:archiveMissing',{ui_target:'arco',stop_on_error:true});
-   assert.equal((await finish(missing)).status,'failed');
-   const failure=await until(()=>callbacks.find(row=>row.task_id===missing.task_id));
-   assert.match(failure.result.error,/portal_archive_deliverables:.*missing-evidence\.png/);
-   await assert.rejects(readFile(path.join(workspace,'after-missing-evidence.txt')),{code:'ENOENT'});
-   console.log('PASS December 9 archive command had no side effects, published current manifest, stopped on missing evidence');
-   await verifyForeground(workTask, capability);
-   const configText=await readFile(configFile,'utf8');
-   const cfg=parse(configText);
-   const catalogPath=path.join(root,'state','pi','agent','models.json');
-   const catalog=JSON.parse(await readFile(catalogPath,'utf8'));
-   // Preserve the pinned catalog's text-only model capabilities and keep all traffic local.
-   catalog.providers.groq={baseUrl:cfg.subagent.model.base_url,apiKey:'fixture-model-key'};
-   await writeFile(catalogPath,JSON.stringify(catalog));
-   cfg.subagent.model={provider:'groq',model:'llama-3.3-70b-versatile',api_key:'fixture-model-key'};
-   await writeFile(configFile,stringify(cfg));
-   try {
-    const task=await workTask('CASE:usageTextOnly\n'+usageSkill.brief,{ui_target:'arco'});
-    assert.equal((await finish(task)).status,'failed');
-    const receipt=await until(()=>callbacks.find(row=>row.task_id===task.task_id));
-    assert.match(receipt.result.error,/当前执行模型不支持读取截图/);
-    assert.match(receipt.summary,/wait for new user instructions before retrying/);
-    assert.equal(requests.filter(row=>row.case==='usageTextOnly').length,0);
-    const log=await readFile(path.join(root,'state',`task-${task.task_id}.jsonl`),'utf8');
-    assert.ok(!log.trim().split('\n').map(JSON.parse).some(row=>row.kind==='tool'));
-    await assert.rejects(readFile(path.join(workspace,'after-uncertain-window.txt')),{code:'ENOENT'});
-    console.log('PASS usageTextOnly stopped before inference and all tools');
-   } finally { await writeFile(configFile,configText); }
-  }
- }
-}
 async function runWebCases() {
  webToolsAvailable=true;
  if (permissionMode==='full-access') {
@@ -1241,38 +583,19 @@ try{
  const skill=path.join(workspace,'.agents/skills/fixture-skill');
  await mkdir(skill,{recursive:true});
  await writeFile(path.join(skill,'SKILL.md'),'---\nname: fixture-skill\ndescription: A fixture skill.\n---\nFixture instructions');
- if (windows && process.argv.includes('--screen-capture') && failurePolicyOnly) {
-  const exe=path.join(root,'resume-client.exe');
-  execFileSync(path.join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
-   ['/nologo','/target:winexe','/out:'+exe,'/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
-    fileURLToPath(new URL('../heart-portal/portal/tests/fixtures/WindowHandoff.cs',import.meta.url))],{windowsHide:true});
-  await cp(exe,path.join(root,'Feishu.exe'));
-  // Older ledgers only retained a short headline; the UI instruction was later in the original brief.
-  const legacyBrief='CASE:legacyRetry '+ '项目验收说明。'.repeat(35) + '请在 Arco 窗口点击保存';
-  const state=path.join(root,'state');
-  await mkdir(state,{recursive:true});
-  const legacyRows=['sub_legacy_retry','sub_legacy_being_retry'].map(task_id=>({task_id,status:'failed',
-   scene_id:'subagent-test-scene',session:task_id,workdir:workspace,created_ms:Date.now(),ended_ms:Date.now(),
-   brief_head:legacyBrief.slice(0,65)}));
-  await writeFile(path.join(state,'ledger.json'),JSON.stringify({tasks:legacyRows}));
-  for(const {task_id} of legacyRows) await writeFile(path.join(state,'task-'+task_id+'.jsonl'),JSON.stringify({kind:'started',input:legacyBrief})+'\n');
-  resumeClient=spawn(exe,['broker'],{cwd:root});
-  process.env.HEART_PORTAL_DESKTOP_PID=String(resumeClient.pid);
- }
  await start();
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
- if (failurePolicyOnly) {
- await runFailurePolicyCases();
- await start('read-only');await run('reviewReadOnly');
- } else if (budgetOnly) {
+ if (budgetOnly) {
  await runBudgetCases();
  } else {
- await runFailurePolicyCases();
+ await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
  await run('fileTools');
- const clipped=await finish(await spawnCase('clippedWrite',{},{stop_on_error:true}));
- assert.equal(clipped.status,'done');
+ const imageTask=await run('imageHistory');
+ assert.equal(requests.filter(r=>r.case==='imageHistory').length,4);
+ assert.equal(imageTask.result_head,'CASE_DONE:imageHistory');
+ await run('clippedWrite');
  for (const name of ['lengthRecovery','lengthPersists','toolErrorRecovery','toolErrorPersists','writtenCallRecovery','protocolProgressRecovery','dsmlRecovery','mixedToolEchoRecovery']) {
   const task=await run(name,name.endsWith('Recovery')?'done':'failed');
   const receipt=await until(()=>callbacks.find(item=>item.task_id===task.task_id));
@@ -1286,7 +609,6 @@ try{
  }
  await assert.rejects(readFile(path.join(workspace,'printed-command.txt')),{code:'ENOENT'});
  await assert.rejects(readFile(path.join(workspace,'clipped.md')),{code:'ENOENT'});
- await assert.rejects(readFile(path.join(workspace,'incomplete.md')),{code:'ENOENT'});
  assert.equal(await readFile(path.join(workspace,'complete.md'),'utf8'),'Complete.');
  for (const name of ['repetitionRecovered','repetitionPersists','repetitionBeforeSave']) {
   const recovered=name==='repetitionRecovered';
@@ -1355,14 +677,11 @@ try{
  `;
  const fixtureModule=path.join(root,'gateway-transport.mjs');
  await writeFile(fixtureModule,fixtureTransport);
- const fixtureRunner=path.join(root,'gateway-runner.mjs');
- await writeFile(fixtureRunner,(await readFile('heart-portal/portal/src/subagent/pi_request_budget.mjs','utf8'))+'\n'+
-  (await readFile('heart-portal/portal/src/subagent/pi_task.mjs','utf8')));
  const worker=spawn(path.join(sharedRuntime,runtimeManifest.node.path),['--import',
   pathToFileURL(fixtureModule).href,'--input-type=module','-e',
-  "import { pathToFileURL } from 'node:url'; await import(pathToFileURL(process.env.PORTAL_TASK_RUNNER).href);",
-  path.join(sharedRuntime,runtimeManifest.pi.path)],
-  {env:{...process.env,PI_CODING_AGENT_DIR:gatewayAgent,PORTAL_TASK_RUNNER:fixtureRunner},timeout:30000,stdio:['pipe','pipe','pipe']});
+  (await readFile('heart-portal/portal/src/subagent/pi_request_budget.mjs','utf8'))+'\n'+
+  (await readFile('heart-portal/portal/src/subagent/pi_task.mjs','utf8')),path.join(sharedRuntime,runtimeManifest.pi.path)],
+  {env:{...process.env,PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
  const workerExit=once(worker,'close');
  let workerOutput='',workerError='';
  worker.stdout.on('data',b=>{workerOutput+=b;});worker.stderr.on('data',b=>{workerError+=b;});
@@ -1473,7 +792,7 @@ try{
  assert.ok(wake.summary.includes(`portal_subagent_log task_id=${streaming.task_id} stream=result`));
  assert.equal(await readFinal(streaming.task_id,8192),stressChunk.repeat(stressDeltas));
  report.cases.push({name:'streaming-under-parallel-load',status:'done',deltas:stressDeltas});console.log('PASS streaming-under-parallel-load');
- const live=await spawnCase('live',{},{stop_on_error:true});
+ const live=await spawnCase('live');
  try {
   await until(async()=>(await call('portal_subagent_status',{task_id:live.task_id})).result_head?.includes('Drafting the initial answer'));
   const capability=JSON.parse(await readFile(path.join(root,'.portal-work.json'),'utf8'));
@@ -1659,7 +978,7 @@ try{
  assert.equal(deniedWeb.result_head,loginHint);
  assert.match(diagnostics,new RegExp(`Home web tool discovery failed.*${deniedWeb.task_id}.*web-tools/exchange.*HTTP 403.*access_denied`));
  denyWebExchange=false;
- await start('read-only');await run('reviewReadOnly');await runWebCases();
+ await start('read-only');await runWebCases();
  const legacyConfig=parse(await readFile(configFile,'utf8'));legacyConfig.subagent.inherit_model=false;await writeFile(configFile,stringify(legacyConfig));
  await start('full-access');await runWebCases();
  }
@@ -1669,7 +988,6 @@ try{
  report.status='passed';
 } catch(error){report.status='failed';report.error=String(error);report.diagnostics=diagnostics;throw error;}
 finally{
- for(const app of [foreignWindow,resumeClient]) if(app && app.exitCode===null && app.signalCode===null){const exited=once(app,'exit');app.kill();await exited;}
  homeWeb.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}
  for(const response of held)response.destroy();for(const s of wss.clients)s.terminate();wss.close();server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});
