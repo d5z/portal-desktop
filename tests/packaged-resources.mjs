@@ -40,9 +40,9 @@ try {
     }
   }
   console.log('PASS packaged desktop, chat and preview resource URLs:', urls.size);
-  // Seed only this fixture's credentials, using the same key as the next launch.
+  // Seed an explicit Loom connection so chat can open while Home starts up.
   const [connection, home] = await app.evaluate(({ safeStorage }) => [
-    { link: 'http://127.0.0.1:1/test/?token=fixture' },
+    { link: 'http://127.0.0.1:1/test/?token=fixture', directLoom: true },
     { version: 1, tokens: { access: 'fixture', refresh: 'fixture', expires: Date.now() + 3600000, subject: 'fixture' } },
   ].map(value => safeStorage.encryptString(JSON.stringify(value)).toString('base64')));
   const jpeg = Buffer.from(await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(4, 255), { width: 1, height: 1 }).toJPEG(90).toString('base64')), 'base64');

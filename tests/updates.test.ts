@@ -17,11 +17,11 @@ it('compares semantic versions and constructs release links from the trusted rep
 });
 
 it.each([
-  ['0.1.18-test', 'v0.1.18', 'available'],
-  ['0.1.18-test.2', 'v0.1.18', 'available'],
-  ['0.1.18-test', 'v0.1.19', 'available'],
-  ['0.1.18-test', 'v0.1.17', 'current'],
-  ['0.1.18', 'v0.1.18', 'current'],
+  ['0.1.19-test', 'v0.1.19', 'available'],
+  ['0.1.19-test.2', 'v0.1.19', 'available'],
+  ['0.1.19-test', 'v0.1.20', 'available'],
+  ['0.1.19-test', 'v0.1.18', 'current'],
+  ['0.1.19', 'v0.1.19', 'current'],
 ])('compares installed %s with stable %s and reports %s', async (version, tag, phase) => {
   const checker = new UpdateChecker(version, 'd5z/portal-desktop', (async () => Response.json(release(tag))) as typeof fetch,
     undefined, 'darwin', 'arm64');
