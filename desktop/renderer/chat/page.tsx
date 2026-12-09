@@ -9,6 +9,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { HomeFileAction } from '../shared/components/being-files';
 import { FileName } from '../shared/components/file-name';
 import { beingFileBlocks } from '../../shared/being-files';
+import type { ChatConnectorAction, ChatConnectorRecord } from '../../shared/chat-connectors';
 import { imageGenerationBlocks } from '../../shared/image-generation-blocks';
 import { requestHomeFilePreview } from '../shared/services/home-file-preview';
 import { formatBytes } from '../shared/lib/format-bytes';
@@ -973,7 +974,7 @@ export function ChatView({
                     !!item.sourceMessageIds?.includes(entry.id))?.historySeq
                 : item.historySeq
               : undefined;
-            const groups = new Map<string, { entries: { key: string; action: import('../../../shared/chat-connectors').ChatConnectorAction; savedRecord?: import('../../../shared/chat-connectors').ChatConnectorRecord }[]; turnId?: string }>();
+            const groups = new Map<string, { entries: { key: string; action: ChatConnectorAction; savedRecord?: ChatConnectorRecord }[]; turnId?: string }>();
             const records = [];
             for (const [key, entry] of connectorEntries ?? []) {
               if ('record' in entry) { records.push(entry.record); continue; }

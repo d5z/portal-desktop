@@ -11,6 +11,7 @@ export default defineConfig(({ command }) => ({
     PORTAL_DESKTOP_DEV_ASSETS: JSON.stringify(command === 'serve' ? path.join(__dirname, 'desktop/generated') : null),
     PORTAL_DESKTOP_BUILD: JSON.stringify(`${revision} · ${new Date().toISOString()}`),
     PORTAL_DESKTOP_UPDATE_REPOSITORY: JSON.stringify(process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop'),
+    'process.env.PORTAL_DESKTOP_TEST_SUFFIX': JSON.stringify(process.env.PORTAL_DESKTOP_TEST_SUFFIX || ''),
   },
   build: { rollupOptions: { external: ['electron', 'bufferutil', 'utf-8-validate'] } },
 }));

@@ -49,8 +49,11 @@ macOS 更新流程读取 GitHub `releases/latest`，使用 `vX.Y.Z` 正式 tag �
 
 - `npm version X.Y.Z --no-git-tag-version` 同步客户端与 lockfile 版本。
 - `npm run build:portal` 构建配套源码；`npm run make` 打包时从实际二进制读取版本、计算摘要并生成清单。不要复用未知来源或不对应源码的二进制。
-- `.github/workflows/release.yml` 只由版本 tag 触发。macOS arm64、macOS x64 和 Windows x64 三组构建、各 Mac 架构的 DMG 安装及 ZIP 暂存验证和 Windows 原生升级测试通过、包内引擎摘要核对后，先创建草稿并上传全部安装包、清单及摘要，最后公开为正式 Release。每个 Mac 架构必须同时提供一个 DMG 和一个 ZIP，各自写入 `SHA256SUMS.txt`；缺包或上传失败不发布正式版本。重试发布同样检查三组原生构建结果。
+- 推送 `vX.Y.Z` tag 触发正式发布。macOS arm64、macOS x64 和 Windows x64 三组构建、各 Mac 架构的 DMG 安装及 ZIP 暂存验证和 Windows 原生升级测试通过、包内引擎摘要核对后，先创建草稿并上传全部安装包、清单及摘要，最后公开为正式 Release。每个 Mac 架构必须同时提供一个 DMG 和一个 ZIP，各自写入 `SHA256SUMS.txt`；缺包或上传失败不发布正式版本。重试发布同样检查三组原生构建结果。
+- 推送 `X.Y.Z-test`（也接受 `vX.Y.Z-test`）构建三平台测试包。同一基础版本需要再次打包时，可使用 `X.Y.Z-test.2` 等新 tag。tag 的 `X.Y.Z` 需与该提交的 `package.json` 版本一致，例如 `git tag 0.1.18-test` 后运行 `git push origin 0.1.18-test`。
+- 测试包与正式版使用同一套生产打包和签名配置。测试包显示测试版本后缀，只通过 GitHub Actions **Artifacts** 提供手动下载，产物保留 30 天。生产 Changelog 提供下载入口，客户端更新只读取正式 GitHub Release。安装了测试包仍可通过「检查更新 → 下载并升级」安装同一基础版本或更高的正式版。例如 `0.1.18-test.2` 可升级到正式 `0.1.18`。测试包在对应平台打包成功后即可下载，后续验证失败时 CI 仍会标记失败。Windows 测试构建使用本地生成的升级基线。
 - 更新 `desktop/RELEASE_NOTES.md` 后再创建版本 tag；草稿和预发布不会提示用户更新。
+- 测试包和正式版均使用生产 Home，CI 通过 GitHub Actions Secret `CHANGELOG_PROD_KEY` 将更新说明发布到 [生产更新日志](https://beings.town/changelog)的 `desktop` 分组。下载区逐个链接 macOS Apple Silicon 和 Intel 的 DMG、ZIP，以及 Windows x64 的 Setup、ZIP。测试包使用逐个上传的 Actions Artifact，六个包齐全后才发布带 `-test` 版本号的条目。正式 GitHub Release 公开后发布正式版本条目，使用 Release 资产直链。
 - 默认更新源为 `d5z/portal-desktop`。私有仓库无法匿名检测：应在构建时设置 `PORTAL_DESKTOP_UPDATE_REPOSITORY=owner/public-release-repo`（Actions 中使用同名 repository variable），只公开版本及二进制；不内置 GitHub token。保持私有时可在浏览器登录发布页下载。
 - 下载和安装由用户手动触发。macOS 与 Portal 源仓使用相同的 D5 Developer ID、固定标识、Hardened Runtime 和安全时间戳；公证同样暂缓。签发和 Secrets 配置见 [BUILDING.md](BUILDING.md)。Windows Authenticode 尚未配置。SHA-256 检查不能代替签名和来源信任。
 

@@ -14,6 +14,7 @@ import { useModel } from "../../shared/hooks/use-model";
 import { UpdateProgress } from "./update-progress";
 import { PortalStatus, portalStatus, portalDisplayName } from '../../portal/status';
 import { GettingStarted } from './getting-started';
+import { SceneCreationForm } from './scene-creation-form';
 import styles from './topbar.module.scss';
 export function Topbar({ model }: { model: AppModel }) {
   const app = useModel(model);
@@ -26,6 +27,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const [expanded, setExpanded] = useState(false),
     [help, setHelp] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [creatingScene, setCreatingScene] = useState(false);
   const options = useRef<HTMLDetailsElement>(null),
     trigger = useRef<HTMLElement>(null);
   const helpButton = useRef<HTMLButtonElement>(null),
@@ -80,6 +82,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   const hasToken = Boolean(app.snapshot?.settings.hasToken);
   const scene = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene : undefined;
   const sessions = app.snapshot?.chatSessions ?? [];
+  const canCreateScene = app.canCreateChatScene;
   const checkingUpdate = app.updateChecking || app.update?.phase === "checking";
   const updateActivity = app.update?.activity;
   const localStatus = portalStatus(app.snapshot);
@@ -89,10 +92,14 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   };
   return (
     <header className={`topbar ${styles.bar}`}>
-      {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>{sessions.length > 1
-        ? <ChatHistoryPicker key={app.snapshot?.settings.endpoint} sessions={sessions} current={scene.scene_id}
-          select={id => void app.run(() => app.changeChatSession('select', id))} remove={id => app.changeChatSession('delete', id)} />
-        : <span>{scene.scene_meta.scene_label}</span>}</div> : <div aria-hidden="true" />}
+      {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>
+        {sessions.length > 1 || canCreateScene
+          ? <ChatHistoryPicker key={app.snapshot?.settings.endpoint} sessions={sessions} current={scene.scene_id}
+            select={id => void app.run(() => app.changeChatSession('select', id))} remove={id => app.changeChatSession('delete', id)}
+            onCreate={canCreateScene ? () => setCreatingScene(true) : undefined} />
+          : <span>{scene.scene_meta.scene_label}</span>}
+        {canCreateScene && creatingScene && <SceneCreationForm create={name => app.changeChatSession('create', name)} close={() => setCreatingScene(false)} />}
+      </div> : <div aria-hidden="true" />}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
         {!hasToken && app.homeState?.chatBeingId ? <span>{app.homeState.beingName || "Being"}</span> : <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
           origin={app.chatSbsOrigin} phase={app.chatSbsPhase} showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}

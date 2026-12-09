@@ -41,6 +41,7 @@ export async function createDesktopChat(options: {
         if (endpoint !== store.connection.endpoint) throw new Error('Being 连接已切换，请重试。');
         const previousPluginScene = JSON.stringify(currentPluginScene());
         if (operation === 'select') chatSessions.select(endpoint, value);
+        else if (operation === 'create') await chatSessions.create(endpoint, value);
         else if (operation === 'delete') await chatSessions.remove(endpoint, value);
         else throw new Error('无效的场景操作。');
         if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();

@@ -1,18 +1,116 @@
-.picker {
+@use '../styles/chat-menu';
+
+.trigger {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   vertical-align: top;
 
-  select {
-    min-width: 0;
+  &:hover:not(:disabled),
+  &[aria-expanded='true'] {
+    background: var(--hover);
+  }
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup {
+  @include chat-menu.popover-presence;
+
+  position: fixed;
+  inset: auto;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  place-self: start;
+  width: min(260px, calc(100vw - 16px));
+  max-height: min(360px, calc(100dvh - 16px));
+  margin: 4px 0;
+  padding: 5px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
+  -webkit-app-region: no-drag;
+}
+
+.trigger svg,
+.choice svg {
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+
+  &:hover {
+    background: var(--hover);
+  }
+}
+
+.history {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.heading {
+  padding: 6px 8px 2px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  align-items: center;
+  padding-inline-end: 2px;
+  border-radius: var(--radius-sm);
+
+  &:hover,
+  &:focus-within {
+    background: var(--hover);
+  }
+
+  .choice:hover {
+    background: transparent;
   }
 }
 
 .remove {
   display: grid;
-  flex: 0 0 30px;
   place-items: center;
   height: 30px;
   padding: 0;
@@ -23,15 +121,35 @@
   opacity: 0;
   pointer-events: none;
 
-  .picker:hover &,
-  &:focus-visible {
+  .row:hover &,
+  .row:focus-within & {
     opacity: 1;
     pointer-events: auto;
   }
 
-  &:hover:not(:disabled) {
+  &:hover {
     background: var(--hover);
     color: var(--error);
+  }
+}
+
+.create {
+  justify-content: flex-start;
+  margin-block: 4px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  color: var(--accent);
+  font-weight: 550;
+
+  &:hover {
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  }
+}
+
+@media (hover: none) {
+  .remove {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 

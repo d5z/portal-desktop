@@ -95,3 +95,7 @@
     }
   }
 }
+
+#app.floating-composer #composer-dock #input-area {
+  --chat-prompt-control-size: 30px;
+}
