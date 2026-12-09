@@ -148,7 +148,7 @@ export interface DesktopAPI {
   unlinkApp?(id: string): Promise<void>;
   plugins?: import('./plugins').DesktopPluginAPI;
   platform: string;
-  changeChatSession(operation: 'select' | 'delete', value: string, endpoint: string): Promise<Snapshot>;
+  changeChatSession(operation: 'select' | 'create' | 'delete', value: string, endpoint: string): Promise<Snapshot>;
   clientStartup(enabled?: boolean): Promise<ClientStartup>;
   notifications(patch?: Partial<NotificationPreferences>): Promise<NotificationSettings>;
   testNotification(): Promise<void>;

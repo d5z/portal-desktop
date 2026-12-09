@@ -93,6 +93,24 @@ try {
   await settings.locator('#workspace-input').fill('/fixture/retained-draft');
   await settings.getByRole('tab',{name:'外观与阅读',exact:true}).click();
   await assertAlignedPage();
+  const sceneCreation = settings.getByRole('switch',{name:'启用场景创建',exact:true});
+  const sceneName = settings.getByRole('textbox',{name:'场景名称'});
+  const scenePicker = page.locator('#client-main button[aria-label="查看历史对话"]');
+  const sceneMenu = page.locator('#client-main [popover][aria-label="场景对话"]');
+  const historyGroup = sceneMenu.locator('[aria-label="历史对话"]');
+  const createSceneOption = historyGroup.locator('button').filter({hasText:'新建场景'});
+  assert.equal(await sceneCreation.isChecked(),false);
+  assert.equal(await sceneName.count(),0);
+  assert.equal(await createSceneOption.count(),0);
+  await sceneCreation.check();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'true');
+  await createSceneOption.waitFor({state:'attached'});
+  assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建场景');
+  assert.equal(await scenePicker.innerText(),'日常对话');
+  assert.equal(await sceneName.count(),0);
+  await sceneCreation.uncheck();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'false');
+  await createSceneOption.waitFor({state:'detached'});
   await settings.getByRole('tab',{name:'Portal',exact:true}).click();
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/retained-draft');
@@ -138,6 +156,33 @@ try {
   await page.keyboard.press('Escape');
   await settings.getByRole('button',{name:'放弃并关闭',exact:true}).click();
   await settings.waitFor({state:'hidden'});
+  await page.evaluate(() => {
+    const app = window.fixtureApp;
+    app.setSceneCreationEnabled(true);
+    app.api.changeChatSession = async (operation, name, endpoint) => {
+      if (operation !== 'create' || endpoint !== app.snapshot.settings.endpoint) throw new Error('场景操作错误。');
+      const chatScene = {scene_id:'new-scene',scene_meta:{scene_label:name,client:'portal-desktop'}};
+      return {...app.snapshot,chatScene,chatSessions:[...app.snapshot.chatSessions,chatScene]};
+    };
+  });
+  const createScene = page.getByRole('dialog',{name:'新建场景'});
+  await scenePicker.click();
+  await createSceneOption.click();
+  await createScene.getByRole('button',{name:'取消'}).click();
+  assert.equal(await scenePicker.innerText(),'日常对话');
+  await scenePicker.click();
+  await createSceneOption.click();
+  await createScene.getByRole('textbox',{name:'场景名称'}).fill('发布讨论');
+  await createScene.getByRole('button',{name:'新建场景',exact:true}).click();
+  await createScene.waitFor({state:'detached'});
+  assert.equal(await scenePicker.innerText(),'发布讨论');
+  assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建场景');
+  assert.equal(await createSceneOption.locator('svg').count(),1);
+  assert.notEqual(await createSceneOption.evaluate(button=>getComputedStyle(button).backgroundColor),
+    await historyGroup.locator('[data-scene-id="new-scene"]').evaluate(button=>getComputedStyle(button).backgroundColor));
+  await page.evaluate(()=>fixtureApp.setSceneCreationEnabled(false));
+  await createSceneOption.waitFor({state:'detached'});
+  assert.equal(await scenePicker.innerText(),'发布讨论');
   // Each destination replaces only the right-hand page of the same native modal.
   await page.evaluate(()=>fixtureApp.openClientSettings());
   await settings.getByRole('tab',{name:'通用',exact:true}).click();
