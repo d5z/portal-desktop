@@ -161,7 +161,7 @@ export interface WorkItem extends WorkItemFields {
   executions?: WorkExecutionVersion[];
   acceptedResultId?: string;
   acceptedDeliveryVersion?: number;
-  dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string; stop_on_error?: boolean };
+  dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string; stop_on_error?: boolean; ui_target?: WorkLaunch['ui_target'] };
   launches?: WorkLaunch[];
   activeRun?: { taskId: string; submittedAt?: number };
   handoff?: WorkRule & { kind: 'review'; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
@@ -228,6 +228,7 @@ export function workTaskWait(item: WorkItem, items: WorkItem[]) {
 }
 
 export interface WorkLaunch {
+  ui_target?: 'arco' | 'none';
   id: string;
   stop_on_error?: boolean;
   instruction?: string;
@@ -289,6 +290,7 @@ export interface WorkBlocker {
   taskId?: string;
   launchId?: string;
   checkOnly?: boolean;
+  collectionPending?: boolean;
   rule?: 'handoff' | 'wakeup';
   instruction?: string;
 }

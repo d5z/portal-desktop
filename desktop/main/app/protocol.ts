@@ -48,7 +48,7 @@ export function registerLocalProtocol(assets: string, proxy: ChatProxy, plugins?
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers: resultHeaders });
     }
     if (work?.nativeHost(url.hostname)) return work.native(request);
-    if (url.hostname === 'desktop' && work?.matches(url.pathname)) return work.handle(request);
+    if (url.hostname === 'desktop' && work?.matches(url.pathname)) return work.handle(request, undefined, true);
     if (url.hostname === 'desktop' && url.pathname === '/api/contacts' && !url.search && town) {
       const shell = new URL(shellURL());
       const origin = `${shell.protocol}//${shell.host}`;

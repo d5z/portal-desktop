@@ -16,6 +16,10 @@ import pkg from './package.json';
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
 const extraResource = [binary, path.resolve('resources/portal-runtime'), path.resolve('resources/HEART-PORTAL-LICENSE'), path.resolve('resources/branding'), path.resolve('resources/runtime-bundle.json'), path.resolve('node_modules/npm'), path.resolve('resources/node-bin')];
 const rendererName = 'main_window';
+if (process.platform === 'win32') extraResource.push(
+  path.resolve('node_modules/koffi/build/koffi', `win32_${process.arch}`, 'koffi.node'),
+  path.resolve('node_modules/koffi/LICENSE.txt'),
+);
 const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
 const macIdentity = macLocalTest ? '-' : signing.identity;
 if (process.platform === 'darwin' && macLocalTest && process.env.GITHUB_REF?.startsWith('refs/tags/')) {

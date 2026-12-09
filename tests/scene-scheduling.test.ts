@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { SceneTaskObserver, publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
+import troubleShooting from './fixtures/trouble-shooting-pillow.json';
 import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from '../desktop/renderer/chat/models/scheduling';
 import { createSceneRuntime } from '../desktop/renderer/chat/services/scene-runtime';
 import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
@@ -23,6 +24,55 @@ it('only exposes bounded, scene-scoped task status and generic auth errors', () 
   expect(publicSceneTasks({tasks:[provider]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 400）：unsupported response_format; api_key=[redacted]');
   expect(publicSceneTasks({tasks:[{...task,error:'502 <html>Bad Gateway</html>'}]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 502）：Bad Gateway');
 });
+it('shows the Python exception and exit code from the trouble shooting run', () => {
+  const prefix = 'Stopped on first error. Last completed tool: portal_file_read (call_png). Failure: portal_exec: ';
+  const card = (output: string) => publicSceneTasks({ tasks: [{
+    task_id: 'sub_python', scene_id: 'scene', status: 'failed', created_ms: 1, error: prefix + output,
+  }] }, new Set(['scene']))[0].error;
+  expect(card(troubleShooting.output)).toBe("任务在首次工具失败后停止：portal_exec（退出码 1）：ModuleNotFoundError: No module named 'PIL' 上一个成功工具：portal_file_read (call_png)");
+  const chained = 'Traceback (most recent call last):\nKeyError: missing\n\nDuring handling of the above exception, another exception occurred:\n\n' +
+    'Traceback (most recent call last):\n  File "task.py", line 4\n    password: str\npackage.JobFailed: token=hidden';
+  expect(card('--- stderr ---\n' + chained + '\n(exit code: 7)')).toContain('（退出码 7）：package.JobFailed: token=[redacted]');
+  expect(card('--- stderr ---\n  File "task.py", line 3\n    if\n      ^\nSyntaxError: invalid syntax\n(exit code: 1)'))
+    .toContain('（退出码 1）：SyntaxError: invalid syntax');
+  expect(card('--- stderr ---\nTraceback (most recent call last):\n  File "<string>", line 3, in f\nf.<locals>.LocalError: job failed\n(exit code: 1)'))
+    .toContain('（退出码 1）：f.<locals>.LocalError: job failed');
+  const grouped = '  + Exception Group Traceback (most recent call last):\n  |   File "<string>", line 1, in <module>\n' +
+    '  | ExceptionGroup: two failures (2 sub-exceptions)\n  +-+---------------- 1 ----------------\n    | ValueError: first';
+  expect(card('--- stderr ---\n' + grouped + '\n(exit code: 1)')).toContain('（退出码 1）：ExceptionGroup: two failures (2 sub-exceptions)');
+});
+it('identifies an archive failure and preserves the missing evidence filename', () => {
+  const error = 'Stopped on first error. Last completed tool: portal_file_read (call_1). Failure: portal_archive_deliverables: Missing evidence: measurements_round5.md';
+  expect(publicSceneTasks({ tasks: [{ task_id: 'sub_archive', status: 'failed', created_ms: 1, error }] }, new Set())[0].error)
+    .toBe('交付文件归档失败，本轮已停止。Missing evidence: measurements_round5.md');
+});
+
+it('shows the first PowerShell diagnostic and exit status on a stopped Work card', () => {
+  const prefix = 'Stopped on first error. Last completed tool: portal_file_read (call_4a26e884e721499c9e80aae6). Failure: portal_exec: ';
+  const lastTool = ' 上一个成功工具：portal_file_read (call_4a26e884e721499c9e80aae6)';
+  const card = (detail: string) => publicSceneTasks({ tasks: [{ task_id: 'sub_cloud', scene_id: 'cloud', status: 'failed',
+    created_ms: 1, error: prefix + detail }] }, new Set(['cloud']))[0].error;
+  const stderr = ["At line:10 char:118", "+ ... indowHandle -ne 0) { \\=New-Object W+RECT; [W]::GetWindowRect(\\.MainWi ...",
+    '+                                                                  ~', "Missing ')' in method call.", 'At line:10 char:118',
+    "Unexpected token '\\.MainWindowHandle' in expression or statement."].join('\r\n');
+  expect(card('\n--- stderr ---\n' + stderr + '\n(exit code: 1)\ncommand_exit\n查看 stderr 和退出码，修正命令、输入文件或依赖后再试。'))
+    .toBe("任务在首次工具失败后停止：portal_exec（退出码 1）：Missing ')' in method call." + lastTool);
+  expect(card('ordinary stdout\n--- stderr ---\nrate limit; api_key=secret-key\n(exit code: 23)'))
+    .toBe('任务在首次工具失败后停止：portal_exec（退出码 23）：rate limit; api_key=[redacted]' + lastTool);
+  expect(card('--- stderr ---\n#< CLIXML\r\n<Objs Version="1.1.0.1"><S S="Error">失败 &lt;API&gt; token=hidden_x000D__x000A_</S></Objs>\r\n(exit code: 1)'))
+    .toContain('（退出码 1）：失败 <API> token=[redacted]');
+  expect(card('ordinary stdout\n(exit code: 7)')).toBe('任务在首次工具失败后停止：portal_exec（退出码 7）。' + lastTool);
+  const lossyParserError = `<Objs Version="1.1.0.1"><S S="Error">����λ�� ��:7 �ַ�: 12_x000D__x000A_</S><S S="Error">+ python3 - &lt;&lt;'PY'</S><S S="Error">�ض������������ȱ���ļ��淶��</S><S S="Error">    + FullyQualifiedErrorId : MissingFileSpecification</S></Objs>`;
+  expect(card('--- stderr ---\n#< CLIXML\n' + lossyParserError + '\n(exit code: 1)'))
+    .toBe('任务在首次工具失败后停止：portal_exec（退出码 1）：PowerShell：MissingFileSpecification' + lastTool);
+  const oldWriteError = `<Objs Version="1.1.0.1"><S S="Error">$ProgressPreference = 'SilentlyContinue';_x000D__x000A_</S><S S="Error">Write-Error 'open file : access denied'; exit 7 : open file : access denied_x000D__x000A_</S><S S="Error">    + CategoryInfo : WriteErrorException</S></Objs>`;
+  expect(card('--- stderr ---\n#< CLIXML\n' + oldWriteError + '\n(exit code: 7)'))
+    .toBe('任务在首次工具失败后停止：portal_exec（退出码 7）：open file : access denied' + lastTool);
+  expect(card('Starting import\nCommand timed out after 5s; the process tree was terminated.\ncommand_timeout\n查看已保留的输出。'))
+    .toBe('任务在首次工具失败后停止：portal_exec：命令在 5 秒后超时' + lastTool);
+  expect(card('Pass the script body directly.')).toBe('任务在首次工具失败后停止：portal_exec：Pass the script body directly.' + lastTool);
+});
+
 it('retains unscoped task metadata while presenting it beside the current scene turn', () => {
   const task = { task_id: 'unscoped', status: 'running', created_ms: 10 };
   const output = publicSceneTasks({ tasks: [task, { ...task, task_id: 'null', scene_id: null },

@@ -39,6 +39,7 @@ export class PortalSupervisor extends EventEmitter {
   state: PortalState = { phase: 'stopped', message: '本机 Portal 尚未启动', logs: [] };
 
   get managing() { return Boolean(this.child || this.wanted); }
+  get managedPid() { return this.child?.pid; }
 
   constructor(private directory: string, private spawnProcess: typeof spawn = spawn) { super(); }
   private publish(patch: Partial<PortalState>) {
@@ -114,6 +115,7 @@ export class PortalSupervisor extends EventEmitter {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...(process.platform === 'win32' ? windowsEnvironment(...inherited) : Object.assign({}, ...inherited)), HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'), PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_STATUS_FILE: statusPath, HEART_PORTAL_STATUS_NONCE: nonce,
         HEART_PORTAL_READY_FILE: path.join(root, '.portal-ready.json'), HEART_PORTAL_READY_NONCE: nonce,
+        ...(process.platform === 'win32' && { HEART_PORTAL_DESKTOP_PID: String(process.pid) }),
         RUST_LOG: 'info', NO_COLOR: '1' },
     });
     this.child = child;

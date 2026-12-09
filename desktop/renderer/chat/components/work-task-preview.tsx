@@ -13,15 +13,23 @@ const nextAction: Record<WorkStage, string> = {
   blocked: '排查阻塞', done: '总结结果', cancelled: '查看取消原因',
 };
 
-export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWork, send }: {
+export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWork, send, resumeWindow }: {
   answerQuestion: (id: string, action: QuestionAction, answer?: string) => Promise<void>;
   task: WorkTaskOverview; willQueue: boolean; close: () => void; openWork: () => void; send: (message: string, admitted: (ok: boolean) => void, acceptResult?: string) => void;
+  resumeWindow: (taskId: string) => Promise<void>;
 }) {
   const isGoal = task.id.startsWith('goal_');
   const action = isGoal ? '查看目标进度' : task.waitingFor ? '查看前置任务' : nextAction[task.stage];
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
+  const [resumeError, setResumeError] = useState('');
+  const resume = (taskId: string) => {
+    if (sending) return;
+    setSending(true);
+    setResumeError('');
+    resumeWindow(taskId).then(close, failure => { setSending(false); setResumeError((failure as Error).message); });
+  };
   const submit = (message: string, acceptResult?: string) => {
     if (sending) return;
     setSending(true);
@@ -51,9 +59,13 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
     {task.description && <details><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
     <div className={styles.followUp}>
       <label>{isGoal ? '补充目标要求' : '继续这项任务'}<textarea aria-label="给 Being 的补充" rows={2} placeholder="告诉 Being 接下来怎么做…" value={note} onChange={event => setNote(event.target.value)} /></label>
+      {task.windowRecovery && !note.trim() && <p>上一轮停在无法确认窗口的位置。“继续”会把前台交给原窗口并接着执行；写下补充内容则改为发给 Being。</p>}
       {error && <p role="alert">未能发送，补充内容已保留。</p>}
+      {resumeError && <p role="alert">{resumeError}</p>}
       <footer><button type="button" disabled={sending} onClick={openWork}>在事项中打开</button>
-        <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? undefined : styles.sendFollowUp} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button></footer>
+        {task.windowRecovery && !note.trim()
+          ? <button className={styles.sendFollowUp} type="button" disabled={sending} onClick={() => resume(task.windowRecovery!)}>{sending ? '正在继续…' : '继续'}</button>
+          : <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? undefined : styles.sendFollowUp} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button>}</footer>
     </div>
   </Dialog>;
 }

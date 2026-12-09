@@ -8,6 +8,7 @@ import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
 import type { WorkModelSelection } from '../desktop/shared/work';
+import type { WorkSceneProgress } from '../desktop/shared/work-split';
 
 it('lets Being discover projects, launch independent executors, continue, cancel and collect complete histories through its authenticated command channel', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-being-')));
@@ -75,14 +76,34 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(planned.map(item => [item.stage, item.executor, item.runIds])).toEqual([['todo', 'codex', []], ['todo', 'deepseek', []]]);
     expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: '' });
     const { modelSelection: _selection, ...legacyFields } = planned[0];
-    await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id })}`);
+    await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id, stage: 'blocked' })}`);
+    // Replay the main chat's lookup sequence before dispatching to the fixture executor.
+    const progress: WorkSceneProgress = JSON.parse((await command('progress')).text!);
+    const blocked = progress.targets.find(target => target.title === '生成欢迎页' && target.stage === 'blocked');
+    expect(blocked?.id).toBe(planned[0].id);
+    expect(JSON.parse((await command(blocked!.id)).text!).item.stage).toBe('blocked');
+    const runHelp = await command('help run');
+    expect(runHelp.error).toBeUndefined();
+    const help = JSON.parse(runHelp.text!);
+    expect(Object.keys(help.commands)).toEqual(['run']);
+    expect(help.commands.run).toMatchObject({ method: 'POST', path: '/api/work/items/:item_id/runs', args: expect.stringContaining('request_id') });
+    expect(help.commands.run).toEqual(JSON.parse((await command('help')).text!).commands.run);
+    expect(JSON.parse((await command('help status')).text!).context).toEqual(['status <work_id>']);
+    expect((await command('help unknown-command')).error).toContain('@work help');
     expect(starts).toHaveLength(0);
     const extraInstruction = '志愿者需要离线查看。完成后请用 Markdown 链接列出交付文件。';
     const receipts = await Promise.all(['codex', 'deepseek'].map((executor, index) => {
-      const payload = JSON.stringify({ item_id: planned[index].id, executor, ...(index && { request_id: 'after-prior-run', instruction: extraInstruction }) });
+      const payload = JSON.stringify({ item_id: index ? planned[index].id : blocked!.id, executor, ...(index && { request_id: 'after-prior-run', instruction: extraInstruction }) });
       return command(`run ${index ? `'${payload}'` : payload}`);
     }));
     const ids = receipts.map(receipt => JSON.parse(receipt.text!).task_id as string);
+    for (const id of ids) {
+      const detail = (scene: string) => network.handle(new Request('beings://desktop/api/subagent/tasks/' + id, {
+        headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': scene },
+      }));
+      expect((await detail('other-scene')).status).toBe(404);
+      expect(await (await detail('calling-scene')).text()).toContain('FIRST_RESULT_END');
+    }
     const repeated = await command(`run ${JSON.stringify({ item_id: planned[1].id, executor: 'deepseek', request_id: 'after-prior-run' })}`);
     expect(JSON.parse(repeated.text!)).toMatchObject({ task_id: ids[1], status: 'started' });
     expect(starts).toHaveLength(2);

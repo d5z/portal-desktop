@@ -15,6 +15,7 @@ export function useChatBridge(
   frame: RefObject<HTMLIFrameElement | null>,
 ) {
   const visibleQuestions = useRef(new Set<string>());
+  const visibleRecoveries = useRef(new Set<string>());
   // Follow the model so disconnect/reload resets clear the pet's work status too.
   useEffect(() => { dshRuntime.updateActivity(app.chatSceneActivity); }, [app.chatSceneActivity]);
   useEffect(() => {
@@ -87,6 +88,7 @@ export function useChatBridge(
         const progress = await app.work.workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId);
         if (request === sequence) {
           visibleQuestions.current = new Set(progress.targets.flatMap(task => task.questions?.map(q => task.id + '/' + q.id) || []));
+          visibleRecoveries.current = new Set(progress.targets.flatMap(task => task.windowRecovery ? [task.id + '/' + task.windowRecovery] : []));
           app.post({ type: 'beings:work-splits', revision, sceneId, progress });
         }
       } catch {
@@ -95,7 +97,7 @@ export function useChatBridge(
     };
     void refresh();
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
-    return () => { sequence++; visibleQuestions.current.clear(); stop?.(); };
+    return () => { sequence++; visibleQuestions.current.clear(); visibleRecoveries.current.clear(); stop?.(); };
   }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
   useEffect(() => subscribeShortcutBindings(() => {
     app.post({ type: 'beings:shortcut-bindings', bindings: getShortcutBindings() });
@@ -129,6 +131,14 @@ export function useChatBridge(
         const finish = (error?: string) => app.post({ type: 'beings:work-question-result', id: message.id, revision: message.revision, error });
         if (!visibleQuestions.current.has(message.itemId + '/' + message.questionId)) { finish('问题已变化，请重新查看。'); return; }
         void app.work.workRequest(`items/${message.itemId}/questions`, 'POST', { id: message.questionId, action: message.action, answer: message.answer })
+          .then(() => finish(), failure => finish((failure as Error).message));
+        return;
+      }
+      if (message.type === 'beings:work-resume' && message.sceneId === app.snapshot?.chatScene?.scene_id) {
+        const finish = (error?: string) => app.post({ type: 'beings:work-resume-result', id: message.id, revision: message.revision, error });
+        if (!visibleRecoveries.current.has(message.itemId + '/' + message.taskId)) { finish('这一轮已不能直接恢复，请在事项中查看。'); return; }
+        // The same exact desktop continuation as the Work view, which authorizes the window handoff.
+        void app.work.workRequest(`tasks/${message.taskId}/messages?recoveryItem=${encodeURIComponent(message.itemId)}`, 'POST', { message: '继续' }, 'subagent', message.sceneId)
           .then(() => finish(), failure => finish((failure as Error).message));
         return;
       }

@@ -568,7 +568,10 @@ export function Work({ app }: { app: AppModel }) {
               </IconButton>
             </>}
             {latest && workActive(latest) && <IconButton type="button" label="停止工作" disabled={work.sending} onClick={() => void work.send(true).catch(app.toastError)}><Icon name="chat-stop" width="17" height="17" /></IconButton>}
-            {latest && !workActive(latest) && latest.status !== 'done' && latest.status !== 'unknown' && <button type="button" disabled={work.sending || !work.ready || archiving} onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}>重试这次运行</button>}
+            {latest?.windowRecovery === 'new-run' ? <span>缺少原窗口记录，请在事项中重新派发测试。</span> : selected && latest?.windowRecovery === 'resume' ? <button type="button" disabled={work.sending || !work.ready || archiving || !!draft || !!draftAttachments.length} onClick={() => {
+              work.drafts[selected.id] = '继续';
+              void work.send(false, sceneId).catch(app.toastError);
+            }}>恢复 Arco 并继续</button> : latest && !workActive(latest) && latest.status !== 'done' && latest.status !== 'unknown' && <button type="button" disabled={work.sending || !work.ready || archiving} onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}>重试这次运行</button>}
             {(!latest || !workActive(latest) || steering) && <IconButton className={`${styles.send} ${styles.primaryButton}`} type="submit" label={work.sending ? '正在发送' : steering ? '追加指令' : '发送'} disabled={!canSubmit}><Icon name="chat-send" width="17" height="17" /></IconButton>}
           </div></div>
         </form>

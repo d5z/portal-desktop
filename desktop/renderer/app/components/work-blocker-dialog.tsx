@@ -52,10 +52,10 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
   }
   const executor = app.work.agents.find(row => row.id === request.executor)?.name || ({ internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek' } as Record<string, string>)[request.executor] || request.executor || '执行器';
   return <Dialog open busy={busy} dismissOnBackdrop={false} className={styles.dialog} aria-labelledby="work-blocker-title" onClose={() => void answer('ignore')}>
-    <header className={styles.header}><div><h2 id="work-blocker-title" ref={title} tabIndex={-1}>{request.title}</h2><p>{executor} · 任务执行受阻</p></div></header>
+    <header className={styles.header}><div><h2 id="work-blocker-title" ref={title} tabIndex={-1}>{request.title}</h2><p>{executor} · {request.collectionPending ? '交付文件待收集' : '任务执行受阻'}</p></div></header>
     <div className={styles.body}>
       <div className={styles.blockReason}><strong>受阻原因</strong><p>{request.reason}</p></div>
-      {request.checkOnly ? <p>尚未收到执行结果，请先核对运行记录。</p> : <RadioGroup.Root className={styles.decisions} aria-labelledby="work-decision-heading" orientation="vertical"
+      {request.checkOnly ? <p>{request.collectionPending ? '恢复清单列出的原始文件后，可以重新收集本轮交付。' : '尚未收到执行结果，请先核对运行记录。'}</p> : <RadioGroup.Root className={styles.decisions} aria-labelledby="work-decision-heading" orientation="vertical"
         disabled={busy} value={choice ?? ''} onValueChange={value => choose(value as 'retry' | 'abandon')}>
         <h3 id="work-decision-heading">接下来怎么处理？</h3>
         <RadioGroup.Item value="retry"><span className={styles.decisionMark}><RadioGroup.Indicator /></span>重试这项任务</RadioGroup.Item>
@@ -68,6 +68,6 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
     </div>
     <footer className={styles.footer}><button className={styles.manage} disabled={busy} onClick={() => void answer('ignore')}>忽略</button>
       {!request.checkOnly && !submission && !addingNote && <button disabled={busy} onClick={() => setAddingNote(true)}>添加备注</button>}
-      {request.checkOnly ? <button disabled={busy} onClick={() => { if (request.itemId || request.taskId) app.openWork(request.itemId || request.taskId); else app.navigate('work'); void answer('ignore'); }}>查看任务</button> : <button className="primary" disabled={!choice || busy} onClick={() => choice && void answer(choice)}>确定</button>}</footer>
+      {request.collectionPending ? <><button disabled={busy} onClick={() => void answer('abandon')}>放弃本轮交付</button><button disabled={busy} onClick={() => void answer('retry')}>重新收集</button></> : request.checkOnly ? <button disabled={busy} onClick={() => { if (request.itemId || request.taskId) app.openWork(request.itemId || request.taskId); else app.navigate('work'); void answer('ignore'); }}>查看任务</button> : <button className="primary" disabled={!choice || busy} onClick={() => choice && void answer(choice)}>确定</button>}</footer>
   </Dialog>;
 }

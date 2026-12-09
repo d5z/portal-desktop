@@ -42,6 +42,16 @@ export function createChatBridge(state: ChatState) {
       send({ type: 'beings:work-question', id, itemId, questionId, sceneId: state.currentScene.sceneId, action, answer });
     });
   }
+  const resumeReplies = new Map<string, (error?: string) => void>();
+  function resumeWindow(itemId: string, taskId: string) {
+    return new Promise<void>((resolve, reject) => {
+      const id = crypto.randomUUID();
+      const finish = (error?: string) => { clearTimeout(timer); resumeReplies.delete(id); if (error) reject(new Error(error)); else resolve(); };
+      const timer = setTimeout(() => finish('未收到继续回执，请在事项中查看这一轮是否已开始。'), 15000);
+      resumeReplies.set(id, finish);
+      send({ type: 'beings:work-resume', id, itemId, taskId, sceneId: state.currentScene.sceneId });
+    });
+  }
   let workTitles: Promise<Record<string, string>> | undefined;
   let finishWorkTitles: ((titles: Record<string, string>) => void) | undefined;
   function loadWorkTitles(refresh = false) {
@@ -327,6 +337,9 @@ export function createChatBridge(state: ChatState) {
         case 'beings:work-question-result':
           if (data.revision === revision) questionReplies.get(data.id)?.(data.error);
           return;
+        case 'beings:work-resume-result':
+          if (data.revision === revision) resumeReplies.get(data.id)?.(data.error);
+          return;
         case 'beings:work-splits':
           if (data.revision !== revision || typeof data.sceneId !== 'string' || (data.progress !== null && (!Array.isArray(data.progress?.records) || !Array.isArray(data.progress?.targets)))) return;
           state.workSplits = { sceneId: data.sceneId, progress: data.progress };
@@ -417,6 +430,7 @@ export function createChatBridge(state: ChatState) {
     copyText,
     loadWorkTitles,
     answerQuestion,
+    resumeWindow,
     enableSubagent,
     onSbs,
     beforeSend,
