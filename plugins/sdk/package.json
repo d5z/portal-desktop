@@ -1,12 +1,13 @@
 {
   "name": "@beings/grove-plugin-sdk",
-  "version": "1.6.0",
+  "version": "1.9.0",
   "description": "TypeScript contracts for the Grove desktop SDK and Town DSH compatibility services",
   "license": "MIT",
   "types": "index.d.ts",
   "files": [
     "index.d.ts",
     "agent.d.ts",
+    "work.d.ts",
     "dsh.d.ts",
     "README.md"
   ],

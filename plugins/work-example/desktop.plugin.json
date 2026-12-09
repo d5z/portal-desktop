@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "minSdkVersion": "1.9.0",
+  "id": "beings.work-example",
+  "name": "事项示例",
+  "version": "1.2.0",
+  "description": "用 Grove SDK 管理事项、验收交付并导入会话。启用时接管客户端事项入口。",
+  "author": "Beings",
+  "entry": "index.html",
+  "capabilities": ["work.read", "work.write", "work.execute", "work.view", "work.import"],
+  "contributes": {
+    "views": [{ "id": "main", "title": "事项示例" }],
+    "workView": "main"
+  }
+}

@@ -31,13 +31,18 @@ export async function createDesktopChat(options: {
   return {
     proxy, sessions: chatSessions, currentScene: currentPluginScene,
     registerSessions(handle: RegisterHandler, exclusive: Exclusive, notice: () => string | undefined, closePluginSessions: () => void) {
-      const snapshot = () => ({ settings: store.settings, portal: portal.state, background: background.state, chatScene: sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene), chatSessions: chatSessions?.list(store.connection?.endpoint).map(scene => sceneWithPortal(scene)!), notice: [notice() && errorLog.report('startup-notice', notice()), chatSceneNotice].filter(Boolean).join('\n') || undefined });
+      const snapshot = () => ({ settings: store.connectionAllowed ? store.settings : { ...store.settings, endpoint: '', being: '', hasToken: false },
+        portal: store.connectionAllowed ? portal.state : { phase: 'stopped' as const, logs: [] },
+        background: store.connectionAllowed ? background.state : undefined,
+        chatScene: store.connectionAllowed ? sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene) : undefined,
+        chatSessions: store.connectionAllowed ? chatSessions?.list(store.connection?.endpoint).map(scene => sceneWithPortal(scene)!) : [], notice: [notice() && errorLog.report('startup-notice', notice()), chatSceneNotice].filter(Boolean).join('\n') || undefined });
       handle('beings:chat-session', (operation: string, value: string, endpoint: string) => exclusive(async () => {
         if (!chatSessions || !store.connection) throw new Error('请先连接 Being，或检查场景目录。');
         if (endpoint !== store.connection.endpoint) throw new Error('Being 连接已切换，请重试。');
-        if (operation !== 'select') throw new Error('仅支持打开本机已有对话。');
         const previousPluginScene = JSON.stringify(currentPluginScene());
-        chatSessions.select(endpoint, value);
+        if (operation === 'select') chatSessions.select(endpoint, value);
+        else if (operation === 'delete') await chatSessions.remove(endpoint, value);
+        else throw new Error('无效的场景操作。');
         if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();
         return snapshot();
       }));

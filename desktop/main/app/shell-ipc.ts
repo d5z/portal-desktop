@@ -5,6 +5,7 @@ import type { ClientBrowser } from '../browser/browser';
 import { ApprovalDialogs } from '../chat/approval-dialogs';
 import type { ClientErrorLog } from './error-log';
 import { AttachmentDownloads } from '../chat/downloads';
+import { focusedFloatingComposer } from './floating-composer';
 import { editChat } from './context-menu';
 import type { RegisterHandler } from './ipc';
 import { LocalApps } from './local-apps';
@@ -56,7 +57,10 @@ export function registerShellIpc(options: {
   handle('beings:browser-state', () => getBrowser()?.state);
   handle('beings:browser-open', (url?: string) => getBrowser()?.open(url));
   handle('beings:open-codex-thread', openCodexThread);
-  handle('beings:chat-edit', (command: import('../../shared/types').ChatEditCommand) => editChat(getWindow(), command));
+  handle('beings:chat-edit', (command: import('../../shared/types').ChatEditCommand) => {
+    const widget = focusedFloatingComposer(getWindow());
+    return widget ? editChat(widget, command, 'shell') : editChat(getWindow(), command);
+  });
   handle('beings:selection-edit', (command: import('../../shared/types').ChatEditCommand) => editChat(getWindow(), command, 'shell'));
   handle('beings:clipboard-copy', (text: string) => {
     if (typeof text !== 'string' || text.length > CLIPBOARD_TEXT_MAX_LENGTH) throw new Error('复制内容过长。');

@@ -36,6 +36,8 @@ export interface Message extends MessageScene {
   sourceMessageIds?: string[];
   subagentReceipts?: import("../../../shared/types").SceneTask[];
   role: "user" | "being" | "system";
+  /** Transport-confirmed source. Older history can omit this. */
+  proactive?: boolean;
   text: string;
   streaming: boolean;
   /** Text emitted before the same reply resumes reasoning or tool work. */
@@ -46,6 +48,7 @@ export interface Message extends MessageScene {
   historyContentError?: boolean;
   persistedFrom?: "final" | "act_talk" | "partial";
   persistedStreamId?: string;
+  connectorRecords?: import('../../../shared/chat-connectors').ChatConnectorRecord[];
   /** Authoritative history content, applied after live rendering finishes. */
   persistedText?: string;
   label: string;
@@ -91,6 +94,7 @@ export interface ActivityEntry {
   totalOutputBytes?: number;
   artifactPath?: string;
   workspaceFile?: import('../../../shared/connector-resources').ConnectorImportReceipt;
+  connectorAction?: import('../../../shared/chat-connectors').ChatConnectorAction;
   workspaceError?: string;
   done?: boolean;
   error?: boolean;
@@ -117,8 +121,8 @@ export interface Run extends MessageScene {
   hint: string;
   context?: string;
   arg: string;
-  /** Keep live activity next to the latest visible message in this run. */
-  progressAfterMessageId?: string;
+  /** Anchor activity above the first reply, or after the question before a reply arrives. */
+  progressMessageId?: string;
   waitingForReply?: boolean;
   replyWait?: ReplyWaitDiagnostics;
   /** A final reply was observed, independently of the display label. */
@@ -189,6 +193,7 @@ export class ChatState extends Store {
   }
   workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null };
   visibleWorkCommand = '';
+  workPluginActive = false;
   intelligentUIEnabled = readIntelligentUIPreference();
   permissionMode?: import('../../../shared/security').PermissionMode;
   permissionMenuOpen = false;
@@ -220,7 +225,8 @@ export class ChatState extends Store {
   historyScope: HistoryScope = this.currentScene.sceneId && new URLSearchParams(location.search).get("scene_scope") !== "all" ? "current" : "all";
   private sbsVisibility = new Map<string, boolean>();
   private get sbsVisibilityKey() {
-    const endpoint = new URLSearchParams(location.search).get("history_scope") || location.origin;
+    const params = new URLSearchParams(location.search);
+    const endpoint = params.get("chat_cache_scope") || params.get("history_scope") || location.origin;
     return `beings:scene-sbs:${JSON.stringify([endpoint, this.currentScene.sceneId || ""])}`;
   }
   get showSbsMessages(): boolean {
@@ -276,7 +282,7 @@ export interface ChatSendOptions {
 export interface ChatRuntime {
   updateSceneTasks(tasks: import("../../../shared/types").SceneTask[], subagentReady?: boolean): void;
   start(): Promise<void>;
-  selectScene(scene: MessageScene): Promise<void>;
+  selectScene(scene: MessageScene, scope?: HistoryScope): Promise<void>;
   dispose(): void;
   send(text: string, files?: Attachment[] | null, options?: ChatSendOptions): Promise<void>;
   stopCurrentTurn(): Promise<void>;
@@ -289,6 +295,7 @@ export interface ChatRuntime {
   toggleSbs(): Promise<void>;
   loadSbsState(): Promise<boolean | undefined>;
   revealHistory(rows: import("../services/history-cache").HistoryMessage[]): void;
+  rememberConnectorRecord(seq: number, record: import('../../../shared/chat-connectors').ChatConnectorRecord): void;
   loadOlderHistory(before?: number): Promise<number>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
   refreshHistory(): Promise<void>;
@@ -300,5 +307,6 @@ export interface RuntimeOptions {
   onSceneActivity?(activity: Record<string, import("../../../shared/types").ChatSceneActivity>): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
+  onHomeConflict?(): void;
   beforeSend?(text: string): Promise<((ok: boolean) => void) | undefined>;
 }

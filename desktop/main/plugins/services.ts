@@ -4,15 +4,17 @@ import type { TownQuery, TownResult, SceneTaskSnapshot } from '../../shared/type
 import type { PluginEventTopic, PluginTaskSnapshot, PluginWorkspaceContext } from '../../../plugins/sdk';
 import { createHash } from 'node:crypto';
 import type { ChatProxy } from '../chat/proxy';
+import { pluginWorkOperations } from './work';
 
 export interface PluginCallContext { manifest: PluginManifest; signal: AbortSignal; emit: (text: string) => void; check: () => void }
 export interface PluginServices {
   contextKey(): string;
   endpoint?(): string;
+  sceneId?(): string;
   call(method: string, value: unknown, context: PluginCallContext): Promise<unknown>;
 }
 export function eventCapability(topic: unknown): PluginCapability {
-  const topics = { 'workspace.changed': 'workspace.read', 'town.changed': 'town.private.read', 'tasks.changed': 'being.tasks.read', 'agent.changed': 'agent.read' } as const;
+  const topics = { 'workspace.changed': 'workspace.read', 'town.changed': 'town.private.read', 'tasks.changed': 'being.tasks.read', 'agent.changed': 'agent.read', 'work.changed': 'work.read' } as const;
   if (typeof topic !== 'string' || !Object.hasOwn(topics, topic)) throw new Error('插件事件主题未开放。');
   return topics[topic as PluginEventTopic];
 }
@@ -23,6 +25,9 @@ export function capabilityFor(method: string, value?: unknown): PluginCapability
   if (method === 'agent.mutate') return 'agent.write';
   if (method === 'network.fetch') return 'network';
   if (method === 'being.tasks.list') return 'being.tasks.read';
+  if (method === 'work.read') return 'work.read';
+  if (method === 'work.focus') return 'work.view';
+  if (Object.hasOwn(pluginWorkOperations, method)) return pluginWorkOperations[method].capability;
   if (method.startsWith('storage.') && ['storage.load', 'storage.save', 'storage.patch'].includes(method)) return 'storage';
   if (method === 'town.query') {
     const query = value as TownQuery;
@@ -57,7 +62,7 @@ export function createPluginServices(options: {
   fetcher?: typeof fetch;
 }): PluginServices {
   let chatting = false;
-  return { contextKey: options.contextKey, endpoint: options.endpoint, async call(method, value, context) {
+  return { contextKey: options.contextKey, endpoint: options.endpoint, sceneId: () => options.being().sceneId, async call(method, value, context) {
     context.check();
     if (method === 'town.query') return options.town(value as TownQuery, context.signal);
     if (method === 'being.context') return options.being();

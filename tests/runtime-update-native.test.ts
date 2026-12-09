@@ -49,6 +49,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
   }
 }, 45_000);
 
+// The cold Windows runner needs time for three CLI probes and a full supervisor start and stop.
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin', 'win32'].includes(process.platform))('runs the bundled engine in the foreground without relocating or starting a second supervisor', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-foreground-'));
   const portal = new PortalSupervisor(root);
@@ -75,7 +76,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     await portal.stop();
     expect(() => process.kill(pid!, 0)).toThrow();
   } finally { await portal.stop(); await rm(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 90_000);
 
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin', 'win32'].includes(process.platform))('replaces the real OS supervisor offline, then restores the prior runtime after a bad candidate', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-native-upgrade-'));

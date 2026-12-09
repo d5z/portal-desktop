@@ -3,7 +3,7 @@ import { prepareAttachments } from './attachments';
 import { AttachmentMessages, attachmentMessageReader, releaseAttachmentMessageReader, messageReferences } from './attachment-messages';
 import { SceneQueueStore } from "./scene-queue";
 import type { SavedSceneSend } from "./scene-queue";
-import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition } from "../models/scenes";
+import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition, type HistoryScope, type MessageScene } from "../models/scenes";
 import type { ChatRuntime, ChatState, RuntimeOptions, Message } from "../models/chat";
 import { workLaunchSession } from '../models/scheduling';
 
@@ -56,20 +56,22 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
     }
   }
   const pageLocation = typeof location === 'undefined' ? { search: '', origin: '' } : location;
-  const queueStore = new SceneQueueStore(new URLSearchParams(pageLocation.search).get('history_scope') || pageLocation.origin);
+  const params = new URLSearchParams(pageLocation.search);
+  const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
+  const queueStore = new SceneQueueStore(params.get('chat_cache_scope') || attachmentEndpoint);
   const attachmentLifetime = new AbortController();
-  const desktopAttachments = typeof location !== 'undefined' && location.protocol === 'beings:';
+  const desktopAttachments = typeof location !== 'undefined' && location.protocol === 'beings:' && !new URLSearchParams(location.search).has('home_session');
   let attachmentPoll: ReturnType<typeof setTimeout> | undefined;
   let attachmentSyncing = false;
   function attachmentRequest(sceneId?: string, signal = attachmentLifetime.signal) {
     return (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      headers.set('X-Portal-Being-Endpoint', queueStore.endpoint);
+      headers.set('X-Portal-Being-Endpoint', attachmentEndpoint);
       if (sceneId) headers.set('X-Portal-Scene-Id', sceneId);
       return globalThis.fetch('beings://chat' + path, {...init, headers, signal: AbortSignal.any([signal, attachmentLifetime.signal, AbortSignal.timeout(path.startsWith('/api/attachments?') ? 330000 : 60000)])});
     };
   }
-  const messageViews = attachmentMessageReader(queueStore.endpoint, attachmentRequest());
+  const messageViews = attachmentMessageReader(attachmentEndpoint, attachmentRequest());
   let attachmentDiscoveryAt=0, attachmentSignature='';
   const externallyActive = () => state.items.filter((item:any)=>item.kind==='message' && !item.queued && item.sceneId===state.currentScene.sceneId).flatMap((item:any)=>item.attachmentViews || []).filter((view:any)=>!['failed','cancelled'].includes(view.delivery_status) && view.parts.some((part:any)=>part.type==='attachment' && ['receiving','uploaded','parsing'].includes(part.parse_status)));
   async function syncAttachmentViews(discover=false) {
@@ -86,7 +88,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
           (item.attachmentViews?.some((v: any) => v.message_id === view.message_id) || messageReferences(item.text).includes(view.message_id)));
         if (!represented) state.items.push({kind:'message', id:'attachment-' + view.message_id, role:'user', text:'', streaming:false,
           timestamp:new Date(view.created_at * 1000).toLocaleTimeString(), createdAt:view.created_at * 1000, label:view.channel === 'portal' ? 'you' : view.channel,
-          consecutive:false, sceneId:view.scene_id, sceneLabel:view.scene_label, attachmentViews:[view], attachmentEndpoint:queueStore.endpoint});
+          consecutive:false, sceneId:view.scene_id, sceneLabel:view.scene_label, attachmentViews:[view], attachmentEndpoint});
       }
       state.items = attachmentTimeline(state.items);
       // Resolve accepted rows by stable history references, independently of pending.
@@ -107,7 +109,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             messageViews.cache.set(view.message_id, views[index]);
           } catch { /* History is retained even if the status update is unavailable. */ }
         }
-        item.attachmentViews = views; item.attachmentEndpoint = queueStore.endpoint;
+        item.attachmentViews = views; item.attachmentEndpoint = attachmentEndpoint;
         if (views[0]?.channel !== 'portal') item.label = views[0].channel;
         if (!item.sceneId && views[0]) { item.sceneId = views[0].scene_id; item.sceneLabel = views[0].scene_label; }
         if (item.historySeq) {
@@ -136,7 +138,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
   }
   function attachQueued(target: any, entry: any, saved: any, persisted = true) {
     const queued = { session: target, entry, saved, persisted, claimed: false, cancelled: false, editing: false, controller: new AbortController() };
-    if (saved.attachment?.messageId) entry.message.attachmentEndpoint = queueStore.endpoint;
+    if (saved.attachment?.messageId) entry.message.attachmentEndpoint = attachmentEndpoint;
     sendQueue.push(queued);
     entry.message.canInterruptQueued = persisted && saved.phase === "queued" && !saved.attachment;
     target.local.queued++;
@@ -311,7 +313,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             if (disposed) return;
             state.items = state.items.filter((item: any) => item === next.entry.message || item.id !== 'attachment-' + view.message_id);
             messageViews.cache.set(view.message_id,view);
-            next.entry.message.attachmentViews = [view]; next.entry.message.attachmentEndpoint = queueStore.endpoint;
+            next.entry.message.attachmentViews = [view]; next.entry.message.attachmentEndpoint = attachmentEndpoint;
             next.entry.message.queueNotice = undefined; publish();
           };
           const context = await prepareAttachments({key:next.saved.id, text:next.saved.text, files:next.saved.files,
@@ -526,14 +528,14 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       onStopMarker(marker: any) {
         for (const target of sessions.values()) target.runtime?.acceptStopMarker?.(marker);
       },
-      routeEvent(type: string, data: any, settled: boolean, source: 'sse' | 'replay') {
+      routeEvent(type: string, data: any, settled: boolean, source: 'sse' | 'replay', proactive = false) {
         if (!Object.hasOwn(data, "scene_id")) return false;
         const scene = messageScene(data);
         if (scene.sceneId === local.currentScene.sceneId ||
             (scene.sceneId && local.currentScene.legacySceneId && inCurrentScene(scene, local.currentScene))) return false;
         const target = sessionFor(scene);
         routed.add(target);
-        target.runtime.acceptSceneEvent(type, data, settled, source);
+        target.runtime.acceptSceneEvent(type, data, settled, source, proactive);
         return true;
       },
       finishRoutes() {
@@ -576,7 +578,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             entry.message.createdAt = row.createdAt;
             if (row.attachment) entry.message.attachmentUploads = row.files.map(f => ({name:f.name,size:f.size,mime:f.type,blob:f.blob,progress:f.uploadProgress || (f.attachmentId ? {phase:'complete',loaded:f.size,total:f.size} : undefined)}));
             if (row.attachment?.messageId) {
-              try { entry.message.attachmentViews = [await messageViews.get(row.attachment.messageId, true)]; entry.message.attachmentEndpoint = queueStore.endpoint; } catch { /* Retain row for retry. */ }
+              try { entry.message.attachmentViews = [await messageViews.get(row.attachment.messageId, true)]; entry.message.attachmentEndpoint = attachmentEndpoint; } catch { /* Retain row for retry. */ }
             }
             if (row.phase === 'preparing') row.phase = 'queued';
             attachQueued(target, entry, row);
@@ -679,7 +681,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
             }
           };
           await persist();
-          if (onAdmission && !queued.persisted) {
+          if (onAdmission && args[2].preserveComposer && !queued.persisted) {
             detachQueued(queued);
             state.items = state.items.filter((item: any) => item !== entry.message);
           }
@@ -691,7 +693,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       });
       return submission;
     },
-    selectScene(scene: any) {
+    selectScene(scene: MessageScene, scope: HistoryScope = "current") {
       // Keep cached seeds and the network reconciliation behind one scene load.
       // Count queued selections too, so an older request cannot dismiss loading.
       const loading = state.historyLoading || scene.sceneId !== state.currentScene.sceneId;
@@ -705,10 +707,10 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
         selected = next;
         selected.local.currentScene = { ...scene };
         state.currentScene = scene;
-        state.historyScope = "current";
+        state.historyScope = scope;
         state.draft = selected.local.draft;
         publish();
-        await owner.runtime.restoreSceneHistory?.(scene);
+        if (scope === "current") await owner.runtime.restoreSceneHistory?.(scene);
         if (disposed) return;
         await owner.runtime.refreshHistory();
       }).finally(() => {
@@ -719,7 +721,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
     dispose() {
       disposed = true;
       attachmentLifetime.abort();
-      releaseAttachmentMessageReader(queueStore.endpoint,messageViews);
+      releaseAttachmentMessageReader(attachmentEndpoint,messageViews);
       clearTimeout(attachmentPoll);
       clearTimeout(drainTimer);
       clearTimeout(activityTimer);
@@ -762,7 +764,7 @@ export function createSceneRuntime(state: ChatState, options: RuntimeOptions, cr
       selected.local.files = state.files;
       return selected.runtime[method](...args);
     };
-  for (const method of ["loadLlmConfig", "applyConfigChange", "toggleSbs", "loadSbsState", "request", "revealHistory", "loadOlderHistory", "loadHistoryTarget"])
+  for (const method of ["loadLlmConfig", "applyConfigChange", "toggleSbs", "loadSbsState", "request", "revealHistory", "loadOlderHistory", "loadHistoryTarget", "rememberConnectorRecord"])
     runtime[method] = (...args: any[]) => owner.runtime[method](...args);
   return runtime as ChatRuntime;
 }

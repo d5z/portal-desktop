@@ -2,11 +2,11 @@
 
 事项在 Town 中管理长期目标、本机项目、任务和执行会话。内置任务由 Portal subagent 执行，Codex 和 DeepSeek 任务由各自的原生执行器处理。
 
-打开「事项」时，左侧保留 Being 主对话，右侧默认显示「目标」。事项侧栏固定显示「目标」「全部任务」「待你判断」「工作结果」，下方是项目列表。窄屏用左上角的侧栏按钮切换页面，选定页面后侧栏自动收起。
+打开「事项」时，左侧保留 Being 主对话，右侧默认显示「目标」。事项侧栏显示「待我处理」「目标」「全部任务」和项目列表。窄屏用左上角的侧栏按钮切换页面，选定页面后侧栏自动收起。
 
 「全部任务」的列表按项目分组。点击项目标题可以独立收起或展开任务，点行末的「单独查看」可进入该项目。搜索会展开匹配的项目，清空搜索会恢复之前的折叠状态。侧栏的项目名称旁显示状态数量，点击数量可在侧栏筛出该项目进行中或需关注的任务。
 
-「目标」首页列出当前 Being 的目标。有待判断任务时，首页会显示最多五条预览。还没有目标时，点「去主对话创建」即可在 Being 对话中补充需求。「待你判断」汇总跨项目的待审核任务、已阻塞任务和待答复问题，可以按状态筛选、打开交付或阻塞详情，也可以请 Being 一起核对。「工作结果」的数字表示未读结果数。
+「目标」首页列出当前 Being 的目标。还没有目标时，点「去主对话创建」即可在 Being 对话中补充需求。「待我处理」汇总跨项目的待审核任务、已阻塞任务和待答复问题。侧栏显示待处理任务数，目标首页显示待处理预览。打开完整列表时默认显示所有待处理任务，并可按类型查看。「更多事项操作」中的「工作结果」显示未读结果数。
 
 在 Being 主对话输入 `/work 搭建 D5 渲染器官网`，创建目标卡默认显示目标名称、预期结果和最多三个已纳入步骤。点「编辑目标」可修改名称、预期结果、范围选择、执行步骤、前置依赖和验收标准。「返回简要」会显示修改后的摘要，并保留编辑进度。选「放入草稿」可在发送前补充说明，选「创建目标」会将确认后的安排发给 Being。需要立即执行时可以选择「创建后开工」。计划缺少预期结果、步骤或验收标准时，可以请 Being 补全后再确认。
 
@@ -26,7 +26,7 @@
 
 | 主题 | PR #18 的设计 | 当前事项 |
 | --- | --- | --- |
-| 任务组织 | 区分生命周期和可命名、着色的工作阶段，支持标签、保存视图、列表和看板 | 七种任务状态按「计划与执行」「需要判断」「已结束」分组选择。在「更多 → 任务视图」切换列表、看板和拓扑。看板按这七种状态分列。在任务列表或看板点「筛选」，可将项目、搜索词、状态、优先级和展示方式一起保存为本机视图。 |
+| 任务组织 | 区分任务的生命周期，提供列表和看板 | 七种任务状态按「计划与执行」「需要判断」「已结束」分组选择。在「更多 → 任务视图」切换列表和看板。任务列表和看板可按项目、搜索词和任务状态筛选。 |
 | 项目与目标 | 支持独立于目录的项目、目标归属调整、定性与定量目标和进展记录 | 本机项目按目录管理，可以关联目标。目标详情展示预期结果、验收条件和所属项目的任务进度。 |
 | Being 对话 | 从对话卡片确认安排、编辑详情、委派或提问，回到对话查看回执 | 创建目标卡默认显示简要，点「编辑目标」可查看和调整完整计划。任务或目标详情的「查看原消息」会定位并高亮对应的 Being 消息。仅有来源场景的旧记录可打开来源对话。 |
 | 执行与交付 | 执行交接、候选交付版本、采用版本和分项证据审阅 | 在交付文件旁，按该轮要求逐项记录通过、退回或未核实，并填写依据。退回后点「起草返工意见」，原执行会话会带入该版退回项和核对依据，用户可以补充后发送。新版单独记录验收结论，旧版可在「其他执行记录」回看。执行检查点在待审核和完成后默认收起。 |
@@ -47,7 +47,7 @@
 
 - 一个目标可包含多个项目。点「添加项目目录」选择本机文件夹，也可以关联已有项目。项目按 Being 保存在客户端数据目录的 `work-projects/`。
 - 项目名打开按状态分组的任务列表。已完成和已取消默认折叠。搜索会按标题、说明或标签查找并展开匹配项。从任务详情返回时会恢复列表位置。未关联目标的旧项目和任务可从「全部任务」进入。
-- 任务详情显示要求、执行器状态和交付。核对文件和结果摘要后，可在最新待审核的交付旁点「验收 v1」等版本按钮。验收生效后，已启用自动接续且满足前置条件的任务会开工。展开「执行记录」可查看具体运行、工具明细和续聊。
+- 任务详情显示状态、工作目录和交付。需要查看执行过程或续聊时，可从「更多事项操作 → 打开执行对话」进入，或在折叠的「执行记录」中选择历史运行。执行对话的返回按钮回到任务详情。待审核的任务可从页首或交付区验收。已启用自动接续且满足前置条件的任务会在验收后开工。
 - 任务按 ledger 中的 `workdir` 归属项目，嵌套项目优先匹配最具体的目录。没有匹配目录的历史任务归入「未分配项目」，继续使用原有工作目录和权限。
 
 在「全部任务」、项目任务页或目标详情，点击右上角「更多 → 任务视图 → 看板」。列头显示状态和数量，卡片可打开任务详情。拖动事项任务到另一列或用卡片右上角的状态菜单可以更改状态。任务页列头的「＋」会按当前项目和列状态预填新任务。直接执行的子智能体会话按实际运行状态归列。每个项目和目标在本次会话中记住自己的视图。
@@ -72,7 +72,7 @@
 - 待审核的「让 Being 评估结果」按任务验收标准评估最新交付，给出逐项结论和证据。可在收到建议后确认结案，或在原执行会话继续修改。
 - 待规划可让 Being 梳理需求，进行中可查看实际进度，已阻塞可排查并建议恢复方式，已完成可总结结案交付，已取消可回顾取消前的进展。
 - 在 Being 对话输入 `@` 可按标题选择事项任务。标签会随草稿保存，发送后可点击打开对应任务。
-- Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执。通过 `@work <work_id>` 获取任务属性及关联运行，通过 `[任务标题](beings://work/<work_id>)` 打开任务。
+- Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…","scene_id":"<当前场景 ID>"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执。通过 `@work <work_id>` 获取任务摘要，需要关联运行时再用 `run.list`。通过 `[任务标题](beings://work/<work_id>)` 打开任务。
 - 任务详情的「自动化」或 Being 的 `@work automate` 可配置一次性审核交接和自动唤醒。交接在任务进入待审核时启动审核执行器，附上上一轮结果。唤醒在待办或阻塞任务的指定时间到达、同项目指定任务完成，或所有子任务完成后发起。触发记录保留执行器、状态和运行 ID。
 - `@work automate` 接收 `item_id`、`scene_id` 以及 `handoff` 或 `wakeup`。两个规则都需要 `executor` 和 `instruction`。唤醒另需 `kind`（`at` 需 Unix 毫秒 `at`，`task_done` 需 `itemId`，`children_done` 无额外参数）。唤醒规则可用 `enabled: false` 保存为待启用，在确认开工时用同一配置提交 `enabled: true`。将某个规则设为 `null` 可移除。当前场景由 `/work` 上下文提供，Portal 已提供场景时优先使用。
 - 选择已注册的项目后，可在「项目规则」设置默认执行器和审核交接。默认执行器供 Being 选择时参考，任务指定的执行器优先。默认审核在任务首次成功后触发一次，任务可覆盖或跳过该规则。
@@ -102,7 +102,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 派发回合只确认启动。若执行器仍在启动，Being 报告当前状态。若启动确认超时，Being 可通过 `@work status <work_id>` 核对原派发。查询回合通过 `@work results <work_id> [<work_id> ...]` 一次读取这些任务在当前场景的最新回执和任务状态。直接调用 `@work results` 则获取当前场景的近期回执。
 - 内置通道未接收派发时，Portal 将原派发键锁定后开放重试。在原执行存在时返回它的回执，证据不足时保留「未确认」。
 - `@work goals` 列出当前 Being 的事项目标，`@work goal <goal_id>` 读取目标、关联项目和任务进度。`@work create-goal` 和 `@work update-goal` 管理目标，`@work link-project` 关联已经添加的项目。Being 可以用 `[目标标题](beings://work/<goal_id>)` 链接到目标。
-- `@work add-project` 支持传入建议目录 `directory` 和所选目标 `goal_id`，以实际选择结果为准。选择期间取消请求或切换 Being 不会写入项目。
+- `@work add-project` 接受目录绝对路径 `directory` 和可选的 `goal_id`。加 `create_directory: true` 可创建目录并登记项目，父目录须已存在。已有无目录项目用 `@work attach-directory {"project_id":"…","directory":"<绝对路径>"}`，同样支持创建。电脑操作权限为「始终允许」且路径位于 Portal 工作区或此前已登记的项目内时，直接处理。其他明确路径会请求相应的授权。省略路径和项目名时仍打开目录选择器。
 - `@work projects` 列出项目及目录；`@work project <project_id>` 读取项目和对应任务。当前事项项目也包含在客户端场景上下文中。
 - `@work <task_id>` 读取完整会话：从首轮或任意续聊 ID 均可读取首轮及所有后续轮次，保留用户补充、公开回复、工具参数、结果和错误。原生会话附其接口公开的对话记录（不包含运行时注入的配置提示）。超过 12000 字符时返回固定快照的 JSON 文本分页，按 offset 拼接 content，并跟随 next 读取至 null；无最近六轮或单条截断。每个快照保留 10 分钟、最多保留 8 个，过期明确报错并要求重读。重启后可重新读取原生持久历史。
 - `portal_subagent_control` 新增 `action: "continue"`，参数为 `task_id` 和 `message`。Being 和事项页面使用同一续聊实现。
@@ -113,7 +113,35 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 
 ## Being 主对话的事项操作
 
-主对话通过 `portal_exec` 调用 `@work help` 查看命令、参数和对应的资源路径。每次单独执行一条事项命令，长结果按返回的 `next` 续读。列表里的 `:item_id` 等路径参数放在命令后的 JSON 对象里。任务、目标、附件和执行记录都使用当前 Being 的数据。页面从 `beings://desktop` 请求业务资源，主对话通过桌面命令通道调用同一处理函数。
+Being 优先使用 Portal 的 `portal_work` 调用已连接桌面客户端的事项能力。传 `{}` 查看命令组，传 `{"operation":"task"}` 查看任务操作及用途，传 `{"operation":"task.get.help"}` 查看单项用途、参数和示例。这三种用法都只读帮助。
+
+用 `{"operation":"task.get","id":"work_…"}` 读取任务摘要。需要验收要求时，把资源 ID 和其他参数一起放进 `input`，例如 `{"operation":"task.get","input":{"item_id":"work_…","section":"requirements"}}`。只支持扁平参数的调用方可用 `input_json` 传 JSON 字符串。每次任选 `id`、`input` 或 `input_json` 一种。旧的 `portal_client` 调用可继续传 `capability:"work"`。
+
+已知任务 ID 时先读 `task.get`。摘要包含任务阶段、最近执行、交付和待处理原因。查本轮哪些任务需要处理时用 `task.attention` 或 `task.list`，默认取当前对话，显式传 `scope: "all"` 可扩大范围。需要实际证据时，用 `run.list` 查执行和失败原因，`delivery.for-task`、`delivery.get` 查交付与文件索引，`run.history` 读取指定执行的日志。外部执行器有多轮时，沿用 `run.list` 返回的 `turn_id` 定位那一轮。查原文要求可给 `task.get` 传 `section: "requirements"`。
+
+分页读取返回 `{entries, next_cursor}`，每页完整 JSON 最多 8 KiB（UTF-8）。续读时保留操作及资源 ID，将 `next_cursor` 传给 `cursor`。日志和交付正文以带 `field`、`part` 的文本记录返回，可按序拼接。
+
+派发已有事项用 `run.start`。`item_id` 和 `scene_id` 都放在该操作的 JSON 参数中。`scene_id` 指向当前客户端对话，执行结果会回到这条对话。Portal 随工具调用提供场景时会优先使用；没有提供时，从当前客户端对话上下文取场景 ID 并显式传入。`@work run`、CLI 和 MCP 的规则相同。
+
+在 `portal_exec` 里也可以使用命令行形式。Portal 在当前场景中处理以下命令并返回 JSON。已发布的 `@work` 命令和旧回执继续可用。
+
+```text
+heart-portal work --help
+heart-portal work task --help
+heart-portal work task update --help
+heart-portal work project list
+heart-portal work project add --input {"directory":"<绝对路径>","create_directory":true}
+heart-portal work project attach-directory --input {"project_id":"…","directory":"<绝对路径>"}
+heart-portal work task get <item_id>
+heart-portal work task create --input {"title":"写交付说明","projectId":"…"}
+heart-portal work run start --help
+heart-portal work run start --input {"item_id":"…","scene_id":"<当前场景 ID>","request_id":"first-run"}
+heart-portal work delivery for-task <item_id>
+```
+
+派发时可用 `fallback_executor` 指定一个备用执行器。Being 先用 `@work agents` 或 `run executors` 查连接和执行权限，再按用户授权选择。主执行器不可用或明确因服务额度、连接、模型不可用失败时，Work 使用相同任务和来源对话切换一次，保留原运行记录。派发未确认时，先等待原回执，以免重复执行。每个任务的本地运行预算、人工取消和业务失败沿用现有处理。
+
+这些命令由 Portal 工具入口处理，本机终端的 Portal 二进制暂未注册 `work` 子命令。任务、目标、附件和执行记录都使用当前 Being 的数据。旧版上下文快照仍按返回的 `next` 续读。页面从 `beings://desktop` 请求业务资源，主对话通过已认证的桌面命令通道调用同一业务处理函数。新增能力时，Portal 只负责能力注册、场景和权限；命令和参数由能力提供方声明。
 
 | 目的 | 主对话命令 |
 | --- | --- |
@@ -124,9 +152,9 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 | 执行会话与同步范围 | `sessions`、`<task_id>`、`open-codex`、`session-visibility`、`imports`、`change-imports`、`set-imports` |
 | 向执行器提供附件 | `start-with-files`、`send-with-files`、`steer-with-files` 打开文件选择器，使用当前执行器支持的附件类型和发送方式 |
 
-例如，`@work update-goal {"goal_id":"…","status":"done"}` 只改变目标状态。`@work change-imports {"add":{"projectIds":[],"taskIds":["agent_codex_…"]}}` 将指定会话加入现有选择。`@work share {"item_id":"work_…"}` 返回与页面相同的状态摘要和链接，主对话可按用户要求准备 Town 私信。验收有交付记录的任务用 `accept`，提交核对过的回执和任务要求版本。
+例如，`@work update-goal {"goal_id":"…","status":"done"}` 只改变目标状态。`@work change-imports {"add":{"projectIds":[],"taskIds":["agent_codex_…"]}}` 将指定会话加入现有选择。`@work share {"item_id":"work_…"}` 返回与页面相同的状态摘要和链接，主对话可按用户要求准备 Town 私信。对有待验收交付的任务，使用 `accept` 提交核对过的回执和任务要求版本。编辑状态、排序和批量移动无法替代交付验收，结案冲突返回 409。普通待办可以直接标为已完成。
 
-删除任务、更改执行器连接或导入范围、查看本机可导入记录，以及处理需要用户决定的阻塞，会在客户端显示操作和对象供确认。取消后返回 `{"cancelled":true}`。选择附件时由用户选定实际文件。
+主对话中的删除任务操作遵循电脑操作权限。「每次询问」会显示任务供确认，「始终允许」会直接执行新发起的删除。更改执行器连接或导入范围、查看本机可导入记录，以及处理需要用户决定的阻塞，会在客户端显示操作和对象供确认。取消后返回 `{"cancelled":true}`。选择附件时由用户选定实际文件。
 
 ## 网络与运行时
 
@@ -166,6 +194,10 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - `npm run typecheck`、`npm test` 和 `npm run lint:styles`。
 - `node tests/work-electron.mjs` 使用真实 Electron 壳和 beings 协议，验证项目、待办、拖拽开工、超时恢复、续聊、草稿和结果。执行器和目录选择使用隔离夹具。
 - `npm run test:work-journey` 从主对话创建旧书交换会目标，跟踪四项任务，检查退回返工、离线手机预览，以及指南验收后自动开工的志愿者交接清单。九个检查点的截图、时间和结项记录保存在 `test-results/work/book-exchange/`。
+- `npm run test:work-plugin` 用同一份事项数据对照内置事项与 [Grove 事项示例](../plugins/work-example) 的四个页面，并验证变更刷新和 DevTools Network 响应。
+- `npm run test:work-plugin-journey` 通过示例插件创建并派发任务，用 `@work` 更新任务要求、派发新版，用内置事项验收自动唤醒的后续任务。测试核对实际业务请求、两类过期验收冲突和归档交付。
+- `npm run test:work-plugin-install` 使用打包客户端验证官方事项示例的新装、取消更新、同 ID 升级、配置保留、启停和内置事项回退。可用 `PORTAL_DESKTOP_EXECUTABLE` 指定构建的客户端。
+- `npm run test:work-takeover` 在 Electron 中验证事项入口、`/work`、聊天任务和交付链接、分栏上下文、来源消息定位、归档 HTML 预览、原生会话导入，以及停用插件后的同页回退。
 - `npm run test:chat-sessions` 验证主对话的场景草稿、队列和任务入口。
 - `cargo test --manifest-path heart-portal/Cargo.toml --locked -p heart-portal subagent::` 覆盖上下文祖先链、重启恢复、鉴权、stdio 子进程和完成回调。模型输出使用本地夹具。
 - 项目运行测试覆盖默认工作区之外的注册目录、未注册目录和符号链接拒绝、首次执行与重启后续聊的真实 cwd，以及 Being 完成回调。
@@ -194,7 +226,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 事项收到额度耗尽、执行失败、超时、中断或明确的派发失败回执时，Being 主窗口会显示任务、执行器和阻塞原因。可以补充说明后重试、放弃或忽略。待处理决定按 Being 保存在本机，重启后可继续处理。执行器直接提交出错且运行状态仍需核对时，弹窗保留返回事项检查记录的入口。
 
 - 事项根据执行器声明的能力显示附件和模型入口。内置 Subagent 在新建独立会话或上一轮结束后支持图片，Portal 将 `{ name, mediaType, data }` 格式的 Base64 图片传给内置执行进程。Codex 使用 `turn/start` 或 `turn/steer` 的图片输入；DeepSeek Harness 通过 `session/uploadFileBinary` 上传图片或文件，由 `session/prompt` 携带上传回执。
-- 「导入 / 同步」可按执行器和项目勾选外部历史会话，选择按 Being 保存。事项创建的原生会话自动保留，清空历史导入选择后仍可在事项中打开。
+- 「导入 / 同步」可按执行器和项目勾选外部历史会话，选择按 Being 保存。导入的会话可从任务菜单或执行记录的「更多事项操作」中删除，原始会话和文件会保留，也可重新导入。事项创建的原生会话自动保留，清空历史导入选择后仍可在事项中打开。
 - 「设置 → 执行器连接」集中诊断本机 Subagent、Codex 和 DeepSeek Harness。外部执行器可分别关闭事项执行，设置保存在客户端本机，历史同步和停止已运行任务仍可用。设置通过 `GET beings://desktop/api/work/agents` 查看诊断，`PATCH beings://desktop/api/work/agents/{id}` 保存 `{ "enabled": boolean }`，DeepSeek 的本机连接配置继续使用 `POST beings://desktop/api/work/agents/deepseek/connect`。同一 Codex 会话仍由单个客户端持有写入权。
 
 ### 执行器架构

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { capabilityFor, createPluginServices, type PluginCallContext, type PluginServices } from '../desktop/main/plugins/services';
 import { PluginRegistry, readPlugin } from '../desktop/main/plugins/registry';
-import { parsePluginManifest, type PluginCapability } from '../desktop/shared/plugins';
+import { parsePluginManifest, pluginWorkAccessHeader, type PluginCapability, type PluginWorkRequestGrant } from '../desktop/shared/plugins';
 import { PluginsModel } from '../desktop/renderer/plugins/model';
 import { TownClient } from '../desktop/shared/town-client';
 import { PluginWorkspace } from '../desktop/main/plugins/workspace';
@@ -23,7 +23,9 @@ function fixture(handle = vi.fn(async (_request: Request) => Response.json({})),
 async function registry(services: PluginServices, capabilities: PluginCapability[] = manifest.capabilities) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sdk-test-')); roots.push(root);
   const source = path.join(root, 'source'); await mkdir(source);
-  await writeFile(path.join(source, 'desktop.plugin.json'), JSON.stringify({ ...manifest, capabilities }));
+  await writeFile(path.join(source, 'desktop.plugin.json'), JSON.stringify({
+    ...manifest, capabilities, ...(capabilities.some(capability => capability.startsWith('work.')) ? { minSdkVersion: '1.8.0' } : {}),
+  }));
   await writeFile(path.join(source, 'index.html'), '<h1>SDK</h1>');
   const events: unknown[] = [];
   const host = new PluginRegistry(path.join(root, 'registry'), services, event => events.push(event));
@@ -60,6 +62,12 @@ describe('Grove SDK capabilities and lifecycle', () => {
   it('validates SDK compatibility and declared command/settings targets', async () => {
     expect(() => parsePluginManifest({ ...manifest, minSdkVersion: '2.0.0' })).toThrow();
     expect(() => parsePluginManifest({ ...manifest, contributes: { ...manifest.contributes, settingsView: 'absent' } })).toThrow();
+    const takeover = { ...manifest, minSdkVersion: '1.9.0', capabilities: ['work.read', 'work.view'],
+      contributes: { ...manifest.contributes, workView: 'board' } };
+    expect(parsePluginManifest(takeover).contributes.workView).toBe('board');
+    expect(() => parsePluginManifest({ ...takeover, minSdkVersion: '1.8.0' })).toThrow('1.9.0');
+    expect(() => parsePluginManifest({ ...takeover, capabilities: ['work.read'] })).toThrow('work.view');
+    expect(() => parsePluginManifest({ ...takeover, contributes: { ...takeover.contributes, workView: 'absent' } })).toThrow();
     expect(() => parsePluginManifest({ ...manifest, contributes: { ...manifest.contributes, commands: [{ id: 'bad', title: 'Bad', view: 'absent' }] } })).toThrow();
     const { host } = await registry(fixture().services);
     await expect(host.open(manifest.id, 'board', 'unknown')).rejects.toThrow();
@@ -195,6 +203,8 @@ describe('SDK 1.2 workspace, contributions, events and tasks', () => {
     const { host, session, events } = await registry(fixture().services, ['workspace.read']);
     await expect(host.call(session.token, 'events.subscribe', { id: 1, topic: 'tasks.changed' })).rejects.toThrow('未获准');
     await expect(host.call(session.token, 'events.subscribe', { id: 1, topic: 'town.changed' })).rejects.toThrow('未获准');
+    await expect(host.call(session.token, 'events.subscribe', { id: 1, topic: 'work.changed' })).rejects.toThrow('未获准');
+    await expect(host.call(session.token, 'work.read', { resource: 'goals' })).rejects.toThrow('未获准');
     await expect(host.call(session.token, 'events.subscribe', { id: 1, topic: 'anything' })).rejects.toThrow('未开放');
     await host.call(session.token, 'events.subscribe', { id: 1, topic: 'workspace.changed' });
     host.publish('workspace.changed'); host.publish('tasks.changed');
@@ -205,6 +215,61 @@ describe('SDK 1.2 workspace, contributions, events and tasks', () => {
     host.publish('workspace.changed'); expect(events).toHaveLength(1);
     await host.call(session.token, 'events.subscribe', { id: 2, topic: 'workspace.changed' });
     await host.setEnabled(manifest.id, false); host.publish('workspace.changed'); expect(events).toHaveLength(1);
+  });
+  it('authorizes a single Work resource for the live plugin session and publishes only invalidations', async () => {
+    let key = 'a';
+    const { host, session, events } = await registry({ ...fixture().services, contextKey: () => key }, ['work.read']);
+    await expect(host.call(session.token, 'work.read', { resource: 'imports' })).rejects.toThrow('无效的事项查询');
+    await expect(host.call(session.token, 'work.imports.list')).rejects.toThrow('未获准');
+    await expect(host.call(session.token, 'work.focus', { page: 'items' })).rejects.toThrow('未获准');
+    const preview = await host.call(session.token, 'work.deliveries.preview', { id: 'agent_codex_run:turn', fileId: 0 }) as PluginWorkRequestGrant;
+    expect(preview.url).toBe('beings://desktop/api/work/results/agent_codex_run%3Aturn/files/0?view=overview');
+    await host.call(session.token, 'events.subscribe', { id: 1, topic: 'work.changed' });
+    host.publish('work.changed');
+    expect(events).toEqual([{ token: session.token, type: 'subscription', data: {
+      id: 1, event: { topic: 'work.changed', revision: 1, at: expect.any(String) },
+    } }]);
+    const read = async () => await host.call(session.token, 'work.read', { resource: 'results', before: 'agent_codex_run:turn' }) as PluginWorkRequestGrant;
+    const grant = await read();
+    expect(grant.url).toBe('beings://desktop/api/work/results?view=overview&before=agent_codex_run%3Aturn');
+    expect(grant.access).not.toBe(session.token);
+    const headers = { [pluginWorkAccessHeader]: grant.access };
+    expect(await host.authorizeWorkRequest(new Request(grant.url, { method: 'POST', headers }))).toBeUndefined();
+    expect(await host.authorizeWorkRequest(new Request(grant.url.replace('/results','/items'), { headers }))).toBeUndefined();
+    expect((await host.authorizeWorkRequest(new Request(grant.url, { headers })))?.endpoint).toBe('http://localhost:9999');
+    expect(await host.authorizeWorkRequest(new Request(grant.url, { headers }))).toBeUndefined();
+    const stale = await read();
+    key = 'other';
+    expect(await host.authorizeWorkRequest(new Request(stale.url, { headers: { [pluginWorkAccessHeader]: stale.access } }))).toBeUndefined();
+    host.publish('work.changed');
+    expect(events).toHaveLength(1);
+  });
+  it('binds Work writes to their method, resource, exact payload and operation capability', async () => {
+    const body = { title: 'Goal', outcome: '', acceptanceCriteria: [], status: 'active' };
+    const id = 'work_' + 'a'.repeat(36);
+    const readonly = await registry(fixture().services, ['work.read']);
+    await expect(readonly.host.call(readonly.session.token, 'work.goals.create', { body })).rejects.toThrow('未获准');
+    const writer = await registry(fixture().services, ['work.write']);
+    await expect(writer.host.call(writer.session.token, 'work.runs.start', { id, body: { request_id: 'once' } })).rejects.toThrow('未获准');
+    await expect(writer.host.call(writer.session.token, 'work.projects.linkGoal', {
+      id: 'proj_fixture', body: { goalId: 'goal_fixture', directory: '/fixture' },
+    })).rejects.toThrow('字段无效');
+    const grant = await writer.host.call(writer.session.token, 'work.goals.create', { body }) as PluginWorkRequestGrant;
+    expect(grant).toMatchObject({ url: 'beings://desktop/api/work/goals?view=overview', method: 'POST', body: JSON.stringify(body) });
+    const headers = { [pluginWorkAccessHeader]: grant.access };
+    expect(await writer.host.authorizeWorkRequest(new Request(grant.url, { method: 'POST', body: '{}', headers }))).toBeUndefined();
+    expect(await writer.host.authorizeWorkRequest(new Request(grant.url, { method: 'POST', body: grant.body, headers }))).toBeUndefined();
+    const executor = await registry(fixture().services, ['work.execute']);
+    await expect(executor.host.call(executor.session.token, 'work.runs.start', { id, body: { request_id: 'once', scene_id: 'foreign' } })).rejects.toThrow('字段无效');
+    const run = await executor.host.call(executor.session.token, 'work.runs.start', { id, body: { request_id: 'once' } }) as PluginWorkRequestGrant;
+    expect(JSON.parse(run.body!)).toEqual({ request_id: 'once', scene_id: 'scene-a' });
+    const authorized = await executor.host.authorizeWorkRequest(new Request(run.url, {
+      method: run.method, body: run.body, headers: { [pluginWorkAccessHeader]: run.access },
+    }));
+    expect(authorized?.body).toBe(run.body);
+    expect(authorized?.isCurrent()).toBe(true);
+    await executor.host.setEnabled(manifest.id, false);
+    expect(authorized?.isCurrent()).toBe(false);
   });
   it('limits subscriptions and revokes them on connection changes', async () => {
     let key = 'a'; const { host, session, events } = await registry({ ...fixture().services, contextKey: () => key }, ['workspace.read']);

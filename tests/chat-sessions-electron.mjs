@@ -23,6 +23,7 @@ review: try {
     import {AppModel} from './desktop/renderer/app/models/app';
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
     import {ChatHistoryPicker} from './desktop/renderer/shared/components/chat-history-picker';
+    import topbarStyles from './desktop/renderer/app/components/topbar.module.scss';
     import {SbsControl} from './desktop/renderer/shared/components/sbs-control';
     import {useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
     import {SubagentTaskPanel} from './desktop/renderer/app/components/subagent-tasks';
@@ -42,7 +43,9 @@ review: try {
       }
       useEffect(() => { window.beings.snapshot().then(value => app.applySnapshot(value)); }, []);
       return <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}><header className="topbar">
-        <ChatHistoryPicker sessions={app.snapshot?.chatSessions || []} current={app.snapshot?.chatScene?.scene_id || ''} select={id=>app.changeChatSession('select',id)}/>
+        <div className={topbarStyles.sceneName}><ChatHistoryPicker sessions={app.snapshot?.chatSessions || []}
+          current={app.snapshot?.chatScene?.scene_id || ''} select={id=>app.changeChatSession('select',id)}
+          remove={id=>app.changeChatSession('delete',id)}/></div>
         <SbsControl known={app.sbsKnown} enabled={app.sbsEnabled} origin={app.chatSbsOrigin}
           showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
           visibilityReady={!app.chatLoading && app.chatSbsSceneId===app.snapshot?.chatScene?.scene_id}
@@ -79,10 +82,15 @@ review: try {
     app.whenReady().then(async () => {
       const original = await loadDesktopScene(${JSON.stringify(directory)}, 'test', '测试设备');
       const legacy = {scene_id:'feishu-shared',scene_meta:{client:'fixture',scene_label:'旧方案讨论'}};
-      await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy]}}}));
+      const temporary = {scene_id:'temporary-scene',scene_meta:{client:'fixture',scene_label:'临时场景'}};
+      await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
       const sessions = new ChatSessions(${JSON.stringify(directory)}, original); await sessions.load();
       const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
-      const requests = [], history = [{seq:1,role:"being",content:"SBS 全局测试消息"}]; globalThis.fixture = {requests, history, streams: new Map()};
+      const requests = [], history = [
+        {seq:1,role:'being',content:'SBS 全局测试消息'},
+        {seq:2,role:'user',scene_id:'feishu-shared',content:'升级前的旧消息'},
+        {seq:3,role:'being',scene_id:'another-device',content:'来自另一台设备的回复'},
+      ]; globalThis.fixture = {requests, history, streams: new Map()};
       const proxy = new ChatProxy(() => connection, async (url, init) => {
         const route = new URL(url).pathname;
         if (route.endsWith('/api/history')) return Response.json({messages:history});
@@ -126,7 +134,7 @@ review: try {
             reply='已创建 [D5 首页预览](beings://work/'+item.id+')。';
           }
           if(content.startsWith('/work 规划 D5 发布目标') || content.startsWith('/work 请为目标「D5 发布」补全')) {
-            const plan={kind:'goal',title:'D5 发布',summary:'发布可访问的官网',questions:[],criteria:['官网可访问'],
+            const plan={kind:'goal',title:'D5 发布',summary:'发布可访问的官网',questions:[],criteria:content.startsWith('/work 请为目标')?['官网可访问']:[],
               steps:content.startsWith('/work 请为目标')?[{title:'准备站点',instruction:'生成页面',executor:'internal',after:0},{title:'发布站点',instruction:'部署并验证',executor:'internal',after:1}]:[]};
             reply=String.fromCharCode(96,96,96)+'work-plan'+String.fromCharCode(10)+JSON.stringify(plan)+String.fromCharCode(10,96,96,96);
           }
@@ -167,14 +175,21 @@ review: try {
       for (const name of ['.portal-ready.json','.portal-work.json']) await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},name),JSON.stringify({pid:7,nonce:'dock',port:1,token:'fixture'}));
       work.sceneIds=()=>sessions.list(connection.endpoint).map(row=>row.scene_id);
       globalThis.fixture.work = work;
-      work.chooseProject = async directory => directory;
+      work.permissionMode = () => 'full-access';
+      work.workspace = () => ${JSON.stringify(directory)};
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
       registerLocalProtocol(${JSON.stringify(directory)},proxy,undefined,undefined,undefined,undefined,undefined,undefined,undefined,work);
       configureLocalSession();
       const snapshot = () => ({settings:{endpoint:connection.endpoint,being:'being',hasToken:true},portal:{phase:'stopped',logs:[]},chatScene:sessions.current(connection.endpoint),chatSessions:sessions.list(connection.endpoint)});
       ipcMain.handle('snapshot',snapshot);
-      ipcMain.handle('session',async (_,operation,value,endpoint,sceneId) => { if(endpoint !== connection.endpoint) throw new Error('Wrong Being'); if(operation!=='select') throw Error('Unsupported operation'); sessions.select(endpoint,value); return snapshot(); });
+      ipcMain.handle('session',async (_,operation,value,endpoint) => {
+        if(endpoint !== connection.endpoint) throw new Error('Wrong Being');
+        if(operation === 'select') sessions.select(endpoint,value);
+        else if(operation === 'delete') await sessions.remove(endpoint,value);
+        else throw Error('Unsupported operation');
+        return snapshot();
+      });
       const window = new BrowserWindow({width:1100,height:800,show:true,title:${JSON.stringify(budgetReview?'Subagent 预算界面测试':'')},webPreferences:{preload:${JSON.stringify(path.join(directory,'preload.cjs'))},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       work.onChanged=endpoint=>window.webContents.send('work-changed',endpoint);
       if (${budgetReview}) window.on('page-title-updated', event => event.preventDefault());
@@ -222,10 +237,22 @@ review: try {
   const picker = page.getByRole('combobox',{name:'查看历史对话'});
   assert.equal(await picker.inputValue(),original);
   assert.equal(await page.getByRole('button',{name:'新建场景',exact:true}).count(),0);
+  const legacyHistory = chat.getByText('升级前的旧消息',{exact:true});
+  const otherHistory = chat.getByText('来自另一台设备的回复',{exact:true});
+  await legacyHistory.waitFor();
+  await otherHistory.waitFor();
+  const sbsPush = chat.locator('.message.being').filter({hasText:'SBS 全局测试消息'});
+  await sbsPush.getByText('主动推送',{exact:true}).waitFor();
   await chat.locator('#input').fill('原会话草稿');
-  await application.evaluate(()=>globalThis.fixture.history.push({seq:2,role:'user',scene_id:'feishu-shared',content:'升级前的旧消息'}));
   await picker.selectOption('feishu-shared');
-  await chat.getByText('升级前的旧消息',{exact:true}).waitFor();
+  await otherHistory.waitFor({state:'hidden'});
+  await legacyHistory.waitFor();
+  await page.getByRole('button',{name:'SBS 状态与显示设置',exact:true}).click();
+  const sbsContent = page.getByRole('switch',{name:'显示 SBS 消息正文'});
+  await sbsContent.check();
+  await sbsPush.waitFor();
+  await sbsContent.uncheck();
+  await page.getByRole('button',{name:'关闭 SBS 设置',exact:true}).click();
   const legacyMessage = '继续上次的对话';
   await chat.locator('#input').fill(legacyMessage);
   const legacySend = page.waitForResponse(r => r.url().endsWith('/api/chat/stream') && r.request().postData()?.includes(legacyMessage));
@@ -234,9 +261,53 @@ review: try {
   await chat.locator('.message.being').getByText('回复：'+legacyMessage,{exact:true}).waitFor();
   const legacyRequests = await application.evaluate((_,text)=>globalThis.fixture.requests.filter(row=>row.message.includes(text)),legacyMessage);
   assert.deepEqual(legacyRequests.map(row=>row.scene_id),['feishu-shared']);
+  const mainHistory = page.waitForResponse(response => response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await picker.selectOption(original);
+  const historyResponse = await mainHistory;
+  assert.equal(historyResponse.status(),200);
+  assert((await historyResponse.json()).messages.some(row => row.scene_id === 'another-device'));
   await chat.locator('#input').waitFor();
   await page.waitForFunction(()=>window.fixtureApp.snapshot.chatScene.scene_id===window.fixtureApp.snapshot.chatSessions[0].scene_id);
+  await legacyHistory.waitFor();
+  await otherHistory.waitFor();
+  assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
+
+  const removeScene = page.getByRole('button',{name:'删除场景',exact:true});
+  const removeDialog = page.getByRole('dialog',{name:'删除场景？'});
+  await picker.hover();
+  assert.equal(await removeScene.count(),0);
+  await picker.selectOption('temporary-scene');
+  await otherHistory.waitFor({state:'hidden'});
+  const outsidePicker = page.getByRole('button',{name:'SBS 状态与显示设置',exact:true});
+  await outsidePicker.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
+  const pickerBounds = await picker.boundingBox();
+  await picker.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'1');
+  assert.deepEqual(await picker.boundingBox(),pickerBounds);
+  const removeBounds = await removeScene.boundingBox();
+  assert(removeBounds.x >= pickerBounds.x + pickerBounds.width);
+  await removeScene.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'1');
+  await outsidePicker.hover();
+  assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
+  await picker.press('Tab');
+  assert(await removeScene.evaluate(el=>document.activeElement===el && getComputedStyle(el).opacity==='1'));
+  await mkdir('test-results/work',{recursive:true});
+  await picker.locator('..').screenshot({path:'test-results/work/chat-scene-delete-action.png'});
+  await removeScene.press('Enter');
+  await removeDialog.getByText(/临时场景/).waitFor();
+  await removeDialog.getByRole('button',{name:'取消'}).click();
+  assert.equal(await picker.inputValue(),'temporary-scene');
+  await picker.hover();
+  await removeScene.click();
+  await removeDialog.getByText(/临时场景/).waitFor();
+  await removeDialog.screenshot({path:'test-results/work/delete-chat-scene.png'});
+  await removeDialog.getByRole('button',{name:'确认删除'}).click();
+  await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,original);
+  await legacyHistory.waitFor();
+  await otherHistory.waitFor();
+  assert.equal(await picker.locator('option[value="temporary-scene"]').count(),0);
   assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
   await chat.locator('#input').fill('');
   // Real sandboxed chat -> source/revision checked shell -> exact Work selection.
@@ -336,7 +407,9 @@ review: try {
   const sentBubble = chat.locator('.message.user').filter({hasText:'已有的对话草稿'});
   assert(!(await sentBubble.innerText()).includes('@work run'));
   const scopedRequest = (await scopedSend).postDataJSON();
-  assert(scopedRequest.message.includes(`@work run {"item_id":"${itemIds[0]}","request_id":"after-fixture-run"}`));
+  const dispatch = /@work run (\{[^\n]+?\})/.exec(scopedRequest.message)?.[1];
+  assert(dispatch);
+  assert.deepEqual(JSON.parse(dispatch), { item_id: itemIds[0], scene_id: original, request_id: 'after-fixture-run' });
   assert(scopedRequest.message.includes(`@work status ${itemIds[0]}`));
   await dispatchChip.click();
   await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.chatSplitOpen && window.fixtureApp.work.itemId===id, itemIds[0]);
@@ -356,7 +429,8 @@ review: try {
   const routedReviews=await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')));
   assert.equal(routedReviews.length,1);
   assert.equal(routedReviews[0].scene_id,resultScene);
-  assert(reviewRequest.message.includes(`@work results ${itemIds[1]}`));
+  assert(reviewRequest.message.includes(`@work ${itemIds[1]}`));
+  assert(reviewRequest.message.includes('delivery.get'));
   assert(reviewRequest.message.includes('只做评估'));
   assert(!reviewRequest.message.includes('@work run '));
   await picker.selectOption(original);
@@ -376,7 +450,7 @@ review: try {
   await proposal.getByRole('button',{name:'编辑目标',exact:true}).click();
   await proposal.getByRole('button',{name:/单页/}).click();
   await proposal.getByRole('button',{name:'完成范围选择'}).click();
-  await proposal.getByLabel('纳入步骤 3 制作下载页').uncheck();
+  await proposal.getByLabel('纳入任务 3 制作下载页').uncheck();
   const progressResponse=page.waitForResponse(r=>r.url().endsWith('/api/work/progress')&&r.request().headers()['x-work-scene']===original&&r.status()===200);
   await proposal.getByRole('button',{name:'返回简要',exact:true}).click();
   await proposal.getByRole('button',{name:'创建目标',exact:true}).click();
@@ -384,9 +458,9 @@ review: try {
   assert(await proposal.getByRole('region',{name:'范围选择'}).isHidden());
   await proposal.getByRole('button',{name:'调整提交选项'}).click();
   assert(await proposal.getByRole('button',{name:'返回简要',exact:true}).isVisible());
-  assert(!(await proposal.getByLabel('纳入步骤 3 制作下载页').isChecked()));
+  assert(!(await proposal.getByLabel('纳入任务 3 制作下载页').isChecked()));
   assert(Array.isArray((await (await progressResponse).json()).records));
-  const split=chat.getByRole('region',{name:'任务拆分记录'});
+  const split=chat.getByRole('region',{name:'方案确认记录'});
   const dock=chat.getByRole('complementary',{name:'正在跟进的任务'});
   const toggle=dock.getByRole('button',{name:/^任务进度，/});
   const detail=dock.getByRole('dialog',{name:'任务进度详情'});
@@ -414,9 +488,11 @@ review: try {
   await page.keyboard.press('Escape');
   await detail.waitFor({state:'hidden'});
   await frame.evaluate((el,width)=>{el.style.width=width;},frameWidth);
-  await split.getByText('查看拆分详情与选择').click();
-  assert.match(await split.innerText(),/已选：单页/);
-  assert.match(await split.innerText(),/未纳入的步骤[\s\S]*制作下载页/);
+  const splitDisclosure = split.locator('summary').filter({hasText:'查看方案详情与选择'});
+  await splitDisclosure.press('Enter');
+  const splitRequirements = split.locator('details[open]');
+  await splitRequirements.getByText('已选：单页',{exact:false}).waitFor();
+  assert.match(await splitRequirements.innerText(),/未纳入的任务[\s\S]*制作下载页/);
   assert.equal(await split.getByRole('list',{name:'关联目标和任务'}).count(),0);
   await application.evaluate(async (_,scene)=>{
     const {work,splitTask}=globalThis.fixture;
@@ -425,18 +501,19 @@ review: try {
   await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项已阻塞'}).click();
   await dock.getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
   await dock.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
-  const topology=await application.evaluate(async ()=>{
-    const {work,splitTask,homeTask}=globalThis.fixture;
-    const {item}=JSON.parse(await work.context(splitTask.id));
-    return {correct:item.wakeup.itemId===homeTask.id,rule:item.wakeup.kind,status:item.wakeup.status};
-  });
+  const ids=await application.evaluate(()=>({split:globalThis.fixture.splitTask.id,home:globalThis.fixture.homeTask.id}));
+  const topology=await page.evaluate(async ({split,home})=>{
+    const response=await fetch(`beings://desktop/api/work/items/${split}`,{headers:{'X-Being-Endpoint':'https://fixture.test/being'}});
+    const item=await response.json();
+    return {correct:item.wakeup.itemId===home,rule:item.wakeup.kind,status:item.wakeup.status};
+  },ids);
   assert.deepEqual(topology,{correct:true,rule:'task_done',status:'paused'});
   const card = await dock.elementHandle();
   const receipt=chat.locator('.message.being').filter({hasText:'已创建 制作首页'}).last();
   await receipt.waitFor();
   assert.equal(await chat.locator('#messages').getByText('状态记录',{exact:true}).count(),0);
   assert.equal(await chat.getByRole('region',{name:'编排动态'}).count(),0);
-  await split.getByText('查看拆分详情与选择').click();
+  await split.getByText('查看方案详情与选择').click();
   await mkdir('test-results/work',{recursive:true});
   await split.screenshot({path:'test-results/work/d5-chat-live-split.png'});
   await toggle.click();
@@ -562,8 +639,11 @@ review: try {
   assert((await followup).postDataJSON().message.includes(checkId+'#continue'));
   await peek.waitFor({state:'hidden'});
   assert((await compose.innerText()).includes('保留我的下一条草稿'));
-  const updated=await application.evaluate(async (_,id)=>JSON.parse(await globalThis.fixture.work.context(id)),checkId);
-  assert(updated.item.notes.some(note=>note.text==='补充移动端检查结果'));
+  const updated=await page.evaluate(async id=>{
+    const response=await fetch(`beings://desktop/api/work/items/${id}`,{headers:{'X-Being-Endpoint':'https://fixture.test/being'}});
+    return response.json();
+  },checkId);
+  assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
   await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项待审核'}).click();
   await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
@@ -670,13 +750,26 @@ review: try {
   const restored=page.waitForResponse(r=>r.url().endsWith('/api/work/progress') && r.request().headers()['x-work-scene']===original);
   await picker.selectOption(original);
   await restored;
-  await split.getByText('查看拆分详情与选择').waitFor();
+  await split.getByText('查看方案详情与选择').waitFor();
   assert.equal(await dock.count(),0);
+  const submitted = chat.getByRole('region',{name:'已提交的方案'}).filter({hasText:'D5 官网交付'});
+  const messageCount = await chat.locator('.message.user').count();
+  await submitted.getByRole('button',{name:'编辑原草案'}).click();
+  const reopened = chat.getByRole('region',{name:'Being 工作计划'}).filter({has:chat.getByRole('button',{name:'返回提交记录'})});
+  const goalName = reopened.getByLabel('目标名称');
+  assert.equal(await goalName.inputValue(),'D5 官网交付');
+  await goalName.fill('D5 可预览官网');
+  await reopened.getByRole('button',{name:'返回提交记录'}).click();
+  await submitted.getByRole('heading',{name:'D5 官网交付'}).waitFor();
+  assert.equal(await chat.locator('.message.user').count(),messageCount);
+  await submitted.getByRole('button',{name:'编辑原草案'}).click();
+  assert.equal(await goalName.inputValue(),'D5 可预览官网');
+  await reopened.getByRole('button',{name:'返回提交记录'}).click();
   await compose.fill('/work 整理访谈纪要');
   await chat.locator('#send-btn').click();
   const interview=chat.getByRole('region',{name:'Being 工作计划'}).last();
   await interview.getByRole('heading',{name:'整理访谈纪要'}).waitFor();
-  assert.equal(await interview.getByRole('region',{name:'执行步骤'}).count(),0);
+  assert.equal(await interview.getByRole('region',{name:'初始任务'}).count(),0);
   await interview.getByRole('button',{name:'编辑任务'}).click();
   await interview.getByLabel('计划标题').fill('访谈摘要');
   await interview.getByLabel('预期结果').fill('输出访谈摘要与出处');
@@ -689,7 +782,7 @@ review: try {
   assert.match(interviewRequest,/输出访谈摘要与出处/);
   assert.match(interviewRequest,/仅使用已授权的访谈原文/);
   assert.match(interviewRequest,/【任务交付】/);
-  assert(!interviewRequest.split('[客户端斜杠功能上下文]')[0].includes('【纳入的步骤】'));
+  assert(!interviewRequest.split('[客户端斜杠功能上下文]')[0].includes('【纳入的任务】'));
   assert.match(interviewRequest,/引文可追溯（必选，人工确认）/);
   await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'访谈摘要'}).waitFor();
   await dock.getByRole('button',{name:'任务进度，访谈摘要，待办'}).waitFor();
@@ -718,13 +811,14 @@ review: try {
   assert.equal(await dock.count(),0,'an earlier task must not cover a new goal plan');
   await complete.getByRole('button',{name:'编辑目标',exact:true}).click();
   await complete.getByRole('button',{name:'编排画布'}).click();
-  const canvas=complete.getByLabel('步骤依赖图');
-  await canvas.getByRole('button',{name:/等待步骤 1.*发布站点/}).click();
-  const stepEditor=complete.getByRole('form',{name:'编辑执行步骤'});
-  await stepEditor.getByLabel('步骤名称').fill('发布并检查官网');
+  const canvas=complete.getByLabel('任务依赖图');
+  await canvas.getByRole('button',{name:/等待任务 1.*发布站点/}).click();
+  const stepEditor=complete.getByRole('form',{name:'编辑初始任务'});
+  await stepEditor.getByLabel('任务名称').fill('发布并检查官网');
   await stepEditor.getByRole('button',{name:'保存'}).click();
-  await canvas.getByRole('button',{name:/等待步骤 1.*发布并检查官网/}).waitFor();
+  await canvas.getByRole('button',{name:/等待任务 1.*发布并检查官网/}).waitFor();
   await complete.screenshot({path:'test-results/work/d5-chat-plan-canvas.png'});
+
   assert.deepEqual(errors,[]);
   console.log('PASS: chat history, D5 plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
 } finally { await application?.close(); await rm(directory,{recursive:true,force:true}); }

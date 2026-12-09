@@ -37,6 +37,8 @@ export async function validateMacApp(candidate: string, version: string) {
   try {
     await verifyMacSignature(candidate, signing.clientIdentifier);
     await verifyMacSignature(binary, signing.portalIdentifier);
-  } catch { throw new Error('macOS 应用或 Portal 的发布签名校验失败，原服务未停止。请下载由官方 Developer ID 签发的完整安装包。'); }
+  } catch (cause) {
+    throw new Error('macOS 应用或 Portal 的发布签名校验失败，原服务未停止。请下载由官方 Developer ID 签发的完整安装包。', { cause });
+  }
   return bundle;
 }

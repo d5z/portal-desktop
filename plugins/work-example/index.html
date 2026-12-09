@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>事项示例</title>
+<style>
+  :root {
+    color-scheme: light;
+    --background: #fafbf9;
+    --surface: #fff;
+    --ink: #202620;
+    --muted: #525d54;
+    --line: #dce2dc;
+    --accent: #2d654c;
+    --selected: #e8f1ea;
+    --alert: #983b24;
+    font: 14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background: var(--background);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1b211d;
+    --surface: #232b25;
+    --ink: #e5eee7;
+    --muted: #abbab0;
+    --line: #39473d;
+    --accent: #9bd5b6;
+    --selected: #2c4134;
+    --alert: #ffad97;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button, select { cursor: pointer; }
+  button, select, input, textarea { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: .45rem .75rem; }
+  button:disabled { cursor: default; color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .shell { min-height: 100vh; display: grid; grid-template-columns: 10rem minmax(0, 1fr); }
+  nav { display: flex; flex-direction: column; gap: .35rem; padding: 1.7rem .8rem; border-inline-end: 1px solid var(--line); }
+  nav button { text-align: start; border-color: transparent; background: transparent; white-space: nowrap; }
+  nav button[aria-current] { background: var(--selected); color: var(--accent); font-weight: 650; }
+  nav small:not(:empty) { margin-inline-start: .35rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  main { min-width: 0; width: 100%; max-width: 69rem; margin: 0 auto; padding: 1.6rem clamp(1rem, 4vw, 3.25rem) 3rem; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+  h1 { margin: 0; font-size: 1.65rem; letter-spacing: -.025em; }
+  h2 { margin: 1rem 0 .4rem; font-size: .9rem; color: var(--muted); }
+  [role="status"] { color: var(--muted); font-size: .9rem; }
+  [role="alert"] { color: var(--alert); }
+  ul { list-style: none; padding: 0; margin: .7rem 0 0; border-top: 1px solid var(--line); }
+  li { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; padding: .7rem .45rem; overflow-wrap: anywhere; }
+  summary::marker { color: var(--accent); }
+  .meta { color: var(--muted); margin-inline-start: .65rem; font-size: .9rem; }
+  .detail { padding: 0 .6rem .75rem 1.55rem; }
+  .detail p { max-width: 72ch; overflow-wrap: anywhere; white-space: pre-wrap; margin: 0 0 .55rem; }
+  .detail p:last-child { margin-bottom: 0; }
+  progress { accent-color: var(--accent); width: min(14rem, 100%); }
+  .toolbar { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin-block: .75rem; }
+  .toolbar input { min-width: 0; max-width: 100%; }
+  .primary { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+  dialog { width: min(30rem, calc(100% - 1.5rem)); max-height: 92vh; overflow: auto; padding: 1.25rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  dialog::backdrop { background: #101d1780; }
+  dialog h2 { margin: 0 0 1rem; color: var(--ink); font-size: 1.2rem; }
+  dialog label { display: grid; gap: .25rem; margin-bottom: .8rem; }
+  dialog footer { display: flex; justify-content: end; gap: .5rem; }
+  #action-feedback { color: var(--accent); }
+  .review { padding: .6rem 0; }
+  @media (max-width: 620px) {
+    .shell { display: block; }
+    nav { flex-flow: row wrap; border-inline-end: 0; border-bottom: 1px solid var(--line); padding: .6rem .75rem; }
+    nav button { padding-inline: .55rem; }
+  }
+</style>
+<div class="shell">
+  <nav aria-label="事项页面">
+    <button type="button" data-page="attention" aria-label="待我处理">待我处理<small aria-hidden="true"></small></button>
+    <button type="button" data-page="goals" aria-current="page">目标</button>
+    <button type="button" data-page="items">全部任务</button>
+    <button type="button" data-page="results">工作结果</button>
+    <button type="button" data-page="sessions">执行记录</button>
+    <button type="button" data-page="imports">导入 / 同步</button>
+  </nav>
+  <main>
+    <header><h1>目标</h1><div class="toolbar"><span id="load-status" role="status"></span><button class="primary" type="button" id="create">新建目标</button></div></header>
+    <p role="alert" hidden></p>
+    <button type="button" id="retry" hidden>重试</button>
+    <p id="action-feedback" role="status" hidden></p>
+    <p id="action-error" role="alert" hidden></p>
+    <div class="toolbar" id="filters" hidden>
+      <input type="search" placeholder="搜索任务" aria-label="搜索任务" hidden>
+      <select aria-label="筛选待判断任务" hidden>
+        <option value="all">待处理</option><option value="questions">待答复</option>
+        <option value="review">待审核</option><option value="blocked">已阻塞</option><option value="deferred">已暂缓</option>
+      </select>
+    </div>
+    <div id="content"></div>
+    <div class="toolbar" id="pagination" hidden>
+      <button type="button" id="previous">上一页</button><button type="button" id="next">下一页</button>
+    </div>
+  </main>
+</div>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form>
+    <h2 id="editor-title"></h2>
+    <label data-field="title">标题<input name="title" maxlength="200"></label>
+    <label data-field="description"><span id="description-label">任务说明</span><textarea name="description" rows="3"></textarea></label>
+    <label data-field="criteria">验收条件，每行一条<textarea name="criteria" rows="3"></textarea></label>
+    <label data-field="project">已登记项目<select name="project"></select></label>
+    <label data-field="dependency">前置任务<select name="dependency"></select></label>
+    <label data-field="instruction">唤醒时的执行指令<textarea name="instruction" rows="3" maxlength="1000"></textarea></label>
+    <p id="editor-error" role="alert" hidden></p>
+    <footer><button type="button" id="cancel">取消</button><button class="primary" type="button" id="save">保存</button></footer>
+  </form>
+</dialog>
+<script>
+  const nav = document.querySelector('nav');
+  const pendingLink = nav.querySelector('[data-page="attention"]');
+  const pendingCount = pendingLink.querySelector('small');
+  const needsAttention = item => item.stage === 'review' || item.stage === 'blocked' || item.questions?.some(q => q.status === 'open');
+  function updatePendingCount(rows) {
+    const count = rows?.filter(needsAttention).length;
+    if (count === undefined) pendingLink.removeAttribute('aria-description');
+    else pendingLink.setAttribute('aria-description', `${count} 项待处理`);
+    pendingCount.textContent = count || '';
+  }
+  const heading = document.querySelector('h1');
+  const status = document.querySelector('#load-status');
+  const alert = document.querySelector('[role=alert]');
+  const content = document.querySelector('#content');
+  const filters = document.querySelector('#filters');
+  const search = filters.querySelector('input');
+  const decisionFilter = filters.querySelector('select');
+  const pagination = document.querySelector('#pagination');
+  const previous = pagination.querySelector('#previous');
+  const next = pagination.querySelector('#next');
+  const retry = document.querySelector('#retry');
+  const create = document.querySelector('#create');
+  const editor = document.querySelector('#editor');
+  const form = editor.querySelector('form');
+  const save = editor.querySelector('#save');
+  const cancel = editor.querySelector('#cancel');
+  const editorError = editor.querySelector('#editor-error');
+  const actionFeedback = document.querySelector('#action-feedback');
+  const actionError = document.querySelector('#action-error');
+  const stageLabels = { backlog: '待规划', todo: '待办', in_progress: '进行中', review: '待审核', blocked: '已阻塞', done: '已完成', cancelled: '已取消' };
+  const resultLabels = { done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', timeout: '已超时', budget_exhausted: '已达限额' };
+  const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
+  const launchIds = new Map();
+  const reviews = new Map();
+  let page = 'goals', revision = 0, data, timer, editing, busy = false, hosted = false;
+  let workPosition = { page: 'goals' }, selectedImport;
+  const cursors = [undefined];
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function action(label, run, primary = false) {
+    const button = element('button', label, primary ? 'primary' : '');
+    button.type = 'button';
+    button.onclick = () => perform(run);
+    return button;
+  }
+
+  async function perform(run) {
+    if (busy) return;
+    busy = true;
+    save.disabled = cancel.disabled = true;
+    actionError.hidden = actionFeedback.hidden = editorError.hidden = true;
+    try {
+      const message = await run();
+      if (message) {
+        actionFeedback.textContent = message;
+        actionFeedback.hidden = false;
+        await refresh();
+      } else if (data) show();
+    } catch (error) {
+      const field = editor.open ? editorError : actionError;
+      field.textContent = error.message;
+      field.hidden = false;
+      if (field === actionError && data) show();
+    } finally {
+      save.disabled = cancel.disabled = busy = false;
+    }
+  }
+
+  async function openEditor(kind, row) {
+    editing = { kind, row };
+    form.reset();
+    const titles = { goal: '新建目标', item: '新建任务', link: '关联项目', dependency: '设置前置任务' };
+    const fields = {
+      goal: ['title', 'description', 'criteria'], item: ['title', 'description', 'criteria', 'project'],
+      link: ['project'], dependency: ['dependency', 'instruction'],
+    }[kind];
+    editor.querySelector('#editor-title').textContent = titles[kind];
+    editor.querySelector('#description-label').textContent = kind === 'goal' ? '预期结果' : '任务说明';
+    save.textContent = kind === 'goal' || kind === 'item' ? '创建' : '保存';
+    for (const label of form.querySelectorAll('[data-field]')) {
+      const field = label.dataset.field;
+      label.hidden = !fields.includes(field);
+      form.elements.namedItem(field).required = !label.hidden && ['title','project','dependency','instruction'].includes(field);
+    }
+    if (fields.includes('project')) {
+      const projects = await grove.work.projects.list();
+      const choices = kind === 'link' ? projects.filter(project => !project.goalId) : projects.filter(project => project.hasDirectory);
+      if (!choices.length) throw new Error(kind === 'link' ? '当前没有可关联的未分配项目。' : '请先在内置事项中登记带文件夹的项目。');
+      form.elements.project.replaceChildren(...choices.map(project => new Option(project.name, project.id)));
+    }
+    if (kind === 'dependency') {
+      const choices = data.rows.filter(item => item.kind === 'item' && item.id !== row.id && item.projectId === row.projectId);
+      if (!choices.length) throw new Error('请先在同一项目中创建前置任务。');
+      form.elements.dependency.replaceChildren(...choices.map(item => new Option(item.title, item.id)));
+    }
+    editor.showModal();
+  }
+
+  function taskActions(item) {
+    if (item.kind !== 'item') return;
+    const actions = element('div', '', 'toolbar');
+    if (['backlog', 'todo', 'blocked'].includes(item.stage)) {
+      actions.append(action('派发任务', async () => {
+        const previous = launchIds.get(item.id);
+        const launch = previous && !previous.taskId ? previous : { requestId: crypto.randomUUID() };
+        launchIds.set(item.id, launch);
+        const receipt = await grove.work.runs.start(item.id, { requestId: launch.requestId });
+        launch.taskId = receipt.task_id;
+        return receipt.task_id ? '已派发「' + item.title + '」。' : '已提交派发，请检查回执。';
+      }, true), action('设置前置任务', () => openEditor('dependency', item)));
+    }
+    if (launchIds.has(item.id)) {
+      actions.append(action('检查派发回执', async () => {
+        const launch = launchIds.get(item.id);
+        const receipt = await grove.work.runs.status(item.id, launch.requestId);
+        launch.taskId = receipt.task_id;
+        return receipt.task_id ? '已确认执行回执。' : receipt.error || '派发状态：' + receipt.status;
+      }));
+    }
+    return actions.children.length ? actions : undefined;
+  }
+
+  function deliveryActions(result) {
+    if (result.status !== 'done' || !result.workItemId) return;
+    const panel = element('div', '', 'review');
+    const review = reviews.get(result.id);
+    const actions = element('div', '', 'toolbar');
+    if (review?.acceptedResultId === result.id) {
+      panel.append(element('p', '已验收交付' + (result.deliveryVersion ? ' v' + result.deliveryVersion : '')));
+      return panel;
+    }
+    if (review) {
+      panel.append(element('p', '核对任务要求 v' + review.planVersion + (result.planVersion ? ' · 执行时要求 v' + result.planVersion : '')));
+      for (const text of [review.description, review.specification, ...(review.acceptanceCriteria || [])].filter(Boolean)) {
+        panel.append(element('p', text));
+      }
+      if (review.conflict) {
+        panel.append(element('p', '请重新核对后再验收。'));
+      } else if (review.stage === 'review' && review.delivery?.resultId === result.id) {
+        actions.append(action('验收通过', async () => {
+          try {
+            const receipt = await grove.work.deliveries.accept(result.workItemId, { resultId: result.id, expectedVersion: review.planVersion });
+            reviews.set(result.id, { ...review, acceptedResultId: receipt.resultId });
+            return '已验收「' + result.title + '」。';
+          } catch (error) {
+            if (error.status === 409) reviews.set(result.id, { ...review, conflict: true });
+            throw error;
+          }
+        }, true));
+      } else panel.append(element('p', '当前任务的待验收交付已变化。'));
+    }
+    actions.append(action(review ? '重新核对' : '核对交付', async () => {
+      reviews.set(result.id, await grove.work.items.get(result.workItemId));
+    }));
+    panel.append(actions);
+    return panel;
+  }
+
+  function sourceAction(kind, row) {
+    return row.hasSource ? action('返回来源消息', () => grove.work.openSource({ kind, id: row.id })) : '';
+  }
+
+  function report(target) {
+    workPosition = target;
+    if (hosted) void grove.work.focus(target).catch(error => {
+      actionError.textContent = error.message;
+      actionError.hidden = false;
+    });
+  }
+
+  function openLocation(target) {
+    const changedPage = target.page !== page;
+    const changedTarget = target.id !== workPosition.id || target.taskId !== workPosition.taskId;
+    if (!changedPage && !changedTarget && data) return;
+    workPosition = target;
+    page = target.page;
+    const button = nav.querySelector('[data-page="' + page + '"]');
+    nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    button.setAttribute('aria-current', 'page');
+    heading.textContent = button.getAttribute('aria-label') || button.textContent;
+    if (changedPage) {
+      cursors.length = 1;
+      selectedImport = undefined;
+    }
+    if (changedPage || changedTarget) content.replaceChildren();
+    if (target.page === 'items' && target.id) search.value = '';
+    data = undefined;
+    pagination.hidden = true;
+    filters.hidden = page !== 'items' && page !== 'attention';
+    search.hidden = page !== 'items';
+    decisionFilter.hidden = page !== 'attention';
+    create.hidden = page !== 'goals' && page !== 'items';
+    create.textContent = page === 'goals' ? '新建目标' : '新建任务';
+    actionError.hidden = actionFeedback.hidden = true;
+    void refresh();
+  }
+
+  function openFromRow(target) {
+    openLocation(target);
+    report(target);
+  }
+
+  function importsList() {
+    const selection = selectedImport ??= { original: data, projectIds: new Set(data.projectIds), taskIds: new Set(data.taskIds) };
+    const list = element('ul');
+    for (const [rows, kind] of [[data.projects, 'projectIds'], [data.sessions, 'taskIds']]) {
+      for (const row of rows) {
+        const item = element('li');
+        const label = element('label', '', 'toolbar');
+        const box = element('input');
+        box.type = 'checkbox';
+        box.checked = selection[kind].has(row.id);
+        box.onchange = () => box.checked ? selection[kind].add(row.id) : selection[kind].delete(row.id);
+        label.append(box, element('span', (row.title || row.name) + (row.executor ? ' · ' + row.executor : '')));
+        item.append(label);
+        list.append(item);
+      }
+    }
+    if (!list.children.length) return;
+    content.append(list, action('同步所选内容', async () => {
+      const add = { projectIds: [], taskIds: [] }, remove = { projectIds: [], taskIds: [] };
+      for (const kind of ['projectIds', 'taskIds']) {
+        add[kind] = [...selection[kind]].filter(id => !selection.original[kind].includes(id));
+        remove[kind] = selection.original[kind].filter(id => !selection[kind].has(id));
+      }
+      await grove.work.imports.change({ add, remove });
+      selectedImport = undefined;
+      return '同步范围已更新。';
+    }, true));
+  }
+
+  function entry(row, meta, lines, openIds, target) {
+    const item = element('li');
+    item.dataset.entry = row.id;
+    const detail = element('details');
+    detail.open = openIds.has(row.id) || workPosition.id === row.id;
+    const summary = element('summary');
+    summary.append(element('strong', row.title), element('span', meta, 'meta'));
+    if (target && hosted) summary.addEventListener('click', event => {
+      event.preventDefault();
+      detail.open = !detail.open;
+      if (!detail.open) report({ page });
+      else if (page === 'items' || page === 'sessions') openFromRow(target);
+      else report(target);
+    });
+    const body = element('div', '', 'detail');
+    body.append(...lines.filter(Boolean).map(line => typeof line === 'string' ? element('p', line) : line));
+    detail.append(summary, body);
+    item.append(detail);
+    return item;
+  }
+
+  function show() {
+    const openIds = new Set([...content.querySelectorAll('li:has(> details[open])')].map(row => row.dataset.entry));
+    const focused = document.activeElement?.closest('#content summary')?.closest('li')?.dataset.entry;
+    content.replaceChildren();
+    const list = element('ul');
+    if (page === 'goals') {
+      for (const goal of data) {
+        const progress = element('progress');
+        progress.max = goal.progress.total || 1;
+        progress.value = goal.progress.completed;
+        progress.setAttribute('aria-label', '已完成任务');
+        list.append(entry(goal, [goal.status === 'done' ? '已完成' : '进行中', goal.progress.label].join(' · '), [
+          goal.outcome, goal.projects.map(project => project.name).join('、'), goal.progress.total ? progress : '',
+          ...goal.acceptanceCriteria, sourceAction('goal', goal), action('关联项目', () => openEditor('link', goal)),
+        ], openIds, { page, id: goal.id }));
+      }
+    } else if (page === 'items') {
+      const query = search.value.trim().toLocaleLowerCase();
+      const projects = new Map();
+      for (const item of data.rows) {
+        if (![item.title, item.description, ...item.labels].some(text => text.toLocaleLowerCase().includes(query))) continue;
+        if (!projects.has(item.projectId)) projects.set(item.projectId, {
+          name: item.project || (item.projectId ? '未同步项目' : '未分配项目'), rows: element('ul'),
+        });
+        const details = data.detail?.id === item.id ? data.detail : undefined;
+        const target = { page: item.kind === 'item' ? 'items' : 'sessions', id: item.id };
+        const read = action(item.kind === 'item' ? '查看任务详情' : '查看执行记录', () => openFromRow(target));
+        projects.get(item.projectId).rows.append(entry(item, stageLabels[item.stage],
+          [item.description, details?.specification, ...(details?.acceptanceCriteria || []), details && sourceAction('item', details),
+            item.labels.join('、'), item.dueDate && '截止 ' + item.dueDate, !details && read, taskActions(item)], openIds, target));
+      }
+      for (const project of projects.values()) {
+        content.append(element('h2', project.name + ' · ' + project.rows.children.length + ' 项'), project.rows);
+      }
+    } else if (page === 'attention') {
+      const filters = {
+        all: needsAttention,
+        questions: item => item.questions?.some(q => q.status === 'open'),
+        review: item => item.stage === 'review',
+        blocked: item => item.stage === 'blocked',
+        deferred: item => item.questions?.some(q => q.status === 'deferred'),
+      };
+      for (const item of data.filter(filters[decisionFilter.value])) {
+        const questionStatus = decisionFilter.value === 'deferred' ? 'deferred' : 'open';
+        const questions = item.questions?.filter(q => q.status === questionStatus) || [];
+        list.append(entry(item, [stageLabels[item.stage], item.project, item.deliveryVersion && '交付 v' + item.deliveryVersion].filter(Boolean).join(' · '),
+          [item.reason, ...questions.map(q => [q.prompt, q.options.join(' / ')].filter(Boolean).join('\n')),
+            action('查看任务详情', () => openFromRow({ page: 'items', id: item.id }))], openIds));
+      }
+    } else if (page === 'imports') {
+      importsList();
+    } else if (page === 'sessions') {
+      for (const row of data.rows) {
+        const loaded = data.detailId === row.id;
+        list.append(entry(row, (resultLabels[row.status] || stageLabels[row.status] || row.status) + ' · ' + row.executor,
+          [sourceAction('session', row), loaded ? data.history.map(step => step.text).join('\n\n') || '暂无执行消息。'
+            : action('查看执行记录', () => openFromRow({ page, id: row.id }))], openIds, { page, id: row.id }));
+      }
+    } else {
+      for (const result of data.entries) {
+        const meta = [result.read ? '' : '未读', resultLabels[result.status], result.deliveryVersion && '交付 v' + result.deliveryVersion,
+          date.format(result.at)].filter(Boolean).join(' · ');
+        const files = result.files || [];
+        list.append(entry(result, meta, [result.summary || '暂无结果正文。', files.length ? '归档文件：' + files.map(file => file.name).join('、') : '',
+          ...files.map(file => action('预览 ' + file.name, () => grove.work.previewFile(result.id, file.id))),
+          sourceAction('result', result), deliveryActions(result)], openIds, { page, id: result.id, taskId: result.taskId }));
+      }
+    }
+    if (list.children.length) content.append(list);
+    if (!content.children.length) {
+      const empty = { goals: '暂无目标。', items: search.value.trim() ? '没有匹配的任务。' : '暂无任务。',
+        attention: decisionFilter.value === 'all' ? '当前没有需要你处理的事项。' : '当前没有符合此筛选的事项。',
+        results: '暂无工作结果。', sessions: '暂无执行记录。', imports: '暂无可导入的项目或会话。' };
+      content.append(element('p', empty[page], 'empty'));
+    }
+    if (focused) content.querySelector(`[data-entry="${CSS.escape(focused)}"] summary`)?.focus({ preventScroll: true });
+    pagination.hidden = page !== 'results' || (!data.next && cursors.length === 1);
+    if (page === 'results') {
+      previous.disabled = cursors.length === 1;
+      next.disabled = !data.next;
+    }
+  }
+
+  async function refresh() {
+    const request = ++revision;
+    if (!data) status.textContent = '正在读取…';
+    if (page === 'results') previous.disabled = next.disabled = true;
+    alert.hidden = retry.hidden = true;
+    if (page !== 'attention') void grove.work.attention.list().catch(() => undefined).then(rows => {
+      if (request === revision) updatePendingCount(rows);
+    });
+    try {
+      const { id } = workPosition;
+      let result;
+      if (page === 'items') {
+        const [rows, detail] = await Promise.all([grove.work.items.list(), id?.startsWith('work_') ? grove.work.items.get(id) : undefined]);
+        result = { rows: id && !detail ? rows.filter(row => row.projectId === id) : rows, detail };
+      } else if (page === 'sessions') {
+        const [rows, detail] = await Promise.all([grove.work.sessions.list(), id ? grove.work.sessions.get(id) : undefined]);
+        result = { rows, detailId: id, history: detail?.entries || [] };
+      } else if (page === 'results') {
+        result = await grove.work.results.list({ before: cursors.at(-1) });
+        if (id && !result.entries.some(row => row.id === id)) result.entries.unshift(await grove.work.results.get(id));
+      } else result = await grove.work[page].list();
+      if (request !== revision) return;
+      data = result;
+      if (page === 'attention') updatePendingCount(result);
+      show();
+      status.textContent = page === 'results' ? (data.unread ? data.unread + ' 项未读' : '') : '';
+    } catch (error) {
+      if (request !== revision) return;
+      status.textContent = '';
+      alert.textContent = error.message;
+      alert.hidden = retry.hidden = false;
+    }
+  }
+
+  nav.addEventListener('click', event => {
+    const button = event.target.closest('[data-page]');
+    if (button === pendingLink && decisionFilter.value !== 'all') {
+      decisionFilter.value = 'all';
+      if (page === 'attention' && data) show();
+    }
+    if (button) openFromRow({ page: button.dataset.page });
+  });
+  create.addEventListener('click', () => perform(() => openEditor(page === 'goals' ? 'goal' : 'item')));
+  cancel.addEventListener('click', () => editor.close());
+  editor.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  // The sandbox blocks native form submission. Button and keyboard use the SDK.
+  save.addEventListener('click', () => {
+    if (!form.reportValidity()) return;
+    const { kind, row } = editing;
+    const fields = new FormData(form);
+    const acceptanceCriteria = String(fields.get('criteria')).split('\n').map(text => text.trim()).filter(Boolean);
+    void perform(async () => {
+      if (kind === 'goal') await grove.work.goals.create({ title: fields.get('title'), outcome: fields.get('description'), acceptanceCriteria });
+      if (kind === 'item') await grove.work.items.create({
+        title: fields.get('title'), description: fields.get('description'), projectId: fields.get('project'), executor: 'internal', acceptanceCriteria,
+      });
+      if (kind === 'link') await grove.work.projects.linkGoal(fields.get('project'), { goalId: row.id });
+      if (kind === 'dependency') await grove.work.automation.setWakeup(row.id, {
+        kind: 'task_done', itemId: fields.get('dependency'), executor: 'internal', instruction: fields.get('instruction'),
+      });
+      editor.close();
+      return { goal: '目标已创建。', item: '任务已创建。', link: '项目已关联。', dependency: '已保存依赖，前置任务验收后将自动派发。' }[kind];
+    });
+  });
+  form.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      save.click();
+    }
+  });
+  search.addEventListener('input', () => { if (data) show(); });
+  decisionFilter.addEventListener('change', () => { if (data) show(); });
+  retry.addEventListener('click', refresh);
+  previous.addEventListener('click', () => { cursors.pop(); void refresh(); });
+  next.addEventListener('click', () => { cursors.push(data.next); void refresh(); });
+  grove.onUnload(() => clearTimeout(timer));
+  grove.onUnload(grove.work.onLocationChange(target => { hosted = true; openLocation(target); }));
+  grove.work.onChange(() => {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 50);
+  }).then(unsubscribe => {
+    grove.onUnload(unsubscribe);
+    return refresh();
+  }).catch(error => {
+    alert.textContent = error.message;
+    alert.hidden = false;
+  });
+</script>
+</html>

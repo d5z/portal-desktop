@@ -47,6 +47,10 @@ describe('Work conversation references', () => {
     expect(render(workDraftLink('报表', id, { kind: 'run', value: 'after-original-run' }))).toContain(`data-work-task="${id}"`);
     expect(placeFromURL(`beings://work/${project}#project`)).toEqual({ view: 'work', id: project });
     expect(placeFromURL(`beings://work/${id}#run=not%20valid`)).toBeNull();
+    const resultId = ids[1] + ':turn-2';
+    expect(placeFromURL(`beings://work/${ids[1]}#result=${encodeURIComponent(resultId)}`))
+      .toEqual({ view: 'work', id: ids[1], resultId });
+    expect(placeFromURL(`beings://work/${ids[1]}#result=..%2Fother`)).toBeNull();
   });
   it('opens a native Work goal from a Being conversation link', () => {
     const id = 'goal_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';
@@ -98,12 +102,13 @@ it('opens another Work session from chat or an already open import view without 
   request.mockRestore();
 });
 
-it('opens managed task details first and loads execution history on request', async () => {
+it('loads execution history only when the user opens a managed task conversation', async () => {
   const work = new WorkModel();
   work.configure('one');
   const itemId = 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';
   const item = { id: itemId, title: '生成欢迎页', description: '', projectId: '', executor: '', stage: 'review' as const, priority: 'none' as const,
-    labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 2, runIds: ids.slice(1), artifacts: [], notes: [] };
+    labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 2, runIds: ids.slice(1), artifacts: [], notes: [],
+    activeRun: { taskId: ids[1] } };
   const tasks = ids.slice(1).map((id, index) => ({ id, status: 'done' as const, createdAt: index + 1, sceneId: 'scene' }));
   const request = vi.spyOn(work, 'request').mockImplementation(async (path = '') => (path ? { taskId: path.slice(1), steps: [{ at: 1, kind: 'message', output: path }] }
     : { endpoint: work.endpoint, items: [item], tasks }) as never);
@@ -113,11 +118,13 @@ it('opens managed task details first and loads execution history on request', as
   expect(work.selected).toBeUndefined();
   expect(work.conversation).toEqual([]);
   expect(request).toHaveBeenCalledTimes(1);
-  work.select(ids[2]);
+  work.select(ids[2], ids[2]);
   await vi.waitFor(() => expect(work.conversation[0]?.steps[0].output).toBe(`/${ids[2]}`));
+  expect(work.resultTurnId).toBe(ids[2]);
   work.back();
   expect(work.item?.id).toBe(itemId);
   expect(work.selected).toBeUndefined();
+  expect(work.resultTurnId).toBe('');
   work.select(ids[1]);
   expect(work.panel).toBe('items');
   expect(work.item?.id).toBe(itemId);

@@ -2,6 +2,7 @@ import { app, net, type BrowserWindow } from 'electron';
 import { ClientErrorLog } from '../app/error-log';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
+import { isPackagedClient } from '../app/resources';
 import { UpdateChecker } from './checker';
 import { stageInstaller } from './manual-installer';
 export function registerDesktopUpdates(options: {
@@ -17,7 +18,7 @@ export function registerDesktopUpdates(options: {
   let updateHandoff: Awaited<ReturnType<typeof stageInstaller>> | undefined;
   const downloadUpdate = async () => {
     if (updateDownload || updateHandoff || updates.state.activity) return;
-    if (!app.isPackaged) throw new Error('开发版本不能下载安装更新。');
+    if (!isPackagedClient()) throw new Error('开发版本不能下载安装更新。');
     // Own the attempt before awaiting metadata; concurrent IPC calls otherwise
     // share the check but each stage a different installer afterwards.
     const controller = new AbortController();

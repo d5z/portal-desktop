@@ -4,34 +4,59 @@ import os from 'node:os';
 import path from 'node:path';
 import { downloadBundle, downloadKit, unpackKit } from '../kits/install';
 import { TownClient } from '../town/client';
-import { groveEntryKind, pluginReleaseUrl, PLUGIN_CAPABILITIES } from '../../shared/plugins';
-import { PluginRegistry, readPlugin } from './registry';
+import { OFFICIAL_WORK_PLUGIN, groveEntryKind, pluginReleaseUrl, pluginUpgradeAvailable, PLUGIN_CAPABILITIES, type InstalledPlugin } from '../../shared/plugins';
+import { PluginInstallConflict, PluginRegistry, readPlugin } from './registry';
 
-export function registerPluginsIpc(options: {
-  handle: (channel: string, callback: (...args: any[]) => unknown) => void;
-  exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
+async function reviewPlugin(window: BrowserWindow, bundle: Awaited<ReturnType<typeof readPlugin>>, source: string, previous?: InstalledPlugin) {
+  const manifest = bundle.manifest;
+  const action = previous ? '更新' : '安装并启用';
+  const added = previous && manifest.capabilities.filter(capability => !previous.manifest.capabilities.includes(capability));
+  const update = previous ? `\n新增能力：${added && added.map(capability => PLUGIN_CAPABILITIES[capability]).join('、') || '无'}\n更新保留现有启停状态和插件配置。` : '';
+  return (await dialog.showMessageBox(window, {
+    type: 'question', title: previous ? '更新客户端插件' : '安装客户端插件',
+    message: previous ? `将 ${manifest.name} 从 v${previous.manifest.version} 更新至 v${manifest.version}？` : `安装并启用 ${manifest.name} v${manifest.version}？`,
+    detail: `${manifest.description}\n\n作者：${manifest.author}\n来源：${source}\n页面：${manifest.contributes.views.map(v => v.title).join('、')}\n插槽：${manifest.contributes.slots?.map(s => `${s.location === 'right-sidebar' ? '侧栏' : '资源操作'} · ${s.title}`).join('、') || '无'}\n能力：${manifest.capabilities.map(capability => PLUGIN_CAPABILITIES[capability]).join('、') || '仅界面'}${update}\n\n插件将在隔离页面中运行 JavaScript。\n内容 SHA-256：${bundle.sha256}\n摘要用于内容校验，不代表作者身份已验证。`,
+    buttons: ['取消', action], defaultId: 0, cancelId: 0,
+  })).response === 1;
+}
+
+interface PluginInstallHost {
   window: () => BrowserWindow | null;
   registry: PluginRegistry;
-  fetcher: typeof fetch;
   closeWindows?: (id: string) => void;
+}
+
+export async function installOfficialWork({ window: getWindow, registry, closeWindows }: PluginInstallHost) {
+  try {
+    const bundle = await registry.officialWork();
+    if (!bundle) return Response.json({ error: '当前客户端未提供官方事项示例。' }, { status: 404 });
+    const previous = (await registry.list()).plugins.find(plugin => plugin.manifest.id === OFFICIAL_WORK_PLUGIN);
+    if (previous && !pluginUpgradeAvailable(bundle.manifest.version, previous.manifest.version))
+      return Response.json({ error: '所安装的插件已是当前版本或更新版本。' }, { status: 409 });
+    const window = getWindow();
+    if (!window) return Response.json({ error: '请从客户端主窗口安装插件。' }, { status: 503 });
+    if (!await reviewPlugin(window, bundle, '客户端内置官方插件', previous)) return Response.json({ installed: false });
+    await registry.install(bundle, { kind: 'bundled' }, previous?.sha256 ?? null);
+    if (previous) closeWindows?.(OFFICIAL_WORK_PLUGIN);
+    return Response.json({ installed: true, version: bundle.manifest.version }, { status: previous ? 200 : 201 });
+  } catch (error) {
+    return Response.json({ error: (error as Error).message }, { status: error instanceof PluginInstallConflict ? 409 : 500 });
+  }
+}
+
+export function registerPluginsIpc(options: PluginInstallHost & {
+  handle: (channel: string, callback: (...args: any[]) => unknown) => void;
+  exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
+  fetcher: typeof fetch;
 }) {
   const { handle, exclusive, registry, fetcher } = options;
-  const review = async (bundle: Awaited<ReturnType<typeof readPlugin>>, source: string) => {
-    const window = options.window(); if (!window) return false;
-    const m = bundle.manifest;
-    return (await dialog.showMessageBox(window, {
-      type: 'question', title: '安装客户端插件', message: `安装并启用 ${m.name} v${m.version}？`,
-      detail: `${m.description}\n\n作者：${m.author}\n来源：${source}\n页面：${m.contributes.views.map(v => v.title).join('、')}\n插槽：${m.contributes.slots?.map(s => `${s.location === 'right-sidebar' ? '侧栏' : '资源操作'} · ${s.title}`).join('、') || '无'}\n能力：${m.capabilities.map(capability => PLUGIN_CAPABILITIES[capability]).join('、') || '仅界面'}\n\n插件将在隔离页面中运行 JavaScript。安装只写入插件目录，无需修改客户端源码。\n内容 SHA-256：${bundle.sha256}\n摘要用于内容校验，不代表作者身份已验证。`,
-      buttons: ['取消', '安装并启用'], defaultId: 0, cancelId: 0,
-    })).response === 1;
-  };
   handle('beings:plugins-list', () => registry.list());
   handle('beings:plugins-import', () => exclusive(async () => {
     const window = options.window(); if (!window) return false;
     const choice = await dialog.showOpenDialog(window, { title: '选择包含 desktop.plugin.json 的插件目录', properties: ['openDirectory'] });
     if (choice.canceled || !choice.filePaths[0]) return false;
     const bundle = await readPlugin(choice.filePaths[0]);
-    if (!await review(bundle, '本地目录')) return false;
+    if (!await reviewPlugin(window, bundle, '本地目录')) return false;
     await registry.install(bundle, { kind: 'local' }); return true;
   }));
   handle('beings:plugins-install', (id: string) => exclusive(async () => {
@@ -47,7 +72,8 @@ export function registerPluginsIpc(options: {
       const source = await unpackKit(data, path.join(temporary, 'unpacked'), 'desktop.plugin.json');
       const bundle = await readPlugin(source);
       if (bundle.manifest.name !== detail.data.name || bundle.manifest.version !== detail.data.version) throw new Error('插件名称或版本与 Grove 条目不一致。');
-      if (!await review(bundle, `Grove / ${id}`)) return false;
+      const window = options.window();
+      if (!window || !await reviewPlugin(window, bundle, `Grove / ${id}`)) return false;
       await registry.install(bundle, { kind: 'grove', id }); return true;
     } finally { await rm(temporary, { recursive: true, force: true }); }
   }));

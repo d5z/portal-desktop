@@ -90,20 +90,21 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
   return (
     <header className={`topbar ${styles.bar}`}>
       {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>{sessions.length > 1
-        ? <ChatHistoryPicker sessions={sessions} current={scene.scene_id} select={id => void app.run(() => app.changeChatSession('select', id))} />
+        ? <ChatHistoryPicker key={app.snapshot?.settings.endpoint} sessions={sessions} current={scene.scene_id}
+          select={id => void app.run(() => app.changeChatSession('select', id))} remove={id => app.changeChatSession('delete', id)} />
         : <span>{scene.scene_meta.scene_label}</span>}</div> : <div aria-hidden="true" />}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
-        <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
+        {!hasToken && app.homeState?.chatBeingId ? <span>{app.homeState.beingName || "Being"}</span> : <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
           origin={app.chatSbsOrigin} phase={app.chatSbsPhase} showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
           visibilityReady={hasToken && !app.chatLoading && !!app.chatSbsSceneId && app.chatSbsSceneId===app.snapshot?.chatScene?.scene_id}
-          onVisibility={show=>app.changeChatSbsVisibility(show)} onToggle={()=>app.toggleSbs()} />
+          onVisibility={show=>app.changeChatSbsVisibility(show)} onToggle={()=>app.toggleSbs()} />}
       </div>
       <div className="topbar-actions">
         <IconButton
           id="refresh-chat"
           className="topbar-icon-button"
           label="刷新 Being 对话"
-          disabled={!hasToken || app.chatLoading}
+          disabled={!app.chatSource || app.chatLoading}
           aria-busy={app.chatLoading}
           onClick={() => {
             if (app.snapshot) app.applySnapshot(app.snapshot, true);
@@ -111,7 +112,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
         >
           <Icon name="refresh" />
         </IconButton>
-        {app.view === "chat" && !app.subagentSettingsOpen && <IconButton
+        {!app.homeOnly && app.view === "chat" && !app.subagentSettingsOpen && <IconButton
           id="toggle-being-info" className="topbar-icon-button" label="资料"
           aria-controls="being-info" aria-expanded={app.beingInfoOpen} onClick={app.toggleBeingInfo}>
           <Icon name="person" />
@@ -237,6 +238,11 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
               >
                 <Icon name="menu-logs" className="options-icon" /><span>{app.collectingLogs ? '正在收集日志…' : '收集日志'}</span>
               </button>
+              {app.api.home && (app.homeState?.authenticated || hasToken) &&
+                <button type="button" id="account-sign-out" disabled={!!app.homeBusy}
+                  onClick={() => void app.homeAction('logout')}>
+                  <Icon name="menu-sign-out" className="options-icon" /><span>退出登录</span>
+                </button>}
               <button
                 id="quit-client"
                 onClick={() => void app.run(() => app.api.quit())}

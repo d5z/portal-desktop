@@ -132,7 +132,7 @@ jobs:
             client/output/node-*/node.sha256
           key: windows-task-node-${{ hashFiles('client/scripts/portal-runtime/lock.json', 'client/scripts/portal-runtime/libuv-appcontainer.patch', 'client/scripts/portal-runtime/build-windows-node.mjs') }}
       - run: npm run typecheck
-      - run: npm run build:portal
+      - run: npm run make
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
         uses: actions/cache/save@v4
@@ -148,6 +148,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:portal-permissions
       - run: npm test
+      - run: npm run test:work-fallback
+      - run: npm run test:work-plugin-install
       - name: Verify native Windows credential and task registration
         if: runner.os == 'Windows'
         env:
@@ -161,7 +163,6 @@ jobs:
         env:
           PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: '1'
         run: npx vitest run tests/runtime-update-native.test.ts
-      - run: npm run make
       - name: Verify packaged resources, PDF image decoders and cloud computer frame
         run: node tests/packaged-resources.mjs
       - name: Verify packaged Node runtime and plugin host without system Node

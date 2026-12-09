@@ -5,7 +5,7 @@ import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 const dragEndEvents = ['dragend', 'drop', 'pointerup'];
 
 /** File-drop ownership stays on the chat root; global recovery exists only during a drag. */
-export function useFileDrop(scope: string, onFiles: (files: FileList) => void) {
+export function useFileDrop(scope: string, onFiles: (files: FileList) => void, enabled = true) {
   const depth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const reset = useMemoizedFn(() => { depth.current = 0; setDragging(false); });
@@ -26,7 +26,7 @@ export function useFileDrop(scope: string, onFiles: (files: FileList) => void) {
     dragging,
     dropHandlers: {
       onDragEnter(event: DragEvent) {
-        if (!event.dataTransfer.types.includes('Files')) return;
+        if (!enabled || !event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
         depth.current++;
         setDragging(true);
@@ -40,7 +40,7 @@ export function useFileDrop(scope: string, onFiles: (files: FileList) => void) {
       onDrop(event: DragEvent) {
         event.preventDefault();
         reset();
-        onFiles(event.dataTransfer.files);
+        if (enabled) onFiles(event.dataTransfer.files);
       },
     },
   };

@@ -15,7 +15,13 @@ export class PluginsModel extends Store {
   error = '';
   private refreshRevision = 0;
   constructor(readonly api: DesktopPluginAPI | undefined, private navigate: (view: string, id?: string) => void,
-    private host?: { notice: (text: string) => void; post: (message: unknown) => void; scene: () => string; ready: () => boolean; showChat?: () => void }) { super(); }
+    private host?: { notice: (text: string) => void; post: (message: unknown) => void; scene: () => string; ready: () => boolean; showChat?: () => void;
+      openWorkSource?: (sceneId: string, seq?: number) => Promise<void> }) { super(); }
+  get workProvider() { return this.library.plugins.find(plugin => plugin.enabled && plugin.manifest.contributes.workView); }
+  async openWorkSource(sceneId: string, seq?: number) {
+    if (!this.host?.openWorkSource) throw new Error('请在主窗口查看来源对话。');
+    await this.host.openWorkSource(sceneId, seq);
+  }
   receiveDraft(message: { type?: string; id?: string; ok?: boolean }) {
     if (message.type !== 'beings:scene-draft-result' || !this.draft || message.id !== this.draft.id) return false;
     this.draft.finish(message.ok === true); return true;

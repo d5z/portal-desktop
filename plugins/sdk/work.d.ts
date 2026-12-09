@@ -1,0 +1,182 @@
+export type PluginWorkStage = 'backlog' | 'todo' | 'in_progress' | 'review' | 'blocked' | 'done' | 'cancelled';
+export type PluginWorkLocation = { page: 'goals' | 'items' | 'attention' | 'results' | 'sessions' | 'imports'; id?: string; taskId?: string };
+export type PluginWorkSource = { kind: 'goal' | 'item' | 'session' | 'result'; id: string };
+
+export interface PluginWorkGoal {
+  id: string;
+  version: number;
+  hasSource?: boolean;
+  title: string;
+  outcome: string;
+  status: 'active' | 'done';
+  acceptanceCriteria: string[];
+  projects: { id: string; name: string }[];
+  progress: { total: number; completed: number; label: string };
+}
+
+export interface PluginWorkTask {
+  id: string;
+  kind: 'item' | 'session';
+  title: string;
+  description: string;
+  stage: PluginWorkStage;
+  projectId: string;
+  project?: string;
+  priority: 'none' | 'low' | 'medium' | 'high' | 'urgent';
+  labels: string[];
+  dueDate: string;
+  parentId: string;
+  updatedAt: number;
+}
+
+export interface PluginWorkAttention {
+  id: string;
+  title: string;
+  stage: PluginWorkStage;
+  projectId: string;
+  project?: string;
+  reason?: string;
+  deliveryVersion?: number;
+  questions?: { id: string; prompt: string; options: string[]; status: 'open' | 'deferred' }[];
+}
+
+export interface PluginWorkResult {
+  id: string;
+  taskId: string;
+  workItemId?: string;
+  title: string;
+  summary: string;
+  executor: string;
+  status: 'done' | 'failed' | 'cancelled' | 'interrupted' | 'timeout' | 'budget_exhausted';
+  at: number;
+  read: boolean;
+  hasSource?: boolean;
+  planVersion?: number;
+  deliveryVersion?: number;
+  files?: { id: number; name: string; bytes: number }[];
+}
+
+export interface PluginWorkResultPage {
+  entries: PluginWorkResult[];
+  unread: number;
+  next: string;
+}
+
+export interface PluginWorkGoalInput {
+  title: string;
+  outcome?: string;
+  acceptanceCriteria?: string[];
+  status?: PluginWorkGoal['status'];
+}
+
+export interface PluginWorkTaskInput {
+  title: string;
+  description?: string;
+  projectId?: string;
+  executor?: string;
+  priority?: PluginWorkTask['priority'];
+  labels?: string[];
+  dueDate?: string;
+  parentId?: string;
+  goal?: string;
+  specification?: string;
+  acceptanceCriteria?: string[];
+}
+
+export interface PluginWorkTaskDetail extends PluginWorkTask {
+  kind: 'item';
+  planVersion: number;
+  specification?: string;
+  acceptanceCriteria?: string[];
+  delivery?: { resultId: string; deliveryVersion?: number; planVersion?: number };
+  acceptedResultId?: string;
+  acceptedDeliveryVersion?: number;
+  hasSource?: boolean;
+  wakeup?: { kind: 'task_done' | 'children_done' | 'at'; itemId?: string; status: string };
+}
+
+export interface PluginWorkProject {
+  id: string;
+  name: string;
+  goalId?: string;
+  hasDirectory: boolean;
+}
+
+export interface PluginWorkWakeup {
+  kind: 'task_done';
+  itemId: string;
+  executor: string;
+  instruction: string;
+  enabled?: boolean;
+}
+
+export interface PluginWorkRunReceipt {
+  task_id?: string;
+  request_id?: string;
+  status?: string;
+  stage?: PluginWorkStage;
+  error?: string;
+}
+
+export interface PluginWorkSession {
+  id: string;
+  title: string;
+  executor: string;
+  projectId?: string;
+  status: string;
+  createdAt: number;
+  hasSource?: boolean;
+}
+
+export interface PluginWorkImportSelection { projectIds: string[]; taskIds: string[] }
+export interface PluginWorkImports extends PluginWorkImportSelection {
+  projects: { id: string; name: string; executor?: string }[];
+  sessions: PluginWorkSession[];
+}
+
+export interface PluginWorkAPI {
+  goals: {
+    list(): Promise<PluginWorkGoal[]>;
+    create(input: PluginWorkGoalInput): Promise<{ id: string; version: number }>;
+    update(id: string, changes: Partial<PluginWorkGoalInput> & { expectedVersion: number }): Promise<{ id: string; version: number }>;
+  };
+  projects: {
+    list(): Promise<PluginWorkProject[]>;
+    linkGoal(id: string, input: { goalId: string; expectedGoalId?: string }): Promise<{ id: string; goalId?: string }>;
+  };
+  items: {
+    list(): Promise<PluginWorkTask[]>;
+    get(id: string): Promise<PluginWorkTaskDetail>;
+    create(input: PluginWorkTaskInput): Promise<{ id: string; planVersion: number }>;
+    update(id: string, changes: Partial<PluginWorkTaskInput> & { expectedVersion: number }): Promise<{ id: string; planVersion: number }>;
+  };
+  runs: {
+    /** Keep requestId for the same submission and check status after a timeout. */
+    start(id: string, input: { requestId: string; executor?: string; instruction?: string }): Promise<PluginWorkRunReceipt>;
+    status(id: string, requestId?: string): Promise<PluginWorkRunReceipt>;
+  };
+  automation: { setWakeup(id: string, wakeup: PluginWorkWakeup | null): Promise<{ id: string }> };
+  deliveries: {
+    accept(id: string, input: { resultId: string; expectedVersion: number }): Promise<{
+      id: string; stage: 'done'; resultId: string; acceptedDeliveryVersion?: number;
+    }>;
+  };
+  attention: { list(): Promise<PluginWorkAttention[]> };
+  results: { list(options?: { before?: string }): Promise<PluginWorkResultPage>; get(id: string): Promise<PluginWorkResult> };
+  sessions: {
+    list(): Promise<PluginWorkSession[]>;
+    get(id: string): Promise<{ entries: { kind: string; text: string }[] }>;
+  };
+  imports: {
+    list(): Promise<PluginWorkImports>;
+    change(delta: { add?: PluginWorkImportSelection; remove?: PluginWorkImportSelection }): Promise<PluginWorkImportSelection>;
+  };
+  openSource(source: PluginWorkSource): Promise<void>;
+  previewFile(resultId: string, fileId: number): Promise<void>;
+  /** The dedicated Work host sends its destination after the plugin is ready. */
+  onLocationChange(callback: (location: PluginWorkLocation) => void): () => void;
+  /** Report the actual selection in a contributed Work view. */
+  focus(location: PluginWorkLocation): Promise<void>;
+  /** Invalidation only. Re-read the visible data after a change. */
+  onChange(callback: (event: import('./index').PluginChangeEvent) => void): Promise<() => void>;
+}

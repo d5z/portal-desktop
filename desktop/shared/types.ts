@@ -63,11 +63,17 @@ export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, stri
   error: '本轮执行遇到异常。打开场景查看错误详情；修正原因后再重试。',
   timeout: '尚未收到回复。打开场景核对执行记录和连接状态，确认后再重试。',
 };
-export interface WorkProject { executor?: string; nativeId?: string; id: string; name: string; directory: string; createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules }
+export interface WorkProject {
+  executor?: string; nativeId?: string; id: string; name: string;
+  /** Empty for projects used to organize goals and tasks without a filesystem workspace. */
+  directory: string;
+  createdAt: number; goalId?: string; rules?: import('./work').WorkProjectRules;
+}
 export interface WorkImportSelection { projectIds: string[]; taskIds: string[] }
 export interface WorkImportCatalog extends WorkImportSelection { projects: WorkProject[]; tasks: SceneTask[]; agents: NonNullable<WorkSnapshot['agents']> }
 export interface WorkSnapshot extends SceneTaskSnapshot {
   splits?: import('./work-split').WorkSplitView[]; projects: WorkProject[]; goals?: import('./work').WorkGoal[]; items?: import('./work').WorkItem[];
+  importedTaskIds?: string[];
   removedItemRunIds?: string[]; hiddenProjectSessionIds?: string[]; results?: import('./work').WorkResultPage;
   goalTaskDeliveries?: Record<string, import('./work').WorkTaskDelivery>;
   recentArtifacts?: import('./work').WorkRecentArtifact[]; agents?: import('./work-executor').WorkAgentDescriptor[]; portalWorkflowCallbacks?: boolean;
@@ -121,6 +127,7 @@ export interface DiagnosticReport { version: string; build: string; platform: st
 export interface BrowserBounds { x: number; y: number; width: number; height: number; visible: boolean }
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'external' | 'close';
 export type ChatEditCommand = 'cut' | 'copy' | 'paste';
+export type FloatingComposerPlacement = { growUp: boolean; growLeft: boolean; glass: boolean };
 export interface DesktopAPI {
   home?: import('./home').HomeAPI;
   dshPlugins?: import("./dsh-plugins").DshPluginAPI;
@@ -141,7 +148,7 @@ export interface DesktopAPI {
   unlinkApp?(id: string): Promise<void>;
   plugins?: import('./plugins').DesktopPluginAPI;
   platform: string;
-  changeChatSession(operation: 'select', value: string, endpoint: string): Promise<Snapshot>;
+  changeChatSession(operation: 'select' | 'delete', value: string, endpoint: string): Promise<Snapshot>;
   clientStartup(enabled?: boolean): Promise<ClientStartup>;
   notifications(patch?: Partial<NotificationPreferences>): Promise<NotificationSettings>;
   testNotification(): Promise<void>;
@@ -149,6 +156,12 @@ export interface DesktopAPI {
   takeNotificationTarget(): Promise<NotificationTarget | null>;
   onNotificationOpen(callback: () => void): () => void;
   quit(): Promise<void>;
+  floatingComposer?(enabled: boolean): Promise<string | undefined>;
+  layoutFloatingComposer?(expanded: boolean, height: number): Promise<FloatingComposerPlacement | undefined>;
+  moveFloatingComposer?(dx: number, dy: number): Promise<void>;
+  showFloatingComposerChat?(): Promise<void>;
+  onFloatingComposerPlacement?(callback: (placement: FloatingComposerPlacement) => void): () => void;
+  onFloatingComposerClosed?(callback: () => void): () => void;
   browserState(): Promise<BrowserState>;
   openBrowser(url?: string): Promise<void>;
   openCodexThread(id: string): Promise<void>;

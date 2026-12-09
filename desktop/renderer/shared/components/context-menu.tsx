@@ -15,13 +15,15 @@ type Context = {
 };
 
 export function EditContextMenu({ edit, onOpenChange, appearance = 'shell', rootSelector = ".chat-root",
-  selectionSelector = ".content, .reading-text, .panel pre" }: {
+  selectionSelector = ".content, .reading-text, .panel pre", ownerDocument = document }: {
   edit(command: ChatEditCommand): Promise<boolean>;
   onOpenChange?(open: boolean): void;
   appearance?: 'shell' | 'chat';
   rootSelector?: string;
   selectionSelector?: string;
+  ownerDocument?: Document;
 }) {
+  const view = ownerDocument.defaultView ?? window;
   const previewLocalFile = useContext(LocalFileAction);
   const [context, setContext] = useState<Context | null>(null);
   const [closing, setClosing] = useState(false);
@@ -44,52 +46,53 @@ export function EditContextMenu({ edit, onOpenChange, appearance = 'shell', root
   useEventListener("contextmenu", (event: MouseEvent) => {
       // A component-specific menu owns events it has already handled.
       if (event.defaultPrevented) return;
-      if (!(event.target instanceof Element) || !event.target.closest(rootSelector)) return;
-      if (menu.current?.contains(event.target)) return;
-      const fileTarget = event.target.closest<HTMLElement>("[data-local-file]");
+      const target = event.target as Element | null;
+      if (!target?.closest?.(rootSelector)) return;
+      if (menu.current?.contains(target)) return;
+      const fileTarget = target.closest<HTMLElement>("[data-local-file]");
       const file = fileTarget?.dataset.localFile;
-      const element = event.target.closest<HTMLElement>("input, textarea, [contenteditable=true]");
-      const field = element instanceof HTMLTextAreaElement ||
-        (element instanceof HTMLInputElement && element.selectionStart !== null) ? element : null;
+      const element = target.closest<HTMLElement>("input, textarea, [contenteditable=true]");
+      const field = element?.matches('textarea, input') && (element as TextField).selectionStart !== null ? element as TextField : null;
       if(element && !field && !element.isContentEditable)return;
       if(field?.disabled)return;
       const editable = field ? !field.readOnly && !field.disabled : !!element?.isContentEditable;
-      const selection = window.getSelection();
+      const selection = view.getSelection();
       const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
-      const reading=event.target.closest<HTMLElement>(selectionSelector);
+      const reading=target.closest<HTMLElement>(selectionSelector);
       const selectedText=!!selection?.toString().trim()&&!!range&&!!reading&&
         reading.contains(range.commonAncestorContainer)&&
-        !event.target.closest('button, a, summary, select, [role="button"]')&&
+        !target.closest('button, a, summary, select, [role="button"]')&&
         [...range.getClientRects()].some(rect=>event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom);
       // One delegated listener serves dynamic fields and dialogs; blank space is never a menu target.
       if(!element && !(file&&previewLocalFile) && !selectedText){close();return;}
       event.preventDefault();
       const start = field?.selectionStart ?? 0, end = field?.selectionEnd ?? 0;
       const direction = field?.selectionDirection ?? "none";
-      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const container = field || element || reading || event.target as HTMLElement;
-      const portal = event.target.closest<HTMLElement>("dialog[open]") || document.body;
+      const active = ownerDocument.activeElement as HTMLElement | null;
+      const container = field || element || reading || target as HTMLElement;
+      const portal = target.closest<HTMLElement>("dialog[open]") || ownerDocument.body;
       const restore = () => {
         const focus = field || element || fileTarget || active;
         if (focus?.isConnected) focus.focus({ preventScroll: true });
         if (field?.isConnected) field.setSelectionRange(start, end, direction);
         else if (range?.commonAncestorContainer.isConnected) {
-          const current = window.getSelection();
+          const current = view.getSelection();
           current?.removeAllRanges();
           current?.addRange(range);
         }
       };
       setError(null);
       setClosing(false);
-      setContext({ target:event.target, file, x: event.clientX, y: event.clientY, editable,
+      setContext({ target, file, x: event.clientX, y: event.clientY, editable,
         selected: field ? end > start : element ? !!range && element.contains(range.commonAncestorContainer) && !!selection?.toString() : selectedText,
         canSelect: !!(field ? field.value : container.textContent), field, container, portal, restore });
-  }, { target: document });
+  }, { target: ownerDocument });
 
   useMenuDismiss(!!context && !closing, menu, close, event => {
     // Editor/other-panel scrolling must not dismiss a stationary menu.
-    if (context && event.target instanceof Node && event.target !== context.target && event.target.contains(context.target)) close();
-  });
+    const target = event.target as Node | null;
+    if (context && target !== context.target && target?.contains?.(context.target)) close();
+  }, undefined, ownerDocument);
 
   useLayoutEffect(() => { onOpenChange?.(!!context && !closing); }, [context, closing, onOpenChange]);
 
@@ -98,8 +101,8 @@ export function EditContextMenu({ edit, onOpenChange, appearance = 'shell', root
     // A popover inside the originating modal stays above it and escapes clipping.
     if (!menu.current.matches(":popover-open")) menu.current.showPopover();
     const node = menu.current;
-    const left = Math.max(8, Math.min(context.x, innerWidth - node.offsetWidth - 8));
-    const top = Math.max(8, Math.min(context.y, innerHeight - node.offsetHeight - 8));
+    const left = Math.max(8, Math.min(context.x, view.innerWidth - node.offsetWidth - 8));
+    const top = Math.max(8, Math.min(context.y, view.innerHeight - node.offsetHeight - 8));
     node.style.left = `${left}px`;
     node.style.top = `${top}px`;
     node.style.transformOrigin = `${context.x - left}px ${context.y - top}px`;
@@ -122,9 +125,9 @@ export function EditContextMenu({ edit, onOpenChange, appearance = 'shell', root
     if (command === "selectAll") {
       if (context.field) context.field.select();
       else {
-        const range = document.createRange();
+        const range = ownerDocument.createRange();
         range.selectNodeContents(context.container);
-        const selection = window.getSelection();
+        const selection = view.getSelection();
         selection?.removeAllRanges();
         selection?.addRange(range);
       }
@@ -148,7 +151,7 @@ export function EditContextMenu({ edit, onOpenChange, appearance = 'shell', root
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
           event.preventDefault();
           const items = [...menu.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-          const current = items.indexOf(document.activeElement as HTMLButtonElement);
+          const current = items.indexOf(ownerDocument.activeElement as HTMLButtonElement);
           const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
             current < 0 ? (event.key === "ArrowDown" ? 0 : items.length - 1) :
             (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;

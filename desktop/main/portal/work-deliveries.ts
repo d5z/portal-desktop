@@ -13,6 +13,12 @@ export async function archiveWorkDeliveries(directory: string, projectDirectory:
   const paths = new Set<string>();
   const declared = new Set<string>();
   marked.walkTokens(marked.lexer(summary), token => {
+    if (token.type === 'paragraph' && /^(?:(?:新增文件|交付文件|交付物|Deliverables?)\s*[:：]|已新建\s)/i.test(token.text.trim())) {
+      marked.walkTokens(token.tokens!, entry => {
+        if (entry.type === 'codespan') declared.add(entry.text);
+        if (entry.type === 'link') declared.add(entry.href);
+      });
+    }
     if (token.type === 'table') {
       for (const [label, value] of token.rows) {
         if (!value || !/^(新增文件|交付文件|交付物|Deliverables?)$/i.test(label.text.trim())) continue;

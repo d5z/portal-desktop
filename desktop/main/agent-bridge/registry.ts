@@ -115,7 +115,7 @@ export class AgentBridge {
 export function mergeProjects(local: WorkProject[], imported: WorkProject[]) {
   const projects = new Map<string, WorkProject>();
   for (const project of [...local, ...imported]) {
-    const key = workDirectoryKey(project.directory);
+    const key = project.directory ? workDirectoryKey(project.directory) : project.id;
     if (!projects.has(key)) projects.set(key, project);
   }
   return [...projects.values()];

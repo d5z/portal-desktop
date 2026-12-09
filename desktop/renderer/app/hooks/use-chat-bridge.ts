@@ -8,6 +8,8 @@ import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
+import { chatConnectorAction } from '../../../shared/chat-connectors';
+import { runChatConnectorAction } from '../services/chat-connectors';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
@@ -97,9 +99,39 @@ export function useChatBridge(
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
     return () => { sequence++; visibleQuestions.current.clear(); stop?.(); };
   }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
+  useEffect(() => {
+    const close = () => {
+      app.floatingComposerOpen = false;
+      app.post({ type: 'beings:floating-composer-close' });
+      app.changed();
+    };
+    const stopClosed = app.api.onFloatingComposerClosed?.(close);
+    const stopPlacement = app.api.onFloatingComposerPlacement?.(placement => {
+      if (!app.floatingComposerOpen || !app.chatSource) return;
+      const revision = new URL(app.chatSource).searchParams.get('revision');
+      app.post({ type: 'beings:floating-composer-placement', placement, revision });
+    });
+    return () => { stopClosed?.(); stopPlacement?.(); };
+  }, [app]);
+  useEffect(() => () => { if (app.floatingComposerOpen) void app.setFloatingComposer(false); }, [app, app.chatSource]);
   useEffect(() => subscribeShortcutBindings(() => {
     app.post({ type: 'beings:shortcut-bindings', bindings: getShortcutBindings() });
   }), [app]);
+  const settingsVisible = app.clientSettingsOpen || !!app.settingsRoute;
+  useEffect(() => {
+    const refresh = () => app.post({ type: 'beings:chat-connector-refresh',
+      revision: new URL(app.chatSource || 'https://invalid').searchParams.get('revision') });
+    let homeContext: string | undefined;
+    const stop = app.api.home?.subscribe(state => {
+      if (!settingsVisible && homeContext !== state.contextVersion) refresh();
+      homeContext = state.contextVersion;
+    });
+    if (!settingsVisible) {
+      refresh();
+      window.addEventListener('focus', refresh);
+    }
+    return () => { stop?.(); window.removeEventListener('focus', refresh); };
+  }, [app, settingsVisible, app.chatSource]);
   useEffect(() => {
     let enablingSubagent = false;
     let connectionNotice = '';
@@ -115,6 +147,44 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:chat-connector' && typeof message.id === 'string' && message.id.length <= 64) {
+        const action = chatConnectorAction(message.action);
+        const operation = message.operation;
+        if (!action || (operation !== 'read' && operation !== (action.kind === 'connect' ? 'connect' : 'enable'))) return;
+        const source = target.src;
+        const sceneId = app.snapshot?.chatScene?.scene_id ?? '';
+        const current = () => frame.current === target && target.src === source && app.chatSource === source &&
+          (app.snapshot?.chatScene?.scene_id ?? '') === sceneId && sceneId === message.sceneId;
+        if (!current()) return;
+        void runChatConnectorAction(app, action, operation, current).then(
+          card => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, card }); },
+          () => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, failed: true }); },
+        );
+        return;
+      }
+      if (message.type === 'beings:floating-composer-failed' && app.floatingComposerOpen) {
+        void app.setFloatingComposer(false);
+        app.toast('无法打开桌面悬浮输入。');
+        return;
+      }
+      if (message.type === 'beings:floating-composer-focus' && app.floatingComposerOpen) {
+        void app.run(async () => { await app.api.floatingComposer?.(true); });
+        return;
+      }
+      if (message.type === 'beings:floating-composer-move' && app.floatingComposerOpen) {
+        void app.api.moveFloatingComposer?.(message.dx, message.dy).catch(() => {});
+        return;
+      }
+      if (message.type === 'beings:floating-composer-layout' && app.floatingComposerOpen &&
+        typeof message.expanded === 'boolean' && Number.isSafeInteger(message.height)) {
+        const source = target.src;
+        void app.api.layoutFloatingComposer?.(message.expanded, message.height).then(placement => {
+          if (placement && app.floatingComposerOpen && frame.current === target && target.src === source) {
+            app.post({ type: 'beings:floating-composer-placement', placement, revision: message.revision });
+          }
+        }).catch(() => {});
+        return;
+      }
       if (message.type === 'beings:chat-autofocus-request') {
         // On reload, the native request can exist before React restores its modal.
         void Promise.resolve(app.api.toolApprovalPending?.()).then(pending => {
@@ -142,6 +212,7 @@ export function useChatBridge(
         }).catch(() => {});
         return;
       }
+      if (message.type === 'beings:home-chat-conflict') { app.refreshHome(); return; }
       if (
         message.type === "beings:connection" &&
         [
@@ -278,6 +349,7 @@ export function useChatBridge(
       }
       if (message.type === 'beings:ui-examples-open') {
         app.openUIExamples();
+        if (message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
         return;
       }
       if (message.type === "beings:subagent-settings") {
@@ -321,8 +393,9 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:open-place" && validPlaceTarget(message)) {
-        if (message.view === 'work') app.openWork(message.id, true);
+        if (message.view === 'work') app.openWork(message.id, true, message.resultId);
         else app.navigate(message.view, message.id);
+        if (message.fromFloatingComposer === true && app.floatingComposerOpen) void app.run(async () => app.api.showFloatingComposerChat?.());
         return;
       }
       if (message.type === "beings:search-index") {

@@ -5,12 +5,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 
-export function ComposerSend({ label, action, stopping, disabled, alternate, keys, mobileWeb, onSubmit }: {
+export function ComposerSend({ label, action, stopping, disabled, alternate, keys, mobileWeb, arrowIcon, onSubmit }: {
   label: string;
   action: 'send' | 'stop' | 'steer' | 'queue';
   stopping: boolean;
   disabled: boolean;
   mobileWeb: boolean;
+  arrowIcon?: boolean;
   keys: readonly string[];
   alternate?: { label: string; keys: readonly string[]; run(): void };
   onSubmit(): void;
@@ -23,7 +24,7 @@ export function ComposerSend({ label, action, stopping, disabled, alternate, key
   const popupId = useId();
   const hasChoices = !!alternate && !disabled;
   const visible = hasChoices && !!openedBy;
-  const submitIcon = mobileWeb ? 'chat-arrow-up' : 'chat-send';
+  const submitIcon = mobileWeb || arrowIcon ? 'chat-arrow-up' : 'chat-send';
   if (!hasChoices && openedBy) setOpenedBy(undefined);
   useEffect(() => {
     if (hasChoices && matchMedia('(hover: hover)').matches && trigger.current?.matches(':hover')) {
@@ -32,24 +33,25 @@ export function ComposerSend({ label, action, stopping, disabled, alternate, key
   }, [hasChoices]);
   useEffect(() => {
     if (!visible) return;
+    const owner = surface.current?.ownerDocument ?? document;
     const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !surface.current?.contains(event.target)) setOpenedBy(undefined);
+      if (event.target && !surface.current?.contains(event.target as Node)) setOpenedBy(undefined);
     };
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.target !== trigger.current && event.target instanceof Node && surface.current?.contains(event.target)) {
+      if (event.target !== trigger.current && event.target && surface.current?.contains(event.target as Node)) {
         trigger.current?.focus({ preventScroll: true });
       }
       setOpenedBy(undefined);
     };
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', dismiss, true);
+    owner.addEventListener('pointerdown', closeOutside);
+    owner.addEventListener('keydown', dismiss, true);
     return () => {
       clearTimeout(closeTimer.current);
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', dismiss, true);
+      owner.removeEventListener('pointerdown', closeOutside);
+      owner.removeEventListener('keydown', dismiss, true);
     };
   }, [visible]);
 

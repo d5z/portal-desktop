@@ -84,6 +84,7 @@ try {
   app = await launchDesktop({ executablePath: await desktopExecutable(), timeout: 30_000,
     env: { ...process.env, PORTAL_DESKTOP_USER_DATA: path.join(temporary, 'profile') } });
   page = await app.firstWindow();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(() => Boolean(window.beings));
   await until(async () => (await state()).phase === 'connected');
   const reopened = await page.evaluate(() => window.beings.snapshot());
@@ -124,9 +125,8 @@ try {
   });
   await waitForChatReady(page);
   await page.locator('#options-trigger').click();
-  await page.screenshot({ path: path.join(os.tmpdir(), 'beings-open-loom.png') });
-  await page.locator('#options-help').click();
-  await page.locator('#open-loom').click();
+  await clickWhenPointerReady(page, page.locator('#options-help'));
+  await clickWhenPointerReady(page, page.locator('#open-loom'));
   assert.equal((await page.evaluate(() => window.beings.browserState())).open, true);
   await page.evaluate(() => window.beings.browserAction('external'));
   assert.deepEqual(await app.evaluate(() => globalThis.loomTargets), [`http://127.0.0.1:${server.address().port}/fixture/?token=${token}`]);

@@ -1,5 +1,33 @@
-import type { ChatItem, Message } from './chat';
+import type { ChatItem, Message, Run } from './chat';
 import { isImageGenerationText } from '../../../shared/image-generation';
+import { MESSAGE_GROUP_GAP_MS } from './scenes';
+
+/** Older history can carry a scene and timestamp without identifying the sender's trigger. */
+export function inferredPushMessages(items: ChatItem[], sceneId: string): Set<string> {
+  const pushes = new Set<string>();
+  let hasUserTurn = false;
+  let lastAnswerAt: number | undefined;
+
+  for (const item of items) {
+    if (item.kind !== 'message' || item.sceneId !== sceneId || item.queued) continue;
+    if (item.role === 'user') {
+      hasUserTurn = !!item.historySeq;
+      lastAnswerAt = undefined;
+      continue;
+    }
+    if (!hasUserTurn || item.role !== 'being' || item.proactive === true) continue;
+    if (!item.historySeq || !item.createdAt || item.streaming || item.interim || item.historyContentError) {
+      lastAnswerAt = undefined;
+      continue;
+    }
+    // Only a distinct archived answer after a closed reply can be inferred.
+    // Keep this as a display hint so uncertain history cannot affect reply matching.
+    if (item.proactive === undefined && lastAnswerAt !== undefined &&
+        item.createdAt - lastAnswerAt > MESSAGE_GROUP_GAP_MS) pushes.add(item.id);
+    lastAnswerAt = item.createdAt;
+  }
+  return pushes;
+}
 
 /** Quiet mode has one typing indicator per scene; streamed text is its own progress. */
 export function quietProgressRuns(items: ChatItem[]): Set<string> {
@@ -18,30 +46,39 @@ export function quietProgressRuns(items: ChatItem[]): Set<string> {
   }));
 }
 
-/** Keep activity after the same message when it settles, so the visible reply stays in place. */
+/** Keep activity above its reply, or after the question before a reply arrives. */
 export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
-  if (!items.some(item => item.kind === 'run' && item.progressAfterMessageId)) return items;
-  const timeline: (ChatItem | undefined)[] = [];
-  const waiting = new Map<string, {item: ChatItem; position: number}[]>();
+  if (!items.some(item => item.kind === 'run' && item.progressMessageId)) return items;
+  const messages = new Map<string, Message>();
   for (const item of items) {
-    const position = timeline.push(item) - 1;
-    if (item.kind === 'run' && item.progressAfterMessageId) {
-      const pending = waiting.get(item.progressAfterMessageId) || [];
-      pending.push({ item, position });
-      waiting.set(item.progressAfterMessageId, pending);
-    } else if (item.kind === 'message') {
-      for (const id of item.sourceMessageIds || [item.id]) {
-        const pending = waiting.get(id);
-        if (!pending) continue;
-        for (const entry of pending) {
-          timeline[entry.position] = undefined;
-          timeline.push(entry.item);
-        }
-        waiting.delete(id);
+    if (item.kind !== 'message') continue;
+    messages.set(item.id, item);
+    for (const id of item.sourceMessageIds || []) messages.set(id, item);
+  }
+  const activity = new Map<Message, Run[]>();
+  const remaining = items.filter(item => {
+    if (item.kind === 'run' && item.progressMessageId) {
+      const message = messages.get(item.progressMessageId);
+      if (message) {
+        const runs = activity.get(message) || [];
+        runs.push(item);
+        activity.set(message, runs);
+        return false;
       }
     }
+    return true;
+  });
+  const timeline: ChatItem[] = [];
+  for (const item of remaining) {
+    const runs = item.kind === 'message' ? activity.get(item) : undefined;
+    if (runs && item.kind === 'message' && item.role === 'being') {
+      timeline.push(...runs, item);
+    } else {
+      timeline.push(item);
+      if (runs) timeline.push(...runs);
+    }
   }
-  return timeline.filter(item => item !== undefined);
+  return timeline;
 }
 
 /** A durable fragment may be displayed inside a combined reply bubble. */
@@ -61,6 +98,7 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
         !previous.historyContentError && !item.historyContentError &&
         !isImageGenerationText(previous.text) && !isImageGenerationText(item.text) &&
         previous.replyId === item.replyId &&
+        previous.proactive === item.proactive &&
         (!previous.sceneId || !item.sceneId || previous.sceneId === item.sceneId)) {
       const combined: Message = {
         ...previous,
@@ -71,6 +109,7 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
         interim: item.interim,
         persistedFrom: item.persistedFrom,
         sourceMessageIds: [...(previous.sourceMessageIds || [previous.id]), item.id],
+        connectorRecords: item.connectorRecords ? [...(previous.connectorRecords ?? []), ...item.connectorRecords] : previous.connectorRecords,
       };
       result[result.length - 1] = combined;
     } else result.push(item);

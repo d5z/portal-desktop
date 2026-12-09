@@ -156,14 +156,11 @@
       width: var(--chat-icon-action);
       height: var(--chat-icon-action);
     }
-    .message-scene {
+    .run-origin {
       flex: 0 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-    .run-caption > .message-scene {
-      opacity: 1;
     }
   }
 

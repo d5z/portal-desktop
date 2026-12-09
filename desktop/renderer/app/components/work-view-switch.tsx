@@ -9,6 +9,5 @@ export function WorkViewSwitch({ value, onChange }: { value: WorkTaskLayout; onC
     options={[
       { value: 'list', label: <><Icon name="lucide-list" width="13" height="13" />列表</> },
       { value: 'board', label: <><Icon name="lucide-kanban" width="14" height="14" />看板</> },
-      { value: 'graph', label: <><Icon name="composer-subagent" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" />拓扑</> },
     ]} />;
 }

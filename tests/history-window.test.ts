@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {historyWindowStart,historyRevealStart,HISTORY_WINDOW_PAGE} from '../desktop/renderer/chat/hooks/use-history-window';
-import {historyTargetBubble,replyBubbles} from '../desktop/renderer/chat/models/reply-bubbles';
-import type {Message} from '../desktop/renderer/chat/models/chat';
+import {historyTargetBubble,inferredPushMessages,placeReplyActivity,replyBubbles} from '../desktop/renderer/chat/models/reply-bubbles';
+import type {Message,Run} from '../desktop/renderer/chat/models/chat';
 const rows=(n:number)=>Array.from({length:n},(_,i)=>({kind:'separator' as const,id:String(i),text:''}));
 describe('progressive chat history window',()=>{
  it('keeps an empty failed fragment separate so retry targets its own history seq',()=>{
@@ -18,6 +18,36 @@ describe('progressive chat history window',()=>{
   expect(historyTargetBubble(items,timeline,2)?.id).toBe('first');
   expect(historyTargetBubble(items,[],2)).toBeUndefined();
   expect(historyTargetBubble(items,timeline,3)).toBeUndefined();
+ });
+ it('places activity above a combined reply even when history moved that reply ahead of its run',()=>{
+  const first={kind:'message',id:'first',role:'being',sceneId:'main',text:'part one',replyId:'reply'} as Message;
+  const second={...first,id:'second',text:'part two'};
+  const next={...first,id:'next',text:'another reply',replyId:'another'};
+  const run={kind:'run',id:'run',sceneId:'main',progressMessageId:'second',entries:[],start:1,label:'思考中',hint:'',arg:''} satisfies Run;
+  expect(placeReplyActivity(replyBubbles([first,second,next,run])).map(item=>item.id)).toEqual(['run','first','next']);
+  expect(placeReplyActivity(replyBubbles([run,first,second,next])).map(item=>item.id)).toEqual(['run','first','next']);
+  expect(placeReplyActivity([{...first,interim:true}, {...run,progressMessageId:first.id}]).map(item=>item.id)).toEqual(['run','first']);
+  const question={...first,id:'question',role:'user',text:'question'} as Message;
+  expect(placeReplyActivity([{...run,progressMessageId:question.id},question]).map(item=>item.id)).toEqual(['question','run']);
+ });
+ it('infers only separate legacy messages after the scene has answered a user turn',()=>{
+  const history = (historySeq:number, role:Message['role'], createdAt:number, overrides:Partial<Message> = {}):Message => ({
+   kind:'message', id:String(historySeq), historySeq, role, createdAt, sceneId:'main',
+   text:'message', streaming:false, label:'Being', timestamp:'', consecutive:false, ...overrides,
+  });
+  const items = [
+   history(1,'being',1_000),
+   history(2,'user',2_000),
+   history(3,'being',4_000),
+   history(4,'being',5_000),
+   history(5,'being',240_000),
+   history(6,'being',420_000,{proactive:false}),
+   history(7,'user',430_000),
+   history(8,'being',510_000,{interim:true}),
+   history(9,'being',660_000),
+  ];
+  expect(inferredPushMessages(items,'main')).toEqual(new Set(['5']));
+  expect(items[4].proactive).toBeUndefined();
  });
  it('expands a partial global-cache seed when the scene cache arrives',()=>{
   expect(historyWindowStart(rows(6),'4')).toBe(0);

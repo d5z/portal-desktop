@@ -9,6 +9,7 @@ import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { WorkItems } from '../desktop/main/portal/work-items';
 import { publicSceneTasks } from '../desktop/main/portal/subagent-tasks';
 import { WorkModel, workTaskList, workThreads } from '../desktop/renderer/app/models/work';
+import type { PermissionMode } from '../desktop/shared/security';
 import type { SceneTask } from '../desktop/shared/types';
 
 const rootTask: SceneTask = { id: 'sub_root', sceneId: 'scene-main', createdAt: 1, status: 'done', brief: 'Original work', session: 'default' };
@@ -105,7 +106,8 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     await ledger.update(endpoint, data => { data.items.find(item => item.id === linked.id)!.runIds.push('agent_codex_linked'); });
     const network = open();
     await request(network, 'subagent/projects', { directory });
-    await request(network, 'work/imports', { projectIds: [], taskIds: ['agent_codex_manual'] });
+    await request(network, 'work/imports', { projectIds: [], taskIds: ['agent_codex_manual', 'agent_codex_linked'] });
+    expect((await network.snapshot()).importedTaskIds).toEqual(['agent_codex_manual']);
     const submit = (brief: string) => network.context('start ' + JSON.stringify({ executor: 'codex', workdir: directory, brief }), undefined, 'scene-main');
     const [first, second, ui, selection] = await Promise.all([
       submit('being-one'), submit('being-two'),
@@ -118,7 +120,9 @@ it('keeps Being and Work sessions after clearing manual imports, without crossin
     expect(selection.status, await selection.clone().text()).toBe(200);
     const restarted = open();
     const managed = ['agent_codex_linked', 'agent_codex_being-one', 'agent_codex_being-two', 'agent_codex_work-ui'];
-    expect((await restarted.snapshot()).tasks.map(task => task.id)).toEqual(expect.arrayContaining(managed));
+    const snapshot = await restarted.snapshot();
+    expect(snapshot.tasks.map(task => task.id)).toEqual(expect.arrayContaining(managed));
+    expect(snapshot.importedTaskIds).toEqual([]);
     const catalog = await (await request(restarted, 'work/imports')).json();
     expect(catalog.taskIds).toEqual([]);
     expect(catalog.tasks.map((task: SceneTask) => task.id)).toEqual(['agent_codex_manual']);
@@ -313,6 +317,93 @@ it('keeps a task while its native session is running outside Work', async () => 
     expect(saved.items).toEqual([]);
     expect(saved.tasks).toMatchObject([{ id: task.id, status: 'done' }]);
   } finally { bridge.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+it('creates independent named projects without granting directory access', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-named-projects-')));
+  const endpoint = 'fixture', scene = 'scene-main';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory: root }));
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  network.sceneIds = () => [scene];
+  network.chooseProject = vi.fn();
+  const api = (resource: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/' + resource, {
+    method, headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const goal = await (await api('work/goals', 'POST', { title: '保持锻炼', outcome: '', acceptanceCriteria: [], status: 'active' })).json();
+    const created = await api('subagent/projects', 'POST', { name: ' 健身 ', goalId: goal.id });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('content-type')).toBe('application/json');
+    const first = await created.json();
+    expect(first).toMatchObject({ name: '健身', directory: '', goalId: goal.id });
+    const { project: second } = JSON.parse(await network.context('add-project {"name":"读书"}'));
+    expect(network.chooseProject).not.toHaveBeenCalled();
+    expect(second.id).not.toBe(first.id);
+    expect((await network.snapshot()).projects).toEqual([first, second]);
+    expect(await api('subagent/projects', 'POST', { name: ' ' }).then(response => response.status)).toBe(400);
+    expect((await api('subagent/projects/' + second.id, 'PATCH', { goalId: goal.id })).status).toBe(200);
+    expect((await network.snapshot()).projects.map(project => project.goalId)).toEqual([goal.id, goal.id]);
+    const item = await (await api('work/items', 'POST', { title: '周三力量训练', projectId: first.id })).json();
+    const dispatch = await api(`work/items/${item.id}/dispatch`, 'POST', { scene_id: scene, before: '' });
+    expect(dispatch.status).toBe(400);
+    expect(await dispatch.json()).toEqual({ error: '请先为任务所在项目关联文件夹。' });
+    expect((await api(`work/items/${item.id}`, 'PATCH', { stage: 'done' })).status).toBe(200);
+    expect(JSON.parse(await network.context(`directory ${JSON.stringify(root)}`))).toEqual({ allowed: false });
+    const folder = path.join(root, 'records');
+    const another = path.join(root, 'library');
+    await mkdir(folder);
+    await mkdir(another);
+    const attached = await api('subagent/projects/' + first.id, 'PATCH', { directory: folder });
+    expect(attached.status).toBe(200);
+    expect(await attached.json()).toMatchObject({ id: first.id, name: '健身', directory: folder, goalId: goal.id });
+    expect(JSON.parse(await network.context(`directory ${JSON.stringify(folder)}`))).toEqual({ allowed: true });
+    expect((await api('subagent/projects/' + second.id, 'PATCH', { directory: folder })).status).toBe(409);
+    const namedFolder = await api('subagent/projects', 'POST', { name: '阅读笔记', directory: another });
+    expect(namedFolder.status).toBe(201);
+    expect(await namedFolder.json()).toMatchObject({ name: '阅读笔记', directory: another });
+    expect((await network.snapshot()).items).toMatchObject([{ id: item.id, projectId: first.id, stage: 'done' }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('applies live computer permissions to new Being deletions while preserving pending consent', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-delete-consent-'));
+  const endpoint = 'fixture';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
+  let mode: PermissionMode = 'supervised';
+  network.permissionMode = () => mode;
+  let answer!: (allowed: boolean) => void;
+  const confirm = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
+  network.confirmCommand = confirm;
+  const create = async (title: string) => JSON.parse(await network.context('create ' + JSON.stringify({ title }))).id;
+  const remove = (id: string) => network.context('delete ' + JSON.stringify({ item_id: id }));
+  const read = (id: string) => network.handle(new Request(`beings://desktop/api/work/items/${id}`, {
+    headers: { 'X-Being-Endpoint': endpoint },
+  }));
+  try {
+    const first = await create('等待审批');
+    const second = await create('下一笔操作');
+    const pending = remove(first);
+    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true);
+
+    mode = 'full-access';
+    expect(JSON.parse(await remove(second))).toEqual({ id: second });
+    expect((await read(second)).status).toBe(404);
+    expect((await read(first)).status).toBe(200);
+    expect(confirm).toHaveBeenCalledOnce();
+    answer(false);
+    expect(JSON.parse(await pending)).toEqual({ cancelled: true });
+    expect((await read(first)).status).toBe(200);
+
+    confirm.mockResolvedValueOnce(false);
+    expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
+    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false);
+
+    mode = 'supervised';
+    confirm.mockResolvedValueOnce(true);
+    expect(JSON.parse(await remove(first))).toEqual({ id: first });
+    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true);
+    expect((await read(first)).status).toBe(404);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 it('removes goals without deleting projects and lets project deletion keep or remove tasks', async () => {
@@ -726,12 +817,15 @@ it('exposes project creation and context through real resources and authorizes o
     const project = await create.json();
     const snapshot = await (await network.handle(new Request('beings://desktop/api/subagent/tasks', { headers: { 'X-Being-Endpoint': 'one' } }))).json();
     expect(snapshot.projects).toEqual([project]);
-    network.chooseProject = vi.fn().mockResolvedValue(null);
+    network.confirmCommand = vi.fn().mockResolvedValue(false);
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`))).toEqual({ cancelled: true });
-    network.chooseProject = vi.fn().mockResolvedValue(projectDirectory);
-    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`)).project).toEqual(project);
+    network.permissionMode = () => 'full-access';
+    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`)).project).toEqual(project);
+    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`))).toEqual({ cancelled: true });
+    network.chooseProject = vi.fn().mockResolvedValue(null);
     const aborted = new AbortController(); aborted.abort();
     await expect(network.context('add-project', aborted.signal)).rejects.toThrow('取消');
+    expect(network.chooseProject).not.toHaveBeenCalled();
     expect(snapshot.tasks.map((task: SceneTask) => task.projectId)).toEqual([project.id, undefined]);
     expect(JSON.parse(await network.context('projects')).projects).toEqual([project]);
     await expect(network.context('link-task {"item_id":"work_example"}')).rejects.toThrow('请用 @work help');

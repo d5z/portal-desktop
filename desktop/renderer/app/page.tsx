@@ -38,16 +38,22 @@ import { PermissionSettings, ToolApprovalDialog } from './components/permissions
 import { EditContextMenu } from "../shared/components/context-menu";
 import { CodeClipboard } from "../shared/components/clipboard";
 import { PlaceHeading } from "./components/navigation";
-import { Plugins, PluginCommands, PluginSlots, PluginSidebar } from '../plugins/page';
+import { Plugins, PluginCommands, PluginSlots, PluginSidebar, PluginFrame } from '../plugins/page';
+import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../shared/work-location';
 import logo from "../../../resources/branding/logo.png";
 import logoWhite from "../../../resources/branding/logo-white.png";
 export function App({ model }: { model: AppModel }) {
   const app = useModel(model),
     frame = useRef<HTMLIFrameElement>(null);
+  const providerActive = !!useModel(app.plugins).workProvider;
   const chatPanel = useRef<HTMLElement>(null);
   const [chatWidth, setChatWidth] = usePanelWidth("chat", 640);
   usePointerFocus();
   useChatBridge(app, frame);
+  useEffect(() => {
+    if (!app.chatSource || app.chatLoading) return;
+    app.post({ type: 'beings:work-provider', active: providerActive, revision: new URL(app.chatSource).searchParams.get('revision') });
+  }, [app, app.chatSource, app.chatLoading, providerActive]);
   useEffect(() => app.start(), [app]);
   const previousStartupNotice = useRef('');
   useEffect(() => {
@@ -134,7 +140,7 @@ export function App({ model }: { model: AppModel }) {
               <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
               <div
                 id="welcome"
-                hidden={!app.snapshot || app.snapshot.settings.hasToken}
+                hidden={!app.snapshot || !!app.chatSource}
               >
                 <div className="welcome-intro">
                   <img
@@ -145,23 +151,26 @@ export function App({ model }: { model: AppModel }) {
                     height={88}
                   />
                   <img className="welcome-logo town-logo-dark" src={logoWhite} alt="Portal Desktop" width={88} height={88} />
-                  <h1>从一个想法开始</h1>
-                  <p>连接你的 Being，在同一个工作台里对话、读资料、逛小镇。</p>
+                  <h1>{app.homeOnly ? (app.homeState?.authenticated ? 'Being Home' : '登录 Being Home') : '从一个想法开始'}</h1>
+                  {app.homeState?.relinkRequired && <p>{app.homeState.authenticated ? '已登录 Being Home，请重新连接你的 Being。' : '登录 Being Home 后，重新输入 Being 链接。'}</p>}
+                  {app.homeOnly && app.homeState?.authenticated && !app.homeState.relinkRequired && <p>{app.homeState.binding ? '当前账号尚无可用的 Being。' : '正在确认账号的 Being…'}</p>}
                 </div>
-                <button
-                  className="welcome-connect"
-                  id="connect-button"
-                  onClick={() => app.showSettings()}
-                >
-                  <span>连接我的 Being</span>
-                  <Icon name="arrow-up-right-16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                </button>
+                {app.homeState?.authenticating ? <button className="welcome-connect" type="button"
+                  onClick={() => void app.homeAction('cancel-login')}>取消登录</button>
+                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect" type="button"
+                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>通过 Being Home 登录</button>}
+                {!app.homeOnly && <button className="button" id="connect-button" onClick={() => app.showSettings()}>连接我的 Being</button>}
+                {app.homeState?.authenticated && app.homeState.relinkRequired
+                  ? <button className="welcome-connect" id="connect-button" type="button" disabled={!!app.homeBusy}
+                    onClick={() => app.showSettings()}>重新连接 Being</button>
+                  : app.homeOnly && app.homeState?.authenticated && <button className="button" type="button" onClick={app.refreshHome}>刷新状态</button>}
+                {app.homeState?.error && <p className="form-error" role="alert">{app.homeState.error}</p>}
               </div>
               <iframe
                 id="chat-frame"
                 ref={frame}
-                title="Being 对话"
-                hidden={!app.snapshot?.settings.hasToken}
+                aria-label="Being 对话"
+                hidden={!app.chatSource}
                 sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
                 src={app.chatSource || undefined}
                 onLoad={() => {
@@ -210,7 +219,7 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
   const selectedPlugin = plugins.selected?.placement === 'page'
     ? plugins.library.plugins.find(plugin => plugin.enabled && plugin.manifest.id === plugins.selected?.id)
     : undefined;
-  if (view === "work") return <Work app={app} />;
+  if (view === "work") return <WorkPlace app={app} />;
   return (
     <>
       <PlaceHeading
@@ -238,4 +247,45 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
       </div>}
     </>
   );
+}
+
+function WorkPlace({ app }: { app: AppModel }) {
+  const plugins = useModel(app.plugins);
+  const provider = plugins.workProvider;
+  const viewingPlugin = !!provider && !!plugins.api;
+  const previousPlugin = useRef(viewingPlugin);
+  useLayoutEffect(() => {
+    if (previousPlugin.current !== viewingPlugin && app.view === 'work') {
+      if (!viewingPlugin) app.restoreWorkLocation();
+      else {
+        const { panel, importing, goalId, itemId, selectedId, resultTurnId, projectId } = app.work;
+        if (importing) app.focusWork({ page: 'imports' });
+        else if (resultTurnId && selectedId) app.focusWork({ page: 'results', id: resultTurnId, taskId: selectedId });
+        else if (panel === 'goals') app.focusWork({ page: 'goals', id: goalId || undefined });
+        else if (panel === 'items') app.focusWork({ page: 'items', id: itemId || (isWorkProjectId(projectId) ? projectId : undefined) });
+        else if (panel === 'sessions') app.focusWork({ page: 'sessions', id: selectedId || undefined });
+        else app.focusWork({ page: panel === 'artifacts' ? 'results' : panel });
+      }
+    }
+    previousPlugin.current = viewingPlugin;
+  }, [app, viewingPlugin]);
+  const visibleId = app.workLocation.page === 'results' ? app.workLocation.taskId : app.workLocation.id;
+  useEffect(() => {
+    if (!viewingPlugin || app.view !== 'work' || !app.chatSplitOpen || !app.chatSource || app.chatLoading || !visibleId) return;
+    const kind = isWorkProjectId(visibleId) ? 'project' : workGoalId.test(visibleId) || workItemId.test(visibleId) || workSessionId.test(visibleId) ? 'read' : '';
+    if (!kind) return;
+    const revision = new URL(app.chatSource).searchParams.get('revision');
+    app.post({ type: 'beings:work-view', revision, href: `beings://work/${visibleId}#${kind}` });
+    return () => app.post({ type: 'beings:work-view', revision, href: '' });
+  }, [app, viewingPlugin, visibleId, app.view, app.chatSplitOpen, app.chatSource, app.chatLoading, app.snapshot?.chatScene?.scene_id]);
+  if (!provider || !plugins.api) return <Work app={app} />;
+  const view = provider.manifest.contributes.workView!;
+  return <>
+    <PlaceHeading view="work" title="事项" chatExpanded={app.chatSplitOpen} onToggleChat={app.toggleChatSplit} navigate={app.navigate} onClose={app.closePlace} />
+    <section className="plugin-page view" aria-label="事项插件">
+      <PluginFrame key={`${provider.manifest.id}:${provider.sha256}:${view}:${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.town.live?.generation}`}
+        api={plugins.api} model={plugins} id={provider.manifest.id} view={view} theme={app.colorScheme} title={provider.manifest.name}
+        workLocation={app.workLocation} onWorkFocus={app.focusWork} />
+    </section>
+  </>;
 }

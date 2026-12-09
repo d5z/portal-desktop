@@ -99,6 +99,7 @@ export function AttachmentFileViewer({frame,children,scope}:{frame:RefObject<HTM
       {revealable && <IconButton className="file-preview-icon" label="打开所在文件夹" onClick={()=>void reveal()}><Icon name="directory" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" /></IconButton>}
     </> : undefined}>
     {file && !localPath && <div className="client-file-actions"><span>{file.segments?'内容预览 · 不保留原版排版':'原文件预览'}</span><AttachmentDownload key={JSON.stringify([file.endpoint,file.id])} request={request} endpoint={file.endpoint} id={file.id} name={file.name}>下载原件</AttachmentDownload></div>}
+    {localPath && html && !source && <div className="client-file-actions"><span>预览中填写的数据不会保留。需要保存数据时，请打开所在文件夹，用浏览器打开原文件。</span></div>}
     {localPath && revealError && <ErrorIndicator description={revealError} retry={{ label: '重新打开所在文件夹', run: () => void reveal() }} />}
     {busy && <div className="client-file-body" role="status">正在读取本地文件…</div>}
     {error && <div className="client-file-body"><ErrorIndicator description={error}

@@ -6,7 +6,8 @@ import { HOME_DEV } from '../../shared/home';
 import type { Connection } from '../chat/connection';
 import { HomeSessionExpired, type HomeClient } from './client';
 import { HomeError, homeURL } from './protocol';
-import { matchesHomeHeart, type HomeHeart, type HomeMe } from './service';
+import { matchesHomeHeart, type HomeHeart } from '../../shared/home';
+import type { HomeMe } from './service';
 import { WebReadHistory } from './web-read-history';
 
 const PROTOCOL = 'kit-home-host-v1';

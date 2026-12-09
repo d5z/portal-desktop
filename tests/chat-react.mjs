@@ -14,7 +14,15 @@ const history = [];
 const append = (role, content, scene_id = 'desktop-fixture') => history.push({ seq: seq++, role, content, scene_id, at: new Date().toISOString() });
 for (let i = 1; i <= 12; i++) { append('user', `历史问题 ${i}`); append('being', Array.from({ length: 6 }, (_, j) => `第 ${i} 轮回复，第 ${j + 1} 段。`).join('\n\n')); }
 const d5PlanId = 'goal_12345678-abcd-4321-9876-123456789abc';
-history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',questions:[],steps:[]}) + '\n```\n\n首页和议程页可以并行制作。';
+history[15].proactive = true;
+history[15].content = '计划如下，确认后我来安排。\n\n```work-plan\n' + JSON.stringify({
+  kind:'goal',title:'河岸手册初稿',summary:'交付两页离线手册',steps:[],
+  questions:[
+    {question:'这条推送应该在哪个范围显示？',options:['全部对话','仅当前场景']},
+    {question:'手册需要包含哪些内容？',options:['首页和议程']},
+    {question:'手册应如何交付？',options:['离线文件']},
+  ],
+}) + '\n```\n\n首页和议程页可以并行制作。';
 history[16].content = '/work 我已确认以下目标方案，请按此创建：河岸开放日手册\n交付两页离线手册\n【纳入的步骤】\n制作首页\n【原草案名称】\n河岸手册初稿\n【执行方式】\n创建后开工';
 history[18].content = `/work 请为 [@D5 官网](beings://work/${d5PlanId}#plan) 安排任务`;
 history[19].content = '先确认交付范围。\n\n```work-plan\n' + JSON.stringify({
@@ -185,7 +193,7 @@ try {
   assert(gaps.every(gap=>gap>=14),JSON.stringify(gaps));
   await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing.png'});
   assert.deepEqual(await bubbleGaps(submittedPlan),gaps);
-  const sectionButton=plan.getByRole('button',{name:/^执行步骤/});
+  const sectionButton=plan.getByRole('button',{name:/^初始任务/});
   const scopeButton=plan.getByRole('button',{name:/^范围选择/});
   const detailsMode=plan.getByRole('button',{name:'编辑目标',exact:true});
   const briefMode=plan.getByRole('button',{name:'返回简要',exact:true});
@@ -193,13 +201,35 @@ try {
   assert(await sectionButton.isHidden());
   assert.equal(await plan.getByRole('textbox').count(),0);
   await plan.getByText('交付可直接在浏览器预览的官网原型。',{exact:true}).waitFor();
-  assert.deepEqual(await plan.getByRole('list',{name:'执行步骤预览'}).getByRole('listitem').allTextContents(),['1制作官网','2检查布局']);
+  assert.deepEqual(await plan.getByRole('list',{name:'初始任务预览'}).getByRole('listitem').allTextContents(),['1制作官网','2检查布局']);
   await plan.screenshot({path:'test-results/work-plan-goal-brief.png'});
   await page.setViewportSize({width:390,height:720});
   assert.deepEqual(await bubbleGaps(submittedPlan),await bubbleGaps(plan));
   await submittedPlan.locator('..').screenshot({path:'test-results/chat-submitted-plan-spacing-narrow.png'});
   assert(await plan.evaluate(el=>el.scrollWidth===el.clientWidth));
   await plan.screenshot({path:'test-results/work-plan-goal-brief-narrow.png'});
+  const push = frame.locator('.message-push-bubble').filter({has:submittedPlan});
+  await push.getByText('主动推送',{exact:true}).waitFor();
+  await submittedPlan.getByRole('button',{name:'编辑原草案'}).click();
+  const reopenedPlan = frame.locator('.message-push-bubble').getByRole('region',{name:'Being 工作计划'});
+  const reopenedScope = reopenedPlan.getByRole('button',{name:/^范围选择/});
+  for (const width of [1100, 300]) {
+    await page.setViewportSize({width,height:850});
+    const {card, message, overflow} = await reopenedPlan.evaluate(el=>({
+      card:el.getBoundingClientRect().width,
+      message:el.closest('.message-bubble-body').getBoundingClientRect().width,
+      overflow:el.scrollWidth-el.clientWidth,
+    }));
+    assert(card >= message - 40 && overflow <= 1, JSON.stringify({width, card, message, overflow}));
+    assert(await reopenedScope.locator('strong').evaluate(el=>{
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return text.getClientRects().length === 1;
+    }), `范围选择应保持单行（${width}px）`);
+    await reopenedPlan.screenshot({path:`test-results/work-plan-proactive-${width}.png`,animations:'disabled'});
+  }
+  await reopenedPlan.getByRole('button',{name:'返回提交记录'}).click();
+  await submittedPlan.getByRole('heading',{name:'河岸开放日手册'}).waitFor();
   await page.setViewportSize({width:1100,height:1200});
   await detailsMode.press('Enter');
   assert.equal(await briefMode.getAttribute('aria-expanded'),'true');
@@ -240,25 +270,25 @@ try {
   await detailsMode.click();
   assert(await savedAnswer.isVisible());
   await plan.getByRole('button',{name:/2. 检查布局/}).click();
-  const stepForm=plan.getByRole('form',{name:'编辑执行步骤'});
+  const stepForm=plan.getByRole('form',{name:'编辑初始任务'});
   assert.equal(await frame.locator('dialog[open]').count(),0);
   assert(await stepForm.evaluate(form=>form.closest('li')?.textContent.includes('检查布局')));
   await stepForm.getByLabel('执行器',{exact:true}).selectOption('codex');
-  await stepForm.getByLabel('执行指令',{exact:true}).fill('检查手机和桌面布局并附截图');
+  await stepForm.getByLabel('交付要求',{exact:true}).fill('检查手机和桌面布局并附截图');
   await briefMode.click();
   assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isDisabled());
   await detailsMode.click();
-  assert.equal(await stepForm.getByLabel('执行指令',{exact:true}).inputValue(),'检查手机和桌面布局并附截图');
-  await plan.getByRole('region',{name:'执行步骤'}).screenshot({path:'test-results/work-plan-inline-edit.png'});
+  assert.equal(await stepForm.getByLabel('交付要求',{exact:true}).inputValue(),'检查手机和桌面布局并附截图');
+  await plan.getByRole('region',{name:'初始任务'}).screenshot({path:'test-results/work-plan-inline-edit.png'});
   await stepForm.getByRole('button',{name:'保存',exact:true}).click();
-  await plan.getByRole('button',{name:/添加步骤/}).click();
-  await stepForm.getByLabel('步骤名称').fill('临时步骤');
+  await plan.getByRole('button',{name:/添加任务/}).click();
+  await stepForm.getByLabel('任务名称').fill('临时步骤');
   assert.equal(await stepForm.getByRole('button',{name:'保存'}).isEnabled(),false);
   await stepForm.getByRole('button',{name:'取消'}).click();
   assert.equal(await plan.getByRole('button',{name:/临时步骤/}).count(),0);
-  await plan.getByRole('button',{name:/添加步骤/}).click();
-  await stepForm.getByLabel('步骤名称').fill('发布预览');
-  await stepForm.getByLabel('执行指令').fill('提供预览地址');
+  await plan.getByRole('button',{name:/添加任务/}).click();
+  await stepForm.getByLabel('任务名称').fill('发布预览');
+  await stepForm.getByLabel('交付要求').fill('提供预览地址');
   assert.equal(await stepForm.getByLabel('前置任务').inputValue(),'0');
   await stepForm.getByLabel('前置任务').selectOption('2');
   await stepForm.getByRole('button',{name:'保存'}).click();
@@ -287,7 +317,7 @@ try {
   await plan.getByLabel('创建后开工').check();
   await briefMode.click();
   assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
-  assert(await plan.getByRole('list',{name:'执行步骤预览'}).getByText('发布预览',{exact:false}).isVisible());
+  assert(await plan.getByRole('list',{name:'初始任务预览'}).getByText('发布预览',{exact:false}).isVisible());
   await detailsMode.click();
   assert(await plan.getByLabel('创建后开工').isChecked());
   await plan.getByLabel('创建后开工').uncheck();
@@ -298,15 +328,44 @@ try {
   assert.match(preparedPlan,/搭建 D5 渲染器官网/);
   assert.equal(await frame.locator('#input').getByText('@D5 官网',{exact:true}).count(),1);
   assert.match(preparedPlan,/交付可离线浏览的 D5 官网/);
-  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待步骤 2/);
+  assert.match(preparedPlan,/发布预览｜由 Being 选择｜等待任务 2/);
   assert.match(preparedPlan,/可选，人工确认/);
   assert.match(preparedPlan,/断网打开首页后可跳转至案例/);
   assert.match(preparedPlan,/已选：单页落地页/);
   assert.match(preparedPlan,/自定义：优先展示建筑案例/);
   assert.match(preparedPlan,/已跳过/);
-  assert.match(preparedPlan,/Codex｜等待步骤 1/);
+  assert.match(preparedPlan,/Codex｜等待任务 1/);
   assert.match(preparedPlan,/检查手机和桌面布局并附截图/);
   assert.match(preparedPlan,/先建成待办，等我确认后再开工/);
+  // A goal can delegate task discovery, while explicit exclusions and real dependencies remain binding.
+  await detailsMode.click();
+  await plan.getByLabel('纳入任务 1 制作官网',{exact:true}).uncheck();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isDisabled());
+  await plan.getByLabel('纳入任务 2 检查布局',{exact:true}).uncheck();
+  await plan.getByLabel('纳入任务 3 发布预览',{exact:true}).uncheck();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isEnabled());
+  await frame.locator('#input').press('ControlOrMeta+a');
+  await frame.locator('#input').press('Backspace');
+  await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
+  const deferredTasks = await frame.locator('#input').innerText();
+  assert.match(deferredTasks,/【纳入的任务】\s+由 Being 根据目标与已有任务动态拓展/);
+  assert.match(deferredTasks,/【未纳入的任务】\s+制作官网/);
+  assert.match(deferredTasks,/保留明确排除项和执行约束/);
+  for (const title of ['发布预览','检查布局','制作官网']) {
+    await plan.getByRole('button',{name:new RegExp(title)}).click();
+    await stepForm.getByRole('button',{name:'删除此项'}).click();
+  }
+  await briefMode.click();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isEnabled());
+  await frame.locator('#input').press('ControlOrMeta+a');
+  await frame.locator('#input').press('Backspace');
+  await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
+  const goalOnly = await frame.locator('#input').innerText();
+  assert.match(goalOnly,/我已确认/);
+  assert.match(goalOnly,/初始任务不代表固定流程/);
+  assert.match(goalOnly,/断网打开首页后可跳转至案例/);
+  assert.doesNotMatch(goalOnly,/【未纳入的任务】|完善目标计划|发布预览/);
+  await plan.screenshot({path:'test-results/work-plan-dynamic-goal.png'});
   await frame.locator('#input').press('ControlOrMeta+a');
   await frame.locator('#input').press('Backspace');
   await child().evaluate(() => {
@@ -568,16 +627,20 @@ try {
   assert.match(await frame.locator('#soul-stats').innerText(), /7/);
   await frame.getByRole('button', { name: '关闭 Being 信息' }).click();
   await post({ type: 'beings:chat-action', action: 'privacy' }); await frame.locator('#privacy-panel.active').waitFor(); await frame.getByRole('button', { name: '关闭隐私说明' }).click();
+  await frame.locator('#input:focus').waitFor();
   assert.equal(await frame.locator('#input').evaluate(el => el instanceof HTMLTextAreaElement ? el.value : el.textContent), '保留草稿');
   await frame.locator('#file-input').setInputFiles(['first.txt', 'second.txt', 'third.txt'].map(name => ({
     name, mimeType: 'text/plain', buffer: Buffer.from(name),
   })));
+  const removeThirdFile = frame.getByRole('button', { name: '移除 third.txt', exact: true });
+  await removeThirdFile.waitFor();
   await frame.getByRole('button', { name: '移除 second.txt', exact: true }).press('Enter');
-  assert.equal(await child().evaluate(() => document.activeElement?.getAttribute('aria-label')), '移除 third.txt');
+  await removeThirdFile.and(frame.locator(':focus')).waitFor();
   await page.keyboard.press('Enter');
-  assert.equal(await child().evaluate(() => document.activeElement?.getAttribute('aria-label')), '移除 first.txt');
+  await frame.getByRole('button', { name: '移除 first.txt', exact: true }).and(frame.locator(':focus')).waitFor();
   await page.keyboard.press('Enter');
-  assert.equal(await child().evaluate(() => document.activeElement?.id), 'input');
+  await frame.locator('#input:focus').waitFor();
+  assert.equal(await frame.locator('#pending-files .pending-file').count(), 0);
   await child().evaluate(() => {
     const readAsDataURL = FileReader.prototype.readAsDataURL;
     FileReader.prototype.readAsDataURL = function (file) {
@@ -636,6 +699,7 @@ try {
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
   await frame.locator('.thinking-dots').waitFor();
   assert.equal(await frame.locator('.run-activity').count(), 0);
+  assert.equal(await frame.locator('.quiet-activity').textContent(), '', 'Quiet progress contains only the thinking indicator');
   await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots.png'});
   const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
   await post({type:'beings:appearance',theme:'dark'});
@@ -649,6 +713,7 @@ try {
 
   await post({type:'beings:reasoning-display',show:true});
   const thinkingSummary = frame.locator('.run-activity.running > summary');
+  assert.equal(await thinkingSummary.locator('.message-scene').count(), 0, 'Thinking details omit the scene chip');
   const thinkingSpinner = thinkingSummary.locator('.run-icon');
   const restingBackground = await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor);
   await thinkingSpinner.hover();
@@ -667,15 +732,15 @@ try {
   await frame.locator('.thinking-bubble').waitFor({state:'detached'});
   event(heldResponse, 'tool_use', {id:'after-commentary',name:'read_file',input:{path:'/tmp/current-turn.txt'}});
   await frame.locator('.run-activity[data-status="working"]').waitFor();
-  const activityAfterCommentary = () => frame.locator('#messages').evaluate(el => {
+  const activityBeforeCommentary = () => frame.locator('#messages').evaluate(el => {
     const commentary = [...el.querySelectorAll('.message.being')].find(message=>message.textContent.includes('正在核对本轮请求。'));
     const activity = el.querySelector('.quiet-activity, .run-activity[data-status="working"]');
-    return !!commentary && !!activity && !!(commentary.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!commentary && !!activity && !!(activity.compareDocumentPosition(commentary) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
-  assert.equal(await activityAfterCommentary(),true,'the live tool belongs after the commentary');
+  assert.equal(await activityBeforeCommentary(),true,'the live tool stays above the first commentary');
   await post({type:'beings:reasoning-display',show:false});
   await frame.locator('.quiet-activity[data-status="working"]').waitFor();
-  assert.equal(await activityAfterCommentary(),true,'quiet progress uses the same position');
+  assert.equal(await activityBeforeCommentary(),true,'quiet progress uses the same position');
   event(heldResponse, 'tool_result', {toolCallId:'after-commentary',content:'current turn checked'});
   await frame.locator('.quiet-activity[data-status="thinking"]').waitFor();
   await post({type:'beings:reasoning-display',show:true});
@@ -842,23 +907,27 @@ try {
   await post({type:'beings:reasoning-display',show:true});
   await input.fill('activity summary layout');
   await frame.locator('#send-btn').click();
-  const activitySummary = frame.locator('.run-activity[data-outcome="done"] > summary').filter({hasText:'1 次结果未确认'});
-  assert.match(await activitySummary.innerText(), /用时 .+秒\s+1 次工具调用失败\s+1 次结果未确认/);
-  assert.equal(await activitySummary.evaluate(el => {
-    const items = Array.from(el.querySelectorAll('.run-elapsed, .run-failures, :scope > span:not([class])'));
-    const centers = items.map(item => {
-      const rect = item.getBoundingClientRect();
-      return rect.top + rect.height / 2;
-    });
-    return items.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1 &&
-      el.scrollWidth <= el.clientWidth + 1 &&
-      items.every(item => getComputedStyle(item).whiteSpace === 'nowrap' && item.scrollWidth <= item.clientWidth + 1);
-  }), true, 'Elapsed time, failed calls and unconfirmed calls fit on one line');
+  const failedTurn = frame.locator('.message.user').filter({hasText:'activity summary layout'});
+  const failedRun = failedTurn.locator('xpath=following-sibling::div[@class="chat-run"][1]').locator('.run-activity[data-outcome="done"]');
+  const activitySummary = failedRun.locator(':scope > summary');
+  assert.match(await activitySummary.innerText(), /^用时 .+秒$/);
+
+  await activitySummary.click();
+  await failedRun.getByText('调用失败', {exact:true}).waitFor();
+  await failedRun.locator('.run-metrics').getByText('1 次失败', {exact:true}).waitFor();
+  assert.equal(await failedRun.getByText('结果未确认').count(), 0);
+  const toolEntries = failedRun.locator('.run-entry[data-tool]');
+  assert.equal(await toolEntries.count(), 3);
+  assert.equal(await toolEntries.last().locator('small, .run-tool-mark').count(), 0);
+  for (const [theme, amber] of [['light', 'rgb(143, 97, 15)'], ['dark', 'rgb(233, 182, 107)']]) {
+    await post({type:'beings:appearance',theme});
+    await child().waitForFunction(value => document.documentElement.dataset.theme === value, theme);
+    const colors = await failedRun.locator('.run-entry-icon.error, .run-failures').evaluateAll(elements =>
+      elements.map(element => getComputedStyle(element).color));
+    assert.deepEqual(colors, [amber, amber, amber], `Tool call failure uses amber throughout the ${theme} details`);
+  }
 
   await post({type:'beings:reasoning-display',show:false});
-  await activitySummary.waitFor({state:'detached'});
-  const failedRun = frame.locator('.run-activity[data-outcome="done"]').filter({hasText:'1 次工具调用失败'});
-  await failedRun.locator(':scope > summary').click();
   await failedRun.locator('.run-entry-title').getByText('read_file', {exact:true}).waitFor();
   await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
   assert.equal(await failedRun.locator('.run-entry').count(), 1);
@@ -884,6 +953,7 @@ try {
   const trace = exported.timeline.find(item => item.kind === 'run').entries;
   assert(trace.some(entry => entry.type === 'think' && entry.text.includes('检查 React 状态与协议')));
   assert(trace.some(entry => entry.error && entry.toolCallId === 'failed-tool' && entry.resultDetail === 'fixture permission denied'));
+  assert(trace.some(entry => entry.toolCallId === 'pending-tool' && !entry.done && !entry.error));
 
   await input.fill('保留主对话草稿');
   const goalDraft = '帮我把需求整理成一个目标，并拆成任务。';

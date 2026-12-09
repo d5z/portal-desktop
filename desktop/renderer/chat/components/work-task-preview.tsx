@@ -3,7 +3,7 @@ import { workStages, type WorkStage } from '../../../shared/work';
 import type { WorkTaskOverview } from '../../../shared/work-split';
 import { WorkQuestionCard, type QuestionAction } from '../../shared/components/work-question';
 import { Markdown } from '../../shared/components/markdown';
-import { LocalFileLink } from '../../shared/components/local-file-link';
+import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { Dialog } from '../../shared/components/dialog';
 import { Icon } from '../../shared/icons/icon';
 import styles from '../../shared/components/work-plan.module.scss';
@@ -19,6 +19,7 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
 }) {
   const isGoal = task.id.startsWith('goal_');
   const action = isGoal ? '查看目标进度' : task.waitingFor ? '查看前置任务' : nextAction[task.stage];
+  const { result } = task;
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
@@ -32,28 +33,41 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
     }, acceptResult);
   };
   return <Dialog open busy={sending} onClose={close} className={styles.preview} aria-label={isGoal ? '目标小窗' : '任务小窗'}>
-    <header><span className={styles.state} data-stage={task.stage}>{workStages[task.stage]}</span>
-      <button type="button" aria-label={isGoal ? '关闭目标小窗' : '关闭任务小窗'} disabled={sending} onClick={close}><Icon name="chat-close" width="16" height="16" /></button></header>
-    {(task.project || task.parent) && <small>{[task.project, task.parent].filter(Boolean).join(' / ')}</small>}
-    <h2>{task.title}</h2>
-    {task.executor && <small>执行器　{({internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness'})[task.executor] || task.executor}</small>}
+    <header className={styles.previewHeader}>
+      <div className={styles.previewIdentity}>
+        <span className={styles.state} data-stage={task.stage}>{workStages[task.stage]}</span>
+        <h2>{task.title}</h2>
+        {(task.project || task.parent || task.executor) && <div className={styles.previewMeta}>
+          {(task.project || task.parent) && <span>{[task.project, task.parent].filter(Boolean).join(' / ')}</span>}
+          {task.executor && <span>执行器 {({internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness'})[task.executor] || task.executor}</span>}
+        </div>}
+      </div>
+      <button className={styles.previewButton} type="button" aria-label={isGoal ? '关闭目标小窗' : '关闭任务小窗'} disabled={sending} onClick={close}><Icon name="chat-close" width="16" height="16" /></button>
+    </header>
     {task.waitingFor && <p>{task.waitingFor}</p>}
     {task.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={task.stage === 'done' || task.stage === 'cancelled'} submit={(action, answer) => answerQuestion(question.id, action, answer)} />)}
-    {task.decision && <section><h3>需要你决定</h3><p>{task.decision}</p></section>}
-    {(task.result || !!task.criteria?.length) && <section className={styles.previewReview}>
-      {task.result && <><h3>{task.result.status === 'done' && (task.stage === 'review' || task.stage === 'done') ? '本次交付' : '最近一次执行结果'}</h3><div className={styles.receiptText}><Markdown content={task.result.summary} /></div>
-        {!!task.result.files.length && <ul>{task.result.files.map(file => <li key={file.path}><LocalFileLink path={file.path}>{file.name}</LocalFileLink></li>)}</ul>}</>}
-      {!!task.criteria?.length && <details><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
-      {task.stage === 'review' && !!task.unresolvedChecks && <p>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
-      {task.stage === 'review' && task.result?.status === 'done' && <button type="button" disabled={sending || !!task.unresolvedChecks}
-        onClick={() => submit('我已核对这次交付，验收通过。', task.result!.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
+    {task.decision && <section><h3 className={styles.previewLabel}>需要你决定</h3><p>{task.decision}</p></section>}
+    {(result || !!task.criteria?.length) && <section className={styles.previewReview}>
+      {result && <>
+        <h3 className={styles.previewLabel}>{result.status === 'done' && (task.stage === 'review' || task.stage === 'done') ? '本次交付' : '最近一次执行结果'}</h3>
+        {!!result.files.length && <ul className={styles.deliveryFiles} aria-label="交付文件" role="list">
+          {result.files.map(file => <li key={file.path}><WorkArtifactFile file={file} /></li>)}
+        </ul>}
+        {result.summary && (result.files.length ? <details className={styles.previewDetails}>
+          <summary>执行说明</summary><Markdown className={styles.previewMarkdown} content={result.summary} />
+        </details> : <Markdown className={styles.previewMarkdown} content={result.summary} />)}
+      </>}
+      {!!task.criteria?.length && <details className={styles.previewDetails}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
+      {task.stage === 'review' && !!task.unresolvedChecks && <p className={styles.previewHint}>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
+      {task.stage === 'review' && result?.status === 'done' && <button className={`${styles.previewButton} ${styles.sendFollowUp}`} type="button" disabled={sending || !!task.unresolvedChecks}
+        onClick={() => submit('我已核对这次交付，验收通过。', result.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
     </section>}
-    {task.description && <details><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
+    {task.description && <details className={styles.previewDetails}><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
     <div className={styles.followUp}>
       <label>{isGoal ? '补充目标要求' : '继续这项任务'}<textarea aria-label="给 Being 的补充" rows={2} placeholder="告诉 Being 接下来怎么做…" value={note} onChange={event => setNote(event.target.value)} /></label>
       {error && <p role="alert">未能发送，补充内容已保留。</p>}
-      <footer><button type="button" disabled={sending} onClick={openWork}>在事项中打开</button>
-        <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? undefined : styles.sendFollowUp} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button></footer>
+      <footer className={styles.previewActions}><button className={styles.previewButton} type="button" disabled={sending} onClick={openWork}>在事项中打开</button>
+        <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? styles.previewButton : `${styles.previewButton} ${styles.sendFollowUp}`} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button></footer>
     </div>
   </Dialog>;
 }

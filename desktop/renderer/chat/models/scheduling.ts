@@ -7,13 +7,13 @@ import type { MessageScene } from './scenes';
 
 export const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** Keep the latest proposal in each scene available across follow-up questions. */
-export function submittedPlanReceipts(items: ChatItem[]) {
+/** Keep the latest proposal in each scene available across follow-up questions. Shared proposals are submitted from the main scene. */
+export function submittedPlanReceipts(items: ChatItem[], mainSceneId?: string) {
   const proposals = new Map<string, string>();
   const receipts = new Map<string, SubmittedWorkSplit[]>();
   for (const item of items) {
     if (item.kind !== 'message' || item.queued) continue;
-    const scene = item.sceneId || '';
+    const scene = item.sceneId || (item.role === 'being' ? mainSceneId : undefined) || '';
     if (item.role === 'being' && item.text.includes('```work-plan')) proposals.set(scene, item.id);
     if (item.role !== 'user') continue;
     const proposal = proposals.get(scene);

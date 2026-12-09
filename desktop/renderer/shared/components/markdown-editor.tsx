@@ -143,7 +143,12 @@ export function MarkdownEditor({ value, onChange, onSourcePaste, inputRef, id, l
       editor.commands.insertContentAt({ from, to: end }, paragraphs);
     },
   }), [editor]);
-  useEffect(() => { if (editor && wantsFocus.current) editor.commands.focus('end'); }, [editor]);
+  useLayoutEffect(() => {
+    if (!editor) return;
+    // EditorContent adopts the view into the floating window after Tiptap creates it.
+    editor.view.updateRoot();
+    if (wantsFocus.current) editor.commands.focus('end', { scrollIntoView: false });
+  }, [editor]);
   useLayoutEffect(() => {
     if (!editor || value === lastValue.current) return;
     lastValue.current = value;

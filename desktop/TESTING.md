@@ -4,7 +4,7 @@
 
 克隆仓库并安装依赖后执行 `npm run test:all`。需要已安装的 Rust toolchain，仓库内 `heart-portal/` 源码以及操作系统的桌面会话和可用密钥库。使用 `HEART_PORTAL_SOURCE` 可指定其他引擎源码目录。第一次构建会下载 Electron 和 Rust 依赖。
 
-`npm run test:all -- --reuse-package` 使用已有客户端包，仍会执行 Rust 原生测试及所有适用的 E2E。源码改变后应执行默认命令重新构建，避免测试旧包。`PORTAL_DESKTOP_EXECUTABLE` 可指定被测客户端的可执行文件。
+`npm run test:all -- --reuse-package` 使用已有客户端包，同时为浏览器 fixture 生成最新资源，并执行 Rust 原生测试及所有适用的 E2E。源码改变后应执行默认命令重新构建，避免测试旧包。`PORTAL_DESKTOP_EXECUTABLE` 可指定被测客户端的可执行文件。
 
 ## 覆盖与边界
 
@@ -14,7 +14,7 @@
 
 场景动态的最近消息由 `tests/recent-chat-history.test.ts` 验证跨全部场景分页收集最近 100 条有效提问、增量刷新、内部标记过滤、降序去重、异常响应、连接隔离与摘要清理；`npm run test:recent-history` 使用本地浏览器 fixture 验证仅提问列表、日期分组、长标题单行省略、本地场景跳转、本地场景列表为空时仍展示全部提问、不可跳转条目、失败重试、切换 Being 的迟到响应，以及顶部名称和绿色 SBS 状态入口。截图输出到 `test-results/scene-recent-history-*.png`，不向真实 Being 发送消息。
 
-聊天等待计时由 `tests/chat-reply-wait.test.ts` 覆盖：HTTP 202 排队后收到实时或回放进展时取消等待计时，持续工具调用超过 11 分钟不误报超时，取消已在查询历史的旧计时器，空流及跨场景事件隔离。连续等待 5 分钟仍未确认回复时显示独立的 `timeout` 状态，不发送后台停止指令；工具缺少结果时保持“结果未确认”，与明确失败计数分开。
+聊天等待计时由 `tests/chat-reply-wait.test.ts` 覆盖：HTTP 202 排队后收到实时或回放进展时取消等待计时，持续工具调用超过 11 分钟不误报超时，取消已在查询历史的旧计时器，空流及跨场景事件隔离。连续等待 5 分钟仍未确认回复时显示独立的 `timeout` 状态，不发送后台停止指令。回合结束后，工具缺少结果时保留调用记录并隐藏状态标签，失败计数仅在展开明细时显示。
 
 `tests/chat-activity-recovery.test.ts` 覆盖空闲时发现 SBS、SBS 中接受场景插入并按场景接续、短自主回复自动同步、服务端已结束但本地读取器仍打开时释放队列、旧巡检不得覆盖新发送、失败及无效快照不得清理活动任务，以及无回复时等待超时后恢复发送。接口诊断另验证不包含消息正文。
 
@@ -77,7 +77,9 @@ Windows 的离线升级、坏引擎回滚与独立 Portal 接管另用 PowerShel
 
 ## CI 接入
 
-`.github/workflows/desktop-tests.yml` 在分支 push、pull request 和手动运行时执行 macOS arm64、macOS x64 和 Windows x64 矩阵，构建并运行客户端和引擎测试，上传测试报告。Intel Mac 使用 `macos-15-intel` runner 原生运行。普通 CI 的 macOS 包仅使用显式本地测试签名，不作为分发包。正式签名、两个 Mac 架构各自的安装包检查和发布由版本 tag 触发的 `.github/workflows/release.yml` 执行；完整图形升级测试需在具备发布证书的已登录 Mac 上单独运行。Portal 源码由客户端仓库的子模块引用锁定。
+`.github/workflows/desktop-tests.yml` 在分支 push、PR 和手动运行时执行 macOS arm64、macOS x64 和 Windows x64 矩阵。每个平台运行 `test:all`，包括客户端单元测试、Rust、原生 Portal 和 Electron 回归。事项专项覆盖内置事项、目录授权、备用派发、官方插件安装、接管和交付。普通 CI 的 macOS 包使用本地测试签名。
+
+版本 tag 触发 `.github/workflows/release.yml`，执行类型检查、整套 Vitest、备用派发和官方事项插件安装专项，并验证原生 Portal 和包内运行时、macOS 签名 DMG／ZIP 安装及替换、Windows 原生服务回滚和上一正式版 NSIS 升级。Portal 源码由客户端仓库的子模块引用锁定。
 
 `tests/release-assets.test.ts` 验证三组发布资产、各自的校验摘要，以及 Intel 产物缺失、
 架构错配、引擎损坏和任一 Mac 架构的 DMG/ZIP 缺失或重复时拒绝发布。
@@ -85,7 +87,7 @@ Windows 的离线升级、坏引擎回滚与独立 Portal 接管另用 PowerShel
 
 托管 runner 设置 `PORTAL_DESKTOP_TEST_BACKGROUND=0`，报告中显示 **SKIPPED**；普通 Portal 子进程、真实 Relay/工具调用及 Rust 测试仍执行。不能把这个结果当成登录自启验收。
 
-若需要 CI 自动验收真实 macOS 后台服务，准备专用测试 Mac，在已登录图形会话的用户下运行 GitHub runner，并添加 `beings-test` 标签。手动运行 workflow 时勾选 `native_background`，会额外执行原生后台服务 job。不要把未经信任的分支放到日常办公机器上的自托管 runner 执行。该 runner 尚未由本项目自动配置，工作流配置本身不代表云端已经运行成功。
+若需要 CI 自动验收真实 macOS 后台服务，准备专用测试 Mac，在已登录图形会话的用户下运行 GitHub runner，并添加 `beings-test` 标签。手动运行 workflow 时勾选 `native_background`，专用 runner 会构建客户端并以 `test:e2e` 验证真实登录服务。不要把未经信任的分支放到日常办公机器上的自托管 runner 执行。该 runner 尚未由本项目自动配置，工作流配置本身不代表云端已经运行成功。
 
 ## 报告与隔离
 
@@ -95,6 +97,7 @@ Windows 的 Vitest 测试文件串行执行，避免真实 PowerShell、CIM 与�
 - `test-results/summary.json`：适合其他 CI 系统读取的结构化结果；失败退出码为 1。
 - `test-results/unit.xml`：客户端单元测试的 JUnit 报告。
 - `test-results/*.log`：各阶段原始日志，包含 Rust 实际通过/忽略计数。
+- `test-results/work/work-fallback-network.json`：备用派发失败后复用请求 ID 的 Network 记录，包括请求正文、响应状态、Content-Type 和原始响应。
 - `test-results/*.png`：界面截图，桌面失败时保存 `failure.png`，Town 失败时保存 `town-failure.png`。
 - `test-results/town-trace.zip` 和 `desktop-trace.zip`：通过 `npx playwright show-trace <文件>` 回放 Town 操作和桌面首次启动的主流程。
 

@@ -10,6 +10,7 @@ import {constants} from 'node:fs';
 import {cp,mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {parse,stringify} from 'smol-toml';
 import {build} from 'esbuild';
 import {createRequire} from 'node:module';
@@ -745,9 +746,12 @@ try{
      return new Response('data: '+JSON.stringify(event)+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
    };
  `;
+ const fixtureModule=path.join(root,'gateway-transport.mjs');
+ await writeFile(fixtureModule,fixtureTransport);
  const worker=spawn(path.join(sharedRuntime,runtimeManifest.node.path),['--import',
-  'data:text/javascript,'+encodeURIComponent(fixtureTransport),'--input-type=module','-e',
-  await readFile('heart-portal/portal/src/subagent/pi_task.mjs','utf8'),path.join(sharedRuntime,runtimeManifest.pi.path)],
+  pathToFileURL(fixtureModule).href,'--input-type=module','-e',
+  (await readFile('heart-portal/portal/src/subagent/pi_request_budget.mjs','utf8'))+'\n'+
+  (await readFile('heart-portal/portal/src/subagent/pi_task.mjs','utf8')),path.join(sharedRuntime,runtimeManifest.pi.path)],
   {env:{...process.env,PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
  const workerExit=once(worker,'close');
  let workerOutput='',workerError='';

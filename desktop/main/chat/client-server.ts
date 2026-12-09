@@ -1,5 +1,5 @@
 import type { ChatScene } from '../../shared/types';
-import { workCommands } from '../portal/work-commands';
+import { workCliCommand, workCommands } from '../portal/work-commands';
 import { TOOL_APPROVAL_TIMEOUT_MS } from '../../shared/security';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -7,6 +7,7 @@ import { mkdir, rename, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 export interface ClientCommandRequest { endpoint: string; verb: string; args: string; sceneId?: string; scenes?: ChatScene[] }
+const cliCapabilities = new Map([['work', workCliCommand]]);
 
 /** Local capability endpoint; never forwards requests from a different Being. */
 export class ClientCommandServer {
@@ -43,9 +44,15 @@ export class ClientCommandServer {
         }
         const endpoint = this.currentEndpoint();
         if (!endpoint || data.endpoint !== endpoint) { reply(409, { error: 'Being connection changed' }); return; }
+        const parseCli = cliCapabilities.get(data.verb);
+        if (parseCli && (data.args === 'cli' || data.args.startsWith('cli '))) {
+          const invocation = parseCli(data.args.slice(4));
+          if ('help' in invocation) { reply(200, { text: invocation.help }); return; }
+          data.args = invocation.command;
+        }
         let timer: ReturnType<typeof setTimeout> | undefined;
         const workCommand = data.verb === 'work' ? data.args.trimStart().split(/\s+/, 1)[0] : '';
-        const waitsForUser = data.verb === 'security-approve' || ['add-project', 'start-with-files', 'send-with-files', 'steer-with-files'].includes(workCommand) || (Object.hasOwn(workCommands, workCommand) && !!workCommands[workCommand].confirm);
+        const waitsForUser = data.verb === 'security-approve' || ['add-project', 'attach-directory', 'start-with-files', 'send-with-files', 'steer-with-files'].includes(workCommand) || (Object.hasOwn(workCommands, workCommand) && !!workCommands[workCommand].confirm);
         const timeout = waitsForUser ? TOOL_APPROVAL_TIMEOUT_MS + 5000 : data.verb === 'home-web' ? 35_000 : 8000;
         const controller = new AbortController();
         this.pending.add(controller);

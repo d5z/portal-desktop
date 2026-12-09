@@ -163,13 +163,14 @@ const anchorOf = (rect: DOMRect, side: WarmTooltipSide, gap: number): [number, n
   return [rect.right + gap, rect.top + rect.height / 2];
 };
 
-const layoutOf = (x: number, y: number, width: number, height: number, side: WarmTooltipSide) => {
-  if (typeof window === 'undefined') return { X: x, Y: y };
+const layoutOf = (x: number, y: number, width: number, height: number, side: WarmTooltipSide, view: Window | null | undefined) => {
+  if (!view && typeof window === 'undefined') return { X: x, Y: y };
+  const viewport = view ?? window;
   if (horizontal(side)) {
-    const X = clamp(x - width / 2, MARGIN, Math.max(MARGIN, window.innerWidth - MARGIN - width));
+    const X = clamp(x - width / 2, MARGIN, Math.max(MARGIN, viewport.innerWidth - MARGIN - width));
     return { X, Y: side === 'top' ? y - height : y };
   }
-  const Y = clamp(y - height / 2, MARGIN, Math.max(MARGIN, window.innerHeight - MARGIN - height));
+  const Y = clamp(y - height / 2, MARGIN, Math.max(MARGIN, viewport.innerHeight - MARGIN - height));
   return { X: side === 'left' ? x - width : x, Y };
 };
 
@@ -238,12 +239,12 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
 
   const place = useTransform([ax, ay, w, h], ([x, y, width, height]: number[]) => {
     const side = st.current.current ? st.current.current.side : 'top';
-    const { X, Y } = layoutOf(x, y, width, height, side);
+    const { X, Y } = layoutOf(x, y, width, height, side, st.current.current?.trigger.ownerDocument.defaultView);
     return `translate(${X}px, ${Y}px)`;
   });
   const arrowAt = useTransform([ax, ay, w, h], ([x, y, width, height]: number[]) => {
     const side = st.current.current ? st.current.current.side : 'top';
-    const { X, Y } = layoutOf(x, y, width, height, side);
+    const { X, Y } = layoutOf(x, y, width, height, side, st.current.current?.trigger.ownerDocument.defaultView);
     return horizontal(side) ? clamp(x - X, 10, width - 10) : clamp(y - Y, 10, height - 10);
   });
   const pop = useTransform([presence, leanUnit], ([p, l]: number[]) => {
@@ -381,11 +382,13 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
   }, [current, state]);
 
   useEffect(() => {
-    if (state === 'closed') return undefined;
+    if (state === 'closed' || !current) return undefined;
+    const owner = current.trigger.ownerDocument;
+    const view = owner.defaultView ?? window;
     let raf = 0;
     const follow = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
+      view.cancelAnimationFrame(raf);
+      raf = view.requestAnimationFrame(() => {
         const c = st.current.current;
         if (!c) return;
         const [tx, ty] = anchorOf(c.trigger.getBoundingClientRect(), c.side, c.gap);
@@ -394,19 +397,19 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
       });
     };
     const onHidden = () => {
-      if (document.visibilityState === 'hidden' && st.current.current) api.current.hide(st.current.current.id, true);
+      if (owner.visibilityState === 'hidden' && st.current.current) api.current.hide(st.current.current.id, true);
     };
-    window.addEventListener('scroll', follow, { capture: true, passive: true });
-    window.addEventListener('resize', follow);
-    document.addEventListener('visibilitychange', onHidden);
+    view.addEventListener('scroll', follow, { capture: true, passive: true });
+    view.addEventListener('resize', follow);
+    owner.addEventListener('visibilitychange', onHidden);
     return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', follow, { capture: true });
-      window.removeEventListener('resize', follow);
-      document.removeEventListener('visibilitychange', onHidden);
+      view.cancelAnimationFrame(raf);
+      view.removeEventListener('scroll', follow, { capture: true });
+      view.removeEventListener('resize', follow);
+      owner.removeEventListener('visibilitychange', onHidden);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  }, [state, current?.trigger.ownerDocument]);
 
   useEffect(
     () => () => {
@@ -472,7 +475,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
                 ) : null}
               </motion.span>
             </motion.span>,
-            document.body
+            current.trigger.ownerDocument.body
           )
         : null}
     </WarmTooltipGroupContext.Provider>
@@ -569,8 +572,9 @@ const Trigger: React.FC<TriggerProps> = ({
     const onOutside = (e: PointerEvent) => {
       if (triggerRef.current && !triggerRef.current.contains(e.target as Node)) hide(false);
     };
-    document.addEventListener('pointerdown', onOutside, true);
-    return () => document.removeEventListener('pointerdown', onOutside, true);
+    const owner = triggerRef.current?.ownerDocument ?? document;
+    owner.addEventListener('pointerdown', onOutside, true);
+    return () => owner.removeEventListener('pointerdown', onOutside, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 

@@ -1,3 +1,4 @@
+import type { HomeAction, HomeState } from '../../../shared/home';
 import { WorkModel } from './work';
 import { BeingModel } from '../../chat/models/being-model';
 import { beingModelRequest } from '../services/being-model-network';
@@ -23,7 +24,8 @@ import { TownModel } from "../../town/models/town";
 import type { HistoryScope } from "../../chat/models/scenes";
 import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, validChatHistoryLimit } from '../../../shared/chat-history';
 import { LocalHistoryReader } from './local-history';
-import { isWorkProjectId } from '../../shared/lib/navigation';
+import { isWorkProjectId, workLocation } from '../../../shared/work-location';
+import type { PluginWorkLocation } from '../../../../plugins/sdk';
 
 type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
 
@@ -33,6 +35,38 @@ export class AppModel extends Store {
   openPermissionSettings = (anchor?: { left: number; top: number; bottom: number }) => { this.permissionAnchor = anchor; this.permissionSettingsOpen = true; this.changed(); };
   closePermissionSettings = () => { this.permissionSettingsOpen = false; this.changed(); };
   snapshot?: Snapshot;
+  homeState?: HomeState;
+  homeBusy?: HomeAction;
+  refreshHome = () => { void this.api.home?.refresh().then(state => this.updateHome(state)).catch(this.toastError); };
+  private get homeChatScope() {
+    const state = this.homeState;
+    if (!state?.chatBeingId || !state.accountId) return '';
+    return `home:${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
+  }
+  get homeOnly() { return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home'; }
+  private updateHome(state: HomeState) {
+    if (this.homeState?.sessionVersion !== undefined && state.sessionVersion !== undefined &&
+        state.sessionVersion < this.homeState.sessionVersion) return;
+    const identityChanged = state.accountId !== this.homeState?.accountId || state.desktopAccess !== this.homeState?.desktopAccess;
+    this.homeState = state;
+    if (identityChanged && this.snapshot) {
+      this.closePlace();
+      this.beingInfoOpen = false;
+      this.closeClientSettings();
+      this.applySnapshot(this.snapshot, true);
+      void this.api.snapshot().then(snapshot => this.applySnapshot(snapshot)).catch(this.toastError);
+    } else this.changed();
+  }
+  async homeAction(action: HomeAction) {
+    const home = this.api.home;
+    if (!home || (this.homeBusy && action !== 'cancel-login')) return;
+    if (action !== 'cancel-login') this.homeBusy = action;
+    this.changed();
+    try { this.updateHome(await home.action(action)); }
+    catch (error) { this.toastError(error); }
+    finally { if (action !== 'cancel-login') this.homeBusy = undefined; this.changed(); }
+  }
+
   private beingModelScope = { key: '', state: new BeingModel() };
   get beingModel() {
     const { endpoint, being, hasToken } = this.snapshot?.settings ?? {};
@@ -56,18 +90,38 @@ export class AppModel extends Store {
   startup: "loading" | "ready" | "error" = "loading";
   view = "chat";
   readonly work = new WorkModel();
-  openWork = (taskId?: string, alongsideChat = false) => {
+  workLocation: PluginWorkLocation = { page: 'goals' };
+  openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
     if (alongsideChat || this.view !== "work") this.chatSplitOpen = true;
-    this.work.configure(this.snapshot?.settings.endpoint || "");
-    if (taskId) {
-      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
-      if (isWorkProjectId(taskId)) this.work.selectProject(taskId);
-      else this.work.select(taskId);
-      if (this.view === 'work') void this.work.refresh();
-    } else if (!alongsideChat) this.work.openGoals();
-    else if (this.view !== 'work') this.work.openPanel('items');
+    if (taskId || !alongsideChat || this.view !== 'work') {
+      this.workLocation = workLocation(taskId, resultId, alongsideChat);
+      if (!this.plugins.workProvider) this.restoreWorkLocation();
+    }
     this.closeSubagentTasks();
     this.navigate("work");
+  };
+  focusWork = (location: PluginWorkLocation) => {
+    if (this.view !== 'work' || !this.plugins.workProvider) return;
+    const current = this.workLocation;
+    if (location.page === current.page && location.id === current.id && location.taskId === current.taskId) return;
+    this.workLocation = location;
+    this.changed();
+  };
+  restoreWorkLocation = () => {
+    this.work.configure(this.snapshot?.settings.endpoint || "");
+    const { page, id, taskId } = this.workLocation;
+    if (page === 'goals') this.work.openGoals(id);
+    else if (page === 'imports') void this.work.openImports();
+    else if (page === 'results' && taskId) this.work.select(taskId, id);
+    else if (id && (page === 'items' || page === 'sessions')) {
+      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
+      if (isWorkProjectId(id)) this.work.selectProject(id);
+      else this.work.select(id);
+    } else {
+      this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
+      this.work.openPanel(page);
+    }
+    if (this.view === 'work' && page !== 'imports') void this.work.refresh();
   };
   openUIExamples = () => {
     this.chatSplitOpen = true;
@@ -88,14 +142,14 @@ export class AppModel extends Store {
   returnToMainChat = async () => {
     this.navigate("chat");
     const main = this.snapshot?.chatSessions?.[0];
-    if (main && (main.scene_id !== this.snapshot?.chatScene?.scene_id || this.chatHistoryScope !== "current"))
+    if (main && (main.scene_id !== this.snapshot?.chatScene?.scene_id || this.chatHistoryScope !== "all"))
       await this.run(() => this.changeChatSession("select", main.scene_id));
   };
 
   chatSource = "";
   localHistory = new LocalHistoryReader(() => this.chatSource, data => this.post(data));
   chatLoading = false;
-  chatHistoryScope: HistoryScope = "current";
+  chatHistoryScope: HistoryScope = "all";
   chatHistoryScopeKnown = false;
   chatShowSbsMessages = false;
   chatSbsOrigin?: string;
@@ -108,7 +162,7 @@ export class AppModel extends Store {
     if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
     for (const id of this.readSceneReplies) if (activity[id] !== "done") this.readSceneReplies.delete(id);
     const current = this.snapshot?.chatScene?.scene_id;
-    if (this.view === "chat" && this.chatHistoryScope === "current" && current && activity[current] === "done") this.readSceneReplies.add(current);
+    if (this.view === "chat" && current && activity[current] === "done") this.readSceneReplies.add(current);
     this.chatSceneActivity = Object.fromEntries(Object.entries(activity).filter(([id, status]) =>
       status !== "done" || !this.readSceneReplies.has(id)));
     this.changed();
@@ -277,6 +331,7 @@ export class AppModel extends Store {
     this.plugins = new PluginsModel(api?.plugins, this.navigate, {
       notice: text => this.toast(text), post: message => this.post(message),
       scene: () => this.snapshot?.chatScene?.scene_id || '', ready: () => Boolean(this.chatSource && !this.chatLoading),
+      openWorkSource: (sceneId, seq) => this.changeChatSession('select', sceneId, seq),
       showChat: () => { if (this.view !== 'chat') { this.chatSplitOpen = true; this.changed(); } },
     });
     this.town = new TownModel(
@@ -300,6 +355,7 @@ export class AppModel extends Store {
     let active = true;
     const updateRevision = this.updateRevision;
     const cleanupWorkspace = this.workspace.start();
+    const stopHome = this.api.home?.subscribe(state => this.updateHome(state));
     if (!this.api) {
       this.startup = "error";
       this.toast("请通过 Portal Desktop 桌面客户端打开此页面。");
@@ -334,11 +390,13 @@ export class AppModel extends Store {
       this.town.subscribe(() => this.plugins.updateContext(hostPluginContext(this))),
       this.plugins.subscribe(() => this.town.changed()),
       cleanupWorkspace,
+      () => stopHome?.(),
       this.town.start(),
       this.api.onNotificationOpen(() => {
         if (this.startup === "ready") void this.openNotification();
       }),
       this.api.onPortal((state) => {
+        if (this.homeOnly) return;
         if (this.snapshot) {
           this.snapshot = { ...this.snapshot, portal: state };
           this.changed();
@@ -383,13 +441,15 @@ export class AppModel extends Store {
     this.startup = "loading";
     this.changed();
     try {
-      const [appearance, state] = await Promise.all([
+      const [appearance, state, home] = await Promise.all([
         this.api.desktopTheme?.() ?? this.api.appearance().then(scheme => ({ mode: scheme, themes: {}, scheme })),
         this.api.snapshot(),
+        this.api.home?.state(),
       ]);
       if (revision !== this.initializeRevision) return;
       this.theme = appearance.scheme;
       this.themePreferences = appearance;
+      if (home) this.updateHome(home);
       this.applySnapshot(state);
       this.startup = "ready";
       await this.openNotification();
@@ -423,7 +483,7 @@ export class AppModel extends Store {
     if (view === 'portal') { this.openPortalSettings(); return; }
     if (view === 'plugin-library') { view = 'kits'; this.town.groveKind = 'plugin'; this.town.pluginKind = 'town'; }
     const scene = this.snapshot?.chatScene?.scene_id;
-    if (view === "chat" && this.chatHistoryScope === "current" && scene && this.chatSceneActivity[scene] === "done") {
+    if (view === "chat" && scene && this.chatSceneActivity[scene] === "done") {
       this.readSceneReplies.add(scene);
       delete this.chatSceneActivity[scene];
     }
@@ -435,6 +495,9 @@ export class AppModel extends Store {
     this.changed();
   };
   applySnapshot(next: Snapshot, reload = false) {
+    if (this.homeOnly) next = { ...next, settings: { ...next.settings, endpoint: '', being: '', hasToken: false },
+      portal: { phase: 'stopped', logs: [] }, background: undefined, chatScene: undefined, chatSessions: [] };
+    const homeScope = this.homeChatScope;
     this.work.configure(next.settings.endpoint);
     const sameBeing = Boolean(this.chatSource &&
       this.snapshot?.settings.endpoint === next.settings.endpoint &&
@@ -458,21 +521,24 @@ export class AppModel extends Store {
       this.formBaseline = { ...this.formBaseline, permissionMode };
     }
     this.workspace.snapshot(next);
-    if (next.settings.hasToken && (!this.chatSource || reload)) {
+    if ((next.settings.hasToken || homeScope) && (!this.chatSource || reload)) {
       this.localHistory.clear();
       this.chatSceneActivity = {};
       this.readSceneReplies.clear();
       this.sbsKnown = false;
       this.chatLoading = true;
-      if (!sameChat) this.chatHistoryScope = next.chatScene ? "current" : "all";
+      if (!sameChat) this.chatHistoryScope = "all";
       this.chatHistoryScopeKnown = false;
       this.connection = "connecting";
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
-      if (next.chatScene) {
-        this.chatSource += `&main_scene_id=${encodeURIComponent(next.chatSessions?.[0]?.scene_id || next.chatScene.scene_id)}&scene_id=${encodeURIComponent(next.chatScene.scene_id)}&scene_label=${encodeURIComponent(next.chatScene.scene_meta.scene_label)}`;
+      if (homeScope && !next.settings.hasToken) {
+        this.chatSource = `beings://chat/?name=${encodeURIComponent(this.homeState?.beingName || 'Being')}&history_scope=${encodeURIComponent(homeScope)}&history_limit=${this.chatHistoryLimit}&home_session=${this.homeState?.sessionVersion}&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
+      } else {
+        if (homeScope) this.chatSource += `&chat_cache_scope=${encodeURIComponent(homeScope)}`;
+        if (next.chatScene) this.chatSource += `&main_scene_id=${encodeURIComponent(next.chatSessions?.[0]?.scene_id || next.chatScene.scene_id)}&scene_id=${encodeURIComponent(next.chatScene.scene_id)}&scene_label=${encodeURIComponent(next.chatScene.scene_meta.scene_label)}`;
       }
     }
-    if (!next.settings.hasToken) {
+    if (!next.settings.hasToken && !homeScope) {
       this.localHistory.clear();
       this.chatSbsOrigin = undefined; this.chatSbsPhase = undefined;
       this.chatSceneActivity = {};
@@ -514,17 +580,21 @@ export class AppModel extends Store {
     this.historyTarget = undefined;
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
-  async changeChatSession(operation: "select", value: string, historySeq?: number) {
+  async changeChatSession(operation: "select" | "delete", value: string, historySeq?: number) {
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
     const next = await this.api.changeChatSession(operation, value, endpoint);
     if (this.snapshot?.settings.endpoint !== endpoint || request !== this.sessionChange) return;
+    const keepCurrent = operation === "delete" && next.chatScene?.scene_id === this.snapshot.chatScene?.scene_id;
     this.applySnapshot(next);
-    this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
-      ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
-    this.chatHistoryScope = "current";
-    this.navigate("chat");
+    if (!keepCurrent) {
+      this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
+        ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
+      this.chatHistoryScope = !this.historyTarget && next.chatScene && next.chatScene.scene_id === next.chatSessions?.[0]?.scene_id
+        ? "all" : "current";
+      this.navigate("chat");
+    }
     this.postCurrentSession();
   }
   private postCurrentSession() {
@@ -707,8 +777,32 @@ export class AppModel extends Store {
     this.changed();
   }
   openPluginSettings() { this.beginSettingsRoute("plugins"); }
-  openAppSettings() { this.beginSettingsRoute("apps"); }
+  chatConnectorTarget?: import('../../../shared/home').HomeConnectorCatalogItem;
+  openAppSettings(target?: import('../../../shared/home').HomeConnectorCatalogItem) {
+    this.chatConnectorTarget = target;
+    this.beginSettingsRoute("apps");
+  }
   openWorkAgentSettings() { this.beginSettingsRoute("work-agents"); }
+  floatingComposerOpen = false;
+  async setFloatingComposer(enabled: boolean) {
+    if (!this.api.floatingComposer || this.floatingComposerOpen === enabled) return;
+    const source = this.chatSource;
+    this.floatingComposerOpen = enabled;
+    this.changed();
+    try {
+      const name = await this.api.floatingComposer(enabled);
+      if (!enabled || !this.floatingComposerOpen) return;
+      if (name && source && this.chatSource === source) {
+        this.post({ type: 'beings:floating-composer-open', name, revision: new URL(source).searchParams.get('revision') });
+      } else {
+        this.floatingComposerOpen = false;
+        this.changed();
+      }
+    } catch (error) {
+      this.floatingComposerOpen = false;
+      this.toast(error);
+    }
+  }
   openPortalSettings(configure = false) {
     if (configure) {
       this.connectionSettingsSection = 'portal';

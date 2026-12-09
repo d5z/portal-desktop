@@ -6,7 +6,8 @@ export const PLUGIN_SDK = String.raw`
   const command = document.currentScript.dataset.command || undefined;
   const slot = document.currentScript.dataset.slot || undefined;
   let sequence = 0;
-  const pending = new Map(), themes = new Set(), deltas = new Set(), unloads = new Set(), subscriptions = new Map();
+  const pending = new Map(), themes = new Set(), deltas = new Set(), unloads = new Set(), subscriptions = new Map(), workLocations = new Set();
+  let workLocation;
   const subscribe = (set, callback) => { if (typeof callback !== 'function') throw new Error('Expected a callback'); set.add(callback); return () => set.delete(callback); };
   addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
@@ -44,6 +45,12 @@ export const PLUGIN_SDK = String.raw`
   };
   addEventListener('click', openLink);
   addEventListener('auxclick', openLink);
+  async function workRequest(method, value) {
+    const { status, contentType, body } = await request(method, value);
+    if (status >= 200 && status < 300) return JSON.parse(body);
+    const detail = contentType?.includes('application/json') ? await new Response(body).json().then(value => value?.error, () => undefined) : body;
+    throw Object.assign(new Error(detail || body || ('事项请求失败（HTTP ' + status + '）')), { status, contentType, body });
+  }
   async function listen(topic, callback) {
     if (typeof callback !== 'function') throw new Error('Expected a callback');
     const id = ++sequence; subscriptions.set(id, callback);
@@ -54,6 +61,11 @@ export const PLUGIN_SDK = String.raw`
   addEventListener('message', event => {
     if (event.source !== parent || event.data?.channel !== channel) return;
     const message = event.data;
+    if (message.type === 'grove:work-location') {
+      workLocation = Object.freeze(message.location);
+      for (const callback of workLocations) { try { Promise.resolve(callback(workLocation)).catch(() => {}); } catch {} }
+      return;
+    }
     if (message.type === 'grove:event' && message.event === 'subscription') {
       const callback = subscriptions.get(message.data?.id);
       if (callback) { try { Promise.resolve(callback(message.data.event)).catch(() => {}); } catch {} }
@@ -74,7 +86,7 @@ export const PLUGIN_SDK = String.raw`
     message.error ? item.reject(new Error(message.error)) : item.resolve(message.value);
   });
   Object.defineProperty(window, 'grove', { value: Object.freeze({
-    apiVersion: 1, sdkVersion: '1.5.0', view, command, slot,
+    apiVersion: 1, sdkVersion: '1.9.0', view, command, slot,
     loadData: () => request('storage.load'),
     saveData: value => request('storage.save', value),
     updateData: value => request('storage.patch', value),
@@ -88,6 +100,43 @@ export const PLUGIN_SDK = String.raw`
       return response;
     } }),
     agent: Object.freeze({ snapshot: () => request('agent.snapshot'), mutate: input => request('agent.mutate', input), onChange: callback => listen('agent.changed', callback) }),
+    work: Object.freeze({
+      goals: Object.freeze({
+        list: () => workRequest('work.read', { resource: 'goals' }),
+        create: input => workRequest('work.goals.create', { body: { outcome: '', acceptanceCriteria: [], status: 'active', ...input } }),
+        update: (id, body) => workRequest('work.goals.update', { id, body })
+      }),
+      projects: Object.freeze({
+        list: () => workRequest('work.projects.list'),
+        linkGoal: (id, body) => workRequest('work.projects.linkGoal', { id, body })
+      }),
+      items: Object.freeze({
+        list: () => workRequest('work.read', { resource: 'items' }),
+        get: id => workRequest('work.items.get', { id }),
+        create: body => workRequest('work.items.create', { body }),
+        update: (id, body) => workRequest('work.items.update', { id, body })
+      }),
+      runs: Object.freeze({
+        start: (id, { requestId, executor, instruction }) => workRequest('work.runs.start', { id, body: { request_id: requestId, executor, instruction } }),
+        status: (id, requestId) => workRequest('work.runs.status', { id, requestId })
+      }),
+      automation: Object.freeze({ setWakeup: (id, wakeup) => workRequest('work.automation.setWakeup', { id, body: { wakeup } }) }),
+      deliveries: Object.freeze({ accept: (id, body) => workRequest('work.deliveries.accept', { id, body }) }),
+      attention: Object.freeze({ list: () => workRequest('work.read', { resource: 'attention' }) }),
+      results: Object.freeze({ list: ({ before } = {}) => workRequest('work.read', { resource: 'results', before }),
+        get: id => workRequest('work.results.get', { id }) }),
+      sessions: Object.freeze({ list: () => workRequest('work.sessions.list'), get: id => workRequest('work.sessions.get', { id }) }),
+      imports: Object.freeze({ list: () => workRequest('work.imports.list'), change: body => workRequest('work.imports.change', { body }) }),
+      openSource: ({ kind, id }) => workRequest('work.' + kind + 's.openSource', { id }),
+      previewFile: (id, fileId) => workRequest('work.deliveries.preview', { id, fileId }),
+      focus: location => request('work.focus', location),
+      onLocationChange: callback => {
+        const unsubscribe = subscribe(workLocations, callback);
+        if (workLocation) callback(workLocation);
+        return unsubscribe;
+      },
+      onChange: callback => listen('work.changed', callback)
+    }),
     workspace: Object.freeze({ getContext: () => request('workspace.context'), onContextChange: callback => listen('workspace.changed', callback) }),
     events: Object.freeze({ subscribe: listen }),
     town: Object.freeze({ query: query => request('town.query', query) }),

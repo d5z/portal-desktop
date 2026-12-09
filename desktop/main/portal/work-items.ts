@@ -74,11 +74,13 @@ export function workItemFields(input: unknown): WorkItemFields {
       typeof body.dueDate !== 'string' || (body.dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ||
         !Number.isFinite(Date.parse(body.dueDate)) || new Date(body.dueDate).toISOString().slice(0, 10) !== body.dueDate)) ||
       typeof body.parentId !== 'string') throw new AgentError('请检查工作标题、描述和属性。', 400);
-  if ((body.goal !== undefined && (typeof body.goal !== 'string' || Buffer.byteLength(body.goal) > 2000)) ||
-      (body.specification !== undefined && (typeof body.specification !== 'string' || Buffer.byteLength(body.specification) > 5000)) ||
-      (body.acceptanceCriteria !== undefined && (!Array.isArray(body.acceptanceCriteria) || body.acceptanceCriteria.length > 20 ||
-        !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400))))
-    throw new AgentError('请检查目标、规格和验收标准。', 400);
+  if (body.goal !== undefined && (typeof body.goal !== 'string' || Buffer.byteLength(body.goal) > 2000))
+    throw new AgentError('goal 必须是字符串，最多 2000 字节。', 400);
+  if (body.specification !== undefined && (typeof body.specification !== 'string' || Buffer.byteLength(body.specification) > 5000))
+    throw new AgentError('specification 必须是字符串，最多 5000 字节。', 400);
+  if (body.acceptanceCriteria !== undefined && (!Array.isArray(body.acceptanceCriteria) || body.acceptanceCriteria.length > 20 ||
+      !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400)))
+    throw new AgentError('acceptanceCriteria 必须是字符串数组，最多 20 项，每项最多 400 字节。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
     ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),

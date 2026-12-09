@@ -1,9 +1,10 @@
 import type { SceneSummary } from "./client-commands";
 import { messageScene } from "../models/scenes";
+import type { ChatConnectorRecord } from '../../../shared/chat-connectors';
 
 // Store and restore all scenes together; only network pages have a display preference.
 // Changing the visible scope never changes the cache cursor.
-// Only server-confirmed history is stored; stream/tool state is not a backup.
+// Store confirmed messages and the local Connector summaries that belong to them.
 export interface HistoryMessage {
   seq: number;
   role: string;
@@ -13,6 +14,8 @@ export interface HistoryMessage {
   type?: string;
   scene_id?: string;
   scene_label?: string;
+  connectorRecords?: ChatConnectorRecord[];
+  proactive?: boolean;
 }
 
 /** A history page is an upsert, never a replacement for the local transcript. */
@@ -20,6 +23,8 @@ export function mergeHistoryRow(previous: HistoryMessage | undefined, incoming: 
   // An empty snapshot is not a deletion: retain the last readable copy.
   const row: HistoryMessage = { seq: Number(incoming.seq), role: incoming.role,
     content: incoming.content.trim() ? incoming.content : previous?.content || incoming.content };
+  const proactive = incoming.proactive ?? previous?.proactive;
+  if (typeof proactive === "boolean") row.proactive = proactive;
   for (const key of ["at", "from", "type", "scene_id", "scene_label"] as const) {
     const value = key === "scene_label" ? messageScene(incoming).sceneLabel : incoming[key];
     // Older servers and partial snapshots can omit scene metadata. Do not move
@@ -27,10 +32,11 @@ export function mergeHistoryRow(previous: HistoryMessage | undefined, incoming: 
     if (typeof value === "string" && value) row[key] = value;
     else if (previous?.[key]) row[key] = previous[key];
   }
+  if (previous?.connectorRecords) row.connectorRecords = previous.connectorRecords;
   return row;
 }
 
-export function normalizeHistoryRows(messages: unknown): HistoryMessage[] {
+export function normalizeHistoryRows(messages: unknown, includeLocalRecords = false): HistoryMessage[] {
   const rows = new Map<number, HistoryMessage>();
   if (!Array.isArray(messages)) return [];
   for (const message of messages) {
@@ -41,6 +47,7 @@ export function normalizeHistoryRows(messages: unknown): HistoryMessage[] {
       : message.from === "system" || message.type === "marker" ? "system" : null;
     if (!role) continue;
     const row = mergeHistoryRow(rows.get(Number(message.seq)), { ...message, role });
+    if (includeLocalRecords && message.connectorRecords) row.connectorRecords = message.connectorRecords;
     rows.set(row.seq, row);
   }
   return [...rows.values()].sort((a, b) => a.seq - b.seq);
@@ -277,6 +284,24 @@ export class HistoryCache {
       await done;
     } catch {
       // Private browsing/quota errors must not break chat or advance a disk cursor.
+    }
+  }
+
+  async rememberConnectorRecord(message: HistoryMessage, record: ChatConnectorRecord) {
+    try {
+      const db = await this.open();
+      if (!db || this.closed) return;
+      const tx = db.transaction('messages', 'readwrite');
+      const store = tx.objectStore('messages');
+      const request = store.get(message.seq);
+      request.onsuccess = () => {
+        const row = (request.result as HistoryMessage | undefined) ?? message;
+        const records = row.connectorRecords ?? [];
+        store.put({ ...row, connectorRecords: [...records.filter(item => item.key !== record.key), record] });
+      };
+      await transactionDone(tx);
+    } catch {
+      // A local storage failure cannot interrupt the live card or the reply.
     }
   }
 
