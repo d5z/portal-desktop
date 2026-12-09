@@ -118,18 +118,23 @@ export function chatConnectorAction(value: unknown): ChatConnectorAction | undef
   };
 }
 
-export function connectorToolResult(name: string, results: readonly unknown[], text: string, failed = false): ChatConnectorAction | undefined {
+export function connectorToolResult(name: string, results: readonly unknown[], text: string | readonly string[], failed = false): ChatConnectorAction | undefined {
   const payloads = results.map(object);
   const unified = (kind: string) => payloads.map(payload => object(payload._connector_action_v1))
     .find(action => action.kind === kind)?.reference;
   // Heart can retain only the first 120 characters of the Home tool result.
-  const legacy = (field: string) => payloads.find(payload => typeof payload[field] === 'string')?.[field] ??
-    new RegExp(`^\\s*\\{\\s*"${field}"\\s*:\\s*"([^"]+)"`).exec(text)?.[1];
+  const legacy = (field: string) => {
+    const prefix = new RegExp(`^\\s*\\{\\s*"${field}"\\s*:\\s*"([^"]+)"`);
+    const sources = typeof text === 'string' ? [text] : text;
+    return payloads.find(payload => typeof payload[field] === 'string')?.[field] ??
+      sources.map(source => prefix.exec(source)?.[1]).find(value => value !== undefined);
+  };
   const reauthorization = reauthorizationReference(unified('reauthorize')) ?? reauthorizationReference(legacy('_reauthorization_v1'));
   if (reauthorization || failed) return reauthorization;
   if (name === 'kit_market_search') {
-    const reference = unified('connect') ?? legacy('_connection_v1');
-    const releaseId = typeof reference === 'string' ? connection.exec(reference)?.[1] : undefined;
+    const releaseId = [unified('connect'), legacy('_connection_v1')]
+      .map(reference => typeof reference === 'string' ? connection.exec(reference)?.[1] : undefined)
+      .find(value => value !== undefined);
     if (releaseId) return { kind: 'connect', releaseId: releaseId.toLowerCase() };
   }
   if (name === 'kit_prepare_tool_enablement' || name === 'kit_search_tools') {
