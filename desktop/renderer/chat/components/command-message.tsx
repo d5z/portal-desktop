@@ -1,4 +1,4 @@
-import { Fragment, memo, type ComponentProps } from 'react';
+import { memo, type ComponentProps } from 'react';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { composerCommands, parseComposerCommands } from '../models/composer-commands';
 import { stripClientMessageContext } from '../services/local-file-context';
@@ -7,13 +7,16 @@ import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 function commandContent(text: string) {
   const clean = stripClientMessageContext(text);
   const parsed = parseComposerCommands(clean);
-  const labels = parsed.commands.length ? parsed.commands.map(id => {
-    const command = composerCommands.find(command => command.id === id)!;
-    return <Fragment key={id}><span className="composer-command-token message-command-token" data-command={id}
-      title={`/${id}`} aria-label={`${command.label} (/${id})`}>
-      <ComposerMenuIcon kind={id}/><span>{command.label}</span>
-    </span>{' '}</Fragment>;
-  }) : undefined;
+  const labels = parsed.commands.length ? (
+    <span className="message-command-labels" data-with-body={!!parsed.rest.trim() || undefined}>
+      {parsed.commands.map(id => {
+        const command = composerCommands.find(command => command.id === id)!;
+        return <span key={id} className="message-command-token" data-command={id} title={`/${id}`}>
+          <ComposerMenuIcon chat kind={id} /><span>{command.label}</span>
+        </span>;
+      })}
+    </span>
+  ) : undefined;
   return { labels, text: labels ? parsed.rest : clean };
 }
 
