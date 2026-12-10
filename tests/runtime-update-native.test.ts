@@ -70,7 +70,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
     const { pid } = JSON.parse(await readFile(path.join(directory, '.portal-ready.json'), 'utf8'));
     expect(pid).toBeGreaterThan(0);
     const executable = (await command('/bin/ps', ['-p', String(pid), '-o', 'comm='])).trim();
-    expect(await realpath(executable)).toBe(await realpath(outcome === 'updated' ? binary : background.macExecutable));
+    expect(await realpath(executable)).toBe(await realpath(background.macExecutable));
     if (outcome === 'rollback') {
       expect(background.installedService).toEqual(old);
       const environment = await command('/bin/ps', ['eww', '-p', String(pid), '-o', 'command=']);

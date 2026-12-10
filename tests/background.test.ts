@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { BackgroundPortal, launchAgent, unixRunner, windowsRunner, type Command } from '../desktop/main/portal/background';
@@ -121,6 +121,11 @@ it.skipIf(process.platform === 'win32').each([true, false])('restores a legacy r
   await f.service.enable(f.settings, f.connection);
   const previous = { ...f.service.installedService! };
   delete previous.binary;
+  // Reproduce the old script too: clearing the manifest alone leaves a modern runner.
+  const oldEngine = path.join(previous.root, 'heart-portal');
+  const runner = path.join(previous.root, 'run.sh');
+  const oldScript = `#!/bin/sh\nexport PORTAL_CONNECT_LINK="$(cat '${path.join(previous.root, 'connection.url')}')"\nexec '${oldEngine}' --config '${previous.configPath}'\n`;
+  await writeFile(runner, oldScript);
   await f.service.setService(previous);
   if (!enabled) await f.service.disable();
   const manifest = path.join(f.root, 'profile', 'portal-service.json');
@@ -135,6 +140,11 @@ it.skipIf(process.platform === 'win32').each([true, false])('restores a legacy r
   expect(f.service.installedService).toEqual(previous);
   expect(JSON.parse(await readFile(manifest, 'utf8'))).toEqual(previous);
   expect(await readFile(previous.file)).toEqual(plist);
+  if (enabled) {
+    const script = await readFile(runner, 'utf8');
+    expect(script).toContain(`exec '${f.service.macExecutable}' --config '${previous.configPath}'`);
+    expect(script).not.toContain(`exec '${oldEngine}'`);
+  }
   expect(await f.service.refresh()).toMatchObject({ enabled, running: enabled });
 });
 it.skipIf(process.platform === 'win32')('keeps the macOS executable path across configuration changes and migrates a saved UUID runner', async () => {
@@ -319,6 +329,8 @@ it('replaces a stale or missing background engine at the same source path before
   await f.service.enable(settings, f.connection);
   expect(f.service.installedService!.root).not.toBe(updated);
   expect(await readFile(path.join(f.service.installedService!.root, 'heart-portal'), 'utf8')).toBe('new-engine');
+  expect(f.service.installedService!.rollback?.root).toBe(original);
+  expect(await readFile(path.join(original, 'heart-portal'), 'utf8')).toBe('old-engine');
 });
 
 it('refreshes a service when only its bundled interpreters change and reuses the shared runtime', async () => {
@@ -326,7 +338,7 @@ it('refreshes a service when only its bundled interpreters change and reuses the
   const source = path.join(f.root, 'portal-runtime');
   await mkdir(path.join(source, 'python'), { recursive: true });
   await mkdir(path.join(source, 'node'), { recursive: true });
-  for (const id of ['a'.repeat(64), 'b'.repeat(64)]) {
+  for (const id of ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)]) {
     await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { version: '3', path: 'python/interpreter' }, node: { version: '24', path: 'node/interpreter' } }));
     await writeFile(path.join(source, 'interpreter'), id);
     await writeFile(path.join(source, 'python/interpreter'), id, { mode: 0o755 });
@@ -342,4 +354,10 @@ it('refreshes a service when only its bundled interpreters change and reuses the
     await f.service.enable(f.settings, f.connection);
     expect(f.service.installedService!.root).toBe(current);
   }
+  const runtimes = path.join(f.root, 'profile', 'portal-runtimes');
+  expect((await readdir(runtimes)).sort()).toEqual(['b'.repeat(64), 'c'.repeat(64)]);
+  const current = f.service.installedService!;
+  expect(current.rollback?.runtimeId).toBe('b'.repeat(64));
+  expect(await readFile(path.join(current.rollback!.environment!.HEART_PORTAL_RUNTIME_DIR, 'python/interpreter'), 'utf8')).toBe('b'.repeat(64));
+  expect((await readdir(f.service.runtimeDirectory, { withFileTypes: true })).filter(entry => entry.isDirectory())).toHaveLength(2);
 });

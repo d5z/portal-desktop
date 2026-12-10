@@ -11,7 +11,7 @@ import { ChatProxy } from '../chat/proxy';
 import { verifyBeingConnection } from '../chat/ready';
 import { ClientInstall } from '../updates/client-install';
 import { loadRuntimeBundle, RuntimeRollbackError, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
-import { atomic, BackgroundPortal } from './background';
+import { atomic, BackgroundPortal, portalBinaryName } from './background';
 import { ExternalPortalObserver } from './external';
 import { OrphanPortalRecovery } from './orphan';
 import { readSubagentConfig, setSubagentEnabled, saveSubagentPreferences, syncSubagentModel } from './subagent-setup';
@@ -32,7 +32,13 @@ export async function createPortalController(options: {
   let recoveryBlocked = false;
   const clientInstall = new ClientInstall(directory, background);
   let installIntent = await clientInstall.read();
-  const finishClientInstall = async () => { await clientInstall.finish(); installIntent = null; };
+  const finishClientInstall = async () => {
+    await clientInstall.finish();
+    installIntent = null;
+    if (process.platform === 'darwin' && background.installedService) {
+      await background.pruneServices(background.installedService, null, store.settings);
+    }
+  };
   // Only a failed runtime rollback blocks mutations. A pending client install
   // can be superseded safely even when Portal startup or Being is unavailable.
   const recoverRuntime = async () => {
@@ -130,7 +136,7 @@ export async function createPortalController(options: {
     }
     if (store.settings.backgroundEnabled) {
       await portal.stop();
-      await background.enable(store.settings, store.connection, restart || subagentChanged);
+      await background.enable(store.settings, store.connection, restart || subagentChanged, installIntent?.services.map(item => item.service));
       await publishBackground();
     } else {
       if (background.state.enabled) await background.disable();
@@ -328,7 +334,7 @@ export async function createPortalController(options: {
           // preserved engine, not that bundle, for a foreground-only client.
           const settings = service ? {
             ...store.settings,
-            portalBinary: await background.prepareExecutable(service),
+            portalBinary: path.join(service.root, portalBinaryName()),
             portalConfigPath: service.configPath
           } : store.settings;
           const runtime = service?.environment?.HEART_PORTAL_RUNTIME_DIR;

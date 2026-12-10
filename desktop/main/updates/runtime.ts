@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { BackgroundPortal, atomic, fingerprint, portalBinaryName, unixRunner, windowsRunner, type Service } from '../portal/background';
+import { BackgroundPortal, atomic, contentHash, fingerprint, portalBinaryName, unixRunner, windowsRunner, type Service } from '../portal/background';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
 import { portalConfig } from '../portal/supervisor';
-import { ensurePortalRuntime, portalRuntimeId } from '../portal/task-runtime';
+import { ensurePortalRuntime, installedPortalRuntime, portalRuntimeId } from '../portal/task-runtime';
 import { parse as parseToml } from 'smol-toml';
 import type { InstallIntent } from './client-install';
 
@@ -59,10 +59,10 @@ export class RuntimeUpdater {
     if (transaction.external?.some(s => s.kind !== 'portable' || !s.binary || !path.isAbsolute(s.root) || !path.isAbsolute(s.binary))) throw new Error('独立 Portal 恢复记录无效。');
     transaction.enabled = installIntent?.services.find(item => item.service.root === transaction.previous.root &&
       item.service.label === transaction.previous.label)?.enabled ?? transaction.enabled;
-    await this.restore(transaction);
+    await this.restore(transaction, installIntent?.services.map(item => item.service));
     return true;
   }
-  private async restore(t: Journal) {
+  private async restore(t: Journal, pendingInstall?: Service[]) {
     // Never start the old engine until the candidate's entire service is stopped.
     await this.background.unload(t.candidate);
     if (t.previous.existing || t.previous.kind === 'portable') {
@@ -82,20 +82,26 @@ export class RuntimeUpdater {
     await this.background.setService(t.previous);
     await rm(this.journal);
     // Keep files until recovery is committed; never delete the original config.
-    await rm(t.candidate.root, { recursive: true, force: true });
+    await this.background.discardCandidate(t.candidate, t.previous, pendingInstall);
   }
   async sync(binary: string, bundle: RuntimeBundle, settings: Settings, connection: Connection, installIntent?: InstallIntent | null): Promise<RuntimeUpdateResult> {
     const previous = this.background.installedService;
     if (!previous || previous.existing || previous.kind === 'portable') return { phase: 'skipped', message: '尚未安装客户端管理的后台服务。' };
-    if (digest(await readFile(binary)) !== bundle.sha256) throw new Error('Portal 文件校验失败，旧服务未修改。');
-    const runtime = bundle.taskRuntimeId ? await ensurePortalRuntime(binary, this.directory, bundle.taskRuntimeId) : undefined;
+    const sourceBytes = await readFile(binary);
+    if (digest(sourceBytes) !== bundle.sha256) throw new Error('Portal 文件校验失败，旧服务未修改。');
+    const runtime = bundle.taskRuntimeId ? installedPortalRuntime(this.directory, bundle.taskRuntimeId) : undefined;
     // A client release owns one tested engine/runner pair. Preserve the user's
     // configuration, but always activate the binary covered by this manifest.
-    if (previous.bundleId === bundle.id && (this.platform !== 'darwin' || previous.binary === this.background.macExecutable)) {
-      const installed = await readFile(path.join(previous.root, portalBinaryName(this.platform)))
+    const previousBinary = path.join(previous.root, portalBinaryName(this.platform));
+    if (previous.bundleId === bundle.id && this.background.usesManagedLayout(previous)) {
+      const installed = await readFile(previousBinary)
         .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (installed && digest(installed) === bundle.sha256 && previous.runtimeId === bundle.taskRuntimeId &&
-          (!runtime || previous.environment?.HEART_PORTAL_RUNTIME_DIR === runtime)) return { phase: 'current', message: '客户端、Portal 与守护程序已同步。', portalVersion: bundle.portalVersion };
+          (!runtime || previous.environment?.HEART_PORTAL_RUNTIME_DIR === runtime)) {
+        if (bundle.taskRuntimeId) await ensurePortalRuntime(binary, this.directory, bundle.taskRuntimeId);
+        if (this.platform === 'darwin') await this.background.pruneServices(previous, null, settings, installIntent?.services.map(item => item.service));
+        return { phase: 'current', message: '客户端、Portal 与守护程序已同步。', portalVersion: bundle.portalVersion };
+      }
     }
     let config = settings.portalConfigPath || previous.configPath || path.join(previous.root, 'portal.toml');
     // Missing ownership metadata is not proof that a legacy TOML is disposable.
@@ -116,25 +122,33 @@ export class RuntimeUpdater {
     const environment: Record<string, string> = { ...previous.environment, HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'), ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}) };
     if (!runtime) delete environment.HEART_PORTAL_RUNTIME_DIR;
     const candidate: Service = { label: previous.label, file: previous.file, root, existing: false, beingEndpoint: previous.beingEndpoint,
-      ...(this.platform === 'darwin' ? { binary: this.background.macExecutable } : {}),
+      ...await this.background.macRegistration(previous, sourceBytes, previous.bundleId === bundle.id ? bundle.sha256 : undefined),
       name: settings.portalName, environment, bundleId: bundle.id, runtimeId: bundle.taskRuntimeId, configPath: config, generatedConfig: Boolean(generatedConfig), cwd: settings.workspace,
-      fingerprint: fingerprint({ ...settings, portalConfigPath: generatedConfig ? undefined : config }, connection) };
+      fingerprint: fingerprint({ ...settings, portalConfigPath: config }, connection) };
     await mkdir(root, { recursive: true, mode: 0o700 });
     try {
-      if (generatedConfig) await atomic(config, portalConfig(settings));
-      const target = path.join(root, portalBinaryName(this.platform));
-      await copyFile(binary, target); await chmod(target, 0o700);
-      if (digest(await readFile(target)) !== bundle.sha256) throw new Error('暂存 Portal 校验失败。');
+      if (bundle.taskRuntimeId) await ensurePortalRuntime(binary, this.directory, bundle.taskRuntimeId);
+      if (generatedConfig) {
+        const contents = portalConfig(settings);
+        await atomic(config, contents);
+        if (this.platform === 'darwin') candidate.generatedConfigHash = contentHash(contents);
+      }
       // Preserve stored credentials exactly for already-owned services.
       await copyFile(path.join(previous.root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'), path.join(root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'));
       const launchSettings = { ...settings, portalConfigPath: config };
       await atomic(path.join(root, this.platform === 'win32' ? 'run.ps1' : 'run.sh'), this.platform === 'win32'
         ? '\ufeff' + windowsRunner(root, config, launchSettings, candidate.environment) : unixRunner(root, config, launchSettings, this.background.macExecutable, candidate.environment));
+      const target = path.join(root, portalBinaryName(this.platform));
+      await copyFile(binary, target); await chmod(target, 0o700);
+      if (digest(await readFile(target)) !== bundle.sha256) throw new Error('暂存 Portal 校验失败。');
       await atomic(path.join(root, 'runtime-bundle.json'), JSON.stringify(bundle));
       const transaction: Journal = { schema: 1, previous, candidate, enabled: wasEnabled,
         ...(this.platform === 'darwin' ? { previousPlist: await readFile(previous.file, 'utf8') } : {}) };
       await atomic(this.journal, JSON.stringify(transaction));
-    } catch (error) { await rm(root, { recursive: true, force: true }); throw error; }
+    } catch (error) {
+      await this.background.discardCandidate(candidate, previous, installIntent?.services.map(item => item.service), settings);
+      throw error;
+    }
     try {
       await this.background.unload(previous);
       await this.background.installRegistration(candidate);
@@ -142,15 +156,12 @@ export class RuntimeUpdater {
       await this.background.setService(candidate);
       await this.ready(candidate);
       await rm(this.journal);
-      await rm(path.join(previous.root, 'portal-runtime'), { recursive: true, force: true });
-      if (previous.runtimeId && previous.runtimeId !== candidate.runtimeId) {
-        await rm(path.join(this.directory, 'portal-runtimes', previous.runtimeId), { recursive: true, force: true });
-      }
-      return { phase: 'updated', message: '旧 Portal 和守护已停止，已按原配置启动当前引擎与新守护。', portalVersion: bundle.portalVersion };
     } catch (error) {
       try { await this.recover(installIntent); }
       catch (recovery) { throw new Error(`升级失败且恢复未完成；下次启动将重试恢复。${String(recovery)}`); }
       throw new RuntimeRollbackError(`Portal 更新失败，已恢复旧服务：${String(error)}`);
     }
+    await this.background.pruneServices(candidate, previous, settings, installIntent?.services.map(item => item.service));
+    return { phase: 'updated', message: '旧 Portal 和守护已停止，已按原配置启动当前引擎与新守护。', portalVersion: bundle.portalVersion };
   }
 }
