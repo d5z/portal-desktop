@@ -47,7 +47,8 @@
   --work-subtle-surface: var(--work-sidebar-surface);
   --work-divider: color-mix(in srgb, var(--line) 68%, var(--bg));
   --work-popover-surface: var(--bg);
-  --work-popover-shadow: 0 8px 28px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 33%)),
+  --work-popover-shadow:
+    0 8px 28px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 33%)),
     0 2px 6px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 20%));
   --work-action-state-mix: var(--bg);
   --work-action-hover: color-mix(in srgb, var(--accent) 88%, var(--work-action-state-mix));
@@ -56,7 +57,9 @@
   --work-link: var(--accent);
   --work-reading-width: 760px;
   --work-reading-font: var(--chat-reading-font, var(--font-sans));
-  --work-reading-size: calc(var(--font-md) + var(--reading-size, var(--font-body)) - var(--font-body));
+  --work-reading-size: calc(
+    var(--font-md) + var(--reading-size, var(--font-body)) - var(--font-body)
+  );
   --work-reading-leading: calc(var(--work-reading-size) * var(--lh-body));
   --work-running: light-dark(#8f610f, #e9b66b);
   --work-review: light-dark(#515ca3, #b1b9f2);
@@ -138,7 +141,9 @@
   line-height: 18px;
   white-space: nowrap;
   user-select: none;
-  transition: background-color 100ms ease-out, border-color 100ms ease-out;
+  transition:
+    background-color 100ms ease-out,
+    border-color 100ms ease-out;
 
   &:hover:enabled {
     background: var(--hover);
@@ -3344,6 +3349,7 @@ details[open] > .detailDisclosure > svg:last-child {
   > section:not([data-work-board]) {
     margin-block: 18px;
   }
+
   container-type: inline-size;
 }
 

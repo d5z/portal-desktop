@@ -1,6 +1,6 @@
 .row {
   display: grid;
-  grid-template-columns: var(--task-priority, 0px) 26px minmax(92px, 1fr) fit-content(60%) 24px;
+  grid-template-columns: var(--task-priority, 0) 26px minmax(92px, 1fr) fit-content(60%) 24px;
   min-block-size: 40px;
   min-inline-size: 0;
   box-sizing: border-box;
@@ -128,7 +128,7 @@
     block-size: 6px;
     flex: none;
     border-radius: 50%;
-    background: currentColor;
+    background: currentcolor;
     content: '';
   }
 
@@ -212,7 +212,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.entry[data-col-priority] { --task-priority: 16px; }
+.entry[data-col-priority] {
+  --task-priority: 16px;
+}
 
 @container (max-width: 475px) {
   .row {
@@ -353,6 +355,5 @@
       flex-wrap: wrap;
       gap: 6px;
     }
-
   }
 }

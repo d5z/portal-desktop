@@ -58,7 +58,11 @@
     var(--work-popover-preferred-start),
     calc(var(--work-popover-end, calc(100vw - 8px)) - var(--work-popover-size))
   );
-  --work-popover-origin-x: clamp(0px, calc(var(--work-popover-trigger-center, 8px) - var(--work-popover-left)), 100%);
+  --work-popover-origin-x: clamp(
+    0px,
+    calc(var(--work-popover-trigger-center, 8px) - var(--work-popover-left)),
+    100%
+  );
 
   top: var(--work-popover-edge, 8px);
   left: var(--work-popover-left);
@@ -66,7 +70,9 @@
   max-height: min(360px, var(--work-popover-available, calc(100dvh - 16px)));
 
   &[data-align='end'] {
-    --work-popover-preferred-start: calc(var(--work-popover-trigger-end, calc(100vw - 8px)) - var(--work-popover-size));
+    --work-popover-preferred-start: calc(
+      var(--work-popover-trigger-end, calc(100vw - 8px)) - var(--work-popover-size)
+    );
   }
   &[data-side='top'] {
     top: auto;
@@ -209,7 +215,10 @@
 }
 
 .list[data-icons] .option {
-  grid-template-columns: var(--work-choice-icon-track) minmax(0, 1fr) minmax(var(--work-choice-tail-track), auto);
+  grid-template-columns: var(--work-choice-icon-track) minmax(0, 1fr) minmax(
+      var(--work-choice-tail-track),
+      auto
+    );
 }
 
 .option:not([data-danger]) + .option[data-danger] {
@@ -225,7 +234,9 @@
   }
 }
 
-:global(:root:not([data-pointer-focus])) .choices:has(:focus-visible) .option[data-active]:not([aria-disabled='true']) {
+:global(:root:not([data-pointer-focus]))
+  .choices:has(:focus-visible)
+  .option[data-active]:not([aria-disabled='true']) {
   outline: 2px solid var(--work-focus);
   outline-offset: -2px;
 }
