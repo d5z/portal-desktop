@@ -121,7 +121,7 @@
   padding-inline: 6px;
   border: 1px solid var(--work-divider);
   border-radius: 999px;
-  color: var(--work-review);
+  color: var(--work-running);
 
   &::before {
     inline-size: 6px;
@@ -130,10 +130,6 @@
     border-radius: 50%;
     background: currentColor;
     content: '';
-  }
-
-  &[data-signal='question'] {
-    color: var(--work-running);
   }
 
   &[data-signal='blocked'] {

@@ -90,7 +90,13 @@ export async function runWorkTaskViews({ page }) {
   await toolbar.getByRole('button', { name: '筛选', exact: true }).click();
   const filter = page.getByRole('dialog', { name: '筛选任务', exact: true });
   await filter.getByRole('option', { name: '标签', exact: true }).click();
-  await filter.getByRole('option', { name: '生活', exact: true }).click();
+  const labelChoices = page.getByRole('dialog', { name: '标签条件', exact: true });
+  await labelChoices.getByRole('option', { name: '生活', exact: true }).click();
+  assert.equal(await labelChoices.getByRole('button', { name: /返回/ }).count(), 0);
+  assert.equal(await filter.getAttribute('data-menu-popover-motion'), '');
+  await page.keyboard.press('Escape');
+  await labelChoices.waitFor({ state: 'hidden' });
+  assert(await filter.isVisible());
   await page.keyboard.press('Escape');
   await task(list, appointment.id).waitFor();
   assert.equal(await list.locator('[data-work-item]:visible').count(), 1);
@@ -114,6 +120,17 @@ export async function runWorkTaskViews({ page }) {
   await task(board, appointment.id).waitFor();
   assert.equal(await board.locator('[data-work-item]:visible').count(), 1);
   await capture('02-saved-board');
+  await page.setViewportSize({ width: 920, height: 640 });
+  await task(board, appointment.id).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: '任务操作', exact: true });
+  await menu.getByRole('menuitem', { name: '删除任务', exact: true }).waitFor();
+  assert(await menu.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return node.hasAttribute('data-menu-popover-motion') && node.scrollHeight <= node.clientHeight + 1 &&
+      rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  }));
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openSaved();
   await saved.getByRole('button', { name: '删除视图', exact: true }).click();
   await favorite.waitFor({ state: 'hidden' });

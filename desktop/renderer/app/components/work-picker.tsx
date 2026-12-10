@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import { dropdownMenuPopover } from '../../shared/components/animate-ui/dropdown-menu-motion';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import styles from './work-picker.module.scss';
 
@@ -74,21 +75,25 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
       document.removeEventListener('scroll', reposition, true);
     };
   }, [open]);
-  return <div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} data-align={align} data-placement={placement}
+  return <div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} data-align={align} data-placement={placement} {...dropdownMenuPopover}
     style={width ? { '--work-picker-width': `${width}px` } as ComponentProps<'div'>['style'] : undefined}
     className={[styles.surface, styles.popover, className].filter(Boolean).join(' ')} onClick={onClick}
     onBeforeToggle={event => {
-      if (event.target !== event.currentTarget || event.newState !== 'open') return;
+      if (event.target !== event.currentTarget) return;
+      if (event.newState !== 'open') { dropdownMenuPopover.onBeforeToggle(event); return; }
       const source = (event.nativeEvent as ToggleEvent & { source?: Element }).source ?? document.activeElement;
       opener.current = source instanceof HTMLElement ? source : null;
       if (opener.current) placeWorkPopover(event.currentTarget, opener.current);
+      dropdownMenuPopover.onBeforeToggle(event);
     }}
     onKeyDown={event => {
       if (event.defaultPrevented || event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.hidePopover();
-      (opener.current?.isConnected ? opener.current : fallbackFocus?.())?.focus({ preventScroll: true });
+      const source = opener.current;
+      if (source?.isConnected) source.focus({ preventScroll: true });
+      if (!source || document.activeElement !== source) fallbackFocus?.()?.focus({ preventScroll: true });
     }}
     onToggle={event => {
       if (event.target !== event.currentTarget) return;

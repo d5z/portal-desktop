@@ -152,24 +152,12 @@
   color: var(--secondary);
 }
 
-.filterHeading,
 .savedStatus,
 .saveViewForm {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 6px;
-}
-
-.filterHeading {
-  min-height: 32px;
-  padding: 0 4px 2px;
-  border-bottom: 1px solid var(--work-divider);
-}
-
-.filterHeading > strong {
-  font-size: var(--font-xs);
-  font-weight: 550;
 }
 
 .menuHeading {
@@ -181,6 +169,7 @@
   font-size: var(--font-sm);
 
   strong { font-weight: 550; }
+  small { color: var(--secondary); }
 }
 
 .filterMenu {
@@ -194,52 +183,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
-  &.filterExpanded:popover-open {
-    grid-template-columns: minmax(0, 234fr) minmax(0, 248fr);
-    gap: 6px;
-    overflow: visible;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    pointer-events: none;
-  }
-}
-
-.filterRoot, .filterBranch {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.filterExpanded :is(.filterRoot, .filterBranch) {
-  align-self: start;
-  max-height: var(--work-popover-available);
-  box-sizing: border-box;
-  overflow: auto;
-  padding: 5px;
-  border: 1px solid var(--work-divider);
-  border-radius: var(--radius-lg);
-  background: var(--work-popover-surface);
-  box-shadow: var(--popover-shadow);
-  pointer-events: auto;
-}
-
-.filterBranch {
-  grid-area: 1 / 1;
-  margin-block-start: var(--work-filter-branch-offset, 0);
-}
-
-@container (max-width: 555px) {
-  .filterMenu.filterExpanded:popover-open {
-    --work-popover-size: min(248px, calc(var(--work-popover-end) - var(--work-popover-start)));
-
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .filterExpanded .filterRoot { display: none; }
-  .filterExpanded .filterBranch { margin-block-start: 0; }
 }
 
 .filterFooter {
@@ -257,12 +200,6 @@
   > button:only-child { margin-inline-start: auto; }
   > button:disabled { opacity: 0.55; }
 }
-.filterHeading > small {
-  margin-inline-start: auto;
-  color: var(--secondary);
-  font-size: var(--font-xs);
-}
-
 .displayMenu {
   --work-popover-padding: 8px;
   --work-popover-height: 480px;

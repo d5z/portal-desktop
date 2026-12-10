@@ -1793,8 +1793,14 @@ workTest: try {
   await page.getByText('已同步 2 个会话，可在所属项目中查看。',{exact:true}).waitFor();
   await openWork();
   await openSidebar();
-  await projectNav.getByRole('button',{name:'展开 Codex Product 的任务',exact:true}).click();
-  const importedTask=projectNav.getByRole('button',{name:/长会话性能检查.*已完成.*执行会话/});
+  const projectSearch = sidebar.getByRole('searchbox', { name: '查找项目、任务或分支' });
+  if (!await projectSearch.isVisible()) {
+    await sidebar.getByRole('button', { name: '事项侧栏操作', exact: true }).click();
+    await sidebar.getByRole('button', { name: '查找项目或任务', exact: true }).click();
+  }
+  await projectSearch.fill('长会话性能检查');
+  const importedTask = sidebar.getByRole('navigation', { name: '项目与任务搜索结果' })
+    .getByRole('button', { name: '长会话性能检查', exact: true });
   await importedTask.click({button:'right'});
   await page.getByRole('menu',{name:'会话操作',exact:true}).getByRole('menuitem',{name:'删除任务',exact:true}).click();
   const deleteImported=page.getByRole('dialog',{name:'删除任务？',exact:true});
@@ -3226,7 +3232,6 @@ workTest: try {
   await d5GroupToggle.press('Enter');
   await d5List.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
   await openSidebar();
-  const projectToggle=sidebar.getByRole('button',{name:'展开 D5 官网 的任务',exact:true});
   const filterProjects=sidebar.getByRole('searchbox',{name:'查找项目、任务或分支'});
   assert.equal(await filterProjects.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
   await filterProjects.fill('整理案例展示');
@@ -3236,22 +3241,10 @@ workTest: try {
   await sidebar.getByText('没有匹配的项目或任务',{exact:true}).waitFor();
   await sidebar.getByRole('button',{name:'清除搜索',exact:true}).click();
   assert(await filterProjects.evaluate(input=>document.activeElement===input));
-  const d5Sidebar=sidebar.getByRole('button',{name:'D5 官网',exact:true}).locator('..').locator('..');
-  const attention=d5Sidebar.getByRole('button',{name:'1 项需关注'});
-  await attention.click();
-  await d5Sidebar.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
-  assert.equal(await d5Sidebar.getByRole('button',{name:/制作 D5 首页/}).count(),0);
-  await attention.click();
-  await projectToggle.click();
-  await sidebar.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
-  await page.clock.runFor(200);
+  const d5Sidebar = sidebar.getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: 'D5 官网', exact: true });
+  assert.equal(await sidebar.getByRole('navigation', { name: '项目列表' }).locator('[aria-expanded], [data-work-tree-item]').count(), 0);
   await page.screenshot({path:path.join(output,'d5-project-list.png')});
-  await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await d5Sidebar.locator('[aria-expanded="true"] svg').evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
-  assert.equal(await d5Sidebar.getByRole('list').locator('..').evaluate(el=>getComputedStyle(el).animationName),'none');
-  await page.emulateMedia({reducedMotion:null});
-  await sidebar.getByRole('button',{name:'收起 D5 官网 的任务',exact:true}).click();
-  await manager.getByLabel('筛选项目').selectOption(d5.id);
+  await d5Sidebar.click();
   assert.equal(await taskList.locator('[data-work-item]').count(),3);
   await taskList.getByRole('region',{name:'已阻塞',exact:true}).locator('[data-work-item="'+cases.id+'"]').waitFor();
   await command('automate',{item_id:download.id,wakeup:{kind:'task_done',itemId:home.id,enabled:true,executor:'internal',instruction:'首页完成后核对下载入口'}});
@@ -3650,8 +3643,7 @@ workTest: try {
   await openSidebar();
   await resizeSidebar.press('Home');
   const longProjectRow=projectNav.getByRole('button',{name:longName,exact:true});
-  const longCount=longProjectRow.locator('..').getByRole('button',{name:'1 项需关注',exact:true});
-  await longCount.waitFor();
+  await longProjectRow.waitFor();
   assert(await longProjectRow.locator('span').evaluate(el=>{
     const style=getComputedStyle(el);
     return style.whiteSpace==='nowrap' && style.textOverflow==='ellipsis' && el.scrollWidth>el.clientWidth;
@@ -3664,19 +3656,12 @@ workTest: try {
   await page.getByText('项目路径已复制',{exact:true}).waitFor();
   assert.equal(await app.evaluate(()=>globalThis.workCopied),longDirectory);
   await longProjectRow.press('Shift+F10');
-  await projectMenu.getByRole('menuitem',{name:'展开项目',exact:true}).click();
-  await projectNav.getByRole('button',{name:/验收桌面布局.*待办/}).waitFor();
-  await longProjectRow.press('Shift+F10');
-  await projectMenu.getByRole('menuitem',{name:'收起项目',exact:true}).click();
+  assert.equal(await projectMenu.getByRole('menuitem', { name: /展开项目|收起项目/ }).count(), 0);
+  await page.keyboard.press('Escape');
   assert(await projectNav.evaluate(el=>el.scrollWidth<=el.clientWidth));
-  assert(await longCount.evaluate(el=>el.getBoundingClientRect().right<=el.closest('nav').getBoundingClientRect().right));
-  assert(await longCount.locator('span').isHidden());
-  await longCount.click();
-  await projectNav.getByRole('button',{name:/验收桌面布局.*待办/}).waitFor();
   await townGroup.getByRole('heading').getByRole('button').click();
   await page.screenshot({path:path.join(output,'all-tasks-project-groups.png'),animations:'disabled'});
   await resizeSidebar.press('End');
-  assert(await longCount.locator('span').isVisible());
   await writeFile(path.join(output,'network.json'),JSON.stringify(network,null,2));
   await openAllTasks();
   await manager.getByLabel('搜索任务').fill('验收桌面布局');

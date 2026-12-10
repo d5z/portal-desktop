@@ -899,7 +899,7 @@
     margin-block-start: 6px;
 
     button,
-    button > svg,
+    button > svg:not([data-work-stage-mark]),
     summary,
     time {
       color: inherit;
@@ -1015,7 +1015,7 @@
     &:focus-visible {
       outline: 2px solid var(--accent);
     }
-    > svg {
+    > svg:not([data-work-stage-mark]) {
       color: var(--text-muted, var(--secondary));
     }
   }
@@ -1038,30 +1038,12 @@
   }
 }
 .state {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 4px;
+  color: var(--secondary, var(--text-dim));
   font-size: var(--font-xs);
-  &::before {
-    width: 6px;
-    height: 6px;
-    border: 1px solid currentcolor;
-    border-radius: var(--radius-circle);
-    content: '';
-  }
-  &[data-stage='done']::before {
-    background: var(--green, #459768);
-  }
-  &[data-stage='in_progress']::before {
-    background: var(--accent, #528acc);
-  }
-  &[data-stage='review']::before {
-    background: var(--work-review, #7972bc);
-  }
-  &[data-stage='blocked']::before {
-    background: var(--error, #c4534d);
-  }
+
+  &[data-stage='review'] { color: var(--work-running, var(--yellow)); }
+  &[data-stage='blocked'] { color: var(--error, var(--red)); }
 }
 
 .preview {

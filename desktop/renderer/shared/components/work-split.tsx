@@ -1,6 +1,7 @@
 import { workCompletion, workStages } from '../../../shared/work';
 import type { SubmittedWorkSplit, WorkSplitTarget, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
 import { Icon } from '../icons/icon';
+import { WorkStageMark } from './work-stage-mark';
 import styles from './work-plan.module.scss';
 
 function WorkSplitTasks({ targets, overviews, open, grouped = false }: {
@@ -15,7 +16,8 @@ function WorkSplitTasks({ targets, overviews, open, grouped = false }: {
     const signal = grouped && (unanswered ? '待你答复' : overview?.decision ? '待你判断' : undefined);
     return <li key={target.id} data-related={!!overview?.goalId && goalIds.has(overview.goalId) || undefined}>
       <button type="button" disabled={!open} data-work-task={grouped ? target.id : undefined} onClick={() => open?.(target.id)}>
-        <Icon name={goalIds.has(target.id) ? 'rail-goal' : 'rail-work'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {goalIds.has(target.id) ? <Icon name="rail-goal" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          : <WorkStageMark stage={target.stage} />}
         <span className={styles.linkedTaskName}>
           <strong>{target.title}</strong>
           {!grouped && overview?.project && <small>{overview.project}</small>}

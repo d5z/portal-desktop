@@ -186,7 +186,6 @@ export class WorkModel extends Store {
   syncError = '';
   submissionIssue?: { id: string; executor: string; title: string; reason: string; taskId?: string; retry?: () => Promise<void> };
   sidebarCollapsed = false;
-  readonly expandedProjectTree = new Set<string>();
   private readonly taskGroupExpansion = new Map<string, boolean>();
   taskGroupOpen(grouping: string, id: string, fallback: boolean) {
     return this.taskGroupExpansion.get(JSON.stringify([this.taskViewKey, grouping, id])) ?? fallback;
@@ -340,19 +339,10 @@ export class WorkModel extends Store {
     this.changed();
     void this.loadDetails();
   }
-  setProjectTreeExpanded = (ids: readonly string[], open: boolean) => {
-    if (!ids.some(id => this.expandedProjectTree.has(id) !== open)) return;
-    for (const id of ids) {
-      if (open) this.expandedProjectTree.add(id);
-      else this.expandedProjectTree.delete(id);
-    }
-    this.changed();
-  };
   configure(endpoint: string) {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.submissionIssue = undefined;
-    this.expandedProjectTree.clear();
     this.viewHistory = [];
     this.viewDisclosures.clear();
     this.viewScroll.clear();

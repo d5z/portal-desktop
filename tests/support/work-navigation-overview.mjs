@@ -62,12 +62,30 @@ export async function runWorkNavigationOverview({ page, baseline, reopen }) {
   await capture('project-overview-light');
 
   await projectRow(longName).hover();
-  await tree.getByRole('button', { name: '展开 ' + longName + ' 的任务' }).click();
-  await tree.getByRole('button', { name: '确认一楼入口和签到安排', exact: true }).waitFor();
+  if (baseline) {
+    await tree.getByRole('button', { name: '展开 ' + longName + ' 的任务' }).click();
+    await tree.getByRole('button', { name: '确认一楼入口和签到安排', exact: true }).waitFor();
+  } else {
+    assert.equal(await tree.locator('[aria-expanded], [data-work-tree-item]').count(), 0);
+  }
   assert.equal(await page.locator('#view-title').textContent(), longName);
   await projectRow(longName).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '重命名项目', exact: true }).waitFor();
+  const projectMenu = page.getByRole('menu', { name: '项目操作' });
+  await projectMenu.getByRole('menuitem', { name: '重命名项目', exact: true }).waitFor();
+  if (!baseline) assert.equal(await projectMenu.getByRole('menuitem', { name: /展开项目|收起项目/ }).count(), 0);
   await page.keyboard.press('Escape');
+  if (!baseline) {
+    const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
+    await sidebar.getByRole('button', { name: '事项侧栏操作', exact: true }).click();
+    await page.getByRole('button', { name: '查找项目或任务', exact: true }).click();
+    const searchProjects = sidebar.getByRole('searchbox', { name: '查找项目、任务或分支' });
+    await searchProjects.fill('签到桌标识');
+    await sidebar.getByRole('navigation', { name: '项目与任务搜索结果' })
+      .getByRole('button', { name: '打印签到桌标识并在现场核对', exact: true }).waitFor();
+    await searchProjects.press('Escape');
+    await projectRow(longName).waitFor();
+    assert.equal(await tree.locator('[data-work-tree-item]').count(), 0);
+  }
   await tabs.getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '手动新建任务' }).click();
   const editor = page.getByRole('dialog', { name: '新建任务', exact: true });
@@ -126,5 +144,5 @@ export async function runWorkNavigationOverview({ page, baseline, reopen }) {
   }
   assert.equal(project.name, longName);
   assert.equal(emptyGoal.title, '下一季社区活动');
-  console.log('PASS native Goal navigation, Project overview and progress filter, sidebar tree, dark layout and persisted view');
+  console.log('PASS native Goal navigation, Project overview and progress filter, flat project navigation with search, dark layout and persisted view');
 }

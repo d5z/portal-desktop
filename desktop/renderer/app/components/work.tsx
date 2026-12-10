@@ -8,6 +8,8 @@ import { workImageAccept } from '../../../shared/work-attachments';
 import { workTaskList, workActive, workStatus, workTurnRequest, type SessionRunTarget, type WorkAncestor } from '../models/work';
 import { useModel } from '../../shared/hooks/use-model';
 import { useMenuDismiss } from '../../shared/hooks/use-menu-dismiss';
+import { dropdownMenuPopover } from '../../shared/components/animate-ui/dropdown-menu-motion';
+import { positionActionMenu } from '../../shared/lib/action-menu-position';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { IconButton } from '../../shared/components/icon-button';
 import { Dialog } from '../../shared/components/dialog';
@@ -36,7 +38,7 @@ import { WorkSearchField } from './work-search-field';
 import { WorkPopover } from './work-picker';
 import popoverStyles from './work-picker.module.scss';
 import { WorkStatusShareDialog } from './work-status-share';
-import { WorkProjectTree } from './work-project-tree';
+import { WorkProjectList } from './work-project-list';
 import { WorkProjectEditor } from './work-project-editor';
 import { WorkProjectOverview } from './work-project-overview';
 import projectStyles from './work-overview.module.scss';
@@ -270,7 +272,9 @@ export function Work({ app }: { app: AppModel }) {
   const openProjectEditor = (goalId?: string) => setProjectEditor({ endpoint, goalId });
   const attachProjectDirectory = (id: string) => void work.attachProjectDirectory(app.api, id).catch(app.toastError);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [contextMenu, setContextMenu] = useState<{ label: string; title: string; actions: WorkMenuAction[]; opener: HTMLButtonElement; x: number; top: number; bottom: number; openedAt: number }>();
+  const [contextMenu, setContextMenu] = useState<{
+    label: string; title: string; groups: WorkMenuAction[][]; opener: HTMLButtonElement; point?: { x: number; y: number }; openedAt: number;
+  }>();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState<{ kind: keyof typeof deleteCopy; id: string; title: string; endpoint: string; removeRelated: boolean }>();
   const deletion = deleting && deleteCopy[deleting.kind];
@@ -297,34 +301,27 @@ export function Work({ app }: { app: AppModel }) {
       if (menu.matches(':popover-open')) menu.hidePopover();
       return;
     }
-    const bounds = rootRef.current!.getBoundingClientRect();
-    const edge = Math.min(innerWidth, bounds.right) - 8;
-    const leftEdge = Math.max(0, bounds.left) + 8;
-    const bottomEdge = Math.min(innerHeight, bounds.bottom) - 8;
-    const topEdge = Math.max(0, bounds.top) + 8;
-    const below = bottomEdge - contextMenu.bottom - 6;
-    const above = contextMenu.top - topEdge - 6;
-    menu.style.maxWidth = `${edge - leftEdge}px`;
-    menu.style.maxHeight = (bottomEdge - topEdge) + 'px';
     if (!menu.matches(':popover-open')) menu.showPopover();
-    const opensAbove = below < menu.offsetHeight && above > below;
-    menu.dataset.side = opensAbove ? 'top' : 'bottom';
-    const left = Math.max(leftEdge, Math.min(contextMenu.x, edge - menu.offsetWidth));
-    const top = opensAbove ? contextMenu.top - 6 - menu.offsetHeight : contextMenu.bottom + 6;
-    menu.style.setProperty('--work-popover-origin-x', Math.max(0, Math.min(menu.offsetWidth, contextMenu.x - left)) + 'px');
-    menu.style.left = left + 'px';
-    menu.style.top = Math.max(topEdge, Math.min(top, bottomEdge - menu.offsetHeight)) + 'px';
-    menu.querySelector('button')?.focus({ preventScroll: true });
+    delete menu.dataset.columns;
+    if (menu.offsetHeight > innerHeight - 16) menu.dataset.columns = '';
+    positionActionMenu(contextMenu.opener, menu, contextMenu.point);
+    const focus = contextMenu.point ? menu : menu.querySelector('button') ?? menu;
+    focus.focus({ preventScroll: true });
   }, [contextMenu, contextMenuOpen]);
   const menuProps = (label: string, title: string, actions: () => WorkMenuAction[]) => {
     const open = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>) => {
       event.preventDefault();
       event.stopPropagation();
       const opener = event.currentTarget;
-      const bounds = opener.getBoundingClientRect();
-      const pointer = event.type === 'contextmenu' && 'clientX' in event && (event.clientX !== 0 || event.clientY !== 0);
-      setContextMenu({ label, title, actions: actions(), opener, openedAt: event.timeStamp, x: pointer ? event.clientX : bounds.left,
-        top: pointer ? event.clientY : bounds.top, bottom: pointer ? event.clientY : bounds.bottom });
+      const point = event.type === 'contextmenu' && 'clientX' in event && (event.clientX !== 0 || event.clientY !== 0)
+        ? { x: event.clientX, y: event.clientY } : undefined;
+      const groups: WorkMenuAction[][] = [];
+      for (const action of actions()) {
+        const group = groups.at(-1);
+        if (group && group[0].group === action.group && group[0].danger === action.danger) group.push(action);
+        else groups.push([action]);
+      }
+      setContextMenu({ label, title, groups, opener, point, openedAt: event.timeStamp });
       setContextMenuOpen(true);
     };
     return { 'aria-haspopup': 'menu' as const, 'aria-keyshortcuts': shortcutAria(shortcuts.context.keys), onContextMenu: open,
@@ -340,15 +337,13 @@ export function Work({ app }: { app: AppModel }) {
     setDeleteError('');
     setDeleting({ kind, id, title, endpoint, removeRelated: false });
   };
-  const projectMenuProps = (project: WorkProject, toggle?: { expanded: boolean; run: () => void }) =>
+  const projectMenuProps = (project: WorkProject) =>
     menuProps('项目操作', project.name, () => {
       const open = () => work.selectProject(project.id);
       const actions: WorkMenuAction[] = [
         { label: '打开项目', icon: project.id === 'unassigned' ? 'task' : 'project', run: () => navigateSidebar(open) },
         { label: '新建任务', icon: 'add', run: () => navigateSidebar(() => { open(); work.createItem(); }) },
       ];
-      if (toggle) actions.push({ label: toggle.expanded ? '收起项目' : '展开项目',
-        icon: toggle.expanded ? 'chevron-right' : 'chevron-down', run: toggle.run });
       if (project.directory) actions.push({ label: '复制项目路径', icon: 'copy', run: () => copy(project.directory, '项目路径') });
       else if (project.id !== 'unassigned') actions.push({ label: '关联文件夹', icon: 'folder', run: () => attachProjectDirectory(project.id) });
       if (project.id !== 'unassigned') actions.push({ label: '重命名项目', icon: 'edit', run: () => setRenamingProject({ endpoint, project }) });
@@ -822,8 +817,8 @@ export function Work({ app }: { app: AppModel }) {
             aria-current={work.activeSavedTaskView === view.name && !work.itemId ? 'page' : undefined}
             onClick={() => navigateSidebar(() => work.openSavedTaskView(view))}>{view.name}</button>)}
         </nav>}
-      <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedTreeItemId}
-        visible={sidebarOpen} searchOpen={projectSearchOpen} expandedBranches={work.expandedProjectTree} setExpanded={work.setProjectTreeExpanded}
+      <WorkProjectList key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedTreeItemId}
+        visible={sidebarOpen} searchOpen={projectSearchOpen}
         add={() => openProjectEditor(goalView ? work.goalId || undefined : undefined)} projectMenu={projectMenuProps}
         taskMenu={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
         selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
@@ -1117,9 +1112,10 @@ export function Work({ app }: { app: AppModel }) {
     {orchestration?.endpoint === endpoint && orchestration.targetId === planningTarget?.id && <WorkOrchestration key={endpoint} target={planningTarget} work={work} initialProjectId={orchestration.projectId}
       prepare={(message, target) => app.draftWorkMessage(`${message}\n\n项目：${workDraftLink(target.name, target.id, { kind: 'project' })}`)}
       close={() => setOrchestration(undefined)} notify={app.toast} reportError={app.toastError} />}
-    {contextMenu && <div ref={menuRef} className={`${popoverStyles.surface} ${styles.displayMenu} ${styles.contextMenu}`}
-      popover="manual" role="menu" aria-label={contextMenu.label}
+    {contextMenu && <div ref={menuRef} className={popoverStyles.surface + ' ' + styles.contextMenu}
+      popover="manual" {...dropdownMenuPopover} role="menu" aria-label={contextMenu.label} aria-description={contextMenu.title} tabIndex={-1}
       onContextMenu={event => event.preventDefault()} onKeyDown={event => {
+        if (!event.currentTarget.matches(':popover-open')) return;
         if (event.key === 'Escape' || event.key === 'Tab') {
           event.preventDefault();
           event.stopPropagation();
@@ -1130,21 +1126,21 @@ export function Work({ app }: { app: AppModel }) {
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
-        const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-          : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
+          : event.key === 'ArrowUp' ? index > 0 ? index - 1 : buttons.length - 1 : (index + 1) % buttons.length;
         buttons[next]?.focus({ preventScroll: true });
-        buttons[next]?.scrollIntoView({ block: 'nearest' });
       }}>
-      <div className={styles.contextMenuTitle} title={contextMenu.title}>{contextMenu.title}</div>
-      {contextMenu.actions.map((action, index, actions) => <button key={action.label} type="button" role="menuitem" tabIndex={-1}
-        title={action.label} data-danger={action.danger || undefined}
-        data-menu-break={!!index && !!action.group && actions[index - 1].group !== action.group || undefined} onClick={() => {
-        contextMenu.opener.focus({ preventScroll: true });
-        setContextMenuOpen(false);
-        action.run();
-      }}><WorkIcon name={action.icon} width="16" height="16" /><span>{action.label}</span></button>)}
+      {contextMenu.groups.map((group, index) => <div className={styles.contextMenuGroup} key={group[0].label} role="group" data-menu-break={index > 0 || undefined}>
+        {index > 0 && <hr role="separator" />}
+        {group.map(action => <button key={action.label} type="button" role="menuitem" tabIndex={-1} data-danger={action.danger || undefined}
+          onClick={() => {
+            contextMenu.opener.focus({ preventScroll: true });
+            setContextMenuOpen(false);
+            action.run();
+          }}><WorkIcon name={action.icon} width="16" height="16" /><span>{action.label}</span></button>)}
+      </div>)}
     </div>}
     <Dialog className={`utility-dialog ${styles.deleteDialog}`} open={!!deleting && deleting.endpoint === endpoint} busy={deleteBusy}
       aria-labelledby="work-delete-title" aria-describedby="work-delete-description" onClose={() => setDeleting(undefined)}>

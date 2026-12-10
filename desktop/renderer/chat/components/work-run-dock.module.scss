@@ -1,4 +1,6 @@
 .dock {
+  --work-stage-mark-size: 14px;
+
   z-index: 5;
   flex: 0 0 auto;
   align-self: flex-end;
@@ -328,6 +330,9 @@
 
   > svg {
     justify-self: center;
+  }
+
+  > svg:not([data-work-stage-mark]) {
     color: var(--text-muted);
   }
 

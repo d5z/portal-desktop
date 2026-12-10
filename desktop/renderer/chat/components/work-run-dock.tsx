@@ -3,6 +3,7 @@ import { animate } from 'motion/mini';
 import { agvExecutor } from '../../../shared/work-executor';
 import { workCompletion, workStages } from '../../../shared/work';
 import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
+import { WorkStageMark } from '../../shared/components/work-stage-mark';
 import { Icon } from '../../shared/icons/icon';
 import { markdownText } from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
@@ -148,8 +149,8 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     { key: 'other', label: attentionRows.length || deliveries.length ? '其他任务' : '任务', rows: ordinary },
   ];
   const scope = goal || task;
-  const statusIcon = focus.question ? 'lucide-message-circle-question-mark' : focus.failed || task.stage === 'blocked' ? 'chat-error' : focus.review ? 'chat-file'
-    : task.stage === 'done' ? 'chat-check' : focus.running ? 'activity-think' : 'chat-clock';
+  const statusIcon = focus.question ? 'lucide-message-circle-question-mark' : focus.failed || task.stage === 'blocked' ? 'chat-error'
+    : focus.review ? 'chat-file' : focus.goal ? 'rail-goal' : undefined;
   const navigate = (id: string, action: (id: string) => void) => {
     panel.current?.hidePopover();
     action(id);
@@ -161,7 +162,8 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
       <span className={styles.title}>{title}</span>
       <span className={styles.triggerStatus} data-stage={displayStage} data-question={!!focus.question || undefined}
         aria-live={expanded ? 'off' : 'polite'} aria-atomic="true">
-        <Icon name={statusIcon} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {statusIcon ? <Icon name={statusIcon} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          : <WorkStageMark stage={task.stage} />}
         <span>{compact}</span>
       </span>
       <Icon name="chat-chevron-down" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" />
@@ -206,10 +208,10 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
           return <section key={key} aria-label={label} data-attention={key === 'attention' || undefined}>
             {(rows.length > 1 || key === 'attention') && <h3>{label}{rows.length > 1 && <small>{group.length}</small>}</h3>}
             {visible.map(row => {
-              const { task: entry, question, failed, review, delivered, running } = row;
+              const { task: entry, question, failed, review, delivered } = row;
               const action = question ? '答复问题' : review ? '审核交付' : delivered ? '查看交付' : '处理任务';
-              const kind = question ? 'lucide-message-circle-question-mark' : failed || entry.stage === 'blocked' ? 'chat-error' : review || delivered ? 'chat-file'
-                : running ? 'activity-think' : row.goal ? 'rail-goal' : 'rail-work';
+              const kind = question ? 'lucide-message-circle-question-mark' : failed || entry.stage === 'blocked' ? 'chat-error'
+                : review || delivered ? 'chat-file' : row.goal ? 'rail-goal' : undefined;
               const stage = failed || entry.stage === 'blocked' ? 'blocked' : review ? 'review' : entry.stage === 'done' ? 'done' : undefined;
               const reviewer = entry.execution?.reviewer;
               const attentionRow = key === 'attention';
@@ -219,7 +221,8 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
               const historyLabel = entry.history?.length ? '状态记录' : '执行详情';
               return <article key={entry.id} className={styles.taskEntry} data-task-id={entry.id} data-history={hasHistory || undefined}>
                 <div className={styles.row} data-summary={!!explanation || undefined}>
-                  <Icon name={kind} width="14" data-tone={question ? 'question' : stage} height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                  {kind ? <Icon name={kind} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" data-tone={question ? 'question' : stage} />
+                    : <WorkStageMark stage={entry.stage} />}
                   <button className={styles.task} type="button" title={entry.title} aria-label={`在事项中打开「${entry.title}」`}
                     onClick={() => navigate(entry.id, open)}><strong>{entry.title}</strong></button>
                   <span className={styles.status} role="status" aria-live="off" data-tone={question ? 'question' : stage}>{row.label}</span>
