@@ -467,6 +467,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
   console.log('PASS: packaged app, encrypted persistence, local chat + SSE, real Rust Relay/tool call + stdio Kit, workspace boundary, stop, restart, process cleanup.');
 } catch (error) {
+  console.error((await readFile(path.join(profile, 'logs', 'client-errors.log'), 'utf8').catch(() => '')).split('\n').slice(-15).join('\n'));
   if (app) {
     const page = app.windows()[0];
     if (page) {

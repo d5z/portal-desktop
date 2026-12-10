@@ -296,6 +296,7 @@ try {
   assert.throws(() => process.kill(exitPid, 0), /ESRCH/);
   console.log('PASS: bundled Portal lifecycle and reconnect, imported config switches on/off, screenshot without extra setting, nonempty log export, Together log preview and quotation with explicit user send, existing draft/attachment protection, concise errors, current Being routing and scoped file access');
 } catch (error) {
+  console.error((await readFile(path.join(path.join(temporary, 'profile'), 'logs', 'client-errors.log'), 'utf8').catch(() => '')).split('\n').slice(-15).join('\n'));
   const page = app?.windows()[0];
   if (page) console.error(await page.evaluate(async () => {
     const { portal, notice } = await window.beings.snapshot();
