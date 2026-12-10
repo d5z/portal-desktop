@@ -363,8 +363,9 @@
 }
 .selection {
   grid-column: 2;
-  justify-self: start;
-  align-self: center;
+  place-self: center start;
 }
 
-.entry[data-card] .selection { grid-column: 1; }
+.entry[data-card] .selection {
+  grid-column: 1;
+}

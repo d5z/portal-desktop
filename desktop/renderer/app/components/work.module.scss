@@ -4142,8 +4142,16 @@ details[open] > .detailDisclosure > svg:last-child {
   gap: 4px 10px;
   margin-block-end: 12px;
 
-  :is(span, button) { display: inline-block; padding: 6px 8px; color: var(--secondary); }
-  [aria-current='page'] { color: var(--text); box-shadow: inset 0 -2px var(--accent); font-weight: 550; }
+  :is(span, button) {
+    display: inline-block;
+    padding: 6px 8px;
+    color: var(--secondary);
+  }
+  [aria-current='page'] {
+    color: var(--text);
+    box-shadow: inset 0 -2px var(--accent);
+    font-weight: 550;
+  }
 }
 .artifactFilters {
   display: flex;

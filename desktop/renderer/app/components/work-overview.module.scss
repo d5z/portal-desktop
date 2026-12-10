@@ -24,9 +24,15 @@
     font-weight: 600;
   }
 
-  button:hover { background: var(--hover); }
-  button:active { background: var(--pressed); }
-  button:focus-visible { outline-offset: -2px; }
+  button:hover {
+    background: var(--hover);
+  }
+  button:active {
+    background: var(--pressed);
+  }
+  button:focus-visible {
+    outline-offset: -2px;
+  }
 }
 
 .projectPane {
@@ -99,9 +105,15 @@
     appearance: none;
   }
 
-  progress::-webkit-progress-bar { background: var(--selected); }
-  progress::-webkit-progress-value { background: var(--green); }
-  small { flex: none; }
+  progress::-webkit-progress-bar {
+    background: var(--selected);
+  }
+  progress::-webkit-progress-value {
+    background: var(--green);
+  }
+  small {
+    flex: none;
+  }
 }
 
 .progressActions {
@@ -119,10 +131,20 @@
     font-size: var(--font-sm);
     font-variant-numeric: tabular-nums;
 
-    span { color: var(--text); font-weight: 600; }
-    &[aria-pressed='true'] { background: var(--selected); color: var(--text); }
-    &:hover:not(:disabled) { background: var(--hover); }
-    &:active:not(:disabled) { background: var(--pressed); }
+    span {
+      color: var(--text);
+      font-weight: 600;
+    }
+    &[aria-pressed='true'] {
+      background: var(--selected);
+      color: var(--text);
+    }
+    &:hover:not(:disabled) {
+      background: var(--hover);
+    }
+    &:active:not(:disabled) {
+      background: var(--pressed);
+    }
   }
 }
 
@@ -132,7 +154,9 @@
   padding: 0;
   list-style: none;
 
-  > li + li { border-top: 1px solid var(--work-divider); }
+  > li + li {
+    border-top: 1px solid var(--work-divider);
+  }
 }
 
 .overviewRows > li > button {
@@ -144,9 +168,17 @@
   padding: 4px 6px;
   text-align: start;
 
-  > span:first-child { flex: none; }
-  > span:nth-child(2) { min-width: 0; flex: 1; }
-  > span:last-child { flex: none; color: var(--secondary); }
+  > span:first-child {
+    flex: none;
+  }
+  > span:nth-child(2) {
+    min-width: 0;
+    flex: 1;
+  }
+  > span:last-child {
+    flex: none;
+    color: var(--secondary);
+  }
   strong {
     display: block;
     overflow: hidden;
@@ -169,9 +201,18 @@
     font-size: var(--font-sm);
   }
 
-  dt, h3 { color: var(--secondary); }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  dd button { text-align: start; padding: 0; }
+  dt,
+  h3 {
+    color: var(--secondary);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  dd button {
+    text-align: start;
+    padding: 0;
+  }
 }
 
 .properties .rule p {
@@ -192,7 +233,9 @@
   padding: 5px 4px;
   color: var(--secondary);
   font-size: var(--font-sm);
-  small { white-space: nowrap; }
+  small {
+    white-space: nowrap;
+  }
 }
 
 .resourceRows > li {
@@ -216,7 +259,6 @@
   }
 }
 
-
 @container (max-width: 720px) {
   .projectOverview {
     grid-template-columns: minmax(0, 1fr);
@@ -228,7 +270,11 @@
   gap: 4px;
   min-width: 0;
 
-  input, select { min-width: 0; width: 100%; }
+  input,
+  select {
+    min-width: 0;
+    width: 100%;
+  }
 }
 .favorites {
   padding-block: 8px;

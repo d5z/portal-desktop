@@ -1066,7 +1066,7 @@
 
 .preview {
   width: min(480px, calc(100% - 16px));
-  inset-block-start: var(--chat-top-inset, 0px);
+  inset-block-start: var(--chat-top-inset, 0);
   max-height: min(640px, calc(100dvh - var(--chat-top-inset, 0px) - 32px));
   box-sizing: border-box;
   overflow: hidden;
