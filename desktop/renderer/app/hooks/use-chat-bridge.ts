@@ -9,7 +9,7 @@ import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
 import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat-connectors';
-import { chatConnectorIcons, runChatConnectorAction } from '../services/chat-connectors';
+import { chatConnectorIcons, enableChatConnectorBatch, runChatConnectorAction } from '../services/chat-connectors';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
@@ -161,9 +161,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:chat-connector' && typeof message.id === 'string' && message.id.length <= 64) {
-        const action = chatConnectorAction(message.action);
         const operation = message.operation;
-        if (!action || (operation !== 'read' && operation !== chatConnectorOperation(action))) return;
         const source = target.src;
         const sceneId = app.snapshot?.chatScene?.scene_id ?? '';
         const homeSession = app.homeState?.sessionVersion;
@@ -171,6 +169,23 @@ export function useChatBridge(
           app.homeState?.sessionVersion === homeSession &&
           (app.snapshot?.chatScene?.scene_id ?? '') === sceneId && sceneId === message.sceneId;
         if (!current()) return;
+        if (operation === 'enable-batch') {
+          if (!Array.isArray(message.items) || !message.items.length || message.items.length > 500) return;
+          const items = (message.items as { action?: unknown; binding?: unknown }[]).flatMap(item => {
+            const action = chatConnectorAction(item?.action);
+            const binding = chatConnectorAction(item?.binding);
+            if (!action || chatConnectorOperation(action) !== 'enable' || binding?.kind !== 'connector_tool_enablement') return [];
+            return [{ action, binding }];
+          });
+          if (items.length !== message.items.length) return;
+          void enableChatConnectorBatch(app, items, current).then(
+            batch => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, batch }); },
+            () => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, failed: true }); },
+          );
+          return;
+        }
+        const action = chatConnectorAction(message.action);
+        if (!action || operation === 'enable' || (operation !== 'read' && operation !== chatConnectorOperation(action))) return;
         void runChatConnectorAction(app, action, operation, current).then(
           card => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, card }); },
           () => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, failed: true }); },

@@ -9,7 +9,7 @@ const homeInstallURL = new URL(HOME_BASE_URL);
 const otherHomeInstallURL = new URL(HOME_DEV ? 'https://home.beings.town' : 'https://dev.beings.town/being-home');
 
 type ConnectionAction = { kind: 'connect'; releaseId: string };
-type ToolAction = {
+export type ToolAction = {
   kind: 'connector_tool_enablement'; version: 1; status: 'confirmation_required';
   request_id: string; installation_id: string; being_profile_id: string; expires_at: string;
   component_id: string; connection_id: string; export: string;
@@ -22,7 +22,13 @@ type ToolReference = {
 export type ChatConnectorReauthorization = {
   kind: 'reauthorize'; reference: string; releaseId: string; connectionId: string; expires_at: string;
 };
-export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference | ChatConnectorReauthorization;
+type DevToolLookup = {
+  kind: 'dev_feishu_tool_lookup';
+  installation_id: string; export: string; component_id?: string; connection_id?: string;
+  request_id: string; expires_at: string;
+};
+export const DEV_TOOL_CONFIRMATION_MS = 10 * 60_000;
+export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference | ChatConnectorReauthorization | DevToolLookup;
 export type ChatConnectorOperation = 'read' | 'connect' | 'enable' | 'reauthorize';
 export function chatConnectorOperation(action: ChatConnectorAction) {
   return action.kind === 'connect' || action.kind === 'reauthorize' ? action.kind : 'enable';
@@ -41,6 +47,12 @@ export type ChatConnectorCardState = {
   writes?: boolean;
   status: 'available' | 'connecting' | 'ready' | 'unavailable' | 'expired' | 'changed';
 };
+export type ChatConnectorBatchItem = { action: ChatConnectorAction; binding: ToolAction };
+export type ChatConnectorBatchResult = { statuses: ('ready' | 'unavailable')[] } | { rejected: true };
+export function connectorToolScope(binding: ToolAction) {
+  return JSON.stringify([binding.installation_id, binding.connection_id, binding.being_profile_id]);
+}
+
 export type ChatConnectorRecord = {
   releaseId?: string;
   key: string;
@@ -89,6 +101,16 @@ function toolReference(reference: unknown): ToolReference | undefined {
 
 export function chatConnectorAction(value: unknown): ChatConnectorAction | undefined {
   const receipt = object(value);
+  if (receipt.kind === 'dev_feishu_tool_lookup') {
+    const { installation_id, export: exportName, component_id, connection_id, request_id, expires_at } = receipt;
+    if (!HOME_DEV || !isId(installation_id) || !isId(request_id) ||
+        typeof exportName !== 'string' || !/^[a-z][a-z0-9_]{0,100}$/.test(exportName) ||
+        ((component_id !== undefined || connection_id !== undefined) && (!isId(component_id) || !isId(connection_id))) ||
+        typeof expires_at !== 'string' || !Number.isFinite(Date.parse(expires_at)) ||
+        Date.parse(expires_at) > Date.now() + DEV_TOOL_CONFIRMATION_MS) return;
+    return { kind: receipt.kind, installation_id, export: exportName, component_id: component_id as string | undefined,
+      connection_id: connection_id as string | undefined, request_id, expires_at };
+  }
   if (receipt.kind === 'reauthorize') return reauthorizationReference(receipt.reference);
   if (receipt.kind === 'connector_tool_enablement_ref') return toolReference(receipt.reference);
   if (receipt.kind === 'connect') {
@@ -118,35 +140,65 @@ export function chatConnectorAction(value: unknown): ChatConnectorAction | undef
   };
 }
 
-export function connectorToolResult(name: string, results: readonly unknown[], text: string | readonly string[], failed = false): ChatConnectorAction | undefined {
+export function connectorToolResults(names: readonly string[], results: readonly unknown[], sources: readonly string[], failed = false): ChatConnectorAction[] {
   const payloads = results.map(object);
-  const unified = (kind: string) => payloads.map(payload => object(payload._connector_action_v1))
-    .find(action => action.kind === kind)?.reference;
+  const canConnect = names.includes('kit_market_search');
+  // Market search can attach the connection receipt to each returned release.
+  const receiptPayloads = canConnect ? payloads.flatMap(payload =>
+    [payload, ...(Array.isArray(payload.items) ? payload.items.map(object) : [])]) : payloads;
+  const unified = receiptPayloads.flatMap(payload => {
+    const value = payload._connector_action_v1;
+    return (Array.isArray(value) ? value : [value]).map(object);
+  });
+  if (canConnect) {
+    // A preview can cut off the enclosing result while leaving the receipt intact.
+    for (const source of sources) {
+      const match = /^\s*\{\s*(?:"items"\s*:\s*\[\s*\{\s*)?"_connector_action_v1"\s*:\s*(\{\s*"kind"\s*:\s*"connect"\s*,\s*"reference"\s*:\s*"[a-zA-Z0-9/-]+"\s*\})/.exec(source);
+      if (match) unified.push(object(JSON.parse(match[1])));
+    }
+  }
   // Heart can retain only the first 120 characters of the Home tool result.
   const legacy = (field: string) => {
     const prefix = new RegExp(`^\\s*\\{\\s*"${field}"\\s*:\\s*"([^"]+)"`);
-    const sources = typeof text === 'string' ? [text] : text;
     return payloads.find(payload => typeof payload[field] === 'string')?.[field] ??
       sources.map(source => prefix.exec(source)?.[1]).find(value => value !== undefined);
   };
-  const reauthorization = reauthorizationReference(unified('reauthorize')) ?? reauthorizationReference(legacy('_reauthorization_v1'));
-  if (reauthorization || failed) return reauthorization;
-  if (name === 'kit_market_search') {
-    const releaseId = [unified('connect'), legacy('_connection_v1')]
-      .map(reference => typeof reference === 'string' ? connection.exec(reference)?.[1] : undefined)
-      .find(value => value !== undefined);
-    if (releaseId) return { kind: 'connect', releaseId: releaseId.toLowerCase() };
+  const parseConnectionReference = (value: unknown): ConnectionAction | undefined => {
+    const release = typeof value === 'string' ? connection.exec(value)?.[1] : undefined;
+    if (release) return { kind: 'connect', releaseId: release.toLowerCase() };
+  };
+  const canEnable = names.some(name => ['kit_prepare_tool_enablement', 'kit_search_tools', 'kit_list_installed'].includes(name));
+  const cards: ChatConnectorAction[] = [];
+  const seen = new Set<string>();
+  for (const item of unified) {
+    const action = item.kind === 'reauthorize' ? reauthorizationReference(item.reference)
+      : !failed && canConnect && item.kind === 'connect' ? parseConnectionReference(item.reference)
+      : !failed && canEnable && item.kind === 'enable_tool' ? toolReference(item.reference) : undefined;
+    if (!action) continue;
+    const key = action.kind === 'connect' ? action.releaseId : action.kind === 'reauthorize' ? action.reference
+      : action.installation_id + '/' + action.bindingDigest;
+    if (!seen.has(key)) cards.push(action);
+    seen.add(key);
   }
-  if (name === 'kit_prepare_tool_enablement' || name === 'kit_search_tools') {
-    const reference = toolReference(unified('enable_tool'));
-    if (reference) return reference;
+  if (!cards.some(action => action.kind === 'reauthorize')) {
+    const reauthorization = reauthorizationReference(legacy('_reauthorization_v1'));
+    if (reauthorization) cards.push(reauthorization);
+  }
+  if (failed) return cards;
+  if (canConnect && !cards.some(action => action.kind === 'connect')) {
+    const connect = parseConnectionReference(legacy('_connection_v1'));
+    if (connect) cards.push(connect);
+  }
+  if (canEnable && !cards.some(action => action.kind === 'connector_tool_enablement_ref')) {
     for (const payload of payloads) {
-      const receipt = name === 'kit_search_tools' ? object(payload.diagnostics).enablement : payload;
+      const receipt = object(payload.diagnostics).enablement ?? payload;
       const action = chatConnectorAction(receipt);
-      if (action?.kind === 'connector_tool_enablement') return action;
+      if (action?.kind === 'connector_tool_enablement') return [...cards, action];
     }
-    return toolReference(legacy('_enablement_v1'));
+    const enablement = toolReference(legacy('_enablement_v1'));
+    if (enablement) cards.push(enablement);
   }
+  return cards;
 }
 
 /** Only a reply made entirely of install links can substitute for a tool result. */

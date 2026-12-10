@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { chatConnectorOperation, type ChatConnectorAction, type ChatConnectorCardState, type ChatConnectorOperation, type ChatConnectorRecord } from '../../../shared/chat-connectors';
+import { chatConnectorOperation, connectorToolScope, type ChatConnectorAction, type ChatConnectorCardState, type ChatConnectorOperation, type ChatConnectorRecord } from '../../../shared/chat-connectors';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
 import { Icon } from '../../shared/icons/icon';
 import type { ChatBridge } from '../services/bridge';
@@ -78,64 +78,96 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
 }) {
   const [results, setResults] = useState<Map<string, CardResult>>(new Map());
   const [busy, setBusy] = useState(false);
+  const [batchError, setBatchError] = useState(false);
   const pending = useRef(false);
   const sequence = useRef(0);
   const toolBindings = useRef(new Map<string, NonNullable<ChatConnectorCardState['toolBinding']>>());
   const operation = entries[0].action ? chatConnectorOperation(entries[0].action) : entries[0].savedRecord.kind;
   const isConnection = operation === 'connect';
   const isReauthorization = operation === 'reauthorize';
-  const grouped = entries.length > 1;
-  const cards = entries.map(({ action, key, savedRecord }) => {
+  const candidates = entries.map(({ action, key, savedRecord }) => {
     const expiresAt = action && action.kind !== 'connect' ? action.expires_at : savedRecord?.expiresAt;
     const result = results.get(key);
     const stored = !action && savedRecord && savedRecord.status !== 'cancelled'
       ? { ...savedRecord, status: savedRecord.status, description: '' } : undefined;
     const current = result?.card ?? stored;
     const expired = expiresAt !== undefined && Date.parse(expiresAt) <= Date.now() &&
-      (current?.status === 'available' || !isReauthorization && !current && savedRecord?.status !== 'cancelled');
-    const fallback = savedRecord?.name ?? (action?.kind === 'connector_tool_enablement' ? action.export : isReauthorization ? '重新授权' : '工具权限');
+      (current?.status === 'available' || !isReauthorization && action?.kind !== 'dev_feishu_tool_lookup' && !current && savedRecord?.status !== 'cancelled');
+    const fallback = savedRecord?.name ?? ((action?.kind === 'connector_tool_enablement' || action?.kind === 'dev_feishu_tool_lookup') ? action.export : isReauthorization ? '重新授权' : '工具权限');
     const card: ChatConnectorCardState | undefined = expired
       ? { ...(current || { name: fallback, description: '' }), status: 'expired' }
       : current;
-    return { key, action, expiresAt, card, fallback, archivedCancelled: !action && savedRecord?.status === 'cancelled',
+    return { key, action, expiresAt, card, fallback, discarded: action?.kind === 'dev_feishu_tool_lookup' && result && !result.card && !result.failed, archivedCancelled: !action && savedRecord?.status === 'cancelled',
       failed: !expired && !!result?.failed };
   });
+  const receiptTools = new Set(candidates.flatMap(item => {
+    const binding = item.card?.toolBinding;
+    return binding && item.action?.kind !== 'dev_feishu_tool_lookup'
+      ? [JSON.stringify([connectorToolScope(binding), binding.component_id, binding.export])] : [];
+  }));
+  const visible = candidates.filter(item => {
+    if (item.discarded) return false;
+    const binding = item.card?.toolBinding;
+    return item.action?.kind !== 'dev_feishu_tool_lookup' || !binding ||
+      !receiptTools.has(JSON.stringify([connectorToolScope(binding), binding.component_id, binding.export]));
+  });
+  const cards = visible;
+  const grouped = cards.length > 1;
   const available = cards.filter(item => item.action && item.card?.status === 'available' && !item.failed);
   const allReady = cards.every(item => item.card?.status === 'ready' && !item.failed);
   const allExpired = cards.every(item => item.card?.status === 'expired');
   const allCancelled = cancelled || cards.every(item => item.archivedCancelled);
   const failed = cards.some(item => item.failed);
-  const canConfirm = available.length > 0 &&
+  const mixedScopes = operation === 'enable' && new Set(available.flatMap(item =>
+    item.card?.toolBinding ? [connectorToolScope(item.card.toolBinding)] : [])).size > 1;
+  const canConfirm = available.length > 0 && !mixedScopes &&
+    (operation !== 'enable' || available.every(item => item.card?.toolBinding)) &&
     cards.every(item => !item.failed && (item.action && item.card?.status === 'available' || item.card?.status === 'ready'));
   const update = async (requestedOperation: ChatConnectorOperation) => {
     const read = requestedOperation === 'read';
-    const targets = (read ? cards : available).flatMap(({ action, key }) => action ? [{ action, key }] : []);
+    const targets = (read ? candidates : available).flatMap(({ action, key }) => action ? [{ action, key }] : []);
     if (pending.current || !targets.length) return;
     const request = ++sequence.current;
     pending.current = true;
     setBusy(true);
-    const resolved = new Map<string, ChatConnectorCardState | null | undefined>();
+    setBatchError(false);
+    const resolved = new Map<string, { result: ChatConnectorCardState | null | undefined; lookup: boolean }>();
     let ready = true;
     const apply = async ({ key, action }: typeof targets[number]) => {
       const result = await bridge.connectorCard(read ? toolBindings.current.get(key) ?? action : action, requestedOperation);
       if (request !== sequence.current) return false;
-      if (result?.toolBinding) toolBindings.current.set(key, result.toolBinding);
-      resolved.set(key, result);
+      if (action.kind === 'connector_tool_enablement_ref' && result?.toolBinding) toolBindings.current.set(key, result.toolBinding);
+      resolved.set(key, { result, lookup: action.kind === 'dev_feishu_tool_lookup' });
       return result?.status === 'ready';
     };
     try {
       if (read) await Promise.all(targets.map(apply));
-      else for (const entry of targets) {
+      else if (operation === 'enable') {
+        const selected = targets.flatMap(({ key, action }) => {
+          const card = available.find(item => item.key === key)?.card;
+          return card?.toolBinding ? [{ key, action, card, binding: card.toolBinding }] : [];
+        });
+        const batch = selected.length === targets.length
+          ? await bridge.enableConnectorBatch(selected.map(({ action, binding }) => ({ action, binding }))) : undefined;
         if (request !== sequence.current) return;
-        if (!await apply(entry)) ready = false;
+        if (batch && 'statuses' in batch) {
+          selected.forEach(({ key, card }, index) => resolved.set(key, { result: { ...card, status: batch.statuses[index] }, lookup: false }));
+          ready = batch.statuses.every(status => status === 'ready');
+        } else {
+          ready = false;
+          setBatchError(true);
+        }
+      } else {
+        ready = await apply(targets[0]);
       }
     } finally {
       if (request === sequence.current) {
         setResults(previous => {
           const next = new Map(previous);
-          for (const [key, result] of resolved) next.set(key, {
-            card: result ?? (result === undefined || !isConnection ? previous.get(key)?.card : undefined),
-            failed: result === undefined || (!isConnection && result === null),
+          for (const [key, { result, lookup }] of resolved) next.set(key, {
+            card: result ?? (result === undefined || !isConnection && !lookup ? previous.get(key)?.card : undefined),
+            failed: lookup ? result === undefined && !!previous.get(key)?.card
+              : result === undefined || (!isConnection && result === null),
           });
           return next;
         });
@@ -171,6 +203,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   });
   useEffect(() => { remember(); }, [results, cancelled, historySeq, nextExpiry]);
 
+  if (cards.length === 0) return null;
   if (!grouped && !cards.some(item => item.card) && (isConnection || !failed)) {
     const savedRecord = entries[0].savedRecord;
     return savedRecord ? <ConnectorRecord record={savedRecord} bridge={bridge} /> : null;
@@ -197,6 +230,8 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   const groupStatus = allCancelled ? '已暂缓开启。'
     : allExpired ? '开启请求已过期，请在对话中重新发起。'
     : busy && !cards.some(item => item.card) ? '正在核验权限…'
+    : batchError ? '本组未确认开启，请刷新权限状态。'
+    : mixedScopes ? '这些工具属于不同的应用安装或账号，请按账号分别发起开启请求。'
     : failed ? '部分权限暂时无法核验。'
     : allReady ? '权限已全部开启。'
     : cards.some(item => ['expired', 'changed', 'unavailable'].includes(item.card?.status ?? ''))
@@ -204,8 +239,8 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
       : available.some(item => item.card?.writes) ? '包含可修改第三方数据的权限' : undefined;
   const name = appName || (grouped ? '应用权限' : first.card?.name ?? first.fallback);
   const toolsPreview = cards.slice(0, 2).map(item => (item.card?.name ?? item.fallback).replace(/^.*\./, '')).join('、');
-  const actions = !cancelled && (failed || canConfirm || allReady && onContinue) ? <div className="chat-connector-buttons">
-    {failed ? <button type="button" disabled={busy} onClick={() => void update('read')}>刷新状态</button>
+  const actions = !cancelled && (batchError || failed || canConfirm || allReady && onContinue) ? <div className="chat-connector-buttons">
+    {batchError || failed ? <button type="button" disabled={busy} onClick={() => void update('read')}>刷新状态</button>
       : canConfirm ? <>
         <button type="button" disabled={busy} onClick={onCancel}>{isConnection || isReauthorization ? '以后再说' : '取消'}</button>
         <button type="button" data-primary disabled={busy || !!onContinue && continueDisabled}
@@ -220,7 +255,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     meta={grouped ? `${cards.length} 项权限` : [appName ? first.card?.name : undefined, first.card?.accountName].filter(Boolean).join(' · ')}
     description={sharedApp ? first.card?.appDescription || (!grouped ? first.card?.description : undefined) : undefined}
     detail={!grouped && operation === 'enable' && first.card?.appDescription ? first.card.description : undefined}
-    status={grouped ? groupStatus : status(first) || undefined} ready={allReady} actions={actions}>
+    status={grouped || batchError ? groupStatus : status(first) || undefined} ready={allReady} actions={actions}>
     {grouped && <details key={allExpired ? 'expired' : 'permissions'} className="chat-connector-details">
       <summary>
         <Icon name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" />

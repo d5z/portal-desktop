@@ -95,6 +95,7 @@ export interface ActivityEntry {
   artifactPath?: string;
   workspaceFile?: import('../../../shared/connector-resources').ConnectorImportReceipt;
   connectorAction?: import('../../../shared/chat-connectors').ChatConnectorAction;
+  connectorActions?: import('../../../shared/chat-connectors').ChatConnectorAction[];
   workspaceError?: string;
   done?: boolean;
   error?: boolean;

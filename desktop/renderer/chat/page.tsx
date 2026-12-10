@@ -997,7 +997,7 @@ export function ChatView({
                   cancelled={entries.every(entry => cancelledConnectorCards.has(entry.key))}
                   historySeq={replySeq} onRecord={runtime.rememberConnectorRecord}
                   continueDisabled={state.sendWillQueue || state.stopping}
-                  onContinue={key === 'tools' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
+                  onContinue={key === 'tools' && turnId && !entries.some(entry => entry.action?.kind === 'dev_feishu_tool_lookup') ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
                   onCancel={() => setCancelledConnectorCards(previous => new Set([...previous, ...entries.map(entry => entry.key)]))} />)}
             </div>;
             const groupTime = timeGroups.get(item.id);

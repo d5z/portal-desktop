@@ -49,15 +49,15 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
       if (!reply || reply.streaming || !item.end || item.waitingForReply) continue;
       const host = reply;
       const turnId = latestUser >= 0 && i > latestUser && item.outcome !== 'stopped' ? items[latestUser].id : undefined;
-      for (const { connectorAction: action } of item.entries) {
-        if (!action) continue;
+      const actions = item.entries.flatMap(entry => entry.connectorActions ?? (entry.connectorAction ? [entry.connectorAction] : []));
+      for (const action of actions) {
         const key = connectorCardKey(action);
         const entries = entriesFor(host.id);
         const saved = entries.get(key);
         if (saved && 'action' in saved && saved.savedRecord) continue;
         if (saved && 'record' in saved && (i <= latestUser || action.kind === 'connect') &&
             ['ready', 'cancelled', 'expired'].includes(saved.record.status)) continue;
-        entries.set(key, { action, turnId: action.kind === 'reauthorize' ? undefined : turnId });
+        entries.set(key, { action, turnId: action.kind === 'reauthorize' || action.kind === 'dev_feishu_tool_lookup' ? undefined : turnId });
       }
     }
   }
