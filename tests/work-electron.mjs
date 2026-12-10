@@ -1245,6 +1245,13 @@ workTest: try {
     if (value) await menu.locator('[role="option"][data-value="'+value+'"]').click();
     await page.keyboard.press('Escape');
   };
+  const openTaskSearch=async()=>{
+    const toggle=page.getByRole('button',{name:'展开任务搜索',exact:true});
+    if (await toggle.isVisible()) await toggle.click();
+    const input=page.getByRole('searchbox',{name:'搜索任务',exact:true});
+    await input.waitFor();
+    return input;
+  };
   const openWork=()=>page.getByRole('button',{name:'事项',exact:true}).click();
   const workViews=sidebar.getByRole('navigation',{name:'事项视图',exact:true});
   const tasksView=workViews.getByRole('button',{name:'全部任务',exact:true});
@@ -1340,7 +1347,7 @@ workTest: try {
   await page.getByText('没有需要你处理的事项',{exact:true}).waitFor();
   await checkNavigation('待你处理');
   await tasksView.click();
-  await page.getByRole('searchbox',{name:'搜索任务',exact:true}).waitFor();
+  await openTaskSearch();
   await checkNavigation('全部任务');
   assert.deepEqual(await projectLabels(),goalProjectLabels);
   await collapseSidebar.click();
@@ -1843,7 +1850,7 @@ workTest: try {
   await sessionList.getByRole('button',{name:/调研导入交互/}).click();
   await header.getByRole('heading',{name:'调研导入交互',exact:true}).waitFor();
   await openAllTasks();
-  assert.equal(await page.getByRole('searchbox',{name:'搜索任务',exact:true}).count(),1);
+  await openTaskSearch();
   const allTaskRows=page.getByRole('region',{name:'任务列表',exact:true});
   await allTaskRows.locator('[data-work-item="sub_report"]').waitFor();
   assert.equal(await allTaskRows.locator('[data-work-item^="agent_"]').count(),0);
@@ -2159,7 +2166,7 @@ workTest: try {
   assert.equal(createdItem.stage,'todo');
   assert.equal(createdItem.priority,'high');
   assert.equal(createdItem.description,'保存第一步，稍后启动。');
-  await header.getByRole('searchbox',{name:'搜索任务'}).fill('待办验收');
+  await (await openTaskSearch()).fill('待办验收');
   await chooseLayout('看板');
   await setTaskFilter('stage','todo');
   await manager.getByRole('region',{name:'任务看板'}).locator('[data-work-item="'+createdItem.id+'"]').waitFor();
@@ -2172,7 +2179,7 @@ workTest: try {
   await chooseLayout('列表');
   const card=todo.locator('[data-work-item]').filter({hasText:/待办验收/});
   await card.waitFor();
-  const findTask=page.getByRole('searchbox',{name:'搜索任务',exact:true});
+  const findTask=await openTaskSearch();
   assert.equal(await findTask.inputValue(),'待办验收');
   await findTask.clear();
   const todoGroup=taskList.getByRole('region',{name:'待办',exact:true}).getByRole('heading').getByRole('button');
@@ -3104,7 +3111,7 @@ workTest: try {
     return child;
   });
   await page.getByRole('navigation',{name:'项目视图'}).getByRole('button',{name:'任务',exact:true}).click();
-  const taskSearch=page.getByRole('searchbox',{name:'搜索任务',exact:true});
+  const taskSearch=await openTaskSearch();
   await taskSearch.fill(child.title);
   const childRow=taskList.locator('[data-work-item="'+child.id+'"]');
   await childRow.waitFor();
