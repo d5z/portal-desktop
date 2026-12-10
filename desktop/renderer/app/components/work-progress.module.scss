@@ -1,0 +1,47 @@
+.progress,
+.empty {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.progress {
+  display: inline-flex;
+  min-height: 20px;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  border-radius: var(--radius-compact);
+
+  &:focus-visible {
+    outline: 2px solid var(--work-focus);
+    outline-offset: 2px;
+  }
+}
+.ring {
+  flex: none;
+}
+.track {
+  stroke: color-mix(in srgb, var(--text) 12%, var(--work-canvas));
+}
+.arc {
+  stroke: currentcolor;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: stroke-dashoffset 180ms ease-out;
+  }
+}
+.tooltip {
+  display: grid;
+  inline-size: max-content;
+  max-inline-size: min(320px, calc(100vw - 32px));
+  flex: none;
+  gap: 4px;
+  text-align: start;
+  white-space: normal;
+
+  > span + span {
+    color: var(--secondary);
+  }
+}

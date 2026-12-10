@@ -2,16 +2,34 @@
   min-width: 0;
 
   > :is(span, button[type='button'][class~='chat-local-file-link']) {
-    display: flex;
+    display: grid;
     width: 100%;
     min-width: 0;
-    min-height: 30px;
+    min-height: 36px;
+    box-sizing: border-box;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
+    gap: 0 8px;
     padding: 4px var(--work-file-inset, 8px);
     color: var(--text);
+    font-size: var(--font-sm);
+    font-weight: 500;
+    line-height: 20px;
     text-align: start;
     text-decoration: none;
+
+    &:has(.unavailable) {
+      min-height: 48px;
+      align-content: center;
+    }
+
+    > span[aria-hidden='true'] {
+      display: grid;
+      inline-size: 26px;
+      block-size: 26px;
+      place-items: center;
+      color: var(--secondary, var(--text-dim));
+    }
   }
 
   > button[type='button'][class~='chat-local-file-link'] {
@@ -32,10 +50,26 @@
   }
 }
 
+.icon {
+  display: grid;
+  grid-row: 1 / span 2;
+  place-items: center;
+  color: var(--secondary, var(--text-dim));
+}
+
 .name {
   display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.unavailable {
+  grid-column: 2 / -1;
+  color: var(--secondary, var(--text-dim));
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }

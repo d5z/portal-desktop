@@ -1,43 +1,33 @@
 .status,
-.completion,
 .actions,
-.projectTools {
+.projectTools,
+.projectActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
 }
 .status {
-  gap: 8px 14px;
-  margin-bottom: 10px;
-}
-.completion {
+  gap: 8px 12px;
+  margin-block-start: 12px;
   color: var(--secondary);
   font-size: var(--font-sm);
-  font-variant-numeric: tabular-nums;
-
-  progress {
-    width: 72px;
-    height: 5px;
-    appearance: none;
-    border: 0;
-  }
-  progress::-webkit-progress-bar {
-    background: var(--selected);
-    border-radius: var(--radius-pill);
-  }
-  progress::-webkit-progress-value {
-    background: var(--green);
-    border-radius: var(--radius-pill);
-  }
+  line-height: 20px;
 }
 .actions {
   justify-content: flex-start;
-  margin-top: 16px;
+  margin-block-start: 12px;
 }
 .sections {
   min-width: 0;
-  margin-inline: -8px;
+  margin: 28px -8px 0;
+}
+.directLink {
+  display: block;
+  margin: 2px 0 4px 42px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 18px;
 }
 .section {
   position: relative;
@@ -67,8 +57,9 @@
     border: 0;
     border-radius: var(--radius-compact);
     background: transparent;
-    font-size: var(--font-md);
+    font-size: var(--font-ui);
     font-weight: 600;
+    line-height: 20px;
     text-align: start;
 
     small,
@@ -78,7 +69,7 @@
     }
     small {
       margin-inline-start: auto;
-      font-size: var(--font-sm);
+      font-size: var(--font-xs);
       font-weight: 400;
       font-variant-numeric: tabular-nums;
     }
@@ -129,7 +120,8 @@
 
   > h4 {
     margin: 0 0 var(--space-md);
-    font-size: var(--font-md);
+    font-size: var(--font-ui);
+    font-weight: 600;
   }
   > ul {
     display: grid;
@@ -158,8 +150,21 @@
   }
 }
 .projectTools {
-  justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 20px;
+}
+.directTasks {
+  margin-block: 12px;
+
+  > h4 {
+    margin: 0 0 4px;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+    font-weight: 550;
+  }
+}
+.projectActions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
 
   @container (max-width: 340px) {
     > [role='radiogroup'] > button {
