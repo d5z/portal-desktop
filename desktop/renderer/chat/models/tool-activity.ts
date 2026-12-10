@@ -1,5 +1,5 @@
 import { connectorImport, isConnectorImportId } from '../../../shared/connector-resources';
-import { CHAT_HOME_PLACE, chatConnectorAction, connectorToolResult, type ChatConnectorToolLookup } from '../../../shared/chat-connectors';
+import { CHAT_HOME_PLACE, chatConnectorAction, connectorToolResult, truncatedToolReference, type ChatConnectorToolLookup } from '../../../shared/chat-connectors';
 import type { ActivityEntry } from './chat';
 import { localFileReference } from '../../../shared/local-file';
 
@@ -43,6 +43,22 @@ function devToolLookups(command: string): ChatConnectorToolLookup[] {
 function jsonObject(text: string): Payload {
   if (!text.trimStart().startsWith('{')) return {};
   try { return object(JSON.parse(text)); } catch { return {}; }
+}
+
+function directFeishuSearchLookup(input: Payload, results: string[], startedAt: number | undefined) {
+  if (input.place !== CHAT_HOME_PLACE || input.effect !== 'write' || typeof input.query !== 'string' ||
+      startedAt === undefined) return;
+  const normalized = input.query.trim().toLowerCase().replace(/[.\s]+/g, '_');
+  const exportName = /^feishu_([a-z][a-z0-9_]{0,100})$/.exec(normalized)?.[1];
+  if (!exportName) return;
+  const reference = results.map(truncatedToolReference).find(value => value !== undefined);
+  if (!reference) return;
+  return chatConnectorAction({
+    kind: 'connector_tool_enablement_lookup',
+    ...reference,
+    export: exportName,
+    expires_at: new Date(startedAt + 10 * 60_000).toISOString(),
+  });
 }
 
 function bounded(text: string): string {
@@ -141,11 +157,15 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
         connectorActSuccess.exec(text)?.[1] === CHAT_HOME_PLACE);
       entry.connectorActions = connectorToolResult(connectorNames, [structured, ...sources.map(jsonObject), result, data],
         sources, entry.error || (name === 'act' && !structuredHome && !successfulAct));
-      if (!entry.error && !errorCode &&
-          name === 'act' && successfulAct && CHAT_HOME_PLACE === 'being-home-dev') {
-        const lookups = devToolLookups(actCommand);
-        const receipts = entry.connectorActions.filter(action => action.kind === 'connector_tool_enablement_ref');
-        if (receipts.length < lookups.length) entry.connectorActions.push(...lookups);
+      if (!entry.error && !errorCode && CHAT_HOME_PLACE === 'being-home-dev') {
+        if (name === 'act' && successfulAct) {
+          const lookups = devToolLookups(actCommand);
+          const receipts = entry.connectorActions.filter(action => action.kind === 'connector_tool_enablement_ref');
+          if (receipts.length < lookups.length) entry.connectorActions.push(...lookups);
+        } else if (name === 'kit_search_tools' && !entry.connectorActions.length) {
+          const lookup = directFeishuSearchLookup(jsonObject(entry.inputDetail || ''), [detail, receiptSummary], entry.ts);
+          if (lookup) entry.connectorActions.push(lookup);
+        }
       }
     }
     if (entry.connectorActions?.some(action => action.kind === 'reauthorize')) {

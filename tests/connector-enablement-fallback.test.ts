@@ -15,6 +15,7 @@ const component = '10000000-0000-4000-8000-000000000002';
 const account = '10000000-0000-4000-8000-000000000003';
 const profile = '10000000-0000-4000-8000-000000000004';
 const release = '10000000-0000-4000-8000-000000000005';
+const searchRequest = '20000000-0000-4000-8000-000000000001';
 const prepare = `kit_prepare_tool_enablement installation_id="${installation}" component_id="${component}" connection_id="${account}" export="create_calendar_event"`;
 const list = `kit_list_installed installation_id="${installation}" tool="feishu.create_calendar_event"`;
 
@@ -22,6 +23,29 @@ function receipt(body: string, summary: string, is_error = false) {
   const entry = newToolActivity([], { name: 'act', call_id: 'act', input: { body } }, 'row', 1)!;
   completeToolActivity([entry], { call_id: 'act', summary, is_error });
   return entry.connectorActions?.[0];
+}
+
+function directSearch({
+  place = 'being-home-dev',
+  query = 'feishu create document',
+  effect = 'write',
+  failed = false,
+  length = 120,
+  resultPlace = 'being-home-dev',
+} = {}) {
+  const bytes = Buffer.alloc(56);
+  Buffer.from(installation.replaceAll('-', ''), 'hex').copy(bytes, 0);
+  Buffer.from(searchRequest.replaceAll('-', ''), 'hex').copy(bytes, 16);
+  bytes.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 1000) + 600), 32);
+  const result = {
+    _connector_action_v1: { kind: 'enable_tool', reference: bytes.toString('base64url') },
+  };
+  const summary = ('[' + resultPlace + '] ' + JSON.stringify(result)).slice(0, length);
+  const entry = newToolActivity([], {
+    name: 'kit_search_tools', call_id: 'search', input: { effect, limit: 10, place, query },
+  }, 'search-row', Date.now())!;
+  completeToolActivity([entry], { name: 'kit_search_tools', call_id: 'search', summary, is_error: failed });
+  return entry.connectorActions ?? [];
 }
 
 describe('DEV Connector enablement fallback', () => {
@@ -36,6 +60,23 @@ describe('DEV Connector enablement fallback', () => {
     expect(receipt(prepare, '[being-home] [act ✓ 1step completed] {')).toBeUndefined();
     expect(receipt(prepare, '[being-home-dev] [act ✓ 1step completed] {', true)).toBeUndefined();
     expect(receipt('kit_search_tools query="创建日程"', '[being-home-dev] [act ✓ 1step completed] {')).toBeUndefined();
+  });
+
+  it('recovers the exact Feishu document lookup from the clipped direct-search receipt', () => {
+    expect(directSearch()).toMatchObject([{
+      kind: 'connector_tool_enablement_lookup',
+      request_id: searchRequest,
+      installation_id: installation,
+      export: 'create_document',
+    }]);
+    expect(directSearch({ length: 200 })).toMatchObject([{ kind: 'connector_tool_enablement_ref' }]);
+    expect(directSearch({ length: 110 })).toEqual([]);
+    expect(directSearch({ failed: true })).toEqual([]);
+    expect(directSearch({ effect: 'read_only' })).toEqual([]);
+    expect(directSearch({ place: 'being-home' })).toEqual([]);
+    expect(directSearch({ resultPlace: 'being-home' })).toEqual([]);
+    expect(directSearch({ query: '帮我在飞书新建文档' })).toEqual([]);
+    expect(directSearch({ query: 'notion create page' })).toEqual([]);
   });
 
   it('retains all exact lookups when ACT only forwards the last of three enablement receipts', () => {
@@ -98,6 +139,15 @@ describe('DEV Connector enablement fallback', () => {
         tools = unavailable;
         expect(await read()).toBeNull();
       }
+      const documentAction = directSearch()[0];
+      tools = [{ ...tool, action: 'feishu.create_document', export: 'create_document' }];
+      const readDocument = () => runChatConnectorAction(app, documentAction, 'read', () => true);
+      expect(await readDocument()).toMatchObject({
+        status: 'available', toolBinding: { connection_id: account, export: 'create_document', request_id: searchRequest },
+      });
+      expect(await runChatConnectorAction(app, documentAction, 'enable', () => true)).toBeNull();
+      tools.push({ ...tools[0], connection_id: profile });
+      expect(await readDocument()).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

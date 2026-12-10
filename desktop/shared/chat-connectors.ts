@@ -97,6 +97,18 @@ function toolReference(reference: unknown): ToolReference | undefined {
     expires_at: new Date(Number(unixSeconds) * 1000).toISOString(), bindingDigest: hex.slice(80) };
 }
 
+// A clipped receipt can still carry the installation and request UUIDs.
+// These only locate a read-only lookup; Home must verify the specific tool.
+export function truncatedToolReference(text: string) {
+  const prefix = /^\[being-home-dev\]\s+\{\s*"_connector_action_v1"\s*:\s*\{\s*"kind"\s*:\s*"enable_tool"\s*,\s*"reference"\s*:\s*"([A-Za-z0-9_-]{44,74})$/.exec(text.trim())?.[1];
+  if (!prefix) return;
+  const bytes = referenceBytes(prefix.slice(0, 44));
+  if (!bytes) return;
+  const installation_id = uuidFromHex(hexBytes(bytes.subarray(0, 16)));
+  const request_id = uuidFromHex(hexBytes(bytes.subarray(16, 32)));
+  return { installation_id, request_id };
+}
+
 export function chatConnectorAction(value: unknown): ChatConnectorAction | undefined {
   const receipt = object(value);
   if (receipt.kind === 'connector_tool_enablement_lookup') {
