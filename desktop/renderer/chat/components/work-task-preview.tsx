@@ -45,31 +45,33 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
       </div>
       <button className={styles.previewButton} type="button" aria-label={isGoal ? '关闭目标小窗' : '关闭任务小窗'} disabled={sending} onClick={close}><Icon name="chat-close" width="16" height="16" /></button>
     </header>
-    {task.waitingFor && <p>{task.waitingFor}</p>}
-    {task.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={task.stage === 'done' || task.stage === 'cancelled'} submit={(action, answer) => answerQuestion(question.id, action, answer)} />)}
-    {task.decision && <section><h3 className={styles.previewLabel}>需要你决定</h3><p>{task.decision}</p></section>}
-    {(result || !!task.criteria?.length) && <section className={styles.previewReview}>
-      {result && <>
-        <h3 className={styles.previewLabel}>{result.status === 'done' && (task.stage === 'review' || task.stage === 'done') ? '本次交付' : '最近一次执行结果'}</h3>
-        {!!result.files.length && <ul className={styles.deliveryFiles} aria-label="交付文件" role="list">
-          {result.files.map(file => <li key={file.path}><WorkArtifactFile file={file} /></li>)}
-        </ul>}
-        {result.summary && (result.files.length ? <details className={styles.previewDetails}>
-          <summary>执行说明</summary><Markdown className={styles.previewMarkdown} content={result.summary} />
-        </details> : <Markdown className={styles.previewMarkdown} content={result.summary} />)}
-      </>}
-      {!!task.criteria?.length && <details className={styles.previewDetails}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
-      {task.stage === 'review' && !!task.unresolvedChecks && <p className={styles.previewHint}>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
-      {task.stage === 'review' && result?.status === 'done' && task.deliveryPlanVersion !== task.currentPlanVersion && <button className={styles.previewButton} type="button" onClick={openWork}>按当前要求复核交付</button>}
-      {task.stage === 'review' && result?.status === 'done' && task.deliveryPlanVersion === task.currentPlanVersion && <button className={`${styles.previewButton} ${styles.sendFollowUp}`} type="button" disabled={sending || !!task.unresolvedChecks}
-        onClick={() => submit(`我已按要求 v${task.currentPlanVersion ?? 1} 核对这次交付，验收通过。`, result.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
-    </section>}
-    {task.description && <details className={styles.previewDetails}><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
-    <div className={styles.followUp}>
-      <label>{isGoal ? '补充目标要求' : '继续这项任务'}<textarea aria-label="给 Being 的补充" rows={2} placeholder="告诉 Being 接下来怎么做…" value={note} onChange={event => setNote(event.target.value)} /></label>
-      {error && <p role="alert">未能发送，补充内容已保留。</p>}
-      <footer className={styles.previewActions}><button className={styles.previewButton} type="button" disabled={sending} onClick={openWork}>在事项中打开</button>
-        <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? styles.previewButton : `${styles.previewButton} ${styles.sendFollowUp}`} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button></footer>
+    <div className={styles.previewBody}>
+      {task.waitingFor && <p>{task.waitingFor}</p>}
+      {task.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={task.stage === 'done' || task.stage === 'cancelled'} submit={(action, answer) => answerQuestion(question.id, action, answer)} />)}
+      {task.decision && <section><h3 className={styles.previewLabel}>需要你决定</h3><p>{task.decision}</p></section>}
+      {(result || !!task.criteria?.length) && <section className={styles.previewReview}>
+        {result && <>
+          <h3 className={styles.previewLabel}>{result.status === 'done' && (task.stage === 'review' || task.stage === 'done') ? '本次交付' : '最近一次执行结果'}</h3>
+          {!!result.files.length && <ul className={styles.deliveryFiles} aria-label="交付文件" role="list">
+            {result.files.map(file => <li key={file.path}><WorkArtifactFile file={file} /></li>)}
+          </ul>}
+          {result.summary && (result.files.length ? <details className={styles.previewDetails}>
+            <summary>执行说明</summary><Markdown className={styles.previewMarkdown} content={result.summary} />
+          </details> : <Markdown className={styles.previewMarkdown} content={result.summary} />)}
+        </>}
+        {!!task.criteria?.length && <details className={styles.previewDetails}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
+        {task.stage === 'review' && !!task.unresolvedChecks && <p className={styles.previewHint}>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
+        {task.stage === 'review' && result?.status === 'done' && task.deliveryPlanVersion !== task.currentPlanVersion && <button className={styles.previewButton} type="button" onClick={openWork}>按当前要求复核交付</button>}
+        {task.stage === 'review' && result?.status === 'done' && task.deliveryPlanVersion === task.currentPlanVersion && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending || !!task.unresolvedChecks}
+          onClick={() => submit(`我已按要求 v${task.currentPlanVersion ?? 1} 核对这次交付，验收通过。`, result.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
+      </section>}
+      {task.description && <details className={styles.previewDetails}><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
+      <div className={styles.followUp}>
+        <label>{isGoal ? '补充目标要求' : '继续这项任务'}<textarea aria-label="给 Being 的补充" rows={2} placeholder="告诉 Being 接下来怎么做…" value={note} onChange={event => setNote(event.target.value)} /></label>
+        {error && <p role="alert">未能发送，补充内容已保留。</p>}
+        <footer className={styles.previewActions}><button className={styles.previewButton} type="button" disabled={sending} onClick={openWork}>在事项中打开</button>
+          <button className={task.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(task.stage) ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending} onClick={() => submit(note.trim() || action)}>{sending ? '正在发送…' : note.trim() ? '发给 Being' : action}</button></footer>
+      </div>
     </div>
   </Dialog>;
 }

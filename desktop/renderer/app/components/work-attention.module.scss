@@ -1,0 +1,109 @@
+.full {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0;
+
+  > header {
+    flex: none;
+  }
+}
+.panes {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(180px, min(30%, 300px)) minmax(0, 1fr);
+  border-block-start: 1px solid var(--work-divider);
+}
+.queue,
+.detail {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.queue {
+  padding: 6px;
+  border-inline-end: 1px solid var(--work-divider);
+
+  > button {
+    display: grid;
+    width: 100%;
+    gap: 4px;
+    padding: 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    text-align: start;
+
+    &:hover {
+      background: var(--hover);
+    }
+    &[aria-current='true'] {
+      background: var(--selected);
+    }
+  }
+  small {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+  [data-blocked='true'] {
+    color: var(--error);
+  }
+  strong {
+    overflow: hidden;
+    font-weight: 550;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+.detail {
+  padding: 20px clamp(12px, 3cqi, 36px);
+
+  .document {
+    display: grid;
+    max-width: 680px;
+    gap: 14px;
+    margin-inline: auto;
+  }
+  header {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 8px;
+
+    small {
+      color: var(--secondary);
+    }
+  }
+  h2 {
+    font-size: var(--font-heading);
+  }
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-self: start;
+    gap: 5px;
+  }
+  .reason {
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--error);
+  }
+}
+@container (max-width: 540px) {
+  .panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(60px, 28%) minmax(0, 1fr);
+  }
+  .queue {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--work-divider);
+  }
+}

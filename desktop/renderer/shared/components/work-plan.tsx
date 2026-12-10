@@ -33,7 +33,7 @@ export function readWorkPlan(text: string): Plan | undefined {
 export function WorkPlanLoading() {
   return <section data-work-plan="" data-inline="true" className={styles.plan} aria-label="Being 工作计划">
     <header className={styles.loadingHead}>
-      <strong><Icon name="sparkles" width="16" height="16" />执行计划</strong>
+      <strong><Icon name="chat-spark" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" />执行计划</strong>
       <span role="status">正在整理目标与交付要求…</span>
     </header>
     <div className={styles.skeleton} aria-hidden="true">
@@ -139,7 +139,8 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       onKeyDown={e => { if (!manual && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditor(undefined); } }} onSubmit={e => { e.preventDefault(); saveRow(); }}>
         {manual && <header className={styles.modalHead}><strong>{editor.kind === 'step' ? '编辑初始任务' : '编辑验收标准'}</strong><button type="button" aria-label="关闭编辑" onClick={() => setEditor(undefined)}>×</button></header>}
         <div className={styles.planBody}>{editor.kind === 'step' ? <>
-          <label>任务名称<input aria-label="任务名称" autoFocus required value={editor.value.title} onChange={e => setEditor({ ...editor, value: { ...editor.value, title: e.target.value } })} /></label>
+          <label>任务名称<input aria-label="任务名称" autoFocus required
+            value={editor.value.title} onChange={e => setEditor({ ...editor, value: { ...editor.value, title: e.target.value } })} /></label>
           <label>交付要求<textarea aria-label="交付要求" rows={3} required value={editor.value.instruction} onChange={e => setEditor({ ...editor, value: { ...editor.value, instruction: e.target.value } })} /></label>
           <label>执行器<select aria-label="执行器" value={editor.value.executor} onChange={e => setEditor({ ...editor, value: { ...editor.value, executor: e.target.value } })}>
             {Object.entries(names).filter(([id]) => !id || !available || available.includes(id) || editor.value.executor === id).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
@@ -163,22 +164,22 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     </form>;
   if (confirmed && !reopening && !busy && !sentHere.current) return <WorkConfirmation split={confirmed} fromProposal
     onEdit={chatGoal && writable ? () => { setReopening(true); setEditingOverview(true); } : undefined} />;
-  return <section data-work-plan="" data-inline={!manual} data-goal-brief={brief && !sent || undefined} className={styles.plan} aria-label="Being 工作计划">
+  return <section data-work-plan="" data-inline={!manual} className={styles.plan} aria-label="Being 工作计划">
     {chatGoal && !sent && <header className={styles.goalPlanHeader}>
-      <div><span className={styles.goalPlanMeta}><Icon name="rail-goal" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        {brief ? '目标草案' : '目标详情'}{brief && included.length > 0 && ` · ${included.length} 个任务`}</span>
-        {brief && <h3>{title.trim() || '未命名目标'}</h3>}
+      <div><span className={styles.goalPlanMeta}><Icon name="rail-goal" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {reopening ? '目标草案 · 已提交' : '目标草案'}{brief && included.length > 0 && ` · ${included.length} 个任务`}</span>
+        <h3>{title.trim() || '未命名目标'}</h3>
       </div>
       {reopening && confirmed && !sentHere.current ? <button type="button" disabled={busy} onClick={() => setReopening(false)}>
-        <Icon name="back" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />返回提交记录
+        <Icon name="back-20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />返回提交记录
       </button> : <button type="button" aria-expanded={!brief} aria-controls={detailId} onClick={() => setEditingOverview(brief)}>
-        <Icon name={brief ? 'chat-edit' : 'back'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <Icon name={brief ? 'chat-edit' : 'back-20'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
         {!brief ? '返回简要' : writable ? '编辑目标' : '查看详情'}
       </button>}
     </header>}
     {!writable && readOnlyMessage && <small>{readOnlyMessage}</small>}
-    {sent && !manual && <div className={styles.confirmedPlan}><strong>{title}</strong>
-      <small>{[!standalone && included.length + ' 个初始任务', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
+    {sent && !manual && <div className={styles.confirmedPlan}><span className={styles.goalPlanMeta}><Icon name={chatGoal ? 'rail-goal' : 'rail-work'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />{kind}方案</span><h3>{title}</h3>
+      <small>{[included.length > 0 && included.length + ' 个初始任务', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
     </div>}
     {brief && !sent && <div className={styles.goalBrief}>
       {summary.trim() && <p className={styles.goalSummary}>{summary}</p>}
@@ -198,7 +199,9 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     </div>}
     <fieldset id={chatGoal ? detailId : undefined} hidden={brief || (sent && !manual)} className={styles.planBody} disabled={busy || !writable}>
       {!manual && !chatGoal && <header className={styles.overviewHead}>
-        <div className={styles.overviewTitle}><span className={styles.planMark}><Icon name="rail-work" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" /></span><h3>{editingOverview ? '编辑' + kind : title}</h3></div>
+        <div className={styles.overviewTitle}><span className={styles.goalPlanMeta}><Icon name="rail-work" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />任务草案</span>
+          <h3>{title.trim() || '未命名任务'}</h3>
+        </div>
         <button type="button" disabled={!!editor || busy || !writable} aria-expanded={editingOverview} onClick={() => setEditingOverview(!editingOverview)}>
           {editingOverview ? '完成编辑' : '编辑' + kind}</button>
       </header>}
@@ -211,21 +214,21 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       <label>预期结果<textarea aria-label="预期结果" rows={3} value={summary} placeholder="完成后应该交付什么？" onChange={e => setSummary(e.target.value)} /></label></>}
       {question && <section className={styles.questionnaire} aria-label="范围选择">
         <button type="button" className={styles.disclosure} aria-expanded={scopeOpen} onClick={() => setScopeOpen(!scopeOpen)}>
-          <strong>范围选择</strong><small>已答 {answered}/{plan.questions.length}</small><Icon name="chat-chevron-right" width="14" height="14" />
+          <strong>范围选择</strong><small>已答 {answered}/{plan.questions.length}</small><Icon name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
         </button>
         {scopeOpen ? <>
           <nav aria-label="选择问题">{plan.questions.map((q, i) =>
             <button key={i} type="button" title={q.question} aria-pressed={i === tab} onClick={() => setTab(i)}>
-              Q{i + 1}{answers[i].value.trim() && <Icon name="chat-check" width="11" height="11" />}</button>)}
+              Q{i + 1}{answers[i].value.trim() && <Icon name="chat-check" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.6" />}</button>)}
           </nav>
           <div key={tab} className={styles.questionBody}>
             <h4 aria-live="polite">{question.question}</h4>{question.detail && <p>{question.detail}</p>}
             <div className={styles.options}>{question.options.map((option, i) =>
               <button type="button" key={i} aria-pressed={!answers[tab].custom && answers[tab].value === option}
                 onClick={() => answerQuestion(option, false)}>
-                <span className={styles.choiceMark} aria-hidden="true">{!answers[tab].custom && answers[tab].value === option && <Icon name="chat-check" width="12" height="12" />}</span>{option}
+                <span className={styles.choiceMark} aria-hidden="true">{!answers[tab].custom && answers[tab].value === option && <Icon name="chat-check" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" />}</span>{option}
               </button>)}
-              <label data-custom={answers[tab].custom && !!answers[tab].value.trim()}><Icon name="chat-edit" width="15" height="15" />
+              <label data-custom={answers[tab].custom && !!answers[tab].value.trim()}><Icon name="chat-edit" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
                 <input aria-label="自定义答案" placeholder="或自己输入…" value={answers[tab].custom ? answers[tab].value : ''}
                   onChange={e => answerQuestion(e.target.value, true)} /></label>
             </div>
@@ -237,7 +240,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
               setStepsOpen(true);
               stepsToggle.current?.focus({ preventScroll: true });
             }}>
-            {tab < plan.questions.length - 1 ? '下一题 · Q' + (tab + 2) : '完成范围选择'}<Icon name="chat-chevron-right" width="13" height="13" />
+            {tab < plan.questions.length - 1 ? '下一题 · Q' + (tab + 2) : '完成范围选择'}<Icon name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
           </button></div>
         </> : answered > 0 && <ul className={styles.answerList}>{answers.map((answer, i) => answer.value.trim() && <li key={i}>
           <button type="button" title={plan.questions[i].question} onClick={() => { setTab(i); setScopeOpen(true); }}>
@@ -247,7 +250,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       {standalone && <button type="button" disabled={!!editor} onClick={() => { setStepsOpen(true); editStep(0); }}>＋ 添加初始任务</button>}
       {!standalone && <section aria-label="初始任务">
         <header className={styles.stepsHead}>{manual ? <h3>初始任务</h3> : <button ref={stepsToggle} type="button" className={styles.disclosure} aria-expanded={stepsOpen} disabled={editor?.kind === 'step'} onClick={() => setStepsOpen(!stepsOpen)}>
-          <strong>初始任务</strong><small>{included.length} 项</small><Icon name="chat-chevron-right" width="14" height="14" />
+          <strong>初始任务</strong>{included.length > 0 && <small>{included.length} 项</small>}<Icon name="chat-chevron-right" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />
         </button>}
         {stepsOpen && <>
           {!!steps.length && <button type="button" disabled={!!editor} aria-pressed={canvas} onClick={() => setCanvas(!canvas)}>{canvas ? '任务清单' : '编排画布'}</button>}
@@ -259,25 +262,31 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
             <WorkGraph columns={columns} edges={links} label="任务依赖图" relation="dependency" edgeEnabled={(from, to) => steps[from].included && steps[to].included} renderNode={i =>
               <button type="button" disabled={!!editor} onClick={() => editStep(i)} data-included={steps[i].included}>
                 <small>{steps[i].after ? '等待任务 ' + steps[i].after : '未指定依赖'}</small><strong>{i + 1}. {steps[i].title}</strong>
-                <span>{names[steps[i].executor]}<Icon name="chat-edit" width="13" height="13" /></span>
+                <span>{names[steps[i].executor]}<Icon name="chat-edit" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></span>
               </button>} />
-          </div> : <ol className={styles.planRows}>{steps.map((s, i) => <li key={i}>
-              <input type="checkbox" aria-label={`纳入任务 ${i + 1} ${s.title}`} checked={s.included}
-                onChange={e => setSteps(steps.map((v, n) => n === i ? { ...v, included: e.target.checked } : v))} />
-              <button type="button" disabled={!!editor} onClick={() => editStep(i)}><span><strong>{i + 1}. {s.title}</strong><small>{names[s.executor]} · {s.after ? '等待任务 ' + s.after : '未指定依赖'}</small></span>
-                <Icon name="chat-edit" width="14" height="14" /></button>
+          </div> : <ol className={styles.planRows}>{steps.map((s, i) => {
+            const details = [!s.included && !manual && '未纳入', (manual || s.executor) && names[s.executor],
+              s.after > 0 && `等待「${steps[s.after - 1].title}」`].filter(Boolean).join(' · ');
+            return <li key={i}>
+              <label className={styles.planSelection}><input type="checkbox" aria-label={`纳入任务 ${i + 1} ${s.title}`} checked={s.included}
+                onChange={e => setSteps(steps.map((v, n) => n === i ? { ...v, included: e.target.checked } : v))} /></label>
+              <button type="button" aria-label={`${i + 1}. ${s.title}`} aria-describedby={details ? `${detailId}-step-${i}` : undefined}
+                disabled={!!editor} onClick={() => editStep(i)}><span><strong>{s.title}</strong>
+                {details && <small id={`${detailId}-step-${i}`}>{details}</small>}</span>
+                <Icon name="chat-edit" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>
               {!manual && editor?.kind === 'step' && editor.index === i && rowForm}
-            </li>)}</ol>}
+            </li>;
+            })}</ol>}
           {!manual && editor?.kind === 'step' && (canvas || editor.index === steps.length) && rowForm}
           {steps.length > 0 && !included.length && <p role="status">{plan.kind === 'goal' ? '未选择初始任务，由 Being 按目标动态拓展。' : '至少勾选一个任务，或删除任务后交给 Being 安排。'}</p>}
           {missing && <p role="status">「{missing.title}」依赖任务 {missing.after}，请勾选前置任务或修改依赖。</p>}
         </>}
       </section>}
       {(criteria.length > 0 || !standalone) && <details open={manual || undefined}>
-        <summary onClick={e => { if (editor?.kind === 'criterion') e.preventDefault(); }}>验收标准 <small>{criteria.length} 项</small></summary>
+        <summary onClick={e => { if (editor?.kind === 'criterion') e.preventDefault(); }}>验收标准{(manual || criteria.length > 0) && <> <small>{criteria.length} 项</small></>}</summary>
         {criteria.length > 0 && <ol className={styles.planRows}>{criteria.map((c, i) => <li key={i}>
           <small>C{i + 1}</small>
-          <button type="button" disabled={!!editor} onClick={() => editCriterion(i)}><strong>{c.title}</strong><small>{c.required === false ? '可选' : '必选'}</small><Icon name="chat-edit" width="14" height="14" /></button>
+          <button type="button" disabled={!!editor} onClick={() => editCriterion(i)}><strong>{c.title}</strong><small>{c.required === false ? '可选' : '必选'}</small><Icon name="chat-edit" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>
           {!manual && editor?.kind === 'criterion' && editor.index === i && rowForm}
         </li>)}</ol>}
         {!manual && editor?.kind === 'criterion' && editor.index === criteria.length ? rowForm :
@@ -295,6 +304,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       <button type="button" onClick={() => { if (chatGoal) setEditingOverview(true); setReceipt(''); }}>调整提交选项</button>
       <span className={styles.sentReceipt} role="status"><Icon name="chat-check" width="15" height="15" />{receipt}</span>
     </> : <>{!brief && !incompleteGoal && <label className={styles.check}><input type="checkbox" disabled={busy || !writable} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
+      {!manual && steps.length > 0 && <small>{included.length} / {steps.length} 项已选</small>}
       {send && prepare && <button type="button" disabled={!!editor || !valid || busy || receipt === '已放入对话草稿'} onClick={() => void submit(false)}>放入草稿</button>}
       <button type="button" disabled={!!editor || !valid || busy || !writable} onClick={() => void submit(!!send)}>
         {busy ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : '准备创建'}</button></>}</footer>
