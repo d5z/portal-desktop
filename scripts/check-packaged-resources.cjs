@@ -27,7 +27,9 @@ for (const [target, source] of expected) {
   if (packaged.equals(original)) continue;
   // osx-sign re-signs bundled interpreters and extension modules after copying.
   // Their signature bytes change; scripts/data must still match exactly.
-  if (process.platform === 'darwin' && target.startsWith(path.join(resources, 'portal-runtime') + path.sep) &&
+  if (process.platform === 'darwin' &&
+      (target.startsWith(path.join(resources, 'portal-runtime') + path.sep) ||
+       target === path.join(resources, 'macos-floating-window.node')) &&
       ['feedface','cefaedfe','feedfacf','cffaedfe','cafebabe','bebafeca','cafebabf','bfbafeca'].includes(original.subarray(0,4).toString('hex'))) {
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', target], {stdio:'pipe'});
     continue;
