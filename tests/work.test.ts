@@ -821,7 +821,6 @@ it('exposes project creation and context through real resources and authorizes o
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`))).toEqual({ cancelled: true });
     network.permissionMode = () => 'full-access';
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`)).project).toEqual(project);
-    expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`))).toEqual({ cancelled: true });
     network.chooseProject = vi.fn().mockResolvedValue(null);
     const aborted = new AbortController(); aborted.abort();
     await expect(network.context('add-project', aborted.signal)).rejects.toThrow('取消');
@@ -837,6 +836,10 @@ it('exposes project creation and context through real resources and authorizes o
       await symlink(externalDirectory, path.join(projectDirectory, 'outside'));
       expect(JSON.parse(await network.context(`directory ${JSON.stringify(path.join(projectDirectory, 'outside'))}`))).toEqual({ allowed: false });
     }
+    const external = JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`));
+    expect(external.project.directory).toBe(externalDirectory);
+    expect(network.confirmCommand).toHaveBeenCalledOnce();
+    expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: true });
     const invalid = await network.handle(new Request('beings://desktop/api/subagent/projects', { method: 'POST', headers: { 'X-Being-Endpoint': 'one', 'Content-Type': 'application/json' }, body: '{"directory":"relative"}' }));
     expect(invalid.status).toBe(400);
     expect((await invalid.json()).error).toContain('项目目录');

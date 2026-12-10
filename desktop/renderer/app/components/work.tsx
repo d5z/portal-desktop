@@ -389,7 +389,8 @@ export function Work({ app }: { app: AppModel }) {
     : taskOverview ? project?.name || (work.projectId === 'unassigned' ? '未分配项目' : '全部任务') : overview ? '执行记录' : filterLabel;
   const linkedItem = !selectedItem && selected ? work.snapshot?.items?.find(item => item.runIds.includes(selected.id)) : undefined;
   const conversationItem = selectedItem || linkedItem;
-  const codexThread = selected?.tasks[0].executor === 'codex' ? selected.tasks[0].nativeId : undefined;
+  const nativeSession = selected?.tasks.find(task => task.id === work.selectedId) ?? selected?.tasks[0]
+    ?? work.snapshot?.tasks.find(task => task.id === itemRun);
   const composerRef = useRef<ComposerHandle>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -667,11 +668,12 @@ export function Work({ app }: { app: AppModel }) {
             {goalView && !work.goalId && <button type="button" onClick={() => navigateSidebar(() => {
               work.selectProject(''); work.setTaskLayout('board');
             })}><Icon name="lucide-kanban" width="16" height="16" />打开任务看板</button>}
-            {codexThread && <button type="button" onClick={() => void app.run(() => app.api.openCodexThread(codexThread))}>
-              <Icon name="chat-external-link" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />在 Codex 打开
+            {nativeSession?.nativeOpen && (nativeSession.nativeOpen.target !== 'work' || !selected) &&
+              <button type="button" onClick={() => void app.run(() => work.openNativeSession(nativeSession.id))}>
+              <Icon name={nativeSession.nativeOpen.target ? 'rail-chat' : 'chat-external-link'} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />{nativeSession.nativeOpen.label}
             </button>}
             {linkedItem && <button type="button" onClick={() => work.select(linkedItem.id)}>打开所属任务</button>}
-            {!managedChat && canOpenItemRun && <button type="button" onClick={() => work.select(itemRun)}>
+            {!managedChat && canOpenItemRun && !nativeSession?.nativeOpen?.target && <button type="button" onClick={() => work.select(itemRun)}>
               <Icon name="rail-chat" width="16" height="16" />打开执行对话
             </button>}
             {selected && !selectedItem && <button type="button" disabled={work.detailLoading} onClick={conversationItem ? () => void app.run(() => discussItem(conversationItem)) : share}>

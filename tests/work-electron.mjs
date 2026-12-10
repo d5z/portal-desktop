@@ -187,7 +187,7 @@ workTest: try {
     import './desktop/renderer/app/styles.scss';
     const projectDirectories=${JSON.stringify([projectDirectory, otherProjectDirectory])};
     window.chooseWorkProject=directory=>projectDirectories.unshift(directory);
-    const app = new AppModel({platform:'darwin',plugins:${workPlugin} ? window.beings.plugins : undefined,onToolApproval:window.beings.onToolApproval,toolApprovalPending:window.beings.toolApprovalPending,answerToolApproval:window.beings.answerToolApproval,copyText:text=>window.beings.copyText(text),openCodexThread:id=>window.beings.openCodexThread(id),choose:async()=>projectDirectories.shift()||null,appearance:async theme=>theme||'light',notifications:async()=>({supported:false,preferences:{}}),clientStartup:async()=>({supported:false}),browserBounds:async()=>{},browserState:async()=>({open:false,tabs:[]}),onBrowser:()=>()=>{},onWorkChanged:window.beings.onWorkChanged,onSceneTasks:()=>()=>{},sceneTasks:async()=>({endpoint:'fixture-being',tasks:[]})});
+    const app = new AppModel({platform:'darwin',plugins:${workPlugin} ? window.beings.plugins : undefined,onToolApproval:window.beings.onToolApproval,toolApprovalPending:window.beings.toolApprovalPending,answerToolApproval:window.beings.answerToolApproval,copyText:text=>window.beings.copyText(text),choose:async()=>projectDirectories.shift()||null,appearance:async theme=>theme||'light',notifications:async()=>({supported:false,preferences:{}}),clientStartup:async()=>({supported:false}),browserBounds:async()=>{},browserState:async()=>({open:false,tabs:[]}),onBrowser:()=>()=>{},onWorkChanged:window.beings.onWorkChanged,onSceneTasks:()=>()=>{},sceneTasks:async()=>({endpoint:'fixture-being',tasks:[]})});
     app.start=()=>()=>{};app.startup='ready';app.connection='online';app.sbsKnown=true;
     app.snapshot={settings:{hasToken:true,being:'Willow',endpoint:'fixture-being'},portal:{phase:'connected',logs:[]},kits:[],chatScene:{scene_id:'scene-main',scene_meta:{scene_label:'主对话'}},chatSessions:[{scene_id:'scene-main',scene_meta:{scene_label:'主对话'}}]};
     app.api.changeChatSession=async()=>app.snapshot;
@@ -244,7 +244,9 @@ workTest: try {
         id,name:id==='codex'?'Codex':'DeepSeek Harness',status:async()=>({id,name:id==='codex'?'Codex':'DeepSeek Harness',available:true,
           capabilities:{attachments:id==='codex'?'image':'file',models:true,steerAttachments:true},...agentReadiness[id]}),
         connect:id==='deepseek'?async()=>{}:undefined,
-        list:async()=>({projects:nativeProjects.filter(p=>p.executor===id),tasks:nativeTasks.filter(t=>t.executor===id)}),
+        list:async()=>({projects:nativeProjects.filter(p=>p.executor===id),
+          tasks:nativeTasks.filter(t=>t.executor===id).map(task=>({...task,nativeOpen:id==='codex'?{label:'在 Codex 打开'}:undefined}))}),
+        nativeSessionLaunch:id==='codex'?async threadId=>({kind:'codex',threadId}):undefined,
         read:async nativeId=>{
           if (checkinTask && nativeId === checkinTask.nativeId) {
             const steps = [{kind:'started', at:checkinTask.createdAt, input:checkinTask.brief}];
@@ -313,12 +315,14 @@ workTest: try {
       network.readTasks=()=>net.fetch('http://127.0.0.1:${port}/fixture/tasks').then(r=>r.json());
       network.sceneIds=()=>['scene-main'];
       network.readDetails=(_endpoint,ids)=>Promise.all(ids.map(id=>net.fetch('http://127.0.0.1:${port}/fixture/details/'+id).then(r=>r.json())));
-      const collect=setInterval(()=>void network.collectResults(),250);
+      let collecting = true;
+      globalThis.setWorkCollection = enabled => { collecting = enabled; };
+      const collect=setInterval(()=>{ if (collecting) void network.collectResults(); },250);
       app.once('will-quit',()=>clearInterval(collect));
       const files=new LocalFilePreviews(()=>${JSON.stringify(root)});
       const town=new TownClient(()=>'',(url,init)=>net.fetch(String(url),init),'http://127.0.0.1:${port}');
       network.contactDirectory=signal=>town.contactDirectory(signal);
-      network.openCodexThread=async id=>{globalThis.workOpenedCodex=id};
+      network.openNativeSession=async launch=>{globalThis.workOpenedCodex=launch.threadId};
       network.revealFile=file=>files.reveal(file,()=>{});
       const proxy = ${chatFixture} ? new ChatProxy(()=>({endpoint:'https://fixture.test',token:'fixture'}),async(url,init)=>{
         const route=new URL(url).pathname;
@@ -350,11 +354,10 @@ workTest: try {
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         workContext:(args,signal,sceneId)=>network.context(args,signal,sceneId),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
-      network.workspace=()=>${JSON.stringify(root)};
       network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || workTakeover || workPluginJourney || workFallback ? 'full-access' : 'supervised')};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
-      network.confirmCommand=(title,detail,signal,livePermissionMode)=>commands.approvalDialogs.request({title,message:'允许 Being 执行此事项操作？',detail,focusDialog:true,signal,livePermissionMode});
+      network.confirmCommand=(title,detail,signal,livePermissionMode)=>commands.confirmOperation({title,message:'允许 Being 执行此事项操作？',detail,signal,livePermissionMode});
       const registration=JSON.parse(await (await import('node:fs/promises')).readFile(${JSON.stringify(path.join(root,'.portal-client.json'))},'utf8'));
       globalThis.beingWorkCommand=async args=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{
@@ -367,12 +370,11 @@ workTest: try {
       };
       ipcMain.handle('beings:tool-approval-pending',()=>commands.approvalDialogs.current());
       ipcMain.handle('beings:tool-approval-answer',(_event,id,allowed)=>commands.approvalDialogs.answer(id,allowed));
-      globalThis.workApproval=title=>commands.confirmExecutor({title,message:'允许执行器写入首页？',detail:'index.html',signal:new AbortController().signal});
+      globalThis.workApproval=title=>commands.confirmOperation({title,message:'允许执行器写入首页？',detail:'index.html',signal:new AbortController().signal});
       ipcMain.handle('beings:local-files-check',(_event,paths)=>files.available(paths));
       ipcMain.handle('beings:local-file-preview',(_event,reference)=>files.preview(reference));
       ipcMain.handle('beings:local-file-release',(_event,id)=>files.release(id));
       ipcMain.handle('beings:clipboard-copy',(_event,text)=>{ globalThis.workCopied=text; });
-      ipcMain.handle('beings:open-codex-thread',(_event,id)=>{ globalThis.workOpenedCodex=id; });
       await window.loadURL('beings://desktop/');
     });
     app.on('window-all-closed',()=>app.quit());
@@ -390,7 +392,7 @@ workTest: try {
   if (workFallback) {
     const { project } = await callWork('cli project add --input', { directory: projectDirectory });
     const { project: named } = await callWork('cli project add --input', { name: '待关联目录' });
-    const newDirectory = path.join(projectDirectory, '新建目录');
+    const newDirectory = path.join(root, '另一个项目目录');
     const { project: attached } = await callWork('cli project attach-directory --input', {
       project_id: named.id, directory: newDirectory, create_directory: true,
     });
@@ -401,8 +403,13 @@ workTest: try {
     const pending = callWork('cli project add --input', { directory: rejectedDirectory, create_directory: true });
     const approval = page.getByRole('dialog', { name: '此操作需要你的允许' });
     await approval.getByText(rejectedDirectory, { exact: true }).waitFor();
+    const approvedDirectory = path.join(root, '另一待审批项目');
+    const queued = callWork('cli project add --input', { directory: approvedDirectory, create_directory: true });
     await approval.getByRole('button', { name: '拒绝', exact: true }).click();
     assert.deepEqual(await pending, { cancelled: true });
+    await approval.getByText(approvedDirectory, { exact: true }).waitFor();
+    await approval.getByRole('button', { name: '允许这一次', exact: true }).click();
+    assert.equal((await queued).project.directory, await realpath(approvedDirectory));
     await assert.rejects(realpath(rejectedDirectory), { code: 'ENOENT' });
     await app.evaluate(() => { globalThis.fixtureWorkPermission = 'full-access'; });
 
@@ -1265,6 +1272,8 @@ workTest: try {
   await deleteImported.getByRole('button',{name:'取消',exact:true}).click();
   await more.click();
   await page.getByRole('button',{name:'在 Codex 打开',exact:true}).click();
+  for (let attempt=0;attempt<40 && await app.evaluate(()=>globalThis.workOpenedCodex)!=='history';attempt++)
+    await new Promise(resolve=>setTimeout(resolve,50));
   assert.equal(await app.evaluate(()=>globalThis.workOpenedCodex),'history');
   const codexDraft=page.getByLabel('继续与子智能体对话',{exact:true});
   await codexDraft.fill('续聊验收草稿');
@@ -1972,6 +1981,8 @@ workTest: try {
   await editor.screenshot({path:path.join(output,'task-create-details-short.png')});
   await extraProperties.click();
   await page.setViewportSize({width:1500,height:900});
+  // Keep the original receipt unresolved until the user clicks the recovery action.
+  await app.evaluate(()=>globalThis.setWorkCollection(false));
   const recoveringCreation=page.waitForResponse(response=>response.url()==='beings://desktop/api/work/items'&&response.request().method()==='POST');
   await editor.getByRole('button',{name:'创建任务',exact:true}).click();
   const recovering=await (await recoveringCreation).json();
@@ -2028,6 +2039,7 @@ workTest: try {
   assert.equal(retryReply.status(),200);
   assert.equal((await retryReply.json()).task_id,'sub_retry');
   assert.equal(tasks.filter(task=>task.brief?.startsWith('未接收恢复验收')).length,1);
+  await app.evaluate(()=>globalThis.setWorkCollection(true));
   await openWork();
   const goalView=page.getByRole('region',{name:'事项目标',exact:true});
   await goalView.getByRole('button',{name:'去主对话创建',exact:true}).waitFor();
@@ -2751,6 +2763,10 @@ workTest: try {
   const planDraft=await lastDraft();
   assert(planDraft.text.includes(home.id+'#plan') && planDraft.text.includes(d5.id+'#project'));
   assert.match(planDraft.text,/Codex｜等待任务 1/);
+  const parentRecord=await callWork(home.id);
+  assert.equal(parentRecord.child_count,1);
+  const children=await callWork('cli task get --input',{item_id:home.id,section:'children'});
+  assert.equal(children.entries[0].id,cases.id);
   const childRecord=await page.evaluate(id=>window.workApp.work.workRequest('items/'+id),cases.id);
   assert.equal(childRecord.parentId,home.id);
   await command('update',{...d5Fields,item_id:home.id,title:home.title,stage:'in_progress'});

@@ -214,7 +214,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       return { directory: state.runtimePath || directory, endpoint, pid: state.beingEndpoint === endpoint ? state.pid : undefined };
     }, (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
     workNetwork.contactDirectory = signal => town.contactDirectory(signal);
-    workNetwork.openCodexThread = openCodexThread;
+    workNetwork.openNativeSession = launch => openCodexThread(launch.threadId);
     workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
     workNetwork.resolveChatSource = (endpoint, scene, ref, signal) => proxy.workChatSource(endpoint, scene, ref, signal);
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
@@ -262,10 +262,9 @@ export function createDesktopApplication(options: DesktopOptions) {
         { type: images[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream' })));
     };
     workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
-    workNetwork.workspace = () => store.settings.workspace;
     workNetwork.confirmCommand = (title, detail, signal, livePermissionMode) => {
-      showWindow();
-      return approvalDialogs.request({ title, message: '允许 Being 执行此事项操作？', detail, focusDialog: true, signal, livePermissionMode });
+      if (!lifecycle.window) showWindow();
+      return commands.confirmOperation({ title, message: '允许 Being 执行此事项操作？', detail, signal, livePermissionMode });
     };
     workNetwork.chooseProject = async () => {
       showWindow();
@@ -273,7 +272,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();
-    for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmExecutor;
+    for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmOperation;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
       directory, binary, store, portal, background,

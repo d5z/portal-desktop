@@ -109,7 +109,6 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.bridge = new AgentBridge(adapters);
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['calling-scene'];
-  network.workspace = () => root;
   network.permissionMode = () => 'full-access';
   network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');
@@ -194,6 +193,18 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(starts.find(start => start.executor === 'codex')?.message).toBe('生成欢迎页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。');
     expect(starts.find(start => start.executor === 'deepseek')?.message).toBe(`生成说明页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n\n${extraInstruction}`);
     expect(['codex', 'deepseek'].map(executor => starts.find(start => start.executor === executor)?.modelSelection)).toEqual(models);
+    // A delayed batch can refer to children the user has already closed on the board.
+    const closed = await Promise.all(['done', 'cancelled'].map(async stage => {
+      const fields = { title: stage, stage, executor: 'codex', projectId: projects[1].id, parentId: parent.id };
+      return JSON.parse((await command(`create ${JSON.stringify(fields)}`)).text!);
+    }));
+    const closedBatch = { ...request, request_id: 'closed-children', runs: closed.map(item => ({ item_id: item.id, executor: item.executor })) };
+    await parallel(closedBatch);
+    await vi.waitFor(async () => {
+      const status = await command(`cli run group --input ${JSON.stringify({ item_id: parent.id, request_id: closedBatch.request_id })}`);
+      expect(JSON.parse(status.text!)).toMatchObject({ status: 'attention', runs: closed.map(() => ({ status: 'failed', error: '子任务已结束。' })) });
+    });
+    expect(starts).toHaveLength(2);
     const snapshot = await network.snapshot();
     expect(ids.map(id => snapshot.tasks.find(task => task.id === id)?.projectId)).toEqual([projects[1].id, projects[1].id]);
     expect(planned.map((item, index) => snapshot.items?.find(row => row.id === item.id)?.runIds.includes(ids[index]))).toEqual([true, true]);

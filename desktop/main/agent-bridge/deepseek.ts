@@ -257,8 +257,10 @@ export class DeepSeekAdapter implements AgentAdapter {
     }));
     return { projects: this.workspaces.map(p => ({ id: `deepseek_project_${p.workspaceId}`, executor: this.id, nativeId: p.workspaceId, name: p.title, directory: p.path, createdAt: Date.parse(p.createdAt) })),
       tasks: items.filter(s => !s.parentSessionId && s.origin !== 'subagent' && !this.archived.includes(s.sessionId)).map<SceneTask>(session => ({ id: agentTaskId(this.id, session.sessionId), executor: this.id, nativeId: session.sessionId, session: session.sessionId, sceneId: '', projectId: this.workspaces.find(p => p.sessionIds.includes(session.sessionId)) ? `deepseek_project_${this.workspaces.find(p => p.sessionIds.includes(session.sessionId))!.workspaceId}` : undefined, workdir: session.cwd, createdAt: session.updatedAt,
+        nativeOpen: { label: '打开 DeepSeek 原生会话', target: 'work' },
         status: session.running ? 'running' : this.summaries.get(session.sessionId)?.status || 'done', brief: session.projections?.values.title?.text || session.projections?.values.title || 'DeepSeek 对话' })) };
   }
+  async nativeSessionLaunch() { return { kind: 'work' as const }; }
   async read(id: string) {
     const records: RecordEntry[] = [];
     let beforeSeq: number | undefined;
