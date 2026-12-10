@@ -699,7 +699,7 @@ try {
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
   await frame.locator('.thinking-dots').waitFor();
   assert.equal(await frame.locator('.run-activity').count(), 0);
-  assert.equal(await frame.locator('.quiet-activity').textContent(), '', 'Quiet progress contains only the thinking indicator');
+  assert.equal(await frame.locator('.quiet-activity').textContent(), 'Desktop', 'Quiet progress shows the scene beside the thinking indicator');
   await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots.png'});
   const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
   await post({type:'beings:appearance',theme:'dark'});

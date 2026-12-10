@@ -166,7 +166,10 @@ try {
   const card = name => settings.getByRole('button', { name: `查看 ${name} 详情`, exact: true });
   const back = () => button('返回应用').click();
   const refresh = () => button('刷新连接状态').click();
-  const remove = async name => { page.once('dialog', dialog => dialog.accept()); await button(name).click(); };
+  const remove = async name => {
+    await button(name).click();
+    await page.getByRole('dialog', { name: '确认断开连接' }).getByRole('button', { name: '确认断开' }).click();
+  };
   const accountRow = name => settings.locator('.connector-account-entry').filter({ hasText: name });
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
   await page.evaluate(() => { connectorFixture.holdLogin = true; });

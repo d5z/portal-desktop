@@ -595,7 +595,7 @@ export function ChatView({
     if (parent === window) composer.current?.focus();
     else bridge.send({ type: 'beings:chat-autofocus-request' });
     return () => abort.abort();
-  }, [bridge, runtime, state, releaseAnchor, scrollLock, changeScope]);
+  }, [bridge, runtime, state, releaseAnchor, scrollLock, changeScope, floating.connect, floating.setPlacement]);
   useEffect(() => {
     bridge.send({ type: "beings:history-scope-state", scope: state.historyScope, sceneId: state.currentScene.sceneId });
   }, [bridge, state.historyScope, state.currentScene.sceneId]);
