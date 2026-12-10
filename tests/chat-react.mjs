@@ -713,7 +713,7 @@ try {
 
   await post({type:'beings:reasoning-display',show:true});
   const thinkingSummary = frame.locator('.run-activity.running > summary');
-  assert.equal(await thinkingSummary.locator('.message-scene').count(), 0, 'Thinking details omit the scene chip');
+  assert.equal(await thinkingSummary.locator('.message-scene').textContent(), 'Desktop');
   const thinkingSpinner = thinkingSummary.locator('.run-icon');
   const restingBackground = await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor);
   await thinkingSpinner.hover();

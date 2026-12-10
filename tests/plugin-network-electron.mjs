@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
+import { expect } from 'playwright/test';
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'plugin-network-electron-'));
 const server = createServer(async (req, res) => {
@@ -59,8 +60,7 @@ try {
   const frame = page.frameLocator('.plugin-frame');
   await frame.locator('#article').waitFor();
   await frame.locator('#article').click();
-  await page.waitForTimeout(100);
-  assert.deepEqual(await app.evaluate(() => globalThis.opened), ['https://example.com/article']);
+  await expect.poll(() => app.evaluate(() => globalThis.opened)).toEqual(['https://example.com/article']);
   const plugin = await (await page.locator('.plugin-frame').elementHandle()).contentFrame();
   // Exercise both the real iframe sandbox and the protocol's CSP sandbox.
   const exportedFile = path.join(root, 'team-export.json');
