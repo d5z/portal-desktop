@@ -10,8 +10,9 @@ import type { WorkModelSelection } from '../../shared/work';
 import { agvExecutor } from '../../shared/work-executor';
 import { windowsExecutable } from '../portal/windows';
 import { requireExternalExecution } from './permissions';
-import { AgentError, agentTaskId, type AgentAdapter } from './types';
-import { probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
+import { AgentError, agentTaskId, type AgentAdapter, type AgentCliTurn } from './types';
+import { antigravityProcessEnvironment, probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
+import { loadAntigravityHistory, startAntigravityTurn } from './antigravity-acp';
 
 type GeminiEvent = { timestamp: string } & (
   | { type: 'init'; session_id: string }
@@ -21,10 +22,6 @@ type GeminiEvent = { timestamp: string } & (
   | { type: 'error'; severity: string; message: string }
   | { type: 'result'; status: string; error?: { message: string } }
 );
-type AgyEvent = { event: 'init'; conversation_id: string }
-  | { event: 'step_update'; step_update: { step_index: number; state: string; step_type: string; text_delta?: string;
-    tool_name?: string; tool_info?: { parameters?: unknown; output?: unknown } } }
-  | { event: 'result'; result: { status: string; response: string; error?: string } };
 type Cli = 'agy' | 'gemini';
 type Session = { cli?: Cli; geminiId?: string; turns: NonNullable<SubagentTaskDetail['turns']> };
 type ActiveRun = { session?: Session; stop?: () => void; done?: Promise<void> };
@@ -38,6 +35,11 @@ export class GeminiAdapter implements AgentAdapter {
   private active = new Map<string, ActiveRun>();
   constructor(private directory: string, private bundledAgy = process.platform === 'darwin'
     ? '/Applications/Gemini.app/Contents/Helpers/agy' : '', private managedDirectory?: string, private cliPath = workCLIPath()) {}
+
+  private environment(cli: Cli) {
+    const env = { ...process.env, PATH: this.cliPath.join(path.delimiter) };
+    return cli === 'agy' ? antigravityProcessEnvironment(env) : env;
+  }
 
   private async command(preferred?: Cli) {
     const directories = this.cliPath;
@@ -73,7 +75,7 @@ export class GeminiAdapter implements AgentAdapter {
     const command = await this.command();
     if (!command) throw new AgentError(`${this.name} 未安装。`, 503);
     const { program, args } = command;
-    const version = await probeWorkCLI(program, args, { ...process.env, PATH: this.cliPath.join(path.delimiter) });
+    const version = await probeWorkCLI(program, args, this.environment(command.cli));
     return { name: command.cli === 'agy' ? `${this.name} · agy` : 'Gemini CLI · gemini', version,
       loginCommand: workCLILoginCommand(program, args) };
   }
@@ -110,8 +112,12 @@ export class GeminiAdapter implements AgentAdapter {
       const { turns } = session;
       const first = turns[0].task;
       const { task: last, steps } = turns.at(-1)!;
+      const cli = session.cli ?? 'gemini';
+      const canReplay = cli === 'agy' && !!session.geminiId && last.status !== 'running';
       return [{ ...last, id: agentTaskId(this.id, first.nativeId!), brief: first.brief, userMessage: first.userMessage,
         createdAt: first.createdAt, turns: turns.length, activeTurnId: last.status === 'running' ? last.id : undefined,
+        nativeOpen: canReplay ? { label: '打开 Antigravity 原生会话', target: 'history' as const }
+          : { label: '打开执行对话', target: 'work' as const },
         resultPreview: steps.findLast(step => step.kind === 'message')?.output }];
     });
     return { projects: [], tasks };
@@ -119,6 +125,34 @@ export class GeminiAdapter implements AgentAdapter {
 
   async read(id: string): Promise<SubagentTaskDetail> {
     return { taskId: agentTaskId(this.id, id), steps: [], turns: (await this.load(id)).turns };
+  }
+
+  async nativeSessionLaunch(id: string) {
+    const session = await this.load(id);
+    if (session.cli !== 'agy' || !session.geminiId || this.active.has(id)) return { kind: 'work' as const };
+    const command = await this.command('agy');
+    if (!command) throw new AgentError('找不到此会话使用的 CLI，请检查执行器连接。', 503);
+    const taskId = agentTaskId(this.id, id);
+    const last = session.turns.at(-1)!.task;
+    const history = await loadAntigravityHistory(command.program, command.args, last.workdir!, session.geminiId, this.environment('agy'));
+    const turns: Session['turns'] = [];
+    let next = 0;
+    for (const [index, steps] of history.entries()) {
+      const message = steps[0]?.input;
+      const matched = session.turns.findIndex(({ task }, position) => position >= next && task.userMessage === message);
+      const answer = steps.findLast(step => step.kind === 'message');
+      if (answer) answer.phase = 'final_answer';
+      if (matched >= 0) {
+        turns.push(...session.turns.slice(next, matched), { task: session.turns[matched].task, steps });
+        next = matched + 1;
+      } else {
+        const task: SceneTask = { id: `${taskId}:history-${index}`, executor: this.id, nativeId: id, sceneId: last.sceneId,
+          workdir: last.workdir, createdAt: steps[0]?.at ?? last.createdAt, status: answer ? 'done' : 'interrupted', userMessage: message };
+        turns.push({ task, steps });
+      }
+    }
+    turns.push(...session.turns.slice(next));
+    return { kind: 'work' as const, detail: { taskId, steps: [], turns } };
   }
 
   async start(directory: string, message: string, _modelSelection?: WorkModelSelection, onCreated?: (id: string) => Promise<void>) {
@@ -143,7 +177,6 @@ export class GeminiAdapter implements AgentAdapter {
       const command = await this.command(session.geminiId ? session.cli ?? 'gemini' : undefined);
       if (!command) throw new AgentError('找不到此会话使用的 CLI。', 503);
       const { cli, program, args } = command;
-      const cliName = cli === 'agy' ? this.name : 'Gemini CLI';
       session.cli = cli;
       const workdir = directory ?? last!.workdir!;
       const turnId = randomUUID();
@@ -152,121 +185,102 @@ export class GeminiAdapter implements AgentAdapter {
         sceneId: '', workdir, createdAt, status: 'running', brief: message.split('\n', 1)[0], userMessage: message };
       const steps: SubagentStep[] = [{ at: createdAt, kind: 'started', input: message }];
       session.turns.push({ task, steps });
+      active.session = session;
       if (directory) await mkdir(this.directory, { recursive: true, mode: 0o700 });
       await this.save(id, session);
       await onCreated?.(id);
 
-      const flags = cli === 'agy' ? ['--input-format', 'stream-json', '--dangerously-skip-permissions'] : ['--approval-mode', 'yolo'];
-      if (session.geminiId) flags.push(cli === 'agy' ? '--conversation' : '--resume', session.geminiId);
-      const child = spawn(program, [...args, '--output-format', 'stream-json', ...flags], {
-        cwd: workdir, env: { ...process.env, PATH: this.cliPath.join(path.delimiter) }, windowsHide: true,
-        detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      active.session = session;
-      let cancelled = false;
-      let success = false;
-      let failure: string | undefined;
-      let authenticationRequired = false;
-      let sessionSaved: Promise<void> | undefined;
-      active.stop = () => {
-        if (!child.pid || child.exitCode !== null || child.signalCode !== null || cancelled) return;
-        cancelled = true;
-        if (process.platform === 'win32') {
-          const killer = spawn(windowsExecutable('taskkill'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-          killer.once('error', () => child.kill());
-        } else {
-          // Gemini starts shell tools in their own process groups.
-          const children = new Map<number, number[]>();
-          const { stdout } = spawnSync('/bin/ps', ['-ax', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 1000 });
-          for (const [, pid, parent] of (stdout || '').matchAll(/^\s*(\d+)\s+(\d+)$/gm)) {
-            const siblings = children.get(Number(parent)) ?? [];
-            siblings.push(Number(pid));
-            children.set(Number(parent), siblings);
-          }
-          const tree = [child.pid];
-          for (const pid of tree) tree.push(...(children.get(pid) ?? []));
-          for (const pid of tree.reverse()) {
-            try { process.kill(pid, 'SIGKILL'); } catch { /* The process already exited. */ }
-          }
-        }
-      };
-      createInterface({ input: child.stdout }).on('line', line => {
-        // Some CLI versions print plain-text startup notices alongside their JSON events.
-        let event: GeminiEvent | AgyEvent;
-        try { event = JSON.parse(line); } catch { return; }
-        const at = ('timestamp' in event && Date.parse(event.timestamp)) || Date.now();
-        let sessionId: string | undefined;
-        if ('event' in event) {
-          switch (event.event) {
-            case 'init': sessionId = event.conversation_id; break;
-            case 'step_update': {
-              const step = event.step_update;
-              const callId = String(step.step_index);
-              const previous = steps.at(-1);
-              if (step.step_type === 'agent_response' && step.text_delta) {
-                if (previous?.itemId === callId) previous.output += step.text_delta;
-                else steps.push({ at, kind: 'message', itemId: callId, output: step.text_delta });
-              } else if (step.step_type === 'tool') {
-                if (!steps.some(row => row.kind === 'tool' && row.callId === callId)) steps.push({ at, kind: 'tool', callId,
-                  name: step.tool_name, input: JSON.stringify(step.tool_info?.parameters) });
-                if (step.state === 'DONE') steps.push({ at, kind: 'tool-result', callId, output: JSON.stringify(step.tool_info?.output) });
-              }
-              break;
-            }
-            case 'result': {
-              const result = event.result;
-              success = result.status === 'SUCCESS';
-              failure = result.error;
-              if (result.response) {
-                const lastMessage = steps.findLast(step => step.kind === 'message');
-                if (lastMessage) lastMessage.output = result.response;
-                else steps.push({ at, kind: 'message', output: result.response });
-              }
-              break;
-            }
-          }
-        } else switch (event.type) {
-          case 'init': sessionId = event.session_id; break;
-          case 'message': {
-            if (event.role !== 'assistant') break;
-            const previous = steps.at(-1);
-            if (event.delta && previous?.kind === 'message') previous.output += event.content;
-            else steps.push({ at, kind: 'message', output: event.content });
-            break;
-          }
-          case 'tool_use': steps.push({ at, kind: 'tool', callId: event.tool_id, name: event.tool_name, input: JSON.stringify(event.parameters) }); break;
-          case 'tool_result': steps.push({ at, kind: 'tool-result', callId: event.tool_id,
-            output: event.output ?? event.error?.message, failed: event.status === 'error' }); break;
-          case 'error': if (event.severity === 'error') failure = event.message; break;
-          case 'result': success = event.status === 'success'; failure = event.error?.message ?? failure; break;
-        }
-        if (sessionId && !session.geminiId) {
-          session.geminiId = sessionId;
-          sessionSaved = this.save(id, session).catch(() => {});
-        }
-      });
-      createInterface({ input: child.stderr }).on('line', line => {
-        // CLI startup diagnostics may contain credentials. Match the auth error without exposing stderr.
-        if (/Please set an Auth method|authentication required|not authenticated/i.test(line)) authenticationRequired = true;
-      });
-      child.once('error', () => { failure = `无法启动 ${cliName}，请检查安装和项目目录。`; });
-      child.stdin.on('error', () => {});
-      child.stdin.end(cli === 'agy' ? JSON.stringify({ event: 'user', message: { content: message } }) + '\n' : message);
-      active.done = new Promise<number | null>(resolve => child.once('close', resolve)).then(async code => {
-        task.status = cancelled ? 'cancelled' : code === 0 && success ? 'done' : 'failed';
-        if (task.status === 'failed') task.error = failure || (authenticationRequired
-          ? `请在终端先登录 ${cli}，再重试此事项。` : `${cliName} 未完成，请在终端检查登录和项目授权后重试。`);
-        task.endedAt = Date.now();
+      const options = { program, args, cwd: workdir, env: this.environment(cli), existingId: session.geminiId,
+        message, steps, onSession: async (nativeId: string) => {
+          if (session.geminiId === nativeId) return;
+          session.geminiId = nativeId;
+          await this.save(id, session);
+        } };
+      const transport = cli === 'agy' ? startAntigravityTurn(options) : this.startGeminiTurn(options);
+      active.stop = transport.stop;
+      active.done = transport.done.then(async ({ status, error }) => {
+        const finished = { task: { ...task, status, error, endedAt: Date.now() }, steps };
         const answer = steps.findLast(step => step.kind === 'message');
         if (answer) answer.phase = 'final_answer';
-        await sessionSaved;
-        await this.save(id, session);
+        // Publish completion when the next turn can resume the saved session.
+        await this.save(id, { ...session, turns: [...session.turns.slice(0, -1), finished] });
       }).finally(() => { this.active.delete(id); });
       void active.done.catch(() => {});
       return { turnId };
     } finally {
       if (!active.done) this.active.delete(id);
     }
+  }
+
+  private startGeminiTurn({ program, args, cwd, env, existingId, message, onSession, steps }: AgentCliTurn) {
+    const flags = ['--approval-mode', 'yolo'];
+    if (existingId) flags.push('--resume', existingId);
+    const child = spawn(program, [...args, '--output-format', 'stream-json', ...flags], {
+      cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let cancelled = false;
+    let success = false;
+    let failure: string | undefined;
+    let authenticationRequired = false;
+    let sessionSaved: Promise<void> | undefined;
+    const stop = () => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null || cancelled) return;
+      cancelled = true;
+      if (process.platform === 'win32') {
+        const killer = spawn(windowsExecutable('taskkill'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        killer.once('error', () => child.kill());
+      } else {
+        // Gemini starts shell tools in their own process groups.
+        const children = new Map<number, number[]>();
+        const { stdout } = spawnSync('/bin/ps', ['-ax', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 1000 });
+        for (const [, pid, parent] of (stdout || '').matchAll(/^\s*(\d+)\s+(\d+)$/gm)) {
+          const siblings = children.get(Number(parent)) ?? [];
+          siblings.push(Number(pid));
+          children.set(Number(parent), siblings);
+        }
+        const tree = [child.pid];
+        for (const pid of tree) tree.push(...(children.get(pid) ?? []));
+        for (const pid of tree.reverse()) {
+          try { process.kill(pid, 'SIGKILL'); } catch { /* The process already exited. */ }
+        }
+      }
+    };
+    createInterface({ input: child.stdout }).on('line', line => {
+      // Some CLI versions print plain-text startup notices alongside their JSON events.
+      let event: GeminiEvent;
+      try { event = JSON.parse(line); } catch { return; }
+      const at = Date.parse(event.timestamp) || Date.now();
+      switch (event.type) {
+        case 'init': sessionSaved ??= onSession(event.session_id).catch(() => {}); break;
+        case 'message': {
+          if (event.role !== 'assistant') break;
+          const previous = steps.at(-1);
+          if (event.delta && previous?.kind === 'message') previous.output += event.content;
+          else steps.push({ at, kind: 'message', output: event.content });
+          break;
+        }
+        case 'tool_use': steps.push({ at, kind: 'tool', callId: event.tool_id, name: event.tool_name, input: JSON.stringify(event.parameters) }); break;
+        case 'tool_result': steps.push({ at, kind: 'tool-result', callId: event.tool_id,
+          output: event.output ?? event.error?.message, failed: event.status === 'error' }); break;
+        case 'error': if (event.severity === 'error') failure = event.message; break;
+        case 'result': success = event.status === 'success'; failure = event.error?.message ?? failure; break;
+      }
+    });
+    createInterface({ input: child.stderr }).on('line', line => {
+      // CLI startup diagnostics may contain credentials. Match the auth error without exposing stderr.
+      if (/Please set an Auth method|authentication required|not authenticated/i.test(line)) authenticationRequired = true;
+    });
+    child.once('error', () => { failure = '无法启动 Gemini CLI，请检查安装和项目目录。'; });
+    child.stdin.on('error', () => {});
+    child.stdin.end(message);
+    const done = new Promise<number | null>(resolve => child.once('close', resolve)).then(async code => {
+      await sessionSaved;
+      const status = cancelled ? 'cancelled' : code === 0 && success ? 'done' : 'failed';
+      const error = status === 'failed' ? failure || (authenticationRequired
+        ? '请在终端先登录 gemini，再重试此事项。' : 'Gemini CLI 未完成，请在终端检查登录和项目授权后重试。') : undefined;
+      return { status, error } as const;
+    });
+    return { done, stop };
   }
 
   async cancel(id: string) {

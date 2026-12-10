@@ -61,5 +61,5 @@ export async function createDesktopCommands(options: {
   try { await clientCommands.start(); }
   catch (error) { startupNotice = errorLog.report('client-commands', error, '对话历史服务启动失败。'); }
   app.once('will-quit', () => { clientContext.close(); void clientCommands.close().catch(error => errorLog.report('client-commands-close', error)); });
-  return { approvalDialogs, confirmExecutor: (input: ApprovalPrompt) => toolApproval.confirm({ ...input, focusDialog: true }), startupNotice };
+  return { approvalDialogs, confirmOperation: (input: ApprovalPrompt) => toolApproval.confirm({ ...input, focusDialog: true }), startupNotice };
 }

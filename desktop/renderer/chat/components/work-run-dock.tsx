@@ -49,7 +49,6 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const panelId = useId();
   const [expanded, setExpanded] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Map<string, Group>>();
   const linked = new Set(record ? record.targets.map(row => row.id) : [contextId]);
   const goal = progress.targets.find(row => linked.has(row.id) && row.id.startsWith('goal_'));
   const targets = progress.targets.filter(row => linked.has(row.id) || !!goal && (row.goalId === goal.id || row.goalIds?.includes(goal.id)));
@@ -68,11 +67,6 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   }, undefined) || goal;
   const ongoing = pendingSteps || goal?.stage === 'in_progress';
   const rows = steps.length ? steps.map(taskRow) : task ? [taskRow(task)] : [];
-  useLayoutEffect(() => {
-    if (!openGroups) return;
-    const added = rows.filter(row => !openGroups.has(row.task.id));
-    if (added.length) setOpenGroups(new Map([...openGroups, ...added.map(row => [row.task.id, row.group] as const)]));
-  }, [openGroups, rows]);
   const followed = useRef(false);
   useLayoutEffect(() => { if (ongoing) followed.current = true; }, [ongoing]);
   const run = task?.stage === 'in_progress' ? task.execution?.runId : undefined;
@@ -132,16 +126,12 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     else compact = sameStatus + ' 项' + triggerLabel;
   }
   if (focus.question || focus.failed) compact = focus.label;
-  const groupOf = (row: ReturnType<typeof taskRow>) => {
-    const previous = openGroups?.get(row.task.id);
-    return row.group === 'attention' || previous === 'attention' ? row.group : previous ?? row.group;
-  };
-  const attentionRows = rows.filter(row => groupOf(row) === 'attention');
-  const deliveries = rows.filter(row => groupOf(row) === 'results' && row.delivered);
+  const attentionRows = rows.filter(row => row.group === 'attention');
+  const deliveries = rows.filter(row => row.group === 'results' && row.delivered);
   const ordinary = [
-    ...rows.filter(row => groupOf(row) === 'active'),
-    ...rows.filter(row => groupOf(row) === 'other'),
-    ...rows.filter(row => groupOf(row) === 'results' && !row.delivered),
+    ...rows.filter(row => row.group === 'active'),
+    ...rows.filter(row => row.group === 'other'),
+    ...rows.filter(row => row.group === 'results' && !row.delivered),
   ];
   const groups = [
     { key: 'attention', label: '需要你处理', rows: attentionRows },
@@ -174,7 +164,6 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
         const visible = event.newState === 'open';
         setExpanded(visible);
         if (!visible) setShowAll(false);
-        setOpenGroups(visible ? new Map(rows.map(row => [row.task.id, row.group])) : undefined);
       }}>
       <header>
         <button className={styles.identity} type="button" title={title} onClick={() => navigate(scope.id, open)}>

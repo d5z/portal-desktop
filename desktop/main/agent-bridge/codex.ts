@@ -291,12 +291,14 @@ export class CodexAdapter implements AgentAdapter {
       const summary = this.summaries.get(thread.id);
       const active = this.active.get(thread.id) || (summary?.status === 'running' ? summary.turnId : undefined);
       return { id, executor: this.id, nativeId: thread.id, session: thread.id, projectId, workdir: thread.cwd, sceneId: '',
+        nativeOpen: { label: '在 Codex 打开' },
         brief: thread.name || thread.preview || 'Codex 新对话', createdAt: thread.updatedAt * 1000,
         activeTurnId: active ? `${id}:${active}` : undefined, latestTurnId: summary?.turnId ? `${id}:${summary.turnId}` : undefined,
         status: this.active.has(thread.id) || thread.status.type === 'active' ? 'running' : thread.status.type === 'systemError' ? 'failed' : summary?.status || 'done' };
     });
     return { projects, tasks };
   }
+  async nativeSessionLaunch(threadId: string) { return { kind: 'codex' as const, threadId }; }
   async read(id: string) {
     await this.connectRPC();
     const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });

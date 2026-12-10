@@ -80,7 +80,7 @@ export interface WorkSnapshot extends SceneTaskSnapshot {
 }
 export const CALLBACK_STATES = ['pending', 'sent', 'failed', 'suppressed', 'unconfirmed'] as const;
 export type TaskCallbackState = typeof CALLBACK_STATES[number];
-export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; latestTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
+export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; nativeOpen?: { label: string; target?: 'work' | 'history' }; activeTurnId?: string; latestTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
 export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
 export interface SubagentStep {
   at: number;
@@ -166,7 +166,6 @@ export interface DesktopAPI {
   onFloatingComposerClosed?(callback: () => void): () => void;
   browserState(): Promise<BrowserState>;
   openBrowser(url?: string): Promise<void>;
-  openCodexThread(id: string): Promise<void>;
   copyText(text: string): Promise<void>;
   copyImage(data: ArrayBuffer, mime: string): Promise<void>;
   editChat(command: ChatEditCommand): Promise<boolean>;

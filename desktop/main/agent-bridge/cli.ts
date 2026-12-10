@@ -19,6 +19,14 @@ export async function probeWorkCLI(program: string, args: string[], env: NodeJS.
   return stdout.match(/\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/)?.[0];
 }
 
+export function antigravityProcessEnvironment(env: NodeJS.ProcessEnv) {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return env;
+  const key = 'AGY_CLI_DISABLE_AUTO_UPDATE';
+  if (Object.entries(env).some(([name, value]) =>
+    value !== undefined && (process.platform === 'win32' ? name.toUpperCase() : name) === key)) return env;
+  return { ...env, [key]: 'true' };
+}
+
 /** A managed CLI may be outside the user's terminal PATH. */
 export function workCLILoginCommand(program: string, args: string[] = []) {
   const command = [program, ...args];

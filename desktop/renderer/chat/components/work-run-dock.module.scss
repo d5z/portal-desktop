@@ -156,7 +156,8 @@
   border-radius: 12px;
   background: var(--bg);
   color: var(--text);
-  box-shadow: 0 8px 28px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 33%)),
+  box-shadow:
+    0 8px 28px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 33%)),
     0 2px 6px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 20%));
 
   &:popover-open {
@@ -218,7 +219,10 @@
 @media (prefers-reduced-motion: no-preference) {
   .panel {
     opacity: 0;
-    transition: opacity 90ms ease-in, display 90ms allow-discrete, overlay 90ms allow-discrete;
+    transition:
+      opacity 90ms ease-in,
+      display 90ms allow-discrete,
+      overlay 90ms allow-discrete;
 
     &:popover-open {
       opacity: 1;
@@ -486,10 +490,14 @@
   place-items: center;
   padding: 0;
 
-  &::-webkit-details-marker { display: none; }
+  &::-webkit-details-marker {
+    display: none;
+  }
 }
 
-.history[open] > summary { background: var(--bg-soft); }
+.history[open] > summary {
+  background: var(--bg-soft);
+}
 
 .panel .showAll {
   display: flex;
@@ -501,7 +509,9 @@
   color: var(--text-muted);
   font-size: var(--font-xs);
 
-  &[aria-expanded='true'] > svg { rotate: 180deg; }
+  &[aria-expanded='true'] > svg {
+    rotate: 180deg;
+  }
 }
 
 .footer {

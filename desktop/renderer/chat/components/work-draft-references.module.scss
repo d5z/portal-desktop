@@ -18,10 +18,24 @@
     padding: 1px 4px;
     min-width: 0;
     cursor: pointer;
-    &:hover { background: var(--hover-overlay); }
-    &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    svg { flex: none; color: var(--text-muted); }
-    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    &:last-child { flex: none; }
+    &:hover {
+      background: var(--hover-overlay);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    svg {
+      flex: none;
+      color: var(--text-muted);
+    }
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &:last-child {
+      flex: none;
+    }
   }
 }

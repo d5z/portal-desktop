@@ -493,7 +493,8 @@ export function Work({ app }: { app: AppModel }) {
     : taskOverview ? collectionTitle : overview ? '执行记录' : filterLabel;
   const linkedItem = !selectedItem && selected ? work.snapshot?.items?.find(item => item.runIds.includes(selected.id)) : undefined;
   const conversationItem = selectedItem || linkedItem;
-  const codexThread = selected?.tasks[0].executor === 'codex' ? selected.tasks[0].nativeId : undefined;
+  const nativeSession = selected?.tasks.find(task => task.id === work.selectedId) ?? selected?.tasks[0]
+    ?? work.snapshot?.tasks.find(task => task.id === itemRun);
   const composerRef = useRef<ComposerHandle>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -897,7 +898,7 @@ export function Work({ app }: { app: AppModel }) {
                   <button type="button" onClick={() => revealWorkTaskSection(work, 'task-workflow')}>
                     <WorkIcon name="settings" width="16" height="16" />高级执行设置
                   </button>
-                  {canOpenItemRun && <button type="button" onClick={() => work.select(itemRun)}>
+                  {canOpenItemRun && !nativeSession?.nativeOpen?.target && <button type="button" onClick={() => work.select(itemRun)}>
                     <WorkIcon name="conversation" width="16" height="16" />打开执行对话
                   </button>}
                   <button type="button" onClick={() => setSharing({ itemId: selectedItem.id, endpoint })}>
@@ -928,8 +929,8 @@ export function Work({ app }: { app: AppModel }) {
                     <WorkIcon name="delete" width="16" height="16" />删除项目
                   </button>
                 </>}
-                {codexThread && <button type="button" onClick={() => void app.run(() => app.api.openCodexThread(codexThread))}>
-                  <WorkIcon name="open" width="16" height="16" />在 Codex 打开
+                {nativeSession?.nativeOpen && (nativeSession.nativeOpen.target !== 'work' || !selected) && <button type="button" onClick={() => void app.run(() => work.openNativeSession(nativeSession.id))}>
+                  <WorkIcon name={nativeSession.nativeOpen.target ? "conversation" : "open"} width="16" height="16" />{nativeSession.nativeOpen.label}
                 </button>}
                 {linkedItem && <button type="button" onClick={() => work.select(linkedItem.id)}>打开所属任务</button>}
                 {selected && !selectedItem && <button type="button" disabled={work.detailLoading} onClick={conversationItem ? () => void app.run(() => discussItem(conversationItem)) : share}>
@@ -1076,7 +1077,7 @@ export function Work({ app }: { app: AppModel }) {
   </div>;
   return <WarmTooltipGroup delay={450} closeDuration={80} travel={0} tooltipClassName={styles.tooltip}><div
     className={styles.work} ref={rootRef} data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
-    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]')) {
+    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]') && !event.currentTarget.querySelector(':popover-open')) {
       event.preventDefault();
       dismissSidebar();
     }

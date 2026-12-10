@@ -418,6 +418,14 @@ export class WorkModel extends Store {
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importLoading = false; this.changed(); } }
   }
+  async openNativeSession(taskId: string) {
+    const endpoint = this.endpoint;
+    const { openInWork, detail } = await this.workRequest<{ openInWork?: boolean; detail?: SubagentTaskDetail }>(`sessions/${encodeURIComponent(taskId)}/open`, 'POST');
+    if (!openInWork || endpoint !== this.endpoint) return;
+    const task = this.snapshot?.tasks.find(row => row.id === taskId);
+    if (task && detail) this.detailCache.set(taskId, { signature: JSON.stringify(task), detail });
+    this.select(taskId);
+  }
   async saveImports(selection: WorkImportSelection) {
     const endpoint = this.endpoint;
     this.importSaving = true; this.importError = ''; this.changed();

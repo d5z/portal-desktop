@@ -4,7 +4,7 @@ import path from 'node:path';
 import { x as extract } from 'tar';
 import { agvExecutor } from '../../shared/work-executor';
 import { runInstallCommand } from '../kits/install';
-import { probeWorkCLI, workCLIPath } from './cli';
+import { antigravityProcessEnvironment, probeWorkCLI, workCLIPath } from './cli';
 import { AgentError } from './types';
 
 const agyManifestOrigin = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app';
@@ -53,7 +53,7 @@ export function workAgentInstallers(root: string, node: string, npm: string, fet
         await chmod(binary, 0o755);
         await rm(archive);
       }
-      await probeWorkCLI(binary, [], env, 15000);
+      await probeWorkCLI(binary, [], antigravityProcessEnvironment(env), 15000);
     }),
   };
 }
