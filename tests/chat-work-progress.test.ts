@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import type { SceneTask } from '../desktop/shared/types';
+import type { WorkTaskOverview } from '../desktop/shared/work-split';
+import { workProgressRows } from '../desktop/renderer/chat/models/work-progress';
+
+const task = (id: string, fields: Partial<WorkTaskOverview> = {}): WorkTaskOverview => ({
+  id: 'work_' + id, title: id, stage: 'todo', createdAt: 1, ...fields,
+});
+const session = (id: string, fields: Partial<SceneTask> = {}): SceneTask => ({
+  id, sceneId: 'one', status: 'running', createdAt: 2, ...fields,
+});
+
+it('does not turn a business stage into an execution or count linked sessions twice', () => {
+  const targets = [
+    task('draft'), task('no_receipt', { stage: 'in_progress' }),
+    task('managed', { stage: 'todo', execution: { taskId: 'sub_current', runId: 'sub_current:2', relatedIds: ['sub_old'], reviewing: false } }),
+  ];
+  const sessions = [session('sub_current'), session('sub_old'), session('sub_child', { parentTaskId: 'sub_current' }),
+    session('sub_other', { sceneId: 'two' }), session('sub_independent', { status: 'queued' })];
+  expect(workProgressRows({ targets, records: [] }, sessions, 'one').map(row => [row.id, row.status])).toEqual([
+    ['work_no_receipt', '状态待核对'], ['work_managed', '执行中'], ['sub_independent', '已排队'],
+  ]);
+});
+
+it('shows one row for an executing task with an Ask and ignores questions on closed work', () => {
+  const questions = [{ id: 'question', status: 'open' as const, prompt: '请选择', options: ['甲', '乙'] }];
+  const targets = [
+    task('ask', { stage: 'in_progress', questions, execution: { taskId: 'sub_active', runId: 'sub_active:2', status: 'running', reviewing: false } }),
+    task('blocked', { stage: 'blocked', decision: '原目录不可用' }),
+    task('closed', { stage: 'done', questions }),
+    task('uncertain', { dispatch: 'unconfirmed' }),
+  ];
+  expect(workProgressRows({ targets, records: [] }, [], 'one')).toMatchObject([
+    { id: 'work_ask', signal: 'attention', runStatus: 'running', detail: '请选择' },
+    { id: 'work_blocked', signal: 'attention', detail: '原目录不可用' },
+    { id: 'work_uncertain', signal: 'unknown' },
+  ]);
+});

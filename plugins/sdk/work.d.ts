@@ -2,6 +2,15 @@ export type PluginWorkStage = 'backlog' | 'todo' | 'in_progress' | 'review' | 'b
 export type PluginWorkLocation = { page: 'goals' | 'items' | 'attention' | 'results' | 'sessions' | 'imports'; id?: string; taskId?: string };
 export type PluginWorkSource = { kind: 'goal' | 'item' | 'session' | 'result'; id: string };
 
+export interface PluginWorkProgress {
+  total: number;
+  completed: number;
+  cancelled: number;
+  remaining: number;
+  denominator: number;
+  label: string;
+}
+
 export interface PluginWorkGoal {
   id: string;
   version: number;
@@ -10,8 +19,9 @@ export interface PluginWorkGoal {
   outcome: string;
   status: 'active' | 'done';
   acceptanceCriteria: string[];
-  projects: { id: string; name: string }[];
-  progress: { total: number; completed: number; label: string };
+  projects: Pick<PluginWorkProject, 'id' | 'name' | 'progress'>[];
+  tasks: Pick<PluginWorkTask, 'id' | 'title' | 'stage' | 'goalIds'>[];
+  progress: PluginWorkProgress;
 }
 
 export interface PluginWorkTask {
@@ -21,6 +31,7 @@ export interface PluginWorkTask {
   description: string;
   stage: PluginWorkStage;
   projectId: string;
+  goalIds: string[];
   project?: string;
   priority: 'none' | 'low' | 'medium' | 'high' | 'urgent';
   labels: string[];
@@ -34,6 +45,7 @@ export interface PluginWorkAttention {
   title: string;
   stage: PluginWorkStage;
   projectId: string;
+  goalIds: string[];
   project?: string;
   reason?: string;
   deliveryVersion?: number;
@@ -73,6 +85,7 @@ export interface PluginWorkTaskInput {
   title: string;
   description?: string;
   projectId?: string;
+  goalIds?: string[];
   executor?: string;
   priority?: PluginWorkTask['priority'];
   labels?: string[];
@@ -85,6 +98,7 @@ export interface PluginWorkTaskInput {
 
 export interface PluginWorkTaskDetail extends PluginWorkTask {
   kind: 'item';
+  subtaskProgress: PluginWorkProgress;
   planVersion: number;
   specification?: string;
   acceptanceCriteria?: string[];
@@ -100,6 +114,7 @@ export interface PluginWorkProject {
   name: string;
   goalId?: string;
   hasDirectory: boolean;
+  progress: PluginWorkProgress;
 }
 
 export interface PluginWorkWakeup {
@@ -149,6 +164,7 @@ export interface PluginWorkAPI {
     get(id: string): Promise<PluginWorkTaskDetail>;
     create(input: PluginWorkTaskInput & { request_id?: string }): Promise<{ id: string; planVersion: number }>;
     update(id: string, changes: Partial<PluginWorkTaskInput> & { expectedVersion: number }): Promise<{ id: string; planVersion: number }>;
+    linkGoal(id: string, input: { goalId: string; add: boolean }): Promise<{ id: string; goalIds: string[] }>;
   };
   runs: {
     /** Keep requestId for the same submission and check status after a timeout. */

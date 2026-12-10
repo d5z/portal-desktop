@@ -357,3 +357,14 @@
     }
   }
 }
+
+.entry[data-selecting] .state {
+  display: none;
+}
+.selection {
+  grid-column: 2;
+  justify-self: start;
+  align-self: center;
+}
+
+.entry[data-card] .selection { grid-column: 1; }

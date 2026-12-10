@@ -17,23 +17,24 @@ export function workStatusSummary(item: WorkItem) {
     version && `${accepted ? '已验收交付' : '最近交付'}：v${version}`].filter(Boolean).join('\n');
 }
 
-export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>) {
+export interface WorkCompletion {
+  total: number;
+  completed: number;
+  cancelled: number;
+  remaining: number;
+  denominator: number;
+  label: string;
+}
+
+/** Counts business tasks already selected for the requested scope. Total includes cancelled tasks. */
+export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>): WorkCompletion {
   const total = items.length;
   const completed = items.filter(item => item.stage === 'done').length;
   const cancelled = items.filter(item => item.stage === 'cancelled').length;
-  if (!total) return { total, completed, label: '暂无任务' };
-  const finished = cancelled && completed + cancelled === total ? String(completed) : `${completed} / ${total}`;
-  const label = `${finished} 项已完成` + (cancelled ? ` · ${cancelled} 项已取消` : '');
-  return { total, completed, label };
-}
-
-type GoalProject = { id: string; goalId?: string };
-// Direct Goal links may be present in records from clients that support them.
-type GoalTaskLink = { projectId: string; goalIds?: readonly string[] };
-
-export function workGoalTasks<T extends GoalTaskLink>(items: readonly T[], goalId: string, projects: readonly GoalProject[]) {
-  const projectIds = new Set(projects.filter(project => project.goalId === goalId).map(project => project.id));
-  return items.filter(item => projectIds.has(item.projectId) || item.goalIds?.includes(goalId));
+  const denominator = total - cancelled;
+  const label = [denominator ? `${completed} / ${denominator} 项已完成` : '', cancelled ? `${cancelled} 项已取消` : '']
+    .filter(Boolean).join(' · ') || '暂无任务';
+  return { total, completed, cancelled, remaining: denominator - completed, denominator, label };
 }
 
 export const workPriorities = { none: '无', low: '低', medium: '中', high: '高', urgent: '紧急' } as const;
@@ -50,6 +51,8 @@ export interface WorkGoalFields {
   acceptanceCriteria: string[];
   status: 'active' | 'done';
 }
+
+export const newWorkGoalFields: WorkGoalFields = { title: '', outcome: '', acceptanceCriteria: [], status: 'active' };
 
 export interface WorkChatSource { sceneId: string; seq: number }
 
@@ -114,6 +117,7 @@ export interface WorkRecentArtifact {
   file: Pick<WorkDeliveryFile, 'path' | 'name'>;
   resultId: string;
   taskId: string;
+  workItemId?: string;
   title: string;
   at: number;
   deliveryVersion?: number;
@@ -138,6 +142,8 @@ export interface WorkItemFields extends WorkPlanFields {
   title: string;
   description: string;
   projectId: string;
+  /** Direct links to Goals. The task plan goal remains a separate text field. */
+  goalIds?: string[];
   executor: string;
   modelSelection?: WorkModelSelection | null;
   stage: WorkStage;
@@ -145,6 +151,43 @@ export interface WorkItemFields extends WorkPlanFields {
   labels: string[];
   dueDate: string;
   parentId: string;
+}
+
+export function workGoalTasks<T extends Pick<WorkItemFields, 'projectId' | 'goalIds'>>(
+  items: readonly T[], goalId: string, projects: readonly { id: string; goalId?: string }[],
+) {
+  const linked = new Set(projects.filter(project => project.goalId === goalId).map(project => project.id));
+  return items.filter(item => linked.has(item.projectId) || item.goalIds?.includes(goalId));
+}
+
+export function workProjectProgress(items: readonly Pick<WorkItem, 'projectId' | 'parentId' | 'stage'>[], projectId: string) {
+  return workCompletion(items.filter(item => item.projectId === projectId && !item.parentId));
+}
+
+export function workSubtaskProgress(items: readonly Pick<WorkItem, 'parentId' | 'stage'>[], parentId: string) {
+  return workCompletion(items.filter(item => item.parentId === parentId));
+}
+
+export function workGoalProgressTasks<T extends Pick<WorkItem, 'id' | 'projectId' | 'goalIds' | 'parentId'>>(
+  items: readonly T[],
+  goalId: string, projects: readonly { id: string; goalId?: string }[],
+) {
+  const candidates = workGoalTasks(items, goalId, projects).filter(item => !item.parentId || item.goalIds?.includes(goalId));
+  const contributions = new Map(candidates.map(item => [item.id, item]));
+  const parents = new Map(items.map(item => [item.id, item.parentId]));
+  return [...contributions.values()].filter(item => {
+    for (let parentId = item.parentId; parentId; parentId = parents.get(parentId) || '') {
+      if (contributions.has(parentId)) return false;
+    }
+    return true;
+  });
+}
+
+export function workGoalProgress(
+  items: readonly Pick<WorkItem, 'id' | 'projectId' | 'goalIds' | 'parentId' | 'stage'>[],
+  goalId: string, projects: readonly { id: string; goalId?: string }[],
+) {
+  return workCompletion(workGoalProgressTasks(items, goalId, projects));
 }
 
 export interface WorkAssignee {
@@ -155,7 +198,6 @@ export interface WorkAssignee {
 export interface WorkItem extends WorkItemFields {
   /** Derived from the open blocker when reading a snapshot. */
   reason?: string;
-  goalIds?: string[];
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
   chatSource?: WorkChatSource;
@@ -328,6 +370,7 @@ export interface WorkBlocker {
 }
 
 export interface WorkResult {
+  workdir?: string;
   id: string;
   taskId: string;
   sceneId: string;

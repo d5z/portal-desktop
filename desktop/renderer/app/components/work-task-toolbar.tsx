@@ -16,7 +16,7 @@ import workStyles from './work.module.scss';
 
 const filterFields = Object.keys(taskFilterLabels) as TaskFilterField[];
 const filterIcons: Record<TaskFilterField, WorkIconName> = {
-  projectId: 'project', stage: 'task', lifecycle: 'time', priority: 'priority', labels: 'tag', assignee: 'person', dueDate: 'deadline',
+  projectId: 'project', goal: 'goal', stage: 'task', lifecycle: 'time', priority: 'priority', labels: 'tag', assignee: 'person', dueDate: 'deadline',
 };
 const displayFields = Object.keys(taskDisplayLabels) as TaskDisplayField[];
 const displayOptions = {
@@ -32,8 +32,9 @@ const orderDirections = [{ value: 'asc', label: '升序' }, { value: 'desc', lab
 type DisplaySetting = 'group' | 'sort' | 'direction';
 const displayChoiceWidth = 180;
 
-export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownTasks, shownSessions, scopeName, host, inspector }: {
+export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownTasks, shownSessions, scopeName, host, inspector, selection }: {
   work: WorkModel; options: TaskFilterOptions; taskCount: number; sessionCount: number; shownTasks: number; shownSessions: number; scopeName: string;
+  selection?: { active: boolean; toggle: () => void };
   host?: HTMLDivElement | null; inspector?: { open: boolean; toggle: () => void };
 }) {
   const { search, filters } = work.taskView;
@@ -151,6 +152,10 @@ export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownT
     }} initialFocus='[role="radio"][aria-checked="true"]'>
       <TaskDisplayMenu work={work} filtering={filtering} field={displaySetting} selectField={setDisplaySetting}
         dismiss={() => document.getElementById(displayId)?.hidePopover()} />
+      {selection && !displaySetting && <WorkButton onClick={() => {
+        selection.toggle();
+        document.getElementById(displayId)?.hidePopover();
+      }}>{selection.active ? '退出多选' : '选择任务'}</WorkButton>}
     </WorkPopover>
   </>;
 }
@@ -218,6 +223,8 @@ function TaskDisplayMenu({ work, filtering, dismiss, field, selectField }: {
         <input type="checkbox" checked={showTaskField(display, field, hasProjectContext)}
           onChange={event => work.setTaskDisplay({ fields: { ...display.fields, [field]: event.target.checked } })} />{taskDisplayLabels[field]}
       </label>)}
+      <label className={styles.check}><input type="checkbox" checked={!!display.nested}
+        onChange={event => work.setTaskDisplay({ nested: event.target.checked })} />按父子项排列</label>
     </fieldset>
     <TaskSavedViews work={work} dismiss={dismiss} />
   </>;
@@ -226,13 +233,14 @@ function TaskDisplayMenu({ work, filtering, dismiss, field, selectField }: {
 function TaskSavedViews({ work, dismiss }: { work: WorkModel; dismiss: () => void }) {
   const saved = work.savedTaskView;
   const dirty = saved && !sameTaskView(work.taskView, saved.settings);
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<'new' | 'rename'>();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const save = (name: string) => {
     try {
-      work.saveTaskView(name);
-      setNaming(false);
+      if (naming === 'rename' && saved) work.manageSavedTaskView(saved.name, 'rename', name);
+      else work.saveTaskView(name);
+      setNaming(undefined);
       setName('');
       setError('');
     } catch (failure) {
@@ -254,6 +262,13 @@ function TaskSavedViews({ work, dismiss }: { work: WorkModel; dismiss: () => voi
     </div>}
     {saved && <div className={styles.savedStatus}>
       <span role="status">{dirty ? '有未保存修改' : '已保存'}</span>
+      <button type="button" className={styles.popoverButton} onClick={() => { setName(saved.name); setNaming('rename'); }}>重命名视图</button>
+      <button type="button" className={styles.popoverButton}
+        onClick={() => work.manageSavedTaskView(saved.name, 'pin')}>{saved.pinned ? '取消固定视图' : '固定视图'}</button>
+      <button type="button" className={styles.popoverButton} onClick={() => {
+        work.manageSavedTaskView(saved.name, 'remove');
+        setNaming(undefined);
+      }}>删除视图</button>
       {dirty && <>
         <button type="button" className={styles.popoverButton} onClick={() => work.restoreSavedTaskView()}>还原</button>
         <button type="button" className={styles.popoverButton} onClick={() => save(saved.name)}>保存更改</button>
@@ -265,8 +280,8 @@ function TaskSavedViews({ work, dismiss }: { work: WorkModel; dismiss: () => voi
           if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
         }} />
       <button type="submit" aria-label="保存视图" className={styles.popoverButton} disabled={!name.trim()}>保存</button>
-      <WorkIconButton icon="close" compact label="取消保存视图" onClick={() => { setNaming(false); setError(''); }} />
-    </form> : <button type="button" className={styles.popoverButton} onClick={() => setNaming(true)}>
+      <WorkIconButton icon="close" compact label="取消保存视图" onClick={() => { setNaming(undefined); setError(''); }} />
+    </form> : <button type="button" className={styles.popoverButton} onClick={() => setNaming('new')}>
       {saved ? '保存为新视图' : '保存当前视图'}
     </button>}
     {error && <p role="alert" className={styles.saveError}>{error}</p>}

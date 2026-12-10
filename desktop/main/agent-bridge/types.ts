@@ -25,7 +25,7 @@ export interface AgentAdapter {
   read(id: string): Promise<SubagentTaskDetail>;
   nativeSessionLaunch?(id: string): Promise<AgentSessionLaunch>;
   reconcileDetached?(id: string): Promise<SubagentTaskDetail | undefined>;
-  start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>): Promise<string>;
+  start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>, managedWorkspace?: boolean): Promise<string>;
   send(id: string, message: string, replayTurnId?: string): Promise<AgentTurn | void>;
   steer?(id: string, message: string): Promise<void>;
   cancel(id: string): Promise<void>;

@@ -133,6 +133,7 @@ export interface DesktopAPI {
   dshPlugins?: import("./dsh-plugins").DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
   answerToolApproval?(id: string, allowed: boolean): Promise<void>;
+  prepareWorkSessionDirectory?(endpoint: string, sceneId: string, executor: string): Promise<string>;
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
   onChatSessionsChanged?(callback: (endpoint: string, open: boolean) => void): () => void;
   onWorkBlockersChanged?(callback: () => void): () => void;

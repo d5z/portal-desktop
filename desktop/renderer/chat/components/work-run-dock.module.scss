@@ -428,3 +428,14 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+.syncStatus {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}

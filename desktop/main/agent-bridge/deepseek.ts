@@ -276,8 +276,8 @@ export class DeepSeekAdapter implements AgentAdapter {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     const { workspace } = await this.call<{ workspace: Workspace }>('workspace/create', { path: directory });
     const { sessionId } = await this.call<{ sessionId: string }>('session/create', { workspaceId: workspace.workspaceId });
-    if (modelSelection) await this.call('session/selectModel', { sessionId, ...modelSelection });
     await onCreated?.(sessionId);
+    if (modelSelection) await this.call('session/selectModel', { sessionId, ...modelSelection });
     await this.send(sessionId, message);
     return sessionId;
   }

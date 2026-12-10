@@ -6,6 +6,7 @@ import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../.
 import { Icon } from '../../shared/icons/icon';
 import { markdownText } from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
+import type { WorkProgressRow } from '../models/work-progress';
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = { blocked: 6, review: 5, in_progress: 4, todo: 3, backlog: 2, done: 1, cancelled: 0 } as const;
@@ -25,17 +26,18 @@ function taskRow(task: WorkTaskOverview) {
     task.result && ['failed', 'timeout', 'budget_exhausted', 'interrupted'].includes(task.result.status);
   const review = task.stage === 'review' && task.result?.status === 'done';
   const delivered = task.result?.status === 'done' && (task.stage === 'review' || task.stage === 'done');
-  const running = task.stage === 'in_progress' && !!task.execution?.runId;
+  const running = task.stage === 'in_progress' && !!task.execution?.runId && !['queued', 'unknown'].includes(task.execution.status || '');
   const group: Group = question || task.decision || review || failed || task.stage === 'blocked' ? 'attention'
     : running ? 'active' : delivered || task.stage === 'done' ? 'results' : 'other';
   const label = question ? '待你答复' : failed ? '执行失败' : goal ? (task.stage === 'done' ? '已结项' : '已创建')
-    : task.waitingFor ? '等待前置' : task.stage === 'in_progress' && !running ? '运行未确认' : workStages[task.stage];
+    : task.waitingFor ? '等待前置' : task.execution?.status === 'queued' ? '已排队' : task.stage === 'in_progress' && !running ? '运行未确认' : workStages[task.stage];
   const summary = question?.prompt || task.decision || (failed && task.result?.summary) || task.waitingFor ||
     (task.stage === 'review' && !review ? '暂无可审核交付' : undefined);
   return { task, group, label, summary, question, failed, review, delivered, running, goal };
 }
 
-export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, progress, open, intervene }: {
+export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, progress, activityRows, unavailable, refresh, open, intervene }: {
+  activityRows: WorkProgressRow[]; unavailable?: boolean; refresh: () => void;
   contextId: string; messageId?: string; stepIds?: string[]; record?: WorkSplitView; cardKey: string; progress: WorkSceneProgress; open: (id: string) => void; intervene: (id: string) => void;
 }) {
   const storageKey = 'beings:closed-work-card:' + cardKey;
@@ -46,8 +48,10 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const [expanded, setExpanded] = useState(false);
   const linked = new Set(record ? record.targets.map(row => row.id) : [contextId]);
   const goal = progress.targets.find(row => linked.has(row.id) && row.id.startsWith('goal_'));
-  const targets = progress.targets.filter(row => goal && row.goalId !== undefined ? row.goalId === goal.id || row.goalIds?.includes(goal.id) : linked.has(row.id));
-  const steps = targets.filter(row => row.id.startsWith('work_') && (!stepIds || stepIds.includes(row.id)));
+  const targets = progress.targets.filter(row => linked.has(row.id) || !!goal && (row.goalId === goal.id || row.goalIds?.includes(goal.id)));
+  const activeTasks = activityRows.flatMap(row => row.task ? [row.task] : []);
+  const independent = activityRows.filter(row => !row.task);
+  const steps = (activeTasks.length ? activeTasks : targets).filter(row => row.id.startsWith('work_') && (!stepIds || stepIds.includes(row.id)));
   const pendingSteps = steps.some(row => row.stage !== 'done' && row.stage !== 'cancelled');
   const task = goal?.stage === 'done' && !pendingSteps ? goal : steps.reduce<typeof goal>((current, next) => {
     const pendingAnswer = next.questions?.some(q => q.status === 'open') && !['done', 'cancelled'].includes(next.stage);
@@ -87,7 +91,24 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     return () => animation.cancel();
   }, [closed, task?.id, run, record?.title]);
   // A confirmed round still belongs to this conversation when its last review finishes offscreen.
-  if (closed || !task || (!ongoing && !followed.current && !stepIds?.length)) return null;
+  if (closed || (!task && !independent.length) || (!ongoing && !followed.current && !stepIds?.length && !activityRows.length)) return null;
+  // Independent sessions share the same popover and are opened in the execution view.
+  if (!task) return <aside ref={dock} className={styles.dock} aria-label="正在跟进的任务">
+    <button className={styles.trigger} type="button" popoverTarget={panelId} aria-haspopup="dialog" aria-label="任务进度，执行会话">
+      <Icon name="rail-work" width="16" height="16" /><span className={styles.title}>执行会话</span>
+      <Icon name="chat-chevron-down" width="12" height="12" />
+    </button>
+    <div id={panelId} popover="auto" role="dialog" aria-label="任务进度详情" className={styles.panel}>
+      <header><strong className={styles.heading}>执行会话</strong></header>
+      {unavailable && <p className={styles.syncStatus} role="status">显示上次确认的进度 <button type="button" onClick={refresh}>重新核对</button></p>}
+      <div className={styles.contents}><section aria-label="独立执行会话">
+        {independent.map(row => <div key={row.id} className={styles.row}>
+          <button className={styles.task} type="button" onClick={() => open(row.id)}>{row.title}</button>
+          <span className={styles.status}>{row.status}</span>
+        </div>)}
+      </section></div>
+    </div>
+  </aside>;
   const focus = taskRow(task);
   const completion = workCompletion(steps);
   const displayStage = focus.failed ? 'blocked' : (focus.goal && task.stage !== 'done') || (task.stage === 'review' && !focus.review) ? undefined : task.stage;
@@ -136,11 +157,19 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
           panel.current?.hidePopover(); setClosed(true); localStorage.setItem(storageKey, '1');
         }}><Icon name="chat-close" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>
       </header>
+      {unavailable && <p className={styles.syncStatus} role="status">显示上次确认的进度 <button type="button" onClick={refresh}>重新核对</button></p>}
       {steps.length > 1 && <div className={styles.progress}>
         <div><span>任务进度</span><span>{completion.label}</span></div>
-        <progress aria-label={completion.label} max={completion.total} value={completion.completed} />
+        {completion.denominator > 0 && <progress aria-label={completion.label} max={completion.denominator} value={completion.completed} />}
       </div>}
       <div className={styles.contents}>
+        {independent.length > 0 && <section aria-label="独立执行会话">
+          <h3>独立执行会话</h3>
+          {independent.map(row => <div key={row.id} className={styles.row}>
+            <button className={styles.task} type="button" onClick={() => navigate(row.id, open)}>{row.title}</button>
+            <span className={styles.status}>{row.status}</span>
+          </div>)}
+        </section>}
         {(Object.keys(groupLabels) as Group[]).map(key => {
           const group = rows.filter(row => row.group === key);
           return group.length > 0 && <section key={key} aria-label={groupLabels[key]} data-attention={key === 'attention' || undefined}>

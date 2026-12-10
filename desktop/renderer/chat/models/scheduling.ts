@@ -40,7 +40,7 @@ export function splitSchedulingHint(text: string) {
 /** Attach delegated tasks to the run, or retain a disclosure for history that has no run.
  * Rebuild both views from the ledger without changing wire messages or chat history.
  */
-export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentScene?: MessageScene): ChatItem[] {
+export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentScene?: MessageScene, progress?: WorkSceneProgress | null): ChatItem[] {
   const users = items.filter((item): item is Message => item.kind === 'message' && item.role === 'user');
   // Most turns have no scheduling metadata. Avoid matching every historical
   // run to a user (and allocating another timeline) on each streamed frame.
@@ -49,10 +49,25 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
     .filter(user => (sceneId ? user.sceneId === sceneId : currentScene?.sceneId ? user.sceneId === currentScene.sceneId : true) && user.createdAt != null && user.createdAt <= at)
     .sort((a, b) => b.createdAt! - a.createdAt!)[0];
   const groups = new Map<string, { user: Message; hint: string; tasks: SceneTask[]; run?: Run; replies: Message[] }>();
+  const explicitDispatches = new Map<string, Message>();
+  const launchKeys = new Map(progress?.targets.flatMap(task => task.launchReferences?.map(launch =>
+    [launch.taskId, task.id + ':' + launch.requestId] as const) || []));
+  if (launchKeys.size) for (const user of users) {
+    if (user.sceneId !== currentScene?.sceneId) continue;
+    for (const reference of composerWorkReferences(user.text)) {
+      if (reference.kind !== 'run') continue;
+      const key = reference.id + ':' + reference.value;
+      if (!explicitDispatches.has(key)) explicitDispatches.set(key, user);
+    }
+  }
   for (const user of users) groups.set(user.id, { user, hint: splitSchedulingHint(user.text).hint, tasks: [], replies: [] });
   for (const task of tasks) {
     if (!task.sceneId && task.endedAt) continue; // Historical unscoped tasks require an exact ID in a reply.
-    const user = owner(task.sceneId, task.createdAt);
+    const managed = workLaunchSession.test(task.session || '');
+    // Work owns its launch record. A delayed start cannot attach itself to the
+    // next unrelated turn merely because that turn precedes the executor's timestamp.
+    const launch = task.sceneId === currentScene?.sceneId ? launchKeys.get(task.id) : undefined;
+    const user = managed ? launch && explicitDispatches.get(launch) : owner(task.sceneId, task.createdAt);
     if (user) groups.get(user.id)!.tasks.push(task);
   }
   const replacements = new Map<string, Message | Run>();
@@ -146,11 +161,11 @@ export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[
     reference = created?.id ?? addressed?.id;
     // A reply can link just the first task of a goal created by this same request.
     const source = created?.chatSource;
-    if (!addressed && created?.goalId && source && source.sceneId === sceneId &&
+    if (!addressed && created && source && source.sceneId === sceneId &&
         (!message.historySeq || message.historySeq === source.seq) && created.createdAt < nextTurnAt) {
       const goals = progress.targets.filter(row => row.id.startsWith('goal_') && row.chatSource?.sceneId === source.sceneId &&
         row.chatSource.seq === source.seq && row.createdAt >= requestedAt && row.createdAt < nextTurnAt);
-      if (goals.length === 1 && goals[0].id === created.goalId) reference = goals[0].id;
+      if (goals.length === 1 && (created.goalId === goals[0].id || created.goalIds?.includes(goals[0].id))) reference = goals[0].id;
     }
     if (!reference && message.createdAt !== undefined) {
       // A direct request can name its task before Being returns a clickable receipt.

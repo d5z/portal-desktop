@@ -1,9 +1,9 @@
-import { workGoalId } from '../../shared/work-location';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workPriorities, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
+import { newWorkGoalFields, workPriorities, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work-split';
+import { workGoalId } from '../../shared/work-location';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
@@ -26,6 +26,7 @@ export interface WorkData {
   // Commit removals with their tasks before the next project or import refresh.
   removedGoalIds?: string[];
   removedProjects?: Array<{ id: string; directory: string }>;
+  projectNames?: Record<string, string>;
   items: WorkItem[];
   results: WorkResult[];
   pending: PendingWorkResult[];
@@ -64,6 +65,17 @@ export function workModelSelection(input: unknown, executor: string): WorkModelS
   return { model: selection.model, ...(selection.provider !== undefined ? { provider: selection.provider } : {}) };
 }
 
+function workGoalIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && workGoalId.test(id)))
+    throw new AgentError('请提交有效的关联目标 ID。', 400);
+  return [...new Set(value)];
+}
+
+export function requireWorkGoals(data: WorkData, ids: readonly string[] | undefined) {
+  if (ids?.some(id => !data.goals?.some(goal => goal.id === id)))
+    throw new AgentError('关联目标不存在或不属于当前 Being。', 404);
+}
+
 export function workItemFields(input: unknown): WorkItemFields {
   const body = input as Partial<WorkItemFields> | null;
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200 ||
@@ -84,6 +96,7 @@ export function workItemFields(input: unknown): WorkItemFields {
       !body.acceptanceCriteria.every(value => typeof value === 'string' && Buffer.byteLength(value) <= 400)))
     throw new AgentError('acceptanceCriteria 必须是字符串数组，最多 20 项，每项最多 400 字节。', 400);
   return { title: body.title.trim(), description: body.description.trim(), projectId: body.projectId, executor: body.executor,
+    ...(body.goalIds === undefined ? {} : { goalIds: workGoalIds(body.goalIds) }),
     ...(body.isolated === undefined ? {} : { isolated: body.isolated }),
     ...(body.goal === undefined ? {} : { goal: body.goal.trim() }),
     ...(body.specification === undefined ? {} : { specification: body.specification.trim() }),
@@ -222,7 +235,7 @@ export class WorkItems {
       const goals = data.goals ??= [];
       const goal = goals.find(row => row.id === id);
       if (id && !goal) throw new AgentError('目标不存在。', 404);
-      const fields = { ...goal, ...input } as Partial<WorkGoalFields> & { expectedVersion?: number };
+      const fields = { ...(goal ?? newWorkGoalFields), ...input } as Partial<WorkGoalFields> & { expectedVersion?: number };
       if (typeof fields.title !== 'string' || !fields.title.trim() || fields.title.length > 200)
         throw new AgentError('请填写目标标题，最多 200 个字符。', 400);
       if (typeof fields.outcome !== 'string' || Buffer.byteLength(fields.outcome) > 2500)
@@ -260,23 +273,18 @@ export class WorkItems {
     });
   }
   linkGoal(endpoint: string, id: string, goalId: unknown, add: boolean) {
-    if (typeof goalId !== 'string' || !workGoalId.test(goalId)) throw new AgentError('请选择有效的目标。', 400);
+    const [target] = workGoalIds([goalId]);
     return this.update(endpoint, data => {
-      const item = data.items.find(record => record.id === id);
+      const item = data.items.find(row => row.id === id);
       if (!item) throw new AgentError('任务不存在。', 404);
-      if (!data.goals?.some(goal => goal.id === goalId)) throw new AgentError('目标不存在或不属于当前 Being。', 404);
-      const links = new Set(item.goalIds);
-      const changed = add ? !links.has(goalId) : links.has(goalId);
-      if (changed) {
-        if (add) links.add(goalId);
-        else links.delete(goalId);
-        item.goalIds = [...links];
-        item.updatedAt = Date.now();
-      }
-      return { id, goalIds: item.goalIds || [] };
+      requireWorkGoals(data, [target]);
+      const goals = new Set(item.goalIds);
+      if (add) goals.add(target);
+      else goals.delete(target);
+      item.goalIds = [...goals];
+      return { id, goalIds: item.goalIds };
     });
   }
-
   create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource'], requestId?: unknown, sourceRef?: unknown) {
     return this.update(endpoint, data => {
       const { id, replay } = creationId(data, 'work', fields, sceneId, split, requestId, sourceRef);
@@ -285,6 +293,7 @@ export class WorkItems {
         if (!existing) throw new AgentError('原请求创建的任务已删除。', 410);
         return existing;
       }
+      requireWorkGoals(data, fields.goalIds);
       if (data.removedProjects?.some(project => project.id === fields.projectId))
         throw new AgentError('项目已删除，请重新选择项目。', 409);
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))

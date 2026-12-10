@@ -314,13 +314,12 @@ try {
   await criterionForm.getByRole('button',{name:'删除此项'}).click();
   assert.equal(await plan.getByRole('button',{name:/临时标准/}).count(),0);
   await page.setViewportSize({width:1100,height:850});
-  await plan.getByLabel('创建后开工').check();
-  await briefMode.click();
   assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
+  await briefMode.click();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isVisible());
   assert(await plan.getByRole('list',{name:'初始任务预览'}).getByText('发布预览',{exact:false}).isVisible());
   await detailsMode.click();
-  assert(await plan.getByLabel('创建后开工').isChecked());
-  await plan.getByLabel('创建后开工').uncheck();
+  assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
   await briefMode.click();
   await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
   await plan.getByRole('status').waitFor();

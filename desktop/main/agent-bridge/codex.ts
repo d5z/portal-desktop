@@ -325,14 +325,14 @@ export class CodexAdapter implements AgentAdapter {
       if (!this.active.has(id) && !this.starting.has(id)) await this.rpc.request('thread/unsubscribe', { threadId: id });
     }
   }
-  async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>) {
+  async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>, managedWorkspace = false) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     await this.connectRPC();
-    const projects = await this.listProjects();
+    const projects = managedWorkspace ? [] : await this.listProjects();
     const key = workDirectoryKey(directory);
     let projectId = projects.find(project => project.roots.some(root => workDirectoryKey(root.path) === key))?.id;
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    if (!projectId && this.projectAPI !== false) {
+    if (!managedWorkspace && !projectId && this.projectAPI !== false) {
       try {
         const { project } = await this.rpc.request<{ project: Project }>('project/create', { name: path.basename(directory), roots: [{ path: directory }], idempotencyKey: 'town:' + key });
         projectId = project.id;

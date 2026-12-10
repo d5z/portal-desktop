@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ClientCommandServer } from '../desktop/main/chat/client-server';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
 import { workCliCommand } from '../desktop/main/portal/work-commands';
+import { WorkItems } from '../desktop/main/portal/work-items';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
@@ -110,6 +111,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['calling-scene'];
   network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');
   const server = new ClientCommandServer(clientFile, () => endpoint, (request, signal) => network.context(request.args, signal, request.sceneId));
@@ -208,6 +210,12 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     const snapshot = await network.snapshot();
     expect(ids.map(id => snapshot.tasks.find(task => task.id === id)?.projectId)).toEqual([projects[1].id, projects[1].id]);
     expect(planned.map((item, index) => snapshot.items?.find(row => row.id === item.id)?.runIds.includes(ids[index]))).toEqual([true, true]);
+    const rename = await command('cli project rename --input ' + JSON.stringify({ project_id: projects[0].id, name: '编辑后的项目' }));
+    expect(JSON.parse(rename.text!)).toEqual({ id: projects[0].id, name: '编辑后的项目' });
+    expect((await network.snapshot()).projects.find(row => row.id === projects[0].id)).toMatchObject({ name: '编辑后的项目', directory: directories[0] });
+    expect((await command('cli task delete --input ' + JSON.stringify({ item_id: planned[0].id }))).error).toContain('再删除任务');
+    expect((await command('cli project delete --input ' + JSON.stringify({ project_id: projects[1].id }))).error).toContain('再删除');
+    expect((await network.snapshot()).items?.some(row => row.id === planned[0].id)).toBe(true);
     expect((await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Premature continuation' })}`)).error).toContain('请等待上一轮结束');
     tasks.find(task => task.id === ids[0])!.status = 'done'; network.bridge.invalidate();
     await network.collectResults();
@@ -270,11 +278,55 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     }
     const savedFitness = JSON.parse((await command(`goal ${fitness.id}`)).text!);
     expect(savedFitness.projects).toMatchObject([{ id: fitnessProject.id, tasks: fitnessTitles.map(title => ({ title })) }]);
-    expect((await command(`start-with-files ${JSON.stringify({ project_id: fitnessProject.id })}`)).error).toBe('请先为项目关联文件夹。');
+    expect((await command(`start-with-files ${JSON.stringify({ project_id: fitnessProject.id })}`)).error).toBe('执行器当前无法接收此操作的附件。');
+    const rules = (fields: object) => command('cli project rules --input ' + JSON.stringify({ project_id: fitnessProject.id, ...fields }));
+    const changes = await Promise.all([rules({ executor: 'codex' }), rules({ instruction: '保存具体要求' })]);
+    expect(changes.map(change => change.error)).toEqual([undefined, undefined]);
+    expect(JSON.parse((await command('project ' + fitnessProject.id)).text!).project.rules).toEqual({ executor: 'codex', instruction: '保存具体要求' });
+    expect(JSON.parse((await rules({ instruction: '' })).text!).rules).toEqual({ executor: 'codex' });
     const beforeSwitch = page;
     endpoint = 'other-being';
     expect((await command(ids[0])).error).toContain('不存在');
     expect((await command(`context ${JSON.stringify({ snapshot: beforeSwitch.snapshot, offset: 0 })}`)).error).toContain('已过期');
     expect(starts).toHaveLength(2);
   } finally { releaseStarts(); await server.close(); network.bridge.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+it('protects standalone project execution and retains history and files after an approved default deletion', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-project-removal-')));
+  const endpoint = 'fixture-being';
+  const task: SceneTask = { id: 'sub_standalone', sceneId: 'calling-scene', workdir: root, createdAt: 1, status: 'running', brief: 'Existing native session' };
+  const details: SubagentTaskDetail = { taskId: task.id, steps: [{ kind: 'message', at: 2, output: 'Existing result' }] };
+  const open = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, endpoint }));
+    network.readTasks = async () => ({ endpoint, tasks: [task] });
+    network.readDetails = async () => [details];
+    network.confirmCommand = async () => true;
+    return network;
+  };
+  let network = open();
+  const projectPath = '/api/subagent/projects';
+  const request = (url: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop' + url, {
+    method, headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const artifact = path.join(root, 'existing.md');
+    await writeFile(artifact, 'Existing file');
+    const project = await (await request(projectPath, 'POST', { directory: root })).json();
+    const retained = await (await request('/api/work/items', 'POST', { title: 'Keep this task', projectId: project.id })).json();
+    expect((await network.snapshot()).tasks.find(row => row.id === task.id)?.projectId).toBe(project.id);
+    const command = 'delete-project ' + JSON.stringify({ project_id: project.id });
+    await expect(network.context(command)).rejects.toThrow('再删除');
+    expect((await network.snapshot()).projects.some(row => row.id === project.id)).toBe(true);
+    task.status = 'done';
+    const ledger = new WorkItems(path.join(root, 'work-projects', 'items'));
+    await ledger.update(endpoint, data => {
+      data.items.find(item => item.id === retained.id)!.runIds = [task.id];
+    });
+    network = open();
+    expect(JSON.parse(await network.context(command))).toEqual({ id: project.id });
+    expect(await (await request('/api/work/items/' + retained.id)).json()).toMatchObject({ id: retained.id, projectId: '', runIds: [task.id] });
+    expect(await (await request('/api/subagent/tasks/' + task.id)).json()).toEqual(details);
+    expect(await readFile(artifact, 'utf8')).toBe('Existing file');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

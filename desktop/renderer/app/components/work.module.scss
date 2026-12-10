@@ -4135,6 +4135,33 @@ details[open] > .detailDisclosure > svg:last-child {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.resultViewTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-block-end: 12px;
+
+  :is(span, button) { display: inline-block; padding: 6px 8px; color: var(--secondary); }
+  [aria-current='page'] { color: var(--text); box-shadow: inset 0 -2px var(--accent); font-weight: 550; }
+}
+.artifactFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+
+  :is(input, select) {
+    font: inherit;
+    min-height: var(--work-control-height);
+    max-width: min(100%, 225px);
+    border: 1px solid var(--work-divider);
+    border-radius: var(--work-control-radius);
+    padding: 4px 8px;
+    background: var(--bg);
+    color: var(--text);
+  }
+}
 .artifactPanel {
   display: flex;
   min-width: 0;
@@ -5089,4 +5116,15 @@ button.orchestrationLabel {
   .deliveryChecks form {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.sessionIdentity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 16px;
+  border-block-end: 1px solid var(--work-divider);
+  color: var(--secondary);
+  font-size: var(--font-xs);
 }
