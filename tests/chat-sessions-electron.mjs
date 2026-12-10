@@ -421,7 +421,7 @@ review: try {
   await mentionOption.waitFor();
   await mentionOption.click();
   const workMention = compose.locator('[data-work-mention="true"]');
-  await workMention.getByText('@'+itemTitles[0],{exact:true}).waitFor();
+  await workMention.getByText(itemTitles[0],{exact:true}).waitFor();
   assert((await compose.evaluate(el => el.editor.getMarkdown())).includes(`beings://work/${itemIds[0]}#read`));
   assert.equal((await application.evaluate(() => globalThis.fixture.requests)).length,requestCount);
   await compose.press('End');
@@ -435,12 +435,12 @@ review: try {
   });
   assert.equal(draftScene.current,draftScene.first);
   await page.evaluate(text => window.fixtureApp.draftWorkMessage(text), arrangeText);
-  await workMention.getByText('@'+itemTitles[0],{exact:true}).waitFor();
+  await workMention.getByText(itemTitles[0],{exact:true}).waitFor();
   assert.equal(await page.evaluate(() => window.fixtureApp.snapshot.chatScene.scene_id),draftScene.current);
   const combinedDraft = await compose.evaluate(el => el.value ?? el.editor.getMarkdown());
   assert(combinedDraft.startsWith('已有的对话草稿\n\n请为 '));
   assert(combinedDraft.includes(`beings://work/${itemIds[0]}#run=after-fixture-run`));
-  assert.equal((await compose.innerText()).replace(/\s+/g,' ').trim(),'已有的对话草稿 请为 @'+itemTitles[0]+' 安排下一轮执行。');
+  assert.equal((await compose.innerText()).replace(/\s+/g,' ').trim(),'已有的对话草稿 请为 '+itemTitles[0]+' 安排下一轮执行。');
   await compose.screenshot({path:'test-results/work-mention-composer.png'});
   assert.equal((await application.evaluate(() => globalThis.fixture.requests)).length,requestCount);
   const scopedSend = page.waitForRequest(request => request.url().endsWith('/api/chat/stream') && request.postData()?.includes('#run=after-fixture-run'));
@@ -461,7 +461,7 @@ review: try {
   await chooseScene(resultScene);
   await chat.getByText('升级前的旧消息',{exact:true}).waitFor();
   await page.evaluate(text => window.fixtureApp.draftWorkMessage(text), reviewText);
-  await workMention.getByText('@'+itemTitles[1],{exact:true}).waitFor();
+  await workMention.getByText(itemTitles[1],{exact:true}).waitFor();
   assert(!(await compose.innerText()).includes('@work'));
   assert.equal((await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')))).length,0);
   const reviewSend = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().postData()?.includes('#stage=review'));

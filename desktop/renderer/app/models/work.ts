@@ -2,7 +2,7 @@ import { workAgentRequest, WorkSessionStartError, workSessionTransport } from '.
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { workReviewExecution, WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
+import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 import { workThreads } from '../../../shared/work-view';
 import { defaultTaskView, readSavedTaskViews, type SavedTaskView, type TaskDisplay, type TaskViewState, type WorkTaskLayout } from './work-task-view';
@@ -732,9 +732,6 @@ export class WorkModel extends Store {
     if (endpoint === this.endpoint) await this.refresh();
   }
   async moveItems(ids: string[], stage: WorkStage) {
-    const item = stage === 'done' && ids.length === 1 ? this.snapshot?.items?.find(row => row.id === ids[0]) : undefined;
-    const latest = workReviewExecution(item);
-    if (item?.stage === 'review' && latest) return this.acceptDelivery(item, latest.resultId);
     const endpoint = this.endpoint;
     await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();

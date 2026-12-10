@@ -108,7 +108,7 @@ export class AppModel extends Store {
   openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
     if (alongsideChat) this.chatSplitOpen = true;
     else if (this.view !== 'work') this.chatSplitOpen = this.work.chatSplitPreference ?? true;
-    if (taskId || resultId) {
+    if (taskId || resultId || (alongsideChat && this.view !== 'work')) {
       this.workLocation = workLocation(taskId, resultId, alongsideChat);
       if (!this.plugins.workProvider) this.restoreWorkLocation();
     }
