@@ -1,0 +1,358 @@
+.row {
+  display: grid;
+  grid-template-columns: var(--task-priority, 0px) 26px minmax(92px, 1fr) fit-content(60%) 24px;
+  min-block-size: 40px;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  align-items: center;
+  padding-inline: 8px 16px;
+  border-radius: 6px;
+
+  &:hover,
+  .entry[data-active] & {
+    background: var(--hover);
+  }
+
+  &:focus-within .more,
+  &:hover .more {
+    opacity: 1;
+  }
+
+  button:is(.title, .property, .more) {
+    min-block-size: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+
+    &:focus-visible {
+      outline: 2px solid var(--work-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  > :is(.title, .state, .more),
+  > [data-layout='row'] > :is([data-work-property='priority'], [data-work-row-metadata]) {
+    grid-row: 1;
+  }
+
+  > button.title {
+    padding-inline-end: 8px;
+  }
+
+  button:is(.property, .more):hover {
+    background: var(--pressed);
+    color: var(--text);
+  }
+}
+
+.title {
+  grid-column: 3;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-ui);
+  font-weight: 500;
+  line-height: 20px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry:is([data-task-stage='done'], [data-task-stage='cancelled']) .title {
+  color: var(--secondary);
+}
+
+.state,
+.completion,
+.more {
+  display: grid;
+  block-size: 28px;
+  color: var(--secondary);
+  place-items: center;
+}
+
+.state {
+  grid-column: 2;
+  justify-self: start;
+  inline-size: 18px;
+
+  > button.property {
+    inline-size: 22px;
+
+    > span {
+      display: none;
+    }
+  }
+}
+
+.completion {
+  --work-stage-mark-size: 16px;
+}
+
+.more {
+  grid-column: 5;
+  inline-size: 24px;
+  opacity: 0;
+}
+
+.judgment,
+.run {
+  display: inline-flex;
+  min-inline-size: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 18px;
+  white-space: nowrap;
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.judgment {
+  min-block-size: 22px;
+  box-sizing: border-box;
+  padding-inline: 6px;
+  border: 1px solid var(--work-divider);
+  border-radius: 999px;
+  color: var(--work-review);
+
+  &::before {
+    inline-size: 6px;
+    block-size: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: currentColor;
+    content: '';
+  }
+
+  &[data-signal='question'] {
+    color: var(--work-running);
+  }
+
+  &[data-signal='blocked'] {
+    color: var(--error);
+  }
+}
+
+.properties[data-layout='row'] {
+  display: contents;
+  color: var(--secondary);
+
+  > [data-work-property='priority'] {
+    grid-column: 1;
+    inline-size: 16px;
+    justify-content: center;
+    padding: 0;
+
+    > span {
+      display: none;
+    }
+
+    &[data-empty] {
+      opacity: 0;
+    }
+  }
+
+  > [data-work-row-metadata] {
+    display: flex;
+    grid-column: 4;
+    min-inline-size: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+
+    &:empty {
+      display: none;
+    }
+
+    > [data-work-property] {
+      padding-inline: 0;
+    }
+
+    > [data-work-property='dueDate'] {
+      flex: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    > button.property {
+      display: inline-flex;
+      min-inline-size: 0;
+      align-items: center;
+      gap: 4px;
+      color: var(--secondary);
+      font-size: var(--font-xs);
+      white-space: nowrap;
+
+      > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+}
+
+.row:hover .properties [data-empty],
+.row:focus-within .properties [data-empty] {
+  opacity: 1;
+}
+
+.childProgress {
+  flex: none;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry[data-col-priority] { --task-priority: 16px; }
+
+@container (max-width: 475px) {
+  .row {
+    padding-inline-end: 8px;
+  }
+
+  .entry:not([data-card]) :is(.run[data-run-status], .judgment) > span:last-child {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .more,
+  .properties[data-layout='row'] > button[data-empty] {
+    opacity: 1;
+  }
+}
+
+.entry {
+  position: relative;
+  min-inline-size: 0;
+
+  &[data-dragging] {
+    opacity: 0.4;
+    transition: none;
+  }
+
+  &[data-drag-preview] {
+    z-index: 3;
+    border-radius: var(--radius-sm);
+    background: var(--work-subtle-surface);
+    box-shadow: var(--work-popover-shadow);
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: opacity 160ms ease-out;
+  }
+
+  &[data-reorder]::after {
+    position: absolute;
+    z-index: 3;
+    inset-inline: 0;
+    block-size: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    content: '';
+    pointer-events: none;
+  }
+
+  &[data-reorder='before']::after {
+    inset-block-start: -1px;
+  }
+
+  &[data-reorder='after']::after {
+    inset-block-end: -1px;
+  }
+
+  &[data-card] {
+    border: 1px solid var(--work-divider);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+
+    &:hover {
+      border-color: color-mix(in srgb, var(--work-divider), var(--text) 10%);
+    }
+
+    .row {
+      display: grid;
+      min-block-size: 54px;
+      block-size: auto;
+      grid-template-columns: 18px minmax(0, 1fr) 22px;
+      align-items: start;
+      gap: 8px;
+      padding: 12px;
+
+      &:hover {
+        background: transparent;
+      }
+    }
+
+    .state {
+      grid-column: 1;
+    }
+
+    .completion {
+      --work-stage-mark-size: 16px;
+
+      > button {
+        inset-inline: -6px;
+      }
+    }
+
+    .title {
+      display: -webkit-box;
+      grid-column: 2;
+      min-block-size: 0;
+      max-block-size: 40px;
+      margin-block-start: 4px;
+      font-weight: 500;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+
+    .more {
+      grid-area: 1 / 3;
+    }
+
+    [data-task-drag-handle] {
+      inset-inline: auto 0;
+      inset-block-start: 14px;
+      inline-size: 12px;
+
+      > svg {
+        inline-size: 12px;
+        block-size: 12px;
+      }
+    }
+
+    .cardDetails {
+      display: flex;
+      min-inline-size: 0;
+      flex-wrap: wrap;
+      grid-column: 1 / -1;
+      grid-row: 2;
+      align-items: center;
+      gap: 6px;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    .properties {
+      max-inline-size: 100%;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+  }
+}

@@ -1,0 +1,364 @@
+.bar {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 28px;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+  user-select: auto;
+}
+
+.bar > .search {
+  flex: 0 1 168px;
+  min-width: 100px;
+  min-height: 28px;
+}
+.viewControls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.summary {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  align-items: center;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 18px;
+}
+
+.count {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar .control {
+  min-height: 28px;
+  line-height: 20px;
+
+  &:is([aria-expanded='true'], [data-active]):not(:hover, :active) {
+    background: var(--work-subtle-surface);
+  }
+
+  small {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.bar .control.searchToggle {
+  display: none;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.conditions {
+  display: flex;
+  min-height: 28px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-block-end: 1px solid var(--work-divider);
+}
+
+.condition {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: stretch;
+  border-radius: var(--radius-compact);
+  background: var(--work-subtle-surface);
+}
+
+.condition > :is(.conditionValue, .removeCondition),
+.conditions > .clear {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  font-size: var(--font-xs);
+  line-height: 18px;
+
+  &:hover:enabled {
+    background: var(--hover);
+  }
+}
+
+.condition > .conditionValue {
+  min-width: 0;
+
+  > span {
+    flex: none;
+    color: var(--secondary);
+  }
+
+  > strong {
+    overflow: hidden;
+    font-weight: 550;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > small {
+    max-width: 74px;
+    overflow: hidden;
+    color: var(--secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.condition > .removeCondition {
+  width: 24px;
+  flex: none;
+  justify-content: center;
+  padding: 0;
+  color: var(--secondary);
+}
+
+.conditions > .clear {
+  color: var(--secondary);
+}
+
+.filterHeading,
+.savedStatus,
+.saveViewForm {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.filterHeading {
+  min-height: 32px;
+  padding: 0 4px 2px;
+  border-bottom: 1px solid var(--work-divider);
+}
+
+.filterHeading > strong {
+  font-size: var(--font-xs);
+  font-weight: 550;
+}
+
+.filterMenu {
+  --work-choice-max-height: 300px;
+  --work-choice-text-display: flex;
+  --work-choice-detail-width: 45%;
+
+  &:popover-open,
+  > div:has(> [role='listbox']) {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+  }
+  &:popover-open {
+    gap: 4px;
+  }
+  > :is(.filterHeading, .filterFooter) {
+    flex: none;
+  }
+}
+
+.filterFooter {
+  padding-block-start: 4px;
+  border-top: 1px solid var(--work-divider);
+}
+
+.displayMenu {
+  --work-popover-padding: 7px;
+
+  &:popover-open {
+    display: grid;
+    gap: 12px;
+  }
+
+  > [role='radiogroup'] {
+    width: min(100%, 160px);
+    justify-self: center;
+  }
+}
+
+.displaySection {
+  display: grid;
+}
+
+.setting {
+  display: grid;
+  min-width: 0;
+  min-height: 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+  align-items: center;
+  gap: 12px;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  line-height: 20px;
+
+  > button {
+    display: flex;
+    min-width: 0;
+    min-height: 26px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 6px;
+    border: 1px solid var(--work-divider);
+    border-radius: var(--radius-compact);
+    background: var(--work-subtle-surface);
+    text-align: start;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    > svg {
+      flex: none;
+      color: var(--secondary);
+    }
+  }
+
+  > [popover] {
+    --work-popover-padding: 5px;
+  }
+}
+
+.check {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px;
+  border-radius: var(--radius-compact);
+
+  &:hover:has(> input:enabled) {
+    background: var(--hover);
+  }
+
+  > input[type='checkbox'] {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin: 0;
+  }
+}
+
+.displayOptions {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    padding: 0;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-weight: 500;
+    line-height: 18px;
+  }
+}
+
+.savedViews {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  border-top: 1px solid var(--work-divider);
+}
+
+.filterFooter button.popoverButton,
+.savedViews button.popoverButton {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+
+  &:hover:enabled {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+
+.savedStatus {
+  flex-wrap: wrap;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  > span {
+    flex: 1;
+  }
+}
+
+.saveViewForm input {
+  min-width: 0;
+  flex: 1;
+}
+
+.saveError {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--font-xs);
+}
+@container (max-width: 730px) {
+  .bar .control.searchToggle {
+    display: inline-flex;
+  }
+
+  .bar > .search {
+    position: absolute;
+    z-index: 4;
+    inset-block-start: calc(100% + 8px);
+    inset-inline-end: 0;
+    width: min(210px, 60vw);
+    background: var(--bg);
+
+    &[data-open='false'] {
+      display: none;
+    }
+  }
+
+  .bar .control:not([data-icon-only]) {
+    min-width: 27px;
+    padding-inline: 5px;
+
+    > span:not([data-work-button-icon]),
+    > small {
+      display: none;
+    }
+  }
+}
+
+@container (max-width: 395px) {
+  .bar,
+  .viewControls {
+    gap: 2px;
+  }
+
+  .summary {
+    display: none;
+  }
+}

@@ -510,20 +510,20 @@ workTest: try {
       if (!await nativeNav.isVisible()) await page.getByRole('button',{name:'展开事项侧栏',exact:true}).click();
       await nativeNav.getByRole('button',{name,exact:true}).click();
     };
-    const nativeGoals = page.getByRole('region',{name:'全部目标',exact:true});
-    await nativeGoals.getByRole('button',{name:/社区资料整理/}).waitFor();
-    const previewQueue = page.getByRole('region',{name:'待我处理',exact:true});
-    await previewQueue.getByText('选择目录版式',{exact:true}).waitFor();
+    const nativeGoals = page.getByRole('region',{name:'目标列表',exact:true});
+    await nativeGoals.getByRole('button',{name:'社区资料整理',exact:true}).waitFor();
     if (!await nativeNav.isVisible()) await page.getByRole('button',{name:'展开事项侧栏',exact:true}).click();
     const pendingEntry = nativeNav.getByRole('button',{name:'待你处理',exact:true});
     assert.equal(await pendingEntry.getAttribute('aria-description'),'1 项待处理');
-    await page.waitForFunction(()=>{
-      const progress = document.querySelector('section[aria-label="全部目标"] progress');
-      return progress?.value === 1 && progress.max === 2;
-    });
-    const goalProgress = await nativeGoals.getByRole('progressbar').evaluate(node=>[node.value,node.max]);
+    const progress = nativeGoals.getByRole('listitem').filter({hasText:'社区资料整理'}).getByRole('progressbar');
+    const goalProgress = await progress.evaluate(node => [Number(node.getAttribute('aria-valuenow')), Number(node.getAttribute('aria-valuemax'))]);
+    assert.deepEqual(goalProgress,[1,2]);
     await openNativeView('全部任务');
     const nativeTasks = page.getByRole('region',{name:'任务列表',exact:true});
+    const display = page.getByRole('dialog',{name:'显示设置',exact:true});
+    await page.getByRole('button',{name:'显示',exact:true}).click();
+    await display.getByRole('checkbox',{name:'已完成任务',exact:true}).check();
+    await page.keyboard.press('Escape');
     await nativeTasks.locator(`[data-work-item="${resultId}"]`).waitFor();
     const nativeTaskIds = await nativeTasks.locator('[data-work-item]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workItem));
     await openNativeView('待你处理');
@@ -535,7 +535,7 @@ workTest: try {
       await page.keyboard.press('Escape');
       await nativeNav.waitFor({state:'hidden'});
     }
-    assert.equal(await nativeAttention.getByRole('radio',{name:'待处理，1 项',exact:true}).getAttribute('aria-checked'),'true');
+    assert.equal(await nativeAttention.getByRole('button',{name:'全部待处理',exact:true}).getAttribute('aria-pressed'),'true');
     await nativeAttention.getByText('选择目录版式',{exact:true}).first().waitFor();
     const nativeAttentionIds = await nativeAttention.locator('[data-work-item]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workItem));
     await openNativeView('工作结果');

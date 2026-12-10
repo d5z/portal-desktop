@@ -893,7 +893,7 @@
     font-size: var(--font-sm);
   }
   &[data-work-confirmation] header > span {
-    color: inherit;
+    color: var(--text-muted, var(--secondary));
   }
   > .liveTasks {
     margin-block-start: 6px;
@@ -922,6 +922,21 @@
   }
   dd {
     margin-block-start: 3px;
+  }
+}
+.linkedPlanSummary {
+  color: var(--text-dim, var(--secondary));
+  font-size: var(--font-sm);
+}
+.linkedTaskName {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+
+  > small {
+    color: var(--text-muted, var(--secondary));
   }
 }
 .split {
@@ -972,6 +987,12 @@
   padding: 0;
   list-style: none;
   text-align: left;
+
+  > li[data-related] {
+    margin-inline-start: 10px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--border, var(--line));
+  }
   button {
     display: grid;
     grid-template-columns: 14px minmax(0, 1fr) auto;
