@@ -471,6 +471,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     const page = app.windows()[0];
     if (page) {
       await mkdir('test-results', { recursive: true });
+      console.error(await page.evaluate(async () => (await window.beings.snapshot()).portal.logs.slice(-12)).catch(() => []));
       await page.screenshot({ path: 'test-results/failure.png' }).catch(() => {});
       console.error((await page.locator('body').innerText().catch(() => '')).slice(-3000));
     }

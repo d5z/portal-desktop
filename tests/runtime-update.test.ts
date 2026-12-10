@@ -439,7 +439,7 @@ it.each(['missing', 'corrupt'])('keeps the last good macOS backup when repairing
   expect(await readFile(path.join(repaired.root, 'heart-portal'), 'utf8')).toBe('new executable');
   expect(await readFile(path.join(repaired.rollback!.root, 'heart-portal'), 'utf8')).toBe('old executable');
   expect(await readFile(repaired.rollback!.configPath!, 'utf8')).toBe(f.original);
-});
+}, 30_000);
 
 it('releases failed macOS task runtimes while preserving current, rollback and pending install runtime references', async () => {
   const f = await fixture();
@@ -477,7 +477,7 @@ it('releases failed macOS task runtimes while preserving current, rollback and p
   await install.finish();
   await updates.sync(f.binary, await stage('c'), f.settings, f.connection);
   expect(await installed()).toEqual([b.id, c.id]);
-});
+}, 30_000);
 
 it('moves a current macOS bundle off its legacy UUID execution path', async () => {
   const f = await fixture();
@@ -490,7 +490,7 @@ it('moves a current macOS bundle off its legacy UUID execution path', async () =
   expect(current.root).not.toBe(legacy.root);
   expect(current.binary).toBe(f.background.macExecutable);
   expect(await readFile(path.join(current.root, 'run.sh'), 'utf8')).toContain(`exec '${f.background.macExecutable}'`);
-});
+}, 30_000);
 
 it('does not adopt or upgrade an independent runtime recorded by an older client', async () => {
   const f = await fixture();

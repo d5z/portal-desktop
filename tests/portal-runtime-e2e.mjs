@@ -295,6 +295,13 @@ try {
   await app.close(); app = null;
   assert.throws(() => process.kill(exitPid, 0), /ESRCH/);
   console.log('PASS: bundled Portal lifecycle and reconnect, imported config switches on/off, screenshot without extra setting, nonempty log export, Together log preview and quotation with explicit user send, existing draft/attachment protection, concise errors, current Being routing and scoped file access');
+} catch (error) {
+  const page = app?.windows()[0];
+  if (page) console.error(await page.evaluate(async () => {
+    const { portal, notice } = await window.beings.snapshot();
+    return { phase: portal.phase, message: portal.message, notice, logs: portal.logs.slice(-12) };
+  }).catch(() => 'Portal snapshot unavailable'));
+  throw error;
 } finally {
   if (app) await app.close().catch(() => {});
   for (const request of pending.values()) clearTimeout(request.timer);

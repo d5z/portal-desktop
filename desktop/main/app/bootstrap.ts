@@ -81,7 +81,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   let stopBackgroundPoll = () => { };
   let stopResourceMonitor = () => { };
   const errorLog = new ClientErrorLog(userData, () => [store?.savedConnection?.token || '', store?.savedConnection?.relaySecret || '']);
-  fileDiagnostics.resource = nativeResource;
+  if (process.platform === 'win32') fileDiagnostics.directory = nativeResource();
   fileDiagnostics.report = (context, error, fields) => { errorLog.report(context, error, undefined, fields); };
   const subagentNetwork = new SubagentModelNetwork(shellURL, error => errorLog.report('subagent-model', error), (url, init) => net.fetch(url as string, init));
   const mutations = new MutationQueue();

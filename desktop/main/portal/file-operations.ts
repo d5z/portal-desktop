@@ -6,8 +6,7 @@ import { getSystemErrorMessage, promisify } from 'node:util';
 import windowsInstaller from '../../windows-installer.json';
 
 const execute = promisify(execFile);
-const helperName = windowsInstaller.fileOperationsHelper;
-const helper = () => fileDiagnostics.resource(helperName);
+const helper = () => path.join(fileDiagnostics.directory, windowsInstaller.fileOperationsHelper);
 
 interface Win32Failure {
   operation: 'delete' | 'rename' | 'move';
@@ -30,12 +29,12 @@ export class Win32FileError extends Error {
 }
 
 // Standalone Node tools use the prepared development resources. The Electron
-// entry point supplies its resource resolver for development and packaged apps.
+// entry point supplies the native resource directory for the running app.
 export const fileDiagnostics: {
-  resource: (name: string) => string;
+  directory: string;
   report?: (context: 'windows-file-operation' | 'macos-file-operation', error: unknown, fields?: Record<string, unknown>) => void;
 } = {
-  resource: name => path.resolve('resources', name),
+  directory: path.resolve('resources'),
 };
 
 function displayPath(file: string) {
