@@ -254,7 +254,6 @@ export function BeingInfo({ app }: { app: AppModel }) {
         <button className="being-action-row" onClick={() => app.openAppSettings()}><Icon name="lucide-layout-grid" /><span className="being-action-copy">应用设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button className="being-action-row being-model-entry" disabled={!connected} onClick={() => app.openModelSettings()}><Icon name="lucide-layers" /><span className="being-action-copy">模型设置</span><small title={model.current?.model}>{connected ? model.label || (model.current === undefined ? "正在读取模型…" : "查看与配置") : "连接后配置模型"}</small><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button ref={privacyEntry} className="being-action-row" onClick={() => setPrivacyOpen(true)}><Icon name="lucide-shield-check" /><span className="being-action-copy">隐私说明</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
-        <button className="being-action-row being-connect" onClick={() => app.showSettings()}><Icon name="lucide-sliders-horizontal" /><span className="being-action-copy">连接设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
       </div>
     </section>
     <section id="being-library-panel" role="tabpanel" tabIndex={0} aria-labelledby="being-library-tab" hidden={tab !== "library"}>

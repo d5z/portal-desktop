@@ -28,11 +28,12 @@ export function upstreamRequest(request: Request, connection: Connection) {
     const route = local.searchParams.get('route');
     if (route && route.length <= 256) url.searchParams.set('route', route);
   }
-  url.searchParams.set('token', connection.token);
   const headers = new Headers();
+  if (connection.authMode === 'relay_header') headers.set('X-Relay-Secret', connection.relaySecret);
+  else url.searchParams.set('token', connection.token);
   if (request.headers.has('content-type')) headers.set('content-type', request.headers.get('content-type')!);
   headers.set('accept', request.headers.get('accept') || '*/*');
-  if (local.pathname.startsWith('/api/llm/')) headers.set('X-Relay-Secret', connection.relaySecret);
+  if (!connection.homeAccountId && local.pathname.startsWith('/api/llm/')) headers.set('X-Relay-Secret', connection.relaySecret);
   return { url: url.href, headers };
 }
 

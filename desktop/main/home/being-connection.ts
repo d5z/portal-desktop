@@ -1,0 +1,82 @@
+import { homeConnection, type Connection } from '../chat/connection';
+import { verifyBeingConnection } from '../chat/ready';
+import { MutationQueue, type Exclusive } from '../app/mutations';
+import type { SettingsStore } from '../app/settings';
+import type { HomeClient } from './client';
+import type { HomeService } from './service';
+
+export function installHomeBeingConnection(homeClient: HomeClient, home: HomeService, store: SettingsStore, options: {
+  exclusive?: Exclusive;
+  fetch: typeof fetch;
+  startPortal?(connection: Connection): Promise<void>;
+  stopPortal?(): Promise<void>;
+  clearTown?(): Promise<void>;
+}) {
+  let epoch = 0;
+  let active: Connection | undefined;
+  let portalReady = false;
+  const clearConnection = async () => {
+    active = undefined;
+    portalReady = false;
+    const forgotten = store.forgetConnection();
+    home.contextChanged();
+    await Promise.all([forgotten, options.stopPortal?.(), options.clearTown?.()]);
+  };
+  home.clearDesktopConnection = clearConnection;
+  home.cancelAutomaticConnection = () => { epoch++; };
+  const run = options.exclusive ?? new MutationQueue().run;
+  homeClient.onBeingConnection = (binding, session) => {
+    const revision = ++epoch;
+    const account = homeClient.accountId;
+    const current = () => revision === epoch && session === homeClient.sessionVersion;
+    const payload = binding && typeof binding === 'object' ? binding as Record<string, unknown> : undefined;
+    const candidate = account && payload?.status === 'ready' ? homeConnection(payload, account) : undefined;
+    const status = payload?.status === 'not_bound' ? 'not_bound' : binding == null ? 'legacy' : 'unavailable';
+    const canStartPortal = candidate?.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(candidate.token);
+    const retained = active?.homeAccountId === account;
+    if (candidate && !retained) home.setAutomaticConnection(session, 'checking');
+    const apply = async () => {
+      if (!current()) return;
+      if (!candidate) {
+        if (store.savedConnection?.homeAccountId && (!account || status !== 'unavailable' || !retained))
+          await clearConnection();
+        if (current()) home.setAutomaticConnection(session, status, status === 'unavailable' && retained && !!active, !!active && !portalReady);
+        return;
+      }
+      const same = active?.homeAccountId === account && active.endpoint === candidate.endpoint &&
+        active.authMode === candidate.authMode && active.token === candidate.token && active.relaySecret === candidate.relaySecret;
+      if (!same) {
+        if (store.savedConnection && (store.savedConnection.homeAccountId !== account ||
+          store.savedConnection.endpoint !== candidate.endpoint || !!active)) await clearConnection();
+        if (!current()) return;
+        await verifyBeingConnection(candidate, options.fetch);
+        if (!current()) return;
+        store.directLoom = false;
+        await store.save({ ...store.settings, portalConfigPath: undefined }, true, candidate);
+        if (!current()) return;
+        active = candidate;
+        home.contextChanged();
+      }
+      home.setAutomaticConnection(session, 'ready', true, !canStartPortal);
+      if (canStartPortal && !portalReady && options.startPortal) {
+        await options.startPortal(candidate);
+        if (!current()) return;
+        portalReady = true;
+      }
+      void home.refresh();
+    };
+    const operation = run(apply);
+    void operation.catch(() => {
+      if (current()) home.setAutomaticConnection(session, 'unavailable', !!active && active.homeAccountId === account, !portalReady);
+    });
+  };
+  return () => {
+    if (homeClient.authenticated) {
+      const session = homeClient.sessionVersion;
+      home.setAutomaticConnection(session, 'checking');
+      void homeClient.refreshBeingConnection().catch(() => {
+        if (session === homeClient.sessionVersion) home.setAutomaticConnection(session, 'unavailable');
+      }).finally(() => { void home.refresh(); });
+    }
+  };
+}

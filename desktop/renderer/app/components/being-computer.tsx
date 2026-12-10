@@ -130,14 +130,14 @@ export function BeingComputer({ name, api, active, context, browserHost, availab
   const ready = state.authenticated && state.binding === 'matched' && state.enabled && state.storageReady;
   let title = '电脑正在休眠', detail = '';
   let action: HomeAction | undefined = 'wake', label = '唤醒';
-  if (!api) { title = '云电脑'; detail = '请在桌面客户端连接 Being Home。'; action = undefined; }
+  if (!api) { title = '云电脑'; detail = '请在桌面客户端登录你的 Being。'; action = undefined; }
   else if (!loaded) { title = '正在连接…'; detail = ''; action = undefined; }
   else if (state.authenticating) { title = '等待登录'; detail = '在系统浏览器中完成授权，然后回到这里。'; action = 'cancel-login'; label = '取消登录'; }
-  else if (!state.authenticated) { title = '连接云电脑'; detail = '登录 Being Home，使用你的云端浏览器。'; action = 'login'; label = '连接 Being Home'; }
-  else if (state.needsInitialization) { title = '准备你的云电脑'; detail = '先为当前 Home 账号初始化 Being。'; action = 'initialize'; label = '初始化 Being'; }
+  else if (!state.authenticated) { title = '连接云电脑'; detail = '登录后即可使用你的云端浏览器。'; action = 'login'; label = '登录'; }
+  else if (state.needsInitialization) { title = '准备你的云电脑'; detail = '请先初始化你的 Being。'; action = 'initialize'; label = '初始化 Being'; }
   else if (state.binding === 'no-connection') { title = '先连接一个 Being'; detail = '在连接设置中添加 Being 后，回到这里关联云电脑。'; action = undefined; }
-  else if (state.binding === 'missing') { title = '关联当前 Being'; detail = `将 ${name} 关联到 Home 账号 ${state.username || ''}。`; action = 'bind'; label = '关联 Being'; }
-  else if (state.binding === 'mismatch') { title = 'Home 账号关联了其他 Being'; detail = '请退出 Home，登录与当前 Being 对应的账号。'; action = 'logout'; label = '退出 Home'; }
+  else if (state.binding === 'missing') { title = '关联当前 Being'; detail = `将 ${name} 关联到账号 ${state.username || ''}。`; action = 'bind'; label = '关联 Being'; }
+  else if (state.binding === 'mismatch') { title = '当前账号关联了其他 Being'; detail = '请退出登录，切换到与当前 Being 对应的账号。'; action = 'logout'; label = '退出登录'; }
   else if (state.enabled === undefined) { title = '正在连接…'; detail = ''; action = undefined; }
   else if (!state.enabled) { title = '云电脑暂不可用'; detail = '当前 Home 尚未启用云电脑。'; action = undefined; }
   else if (!state.storageReady) { title = '正在准备云端存储'; detail = '准备完成后即可唤醒电脑。'; action = undefined; }
@@ -174,14 +174,14 @@ export function BeingComputer({ name, api, active, context, browserHost, availab
       {viewing && <button type="button" disabled={!!busy} onClick={() => void run('open')}>重新连接浏览器</button>}
       {viewing && <button type="button" onClick={() => { autoOpen.current = false; void run('close'); }}>关闭浏览器</button>}
       {ready && running && !pending && <button type="button" disabled={!!busy} onClick={() => activate('stop')}>停止电脑…</button>}
-      <button type="button" disabled={!!busy} onClick={() => activate('logout')}>退出 Home…</button>
+      <button type="button" disabled={!!busy} onClick={() => activate('logout')}>退出登录…</button>
     </DropdownMenuMotion>}</AnimatePresence>
   </div>;
   const feedback = <>{state.error && <p className="being-computer-error" role="alert">{state.error}</p>}
     {confirmation && <div className="being-computer-confirm" role="group" aria-label="确认云电脑操作">
-      <p>{confirmation === 'bind' ? `将当前 ${name} 的连接授权给 Home 账号 ${state.username || ''}，由 Home 保存并用于访问这个 Being。`
+      <p>{confirmation === 'bind' ? `将当前 ${name} 的连接授权给账号 ${state.username || ''}，供该账号访问这个 Being。`
         : confirmation === 'stop' ? '停止云电脑将中断当前浏览器和运行中的任务，工作区文件会保留。'
-        : confirmation === 'recreate' ? '恢复电脑会重建运行环境并中断当前任务，工作区文件会保留。' : '退出此设备上的 Home 登录，云端电脑继续运行。'}</p>
+        : confirmation === 'recreate' ? '恢复电脑会重建运行环境并中断当前任务，工作区文件会保留。' : '退出此设备上的登录，云端电脑继续运行。'}</p>
       <div><button className="primary" type="button" disabled={!!busy} onClick={() => void run(confirmation)}>确认{confirmation === 'bind' ? '关联' : confirmation === 'stop' ? '停止' : confirmation === 'recreate' ? '恢复' : '退出'}</button>
         <button type="button" onClick={() => setConfirmation(undefined)}>取消</button></div>
     </div>}</>;

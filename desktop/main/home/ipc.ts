@@ -11,7 +11,8 @@ export function registerHomeIpc(handle: (channel: string, callback: (...args: an
   handle('beings:home-state', () => { home.contextChanged(); return home.state; });
   handle('beings:home-refresh', () => home.refresh());
   handle('beings:home-action', (action: HomeAction) => {
-    if (!['login', 'cancel-login', 'initialize', 'bind', 'wake', 'stop', 'recreate', 'open', 'close', 'logout'].includes(action)) throw new Error('不支持的云电脑操作。');
+    if (!['login', 'cancel-login', 'initialize', 'bind', 'wake', 'stop', 'recreate', 'open', 'close', 'logout', 'retry-being', 'manage-binding'].includes(action)) throw new Error('不支持的云电脑操作。');
+    if (action === 'logout') home.cancelAutomaticConnection?.();
     return action === 'logout' && logout ? logout(() => home.action(action)) : home.action(action);
   });
   handle('beings:home-preview', () => { home.contextChanged(); return viewer.preview(); });

@@ -128,11 +128,12 @@ export function createDesktopApplication(options: DesktopOptions) {
     const homeClient = new HomeClient(directory, secretStorage, url => shell.openExternal(url));
     try { await homeClient.load(); }
     catch (error) { errorLog.report('home-account', error); homeClient.desktopLoginRequired = true; }
-    if (homeClient.desktopRelinkRequired) await store.forgetConnection().catch(error => errorLog.report('home-logout-link', error));
-    store.connectionAllowed = !homeClient.desktopLoginRequired && !homeClient.authenticated;
+    const restoringHomeBinding = homeClient.authenticated && store.savedConnection?.homeAccountId === homeClient.accountId;
+    if (homeClient.desktopRelinkRequired && !restoringHomeBinding) await store.forgetConnection().catch(error => errorLog.report('home-logout-link', error));
+    store.connectionAllowed = !homeClient.desktopLoginRequired && !homeClient.authenticated && !store.savedConnection?.homeAccountId;
     const townCredentials = new TownCredentials(directory, secretStorage);
     let townWarning: string | undefined;
-    try { if (homeClient.desktopRelinkRequired) await townCredentials.clear(); else await townCredentials.load(); } catch (error) { townWarning = errorLog.report('town-credentials', error, 'Town 凭据读取失败，请重新连接。'); }
+    try { if (homeClient.desktopRelinkRequired && !restoringHomeBinding) await townCredentials.clear(); else await townCredentials.load(); } catch (error) { townWarning = errorLog.report('town-credentials', error, 'Town 凭据读取失败，请重新连接。'); }
     const desktopNotifications = await createDesktopNotifications({
       directory, store, errorLog,
       development: Boolean(options.development), window: () => lifecycle.window, isQuitting: () => lifecycle.quitting,
@@ -287,13 +288,20 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     handle('beings:floating-composer-show-chat', () => showComposerChat(lifecycle.window));
     const desktopHome = await createDesktopHome({ directory, assets, secretStorage, store, client: homeClient, logout: exclusive, clearTown: async () => { cancelTownPairing?.(); await townCredentials.clear(); },
+      startPortal: connection => portalController.startHomeConnection(connection),
+      stopPortal: async () => {
+        await portal.stop();
+        if (background.state.enabled) await background.disable();
+      },
       connectionChanged: () => {
         proxy.abortAll(); closePluginSessions(); approvalDialogs.cancel('settings-change');
         townLive.restart();
         if (!store.connectionAllowed) {
           requestFloatingComposer(lifecycle.window, false);
-          void portal.stop().catch(error => errorLog.report('home-logout-portal', error));
-          void background.disable().catch(error => errorLog.report('home-logout-background', error));
+          if (!store.savedConnection?.homeAccountId) {
+            void portal.stop().catch(error => errorLog.report('home-logout-portal', error));
+            void background.disable().catch(error => errorLog.report('home-logout-background', error));
+          }
         }
       }, window: () => lifecycle.window, handle, network: connectorNetwork, palette: () => appearance.palette,
       log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })) });
@@ -322,6 +330,10 @@ export function createDesktopApplication(options: DesktopOptions) {
       network: subagentNetwork, isQuitting: () => lifecycle.quitting,
       beforeSave: () => { cancelTownPairing?.(); approvalDialogs.cancel('settings-change'); },
       prepareConnection: async input => {
+        if (store.connection?.homeAccountId) {
+          if (input.connectionLink?.trim()) throw new Error('请在 Being Home 管理当前账号绑定的 Being。');
+          return;
+        }
         if (!homeClient.desktopRelinkRequired) {
           if (!input.connectionLink?.trim() || (!homeClient.authenticated && homeClient.desktopLoginRequired)) return;
           const previous = store.connectionAllowed;

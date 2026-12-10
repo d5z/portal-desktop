@@ -312,17 +312,6 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   overflow-wrap: anywhere;
 }
 
-.being-connect {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  padding: 12px 14px;
-  margin-top: 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  font-size: var(--font-xs);
-}
-
 .being-activities {
   list-style: none;
   padding: 0;
