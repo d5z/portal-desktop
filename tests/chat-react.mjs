@@ -855,8 +855,7 @@ try {
   // live row in the narrow timeline.
   await page.setViewportSize({ width: 420, height: 1400 });
   const finalLine = streamedMarkdown.locator('.markdown-preview').getByText('末尾校验：全文结束。', { exact: true });
-  await finalLine.waitFor();
-  assert.equal(await finalLine.count(), 1);
+  await finalLine.waitFor(); // Strict locator verifies a single visible match in the same render.
   await streamedMarkdown.screenshot({ path: 'test-results/chat-markdown-preview-dark-mobile.png' });
   await streamedMarkdown.getByRole('tab', { name: '源码', exact: true }).click();
   assert.equal(await streamedMarkdown.locator('code.lang-md').textContent(), markdownSource, 'Finishing the fence retains all source text');
