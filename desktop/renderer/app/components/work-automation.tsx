@@ -5,7 +5,7 @@ import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { Dialog } from '../../shared/components/dialog';
 import { IconButton } from '../../shared/components/icon-button';
-import { Icon } from '../../shared/icons/icon';
+import { WorkIcon } from '../../shared/icons/work-icon';
 import { workDraftLink } from '../../shared/lib/navigation';
 import { WorkPlan } from '../../shared/components/work-plan';
 import { WorkExecutorMark } from './work-executor-mark';
@@ -202,17 +202,17 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
       <div className={styles.orchestrationPlayback}>
         <span className={styles.orchestrationStatus} ref={status} aria-hidden="true" data-flow-status="" />
         <IconButton type="button" label={paused ? '继续播放编排预览' : '暂停编排预览'} className={styles.orchestrationReplay} disabled={!canRun} onClick={() => setPaused(value => !value)}>
-          <Icon name={paused ? 'play-20' : 'pause-20'} width="15" height="15" />
+          <WorkIcon name={paused ? 'play' : 'pause'} width="14" height="14" />
         </IconButton>
       </div>
     </div>
     <div className={styles.orchestrationFlow} ref={diagram}>
       <div className={styles.orchestrationSide}>
-        {node('source', '来源对话', '派发项目任务', <Icon name="rail-chat" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" />, true)}
+        {node('source', '来源对话', '派发项目任务', <WorkIcon name="conversation" width="16" height="16" />, true)}
       </div>
       <div className={styles.orchestrationAgents}>
         {node('executor', '执行', executor ? executorAvailable ? '项目默认执行器' : '当前执行器不可用' : '由 Being 选择',
-          <Icon name="play-20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />, canRun,
+          <WorkIcon name="play" width="16" height="16" />, canRun,
           choices.length > 0 && <ul className={styles.orchestrationChoices} role="list" aria-label="可用执行器">
             {choices.map(choice => <li key={choice.id} data-executor={choice.id} data-flow-candidate={!executor || choice.id === executor ? '' : undefined} aria-current={choice.id === executor || undefined}>
               <button type="button" aria-label={`选择 ${choice.name} 执行`} aria-pressed={choice.id === executor} onClick={() => onChoose(choice.id)}>
@@ -220,11 +220,11 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
             </li>)}
           </ul>)}
         {node('reviewer', '审核', reviewerAvailable ? reviewerName || '手动审核' : '当前审核执行器不可用', reviewer ? <WorkExecutorMark executor={reviewer} />
-          : <Icon name="rail-work" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />, reviewEnabled)}
+          : <WorkIcon name="task" width="16" height="16" />, reviewEnabled)}
       </div>
       <div className={styles.orchestrationSide}>
         {node('return', portalReturn ? 'Portal 回执' : '工作结果', portalReturn ? '回到来源对话' : '在事项查看交付',
-          <Icon name={portalReturn ? 'rail-mail' : 'rail-work'} width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" />, reviewEnabled)}
+          <WorkIcon name={portalReturn ? 'mail' : 'task'} width="16" height="16" />, reviewEnabled)}
       </div>
       <svg className={styles.orchestrationWires} aria-hidden="true">
         {routes.map((enabled, index) => {
@@ -265,8 +265,8 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
           <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
             {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label>
-          {!target && <SegmentedTabs choice label="编排模式" value={custom ? 'custom' : 'rules'}
-            options={[{ value: 'rules', label: '项目规则' }, { value: 'custom', label: '自定义任务' }]}
+          {!target && <SegmentedTabs choice className={styles.viewSwitch} label="编排模式" value={custom ? 'custom' : 'rules'}
+            options={[{ value: 'rules', label: <span>项目规则</span> }, { value: 'custom', label: <span>自定义任务</span> }]}
             onChange={value => setCustom(value === 'custom')} />}
           <div hidden={!custom}><WorkPlan key={project.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
             plan={{ kind: target && !item ? 'goal' : 'task', title: target?.title || '',
@@ -276,7 +276,7 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
             prepare={message => prepare(message, project).then(close)} /></div>
           {!target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
             notify={notify} reportError={reportError} /></div>}
-        </> : <p className={styles.hint}>{item ? '请先编辑任务并选择项目。' : target ? '请先在这个目标下添加或关联项目。' : '创建项目后，就可以配置任务编排。'}</p>}
+        </> : <p className={styles.hint}>{item ? '请先在任务属性中选择所属项目。' : target ? '请先在这个目标下添加或关联项目。' : '创建项目后，就可以配置任务编排。'}</p>}
       </div>
       <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
         <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project ? '关闭' : '返回事项'}</button>
@@ -357,15 +357,24 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   item: WorkItem; work: WorkModel; sceneId: string; kind: 'handoff' | 'wakeup';
 }) {
   const rule = item[kind];
-  const [executor, setExecutor] = useState(rule?.executor || (kind === 'handoff' ? item.projectHandoffDisabled ? '' : work.projects.find(p => p.id === item.projectId)?.rules?.handoff?.executor || '' : item.executor));
-  const [instruction, setInstruction] = useState(rule?.instruction || '');
-  const [trigger, setTrigger] = useState<WorkWakeupTrigger['kind']>(item.wakeup?.kind || 'children_done');
-  const [dependency, setDependency] = useState(item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '');
-  const [at, setAt] = useState(() => {
-    if (item.wakeup?.kind !== 'at') return '';
-    const date = new Date(item.wakeup.at);
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  });
+  const inheritedReview = kind === 'handoff' && !item.projectHandoffDisabled
+    ? work.projects.find(project => project.id === item.projectId)?.rules?.handoff : undefined;
+  const draftKey = item.id + ':' + kind;
+  const [edits, setEdits] = useState(() => work.automationDrafts.get(draftKey));
+  const date = item.wakeup?.kind === 'at' ? new Date(item.wakeup.at) : undefined;
+  const fields = edits ?? {
+    executor: rule?.executor || (kind === 'handoff' ? inheritedReview?.executor || '' : item.executor),
+    instruction: rule?.instruction ?? inheritedReview?.instruction ?? '',
+    trigger: item.wakeup?.kind || 'children_done',
+    dependency: item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '',
+    at: date ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '',
+  };
+  const { executor, instruction, trigger, dependency, at } = fields;
+  const update = (changes: Partial<typeof fields>) => {
+    const next = { ...fields, ...changes };
+    work.automationDrafts.set(draftKey, next);
+    setEdits(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const choices = work.executorChoices;
@@ -382,6 +391,10 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
     try {
       await work.workRequest(`items/${item.id}/automation`, 'POST', { scene_id: sceneId, [kind]: enabled ? value : null });
       await work.refresh();
+      if (work.automationDrafts.get(draftKey) === edits) {
+        work.automationDrafts.delete(draftKey);
+        setEdits(undefined);
+      }
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -389,42 +402,42 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
     }
   };
   const submit = (event: FormEvent) => { event.preventDefault(); void save(kind === 'wakeup' || !!executor); };
-  const title = kind === 'handoff' ? '审核交接' : '自动唤醒';
-  return <details className={styles.automationRule}>
-    <summary>{title}<span>{rule ? workRuleStatus[rule.status] : '未启用'}</span></summary>
+  const title = kind === 'handoff' ? '自动审核' : '自动唤醒';
+  return <details className={styles.automationRule} {...work.disclosure('automation:' + kind)}>
+    <summary>{title}<span>{rule ? workRuleStatus[rule.status] : inheritedReview ? '使用项目默认' : '未启用'}</span></summary>
     {rule?.error && <p role="status" className={styles.itemError}>{rule.error}</p>}
     {rule?.runId && <button type="button" onClick={() => work.select(rule.runId!)}>打开本次运行</button>}
     <form onSubmit={submit} aria-label={title} data-work-rule={kind}>
-      <p>{kind === 'handoff' ? '任务进入待审核时，由选定的审核人核验这次交付。' : '待办或阻塞的任务在满足条件时自动启动一次。'}</p>
+      <p>{kind === 'handoff' ? '任务进入待审核时，会按此设置安排核验。' : '待办或阻塞的任务在满足条件时自动启动一次。'}</p>
       {kind === 'wakeup' && <label>触发条件
-        <select aria-label="触发条件" value={trigger} onChange={event => setTrigger(event.target.value as WorkWakeupTrigger['kind'])}>
+        <select aria-label="触发条件" value={trigger} onChange={event => update({ trigger: event.target.value as WorkWakeupTrigger['kind'] })}>
           <option value="children_done">全部子任务完成</option>
           <option value="task_done">指定任务完成</option>
           <option value="at">到达指定时间</option>
         </select>
       </label>}
       {kind === 'wakeup' && trigger === 'task_done' && <label>等待任务
-        <select required aria-label="等待任务" value={dependency} onChange={event => setDependency(event.target.value)}>
+        <select required aria-label="等待任务" value={dependency} onChange={event => update({ dependency: event.target.value })}>
           <option value="">选择同项目任务</option>
           {work.snapshot?.items?.filter(row => row.id !== item.id && row.projectId === item.projectId).map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
         </select>
       </label>}
       {kind === 'wakeup' && trigger === 'at' && <label>唤醒时间
-        <input required type="datetime-local" value={at} onChange={event => setAt(event.target.value)} />
+        <input required type="datetime-local" value={at} onChange={event => update({ at: event.target.value })} />
       </label>}
       <label>执行器
-        <select aria-label={title + '执行器'} value={executorAvailable ? executor : '__unavailable'} onChange={event => setExecutor(event.target.value)}>
+        <select aria-label={title + '执行器'} value={executorAvailable ? executor : '__unavailable'} onChange={event => update({ executor: event.target.value })}>
           {!executorAvailable && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
-          <option value="">{kind === 'handoff' ? '人工审核' : '选择执行器'}</option>
-          {kind === 'handoff' && <option value="being" disabled={!work.snapshot?.portalWorkflowCallbacks}>Being 自动验收</option>}
+          <option value="">{kind === 'handoff' ? '关闭自动审核' : '选择执行器'}</option>
+          {kind === 'handoff' && <option value="being" disabled={!work.snapshot?.portalWorkflowCallbacks}>Being 核验交付</option>}
           {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>
-      <label>本轮指令<textarea required={kind === 'wakeup' || (!!executor && executor !== 'being')} maxLength={1000} rows={3} value={instruction} onChange={event => setInstruction(event.target.value)} /></label>
+      <label>本轮指令<textarea required={kind === 'wakeup' || (!!executor && executor !== 'being')} maxLength={1000} rows={3} value={instruction} onChange={event => update({ instruction: event.target.value })} /></label>
       {error && <p role="alert" className={styles.itemError}>{error}</p>}
       <div className={styles.itemActions}>
-        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || !item.projectId || (kind === 'wakeup' && !executor) || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>{kind === 'handoff' ? '保存审核方式' : '启用一次'}</button>
-        {(rule || (kind === 'handoff' && !item.projectHandoffDisabled && work.projects.find(project => project.id === item.projectId)?.rules?.handoff)) &&
+        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || !item.projectId || (kind === 'wakeup' && !executor) || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>{kind === 'handoff' ? '保存自动审核' : '启用一次'}</button>
+        {(rule || inheritedReview) &&
           <button type="button" disabled={busy || !sceneId || !!workflowActive || rule?.status === 'starting'} onClick={() => void save(false)}>{rule ? '移除规则' : '跳过项目默认审核'}</button>}
       </div>
     </form>

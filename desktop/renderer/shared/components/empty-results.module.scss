@@ -85,3 +85,32 @@
     outline-offset: 2px;
   }
 }
+
+.quiet {
+  padding-block-start: min(24vh, 220px);
+  gap: 12px;
+
+  &.compact {
+    padding-block-start: 20px;
+  }
+
+  .message {
+    gap: 4px;
+
+    strong {
+      font-size: var(--font-ui);
+      font-weight: 500;
+      line-height: 20px;
+    }
+
+    p {
+      font-size: var(--font-xs);
+      line-height: 18px;
+    }
+  }
+
+  .action {
+    min-height: 30px;
+    padding-block: 4px;
+  }
+}

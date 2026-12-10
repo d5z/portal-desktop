@@ -86,7 +86,8 @@ export async function runBookExchange({
     const sidebar = page.getByRole('navigation', { name: '事项视图', exact: true });
     if (!await sidebar.isVisible()) await page.getByRole('button', { name: '展开事项侧栏', exact: true }).click();
     await sidebar.getByRole('button', { name: '目标', exact: true }).click();
-    await board.getByRole('region', { name: '全部目标' }).getByRole('button').filter({ hasText: goal.title }).click();
+    await board.getByRole('combobox', { name: '筛选目标状态', exact: true }).selectOption('all');
+    await board.getByRole('region', { name: '目标列表' }).getByRole('button', { name: goal.title, exact: true }).click();
     await board.getByRole('heading', { name: goal.title, exact: true }).waitFor();
     await board.getByRole('heading', { name: /^项目进展/ }).waitFor();
   };
@@ -212,7 +213,7 @@ export async function runBookExchange({
     return file;
   };
   const v1 = await inspect(book, '一楼多功能厅', '手机首版.png');
-  await guideInReview.getByRole('button').first().click();
+  await guideInReview.locator('[data-work-item="' + book.id + '"]').click();
   const reviewDetail = page.getByRole('region',{name:'任务详情',exact:true});
   const checks = reviewDetail.getByRole('region',{name:'分项验收',exact:true});
   const checksToggle = checks.getByRole('button',{name:/^分项验收/});
@@ -233,15 +234,18 @@ export async function runBookExchange({
   await page.setViewportSize({width:1840, height:1000});
   const title = await page.locator('#view-title').textContent();
   assert.equal(title, book.title);
-  const headings = await Promise.all(['交付与验收', '任务总览', '执行编排'].map(name =>
+  const requirements = reviewDetail.getByRole('region', {name:'任务要求', exact:true});
+  await requirements.getByRole('region', {name:'验收条件', exact:true}).getByText('断网也能打开', {exact:true}).waitFor();
+  await page.getByRole('button', {name:'更多事项操作', exact:true}).click();
+  await page.getByRole('dialog', {name:'更多事项操作', exact:true}).getByRole('button', {name:'高级执行设置', exact:true}).click();
+  const routing = reviewDetail.getByRole('region', {name:'高级执行设置', exact:true});
+  const routingToggle = routing.getByRole('button', {name:'高级执行设置', exact:true});
+  assert.equal(await routingToggle.getAttribute('aria-expanded'),'true');
+  await routing.getByRole('button', {name:'配置执行器与环境', exact:true}).waitFor();
+  const headings = await Promise.all(['交付与验收', '现行要求', '高级执行设置'].map(name =>
     reviewDetail.getByRole('heading', { name: new RegExp('^' + name) }).boundingBox()));
   assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
-  const overview = reviewDetail.getByRole('region', {name:'任务总览', exact:true});
-  const overviewToggle = overview.getByRole('button', {name:/^任务总览/});
-  assert.equal(await overviewToggle.getAttribute('aria-expanded'),'false');
-  await overviewToggle.click();
-  await overview.getByText('断网也能打开', {exact:false}).first().waitFor();
-  await overviewToggle.click();
+  await routingToggle.click();
   const verdictField = checks.getByLabel('核对结论');
   const evidenceField = checks.getByLabel('核对依据');
   assert(Math.abs((await verdictField.boundingBox()).y - (await evidenceField.boundingBox()).y) <= 1);
@@ -348,8 +352,8 @@ export async function runBookExchange({
   const v2 = await inspect(book, '二楼阅览室', '手机终版.png');
   assert.equal(after.executions.at(-1).reviews,undefined);
   assert.deepEqual(after.executions[0].reviews.map(row=>row.verdict),['pass','fail']);
-  await guideInReview.getByRole('button').first().click();
-  const history = reviewDetail.locator('details:has(> summary:has-text("其他执行记录"))');
+  await guideInReview.locator('[data-work-item="' + book.id + '"]').click();
+  const history = reviewDetail.locator('details:has(> summary:has-text("往次运行结果"))');
   await history.locator('summary').first().click();
   const prior = history.getByRole('region', {name:'分项验收', exact:true});
   await prior.getByRole('button',{name:/^分项验收/}).click();

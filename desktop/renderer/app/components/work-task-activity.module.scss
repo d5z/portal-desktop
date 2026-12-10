@@ -1,0 +1,154 @@
+.activity {
+  min-inline-size: 0;
+}
+
+.header,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.header h3 {
+  margin: 0;
+  font-size: var(--font-ui);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.toggle,
+.action,
+.eventLink {
+  display: inline-flex;
+  min-block-size: 27px;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+
+  &:hover:enabled {
+    background: var(--hover);
+  }
+
+  > svg {
+    flex: none;
+  }
+}
+
+.toggle {
+  padding-inline-start: 0;
+  font-weight: 600;
+
+  > svg {
+    color: var(--secondary);
+  }
+
+  &[aria-expanded='true'] > svg:last-child {
+    transform: rotate(90deg);
+  }
+}
+
+.action {
+  color: var(--secondary);
+  font-size: var(--font-sm);
+
+  &:hover:enabled {
+    color: var(--text);
+  }
+}
+
+.day {
+  padding-block: 7px 3px;
+
+  h4 {
+    margin: 0 0 2px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-weight: 500;
+  }
+
+  ol {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.row {
+  display: grid;
+  min-block-size: 32px;
+  grid-template-columns: 18px minmax(0, 1fr) 5ch;
+  align-items: start;
+  gap: 8px;
+  font-size: var(--font-sm);
+  line-height: 20px;
+
+  > svg {
+    margin-block-start: 7px;
+    color: var(--secondary);
+  }
+
+  time {
+    padding-block-start: 7px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+    text-align: end;
+    white-space: nowrap;
+  }
+}
+
+.content {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  padding-block: 6px;
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+}
+
+.actor {
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
+.eventLink {
+  min-block-size: 20px;
+  padding: 0;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.composer {
+  display: grid;
+  gap: 6px;
+  padding-block: 4px 8px;
+}
+
+.actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

@@ -20,9 +20,10 @@ export const shellTooltipAppearance: AnchorAppearance = {
 
 // Delegate on the DOM so native summaries, hit areas and portaled plugin controls
 // can share the upstream Warm Tooltip group without an extra trigger element.
-export function WarmTooltipAnchors({ rootRef, appearance, selector = '[data-warm-tooltip]' }: {
+export function WarmTooltipAnchors({ rootRef, appearance, getSide, selector = '[data-warm-tooltip]' }: {
   rootRef: RefObject<HTMLElement | null>;
   appearance: AnchorAppearance;
+  getSide?: (trigger: HTMLElement) => AnchorAppearance['side'];
   selector?: string;
 }) {
   const group = useContext(WarmTooltipGroupContext)!;
@@ -31,7 +32,7 @@ export function WarmTooltipAnchors({ rootRef, appearance, selector = '[data-warm
     group.show({
       id, trigger, content: <span>{label}</span>,
       shortcut: trigger.dataset.warmTooltipShortcut ?? trigger.dataset.railShortcut,
-      ...appearance, arrow: false,
+      ...appearance, side: getSide?.(trigger) ?? appearance.side, arrow: false,
       popDuration: reduced ? 0 : 120, popScale: 1, popBlur: 0, warmWindow: group.warmWindow,
     }, mode);
   });
@@ -65,7 +66,9 @@ export function WarmTooltipAnchors({ rootRef, appearance, selector = '[data-warm
     const canShow = (trigger: HTMLElement) => root.contains(trigger)
       && !trigger.matches(':disabled, [aria-disabled="true"], details[open] > summary')
       && !trigger.closest('[inert], [data-sorting]')
-      && !root.querySelector('[data-queue-dragging]');
+      && !root.querySelector('[data-queue-dragging]')
+      && (!trigger.hasAttribute('data-warm-tooltip-overflow')
+        || trigger.scrollWidth > trigger.clientWidth || trigger.scrollHeight > trigger.clientHeight);
     const enter = (trigger: HTMLElement, instant: boolean) => {
       if (current?.trigger === trigger || !canShow(trigger)) return;
       const label = trigger.dataset.warmTooltip ?? trigger.dataset.railTooltip
