@@ -2,12 +2,12 @@ import { execFile, execFileSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { getSystemErrorMessage, promisify } from 'node:util';
 import windowsInstaller from '../../windows-installer.json';
 
 const execute = promisify(execFile);
 const helperName = windowsInstaller.fileOperationsHelper;
-const helper = () => windowsFileDiagnostics.resource(helperName);
+const helper = () => fileDiagnostics.resource(helperName);
 
 interface Win32Failure {
   operation: 'delete' | 'rename' | 'move';
@@ -31,7 +31,10 @@ export class Win32FileError extends Error {
 
 // Standalone Node tools use the prepared development resources. The Electron
 // entry point supplies its resource resolver for development and packaged apps.
-export const windowsFileDiagnostics: { resource: (name: string) => string; report?: (error: Win32FileError) => void } = {
+export const fileDiagnostics: {
+  resource: (name: string) => string;
+  report?: (context: 'windows-file-operation' | 'macos-file-operation', error: unknown, fields?: Record<string, unknown>) => void;
+} = {
   resource: name => path.resolve('resources', name),
 };
 
@@ -45,7 +48,7 @@ function failed(error: unknown): never {
   native.path = displayPath(native.path);
   if (native.dest) native.dest = displayPath(native.dest);
   const failure = new Win32FileError(native);
-  windowsFileDiagnostics.report?.(failure);
+  fileDiagnostics.report?.('windows-file-operation', failure);
   throw failure;
 }
 function moveArgs(source: string, destination: string) {
@@ -53,17 +56,41 @@ function moveArgs(source: string, destination: string) {
   const sameParent = path.dirname(from).toLowerCase() === path.dirname(to).toLowerCase();
   return [sameParent ? 'rename' : 'move', from, to];
 }
+
+function reportMacFailure(error: unknown, source: string, destination?: string): never {
+  if (process.platform === 'darwin' && fileDiagnostics.report) {
+    const native = error as NodeJS.ErrnoException & { info?: NodeJS.ErrnoException };
+    // Node SystemError (e.g. ERR_FS_EISDIR) carries the underlying POSIX
+    // fields in info. Ordinary filesystem errors expose libuv's negated errno.
+    const system = native.info ?? native;
+    const posixErrno = typeof system.errno === 'number' && system.errno !== 0 ? Math.abs(system.errno) : undefined;
+    const failedPath = Buffer.isBuffer(system.path) ? system.path.toString() : system.path;
+    // Preserve the arguments seen by the filesystem. On POSIX a symlink
+    // followed by ".." can refer to a different parent than path.resolve().
+    const operation = destination === undefined ? 'delete' : path.dirname(source) === path.dirname(destination) ? 'rename' : 'move';
+    fileDiagnostics.report('macos-file-operation', error, {
+      operation, path: failedPath ?? source, requestedPath: source, dest: destination,
+      syscall: system.syscall, code: system.code, errno: system.errno, posixErrno,
+      systemMessage: native.info?.message ?? (posixErrno === undefined ? native.message : getSystemErrorMessage(-posixErrno)),
+    });
+  }
+  throw error;
+}
+
 export async function renameFile(source: string, destination: string) {
-  if (process.platform !== 'win32') return rename(source, destination);
+  if (process.platform !== 'win32') return rename(source, destination).catch(error => reportMacFailure(error, source, destination));
   await execute(helper(), moveArgs(source, destination), { windowsHide: true, encoding: 'utf8' }).catch(failed);
 }
 export function renameFileSync(source: string, destination: string) {
-  if (process.platform !== 'win32') return renameSync(source, destination);
+  if (process.platform !== 'win32') {
+    try { return renameSync(source, destination); }
+    catch (error) { reportMacFailure(error, source, destination); }
+  }
   try { execFileSync(helper(), moveArgs(source, destination), { windowsHide: true, encoding: 'utf8', stdio: 'pipe' }); }
   catch (error) { failed(error); }
 }
 export async function removeFile(file: string, options: { recursive?: boolean; force?: boolean } = {}) {
-  if (process.platform !== 'win32') return rm(file, options);
+  if (process.platform !== 'win32') return rm(file, options).catch(error => reportMacFailure(error, file));
   await execute(helper(), ['delete', path.toNamespacedPath(path.resolve(file)), String(!!options.recursive), String(!!options.force)],
     { windowsHide: true, encoding: 'utf8' }).catch(failed);
 }

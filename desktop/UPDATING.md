@@ -47,6 +47,8 @@ macOS 更新流程读取 GitHub `releases/latest`，使用 `vX.Y.Z` 正式 tag �
 
 Windows 上排查 Portal 启动、升级或恢复期间的文件操作失败时，在客户端日志目录的 `client-errors.log` 中搜索 `[windows-file-operation]`。`operation` 标明删除、重命名或移动，`path` 是失败操作的路径，重命名和移动还包含目标路径 `dest`。`win32Api`、`win32Code` 和 `win32Message` 记录失败调用及 Windows 返回的错误码和本机语言的系统说明。递归删除遇到被占用的文件时，记录对应子文件。若移动整个目录失败，Windows 提供的是参与移动的目录路径；共享冲突码本身无法识别持有句柄的进程。
 
+macOS 上排查同一流程时，在 `client-errors.log` 中搜索 `[macos-file-operation]`。文件操作失败时会先记录日志，再将原异常交回调用方。用 `operation`、`path` 和 `dest` 定位删除、重命名或移动；递归删除时 `requestedPath` 是请求删除的目录，`path` 优先保留系统报错的子项。`syscall`、`code`、`errno` 保留 Node 提供的调用和错误信息，`posixErrno` 是对应的 POSIX 数值错误码，`systemMessage` 是该错误的系统说明。独立安装助手接管客户端后的操作记录在该次安装的 `install.log`。
+
 ## 发布维护
 
 - `npm version X.Y.Z --no-git-tag-version` 同步客户端与 lockfile 版本。

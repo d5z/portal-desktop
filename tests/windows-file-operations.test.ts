@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { expect, it } from 'vitest';
 import { ClientErrorLog } from '../desktop/main/app/error-log';
-import { removeFile, renameFile, renameFileSync, windowsFileDiagnostics } from '../desktop/main/portal/file-operations';
+import { removeFile, renameFile, renameFileSync, fileDiagnostics } from '../desktop/main/portal/file-operations';
 import { windowsExecutable } from '../desktop/main/portal/windows';
 
 it.skipIf(process.platform !== 'win32')('captures the original API and code when a directory denies listing its children', async () => {
@@ -40,8 +40,8 @@ it.skipIf(process.platform !== 'win32')('logs the failing Win32 API, system mess
   const file = path.join(sourceDir, "Being's 文件.dat");
   const renamed = path.join(sourceDir, 'renamed.dat'), moved = path.join(destinationDir, 'moved.dat');
   const log = new ClientErrorLog(root);
-  const previousReporter = windowsFileDiagnostics.report;
-  windowsFileDiagnostics.report = error => { log.report('windows-file-operation', error); };
+  const previousReporter = fileDiagnostics.report;
+  fileDiagnostics.report = (context, error, fields) => { log.report(context, error, undefined, fields); };
   try {
     await mkdir(sourceDir); await mkdir(destinationDir); await writeFile(file, 'data');
     // A separate process keeps a real handle without FILE_SHARE_DELETE. Ask
@@ -83,7 +83,7 @@ it.skipIf(process.platform !== 'win32')('logs the failing Win32 API, system mess
     await removeFile(sourceDir, { recursive: true, force: true });
     expect(await readFile(moved, 'utf8')).toBe('data');
   } finally {
-    windowsFileDiagnostics.report = previousReporter; await log.flush();
+    fileDiagnostics.report = previousReporter; await log.flush();
     await rm(root, { recursive: true, force: true });
   }
 });
