@@ -966,7 +966,7 @@ export function ChatView({
           record={workContext?.record} cardKey={workCardKey} progress={progress ?? { records: [], targets: [] }}
           activityRows={contextual ? [] : workRows} unavailable={workUnavailable}
           refresh={() => bridge.send({ type: 'beings:work-progress-refresh', sceneId: state.currentScene.sceneId })}
-          intervene={id => openFromFlow({ view: 'work', id })} open={id => openPlace({ view: 'work', id })} />}
+          intervene={id => openFromFlow({ view: 'work', id })} open={id => openPlace({ view: 'work', id })} discuss={continueWork} />}
         {(() => {
           const viewportProps: ComponentProps<'div'> = {
             id: 'messages', ref: messages, tabIndex: 0, 'aria-label': '对话消息',

@@ -78,14 +78,25 @@ export async function runWorkNavigationOverview({ page, baseline, reopen }) {
   if (await searchToggle.isVisible()) await searchToggle.click();
   const search = page.getByRole('searchbox', { name: '搜索任务', exact: true });
   await search.fill('打印');
-  await page.getByRole('button', { name: '显示', exact: true }).click();
-  const display = page.getByRole('dialog', { name: '显示设置' });
-  await display.getByRole('button', { name: '保存当前视图', exact: true }).click();
-  await display.getByRole('textbox', { name: '视图名称' }).fill('现场复核');
-  await display.getByRole('button', { name: '保存视图', exact: true }).click();
-  await display.getByRole('button', { name: '固定视图', exact: true }).click();
+  await page.getByRole('button', { name: baseline ? '显示' : '保存的视图', exact: true }).click();
+  const views = page.getByRole('dialog', { name: baseline ? '显示设置' : '保存的视图' });
+  await views.getByRole('button', { name: '保存当前视图', exact: true }).click();
+  await views.getByRole('textbox', { name: '视图名称' }).fill('现场复核');
+  await views.getByRole('button', { name: '保存视图', exact: true }).click();
+  await views.getByRole('button', { name: '固定视图', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: '我的视图' }).getByRole('button', { name: '现场复核', exact: true }).waitFor();
+
+  if (!baseline) {
+    await tabs.getByRole('button', { name: '执行', exact: true }).click();
+    await page.getByRole('group', { name: '执行记录工具栏' }).waitFor();
+    assert.equal(await page.locator('#view-title').textContent(), longName);
+    await tabs.getByRole('button', { name: '成果', exact: true }).click();
+    await page.getByRole('region', { name: '产物列表' }).getByRole('heading', { name: '暂无产物' }).waitFor();
+    assert.equal(await page.locator('#view-title').textContent(), longName);
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+    assert.equal(await tabs.getByRole('button', { name: '执行', exact: true }).getAttribute('aria-current'), 'page');
+  }
 
   await projectRow(empty.name).click();
   await tabs.getByRole('button', { name: '概览', exact: true }).click();

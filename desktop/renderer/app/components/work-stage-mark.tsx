@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import type { SceneTask } from '../../../shared/types';
-import type { WorkStage } from '../../../shared/work';
+import type { WorkItem, WorkStage } from '../../../shared/work';
 import { Icon } from '../../shared/icons/icon';
 import styles from './work.module.scss';
 
@@ -13,6 +13,15 @@ export function WorkRunStatusIcon({ status }: { status: SceneTask['status'] }) {
     {(status === 'cancelled' || status === 'interrupted') && <path d="M5.5 8h5" />}
     {['failed', 'timeout', 'budget_exhausted'].includes(status) && <path d="M8 4.7v4M8 10.7v.6" />}
   </svg>;
+}
+
+const priorityBars = { none: 0, low: 1, medium: 2, high: 3, urgent: 3 } as const;
+
+export function WorkPriorityMark({ priority }: { priority: WorkItem['priority'] }) {
+  const active = priorityBars[priority];
+  return <span className={styles.priorityMark} data-urgent={priority === 'urgent' || undefined} aria-hidden="true">
+    {[4, 7, 10].map((height, index) => <i key={height} data-on={index < active || undefined} style={{ height }} />)}
+  </span>;
 }
 
 export function WorkStageMark({ stage }: { stage: WorkStage }) {

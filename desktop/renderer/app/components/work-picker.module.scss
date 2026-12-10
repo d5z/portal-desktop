@@ -6,7 +6,7 @@
   position: fixed;
   inset: auto;
   box-sizing: border-box;
-  max-height: min(360px, calc(100dvh - 16px));
+  max-height: min(var(--work-popover-height, 360px), calc(100dvh - 16px));
   overflow: auto;
   margin: 0;
   padding: var(--work-popover-padding, 5px);
@@ -63,7 +63,7 @@
   top: var(--work-popover-edge, 8px);
   left: var(--work-popover-left);
   width: var(--work-popover-size);
-  max-height: min(360px, var(--work-popover-available, calc(100dvh - 16px)));
+  max-height: min(var(--work-popover-height, 360px), var(--work-popover-available, calc(100dvh - 16px)));
 
   &[data-align='end'] {
     --work-popover-preferred-start: calc(var(--work-popover-trigger-end, calc(100vw - 8px)) - var(--work-popover-size));
@@ -71,6 +71,17 @@
   &[data-side='top'] {
     top: auto;
     bottom: var(--work-popover-edge);
+  }
+
+
+  &[data-side='left'],
+  &[data-side='right'] {
+    left: var(--work-popover-side-start);
+    --work-popover-origin-x: 0%;
+  }
+
+  &[data-side='left'] {
+    --work-popover-origin-x: 100%;
   }
 
   &:popover-open:has(> form > .choices) {
@@ -92,6 +103,14 @@
       flex-direction: column;
     }
   }
+}
+
+.submenuHeading {
+  display: block;
+  padding: 5px 7px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-weight: 550;
 }
 
 .choices {

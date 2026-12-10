@@ -2089,7 +2089,7 @@ workTest: try {
     await page.locator('html[data-theme="'+theme+'"]').waitFor({state:'attached'});
     await editor.screenshot({path:path.join(output,'task-create-compact-'+theme+'.png'),animations:'disabled'});
   }
-  assert.equal(await editor.getByLabel('状态',{exact:true}).inputValue(),'todo');
+  assert.equal(await editor.getByRole('button',{name:'状态',exact:true}).getAttribute('data-value'),'todo');
   assert.equal(await editor.getByLabel('执行器',{exact:true}).inputValue(),'');
   assert.equal(await editor.getByLabel('项目',{exact:true}).locator('option:checked').textContent(),'Town-Client');
   assert.equal(await editor.getByRole('button',{name:'创建任务',exact:true}).isEnabled(),false);

@@ -490,6 +490,7 @@
 .filters {
   display: grid;
   flex: none;
+  gap: 2px;
 }
 .filters button {
   display: grid;
@@ -545,7 +546,7 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  margin-block-start: 17px;
+  margin-block-start: 18px;
 
   > header {
     display: flex;
@@ -744,6 +745,7 @@
 }
 
 .displayMenu button:not([data-danger]) + button[data-danger],
+.contextMenu button[data-menu-break],
 .menuTools:not(:first-child) {
   position: relative;
   margin-block-start: 8px;
@@ -2570,18 +2572,27 @@
 }
 .itemEditor[data-create] {
   > header {
-    padding-bottom: 6px;
+    min-height: 44px;
+    padding-block: 8px;
+    border-block-end: 1px solid var(--work-divider);
 
     h2 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       color: var(--secondary);
       font-size: var(--font-sm);
     }
   }
 
   .itemEditorBody {
-    gap: 8px;
-    padding-bottom: 8px;
+    gap: 10px;
+    padding-block: 16px 12px;
     scrollbar-gutter: auto;
+  }
+
+  button.taskChip {
+    border-radius: var(--radius-compact);
   }
   .taskTitle input,
   .taskDescription textarea {
@@ -2603,7 +2614,7 @@
     font-weight: 600;
   }
   .taskDescription textarea {
-    min-height: 40px;
+    min-height: 54px;
     max-height: 150px;
     field-sizing: content;
     font-size: var(--font-sm);
@@ -2622,33 +2633,25 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.priorityMark {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  justify-content: center;
+  align-items: end;
+  gap: 1px;
+  padding-bottom: 2px;
 
-  label {
-    position: relative;
-    max-width: 100%;
+  > i {
+    width: 3px;
+    background: currentcolor;
+    opacity: 0.2;
   }
-  label > span:first-child {
-    display: none;
-  }
-  label > :is(svg, .executorMark) {
-    position: absolute;
-    z-index: 1;
-    inset-inline-start: 9px;
-    align-self: center;
-    pointer-events: none;
-  }
-  select {
-    field-sizing: content;
-    max-width: min(190px, 100%);
-    gap: 6px;
-    padding: 3px 9px;
-    border-radius: var(--radius-pill);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  label:has(> :is(svg, .executorMark)) select {
-    padding-inline-start: 30px;
-  }
+
+  > i[data-on] { opacity: 1; }
+  &[data-urgent] { color: var(--error); }
 }
 .itemEditor button.taskChip {
   display: inline-flex;
@@ -2736,33 +2739,6 @@
 
   > svg {
     flex: none;
-  }
-}
-.stageSelect::picker(select) {
-  min-width: max(168px, anchor-size(width));
-  max-height: min(380px, calc(100dvh - 24px));
-}
-.stageSelect optgroup {
-  color: var(--secondary);
-  font-size: var(--font-xs);
-}
-.stageSelect optgroup + optgroup {
-  margin-block-start: 4px;
-  border-block-start: 1px solid var(--work-divider);
-}
-.stageSelect option {
-  min-height: 30px;
-  gap: 8px;
-  padding-block: 4px;
-  color: var(--text);
-}
-.stageSelect option:checked {
-  background: var(--selected);
-  color: var(--text);
-  &::checkmark {
-    display: block;
-    order: 1;
-    margin-inline-start: auto;
   }
 }
 .itemRunNotice {
@@ -4804,18 +4780,17 @@ button.orchestrationLabel {
   grid-template-columns: minmax(0, 1fr) auto;
 
   &:is(:hover, :focus-within) > .projectRowActions {
-    position: static;
-    opacity: 1;
-    pointer-events: auto;
+    > button { pointer-events: auto; }
+    > :is(button, .projectProgress) { opacity: 1; }
   }
 }
 .projectRowActions {
-  position: absolute;
-  inset-inline-end: 2px;
   display: flex;
   align-items: center;
-  opacity: 0;
-  pointer-events: none;
+  padding-inline-end: 2px;
+
+  > :is(button, .projectProgress) { opacity: 0; }
+  > button { pointer-events: none; }
 
   .projectToggle {
     flex: none;
@@ -4823,11 +4798,8 @@ button.orchestrationLabel {
   }
 }
 @media (hover: none) {
-  .projectTreeHeader > .projectRowActions {
-    position: static;
-    opacity: 1;
-    pointer-events: auto;
-  }
+  .projectRowActions > :is(button, .projectProgress) { opacity: 1; }
+  .projectRowActions > button { pointer-events: auto; }
 }
 .projectTaskRow {
   grid-template-columns: var(--work-nav-toggle-width) minmax(0, 1fr);

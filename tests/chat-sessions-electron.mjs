@@ -561,7 +561,7 @@ review: try {
   await mkdir('test-results/work',{recursive:true});
   await split.screenshot({path:'test-results/work/d5-chat-live-split.png'});
   await toggle.click();
-  await dock.getByText('状态记录',{exact:true}).click();
+  await dock.locator('summary[aria-label="状态记录 · 检查布局"]').click();
   await dock.getByText('待办 → 已阻塞',{exact:false}).waitFor();
   await detail.screenshot({path:'test-results/work/d5-chat-activity.png'});
   await compose.fill('保留我的下一条草稿');

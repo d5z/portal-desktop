@@ -17,6 +17,22 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
   const bounds = panel.closest('[data-work-popover-boundary]')?.getBoundingClientRect();
   const left = Math.max(0, bounds?.left ?? 0) + 8;
   const right = Math.min(innerWidth, bounds?.right ?? innerWidth) - 8;
+  const top = Math.max(0, bounds?.top ?? 0) + 8;
+  const bottom = Math.min(innerHeight, bounds?.bottom ?? innerHeight) - 8;
+  const parent = panel.dataset.placement === 'side' ? anchor.closest('[popover]')?.getBoundingClientRect() : undefined;
+  const width = Number.parseFloat(panel.style.getPropertyValue('--work-picker-width'));
+  if (parent && Math.max(parent.left - left, right - parent.right) >= width + 6) {
+    const onLeft = parent.left - left >= width + 6;
+    const start = onLeft ? parent.left - width - 6 : parent.right + 6;
+    const anchorTop = Math.max(top, Math.min(rect.top, bottom - Math.min(panel.offsetHeight || 160, bottom - top)));
+    panel.dataset.side = onLeft ? 'left' : 'right';
+    panel.style.setProperty('--work-popover-start', left + 'px');
+    panel.style.setProperty('--work-popover-end', right + 'px');
+    panel.style.setProperty('--work-popover-side-start', start + 'px');
+    panel.style.setProperty('--work-popover-edge', anchorTop + 'px');
+    panel.style.setProperty('--work-popover-available', (bottom - anchorTop) + 'px');
+    return;
+  }
   const above = rect.top - Math.max(0, bounds?.top ?? 0) - 14;
   const below = Math.min(innerHeight, bounds?.bottom ?? innerHeight) - rect.bottom - 14;
   const opensAbove = below < above;
@@ -30,12 +46,12 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
   panel.style.setProperty('--work-popover-available', `${Math.max(0, opensAbove ? above : below)}px`);
 }
 
-export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFocus, children, className, align = 'start', onClick, width }: {
+export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFocus, children, className, align = 'start', onClick, width, placement }: {
   id: string; label: string; onOpenChange?: (open: boolean) => void; initialFocus?: string; children: ReactNode; className?: string;
   fallbackFocus?: () => HTMLElement | null;
   align?: 'start' | 'end';
   onClick?: ComponentProps<'div'>['onClick'];
-  width?: number;
+  width?: number; placement?: 'side';
 }) {
   const opener = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -58,7 +74,7 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
       document.removeEventListener('scroll', reposition, true);
     };
   }, [open]);
-  return <div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} data-align={align}
+  return <div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} data-align={align} data-placement={placement}
     style={width ? { '--work-picker-width': `${width}px` } as ComponentProps<'div'>['style'] : undefined}
     className={[styles.surface, styles.popover, className].filter(Boolean).join(' ')} onClick={onClick}
     onBeforeToggle={event => {
@@ -188,10 +204,10 @@ export function WorkChoiceList<Value extends string>({ label, options, selected,
   </div>;
 }
 
-export function WorkFieldPicker<Value extends string>({ label, value, options, onChange, searchLabel, disabled, children, className, compact, width, onClick }: {
+export function WorkFieldPicker<Value extends string>({ label, value, options, onChange, searchLabel, disabled, children, className, compact, width, onClick, placement }: {
   label: string; value: Value; options: readonly WorkChoice<Value>[]; onChange: (value: Value) => void | Promise<unknown>;
   searchLabel?: string; disabled?: boolean; children?: ReactNode; className?: string; compact?: boolean;
-  width?: number; onClick?: ComponentProps<'button'>['onClick'];
+  width?: number; onClick?: ComponentProps<'button'>['onClick']; placement?: 'side';
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -224,12 +240,15 @@ export function WorkFieldPicker<Value extends string>({ label, value, options, o
       aria-haspopup="dialog" aria-expanded={open} data-value={value} popoverTarget={id} disabled={disabled} onClick={onClick}>
       {children}<span>{current}</span>{!compact && <WorkIcon name="chevron-down" width="12" height="12" />}
     </button>
-    <WorkPopover id={id} label={'选择' + label} width={width ?? 240} onOpenChange={visible => {
+    <WorkPopover id={id} label={'选择' + label} width={width ?? 240} placement={placement} onOpenChange={visible => {
       setOpen(visible);
       if (visible) setError('');
     }}>
-      {open && <WorkChoiceList label={label} options={options} selected={[value]} searchLabel={searchLabel}
-        busy={busy} onSelect={next => void choose(next)} />}
+      {open && <>
+        {placement === 'side' && <strong className={styles.submenuHeading}>{label}</strong>}
+        <WorkChoiceList label={label} options={options} selected={[value]} searchLabel={searchLabel}
+          busy={busy} onSelect={next => void choose(next)} />
+      </>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
     </WorkPopover>
   </>;
