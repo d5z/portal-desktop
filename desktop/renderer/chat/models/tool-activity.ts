@@ -14,9 +14,9 @@ const homeActSuccess = /^\[being-home(?:-dev)?\] \[act ✓ 1step completed\]\s+/
 const connectorActSuccess = /^\[(being-home(?:-dev)?)\] \[act ✓ [1-9]\d*step completed\]\s+/;
 const homeResult = /^\[(being-home(?:-dev)?)\]\s+(?:\[act [^\]\r\n]+\]\s+)?(?=\{)/;
 
-function devToolLookup(command: string): ChatConnectorToolLookup | undefined {
-  const lines = command.split(/\r?\n/).reverse();
-  for (const line of lines) {
+function devToolLookups(command: string): ChatConnectorToolLookup[] {
+  const lookups = new Map<string, ChatConnectorToolLookup>();
+  for (const line of command.split(/\r?\n/)) {
     const parsed = /^(kit_prepare_tool_enablement|kit_list_installed|kit_search_tools)((?:\s+\w+=(?:"[\w.:-]+"|'[\w.:-]+'|[\w.:-]+))+)\s*$/.exec(line.trim());
     if (!parsed) continue;
     const [, name, raw] = parsed;
@@ -32,8 +32,12 @@ function devToolLookup(command: string): ChatConnectorToolLookup | undefined {
       export: target?.replace(/^feishu\./, ''),
       request_id: crypto.randomUUID(), expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
     });
-    if (lookup?.kind === 'connector_tool_enablement_lookup') return lookup;
+    if (lookup?.kind === 'connector_tool_enablement_lookup') {
+      const key = lookup.installation_id + '/' + lookup.export;
+      if (lookup.component_id || !lookups.has(key)) lookups.set(key, lookup);
+    }
   }
+  return [...lookups.values()];
 }
 
 function jsonObject(text: string): Payload {
@@ -137,10 +141,11 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
         connectorActSuccess.exec(text)?.[1] === CHAT_HOME_PLACE);
       entry.connectorActions = connectorToolResult(connectorNames, [structured, ...sources.map(jsonObject), result, data],
         sources, entry.error || (name === 'act' && !structuredHome && !successfulAct));
-      if (!entry.connectorActions.length && !entry.error && !errorCode &&
+      if (!entry.error && !errorCode &&
           name === 'act' && successfulAct && CHAT_HOME_PLACE === 'being-home-dev') {
-        const lookup = devToolLookup(actCommand);
-        if (lookup) entry.connectorActions = [lookup];
+        const lookups = devToolLookups(actCommand);
+        const receipts = entry.connectorActions.filter(action => action.kind === 'connector_tool_enablement_ref');
+        if (receipts.length < lookups.length) entry.connectorActions.push(...lookups);
       }
     }
     if (entry.connectorActions?.some(action => action.kind === 'reauthorize')) {

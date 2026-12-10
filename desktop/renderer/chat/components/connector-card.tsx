@@ -70,6 +70,8 @@ export function ConnectorRecord({ record, bridge }: { record: ChatConnectorRecor
 export type CardEntry = { key: string; action: ChatConnectorAction; savedRecord?: ChatConnectorRecord } |
   { key: string; action?: undefined; savedRecord: ChatConnectorRecord };
 type CardResult = { card?: ChatConnectorCardState; failed: boolean };
+const toolIdentity = (binding: NonNullable<ChatConnectorCardState['toolBinding']>) =>
+  JSON.stringify([binding.installation_id, binding.connection_id, binding.component_id, binding.export]);
 
 export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue, continueDisabled, historySeq, onRecord }: {
   entries: CardEntry[]; bridge: ChatBridge; cancelled: boolean;
@@ -84,8 +86,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   const operation = entries[0].action ? chatConnectorOperation(entries[0].action) : entries[0].savedRecord.kind;
   const isConnection = operation === 'connect';
   const isReauthorization = operation === 'reauthorize';
-  const grouped = entries.length > 1;
-  const cards = entries.map(({ action, key, savedRecord }) => {
+  const loadedCards = entries.map(({ action, key, savedRecord }) => {
     const expiresAt = action && action.kind !== 'connect' ? action.expires_at : savedRecord?.expiresAt;
     const result = results.get(key);
     const stored = !action && savedRecord && savedRecord.status !== 'cancelled'
@@ -100,6 +101,19 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     return { key, action, expiresAt, card, fallback, archivedCancelled: !action && savedRecord?.status === 'cancelled',
       failed: !expired && !!result?.failed };
   });
+  const toolCards = new Map<string, typeof loadedCards[number]>();
+  for (const item of loadedCards) {
+    if (!item.card?.toolBinding) continue;
+    const identity = toolIdentity(item.card.toolBinding);
+    const previous = toolCards.get(identity);
+    if (!previous || previous.action?.kind === 'connector_tool_enablement_lookup') toolCards.set(identity, item);
+  }
+  const cards = loadedCards.filter(item => {
+    if (item.card?.toolBinding) return toolCards.get(toolIdentity(item.card.toolBinding)) === item;
+    return item.action?.kind !== 'connector_tool_enablement_lookup' ||
+      !results.has(item.key) || !!item.card || item.failed;
+  });
+  const grouped = cards.length > 1;
   const available = cards.filter(item => item.action && item.card?.status === 'available' && !item.failed);
   const allReady = cards.every(item => item.card?.status === 'ready' && !item.failed);
   const allExpired = cards.every(item => item.card?.status === 'expired');
@@ -107,15 +121,26 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   const failed = cards.some(item => item.failed);
   const canConfirm = available.length > 0 &&
     cards.every(item => !item.failed && (item.action && item.card?.status === 'available' || item.card?.status === 'ready'));
-  const update = async (requestedOperation: ChatConnectorOperation) => {
+  const enableGroups = new Map<string, typeof available>();
+  if (canConfirm && operation === 'enable') {
+    for (const item of available) {
+      const binding = item.card?.toolBinding;
+      if (!binding) continue;
+      const scope = binding.installation_id + '/' + binding.connection_id;
+      const group = enableGroups.get(scope) ?? [];
+      group.push(item);
+      enableGroups.set(scope, group);
+    }
+  }
+  const update = async (requestedOperation: ChatConnectorOperation, selected = available) => {
     const read = requestedOperation === 'read';
-    const targets = (read ? cards : available).flatMap(({ action, key }) => action ? [{ action, key }] : []);
+    const targets = (read ? loadedCards : selected).flatMap(({ action, key }) => action ? [{ action, key }] : []);
     if (pending.current || !targets.length) return;
     const request = ++sequence.current;
     pending.current = true;
     setBusy(true);
     const resolved = new Map<string, ChatConnectorCardState | null | undefined>();
-    let ready = true;
+    let ready = selected.length === available.length;
     const apply = async ({ key, action }: typeof targets[number]) => {
       const binding = toolBindings.current.get(key);
       if (!read && action.kind === 'connector_tool_enablement_lookup' && !binding) return false;
@@ -130,19 +155,27 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     };
     try {
       if (read) await Promise.all(targets.map(apply));
-      else for (const entry of targets) {
-        if (request !== sequence.current) return;
-        if (!await apply(entry)) ready = false;
+      else if (requestedOperation === 'enable' && targets.length > 1) {
+        const bindings = selected.flatMap(item => item.card?.toolBinding ? [item.card.toolBinding] : []);
+        const batch = bindings.length === targets.length ? await bridge.enableConnectorCards(bindings) : undefined;
+        for (const item of selected) {
+          const binding = item.card?.toolBinding;
+          const status = binding && batch?.[binding.request_id];
+          resolved.set(item.key, item.card && status ? { ...item.card, status } : undefined);
+          ready &&= status === 'ready';
+        }
+      } else {
+        ready = await apply(targets[0]) && ready;
       }
     } finally {
       if (request === sequence.current) {
         setResults(previous => {
           const next = new Map(previous);
-          for (const [key, result] of resolved) next.set(key, {
-            card: result ?? (result === undefined || !isConnection ? previous.get(key)?.card : undefined),
-            failed: result === undefined || (!isConnection && result === null &&
-              targets.find(target => target.key === key)?.action.kind !== 'connector_tool_enablement_lookup'),
-          });
+          for (const [key, result] of resolved) {
+            const optionalLookup = targets.find(target => target.key === key)?.action.kind === 'connector_tool_enablement_lookup';
+            const failed = result === undefined || (!isConnection && result === null && !optionalLookup);
+            next.set(key, { card: result ?? (failed ? previous.get(key)?.card : undefined), failed });
+          }
           return next;
         });
         pending.current = false;
@@ -177,6 +210,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   });
   useEffect(() => { remember(); }, [results, cancelled, historySeq, nextExpiry]);
 
+  if (!cards.length) return null;
   if (!grouped && !cards.some(item => item.card) && (isConnection || !failed)) {
     const savedRecord = entries[0].savedRecord;
     return savedRecord ? <ConnectorRecord record={savedRecord} bridge={bridge} /> : null;
@@ -210,16 +244,18 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
       : available.some(item => item.card?.writes) ? '包含可修改第三方数据的权限' : undefined;
   const name = appName || (grouped ? '应用权限' : first.card?.name ?? first.fallback);
   const toolsPreview = cards.slice(0, 2).map(item => (item.card?.name ?? item.fallback).replace(/^.*\./, '')).join('、');
+  const confirmGroups = operation === 'enable' ? [...enableGroups] : [['single', available] as const];
   const actions = !cancelled && (failed || canConfirm || allReady && onContinue) ? <div className="chat-connector-buttons">
     {failed ? <button type="button" disabled={busy} onClick={() => void update('read')}>刷新状态</button>
       : canConfirm ? <>
         <button type="button" disabled={busy} onClick={onCancel}>{isConnection || isReauthorization ? '以后再说' : '取消'}</button>
-        <button type="button" data-primary disabled={busy || !!onContinue && continueDisabled}
-          onClick={() => void update(operation)}>
-          {busy ? '正在处理…' : isConnection ? '连接' : isReauthorization ? '重新授权' : grouped
-            ? onContinue ? '全部开启并继续' : '确认全部开启'
-            : onContinue ? '确认开启并继续' : '确认开启'}
-        </button>
+        {confirmGroups.map(([scope, group]) => <button key={scope} type="button" data-primary
+          disabled={busy || !!onContinue && continueDisabled} onClick={() => void update(operation, group)}>
+          {busy ? '正在处理…' : isConnection ? '连接' : isReauthorization ? '重新授权' : confirmGroups.length > 1
+            ? '开启 ' + group.map(item => item.card?.name ?? item.fallback).join('、')
+            : group.length > 1 ? onContinue ? '全部开启并继续' : '确认全部开启'
+              : onContinue ? '确认开启并继续' : '确认开启'}
+        </button>)}
       </> : <button type="button" data-primary disabled={busy || continueDisabled} onClick={onContinue}>继续任务</button>}
   </div> : undefined;
   return <ConnectorRow kind={operation} name={name} iconURL={sharedApp ? first.card?.iconURL : undefined}

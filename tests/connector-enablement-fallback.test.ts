@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppModel } from '../desktop/renderer/app/models/app';
+import type { ChatItem } from '../desktop/renderer/chat/models/chat';
+import { connectorCards } from '../desktop/renderer/chat/models/connector-cards';
 import { runChatConnectorAction } from '../desktop/renderer/app/services/chat-connectors';
 import { completeToolActivity, newToolActivity } from '../desktop/renderer/chat/models/tool-activity';
 
@@ -34,6 +36,32 @@ describe('DEV Connector enablement fallback', () => {
     expect(receipt(prepare, '[being-home] [act ✓ 1step completed] {')).toBeUndefined();
     expect(receipt(prepare, '[being-home-dev] [act ✓ 1step completed] {', true)).toBeUndefined();
     expect(receipt('kit_search_tools query="创建日程"', '[being-home-dev] [act ✓ 1step completed] {')).toBeUndefined();
+  });
+
+  it('retains all exact lookups when ACT only forwards the last of three enablement receipts', () => {
+    const exports = ['create_task', 'create_document', 'create_calendar_event'];
+    const body = exports.map(name => prepare.replace('create_calendar_event', name)).join('\n');
+    const entry = newToolActivity([], { name: 'act', call_id: 'act', input: { body } }, 'row', 1)!;
+    const bytes = Buffer.alloc(56);
+    bytes[31] = 3;
+    bytes.writeBigUInt64BE(1_900_000_000n, 32);
+    const reference = bytes.toString('base64url');
+    completeToolActivity([entry], {
+      call_id: 'act',
+      summary: '[being-home-dev] [act ✓ 3step completed] act 3步: kit_prepare_tool_enablement → {',
+      structuredContent: { place: 'being-home-dev', _connector_action_v1: { kind: 'enable_tool', reference } },
+    });
+
+    const items: ChatItem[] = [
+      { kind: 'message', id: 'user', role: 'user', text: '打开飞书创建任务、文档和日程的工具', streaming: false, timestamp: '', label: '', consecutive: false },
+      { kind: 'run', id: 'run', entries: [entry], start: 1, end: 2, label: '', hint: '', arg: '' },
+      { kind: 'message', id: 'reply', role: 'being', text: '等你确认。', streaming: false, timestamp: '', label: '', consecutive: false },
+    ];
+    const actions = [...connectorCards(items, {}).get('reply')!.values()];
+    expect(actions).toMatchObject([
+      { action: { kind: 'connector_tool_enablement_ref', reference } },
+      ...exports.map(name => ({ action: { kind: 'connector_tool_enablement_lookup', export: name } })),
+    ]);
   });
 
   it('only offers confirmation for a unique authorized disabled Feishu tool', async () => {

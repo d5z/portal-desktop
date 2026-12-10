@@ -1,5 +1,5 @@
-import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation, ChatConnectorReauthorization } from '../../../shared/chat-connectors';
-import { HOME_DEV, matchesHomeHeart, resolveHomeResource, type HomeAppDetail, type HomeConnectorBeingAccess, type HomeConnectorDetail, type HomeConnectorEnableState, type HomeConnectorInstallation, type HomeConnectorTool, type HomeConnectorToolChange, type HomeHeart } from '../../../shared/home';
+import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorBatchResult, ChatConnectorCardState, ChatConnectorOperation, ChatConnectorReauthorization, ChatConnectorToolBinding } from '../../../shared/chat-connectors';
+import { HOME_DEV, matchesHomeHeart, resolveHomeResource, type HomeAppDetail, type HomeConnectorBeingAccess, type HomeConnectorDetail, type HomeConnectorEnableAll, type HomeConnectorEnableState, type HomeConnectorInstallation, type HomeConnectorTool, type HomeConnectorToolChange, type HomeHeart } from '../../../shared/home';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import type { AppModel } from '../models/app';
 
@@ -36,11 +36,7 @@ export function matchesReauthorizationIntent(state: HomeConnectorEnableState, id
     (state.connection_id === action.connectionId || (state.connection_id === null && state.status !== 'ready'));
 }
 
-export async function runChatConnectorAction(
-  app: AppModel, action: ChatConnectorAction, operation: ChatConnectorOperation, current: () => boolean,
-): Promise<ChatConnectorCardState | null> {
-  const lookup = action.kind === 'connector_tool_enablement_lookup' ? action : undefined;
-  if (lookup && (!HOME_DEV || operation !== 'read' || Date.parse(lookup.expires_at) <= Date.now())) return null;
+async function chatConnectorHome(app: AppModel, current: () => boolean) {
   const access = app.api.home?.connectorResources;
   const settings = app.snapshot?.settings;
   const home = app.homeState;
@@ -57,6 +53,45 @@ export async function runChatConnectorAction(
     ? heart.configured && !heart.conflicted && !!home.chatBeingId
     : matchesHomeHeart(settings ?? null, heart);
   if (!matchingBeing || !current()) return null;
+  return { resources, context, get };
+}
+
+export async function enableChatConnectorTools(
+  app: AppModel, actions: ChatConnectorToolBinding[], current: () => boolean,
+): Promise<ChatConnectorBatchResult | null> {
+  const first = actions[0];
+  const now = Date.now();
+  if (!first || actions.some(action => action.installation_id !== first.installation_id ||
+      action.connection_id !== first.connection_id || action.being_profile_id !== first.being_profile_id ||
+      Date.parse(action.expires_at) <= now)) return null;
+  const home = await chatConnectorHome(app, current);
+  if (!home || !current() || actions.some(action => Date.parse(action.expires_at) <= Date.now())) return null;
+  const { resources, context } = home;
+  const input: HomeConnectorEnableAll = { tools: actions.map(action => ({
+    component_id: action.component_id, connection_id: action.connection_id, export: action.export,
+    contract_digest: action.contract_digest, request_id: action.request_id, expected_revision: action.expected_revision,
+    being_profile_id: action.being_profile_id, enabled: true, confirm_write: true,
+  })) };
+  const path = '/v1/me/kit-installations/' + first.installation_id + '/connector-tools/enable-all';
+  const updated = await resources.request<HomeConnectorTool[]>(context, path, 'POST', input);
+  const result: ChatConnectorBatchResult = {};
+  for (const action of actions) {
+    const tool = updated.find(item => item.component_id === action.component_id &&
+      item.connection_id === action.connection_id && item.export === action.export);
+    if (!tool?.enabled) return null;
+    result[action.request_id] = tool.available ? 'ready' : 'unavailable';
+  }
+  return result;
+}
+
+export async function runChatConnectorAction(
+  app: AppModel, action: ChatConnectorAction, operation: ChatConnectorOperation, current: () => boolean,
+): Promise<ChatConnectorCardState | null> {
+  const lookup = action.kind === 'connector_tool_enablement_lookup' ? action : undefined;
+  if (lookup && (!HOME_DEV || operation !== 'read' || Date.parse(lookup.expires_at) <= Date.now())) return null;
+  const home = await chatConnectorHome(app, current);
+  if (!home) return null;
+  const { resources, context, get } = home;
 
   if (action.kind === 'connect' || action.kind === 'reauthorize') {
     const detail = await get<HomeAppDetail>('app-catalog/' + action.releaseId);
@@ -145,12 +180,12 @@ export async function runChatConnectorAction(
   if (!account?.usable || account.grant_revoked || !account.installation_ids.includes(action.installation_id)) return null;
 
   const skill = connector.skills.find(item => item.export === tool.export);
-  const toolBinding: ChatConnectorCardState['toolBinding'] = action.kind === 'connector_tool_enablement_ref' || lookup ? {
+  const toolBinding: ChatConnectorToolBinding = {
     kind: 'connector_tool_enablement', version: 1, status: 'confirmation_required',
     installation_id: action.installation_id, request_id: action.request_id, expires_at: action.expires_at,
     being_profile_id: beingAccess.being_profile_id, component_id: tool.component_id, connection_id: tool.connection_id,
     export: tool.export, contract_digest: tool.contract_digest, expected_revision: tool.revision,
-  } : undefined;
+  };
   const card = { releaseId: installation.root_release_id, name: skill?.name || tool.action || tool.export, description: tool.description || skill?.description || '',
     appName: appInfo?.name || connector.name, appDescription: appInfo?.description?.trim() || catalogEntry?.description,
     iconURL, accountName: account.display_name || undefined, writes: !tool.read_only, toolBinding };

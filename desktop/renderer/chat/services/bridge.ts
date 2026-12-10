@@ -12,7 +12,9 @@ import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
 import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
 import { appendComposerDraft } from '../models/composer-commands';
-import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
+import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorBatchResult, ChatConnectorCardState, ChatConnectorOperation, ChatConnectorToolBinding } from '../../../shared/chat-connectors';
+
+type ConnectorResponse = { card?: ChatConnectorCardState | null; batch?: ChatConnectorBatchResult | null };
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
@@ -33,7 +35,7 @@ export function createChatBridge(state: ChatState) {
   const waiting = new Map<string, () => void>();
   const edits = new Map<string, (ok: boolean) => void>();
   const subagentEnables = new Map<string, (ok: boolean) => void>();
-  const connectorRequests = new Map<string, (card?: ChatConnectorCardState | null) => void>();
+  const connectorRequests = new Map<string, (response?: ConnectorResponse) => void>();
   const connectorEvents = new EventTarget();
   let iconCatalog: Promise<ChatConnectorIconEntry[]> | undefined;
   let finishIconCatalog: ((icons: ChatConnectorIconEntry[]) => void) | undefined;
@@ -53,19 +55,27 @@ export function createChatBridge(state: ChatState) {
     connectorEvents.addEventListener('refresh', listener);
     return () => connectorEvents.removeEventListener('refresh', listener);
   };
-  function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation): Promise<ChatConnectorCardState | null | undefined> {
+  function requestConnector(payload: Record<string, unknown>) {
     if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(null);
     const id = crypto.randomUUID();
-    return new Promise(resolve => {
-      const finish = (card?: ChatConnectorCardState | null) => {
+    return new Promise<ConnectorResponse | undefined>(resolve => {
+      const finish = (response?: ConnectorResponse) => {
         clearTimeout(timer);
         connectorRequests.delete(id);
-        resolve(card);
+        resolve(response);
       };
       const timer = setTimeout(finish, 90_000);
       connectorRequests.set(id, finish);
-      send({ type: 'beings:chat-connector', id, action, operation, sceneId: state.currentScene.sceneId ?? '' });
+      send({ type: 'beings:chat-connector', id, ...payload, sceneId: state.currentScene.sceneId ?? '' });
     });
+  }
+  async function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation) {
+    const response = await requestConnector({ action, operation });
+    return response === null ? null : response?.card;
+  }
+  async function enableConnectorCards(actions: ChatConnectorToolBinding[]) {
+    const response = await requestConnector({ actions, operation: 'enable-batch' });
+    return response?.batch;
   }
   const questionReplies = new Map<string, (error?: string) => void>();
   function answerQuestion(itemId: string, questionId: string, action: string, answer?: string) {
@@ -209,7 +219,7 @@ export function createChatBridge(state: ChatState) {
           if (data.revision === revision) finishIconCatalog?.(data.icons);
           return;
         case 'beings:chat-connector-result':
-          if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data.card);
+          if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data);
           return;
         case 'beings:chat-connector-refresh':
           if (data.revision === revision) connectorEvents.dispatchEvent(new Event('refresh'));
@@ -477,6 +487,7 @@ export function createChatBridge(state: ChatState) {
     answerQuestion,
     enableSubagent,
     connectorCard,
+    enableConnectorCards,
     connectorIcons,
     subscribeConnectorCards,
     onSbs,

@@ -9,7 +9,7 @@ const homeInstallURL = new URL(HOME_BASE_URL);
 const otherHomeInstallURL = new URL(HOME_DEV ? 'https://home.beings.town' : 'https://dev.beings.town/being-home');
 
 type ConnectionAction = { kind: 'connect'; releaseId: string };
-type ToolAction = {
+export type ChatConnectorToolBinding = {
   kind: 'connector_tool_enablement'; version: 1; status: 'confirmation_required';
   request_id: string; installation_id: string; being_profile_id: string; expires_at: string;
   component_id: string; connection_id: string; export: string;
@@ -31,7 +31,7 @@ export type ChatConnectorToolLookup = {
 export type ChatConnectorReauthorization = {
   kind: 'reauthorize'; reference: string; releaseId: string; connectionId: string; expires_at: string;
 };
-export type ChatConnectorAction = ConnectionAction | ToolAction | ToolReference | ChatConnectorToolLookup | ChatConnectorReauthorization;
+export type ChatConnectorAction = ConnectionAction | ChatConnectorToolBinding | ToolReference | ChatConnectorToolLookup | ChatConnectorReauthorization;
 export type ChatConnectorOperation = 'read' | 'connect' | 'enable' | 'reauthorize';
 export function chatConnectorOperation(action: ChatConnectorAction) {
   return action.kind === 'connect' || action.kind === 'reauthorize' ? action.kind : 'enable';
@@ -46,10 +46,11 @@ export type ChatConnectorCardState = {
   appDescription?: string;
   iconURL?: string;
   accountName?: string;
-  toolBinding?: ToolAction;
+  toolBinding?: ChatConnectorToolBinding;
   writes?: boolean;
   status: 'available' | 'connecting' | 'ready' | 'unavailable' | 'expired' | 'changed';
 };
+export type ChatConnectorBatchResult = Record<string, 'ready' | 'unavailable'>;
 export type ChatConnectorRecord = {
   releaseId?: string;
   key: string;
