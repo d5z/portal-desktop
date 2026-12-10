@@ -119,7 +119,6 @@ export class PortalSupervisor extends EventEmitter {
         RUST_LOG: 'info', NO_COLOR: '1' },
     });
     this.child = child;
-    this.publish({ pid: child.pid });
     let conflict = false;
     for (const stream of [child.stdout, child.stderr]) {
       const decoder = new StringDecoder('utf8');
@@ -201,6 +200,9 @@ export class PortalSupervisor extends EventEmitter {
         return error instanceof Error ? error : new Error(String(error));
       }
     }
+    // State listeners open the readiness file as soon as they see a PID. Let the
+    // Windows child publish its marker while the synchronous record write runs.
+    this.publish({ pid: child.pid });
   }
   async stop(): Promise<PortalState> {
     if (this.stopPromise) { await this.stopPromise; return this.state; }
