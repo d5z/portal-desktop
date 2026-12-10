@@ -126,7 +126,6 @@ export function withScheduling(items: ChatItem[], tasks: SceneTask[], currentSce
  * Scene-wide progress also contains older and independently running Work items. */
 export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[], sceneId?: string) {
   const latest = progress.records.at(-1);
-  if (!latest && !progress.targets.length) return;
   let reference: string | undefined;
   let replyIds: string[] = [];
   let nextTurnAt = Infinity;
@@ -136,7 +135,7 @@ export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[
     if (message.kind !== 'message' || message.sceneId !== sceneId || message.queued) continue;
     if (latest && message.createdAt !== undefined && message.createdAt < latest.at) break;
     // An unconfirmed plan owns the conversation until Work records its creation.
-    if (message.role === 'being' && /^```work-plan\s*$/m.test(message.text)) return;
+    if (message.role === 'being' && /^```work-plan\s*$/m.test(message.text)) return null;
     if (message.streaming) continue;
     if (message.role === 'being' && (message.text.includes('work_') || message.text.includes('goal_'))) {
       replyIds = workTaskReferences(message.text).map(ref => ref.id).concat(replyIds);

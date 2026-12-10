@@ -296,8 +296,10 @@ export function ChatView({
   const inferredPushes = isMainChat && state.currentScene.sceneId
     ? inferredPushMessages(timelineItems, state.currentScene.sceneId) : undefined;
   const planReceipts = submittedPlanReceipts(timelineItems, state.mainSceneId || state.currentScene.sceneId);
-  const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
   const workRows = workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId);
+  const workContext = progress?.records.length || progress?.targets.length || workRows.length
+    ? currentWorkContext(progress ?? { records: [], targets: [] }, state.items, state.currentScene.sceneId)
+    : undefined;
   const contextual = workContext && (workContext.record || workContext.stepIds?.length || workContext.id.startsWith('goal_'));
 
   const workUnavailable = workState?.unavailable || state.connection === 'offline' || state.connection === 'reconnecting';
@@ -961,7 +963,7 @@ export function ChatView({
               : "包含未归入对话的历史消息"}
           </span>
         </div>}
-        {!homeChat && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
+        {!homeChat && workContext !== null && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
           contextId={workContext?.id || ''} messageId={workContext?.messageId} stepIds={workContext?.stepIds}
           record={workContext?.record} cardKey={workCardKey} progress={progress ?? { records: [], targets: [] }}
           activityRows={contextual ? [] : workRows} unavailable={workUnavailable}

@@ -723,14 +723,15 @@ workTest: try {
     const dialog=page.getByRole('dialog',{name:'新建目标'});
     const title=dialog.getByLabel('标题',{exact:true});
     const create=dialog.getByRole('button',{name:'创建目标',exact:true});
-    const open=()=>goalView.getByRole('button',{name:'新建目标',exact:true}).click();
+    const open=()=>page.getByRole('button',{name:'新建目标',exact:true}).click();
     const list=()=>page.evaluate(()=>window.workApp.work.workRequest('goals'));
     const submit=async()=>{
       const pending=page.waitForResponse(postGoal);
       await create.click();
       return pending;
     };
-    await goalView.getByRole('button',{name:'去主对话创建',exact:true}).waitFor();
+    await page.getByRole('button',{name:'事项',exact:true}).click();
+    await goalView.waitFor();
     await open();
     assert(await title.evaluate(input=>input.validity.valueMissing));
     await title.fill('  ');
@@ -767,7 +768,9 @@ workTest: try {
 
     const openList=()=>page.evaluate(()=>window.workApp.work.openGoals());
     await openList();
-    await goalView.getByRole('button',{name:'让 Being 创建目标',exact:true}).waitFor();
+    await page.getByRole('button',{name:'更多事项操作',exact:true}).click();
+    await page.getByRole('dialog',{name:'更多事项操作'}).getByRole('button',{name:'让 Being 创建目标',exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await open();
     const secondTitle='填写完整内容的目标';
     await title.fill(secondTitle);
@@ -2128,7 +2131,7 @@ workTest: try {
   }
   assert.equal(await editor.getByLabel('状态',{exact:true}).inputValue(),'todo');
   assert.equal(await editor.getByLabel('执行器',{exact:true}).inputValue(),'');
-  assert.equal(await editor.getByLabel('项目',{exact:true}).locator('option:checked').textContent(),'Town-Client');
+  assert.equal(await editor.getByRole('button',{name:'项目',exact:true}).innerText(),'Town-Client');
   assert.equal(await editor.getByRole('button',{name:'创建任务',exact:true}).isEnabled(),false);
   await editor.getByLabel('标题',{exact:true}).fill('待办验收');
   await editor.getByLabel('描述',{exact:true}).fill('保存第一步，稍后启动。');
@@ -2138,7 +2141,7 @@ workTest: try {
   await openAllTasks();
   await newItem();
   assert.equal(await taskTitle.inputValue(),'');
-  assert.equal(await editor.getByLabel('项目',{exact:true}).inputValue(),'');
+  assert.equal(await editor.getByRole('button',{name:'项目',exact:true}).getAttribute('data-value'),'');
   await editor.getByRole('button',{name:'取消',exact:true}).click();
   await sidebar.getByRole('button',{name:'Town-Client',exact:true}).click();
   await newItem();
@@ -2218,7 +2221,7 @@ workTest: try {
   assert(await editor.getByLabel('项目',{exact:true}).isDisabled());
   assert.equal(await editor.getByLabel('执行器',{exact:true}).inputValue(),'internal');
   await extraProperties.click();
-  assert.equal(await editor.getByLabel('父任务',{exact:true}).inputValue(),createdItem.id);
+  assert.equal(await editor.getByRole('button',{name:'父任务',exact:true}).getAttribute('data-value'),createdItem.id);
   await editor.getByRole('button',{name:'取消',exact:true}).click();
   await parentSettings.click();
   const stagePicker=manager.getByRole('combobox',{name:'任务状态',exact:true});
