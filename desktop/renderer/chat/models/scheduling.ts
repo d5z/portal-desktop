@@ -4,8 +4,7 @@ import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatItem, Message, Run } from './chat';
 import type { SceneTask } from '../../../shared/types';
 import type { MessageScene } from './scenes';
-
-export const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+import { workLaunchSession } from '../../../shared/work-view';
 
 /** Keep the latest proposal in each scene available across follow-up questions. Shared proposals are submitted from the main scene. */
 export function submittedPlanReceipts(items: ChatItem[], mainSceneId?: string) {

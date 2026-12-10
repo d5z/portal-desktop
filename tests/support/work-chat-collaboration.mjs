@@ -281,4 +281,23 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await toggle.click();
   await entryFor(next).getByRole('button', { name: '在事项中打开「核对新到的申请」' }).waitFor();
   console.log('PASS 隐藏已有任务后，新任务仍会显示进度');
+
+  const expiring = extra.find(task => task.id !== hidden.id);
+  const expiringRun = (await current(expiring)).activeRun.taskId;
+  await app.evaluate(() => globalThis.setWorkCollection(false));
+  const native = tasks.find(task => task.id === expiringRun);
+  native.status = 'timeout';
+  native.endedAt = Date.now();
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  const timedOut = waiting.locator('article[data-task-id="' + expiring.id + '"]').getByRole('status').filter({ hasText: '执行超时' });
+  await timedOut.waitFor();
+  assert.equal((await current(expiring)).stage, 'in_progress');
+  await Promise.all([
+    page.waitForResponse(async response => response.url().endsWith('/api/work/progress') &&
+      (await response.json()).targets.some(item => item.id === expiring.id && item.stage === 'blocked')),
+    app.evaluate(() => globalThis.setWorkCollection(true)),
+  ]);
+  await timedOut.waitFor();
+  assert.equal((await current(expiring)).stage, 'blocked');
+  console.log('PASS 执行超时在回收交付前已可见，归档后保留超时原因');
 }

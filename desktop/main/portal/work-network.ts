@@ -527,8 +527,13 @@ export class WorkNetwork {
     // Portal can continue an internal run directly, without going through the Work route.
     const followups = internal.tasks.filter(task => task.parentTaskId && task.status !== 'unknown')
       .sort((a, b) => b.createdAt - a.createdAt);
+    const continuationRoots = followups.flatMap(task => {
+      const root = rootTaskId(task.id, runs);
+      const owner = data.items.find(row => row.runIds.includes(root));
+      return owner && root !== task.id && owner.runRoots?.[task.id] !== root ? [{ ownerId: owner.id, taskId: task.id, root }] : [];
+    });
     const continuations = data.items.flatMap(item => {
-      if (item.stage !== 'blocked' && item.stage !== 'in_progress') return [];
+      if (item.stage !== 'blocked' && item.stage !== 'in_progress' && item.stage !== 'review') return [];
       const previous = item.activeRun?.taskId || item.runIds.at(-1);
       if (!previous?.startsWith('sub_') || previous === item.handoff?.runId || previous === item.workflow?.reviewTaskId) return [];
       const next = followups.find(task => task.id !== previous && rootTaskId(task.id, runs, previous) === previous);
@@ -558,7 +563,11 @@ export class WorkNetwork {
         if (files.length) result.files = files;
       }));
     }
-    if (results.length || finished.size || availabilityChanges.length || revisedErrors.length || continuations.length) await this.items.update(endpoint, async current => {
+    if (results.length || finished.size || availabilityChanges.length || revisedErrors.length || continuations.length || continuationRoots.length) await this.items.update(endpoint, async current => {
+      for (const { ownerId, taskId, root } of continuationRoots) {
+        const owner = current.items.find(row => row.id === ownerId);
+        if (owner) (owner.runRoots ??= {})[taskId] = root;
+      }
       for (const { old, reason } of revisedErrors) {
         const result = current.results.find(row => row.id === old.id && row.summary === old.summary);
         if (result) result.summary = reason;
@@ -736,6 +745,7 @@ export class WorkNetwork {
       if (data.blockers) data.blockers = data.blockers.filter(row => !(item && row.itemId === item.id) && row.taskId !== root && row.taskId !== taskId);
       if (pending) data.pending.push({ ...pending, planVersion, goalRevision, sceneId: nativeSourceScenes(data).get(taskId) || pending.sceneId });
       if (!item) return;
+      if (taskId !== root) (item.runRoots ??= {})[taskId] = root;
       if (!pending && planVersion) (item.runPlans ??= {})[taskId] = planVersion;
       if (!pending && goalRevision) (item.runGoals ??= {})[taskId] = goalRevision;
       item.activeRun = { taskId, submittedAt: pending?.submittedAt };
@@ -774,6 +784,18 @@ export class WorkNetwork {
       if (this.startingItems.has(endpoint + ':' + item.id) || ['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') ||
           (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) || this.awaitingResult(item, data))
         throw new AgentError(stage === 'cancelled' ? '派发或执行尚未结束，请先核对派发、停止运行并等待回执，再取消任务。' : '请先确认派发并等待执行结束、收集交付后再结案。', 409);
+    }
+    // Portal can continue a failed internal session before Work receives the new run.
+    const internalRoots = new Set(closing.flatMap(item => item.runIds.filter(id => id.startsWith('sub_'))));
+    if (internalRoots.size) {
+      const snapshot = await this.readTasks();
+      if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新打开事项。', 409);
+      const byId = new Map(snapshot.tasks.map(task => [task.id, task]));
+      const collected = new Set(data.results.map(result => result.id));
+      if (snapshot.tasks.some(task => (task.status === 'queued' || task.status === 'running' ||
+          (task.endedAt && task.endedAt >= data.since && this.resultStatus(task.status) && !collected.has(task.id))) &&
+          internalRoots.has(rootTaskId(task.id, byId))))
+        throw new AgentError('内置执行尚未结束或收集回执，请稍后再完成或取消任务。', 409);
     }
     const nativeIds = new Set(closing.flatMap(item => item.runIds.filter(id => id.startsWith('agent_'))));
     if (!nativeIds.size || !this.bridge) return;
@@ -1698,7 +1720,7 @@ export class WorkNetwork {
       }
       if (history) brief += heading + history;
       const recovery = { key: randomUUID(), executor, submittedAt: Date.now(), planVersion, goalRevision,
-        promptHash: createHash('sha256').update(brief).digest('hex'), workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
+        promptHash: createHash('sha256').update(brief).digest('hex'), instruction: selection?.instruction, workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
         workflowHandoff: workflowHandoff || undefined, automatic: automatic?.key };
       launch = { ...launch, recovery };
       await this.saveLaunch(endpoint, id, launch, undefined, automatic?.key);
@@ -1911,11 +1933,12 @@ export class WorkNetwork {
         }
         if (!response.ok) return response;
       }
-      await this.items.update(endpoint, current => {
+      await this.items.update(endpoint, async current => {
         if ((action !== 'retry' || row.rule) && !this.openBlockers(current).some(entry => entry.id === id))
           throw new AgentError('这次审批已失效。', 409);
         const owner = current.items.find(item => item.id === row.itemId);
         if (owner && action === 'abandon') {
+          await this.checkClose(endpoint, [owner], 'cancelled', current);
           setWorkStage(owner, 'cancelled');
           delete owner.dispatch;
           for (const rule of [owner.wakeup, owner.handoff]) if (rule?.status === 'armed') rule.status = 'paused';
@@ -1975,7 +1998,8 @@ export class WorkNetwork {
         if (saved && original && original.status !== 'started') {
           Object.assign(original, { status: 'failed', error: '已确认原派发未被执行器接收，可以重试。' });
           if (!automatic) queueBlocker(data, { itemId: saved.id, launchId: original.id, title: saved.title, executor: recovery.executor,
-            sceneId: original.sceneId, reason: original.error! });
+            sceneId: original.sceneId, reason: original.error!, instruction: recovery.instruction ??
+              data.blockers?.find(row => row.itemId === saved.id && row.launchId === original.id)?.instruction });
           if (saved.dispatch?.id === original.id) saved.dispatch.error = original.error;
         }
         return saved;

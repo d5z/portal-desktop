@@ -213,6 +213,8 @@ export interface WorkItem extends WorkItemFields {
   planHistory?: WorkPlanVersion[];
   runPlans?: Record<string, number>;
   runGoals?: Record<string, WorkGoalRevision>;
+  /** Internal follow-ups have their own task IDs within the original execution session. */
+  runRoots?: Record<string, string>;
   executions?: WorkExecutionVersion[];
   acceptedResultId?: string;
   acceptedPlanVersion?: number;
@@ -293,7 +295,7 @@ export interface WorkLaunch {
   fallback?: { executor: string; instruction?: string; reason?: string };
   replaces?: string;
   recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string;
-    deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean; automatic?: 'handoff' | 'wakeup' };
+    instruction?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean; automatic?: 'handoff' | 'wakeup' };
 }
 
 export interface WorkRunGroup {

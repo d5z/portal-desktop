@@ -23,13 +23,18 @@ export function workRunGroupSummary(data: WorkData, itemId: string, group: WorkR
   const runs = group.runs.map(member => {
     const item = data.items.find(row => row.id === member.itemId);
     const launch = item && receipt(item);
-    const executions = item?.executions?.filter(row => row.taskId === launch?.task_id);
-    // Keep a completed batch pinned to its delivery. An interrupted turn can
-    // still be resolved by a follow-up in that same executor session.
-    const execution = executions?.find(row => row.status !== 'interrupted') || executions?.at(-1);
+    // Older ledgers with just one internal session have unambiguous ownership.
+    const onlyRoot = item?.runIds.length === 1 && item.runIds[0].startsWith('sub_') ? item.runIds[0] : undefined;
+    const rootFor = (taskId: string) => item?.runRoots?.[taskId] ?? (taskId.startsWith('sub_') ? onlyRoot : undefined) ?? taskId;
+    const executions = item?.executions?.filter(row => rootFor(row.taskId) === launch?.task_id);
+    // Pin a delivered or cancelled member. Failed turns can resume in the same session.
+    const terminal = executions?.find(row => row.status === 'done' || row.status === 'cancelled');
+    const execution = terminal || executions?.at(-1);
     const question = item?.questions?.find(row => row.status === 'open');
-    const collecting = data.pending.find(row => row.taskId === launch?.task_id && (!execution || (execution.status === 'interrupted' && row.submittedAt > execution.at)));
-    const current = collecting ? undefined : execution;
+    const collecting = terminal ? undefined : data.pending.find(row => row.taskId === launch?.task_id && (!execution || row.submittedAt > execution.at));
+    const activeId = item?.stage === 'in_progress' && item.activeRun?.taskId;
+    const resuming = !terminal && activeId && activeId !== execution?.taskId && rootFor(activeId) === launch?.task_id;
+    const current = collecting || resuming ? undefined : execution;
     const result = current ? data.results.find(row => row.id === current.resultId) : undefined;
     const error = result && result.status !== 'done' ? result.summary : launch?.status === 'started' ? undefined : launch?.error || member.error;
     const status = !item ? 'removed' : current ? current.status : collecting?.offlineNotified ? 'unknown' : launch?.status === 'started' ? 'running'

@@ -3639,8 +3639,15 @@ workTest: try {
   await d5GoalTasks.getByRole('button',{name:/^制作 D5 首页/}).click();
   await taskDetail.getByRole('button',{name:/^(添加说明|编辑说明)$/}).click();
   await taskDetail.getByRole('textbox',{name:'说明',exact:true}).fill(longOutcome);
-  await taskDetail.getByRole('button',{name:'保存说明',exact:true}).click();
-  await taskDetail.getByText(longOutcome,{exact:true}).waitFor();
+  const [descriptionSaved]=await Promise.all([
+    page.waitForResponse(res=>res.url()==='beings://desktop/api/work/items/'+home.id && res.request().method()==='PATCH'),
+    taskDetail.getByRole('button',{name:'保存说明',exact:true}).click(),
+  ]);
+  assert.equal(descriptionSaved.status(),200);
+  assert.equal((await descriptionSaved.json()).description,longOutcome);
+  await taskDetail.getByRole('textbox',{name:'说明',exact:true}).waitFor({state:'hidden'});
+  const savedDescription=taskDetail.getByRole('region',{name:'任务说明',exact:true}).locator('.chat-message-body');
+  assert.equal(await savedDescription.innerText(),longOutcome);
   assert(await taskDetail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await header.getByRole('heading',{name:home.title}).scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,'d5-task-summary-narrow.png')});

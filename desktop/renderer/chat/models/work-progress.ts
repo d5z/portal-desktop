@@ -1,9 +1,9 @@
 import type { SceneTask } from '../../../shared/types';
 import type { WorkSceneProgress, WorkTaskOverview } from '../../../shared/work-split';
-import { workThreads } from '../../../shared/work-view';
+import { workLaunchSession, workThreads } from '../../../shared/work-view';
 import { workStages } from '../../../shared/work';
 
-const runLabels: Record<SceneTask['status'], string> = {
+export const runLabels: Record<SceneTask['status'], string> = {
   running: '执行中', queued: '已排队', done: '执行结束', failed: '执行失败',
   interrupted: '执行中断', unknown: '运行状态未知', cancelled: '执行已取消',
   budget_exhausted: '执行额度已用尽', timeout: '执行超时',
@@ -61,6 +61,7 @@ export function workProgressRows(progress: WorkSceneProgress | null | undefined,
     if (thread.tasks.some(turn => linkedRuns.has(turn.id) || (turn.parentTaskId && linkedRuns.has(turn.parentTaskId)))) continue;
     const session = thread.tasks.at(-1)!;
     const root = sessionsById.get(thread.id)!;
+    if (workLaunchSession.test(root.session || '')) continue;
     if (!['running', 'queued', 'unknown', 'failed', 'interrupted', 'timeout', 'budget_exhausted'].includes(session.status)) continue;
     rows.push({ id: root.id, title: root.brief || root.userMessage?.split('\n')[0] || '独立执行会话',
       status: runLabels[session.status], sessionId: session.id, runStatus: session.status,
