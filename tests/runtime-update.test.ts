@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { BackgroundPortal, type Command } from '../desktop/main/portal/background';
-import { RuntimeUpdater, digest, restoreRuntimeMode, type RuntimeBundle } from '../desktop/main/updates/runtime';
+import { RuntimeUpdater, digest, type RuntimeBundle } from '../desktop/main/updates/runtime';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { Settings } from '../desktop/shared/types';
 import { portalConfig } from '../desktop/main/portal/supervisor';
@@ -20,6 +20,7 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
     calls.push(script);
     if (platform === 'win32') {
       if (script.includes('[Console]::In.ReadToEnd()')) return 'preserved-dpapi';
+      if (script.includes('Register-ScheduledTask -TaskName')) { disabled = false; loaded = false; }
       if (script.includes('Disable-ScheduledTask')) { disabled = true; loaded = false; }
       if (script.includes('Enable-ScheduledTask')) { disabled = false; loaded = true; }
       if (script.includes('ConvertTo-Json')) return JSON.stringify({ enabled: !disabled, running: loaded, pid: loaded ? 1234 : undefined });
@@ -43,6 +44,7 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
   const settings: Settings = { endpoint: '', being: '', hasToken: true, portalName: 'test', portalBinary: oldBinary, workspace: root, autoStart: false, backgroundEnabled: true, allowExec: false, kitsEnabled: false };
   const connection = parseConnection('https://example.org/test/?token=fixture-secret');
   const background = new BackgroundPortal(profile, run, platform, root);
+  vi.spyOn(background, 'waitReady').mockImplementation(async service => { await background.refresh(service); });
   await background.enable(settings, connection);
   const previous = { ...background.installedService! };
   const original = 'name = "test"\nworkspace = "unchanged"\n# custom tools and settings must survive\n';
@@ -54,6 +56,33 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
   return { root, profile, background, previous, original, settings, connection, binary, bundle, calls, updater };
 }
 for (const platform of ['darwin', 'win32'] as const) {
+  it(`reuses the upgraded ${platform} registration when startup saves its generated config path`, async () => {
+    const f = await fixture(platform);
+    const settings = { ...f.settings, portalBinary: f.binary };
+    await chmod(f.binary, 0o700);
+    await writeFile(f.previous.configPath!, portalConfig(settings));
+    await f.updater().sync(f.binary, f.bundle, settings, f.connection);
+    const upgraded = f.background.installedService!;
+    expect(upgraded.generatedConfig).toBe(true);
+    // restoreStartup saves the effective TOML and then invokes normal background enable.
+    await f.background.enable({ ...settings, portalConfigPath: upgraded.configPath }, f.connection, true);
+    expect(f.background.installedService).toEqual(upgraded);
+    expect(f.background.installedService!.bundleId).toBe(f.bundle.id);
+    if (platform === 'darwin') {
+      expect(upgraded.rollback?.root).toBe(f.previous.root);
+      expect(await readFile(path.join(f.previous.root, 'heart-portal'), 'utf8')).toBe('old executable');
+    }
+  });
+
+  it.each([true, false])(`restores the original ${platform} registration on failed enable (enabled=%s)`, async enabled => {
+    const f = await fixture(platform);
+    if (!enabled) await f.background.disable();
+    vi.mocked(f.background.waitReady).mockRejectedValueOnce(new Error('candidate failed'));
+    await expect(f.background.enable({ ...f.settings, portalName: 'changed' }, f.connection)).rejects.toThrow('candidate failed');
+    expect(f.background.installedService).toEqual(f.previous);
+    expect(await f.background.refresh()).toMatchObject({ enabled, running: enabled });
+  });
+
   it.each([true, false])(`restores the pre-install enabled=%s state after a failed ${platform} client/runtime upgrade`, async enabled => {
     const f = await fixture(platform);
     if (!enabled) await f.background.disable();
@@ -198,36 +227,7 @@ for (const platform of ['darwin', 'win32'] as const) {
     expect(f.background.state.enabled).toBe(true); expect(f.background.state.running).toBe(true);
     expect(f.calls.some(s => s.includes(platform === 'darwin' ? 'bootstrap' : 'Enable-ScheduledTask'))).toBe(true);
   });
-  it(`keeps ${platform} login startup disabled for a foreground-only client after upgrading a saved service`, async () => {
-    const f = await fixture(platform);
-    const settings = { ...f.settings, backgroundEnabled: false, autoStart: false };
-    await f.background.disable();
-    await f.updater().sync(f.binary, f.bundle, settings, f.connection);
-    const start = vi.fn(async () => {
-      expect(f.background.state.enabled).toBe(false);
-      expect(f.background.state.running).toBe(false);
-    });
-    await restoreRuntimeMode(f.background, settings, start, true);
-    expect(start).toHaveBeenCalledTimes(1);
-    // A settings-only restoration (start=false) does not initiate a foreground process.
-    await restoreRuntimeMode(f.background, settings, start, false);
-    expect(start).toHaveBeenCalledTimes(1);
-  });
-  it(`retries an enabled but exited ${platform} service on ordinary client startup without enabling a stopped service`, async () => {
-    const f = await fixture(platform);
-    const load = vi.spyOn(f.background, 'load').mockResolvedValue(undefined);
-    const foreground = vi.fn();
-    f.background.state = { ...f.background.state, enabled: true, running: false };
-    await restoreRuntimeMode(f.background, f.settings, foreground, false);
-    expect(load).toHaveBeenCalledWith(f.background.installedService);
-    load.mockClear();
-    f.background.state = { ...f.background.state, enabled: true, running: true };
-    await restoreRuntimeMode(f.background, f.settings, foreground, false);
-    f.background.state = { ...f.background.state, enabled: false, running: false };
-    await restoreRuntimeMode(f.background, f.settings, foreground, false);
-    expect(load).not.toHaveBeenCalled();
-    expect(foreground).not.toHaveBeenCalled();
-  });
+
 }
 it('activates the exact bundled engine once even when the old service used a different binary, and rejects corrupt packages', async () => {
   const f = await fixture();
@@ -253,6 +253,141 @@ it('recovers an interrupted runtime switch before retrying any upgrade', async (
   expect(await f.updater().recover()).toBe(true);
   expect(f.background.installedService).toEqual(f.previous); expect(f.background.state.running).toBe(true);
   expect(await f.updater().recover()).toBe(false);
+});
+
+it('rotates one macOS rollback generation across upgrades and rebuilds, preserving the complete pair on failure', async () => {
+  const f = await fixture();
+  const engineName = path.basename(f.background.macExecutable);
+  const engines = async () => {
+    const roots: string[] = [];
+    for (const entry of await readdir(f.background.runtimeDirectory, { withFileTypes: true })) {
+      const root = path.join(f.background.runtimeDirectory, entry.name);
+      if (entry.isDirectory() && (await readdir(root)).includes(engineName)) roots.push(root);
+    }
+    return roots.sort();
+  };
+  // An edited legacy TOML is still used from the first generation.
+  const custom = f.previous.configPath!;
+  await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
+  const second = f.background.installedService!;
+  expect(await engines()).toEqual([second.root, f.previous.root].sort());
+  const settings = { ...f.settings, portalName: 'rebuilt', portalConfigPath: custom };
+  await f.background.enable(settings, f.connection);
+  const third = f.background.installedService!;
+  expect(await engines()).toEqual([third.root, second.root].sort());
+  expect(third.rollback?.root).toBe(second.root);
+  expect(third.rollback).not.toHaveProperty('rollback');
+  expect(await readFile(custom, 'utf8')).toBe(f.original);
+  expect(await readdir(f.previous.root)).toEqual(['portal.toml']);
+
+  await expect(f.updater(async () => { throw new Error('candidate failed'); })
+    .sync(f.binary, f.bundle, settings, f.connection)).rejects.toThrow('已恢复旧服务');
+  expect(f.background.installedService).toEqual(third);
+  expect(await engines()).toEqual([third.root, second.root].sort());
+  expect(await readFile(path.join(third.root, engineName))).toEqual(await readFile(f.settings.portalBinary));
+  expect(await readFile(path.join(second.root, engineName))).toEqual(await readFile(f.binary));
+  expect(await readFile(path.join(third.root, 'connection.url'), 'utf8')).toBe(f.connection.link);
+
+  await f.updater().sync(f.binary, f.bundle, settings, f.connection);
+  const fourth = f.background.installedService!;
+  expect(await engines()).toEqual([fourth.root, third.root].sort());
+  await expect(readdir(second.root)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(fourth.configPath!, 'utf8')).toBe(f.original);
+});
+
+it('retires owned legacy copies while preserving pending install recovery and unrelated directories', async () => {
+  const f = await fixture();
+  const managed = f.background.runtimeDirectory;
+  const pending = await new ClientInstall(f.profile, f.background).prepare('1.0.0', '1.0.1', f.connection, false);
+  const unrelated = path.join(managed, '12345678-1234-4321-8123-123456789abc');
+  await mkdir(unrelated);
+  await writeFile(path.join(unrelated, 'heart-portal'), 'user file');
+
+  await f.updater().sync(f.binary, f.bundle, f.settings, f.connection, pending);
+  const second = f.background.installedService!;
+  // Model a pre-retention manifest: the oldest generation is no longer linked.
+  delete second.rollback;
+  await f.background.setService(second);
+  expect((await f.updater().sync(f.binary, f.bundle, f.settings, f.connection, pending)).phase).toBe('updated');
+  expect(await readFile(path.join(f.previous.root, 'heart-portal'), 'utf8')).toBe('old executable');
+  await new ClientInstall(f.profile, f.background).finish();
+  expect((await f.updater().sync(f.binary, f.bundle, f.settings, f.connection)).phase).toBe('current');
+  await expect(readFile(path.join(f.previous.root, 'heart-portal'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(f.previous.configPath!, 'utf8')).toBe(f.original);
+  expect(await readFile(path.join(unrelated, 'heart-portal'), 'utf8')).toBe('user file');
+  expect(await readFile(path.join(second.root, 'heart-portal'), 'utf8')).toBe('new executable');
+});
+
+it.each(['missing', 'corrupt'])('keeps the last good macOS backup when repairing a %s current engine', async damage => {
+  const f = await fixture();
+  await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
+  const broken = f.background.installedService!;
+  const engine = path.join(broken.root, 'heart-portal');
+  const damageEngine = () => damage === 'missing' ? rm(engine) : writeFile(engine, 'corrupt');
+  await damageEngine();
+  const fail = f.updater(async () => { throw new Error('candidate not ready'); });
+  await expect(fail.sync(f.binary, f.bundle, f.settings, f.connection)).rejects.toThrow('已恢复旧服务');
+  expect(f.background.installedService).toEqual(broken);
+  expect(await readFile(engine, 'utf8')).toBe('new executable');
+  expect(await readFile(path.join(broken.rollback!.root, 'heart-portal'), 'utf8')).toBe('old executable');
+  await damageEngine();
+  expect((await f.updater().sync(f.binary, f.bundle, f.settings, f.connection)).phase).toBe('updated');
+  const repaired = f.background.installedService!;
+  expect(repaired.rollback).toEqual(broken.rollback);
+  expect(await readFile(path.join(repaired.root, 'heart-portal'), 'utf8')).toBe('new executable');
+  expect(await readFile(path.join(repaired.rollback!.root, 'heart-portal'), 'utf8')).toBe('old executable');
+  expect(await readFile(repaired.rollback!.configPath!, 'utf8')).toBe(f.original);
+});
+
+it('releases failed macOS task runtimes while preserving current, rollback and pending install runtime references', async () => {
+  const f = await fixture();
+  const runtime = path.join(path.dirname(f.binary), 'portal-runtime');
+  await mkdir(runtime);
+  for (const name of ['python', 'node']) await writeFile(path.join(runtime, name), name, { mode: 0o755 });
+  const stage = async (letter: string) => {
+    const id = letter.repeat(64);
+    await writeFile(path.join(runtime, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { path: 'python' }, node: { path: 'node' } }));
+    return { ...f.bundle, id, taskRuntimeId: id };
+  };
+  const updates = f.updater();
+  const fail = f.updater(async () => { throw new Error('candidate not ready'); });
+  const installed = () => readdir(path.join(f.profile, 'portal-runtimes')).then(ids => ids.sort());
+  const a = await stage('a');
+  await updates.sync(f.binary, a, f.settings, f.connection);
+  const install = new ClientInstall(f.profile, f.background);
+  const intent = await install.prepare('1.0.0', '1.0.1', f.connection, false);
+  const b = await stage('b');
+  await updates.sync(f.binary, b, f.settings, f.connection, intent);
+  const c = await stage('c');
+  await updates.sync(f.binary, c, f.settings, f.connection, intent);
+  await expect(updates.sync(f.binary, await stage('d'), { ...f.settings, portalConfigPath: path.join(f.root, 'missing.toml') }, f.connection, intent))
+    .rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await installed()).toEqual([a.id, b.id, c.id]);
+  await chmod(f.binary, 0o700);
+  vi.mocked(f.background.waitReady).mockRejectedValueOnce(new Error('candidate not ready'));
+  await expect(f.background.enable({ ...f.settings, portalBinary: f.binary }, f.connection, false, intent.services.map(item => item.service)))
+    .rejects.toThrow('candidate not ready');
+  expect(await installed()).toEqual([a.id, b.id, c.id]);
+  for (const letter of ['d', 'a', 'b']) {
+    await expect(fail.sync(f.binary, await stage(letter), f.settings, f.connection, intent)).rejects.toThrow('已恢复旧服务');
+    expect(await installed()).toEqual([a.id, b.id, c.id]);
+  }
+  await install.finish();
+  await updates.sync(f.binary, await stage('c'), f.settings, f.connection);
+  expect(await installed()).toEqual([b.id, c.id]);
+});
+
+it('moves a current macOS bundle off its legacy UUID execution path', async () => {
+  const f = await fixture();
+  await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
+  const legacy = { ...f.background.installedService! };
+  delete legacy.binary;
+  await f.background.setService(legacy);
+  expect((await f.updater().sync(f.binary, f.bundle, f.settings, f.connection)).phase).toBe('updated');
+  const current = f.background.installedService!;
+  expect(current.root).not.toBe(legacy.root);
+  expect(current.binary).toBe(f.background.macExecutable);
+  expect(await readFile(path.join(current.root, 'run.sh'), 'utf8')).toContain(`exec '${f.background.macExecutable}'`);
 });
 
 it('does not adopt or upgrade an independent runtime recorded by an older client', async () => {

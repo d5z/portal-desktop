@@ -1,9 +1,12 @@
 import { constants } from 'node:fs';
-import { access, cp, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 const runtimeInstalls = new Map<string, Promise<string>>();
+const runtimeIdPattern = /^[a-f0-9]{64}$/;
+const cacheDirectory = (profile: string) => path.join(profile, 'portal-runtimes');
+export const installedPortalRuntime = (profile: string, id: string) => path.join(cacheDirectory(profile), id);
 
 /** Standalone engines may omit the sidecar; client packages always carry it. */
 export async function portalRuntimeId(binary: string): Promise<string | undefined> {
@@ -11,7 +14,7 @@ export async function portalRuntimeId(binary: string): Promise<string | undefine
     .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error; });
   if (text === undefined) return undefined;
   const value = JSON.parse(text);
-  if (value.schema !== 1 || !/^[a-f0-9]{64}$/.test(value.id)) throw new Error('Portal 内置运行时清单无效。');
+  if (value.schema !== 1 || !runtimeIdPattern.test(value.id)) throw new Error('Portal 内置运行时清单无效。');
   return value.id;
 }
 
@@ -19,7 +22,7 @@ async function runtimeManifestId(root: string) {
   const document = JSON.parse(await readFile(path.join(root, 'runtime.json'), 'utf8')) as {
     schema?: number; id?: string; python?: { path?: string }; node?: { path?: string }; pi?: { path?: string };
   };
-  if (document.schema !== 1 || !/^[a-f0-9]{64}$/.test(document.id || '') ||
+  if (document.schema !== 1 || !runtimeIdPattern.test(document.id || '') ||
       !document.python?.path || !document.node?.path) return undefined;
   const paths = [document.python.path, document.node.path];
   if (document.pi) {
@@ -40,7 +43,7 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
   const id = runtimeId ?? await portalRuntimeId(binary);
   if (id === undefined) return undefined;
   const source = path.join(path.dirname(binary), 'portal-runtime');
-  const root = path.join(directory, 'portal-runtimes', id);
+  const root = installedPortalRuntime(directory, id);
   const installing = runtimeInstalls.get(root);
   if (installing) return installing;
   const install = (async () => {
@@ -78,5 +81,24 @@ export async function ensurePortalRuntime(binary: string, directory: string, run
     return await install;
   } finally {
     runtimeInstalls.delete(root);
+  }
+}
+
+/** Reconcile Desktop's installed cache, including candidates left without a service record. */
+export async function prunePortalRuntimes(directory: string, retained: Set<string | undefined>, protectedPaths: Set<string>, onlyId?: string) {
+  const cache = cacheDirectory(directory);
+  const entries = await readdir(cache, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  if (!entries.length) return;
+  const canonical = await realpath(cache);
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !runtimeIdPattern.test(entry.name) || retained.has(entry.name) || (onlyId && entry.name !== onlyId)) continue;
+    const root = path.join(cache, entry.name), resolved = path.join(canonical, entry.name);
+    if (runtimeInstalls.has(root) || [...protectedPaths].some(file =>
+      file === root || file.startsWith(root + path.sep) || file === resolved || file.startsWith(resolved + path.sep))) continue;
+    // A matching directory name alone does not identify a managed runtime.
+    if (await runtimeManifestId(root).catch(() => undefined) === entry.name) await rm(root, { recursive: true, force: true });
   }
 }
