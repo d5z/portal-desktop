@@ -638,7 +638,7 @@ workTest: try {
   };
   const layoutMenu=page.getByRole('dialog',{name:'更多事项操作',exact:true});
   const displayMenu=page.getByRole('dialog',{name:'任务显示',exact:true});
-  const viewMode=page.getByRole('radiogroup',{name:'任务展示方式'});
+  const viewMode=displayMenu.or(layoutMenu).getByRole('radiogroup',{name:'任务展示方式'});
   const chooseLayout=async name=>{
     const display=page.getByRole('button',{name:'显示选项',exact:true});
     await (await display.isVisible() ? display : more).click();
@@ -2146,6 +2146,7 @@ workTest: try {
   await editor.getByLabel('验收标准',{exact:true}).fill(agendaCriterion);
   await editor.getByRole('button',{name:'创建任务',exact:true}).click();
   await todo.getByRole('button',{name:/生成可筛选的开放日 HTML 议程/}).click();
+  await page.getByRole('button',{name:'展开任务详情'}).click();
   const goalRun=page.waitForResponse(response=>response.url().endsWith('/runs'));
   await manager.getByRole('button',{name:'开始执行',exact:true}).click();
   assert.equal((await goalRun).status(),200);
@@ -2162,6 +2163,7 @@ workTest: try {
   await header.getByRole('heading',{name:'Open-Day',exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'goal-project-list.png')});
   await review.getByRole('button',{name:/生成可筛选的开放日 HTML 议程/}).click();
+  await page.getByRole('button',{name:'展开任务详情'}).click();
   await taskDetail.waitFor();
   assert.equal(await managedComposer.count(),0);
   await workPath.getByRole('button',{name:'社区开放日准备',exact:true}).waitFor();
@@ -2319,7 +2321,7 @@ workTest: try {
     await work.workRequest(`items/${item.id}/criteria`,'POST',{resultId,planVersion,index:0,verdict:'pass',evidence});
     await work.acceptDelivery(item,resultId);
   },{item:itemBeforeShare,evidence:agendaEvidence});
-  const agendaStatus=agendaTasks.getByRole('button',{name:/生成可筛选的开放日 HTML 议程.*已完成/});
+  const agendaStatus=agendaTasks.locator('[data-task-stage="done"]').getByRole('button',{name:/生成可筛选的开放日 HTML 议程/});
   const agendaDelivery=agendaStatus.locator('..');
   await agendaStatus.waitFor();
   assert.equal(await goalView.getByRole('region',{name:'项目结果',exact:true}).count(),0);
@@ -2360,7 +2362,7 @@ workTest: try {
   const progressLayout=projectProgress.getByRole('radiogroup',{name:'任务展示方式'});
   const progressFilter=projectProgress.getByRole('group',{name:'按任务状态筛选'});
   await progressFilter.getByRole('button',{name:/^待办/}).click();
-  await agendaTasks.getByRole('button',{name:/补充志愿者签到说明.*待办/}).waitFor();
+  await agendaTasks.locator('[data-task-stage="todo"]').getByRole('button',{name:/补充志愿者签到说明/}).waitFor();
   await goalAgendaFile.waitFor();
   const viewDeliveries=projectProgress.getByRole('region',{name:'交付成果',exact:true});
   {
@@ -2740,7 +2742,7 @@ workTest: try {
   assert((await taskDetail.innerText()).includes(homeSpec));
   await spec.click();
   await header.getByRole('heading',{name:home.title,exact:true}).scrollIntoViewIfNeeded();
-  assert.equal(await subtasks.count(),0);
+  await subtasks.getByRole('button',{name:'添加子任务'}).waitFor();
   const criterion=taskDetail.getByRole('button',{name:/C1.*首页与案例页可往返/});
   assert.equal(await criterion.getAttribute('aria-expanded'),'false');
   await criterion.click();
@@ -2757,7 +2759,7 @@ workTest: try {
   const splitRecord=taskDetail.getByRole('region',{name:'方案确认记录'});
   await splitRecord.getByText('查看方案详情与选择').click();
   await splitRecord.getByText(/已选：单页/).waitFor();
-  await splitRecord.getByRole('button',{name:/已阻塞.*整理案例展示/}).waitFor();
+  await splitRecord.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
   await splitRecord.screenshot({path:path.join(output,'d5-work-split-record.png')});
   const routing=taskDetail.getByRole('region',{name:'执行编排',exact:true});
   await routing.getByRole('button',{name:'执行编排',exact:true}).click();
@@ -2799,7 +2801,7 @@ workTest: try {
   await page.clock.runFor(100);
   await taskDetail.getByRole('button',{name:'让 Being 查看进度',exact:true}).waitFor();
   assert.equal(await taskDetail.getByLabel('任务状态',{exact:true}).inputValue(),'in_progress');
-  await splitRecord.getByRole('button',{name:/待审核.*整理案例展示/}).waitFor();
+  await splitRecord.getByRole('button',{name:/整理案例展示.*待审核/}).waitFor();
   assert.equal(await splitChat.getAttribute('aria-expanded'),'true');
   const scope=await page.evaluate(()=>window.workApp.workspace.scenes.current.scope);
   assert(scope.includes(d5.id) && scope.includes(home.id) && scope.includes('状态 进行中'));
@@ -2838,7 +2840,7 @@ workTest: try {
   await page.clock.runFor(100);
   await goalView.getByText('当前没有「待办」的任务。',{exact:true}).waitFor();
   await stageFilter.getByRole('button',{name:'全部',exact:true}).click();
-  await d5GoalTasks.getByRole('button',{name:/制作下载入口.*已完成/}).waitFor();
+  await d5GoalTasks.locator('[data-task-stage="done"]').getByRole('button',{name:/制作下载入口/}).waitFor();
   await goalView.getByRole('region',{name:'目标总览'}).getByText('1 / 3 项已完成',{exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'d5-goal-tasks.png')});
   await d5GoalTasks.getByRole('button',{name:/整理案例展示/}).click();
