@@ -1,11 +1,11 @@
 name: Build paired client release
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '[0-9]+.[0-9]+.[0-9]+-test*']
   workflow_dispatch:
     inputs:
       source_run:
-        description: 'Retry an unpublished tag using its original, preflight-verified push run ID'
+        description: 'Retry a release or test build using its original, preflight-verified push run ID'
         required: true
         type: string
 permissions:
@@ -19,8 +19,10 @@ jobs:
     outputs:
       tag: ${{ steps.source.outputs.tag }}
       commit: ${{ steps.source.outputs.commit }}
+      publish: ${{ steps.source.outputs.publish }}
+      test_suffix: ${{ steps.source.outputs.test_suffix }}
     steps:
-      - name: Resolve the original release commit
+      - name: Resolve the tag and original commit
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,9 +39,20 @@ jobs:
             tag=$(jq -r .headBranch "$RUNNER_TEMP/source.json")
             commit=$(jq -r .headSha "$RUNNER_TEMP/source.json")
           fi
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test_suffix=
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            publish=true
+          elif [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+-test(\.[0-9]+)?$ ]]; then
+            publish=false
+            test_suffix=-${tag#*-}
+          else
+            echo '::error title=Invalid version tag::Use vX.Y.Z for a release or X.Y.Z-test[.N] for a test build.'
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "test_suffix=$test_suffix" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ steps.source.outputs.tag }}
@@ -51,24 +64,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.source.outputs.tag }}
+          VERSION_TAG: ${{ steps.source.outputs.tag }}
+          PUBLISH: ${{ steps.source.outputs.publish }}
           EXPECTED_COMMIT: ${{ steps.source.outputs.commit }}
           TAG_CREATED: ${{ github.event.created }}
           TAG_FORCED: ${{ github.event.forced }}
         run: |
           set -euo pipefail
-          EXPECTED_TAG="v$(node -p 'require("./package.json").version')"
-          if [[ "$RELEASE_TAG" != "$EXPECTED_TAG" ]]; then
-            echo "::error title=Version tag mismatch::Expected $EXPECTED_TAG from package.json, received $RELEASE_TAG"
+          expected_version=$(node -p 'require("./package.json").version')
+          version=${VERSION_TAG#v}
+          if [[ "${version%%-*}" != "$expected_version" ]]; then
+            echo "::error title=Version tag mismatch::Expected base version $expected_version from package.json, received $VERSION_TAG"
             exit 1
           fi
-          [[ "$(git rev-parse HEAD)" == "$EXPECTED_COMMIT" ]]
+          if [[ "$(git rev-parse HEAD)" != "$EXPECTED_COMMIT" ]]; then
+            echo "::error title=Moved version tag::$VERSION_TAG no longer points to the original commit"
+            exit 1
+          fi
           if [[ "$GITHUB_EVENT_NAME" == push && ( "$TAG_CREATED" != "true" || "$TAG_FORCED" == "true" ) ]]; then
-            echo "::error title=Reused version tag::$RELEASE_TAG must be a newly created tag; publish a new version instead of moving an existing tag"
+            echo "::error title=Reused version tag::$VERSION_TAG must be a newly created tag; use a new tag instead of moving an existing tag"
             exit 1
           fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "::error title=Duplicate release::$RELEASE_TAG already has a GitHub Release; publish a new version instead"
+          if [[ "$PUBLISH" == true ]] && gh release view "$VERSION_TAG" >/dev/null 2>&1; then
+            echo "::error title=Duplicate release::$VERSION_TAG already has a GitHub Release; publish a new version instead"
             exit 1
           fi
   build:
@@ -133,6 +151,8 @@ jobs:
           key: windows-task-node-${{ hashFiles('client/scripts/portal-runtime/lock.json', 'client/scripts/portal-runtime/libuv-appcontainer.patch', 'client/scripts/portal-runtime/build-windows-node.mjs') }}
       - run: npm run typecheck
       - run: npm run make
+        env:
+          PORTAL_DESKTOP_TEST_SUFFIX: ${{ needs.preflight.outputs.test_suffix }}
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''
         uses: actions/cache/save@v4
@@ -187,7 +207,7 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/portal-signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/DeveloperIDG2CA.cer"
       - name: Download and verify the previous published Windows installer
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.preflight.outputs.publish == 'true'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,7 +216,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         env:
-          PORTAL_DESKTOP_REQUIRE_HISTORICAL_BASELINE: '1'
+          PORTAL_DESKTOP_REQUIRE_HISTORICAL_BASELINE: ${{ needs.preflight.outputs.publish == 'true' && '1' || '0' }}
         run: npm run test:windows-upgrade
       - name: Upload Windows installer diagnostics
         if: runner.os == 'Windows' && always()
@@ -206,7 +226,9 @@ jobs:
           path: client/test-results/windows-installer/
           if-no-files-found: ignore
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - name: Upload release packages
+        uses: actions/upload-artifact@v4
+        if: needs.preflight.outputs.publish == 'true'
         with:
           name: portal-desktop-${{ matrix.os }}
           path: |
@@ -214,8 +236,25 @@ jobs:
             client/resources/runtime-bundle.json
           if-no-files-found: error
           retention-days: 30
+      - name: Upload test installer
+        uses: actions/upload-artifact@v4
+        if: needs.preflight.outputs.publish == 'false'
+        with:
+          name: test-build-${{ needs.preflight.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}-installer
+          path: ${{ runner.os == 'Windows' && 'client/out/make/nsis/*-Setup.exe' || 'client/out/make/*.dmg' }}
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload test ZIP
+        uses: actions/upload-artifact@v4
+        if: needs.preflight.outputs.publish == 'false'
+        with:
+          name: test-build-${{ needs.preflight.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}-zip
+          path: client/out/make/**/*.zip
+          if-no-files-found: error
+          retention-days: 30
   publish:
     needs: [preflight, build]
+    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -242,5 +281,27 @@ jobs:
           gh release create "$RELEASE_TAG" --verify-tag --draft --title "Portal Desktop $RELEASE_TAG" --notes-file desktop/RELEASE_NOTES.md
           gh release upload "$RELEASE_TAG" release/*
           gh release edit "$RELEASE_TAG" --draft=false --latest
+  changelog:
+    needs: [preflight, build, publish]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.outputs.publish == 'false' || needs.publish.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Publish the desktop changelog and download links
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANGELOG_KEY: ${{ secrets.CHANGELOG_PROD_KEY }}
+        run: node scripts/publish-changelog.mjs "$RELEASE_TAG"
 # Only a verified tag builds and publishes. Publication waits for all three
 # native builds; the release stays a draft if asset upload fails.

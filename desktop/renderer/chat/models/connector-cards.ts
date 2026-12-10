@@ -24,6 +24,10 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
     if (item.kind === 'message' && item.role === 'user') {
       replies.delete(item.sceneId);
     } else if (item.kind === 'message' && item.role === 'being') {
+      if (item.streaming) {
+        if (!replies.has(item.sceneId)) replies.set(item.sceneId, item);
+        continue;
+      }
       for (const record of item.connectorRecords ?? []) {
         const action = record.kind === 'connect' && record.key.startsWith('connect:') &&
           (record.status === 'available' || record.status === 'connecting') && inCurrentScene(item, scene)
@@ -32,7 +36,7 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
       }
       if (item.interim || item.persistedFrom === 'partial' || !item.text.trim()) continue;
       if (!replies.has(item.sceneId)) replies.set(item.sceneId, item);
-      if (item.streaming || !inCurrentScene(item, scene)) continue;
+      if (!inCurrentScene(item, scene)) continue;
       const action = connectorInstallReply(item.text);
       if (action) {
         const key = connectorCardKey(action);
@@ -42,8 +46,8 @@ export function connectorCards(items: ChatItem[], scene: MessageScene) {
     }
     if (item.kind === 'run' && !item.autonomousOrigin && inCurrentScene(item, scene)) {
       const reply = replies.get(item.sceneId);
-      const host = reply ?? (item.end && !item.waitingForReply ? item : undefined);
-      if (!host) continue;
+      if (!reply || reply.streaming || !item.end || item.waitingForReply) continue;
+      const host = reply;
       const turnId = latestUser >= 0 && i > latestUser && item.outcome !== 'stopped' ? items[latestUser].id : undefined;
       for (const { connectorAction: action } of item.entries) {
         if (!action) continue;

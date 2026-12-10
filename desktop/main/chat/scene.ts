@@ -32,7 +32,7 @@ const validSceneId = (value: unknown): value is string => typeof value === "stri
 
 interface SessionGroup { active: string; scenes: ChatScene[] }
 
-/** Reuse saved conversations by ID. Browsing never rewrites the legacy directory. */
+/** Per-Being scene directory. Browsing never rewrites it. */
 export class ChatSessions {
   private groups: Record<string, SessionGroup> = {};
   constructor(private directory: string, private fallback: ChatScene) {}
@@ -63,16 +63,30 @@ export class ChatSessions {
     const group = this.groups[endpoint];
     if (group) group.active = id;
   }
+  async create(endpoint: string, name: unknown) {
+    const label = typeof name === 'string' ? name.trim() : '';
+    if (!label || label.length > 128 || /[\u0000-\u001f]/.test(label)) {
+      throw new Error('场景名称需为 1–128 个字符，且不能换行。');
+    }
+    const scene: ChatScene = {
+      scene_id: `desktop-${randomUUID()}`,
+      scene_meta: { client: this.fallback.scene_meta.client, scene_label: label },
+    };
+    await this.save(endpoint, { active: scene.scene_id, scenes: [...this.list(endpoint), scene] });
+  }
   async remove(endpoint: string, id: string) {
     const group = this.groups[endpoint];
     const main = group?.scenes[0] ?? this.fallback;
     if (id === main.scene_id) throw new Error('主对话不能删除。');
     if (!group || !group.scenes.some(scene => scene.scene_id === id)) throw new Error('本机没有这条对话。');
 
-    const groups = { ...this.groups, [endpoint]: {
+    await this.save(endpoint, {
       active: group.active === id ? main.scene_id : group.active,
       scenes: group.scenes.filter(scene => scene.scene_id !== id),
-    } };
+    });
+  }
+  private async save(endpoint: string, group: SessionGroup) {
+    const groups = { ...this.groups, [endpoint]: group };
     const file = path.join(this.directory, 'chat-sessions.json');
     await writeFile(file + '.tmp', JSON.stringify({ version: 1, groups }), { mode: 0o600 });
     await rename(file + '.tmp', file);

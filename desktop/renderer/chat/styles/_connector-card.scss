@@ -33,6 +33,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.chat-connector-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex: 1 1 12rem;
+  min-inline-size: 0;
 
   .connector-card-icon {
     flex: none;
@@ -50,7 +58,7 @@
 }
 
 .chat-connector-copy {
-  flex: 1 1 11rem;
+  flex: 1;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 
@@ -89,7 +97,7 @@
     font: inherit;
     cursor: pointer;
 
-    &:hover:not(:disabled) { background: var(--hover-overlay); }
+    &:not([data-primary]):hover:not(:disabled) { background: var(--hover-overlay); }
     &:focus-visible { outline: 2px solid var(--chat-link); outline-offset: 2px; }
     &:disabled { opacity: var(--opacity-disabled); cursor: default; }
     &[data-primary] {
@@ -98,7 +106,13 @@
       color: var(--chat-being-bubble, var(--surface-base));
       font-weight: 600;
 
-      &:hover:not(:disabled) { opacity: .86; }
+      &:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--chat-ink) 88%, var(--chat-being-bubble));
+      }
+
+      &:active:not(:disabled) {
+        background: color-mix(in srgb, var(--chat-ink) 78%, var(--chat-being-bubble));
+      }
     }
   }
 }

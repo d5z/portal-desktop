@@ -20,7 +20,7 @@ export async function chatConnectorIcons(app: AppModel): Promise<ChatConnectorIc
     do {
       const page = await catalog.catalog({ after });
       for (const item of page.items) {
-        if (item.icon_url) icons.push({ releaseId: item.release_id, name: item.name, iconURL: item.icon_url });
+        icons.push({ releaseId: item.release_id, name: item.name, iconURL: item.icon_url ?? undefined, description: item.description });
       }
       after = page.next_after ?? undefined;
     } while (after && iconCatalogs.get(app)?.scope === scope);
@@ -60,10 +60,10 @@ export async function runChatConnectorAction(
     const detail = await get<HomeAppDetail>('app-catalog/' + action.releaseId);
     if (detail.kind !== 'cloud_connector' || detail.app.release_id !== action.releaseId || detail.app.availability !== 'listed') return null;
     const icon = detail.app.icon_url || detail.connector.icon_url;
-    const iconURL = (await chatConnectorIcons(app).catch(() => [])).find(entry => entry.releaseId === action.releaseId)?.iconURL
-      ?? (icon ? resolveHomeResource(icon).href : undefined);
-    const card = { releaseId: action.releaseId, name: detail.app.name, description: detail.app.description,
-      appDescription: detail.app.description, iconURL };
+    const catalogEntry = (await chatConnectorIcons(app).catch(() => [])).find(entry => entry.releaseId === action.releaseId);
+    const iconURL = catalogEntry?.iconURL ?? (icon ? resolveHomeResource(icon).href : undefined);
+    const description = detail.app.description?.trim() || catalogEntry?.description || '';
+    const card = { releaseId: action.releaseId, name: detail.app.name, description, appDescription: description, iconURL };
     if (action.kind === 'reauthorize') {
       if (!detail.app.account_providers.includes('feishu')) return null;
       const account = detail.connector.accounts.find(item => item.id === action.connectionId);
@@ -131,8 +131,8 @@ export async function runChatConnectorAction(
   ]);
   const appInfo = listing?.kind === 'cloud_connector' && listing.app.release_id === installation.root_release_id ? listing.app : undefined;
   const icon = appInfo?.icon_url || connector.icon_url;
-  const iconURL = (await chatConnectorIcons(app).catch(() => [])).find(entry => entry.releaseId === installation.root_release_id)?.iconURL
-    ?? (icon ? resolveHomeResource(icon).href : undefined);
+  const catalogEntry = (await chatConnectorIcons(app).catch(() => [])).find(entry => entry.releaseId === installation.root_release_id);
+  const iconURL = catalogEntry?.iconURL ?? (icon ? resolveHomeResource(icon).href : undefined);
   const account = connector.accounts.find(item => item.id === tool.connection_id);
   if (!account?.usable || account.grant_revoked || !account.installation_ids.includes(action.installation_id)) return null;
 
@@ -144,7 +144,7 @@ export async function runChatConnectorAction(
     export: tool.export, contract_digest: tool.contract_digest, expected_revision: tool.revision,
   } : undefined;
   const card = { releaseId: installation.root_release_id, name: skill?.name || tool.action || tool.export, description: tool.description || skill?.description || '',
-    appName: appInfo?.name || connector.name, appDescription: appInfo?.description,
+    appName: appInfo?.name || connector.name, appDescription: appInfo?.description?.trim() || catalogEntry?.description,
     iconURL, accountName: account.display_name || undefined, writes: !tool.read_only, toolBinding };
   if (tool.enabled) return { ...card, status: tool.available ? 'ready' : 'unavailable' };
   if (Date.parse(action.expires_at) <= Date.now()) return { ...card, status: 'expired' };

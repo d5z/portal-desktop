@@ -1,0 +1,10 @@
+.controls input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dialog.dialog {
+  width: min(420px, calc(100vw - 32px));
+  white-space: normal;
+  -webkit-app-region: no-drag;
+}

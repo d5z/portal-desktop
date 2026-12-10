@@ -11,7 +11,8 @@ export function registerDesktopUpdates(options: {
   shutdown(target: string, handoff?: () => Promise<void>): Promise<void>;
 }) {
   const { handle, exclusive, directory, repository, errorLog, window: getWindow, isQuitting } = options;
-  const updates = new UpdateChecker(app.getVersion(), repository, net.fetch.bind(net) as typeof fetch,
+  const version = app.getVersion() + (process.env.PORTAL_DESKTOP_TEST_SUFFIX || '');
+  const updates = new UpdateChecker(version, repository, net.fetch.bind(net) as typeof fetch,
     state => { if (getWindow() && !getWindow()!.isDestroyed()) getWindow()!.webContents.send('beings:update-state', state); },
     process.platform, process.arch, error => { errorLog.report('update-check', error); });
   let updateDownload: AbortController | undefined;

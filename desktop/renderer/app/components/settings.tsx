@@ -385,6 +385,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   <button type="submit" disabled={!validChatHistoryLimit(Number(historyLimit)) || Number(historyLimit) === app.chatHistoryLimit}>保存</button>
                 </SettingsItem>
               </form>
+              <SettingsItem label="启用场景创建" htmlFor="enable-scene-creation" descriptionId="scene-creation-help" description="在历史对话列表开头显示「新建场景」。">
+                <input id="enable-scene-creation" type="checkbox" role="switch" aria-label="启用场景创建"
+                  aria-describedby="scene-creation-help" checked={app.sceneCreationEnabled} onChange={event => app.setSceneCreationEnabled(event.target.checked)} />
+              </SettingsItem>
             </div>
           </section>
         </div>

@@ -109,7 +109,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   const { commands } = parseComposerCommands(stripSceneTransition(clean));
   const context: string[] = [];
   if (commands.includes('connector')) context.push(
-    '用户为本条消息选择了 Connect。本轮第一个工具调用必须使用 beings.town GET 读取 https://beings.town/seeds/XwfFQNVvvU4QqiOTHFDt9。每轮重新读取，包括此前读过该种子的情况。读取后按用户意图查询当前 Home 的安装、工具或应用市场。若种子读取失败，说明情况，再按当前 Home 的工具说明处理。使用 Home 的实际工具回执呈现连接、开启工具或重新授权请求。',
+    '用户为本条消息选择了 Connect。本轮第一个工具调用必须使用 beings.town GET 读取 https://beings.town/seeds/XwfFQNVvvU4QqiOTHFDt9。每轮重新读取，包括此前读过该种子的情况。读取后按用户意图查询当前 Home 的安装、工具或应用市场。若种子读取失败，说明情况，再按当前 Home 的工具说明处理。需要批量开启工具时，核对安装下符合意图且尚未开启的工具，并为每个候选通过 Home 工具取得确认回执。客户端根据实际工具回执展示卡片，回复中只说明需要确认的范围。',
   );
   const scopedWork = scopedWorkInstructions(clean, sceneId);
   if (scopedWork.length) context.push('优先用 portal_work 读取事项。已有 @work 命令可用 portal_exec。用户只要求查看时只读。', ...scopedWork);

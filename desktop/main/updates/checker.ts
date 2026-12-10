@@ -59,7 +59,10 @@ export class UpdateChecker {
       } finally { await reader.cancel().catch(() => {}); }
       const release = JSON.parse(Buffer.concat(chunks).toString());
       if (release.draft || release.prerelease || typeof release.tag_name !== 'string' || !Array.isArray(release.assets) || !release.assets.length) throw new Error('No complete stable release');
-      const newer = compareVersions(release.tag_name, this.version) > 0;
+      const baseVersion = this.version.replace(/-test(?:\.\d+)?$/, '');
+      const isTestBuild = baseVersion !== this.version;
+      const comparison = compareVersions(release.tag_name, baseVersion);
+      const newer = comparison > 0 || (comparison === 0 && isTestBuild);
       if (newer) {
         let installer: string;
         try { installer = assetName(release.tag_name.replace(/^v/, ''), this.platform, this.arch); }
@@ -69,7 +72,8 @@ export class UpdateChecker {
         }
       }
       return this.publish({ phase: newer ? 'available' : 'current', latestVersion: release.tag_name.replace(/^v/, ''),
-        message: newer ? '发现新版本。可手动下载并升级客户端、Portal 和守护程序。' : '当前已是最新正式版本。',
+        message: newer ? '发现新版本。可手动下载并升级客户端、Portal 和守护程序。'
+          : isTestBuild ? '暂无可升级的正式版本。' : '当前已是最新正式版本。',
         releaseUrl: `https://github.com/${this.repository}/releases/tag/${encodeURIComponent(release.tag_name)}` });
     } catch (error) {
       try { this.failed(error); } catch { /* Diagnostics must not prevent retry. */ }

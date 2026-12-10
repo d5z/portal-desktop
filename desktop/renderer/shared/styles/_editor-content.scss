@@ -41,9 +41,28 @@
   background: var(--theme-pressed-overlay, var(--selected, var(--bg-softer)));
   outline: 1px solid color-mix(in srgb, currentcolor 32%, transparent);
 }
+.message-command-labels[data-with-body] > .message-command-token:last-child {
+  margin-inline-end: var(--space-sm, 8px);
+}
 .message-command-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: var(--radius-compact);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  vertical-align: middle;
+
+  & + & { margin-inline-start: var(--space-xs, 4px); }
+  font: 600 var(--font-xs)/var(--lh-ui) var(--font-sans, sans-serif);
   white-space: nowrap;
-  user-select: text;
+
+  .composer-menu-icon, svg {
+    display: block;
+    inline-size: 13px;
+    block-size: 13px;
+  }
 }
 .markdown-input h1,
 .markdown-input h2,

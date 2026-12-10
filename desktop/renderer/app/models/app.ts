@@ -232,6 +232,10 @@ export class AppModel extends Store {
   readingSize = 16;
   chatTopInset = 0;
   showReasoning = false;
+  sceneCreationEnabled = false;
+  get canCreateChatScene(): boolean {
+    return this.sceneCreationEnabled && Boolean(this.snapshot?.settings.hasToken && this.snapshot.chatSessions?.length);
+  }
   chatHistoryLimit = DEFAULT_CHAT_HISTORY_LIMIT;
   update?: UpdateState;
   updateChecking = false;
@@ -382,6 +386,7 @@ export class AppModel extends Store {
     try {
       this.chatHistoryLimit = chatHistoryLimit(Number(localStorage.getItem(CHAT_HISTORY_LIMIT_KEY)));
       this.showReasoning = localStorage.getItem("beings:show-reasoning") === "true";
+      this.sceneCreationEnabled = localStorage.getItem("beings:scene-creation") === "true";
       const size = Number(localStorage.getItem("beings:reading-size"));
       if (Number.isInteger(size) && size >= 13 && size <= 21)
         this.readingSize = size;
@@ -595,7 +600,8 @@ export class AppModel extends Store {
     this.historyTarget = undefined;
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
-  async changeChatSession(operation: "select" | "delete", value: string, historySeq?: number) {
+  async changeChatSession(operation: Parameters<DesktopAPI['changeChatSession']>[0], value: string, historySeq?: number) {
+    if (operation === 'create' && !this.sceneCreationEnabled) throw new Error('请先在设置中启用场景创建。');
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
@@ -740,6 +746,12 @@ export class AppModel extends Store {
     catch { this.toast("无法保存思考链路设置，请重试。"); return; }
     this.showReasoning = show;
     this.post({ type: "beings:reasoning-display", show });
+    this.changed();
+  }
+  setSceneCreationEnabled(enabled: boolean) {
+    try { localStorage.setItem("beings:scene-creation", String(enabled)); }
+    catch { this.toast("无法保存场景创建设置，请重试。"); return; }
+    this.sceneCreationEnabled = enabled;
     this.changed();
   }
   setReadingSize(size: number) {

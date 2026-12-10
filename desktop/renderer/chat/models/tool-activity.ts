@@ -51,15 +51,16 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
   if (id && entry.toolCallId && entry.toolCallId !== id) return;
   if (id) entry.toolCallId = id;
   const result = object(data.result);
+  const receiptSummary = contentText(data.summary) || contentText(result.summary);
   let detail = contentText(data.content) || contentText(result.content) ||
     (typeof data.result === 'string' ? data.result : '') ||
     [data.stdout ?? result.stdout, data.stderr ?? result.stderr].filter(value => typeof value === 'string' && value).join('\n') ||
-    contentText(data.summary);
+    receiptSummary;
   const metadata = { ...result, ...data };
   const structured = object(data.structuredContent || result.structuredContent);
-  const actInput = entry.name === 'act' ? jsonObject(entry.inputDetail || '').body : undefined;
-  const actCommand = typeof actInput === 'string' ? actInput.trim() : '';
   const name = entry.name?.split('.').at(-1);
+  const actInput = name === 'act' ? jsonObject(entry.inputDetail || '').body : undefined;
+  const actCommand = typeof actInput === 'string' ? actInput.trim() : '';
   const statusCommand = actCommand.match(/^connector_workspace_import_status\s+import_id="([a-zA-Z0-9_-]+)"$/);
   const statusCall = name === 'connector_workspace_import_status' || statusCommand !== null;
   const homeAct = !!actCommand && homeActSuccess.test(detail);
@@ -93,8 +94,22 @@ export function completeToolActivity(entries: ActivityEntry[], data: Payload): A
   if (errorCode === 'feishu_app_scope_required' || [metadata.error, structured.error, output.error].includes('feishu_app_scope_required')) {
     entry.error = true;
     entry.nextAction = '请应用负责人在飞书开放平台开通并发布所需权限。';
-  } else if (connectorName && (!place || place === CHAT_HOME_PLACE) && (entry.name !== 'act' || (actCommand && place))) {
-    entry.connectorAction = connectorToolResult(connectorName, [structured, output, result], raw, entry.error || (entry.name === 'act' && !homeAct));
+  } else if (connectorName) {
+    const sources = [detail, receiptSummary].flatMap(text => {
+      if (!text) return [];
+      const origin = /^\[(being-home(?:-dev)?)\]/.exec(text)?.[1];
+      if (origin && origin !== CHAT_HOME_PLACE) return [];
+      if (name === 'act' && !origin) return [];
+      return [text.replace(homeResult, '')];
+    });
+    // Some Streams carry readable content and the compact Home receipt separately.
+    const foreignPlace = place && place !== CHAT_HOME_PLACE;
+    const boundResult = name !== 'act' || sources.length > 0;
+    if (!foreignPlace && boundResult) {
+      entry.connectorAction = connectorToolResult(connectorName, [structured, ...sources.map(jsonObject), result, data],
+        sources, entry.error || (name === 'act' && ![detail, receiptSummary].some(text =>
+          text.startsWith('[' + CHAT_HOME_PLACE + ']') && homeActSuccess.test(text))));
+    }
     if (entry.connectorAction?.kind === 'reauthorize') {
       entry.error = true;
       entry.nextAction = '当前飞书账号缺少用户授权。请重新授权后回到聊天，核对原操作结果后再试。';
