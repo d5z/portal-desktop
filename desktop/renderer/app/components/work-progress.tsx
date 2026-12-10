@@ -1,0 +1,38 @@
+import type { workCompletion } from '../../../shared/work';
+import WarmTooltip from '../../shared/components/react-bits/WarmTooltip';
+import styles from './work-progress.module.scss';
+
+const scopes = {
+  goal: { label: '任务完成进度', basis: '统计项目归属及直接关联的任务' },
+  project: { label: '任务完成进度', basis: '统计项目中的任务' },
+  subtasks: { label: '子任务完成进度', basis: '统计当前任务的直属子任务' },
+  round: { label: '任务完成进度', basis: '统计浮层中展示的任务' },
+};
+
+export function WorkProgress({ completion, scope, size = 16, iconOnly }: {
+  completion: ReturnType<typeof workCompletion>;
+  scope: keyof typeof scopes;
+  size?: 16 | 20;
+  iconOnly?: boolean;
+}) {
+  const { total, completed, label: counts } = completion;
+  if (!total) return iconOnly ? null : <span className={styles.empty} data-work-progress={scope}>暂无可统计项</span>;
+  const { label, basis } = scopes[scope];
+  const center = size / 2;
+  return <WarmTooltip content={<span className={styles.tooltip}>
+    <span>{counts}</span>
+    <span>{basis}。</span>
+  </span>} surfaceColor="var(--bg)" inkColor="var(--text)" arrow={false} gap={6} popDuration={0} popScale={1} popBlur={0}>
+    <span className={styles.progress} data-work-progress={scope} role="group"
+      aria-label={`${label}，${counts}`} tabIndex={0}>
+      <svg className={styles.ring} width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none"
+        transform="rotate(-90)" strokeWidth={size === 16 ? 1.5 : 2} aria-hidden="true">
+        <circle className={styles.track} cx={center} cy={center} r={center - 2} />
+        <circle className={styles.arc} cx={center} cy={center} r={center - 2} pathLength={1}
+          strokeLinecap="round" strokeDasharray="1 1" strokeDashoffset={1 - completed / total}
+          visibility={completed ? undefined : 'hidden'} />
+      </svg>
+      {!iconOnly && <span>{counts}</span>}
+    </span>
+  </WarmTooltip>;
+}

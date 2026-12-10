@@ -651,6 +651,9 @@ export function ChatView({
       setPeek({ id: target.id, sceneId: state.currentScene.sceneId });
     else openPlace(target);
   });
+  const workDock = progress && workContext && <WorkRunDock key={workCardKey}
+    contextId={workContext.id} stepIds={workContext.stepIds} record={workContext.record} cardKey={workCardKey} progress={progress}
+    intervene={id => setPeek({ id, sceneId: state.currentScene.sceneId })} open={id => openPlace({ view: 'work', id })} />;
   const [showIntelligentUI, setShowIntelligentUI] = useState(false);
   const [uiExample, setUIExample] = useState<UIExampleId>("bicycle");
   const openExamples = (inPopup = false) => {
@@ -892,6 +895,7 @@ export function ChatView({
             {state.name}
           </button>
           <span className="header-spacer" />
+          {parent === window && workDock}
           <a
             href="https://beings.town"
             target="_blank"
@@ -933,8 +937,7 @@ export function ChatView({
               : "包含未标记场景的历史对话"}
           </span>
         </div>}
-        {progress && workContext && <WorkRunDock key={workCardKey}
-          contextId={workContext.id} messageId={workContext.messageId} stepIds={workContext.stepIds} record={workContext.record} cardKey={workCardKey} progress={progress} intervene={id => setPeek({ id, sceneId: state.currentScene.sceneId })} open={id => openPlace({ view: 'work', id })} />}
+        {parent !== window && workDock}
         {(() => {
           const viewportProps: ComponentProps<'div'> = {
             id: 'messages', ref: messages, tabIndex: 0, 'aria-label': '对话消息',
@@ -1194,10 +1197,15 @@ export function ChatView({
 
         {peekTask && <WorkTaskPreview key={peekTask.id} task={peekTask} answerQuestion={(id, action, answer) => bridge.answerQuestion(peekTask.id, id, action, answer)} willQueue={state.sendWillQueue} close={() => setPeek(undefined)}
           openWork={() => { setPeek(undefined); openPlace({ view: 'work', id: peekTask.id }); }}
-          send={(message, onAdmission, acceptResult) => {
+          discuss={() => {
+            state.draft = appendComposerDraft(state.draft, workDraftLink(peekTask.title, peekTask.id, { kind: 'continue' }));
+            state.changed();
+            setPeek(undefined);
+            requestAnimationFrame(() => composer.current?.focus());
+          }} accept={(resultId, onAdmission) => {
             releaseAnchor();
             scrollLock.current = true;
-            void runtime.send(`${workDraftLink(peekTask.title, peekTask.id, acceptResult ? { kind: 'accept', value: acceptResult } : { kind: 'continue' })} ${message}`, [], { preserveComposer: true, onAdmission });
+            void runtime.send(`${workDraftLink(peekTask.title, peekTask.id, { kind: 'accept', value: resultId })} 我已核对这次交付，验收通过。`, [], { preserveComposer: true, onAdmission });
           }} />}
         {!toastHosted && <Toast message={connectionNotice} />}
         <ChatIndex items={visibleTimeline.map(item=>item.kind==='message' && hasAttachmentMessage(item) ? {...item,text:originalMessageText(item) || '附件消息'} : item)} container={messages} elements={messageElements} scrollLock={scrollLock} clearAnchor={releaseAnchor} highlight={setHighlighted} />

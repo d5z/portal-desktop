@@ -1,0 +1,202 @@
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
+import { WorkChoiceList, WorkPopover, type WorkChoice } from './work-picker';
+import styles from './work-properties.module.scss';
+
+export interface PropertyActions {
+  busy: boolean;
+  cancel: () => void;
+  save: (write: () => Promise<unknown>, keepOpen?: boolean) => void;
+}
+
+export interface WorkProperty {
+  id: string;
+  label: string;
+  icon: WorkIconName;
+  value?: string;
+  count?: number;
+  hint?: string;
+  overdue?: boolean;
+  popoverWidth?: number;
+  editor?: (actions: PropertyActions) => ReactNode;
+}
+
+const relationFields = new Set(['projectId', 'parentId', 'goals', 'goalId', 'tasks']);
+
+export function WorkProperties({ fields, label, className, compact = false, reserve = false, leading, trailing }: {
+  fields: readonly WorkProperty[]; label: string; className?: string; compact?: boolean;
+  reserve?: boolean; leading?: ReactNode; trailing?: ReactNode;
+}) {
+  const popover = useId();
+  const group = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [editor, setEditor] = useState<WorkProperty | 'add'>('add');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const values = fields.filter(field => field.value);
+  const available = compact ? [] : fields.filter(field => !field.value && field.editor);
+  const visible = reserve ? fields : values;
+  const relation = editor !== 'add' && relationFields.has(editor.id);
+  if (!open && !visible.length && !available.length && !leading && !trailing) return null;
+
+  const fallbackFocus = () => add.current || group.current?.querySelector<HTMLButtonElement>('button')
+    || group.current?.closest('li')?.querySelector<HTMLButtonElement>('[data-work-item]') || null;
+  const cancel = () => {
+    const panel = document.getElementById(popover);
+    if (!panel?.matches(':popover-open')) return;
+    panel.hidePopover();
+    (opener.current?.isConnected ? opener.current : fallbackFocus())?.focus({ preventScroll: true });
+  };
+  async function save(write: () => Promise<unknown>, keepOpen = false) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await write();
+      if (!keepOpen) cancel();
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return <div ref={group} role="group" aria-label={label} className={[styles.properties, className].filter(Boolean).join(' ')} data-compact={compact || undefined}>
+    {leading}
+    {visible.map(field => {
+      if (!field.value) return <span key={field.id} data-work-property={field.id} data-empty="" aria-hidden="true" />;
+      const title = `${field.label} · ${field.hint || field.value}`;
+      const content = <><PropertyIcon name={field.icon} /><span>{field.value}</span>{!!field.count && <small>+{field.count}</small>}</>;
+      return field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
+        data-work-property={field.id} data-overdue={field.overdue || undefined} title={title}
+        aria-description={field.hint || field.value}
+        aria-haspopup="dialog" aria-expanded={open && editor !== 'add' && editor.id === field.id} popoverTarget={popover}
+        onClick={event => { opener.current = event.currentTarget; setEditor(field); setError(''); }}>{content}</button>
+        : <span key={field.id} data-work-property={field.id} data-overdue={field.overdue || undefined} title={title} className={styles.property}>{content}</span>;
+    })}
+    {!!available.length && <button ref={add} className={`${styles.property} ${styles.add}`} type="button" aria-haspopup="dialog"
+      aria-expanded={open && opener.current === add.current} popoverTarget={popover} onClick={event => {
+        opener.current = event.currentTarget;
+        setEditor('add');
+        setError('');
+      }}><PropertyIcon name="add" /><span>添加属性</span></button>}
+    {trailing}
+    {!!(open || available.length || values.some(field => field.editor)) && <WorkPopover id={popover} label={editor === 'add' ? '添加属性' : editor.label}
+      className={relation ? `${styles.editor} ${styles.relationEditor}` : styles.editor}
+      width={relation ? 300 : editor === 'add' ? undefined : editor.popoverWidth} fallbackFocus={fallbackFocus} onOpenChange={setOpen}>
+      {open && (editor === 'add' ? <WorkChoiceList label="添加属性" drillDown
+        options={available.map(field => ({ value: field.id, label: field.label, icon: <PropertyIcon name={field.icon} /> }))}
+        onSelect={id => setEditor(available.find(field => field.id === id)!)} /> : editor.editor?.({ busy, cancel, save: (write, keepOpen) => void save(write, keepOpen) }))}
+      {open && error && <p className={styles.error} role="alert">{error}</p>}
+    </WorkPopover>}
+  </div>;
+}
+
+function PropertyIcon({ name }: { name: WorkIconName }) {
+  return <WorkIcon name={name} width="14" height="14" />;
+}
+
+export function PropertyButtons({ actions, changed }: { actions: PropertyActions; changed: boolean }) {
+  return <div className={styles.actions}>
+    <button type="button" disabled={actions.busy} onClick={actions.cancel}>取消</button>
+    <button type="submit" disabled={!changed || actions.busy}>{actions.busy ? '正在保存…' : '保存'}</button>
+  </div>;
+}
+
+export function WorkPropertySelect({ label, choices, value, search, context, actions, onSave }: {
+  label: string; choices: readonly WorkChoice[]; value: string; search?: string; context?: string;
+  actions: PropertyActions; onSave: (value: string) => Promise<unknown>;
+}) {
+  const [selection, setSelection] = useState(value);
+  return <form onSubmit={event => { event.preventDefault(); if (selection !== value) actions.save(() => onSave(selection)); }}>
+    {context && <p className={styles.context}>{context}</p>}
+    <WorkChoiceList label={label} options={choices} searchLabel={search} selected={[selection]} busy={actions.busy} onSelect={setSelection} />
+    <PropertyButtons actions={actions} changed={selection !== value} />
+  </form>;
+}
+
+const firstDate = '0001-01-01';
+const lastDate = '9999-12-31';
+const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+const monthLabel = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', timeZone: 'UTC' });
+
+export function WorkDateProperty({ label, value, actions, onSave }: {
+  label: string; value: string; actions: PropertyActions; onSave: (value: string) => Promise<unknown>;
+}) {
+  const local = new Date();
+  const today = [local.getFullYear(), local.getMonth() + 1, local.getDate()].map((part, i) => String(part).padStart(i ? 2 : 4, '0')).join('-');
+  const [date, setDate] = useState(value);
+  const [cursor, setCursor] = useState(value || today);
+  const calendar = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    calendar.current?.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
+  }, [cursor]);
+  const active = new Date(cursor);
+  const month = new Date(cursor.slice(0, 7) + '-01');
+  const yearMonth = cursor.slice(0, 7);
+  const start = new Date(month);
+  start.setUTCDate(1 - month.getUTCDay());
+
+  function select(value: string) {
+    setDate(value);
+    if (value) setCursor(value);
+  }
+  function moveMonth(from: Date, offset: number) {
+    const target = new Date(from);
+    target.setUTCDate(1);
+    target.setUTCMonth(target.getUTCMonth() + offset + 1, 0);
+    target.setUTCDate(Math.min(from.getUTCDate(), target.getUTCDate()));
+    return target;
+  }
+  function navigate(event: KeyboardEvent<HTMLButtonElement>) {
+    const day = new Date(event.currentTarget.value);
+    const key = event.key;
+    const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -day.getUTCDay(), End: 6 - day.getUTCDay() }[key];
+    if (offset === undefined && key !== 'PageUp' && key !== 'PageDown') return;
+    event.preventDefault();
+    if (offset !== undefined) day.setUTCDate(day.getUTCDate() + offset);
+    const next = (offset === undefined ? moveMonth(day, key === 'PageUp' ? -1 : 1) : day).toISOString();
+    if (next.length !== 24 || next.slice(0, 10) < firstDate || next.slice(0, 10) === cursor) return;
+    moveFocus.current = true;
+    setCursor(next.slice(0, 10));
+  }
+  return <form onSubmit={event => { event.preventDefault(); if (date !== value) actions.save(() => onSave(date)); }}>
+    <div className={styles.date} aria-label={label}>
+      <div className={styles.dateHeader}>
+        <button type="button" aria-label="上一月" disabled={actions.busy || yearMonth === '0001-01'}
+          onClick={() => setCursor(moveMonth(active, -1).toISOString().slice(0, 10))}><WorkIcon name="chevron-left" width="14" height="14" /></button>
+        <span aria-live="polite">{monthLabel.format(month)}</span>
+        <button type="button" aria-label="下一月" disabled={actions.busy || yearMonth === '9999-12'}
+          onClick={() => setCursor(moveMonth(active, 1).toISOString().slice(0, 10))}><WorkIcon name="chevron-right" width="14" height="14" /></button>
+      </div>
+      <div ref={calendar} className={styles.calendar} role="group" aria-label={monthLabel.format(month)}>
+        {weekdays.map(day => <span key={day} aria-label={`星期${day}`}>{day}</span>)}
+        {Array.from({ length: 42 }, (_, index) => {
+          const day = new Date(start);
+          day.setUTCDate(start.getUTCDate() + index);
+          const iso = day.toISOString();
+          const value = iso.slice(0, 10);
+          return <button key={iso} type="button" value={value} tabIndex={value === cursor ? 0 : -1} aria-label={value}
+            aria-current={value === today ? 'date' : undefined} aria-pressed={date === value} data-outside={!value.startsWith(yearMonth) || undefined}
+            disabled={actions.busy || iso.length !== 24 || value < firstDate}
+            onKeyDown={navigate} onClick={() => {
+              moveFocus.current = value !== cursor;
+              select(value);
+            }}>{day.getUTCDate()}</button>;
+        })}
+      </div>
+      <div className={styles.dateTools}>
+        <button type="button" disabled={actions.busy} onClick={() => select(today)}><WorkIcon name="calendar" width="14" height="14" />今天</button>
+        <button type="button" disabled={!date || actions.busy} onClick={() => select('')}>清除</button>
+        <input aria-label={label} type="date" autoFocus min={firstDate} max={lastDate} value={date} disabled={actions.busy} onChange={event => {
+          const input = event.currentTarget;
+          setDate(input.value);
+          if (input.value && input.validity.valid) setCursor(input.value);
+        }} />
+      </div>
+    </div>
+    <PropertyButtons actions={actions} changed={date !== value} />
+  </form>;
+}

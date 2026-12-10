@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { workStatusSummary, type WorkAssignee, type WorkItem } from '../../../shared/work';
-import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
+import { validTownIdentity } from '../../../shared/town-identity';
+import { readWorkContacts } from '../models/work';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { Dialog } from '../../shared/components/dialog';
+import { WorkButton } from './work-button';
 import styles from './work.module.scss';
 
 const messageLimit = 15000;
@@ -22,13 +24,8 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    void fetch('beings://desktop/api/contacts', { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error('无法读取通讯录。');
-      const { entries } = await response.json() as { entries?: { town_id?: unknown; display_name?: unknown; display?: unknown }[] };
-      if (!Array.isArray(entries)) throw new Error('通讯录格式错误。');
-      setContacts(entries.flatMap(({ town_id, display_name, display }) =>
-        validTownIdentity(town_id) && town_id.startsWith('t_')
-          ? [{ townId: town_id, display: townDisplayName(display_name || display, town_id) }] : []));
+    void readWorkContacts(controller.signal).then(contacts => {
+      setContacts(contacts);
       setDirectoryStatus('');
     }).catch(() => { if (!controller.signal.aborted) setDirectoryStatus('通讯录暂不可用，可输入完整 Town ID。'); });
     return () => controller.abort();
@@ -84,8 +81,8 @@ export function WorkStatusShareDialog({ item, self, close, prepare }: {
       <footer className="dialog-footer">
         {error && <p className={styles.itemError} role="alert">{error}</p>}
         <div className={styles.itemActions}>
-          <button type="button" className={styles.secondaryButton} disabled={busy} onClick={close}>取消</button>
-          <button className={styles.primaryButton} type="submit" disabled={busy || !canPrepare}>{busy ? '正在准备…' : '准备私信'}</button>
+          <WorkButton variant="secondary" disabled={busy} onClick={close}>取消</WorkButton>
+          <WorkButton variant="primary" type="submit" icon="mail" pending={busy} disabled={!canPrepare}>准备私信</WorkButton>
         </div>
       </footer>
     </form>

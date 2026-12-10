@@ -339,14 +339,38 @@
 .planRows {
   padding: 0;
   margin: 0;
-  border: 1px solid var(--border, var(--line));
-  border-radius: var(--radius-sm);
   list-style: none;
   > li {
     display: flex;
-    align-items: center;
-    padding-inline: 10px 3px;
-    gap: 6px;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .planSelection {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+  }
+  .planSelection input {
+    flex: none;
+    inline-size: 14px;
+    block-size: 14px;
+    margin: 0;
+    appearance: auto;
+    accent-color: var(--accent);
+    background: none;
+
+    &::before {
+      content: none;
+    }
+  }
+  > li > small {
+    align-self: start;
+    min-inline-size: 24px;
+    padding-block: 3px;
+    line-height: 22px;
   }
   > li + li {
     border-top: 1px solid var(--border, var(--line));
@@ -355,9 +379,11 @@
     display: flex;
     flex: 1;
     min-width: 0;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
-    min-height: 36px;
+    min-height: 28px;
+    padding: 3px 0;
+    line-height: 22px;
     text-align: left;
   }
   > li > button > span {
@@ -372,6 +398,7 @@
   }
   > li > button > svg {
     flex: none;
+    margin-block-start: 4px;
     color: var(--text-muted, var(--secondary));
   }
 }
@@ -380,15 +407,24 @@
   margin-block: var(--space-lg);
 }
 .plan[data-inline='true'] {
-  --inline-plan-radius: var(--radius-lg);
-
   width: 100%;
   box-sizing: border-box;
   container-type: inline-size;
   border: 1px solid var(--border);
-  border-radius: var(--inline-plan-radius);
-  padding: 16px clamp(12px, 2.5%, 20px) 0;
-  background: var(--bg);
+  border-radius: 8px;
+  padding: 12px;
+  gap: 8px;
+  background: transparent;
+  font-size: 13px;
+  line-height: 20px;
+
+  > h3,
+  .goalPlanHeader h3,
+  .overviewHead h3 {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
 
   > .planBody {
     gap: 12px;
@@ -415,8 +451,7 @@
     }
   }
   .planBody > section {
-    border-top: 1px solid var(--border);
-    padding-top: 4px;
+    padding-top: 0;
   }
   .questionNext button:enabled {
     color: var(--text);
@@ -430,21 +465,53 @@
     }
   }
   > footer {
-    margin-inline: calc(-1 * clamp(12px, 2.5%, 20px));
-    padding-inline: clamp(12px, 2.5%, 20px);
-    border-end-start-radius: calc(var(--inline-plan-radius) - 1px);
-    border-end-end-radius: calc(var(--inline-plan-radius) - 1px);
-    background: var(--bg-soft, var(--surface));
+    margin-block-start: 4px;
+    padding: 0;
+    border: 0;
+    gap: 6px;
+
+    > label,
+    > small {
+      font-size: 12px;
+      line-height: 18px;
+    }
+
+    > button {
+      min-height: 30px;
+      padding-block: 0;
+      border-radius: 6px;
+    }
   }
   .planRows {
-    border: 0;
-    border-radius: 0;
+    display: grid;
+    gap: 2px;
+
     > li {
       flex-wrap: wrap;
-      padding-inline: 2px;
+      align-items: center;
+      min-height: 32px;
+      gap: 2px;
+      padding-inline: 8px;
+      border: 0;
+      border-radius: 6px;
+
+      &:focus-within,
+      &:hover {
+        background: var(--hover-overlay);
+      }
     }
+
     > li > button {
-      min-height: 38px;
+      min-height: 32px;
+      gap: 6px;
+      padding: 3px 0;
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    small {
+      font-size: 12px;
+      line-height: 18px;
     }
   }
   .planBody > details {
@@ -544,12 +611,6 @@
 }
 .plan[data-goal-brief] {
   width: min(440px, 100%);
-  padding-inline: 16px;
-
-  > footer {
-    margin-inline: -16px;
-    padding-inline: 16px;
-  }
 }
 .goalPlanHeader {
   display: flex;
@@ -572,7 +633,6 @@
     align-items: center;
     gap: 5px;
     min-height: 28px;
-    border: 1px solid var(--border, var(--line));
     font-size: var(--font-xs);
   }
 }
@@ -955,41 +1015,48 @@
 }
 
 .preview {
-  width: min(600px, calc(100% - 24px));
-  max-height: calc(100% - 32px);
+  width: min(480px, calc(100% - 16px));
+  max-height: min(640px, calc(100dvh - 32px));
   box-sizing: border-box;
-  overflow: auto;
+  overflow: hidden;
   margin: auto;
-  padding: clamp(12px, 4vw, 24px);
+  padding: 20px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: 16px;
   background: var(--bg);
   color: var(--text);
   text-align: start;
   overflow-wrap: anywhere;
-  line-height: 1.5;
-  box-shadow: 0 12px 40px #0002;
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow: 0 20px 56px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 48%));
+
   &::backdrop {
     background: var(--scrim-subtle);
   }
+
   &[open] {
-    display: grid;
-    align-content: start;
-    gap: 14px;
+    display: flex;
+    flex-direction: column;
   }
 }
 
 .previewHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  flex: none;
+  grid-template-columns: 18px minmax(0, 1fr) 28px 28px;
+  align-items: start;
+  gap: 6px;
+
+  > svg {
+    margin-top: 5px;
+    color: var(--text-dim);
+  }
+
   > button {
     display: grid;
-    flex-shrink: 0;
-    box-sizing: border-box;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     place-items: center;
   }
@@ -997,40 +1064,53 @@
 
 .previewIdentity {
   display: grid;
-  justify-items: start;
   min-width: 0;
-  gap: 4px;
+  gap: 6px;
+
   h2 {
     margin: 0;
-    font-size: var(--font-heading);
-    line-height: 1.25;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 28px;
+    letter-spacing: normal;
   }
 }
 
 .previewMeta {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 12px;
+  gap: 4px 10px;
   color: var(--text-muted);
-  font-size: var(--font-sm);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.previewBody {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  min-height: 0;
+  margin-top: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.previewDescription {
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 .previewLabel {
   margin: 0;
-  font-size: var(--font-sm);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
 }
 
 .previewReview {
   display: grid;
   min-width: 0;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  > button {
-    justify-self: start;
-  }
+  gap: 6px;
 }
 
 .previewDetails {
@@ -1103,53 +1183,57 @@
   font-size: var(--font-sm);
 }
 
-.followUp {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  label {
-    display: grid;
-    gap: 6px;
-    font-size: var(--font-sm);
-    font-weight: 600;
-  }
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    margin: 0;
-    padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-compact);
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
-    font-weight: 400;
-    resize: vertical;
-  }
-}
-
 .previewActions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  margin-top: 16px;
+
+  [role='alert'] {
+    margin-inline-end: auto;
+    color: var(--red);
+    font-size: 12px;
+  }
 }
 
 .previewButton {
-  padding: 6px 9px;
+  min-height: 30px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-compact);
-  background: var(--bg-soft);
+  border-radius: 6px;
+  background: transparent;
   color: var(--text);
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--hover-overlay);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-border);
+    outline-offset: 2px;
+  }
+
   &:disabled {
     opacity: 0.5;
     cursor: default;
   }
 }
 
-.previewButton.sendFollowUp {
+.previewHeader .previewButton {
+  min-height: 28px;
+}
+
+.previewButton.previewPrimary {
   background: var(--text);
   color: var(--bg);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--text), var(--bg) 10%);
+  }
 }

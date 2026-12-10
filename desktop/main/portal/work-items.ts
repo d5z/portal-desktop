@@ -1,3 +1,4 @@
+import { workGoalId } from '../../shared/work-location';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -210,6 +211,24 @@ export class WorkItems {
       return created;
     });
   }
+  linkGoal(endpoint: string, id: string, goalId: unknown, add: boolean) {
+    if (typeof goalId !== 'string' || !workGoalId.test(goalId)) throw new AgentError('请选择有效的目标。', 400);
+    return this.update(endpoint, data => {
+      const item = data.items.find(record => record.id === id);
+      if (!item) throw new AgentError('任务不存在。', 404);
+      if (!data.goals?.some(goal => goal.id === goalId)) throw new AgentError('目标不存在或不属于当前 Being。', 404);
+      const links = new Set(item.goalIds);
+      const changed = add ? !links.has(goalId) : links.has(goalId);
+      if (changed) {
+        if (add) links.add(goalId);
+        else links.delete(goalId);
+        item.goalIds = [...links];
+        item.updatedAt = Date.now();
+      }
+      return { id, goalIds: item.goalIds || [] };
+    });
+  }
+
   create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource']) {
     return this.update(endpoint, data => {
       if (data.removedProjects?.some(project => project.id === fields.projectId))

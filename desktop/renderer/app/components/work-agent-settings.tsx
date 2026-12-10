@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WorkAgentConnection } from '../../../shared/work-executor';
-import { Icon } from '../../shared/icons/icon';
+import { WorkIcon } from '../../shared/icons/work-icon';
 import { SettingsItem } from '../../shared/components/settings-surface';
 import type { AppModel } from '../models/app';
 import { WorkExecutorMark } from './work-executor-mark';
@@ -63,7 +63,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     <div className={styles.toolbar}>
       <h3>本机执行器</h3>
       <button type="button" disabled={busy} onClick={() => { setNotice(undefined); setChecking(true); setRevision(value => value + 1); }}>
-        <Icon name="lucide-refresh-cw" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <WorkIcon name="refresh" width="14" height="14" />
         {checking ? '正在诊断…' : '重新诊断'}
       </button>
     </div>

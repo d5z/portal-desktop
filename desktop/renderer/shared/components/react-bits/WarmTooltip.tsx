@@ -38,6 +38,7 @@ export type WarmTooltipSize = 'sm' | 'md' | 'lg';
 export interface WarmTooltipGroupProps {
   delay?: number;
   warmWindow?: number;
+  closeDuration?: number;
   travel?: number;
   lean?: number;
   onWarmChange?: (warm: boolean) => void;
@@ -193,7 +194,7 @@ const LAYER: Variants = {
 export const WarmTooltipGroupContext = createContext<GroupApi | null>(null);
 
 export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGroupProps>(function WarmTooltipGroup(
-  { delay = 400, warmWindow = 300, travel = 320, lean = 0, onWarmChange, tooltipClassName, children },
+  { delay = 400, warmWindow = 300, travel = 320, lean = 0, closeDuration, onWarmChange, tooltipClassName, children },
   ref
 ) {
   const reduce = useReducedMotion();
@@ -314,7 +315,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
       finishClose();
       return;
     }
-    const closeMs = Math.round(c.popDuration * 0.8);
+    const closeMs = reduce ? 0 : closeDuration ?? Math.round(c.popDuration * 0.8);
     animate(presence, 0, { duration: closeMs / 1000, ease: EASE_OUT });
     st.current.closeTimer = setTimeout(finishClose, closeMs);
   };
@@ -464,6 +465,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
                         if (el) textRef.current = el;
                       }}
                       className="warm-tooltip__text"
+                      data-warm-tooltip-text=""
                     >
                       {current.content}
                       {current.shortcut ? <kbd className="warm-tooltip__kbd">{current.shortcut}</kbd> : null}

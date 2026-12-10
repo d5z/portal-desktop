@@ -1,6 +1,6 @@
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { definitions } from "../../town/models/town";
 import { NavigationControls } from "../../shared/components/navigation-controls";
 
@@ -35,8 +35,8 @@ export function PlaceHeading({ view, title, actions, navigate, onBack, onForward
 }
 
 /** Shared by place panels and the cloud computer. */
-export function SplitChatToggle({ expanded, onToggle, icon = 'split-panel' }: { expanded: boolean; onToggle: () => void; icon?: 'split-panel' | 'rail-chat' }) {
+export function SplitChatToggle({ expanded, onToggle, icon = 'split-panel' }: { expanded: boolean; onToggle: () => void; icon?: 'split-panel' | 'rail-chat' | ReactElement }) {
   return <IconButton id="toggle-split-chat" className="split-chat-toggle" label={expanded ? "收起对话" : "展开对话"} aria-expanded={expanded} aria-controls="chat-view" onClick={onToggle}>
-    <Icon name={icon} />
+    {typeof icon === 'string' ? <Icon name={icon} /> : icon}
   </IconButton>;
 }

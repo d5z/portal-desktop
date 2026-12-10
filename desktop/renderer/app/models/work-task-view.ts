@@ -1,0 +1,239 @@
+import type { WorkProject } from '../../../shared/types';
+import { workPriorities, workStages, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkStage } from '../../../shared/work';
+
+export type WorkTaskLayout = 'list' | 'board';
+export const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];
+
+export const taskFilterLabels = {
+  projectId: '项目', stage: '阶段', lifecycle: '生命周期', priority: '优先级', labels: '标签', assignee: '负责人', dueDate: '截止日',
+} as const;
+export type TaskFilterField = keyof typeof taskFilterLabels;
+export type TaskFilters = Partial<Record<TaskFilterField, string[]>>;
+export type TaskOption = { value: string; label: string; detail?: string };
+export type TaskFilterOptions = Record<TaskFilterField, TaskOption[]>;
+
+export const taskGroupLabels = {
+  auto: '默认', stage: '阶段', project: '项目', priority: '优先级', labels: '标签', dueDate: '截止日', none: '无分组',
+} as const;
+export type TaskGrouping = Exclude<keyof typeof taskGroupLabels, 'auto'>;
+
+export type TaskGroup = {
+  id: string;
+  title: string;
+  rows: WorkItem[];
+  order?: WorkOrderGroup;
+  create?: Partial<WorkItemFields>;
+  project?: WorkProject;
+  stage?: WorkStage;
+};
+export const taskSortLabels = { manual: '手动顺序', updated: '最近更新', title: '任务名称', priority: '优先级', dueDate: '截止日' } as const;
+export const taskDisplayLabels = { project: '项目', execution: '执行信息', priority: '优先级', dueDate: '截止日', assignee: '负责人', labels: '标签' } as const;
+export type TaskDisplayField = keyof typeof taskDisplayLabels;
+export interface TaskDisplay {
+  layout: WorkTaskLayout;
+  group: keyof typeof taskGroupLabels;
+  sort: keyof typeof taskSortLabels;
+  direction?: 'asc' | 'desc';
+  showDone?: boolean;
+  showCancelled?: boolean;
+  showEmptyGroups?: boolean;
+  fields: Partial<Record<TaskDisplayField, boolean>>;
+}
+
+export interface TaskViewState {
+  search: string;
+  filters: TaskFilters;
+  display: TaskDisplay;
+}
+
+export interface SavedTaskView {
+  name: string;
+  projectId: string;
+  settings: TaskViewState;
+}
+
+export const defaultTaskView: TaskViewState = {
+  search: '', filters: {}, display: { layout: 'list', group: 'auto', sort: 'manual', showDone: false, showCancelled: false, fields: {} },
+};
+
+export function readSavedTaskViews(value: unknown): SavedTaskView[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(view => {
+    if (typeof view?.name !== 'string' || typeof view.projectId !== 'string') return [];
+    if (view.settings) return [{ name: view.name, projectId: view.projectId, settings: view.settings }];
+    // Older clients stored one value per field and a separate project scope.
+    const filters: TaskFilters = {};
+    if (view.stage && Object.hasOwn(workStages, view.stage)) filters.stage = [view.stage];
+    if (view.priority && Object.hasOwn(workPriorities, view.priority)) filters.priority = [view.priority];
+    return [{
+      name: view.name, projectId: view.projectId,
+      settings: { search: typeof view.query === 'string' ? view.query : '', filters,
+        display: { ...defaultTaskView.display, showDone: true, showCancelled: true, layout: view.layout === 'board' ? 'board' : 'list' } },
+    }];
+  });
+}
+
+export function sameTaskView(current: TaskViewState, saved: TaskViewState) {
+  const filterFields = Object.keys(taskFilterLabels) as TaskFilterField[];
+  const fields = Object.keys(taskDisplayLabels) as TaskDisplayField[];
+  const a = current.display;
+  const b = saved.display;
+  return current.search === saved.search &&
+    filterFields.every(field => JSON.stringify([...(current.filters[field] || [])].sort()) ===
+      JSON.stringify([...(saved.filters[field] || [])].sort())) &&
+    a.layout === b.layout && a.group === b.group && a.sort === b.sort && a.direction === b.direction &&
+    a.showDone === b.showDone && a.showCancelled === b.showCancelled && a.showEmptyGroups === b.showEmptyGroups &&
+    fields.every(field => a.fields[field] === b.fields[field]);
+}
+
+export function taskViewPresentation(display: TaskDisplay, scope: string, filtering: boolean) {
+  const board = display.layout === 'board';
+  const grouping: TaskGrouping = display.group === 'auto' ? (board || scope ? 'stage' : 'project') : display.group;
+  return { grouping, showEmptyGroups: display.showEmptyGroups ?? (board && !filtering) };
+}
+
+export const taskProjectId = (row: WorkItem) => row.projectId || 'unassigned';
+const lifecycleLabels = { active: '未完成', done: '已完成', cancelled: '已取消' };
+const lifecycle = (stage: WorkStage) => stage === 'done' || stage === 'cancelled' ? stage : 'active';
+const includes = (values: string[] | undefined, value: string) => !values?.length || values.includes(value);
+const priorityOrder: WorkItem['priority'][] = ['urgent', 'high', 'medium', 'low', 'none'];
+
+function distinguish(options: TaskOption[]) {
+  const counts = new Map<string, number>();
+  for (const option of options) counts.set(option.label, (counts.get(option.label) || 0) + 1);
+  return options.map(option => counts.get(option.label) === 1 ? { value: option.value, label: option.label } : option);
+}
+
+export function taskProjectOptions(projects: readonly WorkProject[]) {
+  return distinguish(projects.map(({ id, name, directory }) => ({
+    value: id, label: name, detail: directory || id.slice(-8),
+  })));
+}
+
+export function taskFilterOptions(rows: readonly WorkItem[], projects: readonly WorkProject[], scope: string): TaskFilterOptions {
+  const knownProjects = new Set(projects.map(project => project.id));
+  const unknownProjects = [...new Set(rows.map(taskProjectId))].filter(id => id !== 'unassigned' && !knownProjects.has(id));
+  const labels = [...new Set(rows.flatMap(row => row.labels))].sort((a, b) => a.localeCompare(b));
+  const assignees = new Map(rows.flatMap(row => row.assignee ? [[row.assignee.townId, row.assignee.display || row.assignee.townId] as const] : []));
+  const dates = [...new Set(rows.map(row => row.dueDate).filter(Boolean))].sort();
+  return {
+    projectId: scope ? [] : [{ value: 'unassigned', label: '无项目' }, ...taskProjectOptions(projects),
+      ...unknownProjects.map(value => ({ value, label: '未同步项目', detail: value.slice(-8) }))],
+    stage: taskListStages.map(value => ({ value, label: workStages[value] })),
+    lifecycle: Object.entries(lifecycleLabels).map(([value, label]) => ({ value, label })),
+    priority: priorityOrder.map(value => ({ value, label: workPriorities[value] })),
+    labels: [{ value: '', label: '无标签' }, ...labels.map(value => ({ value, label: value }))],
+    assignee: [{ value: '', label: '无负责人' },
+      ...distinguish([...assignees].map(([value, label]) => ({ value, label, detail: value })))],
+    dueDate: [{ value: '', label: '无截止日' }, ...dates.map(value => ({ value, label: value }))],
+  };
+}
+
+export function taskStageMatches(stage: WorkStage, filters: TaskFilters) {
+  return includes(filters.stage, stage) && includes(filters.lifecycle, lifecycle(stage));
+}
+
+export function matchTaskView(rows: readonly WorkItem[], { search, filters }: TaskViewState) {
+  const needle = search.trim().toLocaleLowerCase();
+  return rows.filter(row => (!needle || [row.title, row.description, ...row.labels].some(value => value.toLocaleLowerCase().includes(needle))) &&
+    includes(filters.projectId, taskProjectId(row)) &&
+    taskStageMatches(row.stage, filters) &&
+    includes(filters.priority, row.priority) &&
+    includes(filters.assignee, row.assignee?.townId || '') &&
+    includes(filters.dueDate, row.dueDate) &&
+    (!filters.labels?.length || filters.labels.some(label => label ? row.labels.includes(label) : !row.labels.length)));
+}
+
+export function taskStageVisible(stage: WorkStage, display: TaskDisplay) {
+  return (stage !== 'done' || display.showDone !== false) && (stage !== 'cancelled' || display.showCancelled !== false);
+}
+
+export function orderTaskView(rows: WorkItem[], sort: TaskDisplay['sort'], direction?: TaskDisplay['direction']) {
+  if (sort === 'manual') return rows;
+  const multiplier = (direction ?? (sort === 'updated' ? 'desc' : 'asc')) === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    switch (sort) {
+      case 'updated': return multiplier * (a.updatedAt - b.updatedAt);
+      case 'title': return multiplier * a.title.localeCompare(b.title);
+      case 'priority': return multiplier * (priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority));
+      case 'dueDate':
+        if (!a.dueDate || !b.dueDate) return Number(!a.dueDate) - Number(!b.dueDate);
+        return multiplier * a.dueDate.localeCompare(b.dueDate);
+    }
+  });
+}
+
+export function changeTaskFilter(filters: TaskFilters, field: TaskFilterField, before: string | undefined, after: string | undefined) {
+  const values = (filters[field] || []).filter(value => value !== before);
+  if (after !== undefined && !values.includes(after)) values.push(after);
+  const next = { ...filters };
+  if (values.length) next[field] = values;
+  else delete next[field];
+  return next;
+}
+
+export function showTaskField(display: TaskDisplay, field: TaskDisplayField, hasProjectContext: boolean) {
+  return display.fields[field] ?? (field === 'execution' || (field === 'project' && !hasProjectContext));
+}
+
+const canStartInStage = (stage: WorkStage) => stage === 'todo' || stage === 'backlog' || stage === 'in_progress';
+
+export function taskGroups(rows: WorkItem[], grouping: TaskGrouping, projects: readonly WorkProject[], options: TaskFilterOptions,
+  scope: string, filters: TaskFilters, display: TaskDisplay): TaskGroup[] {
+  if (grouping === 'none') return [{ id: 'all', title: '', rows, order: scope ? { field: 'projectId', value: scope === 'unassigned' ? '' : scope } : undefined }];
+  const byValue = new Map<string, WorkItem[]>();
+  for (const row of rows) {
+    const values = grouping === 'labels' ? row.labels.length ? row.labels : [''] : [grouping === 'project' ? taskProjectId(row) : row[grouping]];
+    for (const value of new Set(values)) {
+      let group = byValue.get(value);
+      if (!group) { group = []; byValue.set(value, group); }
+      group.push(row);
+    }
+  }
+  if (grouping === 'stage') return taskListStages.filter(stage => taskStageMatches(stage, filters) &&
+      (byValue.has(stage) || taskStageVisible(stage, display)))
+    .map(stage => ({ id: stage, title: workStages[stage], stage, rows: byValue.get(stage) ?? [],
+      order: { field: 'stage', value: stage }, create: canStartInStage(stage) ? { stage } : undefined }));
+  if (grouping === 'project') {
+    const destinations = scope ? [scope] : ['unassigned', ...projects.map(project => project.id), ...byValue.keys()];
+    return [...new Set(destinations)].filter(id => includes(filters.projectId, id)).map(id => {
+      const project = projects.find(candidate => candidate.id === id);
+      const projectId = id === 'unassigned' ? '' : id;
+      return { id, title: project?.name || (projectId ? '未同步项目' : '未分配项目'), rows: byValue.get(id) ?? [], project,
+        order: { field: 'projectId', value: projectId }, create: project || !projectId ? { projectId } : undefined };
+    });
+  }
+  const candidates = options[grouping].filter(option => byValue.has(option.value) || includes(filters[grouping], option.value));
+  return candidates.map(({ value, label }) => {
+    const metadata = { id: value, title: grouping === 'priority' ? value === 'none' ? '无优先级' : label + '优先级' : label, rows: byValue.get(value) ?? [] };
+    if (grouping === 'labels') return { ...metadata, create: { labels: value ? [value] : [] } };
+    if (grouping === 'dueDate') return { ...metadata, order: { field: 'dueDate', value }, create: { dueDate: value } };
+    return { ...metadata, order: { field: 'priority', value }, create: { priority: value as WorkItem['priority'] } };
+  });
+}
+
+export function taskGroupChange(item: WorkItem, target: TaskGroup, items: readonly WorkItem[]): Partial<WorkItemFields> | undefined {
+  const order = target.order;
+  if (target.stage) {
+    return item.stage !== target.stage ? { stage: target.stage } : undefined;
+  }
+  if (target.create?.labels) {
+    const label = target.create.labels[0];
+    if (label && !item.labels.includes(label)) return { labels: [...item.labels, label] };
+    return;
+  }
+  if (!target.create || !order || item[order.field] === order.value) return;
+  if (order.field === 'projectId' && (item.parentId || item.workspace || item.runIds.length ||
+      item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused' ||
+      (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) ||
+      items.some(row => row.parentId === item.id))) return;
+  return target.create;
+}
+
+export function canSetTaskParent(item: WorkItem, parent: WorkItem, items: ReadonlyMap<string, WorkItem>) {
+  if (!parent.id.startsWith('work_') || item.projectId !== parent.projectId || item.parentId === parent.id) return false;
+  for (let ancestor: WorkItem | undefined = parent; ancestor; ancestor = items.get(ancestor.parentId)) {
+    if (ancestor.id === item.id) return false;
+  }
+  return true;
+}

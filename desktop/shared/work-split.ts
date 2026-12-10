@@ -26,6 +26,7 @@ export interface WorkSplitView extends Pick<WorkSplitRecord, 'id' | 'title' | 'b
 
 export interface WorkTaskOverview extends WorkSplitTarget {
   goalId?: string;
+  goalIds?: string[];
   sourceSceneId?: string;
   chatSource?: WorkItem['chatSource'];
   project?: string;

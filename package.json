@@ -150,6 +150,8 @@
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
     "@floating-ui/react": "0.27.20",
+    "@hugeicons/core-free-icons": "4.4.0",
+    "@hugeicons/react": "1.1.10",
     "@novnc/novnc": "1.5.0",
     "@radix-ui/react-collapsible": "1.2.1",
     "@radix-ui/react-radio-group": "1.5.1",

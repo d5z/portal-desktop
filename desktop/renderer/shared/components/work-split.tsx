@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { workCompletion, workStages } from '../../../shared/work';
 import type { SubmittedWorkSplit, WorkSplitTarget, WorkSplitView } from '../../../shared/work-split';
-import { Icon } from '../icons/icon';
+import { WorkIcon } from '../icons/work-icon';
 import styles from './work-plan.module.scss';
 
 function WorkSplitTasks({ targets, open }: { targets: WorkSplitTarget[]; open?: (id: string) => void }) {
@@ -29,7 +29,7 @@ export function WorkConfirmation({ split, fromProposal = false, onEdit }: { spli
   const single = parts.some((part, i) => i % 2 === 1 && part === '任务交付');
   const mode = parts.findIndex((part, i) => i % 2 === 1 && part === '执行方式');
   return <section data-work-confirmation={fromProposal ? undefined : ''} className={`content ${styles.confirmation}`} aria-label={fromProposal ? '已提交的方案' : single ? '任务确认记录' : '方案确认记录'}>
-    <header><Icon name="chat-check" width="16" height="16" /><span>{fromProposal ? '方案已提交' : '已确认方案'}</span>
+    <header><WorkIcon name="check" width="16" height="16" /><span>{fromProposal ? '方案已提交' : '已确认方案'}</span>
       {onEdit && <button type="button" onClick={onEdit}>编辑原草案</button>}
     </header>
     <h3>{split.title}</h3>

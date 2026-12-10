@@ -7,11 +7,373 @@
   padding-bottom: var(--space-md);
   border-bottom: 1px solid var(--work-divider);
   color: var(--text);
-  font-size: var(--font-body);
-  line-height: var(--lh-reading);
+  font-family: var(--work-reading-font);
+  font-size: var(--work-reading-size);
+  line-height: var(--work-reading-leading);
   overflow-wrap: anywhere;
 
   &:has(~ .fullResult[open]) {
     display: none;
+  }
+}
+
+.document {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.documentHeader {
+  --work-title-action-space: 22px;
+
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 10px;
+
+  > :is(.documentTitle, .documentEditor) {
+    grid-column: 2;
+  }
+
+  > .documentProperties {
+    grid-column: 1 / -1;
+  }
+
+  + :is(.documentBody, .documentEditor, .textAction) {
+    margin-block-start: 20px;
+  }
+}
+
+.documentHeader :is(.documentTitle, .documentEditor[data-field='title'] > textarea) {
+  font-size: var(--font-xl);
+  font-weight: 600;
+  line-height: 32px;
+  overflow-wrap: anywhere;
+}
+
+.documentHeader .documentTitle {
+  margin: 0;
+
+  > button {
+    display: flex;
+    inline-size: 100%;
+    min-block-size: 32px;
+    align-items: flex-start;
+    gap: var(--space-sm);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    overflow-wrap: anywhere;
+    text-align: start;
+    white-space: pre-wrap;
+
+    > span {
+      flex: 1;
+      min-inline-size: 0;
+    }
+  }
+
+  svg {
+    flex: none;
+    margin-block-start: 9px;
+    color: var(--secondary);
+    opacity: 0;
+  }
+
+  > button:is(:hover, :focus-visible) svg {
+    opacity: 1;
+  }
+}
+
+.documentHeader .completion {
+  --work-stage-mark-size: 20px;
+
+  inline-size: 28px;
+  block-size: 28px;
+  margin-block-start: 2px;
+}
+
+.documentActions {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+}
+
+.documentProperties {
+  > button {
+    min-block-size: 26px;
+    padding: 3px 6px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary);
+  }
+
+  > button:first-child {
+    padding-inline-start: 0;
+  }
+
+  > button[aria-label='任务状态'] {
+    min-block-size: 26px;
+    padding-block: 2px;
+  }
+
+  :is(span, time) {
+    overflow-wrap: anywhere;
+  }
+}
+
+.documentActions {
+  margin-block-start: 12px;
+}
+
+.dispatchReceipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+
+:is(.document, .executionSessionHead, .dispatchReceipt, .sessionDirectory) .textAction {
+  display: inline-flex;
+  min-block-size: 28px;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  padding: 3px 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  line-height: 18px;
+  text-align: start;
+
+  &:is(:hover, :focus-visible) {
+    color: var(--text);
+  }
+}
+
+.document > .textAction,
+.documentBody > .textAction {
+  margin-inline-start: -5px;
+}
+
+.documentBody {
+  display: grid;
+  min-inline-size: 0;
+  gap: 4px;
+}
+
+.documentText,
+.document .documentEditor[data-field='description'] > textarea {
+  color: var(--text);
+  font-family: var(--work-reading-font);
+  font-size: var(--work-reading-size);
+  font-weight: 400;
+  line-height: var(--work-reading-leading);
+}
+
+.documentText {
+  --chat-reading-text-size: var(--work-reading-size);
+  --chat-reading-line-height: var(--work-reading-leading);
+
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+
+  a {
+    color: var(--work-link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  :not(pre) > code {
+    line-height: normal;
+  }
+
+  img {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+}
+
+// These reading surfaces use the Task document rhythm with the shared Markdown renderer.
+:global(#work-item-details) .documentText {
+  > * {
+    margin-block: 0;
+  }
+
+  > * + * {
+    margin-block-start: var(--space-md);
+  }
+
+  :is(h1, h2, h3, h4, h5, h6) {
+    font-size: calc(var(--work-reading-size) + 1px);
+    font-weight: 600;
+    line-height: var(--work-reading-leading);
+  }
+}
+
+.documentEditor {
+  display: grid;
+  min-inline-size: 0;
+  gap: 6px;
+
+  &[data-field='title'] > textarea {
+    inline-size: calc(100% - var(--work-title-action-space));
+    min-block-size: 32px;
+    max-block-size: 52vh;
+    font-family: inherit;
+    field-sizing: content;
+    resize: none;
+  }
+}
+
+.document .documentEditor[data-field='description'] > textarea {
+  padding: 0;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--work-field-edge);
+}
+
+.documentEditorActions,
+.executionActions {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+
+  button {
+    font-size: var(--font-sm);
+    line-height: 18px;
+  }
+}
+
+.documentEditorActions {
+  justify-content: end;
+}
+
+.executionActions {
+  margin-block: 8px;
+
+  > label {
+    display: flex;
+    min-inline-size: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: 18px;
+  }
+
+  select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    min-height: 30px;
+    font-size: var(--font-sm);
+    line-height: 20px;
+  }
+}
+
+.executionActions > button {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+@container task-detail (max-width: 355px) {
+  .documentActions {
+    column-gap: 4px;
+  }
+}
+
+.executionSession {
+  padding-block: 4px;
+}
+
+.executionSessionHead {
+  display: grid;
+  min-block-size: 32px;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+
+  > svg {
+    margin-block-start: 3px;
+    align-self: start;
+  }
+
+  > div {
+    display: grid;
+    min-inline-size: 0;
+    grid-column: 2;
+  }
+
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-sm);
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  small {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+  }
+
+  button.textAction {
+    min-block-size: 26px;
+  }
+}
+
+.executionPreview {
+  margin: 5px 0 0;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.sessionDirectory {
+  margin-block-start: 4px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  summary {
+    inline-size: fit-content;
+    min-block-size: 26px;
+    align-content: center;
+    cursor: pointer;
+  }
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.advancedFacts > div {
+  grid-template-columns: minmax(5em, 7em) minmax(0, 1fr) auto;
+  min-height: 32px;
+  line-height: 20px;
+
+  dt {
+    font-size: var(--font-xs);
+    line-height: 18px;
   }
 }
