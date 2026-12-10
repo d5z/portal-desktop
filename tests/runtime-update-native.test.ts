@@ -18,7 +18,7 @@ import type { Settings } from '../desktop/shared/types';
 import { PortalSupervisor, portalConfig } from '../desktop/main/portal/supervisor';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
 
-vi.mock('electron', () => ({ app: { isPackaged: true }, net: { fetch: vi.fn() }, dialog: {} }));
+vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '1.0.1' }, net: { fetch: vi.fn() }, dialog: {} }));
 vi.mock('../desktop/main/chat/ready', () => ({ verifyBeingConnection: vi.fn() }));
 
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.platform !== 'darwin')
