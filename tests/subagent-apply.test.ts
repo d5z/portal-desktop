@@ -10,7 +10,7 @@ import { MutationQueue } from '../desktop/main/app/mutations';
 import { SettingsStore } from '../desktop/main/app/settings';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { ChatProxy } from '../desktop/main/chat/proxy';
-import { BackgroundPortal } from '../desktop/main/portal/background';
+import { BackgroundPortal, type Command } from '../desktop/main/portal/background';
 import { createPortalController } from '../desktop/main/portal/controller';
 import { PortalSupervisor } from '../desktop/main/portal/supervisor';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
@@ -26,7 +26,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function fixture(contents?: string, installed = false) {
+async function fixture(contents?: string, installed = false, run?: Command) {
   probe.mockReset().mockResolvedValue(undefined);
   const directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-apply-'));
   const file = installed ? path.join(directory, 'portal-service', 'previous', 'portal.toml') : path.join(directory, 'desktop-portal.toml');
@@ -34,14 +34,16 @@ async function fixture(contents?: string, installed = false) {
   if (contents !== undefined) await writeFile(file, contents);
   const errorLog = new ClientErrorLog(directory);
   cleanups.push(async () => { await errorLog.flush(); await rm(directory, { recursive: true, force: true }); });
+  const binary = run ? path.join(directory, 'fixture-engine') : '/unused/portal';
+  if (run) await writeFile(binary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   const store = new SettingsStore(directory, {
     isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value), decryptString: value => value.toString(),
-  }, '/unused/portal');
+  }, binary);
   store.connection = parseConnection('https://example.org/alice/?token=alice-token');
   await store.save({ ...store.settings, workspace: directory, backgroundEnabled: false,
     ...(contents !== undefined ? { portalConfigPath: file } : {}) });
   const portal = new PortalSupervisor(directory);
-  const background = new BackgroundPortal(directory);
+  const background = run ? new BackgroundPortal(directory, run, 'darwin', directory) : new BackgroundPortal(directory);
   const start = vi.spyOn(portal, 'start').mockResolvedValue(portal.state);
   const stop = vi.spyOn(portal, 'stop').mockResolvedValue(portal.state);
   const ready = vi.spyOn(portal, 'waitReady').mockResolvedValue(undefined);
@@ -49,7 +51,7 @@ async function fixture(contents?: string, installed = false) {
   vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async (_connection, _intent, start) => { await start(false); return true; });
   const changed = vi.fn();
   const controller = await createPortalController({
-    directory, binary: '/unused/portal', store, portal, background, errorLog,
+    directory, binary, store, portal, background, errorLog,
     mutations: new MutationQueue(), proxy: { portalStateChanged: vi.fn() } as unknown as ChatProxy,
     window: () => null, isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: changed,
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
@@ -63,12 +65,51 @@ const custom = { provider: 'openai', model: 'new-model', api_key: 'new-key', thi
 it.each([original, undefined])('rolls back the model file if readiness fails (previous=%s)', async contents => {
   const { controller, store, file, ready, changed } = await fixture(contents);
   const previous = { ...store.settings };
-  ready.mockRejectedValueOnce(new Error('runtime did not start'));
+  ready.mockImplementationOnce(async () => {
+    expect(changed).not.toHaveBeenCalled();
+    throw new Error('runtime did not start');
+  });
   await expect(controller.save({ ...store.settings, subagentSetup: custom })).rejects.toThrow('runtime did not start');
   if (contents === undefined) await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   else expect(await readFile(file, 'utf8')).toBe(contents);
   expect(store.settings).toEqual(previous);
-  expect(changed).toHaveBeenCalledTimes(2);
+  // Staged settings are private. Notify Home only after restoring the saved connection.
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { subagentEnabled: true }, { subagentSetup: custom },
+])('resumes the legacy job with its original TOML after a failed settings migration (%o)', async input => {
+  const contents = original.replace('enabled=true', 'enabled=false');
+  let loaded = false;
+  const launches: string[] = [];
+  const run: Command = async (_file, args) => {
+    if (args[0] === 'bootstrap') {
+      launches.push(await readFile(file, 'utf8'));
+      loaded = true;
+    }
+    if (args[0] === 'bootout') loaded = false;
+    if (args[0] === 'print') {
+      if (!loaded) throw new Error('not loaded');
+      return 'state = running';
+    }
+    return '';
+  };
+  const { controller, store, file, background } = await fixture(contents, true, run);
+  await store.save({ ...store.settings, backgroundEnabled: true });
+  const ready = vi.spyOn(background, 'waitReady').mockImplementation(async service => { await background.refresh(service); });
+  await background.enable(store.settings, store.connection!);
+  const previous = { ...background.installedService! };
+  delete previous.binary;
+  await background.setService(previous);
+  launches.length = 0;
+  ready.mockRejectedValueOnce(new Error('candidate failed'));
+  await expect(controller.save({ ...store.settings, ...input })).rejects.toThrow('candidate failed');
+  expect(launches).toHaveLength(2);
+  expect(parse(launches[0]).subagent).toMatchObject({ enabled: true });
+  expect(launches[1]).toBe(contents);
+  expect(background.installedService).toEqual(previous);
+  expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
 });
 
 it('rolls back a subagent enable toggle when readiness fails', async () => {
@@ -182,25 +223,18 @@ it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enable
     schema: 1, id: 'fixture', clientVersion: '1.0.0', portalVersion: '1.0.0', sha256: '', platform: process.platform, arch: process.arch,
   } });
   vi.spyOn(runtime.RuntimeUpdater.prototype, 'sync').mockResolvedValue({ phase: 'current', message: '' });
-  vi.spyOn(runtime.RuntimeUpdater.prototype, 'waitReady').mockResolvedValue(undefined);
   vi.spyOn(background, 'installedService', 'get').mockReturnValue({ root: path.dirname(file), label: background.label, file: '', existing: false, configPath: file, generatedConfig: true });
   background.state = { ...background.state, enabled: true, running: true };
   let runtimeEnabled = false;
-  const disable = vi.spyOn(background, 'disable').mockImplementation(async () => {
-    background.state = { ...background.state, enabled: false, running: false };
-    return background.state;
-  });
-  vi.spyOn(background, 'enable').mockImplementation(async () => {
-    // An already running guardian retains its startup config until stopped.
-    if (!background.state.running) runtimeEnabled = (parse(await readFile(file, 'utf8')).subagent as { enabled: boolean }).enabled;
-    background.state = { ...background.state, enabled: true, running: true };
+  const enable = vi.spyOn(background, 'enable').mockImplementation(async (_settings, _connection, restart) => {
+    if (restart) runtimeEnabled = (parse(await readFile(file, 'utf8')).subagent as { enabled: boolean }).enabled;
     return background.state;
   });
   await controller.restoreStartup();
   expect(runtimeEnabled).toBe(true);
-  expect(disable).toHaveBeenCalledOnce();
+  expect(enable.mock.lastCall?.[2]).toBe(true);
   await controller.restoreStartup();
-  expect(disable).toHaveBeenCalledOnce();
+  expect(enable.mock.lastCall?.[2]).toBe(false);
 });
 
 it('persists the default config path even when startup finds an unchanged model', async () => {

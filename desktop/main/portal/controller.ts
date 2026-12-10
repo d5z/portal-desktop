@@ -97,10 +97,7 @@ export async function createPortalController(options: {
     errorLog.info('portal-start', JSON.stringify({ endpoint: store.connection.endpoint, portalName: store.settings.portalName,
       mode: store.settings.backgroundEnabled ? 'background' : 'foreground', replacing, restart,
       binary: store.settings.portalBinary, configPath: store.settings.portalConfigPath }));
-    if (restart) {
-      await portal.stop();
-      if (background.state.enabled) await background.disable();
-    }
+    if (restart) await portal.stop();
     if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
     if (replacing) await portal.stop();
     await store.save(store.settings);
@@ -133,15 +130,7 @@ export async function createPortalController(options: {
     }
     if (store.settings.backgroundEnabled) {
       await portal.stop();
-      try {
-        if (subagentChanged && background.state.enabled) await background.disable();
-        await background.enable(store.settings, store.connection);
-        await new RuntimeUpdater(directory, background).waitReady(background.installedService!);
-      } catch (error) {
-        // A failed readiness check must not leave a retrying guardian behind.
-        await background.disable();
-        throw error;
-      }
+      await background.enable(store.settings, store.connection, restart || subagentChanged);
       await publishBackground();
     } else {
       if (background.state.enabled) await background.disable();
@@ -166,6 +155,7 @@ export async function createPortalController(options: {
     const previousDirectLoom = store.directLoom;
     let modelBackup: { path: string; contents: string | null } | undefined;
     let modelWritten = false, restartAttempted = false;
+    let resumeService: BackgroundPortal['installedService'] = null;
     try {
       // Stage the candidate in memory while model verification and Portal
       // takeover are still reversible. SettingsStore commits the connection
@@ -196,9 +186,14 @@ export async function createPortalController(options: {
         // Discovery may import an old configuration during takeover. The switches
         // explicitly saved in this operation must take precedence over that file.
         store.settings = { ...store.settings, allowExec: input.allowExec, kitsEnabled: input.kitsEnabled };
+        // The settings transaction owns the TOML. Keep the old job stopped
+        // until either the candidate is ready or the old TOML is back in place.
+        if (modelBackup && background.installedService && (await background.refresh()).enabled) {
+          resumeService = background.installedService;
+          await background.disable();
+        }
         if (input.subagentEnabled !== undefined) {
           await portal.stop();
-          if (background.state.enabled) await background.disable();
           const configPath = await setSubagentEnabled(directory, store.settings, input.subagentEnabled);
           await store.save({ ...store.settings, portalConfigPath: configPath });
         }
@@ -221,6 +216,10 @@ export async function createPortalController(options: {
       if (previousConnection) await store.save({ ...previous, connectionLink: previousConnection.link + '&relay_secret=' + encodeURIComponent(previousConnection.relaySecret) });
       else { store.connection = null; store.settings = previous; }
       options.connectionChanged();
+      if (resumeService && background.installedService === resumeService) {
+        await background.load(resumeService);
+        await background.waitReady(resumeService);
+      }
       throw error;
     }
   };
@@ -329,10 +328,11 @@ export async function createPortalController(options: {
           // preserved engine, not that bundle, for a foreground-only client.
           const settings = service ? {
             ...store.settings,
-            portalBinary: path.join(service.root, process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'),
+            portalBinary: await background.prepareExecutable(service),
             portalConfigPath: service.configPath
           } : store.settings;
-          await portal.start(settings, connection);
+          const runtime = service?.environment?.HEART_PORTAL_RUNTIME_DIR;
+          await portal.start(settings, connection, runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : undefined);
           await portal.waitReady();
         });
         installIntent = null;

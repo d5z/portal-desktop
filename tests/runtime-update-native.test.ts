@@ -1,53 +1,90 @@
-import { expect, it } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile, copyFile, chmod, realpath } from 'node:fs/promises';
+import { expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile, chmod, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
+import { ClientErrorLog } from '../desktop/main/app/error-log';
+import { MutationQueue } from '../desktop/main/app/mutations';
+import { SettingsStore } from '../desktop/main/app/settings';
+import type { ChatProxy } from '../desktop/main/chat/proxy';
+import { createPortalController } from '../desktop/main/portal/controller';
+import { ClientInstall } from '../desktop/main/updates/client-install';
 import { ExternalPortalObserver } from '../desktop/main/portal/external';
 import { BackgroundPortal, command, windowsModulePath } from '../desktop/main/portal/background';
-import { RuntimeUpdater, digest, restoreRuntimeMode, type RuntimeBundle } from '../desktop/main/updates/runtime';
+import { RuntimeUpdater, digest, type RuntimeBundle } from '../desktop/main/updates/runtime';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { Settings } from '../desktop/shared/types';
-import { PortalSupervisor } from '../desktop/main/portal/supervisor';
+import { PortalSupervisor, portalConfig } from '../desktop/main/portal/supervisor';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
 
-it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.platform !== 'darwin')('returns an upgraded saved service to foreground mode without leaving login startup enabled', async () => {
+vi.mock('electron', () => ({ app: { isPackaged: true }, net: { fetch: vi.fn() }, dialog: {} }));
+vi.mock('../desktop/main/chat/ready', () => ({ verifyBeingConnection: vi.fn() }));
+
+it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.platform !== 'darwin')
+  .each(['updated', 'rollback'] as const)('restores foreground mode through the packaged startup controller (%s)', async outcome => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-foreground-upgrade-'));
   const directory = path.join(root, 'profile');
   const background = new BackgroundPortal(directory), portal = new PortalSupervisor(directory);
-  const binary = path.resolve('resources/heart-portal');
-  const settings: Settings = { endpoint: '', being: '', hasToken: true, portalName: 'foreground-upgrade', portalBinary: binary,
-    workspace: root, autoStart: false, backgroundEnabled: false, allowExec: false, kitsEnabled: false };
+  const previousBinary = path.resolve('resources/heart-portal');
+  const resources = path.join(root, 'new bundle');
+  const binary = path.join(resources, path.basename(previousBinary));
+  const config = path.join(root, 'custom.toml');
+  const settings: Settings = { endpoint: '', being: '', hasToken: true, portalName: 'foreground-upgrade', portalBinary: previousBinary,
+    workspace: root, autoStart: false, backgroundEnabled: false, allowExec: false, kitsEnabled: false, portalConfigPath: config };
   const connection = parseConnection(`http://127.0.0.1:1/${path.basename(root)}/?token=foreground-upgrade-fixture`);
-  const version = /\b(\d+\.\d+\.\d+)\b/.exec(await command(binary, ['--version']))![1];
-  const bundle: RuntimeBundle = { schema: 1, id: 'e'.repeat(64), clientVersion: '0.1.4', portalVersion: version,
-    sha256: digest(await readFile(binary)), platform: process.platform, arch: process.arch };
+  const errorLog = new ClientErrorLog(directory);
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
   try {
-    // A disabled registration can remain after the user switches to foreground.
-    await background.enable({ ...settings, backgroundEnabled: true }, connection);
+    await mkdir(resources);
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: resources });
+    await writeFile(config, portalConfig(settings));
+    await background.enable(settings, connection);
     await background.disable();
-    expect((await new RuntimeUpdater(directory, background).sync(binary, bundle, settings, connection)).phase).toBe('updated');
-    const probePid = background.state.pid!;
-    const service = background.installedService!;
-    const next = { ...settings, portalBinary: path.join(service.root, 'heart-portal'), portalConfigPath: service.configPath };
-    await restoreRuntimeMode(background, next, async () => { await portal.start(next, connection); await portal.waitReady(); }, true);
+    const old = background.installedService!;
+    const runtime = old.environment?.HEART_PORTAL_RUNTIME_DIR;
+    expect(runtime).toBeTruthy();
+    await new ClientInstall(directory, background).prepare('1.0.0', '1.0.1', connection, true);
+    if (outcome === 'updated') await copyFile(previousBinary, binary);
+    else await writeFile(binary, '#!/bin/sh\nexit 1\n');
+    await chmod(binary, 0o700);
+    const bundle: RuntimeBundle = { schema: 1, id: 'e'.repeat(64), clientVersion: '1.0.1', portalVersion: '1.0.0',
+      sha256: digest(await readFile(binary)), platform: process.platform, arch: process.arch };
+    await writeFile(path.join(resources, 'runtime-bundle.json'), JSON.stringify(bundle));
+    const store = new SettingsStore(directory, { isEncryptionAvailable: () => true,
+      encryptString: value => Buffer.from(value), decryptString: value => value.toString() }, binary);
+    store.connection = connection;
+    await store.save(settings);
+    const controller = await createPortalController({ directory, binary, store, portal, background, errorLog,
+      mutations: new MutationQueue(), proxy: { portalStateChanged: vi.fn() } as unknown as ChatProxy,
+      window: () => null, isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: () => {},
+      cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
+    });
+    await controller.restoreStartup();
+    expect(controller.diagnostics().runtime.phase).toBe(outcome === 'updated' ? 'updated' : 'error');
+    expect(controller.diagnostics().install).toBeNull();
     expect(await background.refresh()).toMatchObject({ enabled: false, running: false });
-    expect(() => process.kill(probePid, 0)).toThrow();
-    const pid = portal.state.pid!;
+    // A rolled-back upgrade reports an error in the UI. The foreground engine
+    // itself publishes its actual PID in this profile's native readiness file.
+    expect(portal.managing).toBe(true);
+    const { pid } = JSON.parse(await readFile(path.join(directory, '.portal-ready.json'), 'utf8'));
     expect(pid).toBeGreaterThan(0);
-    expect(pid).not.toBe(probePid);
-    await portal.stop();
-    expect(() => process.kill(pid, 0)).toThrow();
-    await restoreRuntimeMode(background, next, () => portal.start(next, connection), false);
-    expect(portal.managing).toBe(false);
-    expect(await background.refresh()).toMatchObject({ enabled: false, running: false });
+    const executable = (await command('/bin/ps', ['-p', String(pid), '-o', 'comm='])).trim();
+    expect(await realpath(executable)).toBe(await realpath(outcome === 'updated' ? binary : background.macExecutable));
+    if (outcome === 'rollback') {
+      expect(background.installedService).toEqual(old);
+      const environment = await command('/bin/ps', ['eww', '-p', String(pid), '-o', 'command=']);
+      expect(environment.includes(`HEART_PORTAL_RUNTIME_DIR=${runtime}`)).toBe(true);
+    }
   } finally {
+    if (descriptor) Object.defineProperty(process, 'resourcesPath', descriptor);
+    else Reflect.deleteProperty(process, 'resourcesPath');
     await portal.stop(); await background.disable();
     if (background.installedService) await rm(background.installedService.file, { force: true });
+    await errorLog.flush();
     await rm(root, { recursive: true, force: true });
   }
-}, 45_000);
+}, 100_000);
 
 // The cold Windows runner needs time for three CLI probes and a full supervisor start and stop.
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin', 'win32'].includes(process.platform))('runs the bundled engine in the foreground without relocating or starting a second supervisor', async () => {
@@ -99,6 +136,9 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     while (!(await background.refresh()).running && Date.now() < started) await new Promise(resolve => setTimeout(resolve, 200));
     const oldPid = background.state.pid;
     expect(oldPid).toBeGreaterThan(0);
+    if (process.platform === 'darwin') {
+      expect(await realpath((await command('/bin/ps', ['-p', String(oldPid), '-o', 'comm='])).trim())).toBe(await realpath(background.macExecutable));
+    }
     // Simulate a crash between process start and PID-file persistence. Stop
     // must still find the engine belonging to this exact installation.
     if (process.platform === 'win32') await rm(path.join(old.root, 'pid'), { force: true });
@@ -112,6 +152,12 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     expect(() => process.kill(oldPid!, 0)).toThrow();
     expect(await readFile(good.configPath!, 'utf8')).toBe(config);
     expect((await background.portalState()).phase).not.toBe('connected');
+    if (process.platform === 'darwin') {
+      expect(good.binary).toBe(old.binary);
+      expect(await realpath((await command('/bin/ps', ['-p', String(background.state.pid), '-o', 'comm='])).trim())).toBe(await realpath(background.macExecutable));
+      expect((await readFile(background.macExecutable)).equals(await readFile(binary))).toBe(true);
+      await command('/usr/bin/codesign', ['--verify', '--strict', background.macExecutable]);
+    }
     // Same platform executable that exits without starting Portal.
     const bad = path.join(root, process.platform === 'win32' ? 'bad.exe' : 'bad');
     if (process.platform === 'win32') await copyFile(path.join(process.env.SystemRoot!, 'System32/where.exe'), bad);
@@ -123,6 +169,12 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     while (!(await background.refresh()).running && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 200));
     expect(background.state.running).toBe(true);
     expect(await readFile(good.configPath!, 'utf8')).toBe(config);
+    if (process.platform === 'darwin') {
+      await background.waitReady(good);
+      expect(await realpath((await command('/bin/ps', ['-p', String(background.state.pid), '-o', 'comm='])).trim())).toBe(await realpath(background.macExecutable));
+      expect((await readFile(background.macExecutable)).equals(await readFile(binary))).toBe(true);
+      await command('/usr/bin/codesign', ['--verify', '--strict', background.macExecutable]);
+    }
   } catch (error) {
     console.error('Native Windows/macOS operation failed:', error);
     throw error;
@@ -169,10 +221,8 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     expect(await realpath(external[0].configPath!)).toBe(await realpath(configPath));
     expect(await realpath(external[0].cwd!)).toBe(await realpath(oldRoot));
     const manager = new PortalTakeover(directory, { discover: () => observer.conflicts(connection, background.installedService?.root), preflight: async () => {}, stop: target => background.unload(target.service!) });
-    const updater = new RuntimeUpdater(directory, background);
     await manager.run(connection, 'automatic', async () => {
       await background.enable({ ...settings, portalConfigPath: configPath }, connection);
-      await updater.waitReady(background.installedService!);
     });
     expect(background.state.running).toBe(true);
     expect(await readFile(background.installedService!.configPath!, 'utf8')).toBe(original);

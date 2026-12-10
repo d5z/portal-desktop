@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { BackgroundPortal, atomic, fingerprint, unixRunner, windowsRunner, type Service } from '../portal/background';
+import { BackgroundPortal, atomic, fingerprint, portalBinaryName, unixRunner, windowsRunner, type Service } from '../portal/background';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
-import { readPortalSample, readPortalReady } from '../portal/status';
 import { portalConfig } from '../portal/supervisor';
 import { ensurePortalRuntime, portalRuntimeId } from '../portal/task-runtime';
 import { parse as parseToml } from 'smol-toml';
@@ -30,24 +29,10 @@ export async function loadRuntimeBundle(resources: string): Promise<{ bundle: Ru
   if (bundle.schema !== 1 || bundle.platform !== process.platform || bundle.arch !== process.arch ||
       !/^[a-f0-9]{64}$/.test(bundle.sha256) || !/^[a-f0-9]{64}$/.test(bundle.id)) throw new Error('安装包中的 Portal 版本清单无效。');
   compareVersions(bundle.portalVersion, bundle.portalVersion);
-  const binary = path.join(resources, process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
+  const binary = path.join(resources, portalBinaryName());
   if (digest(await readFile(binary)) !== bundle.sha256) throw new Error('安装包内 Portal 校验失败，旧服务未修改。');
   if (await portalRuntimeId(binary) !== bundle.taskRuntimeId) throw new Error('安装包内运行时版本与清单不一致。');
   return { bundle, binary };
-}
-
-// An upgrade may use the OS supervisor to check the candidate, but it must not
-// turn a foreground-only client's disabled login service into a permanent one.
-export async function restoreRuntimeMode(background: BackgroundPortal, settings: Settings,
-  startForeground: () => Promise<unknown>, start: boolean) {
-  if (!settings.backgroundEnabled) {
-    await background.disable();
-    if (start || settings.autoStart) await startForeground();
-  } else if ((start && !background.state.enabled) || (background.state.enabled && !background.state.running)) {
-    // A current bundle can still have exhausted its recovery budget. A fresh
-    // client launch retries that enabled job once, through load's marker reset.
-    await background.load(background.installedService!);
-  }
 }
 
 // Only invoked under the main process mutation queue and Electron's profile lock.
@@ -56,7 +41,7 @@ export class RuntimeUpdater {
   private journal: string;
   constructor(private directory: string, private background: BackgroundPortal,
     private platform = process.platform,
-    private ready: (service: Service) => Promise<void> = service => this.waitReady(service),
+    private ready: (service: Service) => Promise<void> = service => this.background.waitReady(service),
   ) { this.journal = path.join(directory, 'runtime-update.json'); }
 
   async recover(installIntent?: InstallIntent | null) {
@@ -106,8 +91,8 @@ export class RuntimeUpdater {
     const runtime = bundle.taskRuntimeId ? await ensurePortalRuntime(binary, this.directory, bundle.taskRuntimeId) : undefined;
     // A client release owns one tested engine/runner pair. Preserve the user's
     // configuration, but always activate the binary covered by this manifest.
-    if (previous.bundleId === bundle.id) {
-      const installed = await readFile(path.join(previous.root, this.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'))
+    if (previous.bundleId === bundle.id && (this.platform !== 'darwin' || previous.binary === this.background.macExecutable)) {
+      const installed = await readFile(path.join(previous.root, portalBinaryName(this.platform)))
         .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (installed && digest(installed) === bundle.sha256 && previous.runtimeId === bundle.taskRuntimeId &&
           (!runtime || previous.environment?.HEART_PORTAL_RUNTIME_DIR === runtime)) return { phase: 'current', message: '客户端、Portal 与守护程序已同步。', portalVersion: bundle.portalVersion };
@@ -131,19 +116,20 @@ export class RuntimeUpdater {
     const environment: Record<string, string> = { ...previous.environment, HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'), ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}) };
     if (!runtime) delete environment.HEART_PORTAL_RUNTIME_DIR;
     const candidate: Service = { label: previous.label, file: previous.file, root, existing: false, beingEndpoint: previous.beingEndpoint,
+      ...(this.platform === 'darwin' ? { binary: this.background.macExecutable } : {}),
       name: settings.portalName, environment, bundleId: bundle.id, runtimeId: bundle.taskRuntimeId, configPath: config, generatedConfig: Boolean(generatedConfig), cwd: settings.workspace,
       fingerprint: fingerprint({ ...settings, portalConfigPath: generatedConfig ? undefined : config }, connection) };
     await mkdir(root, { recursive: true, mode: 0o700 });
     try {
       if (generatedConfig) await atomic(config, portalConfig(settings));
-      const target = path.join(root, this.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
+      const target = path.join(root, portalBinaryName(this.platform));
       await copyFile(binary, target); await chmod(target, 0o700);
       if (digest(await readFile(target)) !== bundle.sha256) throw new Error('暂存 Portal 校验失败。');
       // Preserve stored credentials exactly for already-owned services.
       await copyFile(path.join(previous.root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'), path.join(root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'));
       const launchSettings = { ...settings, portalConfigPath: config };
       await atomic(path.join(root, this.platform === 'win32' ? 'run.ps1' : 'run.sh'), this.platform === 'win32'
-        ? '\ufeff' + windowsRunner(root, config, launchSettings, candidate.environment) : unixRunner(root, config, launchSettings, candidate.environment));
+        ? '\ufeff' + windowsRunner(root, config, launchSettings, candidate.environment) : unixRunner(root, config, launchSettings, this.background.macExecutable, candidate.environment));
       await atomic(path.join(root, 'runtime-bundle.json'), JSON.stringify(bundle));
       const transaction: Journal = { schema: 1, previous, candidate, enabled: wasEnabled,
         ...(this.platform === 'darwin' ? { previousPlist: await readFile(previous.file, 'utf8') } : {}) };
@@ -166,24 +152,5 @@ export class RuntimeUpdater {
       catch (recovery) { throw new Error(`升级失败且恢复未完成；下次启动将重试恢复。${String(recovery)}`); }
       throw new RuntimeRollbackError(`Portal 更新失败，已恢复旧服务：${String(error)}`);
     }
-  }
-  async waitReady(service: Service) {
-    const deadline = Date.now() + 25_000;
-    let identity = '', since = 0;
-    while (Date.now() < deadline) {
-      const state = await this.background.refresh();
-      const nonce = await readFile(path.join(service.root, '.portal-status-nonce'), 'utf8').catch(() => '');
-      const sample = state.running && state.pid ? await readPortalSample(path.join(service.root, '.portal-connection-status.json'), state.pid, nonce.trim()) : null;
-      // Cloud availability is not an installation health test.
-      if (state.running && state.pid &&
-          (!sample || !['starting', 'invalid'].includes(sample.state)) &&
-          (sample && !sample.native || await readPortalReady(path.join(service.root, '.portal-ready.json'), state.pid, nonce.trim()))) {
-        const current = `${state.pid}:${sample?.boot_id || nonce.trim()}`;
-        if (identity !== current) { identity = current; since = Date.now(); }
-        if (Date.now() - since >= 2000) return;
-      } else { identity = ''; since = 0; }
-      await new Promise(resolve => setTimeout(resolve, 250));
-    }
-    throw new Error('新 Portal 未通过本地启动检查。');
   }
 }

@@ -59,6 +59,10 @@ export async function portableCommand(binary: string, action: 'stop' | 'status' 
 }
 const xml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+export function portalBinaryName(platform = process.platform) {
+  return platform === 'win32' ? 'heart-portal.exe' : 'heart-portal';
+}
+
 export interface Service { label: string; file: string; root: string; existing: boolean; kind?: 'portable'; login?: boolean; name?: string; beingEndpoint?: string; environmentPath?: string; environment?: Record<string, string>; fingerprint?: string; bundleId?: string; runtimeId?: string; configPath?: string; generatedConfig?: boolean; cwd?: string; binary?: string }
 export function fingerprint(settings: Settings, connection: Connection) {
   return hash(JSON.stringify([connection.link, settings.portalBinary, settings.portalConfigPath, settings.portalName,
@@ -75,7 +79,17 @@ export function launchAgent(label: string, root: string): string {
 function environmentEntries(environment: Record<string, string>) {
   return Object.entries(environment).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string' && !value.includes('\0'));
 }
-export function unixRunner(root: string, config: string, settings: Settings, environment: Record<string, string> = {}): string {
+function macRuntimeActivation(source: string, binary: string): string {
+  // Keep the executable's physical path stable for TCC. Never overwrite a
+  // mapped Mach-O in place; the selected service retains its rollback copy.
+  return `if ! /usr/bin/cmp -s ${sh(source)} ${sh(binary)}; then
+  /bin/cp -p ${sh(source)} ${sh(binary + '.next')}
+  /bin/chmod 700 ${sh(binary + '.next')}
+  /bin/mv -f ${sh(binary + '.next')} ${sh(binary)}
+fi
+`;
+}
+export function unixRunner(root: string, config: string, settings: Settings, binary: string, environment: Record<string, string> = {}): string {
   // Keep exec so launchd's PID remains the engine PID. Persist the attempt count
   // across launchd retries. The failure marker stops KeepAlive recovery while
   // normal exits (including the native portal_restart tool) still restart.
@@ -98,7 +112,8 @@ ${environmentEntries(environment).map(([key, value]) => `export ${key}=${sh(valu
     `printf '%s' "$HEART_PORTAL_STATUS_NONCE" >${sh(path.join(root, '.portal-launch-nonce'))}\n` +
     `export HEART_PORTAL_READY_FILE=${sh(path.join(root, '.portal-ready.json'))}\nexport HEART_PORTAL_READY_NONCE="$HEART_PORTAL_STATUS_NONCE"\n` +
     `for log in ${sh(path.join(root, 'portal.log'))} ${sh(path.join(root, 'portal.err.log'))}; do [ ! -f "$log" ] || mv -f "$log" "$log.previous"; done\n` +
-    `exec ${sh(path.join(root, 'heart-portal'))} ${portalArguments(config, settings).map(sh).join(' ')} >${sh(path.join(root, 'portal.log'))} 2>${sh(path.join(root, 'portal.err.log'))}\n`;
+    macRuntimeActivation(path.join(root, portalBinaryName('darwin')), binary) +
+    `exec ${sh(binary)} ${portalArguments(config, settings).map(sh).join(' ')} >${sh(path.join(root, 'portal.log'))} 2>${sh(path.join(root, 'portal.err.log'))}\n`;
 }
 export function windowsRunner(root: string, config: string, settings: Settings, environment: Record<string, string> = {}): string {
   // The scheduled task owns this process tree; it has no client/Electron dependency.
@@ -234,6 +249,15 @@ export class BackgroundPortal {
   state: BackgroundState;
   readonly label: string;
   get runtimeDirectory() { return path.join(this.directory, 'portal-service'); }
+  get macExecutable() { return path.join(this.runtimeDirectory, portalBinaryName(this.platform)); }
+  async prepareExecutable(service: Service) {
+    const source = path.join(service.root, portalBinaryName(this.platform));
+    if (this.platform !== 'darwin') return source;
+    // Foreground recovery must use the same path as the background runner,
+    // including when the failed candidate has replaced the active binary.
+    await this.run('/bin/sh', ['-c', 'set -eu\numask 077\n' + macRuntimeActivation(source, this.macExecutable)]);
+    return this.macExecutable;
+  }
   constructor(private directory: string, private run: Command = command, private platform = process.platform, private home = os.homedir()) {
     this.label = `town.beings.portal-desktop.portal.${hash(path.resolve(directory))}`;
     this.state = { supported: ['darwin', 'win32'].includes(platform), installed: false, enabled: false, running: false, existing: false,
@@ -275,8 +299,7 @@ export class BackgroundPortal {
     }
     return this.refresh();
   }
-  async refresh(): Promise<BackgroundState> {
-    const service = this.service;
+  async refresh(service = this.service): Promise<BackgroundState> {
     if (!service) return this.state;
     let enabled = false, running = false, loaded = true, pid: number | undefined;
     if (service.kind === 'portable') {
@@ -347,7 +370,26 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
       pid: this.state.pid, managed: !this.service.existing, runtimePath: root,
       message: !this.state.enabled ? this.state.message : this.state.running ? state.message : '后台 Portal 当前未运行；尚未确认自动恢复', logs };
   }
-  async enable(settings: Settings, connection: Connection) {
+  async waitReady(service: Service) {
+    const deadline = Date.now() + 25_000;
+    let identity = '', since = 0;
+    while (Date.now() < deadline) {
+      const state = await this.refresh(service);
+      const nonce = await readFile(path.join(service.root, '.portal-status-nonce'), 'utf8').catch(() => '');
+      const sample = state.running && state.pid ? await readPortalSample(path.join(service.root, '.portal-connection-status.json'), state.pid, nonce.trim()) : null;
+      // Cloud availability is not an installation health test.
+      if (state.running && state.pid &&
+          (!sample || !['starting', 'invalid'].includes(sample.state)) &&
+          (sample && !sample.native || await readPortalReady(path.join(service.root, '.portal-ready.json'), state.pid, nonce.trim()))) {
+        const current = `${state.pid}:${sample?.boot_id || nonce.trim()}`;
+        if (identity !== current) { identity = current; since = Date.now(); }
+        if (Date.now() - since >= 2000) return;
+      } else { identity = ''; since = 0; }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error('新 Portal 未通过本地启动检查。');
+  }
+  async enable(settings: Settings, connection: Connection, restart = false) {
     this.launcherSource = settings.portalBinary;
     if (!this.state.supported) throw new Error(this.state.message);
     this.connection = connection;
@@ -358,15 +400,24 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
     // Compare the actual installed copy, including services written by older clients.
     const sourceBytes = await readFile(settings.portalBinary);
     const installedBytes = previous && previous.fingerprint === signature
-      ? await readFile(path.join(previous.root, this.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'))
+      ? await readFile(path.join(previous.root, portalBinaryName(this.platform)))
         .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })
       : null;
     const runtimeId = await portalRuntimeId(settings.portalBinary);
     const runtime = runtimeId ? await ensurePortalRuntime(settings.portalBinary, this.directory, runtimeId) : undefined;
     const installedRuntimeId = previous?.runtimeId;
-    if (previous && installedBytes?.equals(sourceBytes) && runtimeId === installedRuntimeId &&
+    if (previous && (this.platform !== 'darwin' || previous.binary === this.macExecutable) &&
+        installedBytes?.equals(sourceBytes) && runtimeId === installedRuntimeId &&
         (!runtime || previous.environment?.HEART_PORTAL_RUNTIME_DIR === runtime)) {
-      await this.load(previous); return this.refresh();
+      if (restart && (await this.refresh()).enabled) await this.unload(previous);
+      try {
+        await this.load(previous);
+        await this.waitReady(previous);
+      } catch (error) {
+        await this.disable();
+        throw error;
+      }
+      return this.state;
     }
     await access(settings.portalBinary, this.platform === 'win32' ? constants.F_OK : constants.X_OK);
     if (settings.portalConfigPath) await access(settings.portalConfigPath, constants.R_OK);
@@ -376,10 +427,11 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
     let wasEnabled = false;
     let oldPlist: string | undefined;
     const service: Service = { label: this.label, root, existing: false, name: settings.portalName, beingEndpoint: connection.endpoint, fingerprint: signature, runtimeId,
+      ...(this.platform === 'darwin' ? { binary: this.macExecutable } : {}),
       environment: { HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'), ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}) },
       file: this.platform === 'darwin' ? path.join(this.home, 'Library/LaunchAgents', this.label + '.plist') : '' };
     try {
-      const binary = path.join(root, this.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
+      const binary = path.join(root, portalBinaryName(this.platform));
       await copyFile(settings.portalBinary, binary); await chmod(binary, 0o700);
       if (!(await readFile(binary)).equals(sourceBytes)) throw new Error('Portal 引擎在启动准备期间发生变化，请重试。');
       const config = settings.portalConfigPath || path.join(root, 'portal.toml');
@@ -387,8 +439,8 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
       if (!settings.portalConfigPath) await atomic(config, portalConfig(settings));
       if (this.platform === 'darwin') {
         await atomic(path.join(root, 'connection.url'), connection.link);
-        await atomic(path.join(root, 'run.sh'), unixRunner(root, config, settings, service.environment));
-        oldPlist = await readFile(service.file, 'utf8').catch(() => undefined);
+        await atomic(path.join(root, 'run.sh'), unixRunner(root, config, settings, this.macExecutable, service.environment));
+        oldPlist = await readFile(service.file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; return undefined; });
       } else {
         const encrypted = await this.powershell(`[Console]::In.ReadToEnd() | ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString`, connection.link);
         await atomic(path.join(root, 'connection.dpapi'), encrypted.trim());
@@ -399,30 +451,30 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
       if (this.platform === 'darwin') await atomic(service.file, launchAgent(service.label, root));
       else await this.registerWindows(service);
       await this.load(service);
-      this.service = service;
-      await this.refresh();
-      // Persist ownership only after registration succeeds. Stable runtime survives app moves/updates.
+      // launchd can accept a job before its runner has activated the binary.
+      await this.waitReady(service);
       await atomic(path.join(this.directory, 'portal-service.json'), JSON.stringify(service));
-      if (previous && previous.root !== service.root) await rm(path.join(previous.root, 'portal-runtime'), { recursive: true, force: true });
-      if (previous?.runtimeId && previous.runtimeId !== service.runtimeId) {
-        await rm(path.join(this.directory, 'portal-runtimes', previous.runtimeId), { recursive: true, force: true });
-      }
-      return this.state;
     } catch (error) {
       if (registrationChanged) {
-        await this.unload(service).catch(() => {});
+        await this.unload(service);
         if (this.platform === 'darwin') {
           if (oldPlist) await atomic(service.file, oldPlist); else await rm(service.file, { force: true });
         } else if (previous) await this.registerWindows(previous);
         else await this.powershell(`Unregister-ScheduledTask -TaskName ${ps(service.label)} -Confirm:$false`).catch(() => {});
         if (previous && wasEnabled) await this.load(previous);
+        else if (previous && this.platform === 'win32') await this.unload(previous);
       }
-      this.service = previous;
       if (previous) await this.refresh();
       else this.state = { supported: true, installed: false, enabled: false, running: false, existing: false, message: '后台服务安装失败，请重试' };
       await rm(root, { recursive: true, force: true });
       throw error;
     }
+    this.service = service;
+    if (previous && previous.root !== service.root) await rm(path.join(previous.root, 'portal-runtime'), { recursive: true, force: true });
+    if (previous?.runtimeId && previous.runtimeId !== service.runtimeId) {
+      await rm(path.join(this.directory, 'portal-runtimes', previous.runtimeId), { recursive: true, force: true });
+    }
+    return this.state;
   }
   async registerWindows(service: Service) {
     const launcher = path.join(service.root, 'portal-background-v1.exe');

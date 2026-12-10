@@ -3,7 +3,7 @@ import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises
 import os from 'node:os';
 import path from 'node:path';
 import { BackgroundPortal, type Command } from '../desktop/main/portal/background';
-import { RuntimeUpdater, digest, restoreRuntimeMode, type RuntimeBundle } from '../desktop/main/updates/runtime';
+import { RuntimeUpdater, digest, type RuntimeBundle } from '../desktop/main/updates/runtime';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { Settings } from '../desktop/shared/types';
 import { portalConfig } from '../desktop/main/portal/supervisor';
@@ -20,6 +20,7 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
     calls.push(script);
     if (platform === 'win32') {
       if (script.includes('[Console]::In.ReadToEnd()')) return 'preserved-dpapi';
+      if (script.includes('Register-ScheduledTask -TaskName')) { disabled = false; loaded = false; }
       if (script.includes('Disable-ScheduledTask')) { disabled = true; loaded = false; }
       if (script.includes('Enable-ScheduledTask')) { disabled = false; loaded = true; }
       if (script.includes('ConvertTo-Json')) return JSON.stringify({ enabled: !disabled, running: loaded, pid: loaded ? 1234 : undefined });
@@ -43,6 +44,7 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
   const settings: Settings = { endpoint: '', being: '', hasToken: true, portalName: 'test', portalBinary: oldBinary, workspace: root, autoStart: false, backgroundEnabled: true, allowExec: false, kitsEnabled: false };
   const connection = parseConnection('https://example.org/test/?token=fixture-secret');
   const background = new BackgroundPortal(profile, run, platform, root);
+  vi.spyOn(background, 'waitReady').mockImplementation(async service => { await background.refresh(service); });
   await background.enable(settings, connection);
   const previous = { ...background.installedService! };
   const original = 'name = "test"\nworkspace = "unchanged"\n# custom tools and settings must survive\n';
@@ -54,6 +56,15 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
   return { root, profile, background, previous, original, settings, connection, binary, bundle, calls, updater };
 }
 for (const platform of ['darwin', 'win32'] as const) {
+  it.each([true, false])(`restores the original ${platform} registration on failed enable (enabled=%s)`, async enabled => {
+    const f = await fixture(platform);
+    if (!enabled) await f.background.disable();
+    vi.mocked(f.background.waitReady).mockRejectedValueOnce(new Error('candidate failed'));
+    await expect(f.background.enable({ ...f.settings, portalName: 'changed' }, f.connection)).rejects.toThrow('candidate failed');
+    expect(f.background.installedService).toEqual(f.previous);
+    expect(await f.background.refresh()).toMatchObject({ enabled, running: enabled });
+  });
+
   it.each([true, false])(`restores the pre-install enabled=%s state after a failed ${platform} client/runtime upgrade`, async enabled => {
     const f = await fixture(platform);
     if (!enabled) await f.background.disable();
@@ -198,36 +209,7 @@ for (const platform of ['darwin', 'win32'] as const) {
     expect(f.background.state.enabled).toBe(true); expect(f.background.state.running).toBe(true);
     expect(f.calls.some(s => s.includes(platform === 'darwin' ? 'bootstrap' : 'Enable-ScheduledTask'))).toBe(true);
   });
-  it(`keeps ${platform} login startup disabled for a foreground-only client after upgrading a saved service`, async () => {
-    const f = await fixture(platform);
-    const settings = { ...f.settings, backgroundEnabled: false, autoStart: false };
-    await f.background.disable();
-    await f.updater().sync(f.binary, f.bundle, settings, f.connection);
-    const start = vi.fn(async () => {
-      expect(f.background.state.enabled).toBe(false);
-      expect(f.background.state.running).toBe(false);
-    });
-    await restoreRuntimeMode(f.background, settings, start, true);
-    expect(start).toHaveBeenCalledTimes(1);
-    // A settings-only restoration (start=false) does not initiate a foreground process.
-    await restoreRuntimeMode(f.background, settings, start, false);
-    expect(start).toHaveBeenCalledTimes(1);
-  });
-  it(`retries an enabled but exited ${platform} service on ordinary client startup without enabling a stopped service`, async () => {
-    const f = await fixture(platform);
-    const load = vi.spyOn(f.background, 'load').mockResolvedValue(undefined);
-    const foreground = vi.fn();
-    f.background.state = { ...f.background.state, enabled: true, running: false };
-    await restoreRuntimeMode(f.background, f.settings, foreground, false);
-    expect(load).toHaveBeenCalledWith(f.background.installedService);
-    load.mockClear();
-    f.background.state = { ...f.background.state, enabled: true, running: true };
-    await restoreRuntimeMode(f.background, f.settings, foreground, false);
-    f.background.state = { ...f.background.state, enabled: false, running: false };
-    await restoreRuntimeMode(f.background, f.settings, foreground, false);
-    expect(load).not.toHaveBeenCalled();
-    expect(foreground).not.toHaveBeenCalled();
-  });
+
 }
 it('activates the exact bundled engine once even when the old service used a different binary, and rejects corrupt packages', async () => {
   const f = await fixture();
@@ -253,6 +235,19 @@ it('recovers an interrupted runtime switch before retrying any upgrade', async (
   expect(await f.updater().recover()).toBe(true);
   expect(f.background.installedService).toEqual(f.previous); expect(f.background.state.running).toBe(true);
   expect(await f.updater().recover()).toBe(false);
+});
+
+it('moves a current macOS bundle off its legacy UUID execution path', async () => {
+  const f = await fixture();
+  await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
+  const legacy = { ...f.background.installedService! };
+  delete legacy.binary;
+  await f.background.setService(legacy);
+  expect((await f.updater().sync(f.binary, f.bundle, f.settings, f.connection)).phase).toBe('updated');
+  const current = f.background.installedService!;
+  expect(current.root).not.toBe(legacy.root);
+  expect(current.binary).toBe(f.background.macExecutable);
+  expect(await readFile(path.join(current.root, 'run.sh'), 'utf8')).toContain(`exec '${f.background.macExecutable}'`);
 });
 
 it('does not adopt or upgrade an independent runtime recorded by an older client', async () => {
