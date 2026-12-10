@@ -7,10 +7,10 @@ import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
 import { WorkConfirmation } from '../../shared/components/work-split';
-import { submittedWorkSplits, type SubmittedWorkSplit } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSplitView } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
 
-export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan, workPlanReadOnlyMessage, planReceipts }: UIActions & { planReceipts?: SubmittedWorkSplit[]; sendWorkPlan?: (text: string) => Promise<void>; workPlanReadOnlyMessage?: string; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
+export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan, workPlanReadOnlyMessage, planReceipts, planRecords }: UIActions & { planRecords?: readonly WorkSplitView[]; planReceipts?: SubmittedWorkSplit[]; sendWorkPlan?: (text: string) => Promise<void>; workPlanReadOnlyMessage?: string; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);
   if (intelligentUI && content.text.includes('```work-plan')) {
     const blocks = marked.lexer(content.text);
@@ -35,7 +35,11 @@ export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = fal
   }
   if (commandLabels && text.trimStart().startsWith('/work 我已确认')) {
     const splits = submittedWorkSplits(text);
-    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split} />)}</>;
+    if (splits.length) return <>{splits.map((split, index) => {
+      const record = planRecords?.find(row => row.title === split.title && row.body === split.body && row.scope === split.scope);
+      return <WorkConfirmation key={index} split={split} record={record}
+        open={onPlace && (id => onPlace({ view: 'work', id }))} />;
+    })}</>;
   }
   if (intelligentUI) return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey} onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} />;
   if (commandLabels) return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;

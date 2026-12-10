@@ -134,9 +134,10 @@ export async function runBookExchange({
   const toggle = dock.getByRole('button', { name:'任务进度，' + goal.title + '，待你答复' });
   await toggle.click();
   const progressPanel = dock.getByRole('dialog', { name:'任务进度详情' });
-  await progressPanel.locator('summary').filter({hasText:'0 / 4 项已完成'}).click();
+  const completion = progressPanel.getByRole('progressbar', { name:'0 / 4 项已完成', exact:true });
+  assert.deepEqual(await completion.evaluate(bar => [bar.value, bar.max]), [0, 4]);
   for (const item of [sign, book, poster, handoff])
-    await progressPanel.getByRole('list').getByRole('button', {name:new RegExp(item.title)}).waitFor();
+    await progressPanel.getByRole('button', {name:'在事项中打开「' + item.title + '」', exact:true}).waitFor();
   await progressPanel.screenshot({path:path.join(folder,'聊天四项任务进度.png')});
   await toggle.click();
   await board.getByRole('button',{name:'查看原消息'}).click();
