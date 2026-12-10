@@ -537,7 +537,9 @@ review: try {
   await splitRequirements.getByText('已选：单页',{exact:false}).waitFor();
   assert.match(await splitRequirements.innerText(),/未纳入的任务[\s\S]*制作下载页/);
   const linkedTargets = split.getByRole('list',{name:'关联目标和任务'});
-  for (const title of ['D5 官网可预览','制作首页','检查布局'])
+  await split.getByRole('button',{name:'打开目标 D5 官网可预览'}).waitFor();
+  await split.locator('summary').filter({hasText:'D5 官网'}).click();
+  for (const title of ['制作首页','检查布局'])
     await linkedTargets.getByRole('button',{name:new RegExp(title)}).waitFor();
   await application.evaluate(async (_,scene)=>{
     const {work,splitTask}=globalThis.fixture;

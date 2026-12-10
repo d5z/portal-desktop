@@ -253,6 +253,7 @@ export async function runBookExchange({
   await panel.evaluate(el => { el.scrollTop = 0; });
   await panel.screenshot({path:path.join(folder,'任务详情与验收.png'), animations:'disabled'});
   await page.setViewportSize({width:390, height:844});
+  await page.waitForFunction(el => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1, await form.elementHandle());
   const verdictBox = await verdictField.boundingBox();
   const evidenceBox = await evidenceField.boundingBox();
   assert(evidenceBox.y >= verdictBox.y + verdictBox.height);
