@@ -565,7 +565,8 @@
     height: 26px;
     place-items: center;
   }
-  h2, h3 {
+  h2,
+  h3 {
     margin: 0;
     overflow-wrap: anywhere;
     font-size: var(--font-md);
@@ -3740,15 +3741,21 @@ details[open] > .detailDisclosure > svg:last-child {
   }
 }
 @container work-main (max-width: 450px) {
+  .header[data-task-collection] {
+    flex-wrap: wrap;
+    padding-block: 4px;
+    reading-flow: flex-visual;
+  }
   .header[data-task-collection] .breadcrumb {
     flex: 1;
   }
   .collectionToolbar {
-    flex: 0 1 auto;
+    order: 2;
+    flex: 0 0 100%;
     gap: 2px;
   }
   .work .collectionSearch {
-    width: 96px;
+    flex: 1;
   }
 }
 .taskGroups {
@@ -3858,13 +3865,22 @@ details[open] > .detailDisclosure > svg:last-child {
   i {
     width: 2px;
     border-radius: 1px;
-    background: currentColor;
+    background: currentcolor;
     opacity: 0.2;
   }
-  i:nth-child(1) { height: 4px; opacity: 1; }
-  i:nth-child(2) { height: 6px; }
-  i:nth-child(3) { height: 9px; }
-  i:nth-child(4) { height: 12px; }
+  i:nth-child(1) {
+    height: 4px;
+    opacity: 1;
+  }
+  i:nth-child(2) {
+    height: 6px;
+  }
+  i:nth-child(3) {
+    height: 9px;
+  }
+  i:nth-child(4) {
+    height: 12px;
+  }
   :is([data-priority='medium'], [data-priority='high'], [data-priority='urgent']) i:nth-child(2),
   :is([data-priority='high'], [data-priority='urgent']) i:nth-child(3),
   [data-priority='urgent'] i:nth-child(4) {
@@ -3951,7 +3967,7 @@ details[open] > .detailDisclosure > svg:last-child {
     height: 6px;
     margin-inline-end: 4px;
     border-radius: 50%;
-    background: currentColor;
+    background: currentcolor;
     vertical-align: 1px;
     content: '';
   }

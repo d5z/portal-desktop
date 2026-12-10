@@ -617,7 +617,7 @@ export function Work({ app }: { app: AppModel }) {
         : beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
     discussAll={prompt => void app.run(() => app.draftWorkMessage('/work ' + prompt))} />;
   return <div className={styles.work} ref={rootRef} onKeyDown={event => {
-    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]')) {
+    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]') && !event.currentTarget.querySelector(':popover-open')) {
       event.preventDefault();
       dismissSidebar();
     }

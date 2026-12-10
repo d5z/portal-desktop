@@ -44,7 +44,6 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const [expanded, setExpanded] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Map<string, Group>>();
   const linked = new Set(record ? record.targets.map(row => row.id) : [contextId]);
   const goal = progress.targets.find(row => linked.has(row.id) && row.id.startsWith('goal_'));
   const targets = progress.targets.filter(row => goal && row.goalId !== undefined ? row.goalId === goal.id : linked.has(row.id));
@@ -61,11 +60,6 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   }, undefined) || goal;
   const ongoing = pendingSteps || goal?.stage === 'in_progress';
   const rows = steps.length ? steps.map(taskRow) : task ? [taskRow(task)] : [];
-  useLayoutEffect(() => {
-    if (!openGroups) return;
-    const added = rows.filter(row => !openGroups.has(row.task.id));
-    if (added.length) setOpenGroups(new Map([...openGroups, ...added.map(row => [row.task.id, row.group] as const)]));
-  }, [openGroups, rows]);
   const followed = useRef(false);
   useLayoutEffect(() => { if (ongoing) followed.current = true; }, [ongoing]);
   const run = task?.stage === 'in_progress' ? task.execution?.runId : undefined;
@@ -129,9 +123,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     <div id={panelId} ref={panel} popover="auto" role="dialog" aria-label="任务进度详情" className={styles.panel}
       onToggle={event => {
         if (event.target !== event.currentTarget) return;
-        const visible = event.newState === 'open';
-        setExpanded(visible);
-        setOpenGroups(visible ? new Map(rows.map(row => [row.task.id, row.group])) : undefined);
+        setExpanded(event.newState === 'open');
       }}>
       <header>
         <Icon name={goal ? 'rail-goal' : 'rail-work'} width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" />
@@ -150,7 +142,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
       </div>}
       <div className={styles.contents}>
         {(Object.keys(groupLabels) as Group[]).map(key => {
-          const group = rows.filter(row => (openGroups?.get(row.task.id) || row.group) === key);
+          const group = rows.filter(row => row.group === key);
           return group.length > 0 && <section key={key} aria-label={groupLabels[key]} data-attention={key === 'attention' || undefined}>
             {(rows.length > 1 || key === 'attention') && <h3>{groupLabels[key]}{rows.length > 1 && <small>{group.length}</small>}</h3>}
             {group.map(row => {

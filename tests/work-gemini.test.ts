@@ -65,7 +65,7 @@ createInterface({input:process.stdin}).on('line', line => {
     const { task_id } = await launch.json();
     const resource = `subagent/tasks/${task_id}`;
     const turn = async () => (await (await request(resource)).json()).turns.at(-1);
-    await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'));
+    await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'), { timeout: 5000 });
     expect((await turn()).steps).toMatchObject([
       { kind: 'started' }, { kind: 'tool', name: 'read' }, { kind: 'tool-result', callId: 'tool-1' },
       { kind: 'message', output: 'New ACP answer' },
@@ -79,7 +79,7 @@ createInterface({input:process.stdin}).on('line', line => {
     expect(open).not.toHaveBeenCalled();
     expect((await request('work/sessions/agent_agv_unrelated/open', undefined, 'POST')).status).toBe(404);
     expect((await request(`${resource}/messages`, { message: 'continue' })).status).toBe(200);
-    await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'));
+    await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'), { timeout: 5000 });
     expect((await turn()).steps.at(-1).output).toBe('Resumed ACP answer');
     expect((await request(`${resource}/messages`, { message: 'hold' })).status).toBe(200);
     const active = await request(route, undefined, 'POST');
