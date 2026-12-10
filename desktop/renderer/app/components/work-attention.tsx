@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { DesktopAPI } from '../../../shared/types';
 import { workNeedsAttention, type WorkAttentionEntry } from '../../../shared/work';
 import { WorkQuestionCard } from '../../shared/components/work-question';
-import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
+import { WorkIcon } from '../../shared/icons/work-icon';
+import { cleanContent } from '../../shared/lib/clean-content';
+import { markdownText } from '../../shared/components/markdown';
 import type { WorkModel } from '../models/work';
 import styles from './work-attention.module.scss';
 
@@ -14,7 +16,19 @@ const filters = {
   deferred: { label: '已暂缓', prompt: '帮我看看各项目已暂缓的问题，哪些现在可以继续处理？' },
 } satisfies Record<WorkModel['attentionStage'], { label: string; prompt: string }>;
 
-const activeTypes = ['questions', 'review', 'blocked'] as const;
+const queueStages = ['all', 'questions', 'review', 'blocked', 'deferred'] as const;
+
+function attentionKind(item: WorkAttentionEntry, stage: WorkModel['attentionStage']) {
+  if (stage === 'deferred' || stage === 'review' || stage === 'blocked') return stage;
+  if (item.questions?.some(question => question.status === 'open')) return 'question';
+  return item.stage === 'review' ? 'review' : 'blocked';
+}
+const signals = {
+  deferred: { icon: 'pause', label: '已暂缓' },
+  question: { icon: 'question', label: '待答复' },
+  review: { icon: 'file', label: '待审核' },
+  blocked: { icon: 'error', label: '已阻塞' },
+} as const;
 export function useWorkAttention(work: WorkModel, api: DesktopAPI) {
   const endpoint = work.endpoint;
   const [state, setState] = useState<{ endpoint: string; entries?: WorkAttentionEntry[]; error?: string }>();
@@ -70,21 +84,33 @@ export function WorkAttention({ work, queue, discuss, discussItem }: {
   const stage = work.attentionStage;
   const visible = groups?.[stage];
   const panel = useRef<HTMLElement>(null);
-  const filter = useRef<HTMLSelectElement>(null);
+
+  const currentTab = useRef<HTMLButtonElement>(null);
   const questionsId = useId();
   const restored = useRef(false);
+  const [selected, setSelected] = useState('');
   const [expanded, setExpanded] = useState('');
   const advance = useRef<{ id: string; index: number; questionId: string; stage: typeof stage } | null>(null);
   const questionStatus = stage === 'deferred' ? 'deferred' : 'open';
+  const current = visible?.find(row => row.id === selected) || visible?.[0];
+  const questions = current && (stage === 'all' || stage === 'questions' || stage === 'deferred')
+    ? current.questions?.filter(question => question.status === questionStatus) ?? [] : [];
+  const active = current && attentionKind(current, stage);
+  const showingQuestions = current?.id === expanded && questions.length > 0;
+  const sourceResult = current?.latestResultId && work.snapshot?.results?.entries.find(row => row.id === current.latestResultId);
+  const resultLead = sourceResult && markdownText(cleanContent(sourceResult.summary).split(/\n\s*\n/, 1)[0]);
+  const reason = current?.reason;
 
   useLayoutEffect(() => {
     if (restored.current || !groups) return;
     restored.current = true;
-    const position = work.viewScroll.get(work.viewKey + ':page');
-    if (position) panel.current?.parentElement?.scrollTo(position.left, position.top);
+    const position = work.viewScroll.get(work.viewKey + ':attention-list') || work.viewScroll.get(work.viewKey + ':page');
+    if (position) panel.current?.querySelector('[data-work-scroll="attention-list"]')?.scrollTo(position.left, position.top);
     if (work.attentionReturnItem) {
-      const row = panel.current?.querySelector<HTMLButtonElement>(`[data-work-item="${CSS.escape(work.attentionReturnItem)}"]`);
-      (row || filter.current)?.focus({ preventScroll: true });
+      const id = work.attentionReturnItem;
+      setSelected(id);
+      const row = panel.current?.querySelector<HTMLButtonElement>('[data-work-item="' + CSS.escape(id) + '"]');
+      (row || currentTab.current)?.focus({ preventScroll: true });
       work.attentionReturnItem = '';
     }
   }, [groups, work]);
@@ -93,92 +119,94 @@ export function WorkAttention({ work, queue, discuss, discussItem }: {
     const next = advance.current;
     if (!next || !visible) return;
     if (next.stage !== stage) { advance.current = null; return; }
-    const current = visible.find(row => row.id === next.id);
-    if (current?.questions?.some(question => question.id === next.questionId && question.status === questionStatus)) return;
+    const previous = visible.find(row => row.id === next.id);
+    if (previous?.questions?.some(question => question.id === next.questionId && question.status === questionStatus)) return;
     advance.current = null;
-    const active = document.activeElement;
-    const currentRow = panel.current?.querySelector(`[data-attention-row="${CSS.escape(next.id)}"]`);
-    // Leave focus in place if the user started working somewhere else while saving.
-    if (active !== document.body && !currentRow?.contains(active)) return;
-    const rows = panel.current?.querySelectorAll<HTMLButtonElement>('[data-work-item]');
-    const target = current
-      ? currentRow?.querySelector<HTMLElement>('[data-inline-questions] input, [data-inline-questions] button:enabled') ??
-        currentRow?.querySelector<HTMLButtonElement>('[data-work-item]')
-      : rows?.[Math.min(next.index, rows.length - 1)];
-    (target || filter.current)?.focus();
-  }, [visible, stage, questionStatus]);
+    const activeElement = document.activeElement;
+    const detail = panel.current?.querySelector('[data-attention-detail]');
+    if (activeElement !== document.body && !detail?.contains(activeElement)) return;
+    if (selected && selected !== next.id) return;
+    const nextItem = previous || visible[Math.min(next.index, visible.length - 1)];
+    setSelected(nextItem?.id || '');
+    const row = nextItem && panel.current?.querySelector<HTMLButtonElement>('[data-work-item="' + CSS.escape(nextItem.id) + '"]');
+    const nextQuestion = previous && detail?.querySelector<HTMLElement>('[data-inline-questions] input, [data-inline-questions] button:enabled');
+    (nextQuestion || row || currentTab.current)?.focus();
+  }, [visible, stage, questionStatus, selected]);
 
   return <section ref={panel} className={styles.queue} aria-label="待我处理的任务">
     <header className={styles.toolbar}>
       <div className={styles.toolbarFilter}>
-        <label className={styles.filter}>
-          <select ref={filter} aria-label="筛选待处理事项" value={stage} onChange={event => {
-            work.attentionStage = event.target.value as typeof stage;
+        <div className={styles.tabs} role="group" aria-label="筛选待处理事项">{queueStages.map(value => <button key={value} type="button"
+          ref={stage === value ? currentTab : undefined} aria-pressed={stage === value} onClick={() => {
+            work.attentionStage = value;
             setExpanded('');
+            setSelected('');
             work.changed();
-          }}>
-            <option value="all">{filters.all.label}</option>
-            <optgroup label="按类型">{activeTypes.map(value => <option key={value} value={value}>{filters[value].label}</option>)}</optgroup>
-            <optgroup label="稍后处理"><option value="deferred">{filters.deferred.label}</option></optgroup>
-          </select>
-          <WorkIcon name="chevron-down" aria-hidden="true" width="14" height="14" />
-        </label>
+          }}>{filters[value].label}</button>)}</div>
         {!!visible?.length && <span className={styles.count}>{visible.length} 项</span>}
       </div>
-      {!!visible?.length && !error && !offline && <button className={styles.action} type="button" onClick={() => discuss(filters[stage].prompt)}>与 Being 一起看</button>}
+      {!!visible?.length && !error && !offline && <button className={styles.action} type="button" onClick={() => discuss(filters[stage].prompt)}>
+        <WorkIcon name="conversation" width="14" height="14" />与 Being 一起看
+      </button>}
     </header>
-    {offline ? <p className={styles.state} role="status">{visible?.length ? '当前离线，显示上次读取的事项' : '当前离线，暂无法确认待处理事项'}</p>
-      : error ? <div className={styles.state} role="alert">
-        <span title={error}>暂时无法读取待处理事项</span>
-        <button className={styles.action} type="button" onClick={() => void reload()}>重试</button>
-      </div> : !visible ? <p className={styles.state} role="status">正在读取待处理事项…</p>
-      : !visible.length ? <p className={stage === 'all' ? styles.empty : styles.state} role="status">
-        {stage === 'all' ? '没有需要你处理的事项' : `当前没有${filters[stage].label}的事项`}
-      </p> : null}
-    {!!visible?.length && <ul className={styles.list} role="list">{visible.map((item, index) => {
-      const questions = stage === 'all' || stage === 'questions' || stage === 'deferred'
-        ? item.questions?.filter(question => question.status === questionStatus) ?? [] : [];
-      const kind = stage === 'all' ? [
-        questions.length && filters.questions.label, item.stage === 'review' && filters.review.label, item.stage === 'blocked' && filters.blocked.label,
-      ].filter(Boolean).join(' · ') : filters[stage].label;
-      const reviewing = item.stage === 'review' && (stage === 'all' || stage === 'review');
-      const blocked = item.stage === 'blocked' && (stage === 'all' || stage === 'blocked');
-      const icon: WorkIconName = questions.length ? (stage === 'deferred' ? 'pause' : 'question') : reviewing ? 'task' : 'error';
-      const task = item.id.startsWith('work_');
-      const open = expanded === item.id && questions.length > 0;
-      const summary = questions[0]?.prompt || item.title;
-      const context = [questions.length ? item.title : '', item.project, !task && '执行会话',
-        reviewing && (item.deliveryVersion ? `交付 v${item.deliveryVersion}` : '待验收交付'), blocked && item.reason].filter(Boolean).join(' · ');
-      return <li key={item.id} data-attention-row={item.id}>
-        <div className={styles.row} data-expanded={open || undefined}>
-          <button type="button" className={styles.entry} data-work-item={item.id} onClick={() => work.select(item.id)}>
-            <WorkIcon name={icon} width="16" height="16" />
-            <span>
-              <strong title={summary}>{summary}</strong>
-              {context && <small title={context}>{context}</small>}
-            </span>
-          </button>
-          <div className={styles.trailing}>
-            <div className={styles.meta}>
-              <span>{kind}</span>
-            </div>
-            {questions.length > 0 ? <button className={styles.action} type="button" aria-expanded={open}
-              aria-controls={open ? questionsId : undefined} onClick={() => setExpanded(open ? '' : item.id)}>
-              {open ? '收起' : stage === 'deferred' ? '查看问题' : '答复'}
-            </button> : (blocked || reviewing) && <button className={styles.action} type="button" onClick={() => discussItem(item)}>
-              {reviewing ? '让 Being 核对' : '让 Being 排查'}
-            </button>}
+    <div className={styles.layout}>
+      <div className={styles.left}>
+        {offline ? <p className={styles.state} role="status">{visible?.length ? '当前离线，显示上次读取的事项' : '当前离线，暂无法确认待处理事项'}</p>
+          : error ? <div className={styles.state} role="alert">
+            <span title={error}>暂时无法读取待处理事项</span>
+            <button className={styles.action} type="button" onClick={() => void reload()}>重试</button>
+          </div> : !visible ? <p className={styles.state} role="status">正在读取待处理事项…</p>
+          : !visible.length ? <p className={styles.empty} role="status">
+            {stage === 'all' ? '没有需要你处理的事项' : '当前没有' + filters[stage].label + '的事项'}
+          </p> : null}
+        {!!visible?.length && <ul className={styles.list} role="list" data-work-scroll="attention-list">{visible.map(item => {
+          const kind = attentionKind(item, stage);
+          const label = signals[kind].label;
+          const source = item.project || (!item.id.startsWith('work_') ? '执行会话' : undefined);
+          return <li key={item.id} data-attention-row={item.id}>
+            <button type="button" className={styles.entry} data-work-item={item.id} aria-current={current?.id === item.id || undefined}
+              onClick={() => { setSelected(item.id); setExpanded(''); }}>
+              <small className={styles.metadata} data-kind={kind} title={source}>
+                <WorkIcon name={signals[kind].icon} width="13" height="13" />{label}
+                {source && <span>{source}</span>}
+              </small>
+              <strong title={item.title}>{item.title}</strong>
+            </button>
+          </li>;
+        })}</ul>}
+      </div>
+      {current && active && <section key={current.id} className={styles.detail} aria-label="待处理详情" data-attention-detail data-work-scroll="attention-detail">
+        <div className={styles.detailInner}>
+          <small className={styles.metadata} data-kind={active}>
+            <WorkIcon name={signals[active].icon} width="14" height="14" />{signals[active].label}{current.project && <span>{current.project}</span>}
+          </small>
+          <h2>{current.title}</h2>
+          {current.deliveryVersion && <small className={styles.metadata}>交付 v{current.deliveryVersion}</small>}
+          {reason && <p>{reason}</p>}
+          {!showingQuestions && questions[0] && <p>{questions[0].prompt}</p>}
+          {resultLead && resultLead !== reason && <p>{resultLead}</p>}
+          <div className={styles.actions}>
+            {questions.length > 0 ? <button className={styles.action} type="button" aria-expanded={showingQuestions}
+              aria-controls={questionsId} onClick={() => setExpanded(showingQuestions ? '' : current.id)}>
+              {showingQuestions ? '收起' : stage === 'deferred' ? '查看问题' : '答复'}
+            </button> : stage !== 'deferred' && stage !== 'questions' && (current.stage === 'blocked' || current.stage === 'review')
+              && <button className={styles.action} type="button" onClick={() => discussItem(current)}>
+                {current.stage === 'review' ? '让 Being 核对' : '让 Being 排查'}
+              </button>}
+            <button className={styles.action} type="button" onClick={() => work.select(current.id)}>
+              <WorkIcon name="open" width="14" height="14" />{current.id.startsWith('work_') ? '打开任务' : '打开执行记录'}
+            </button>
           </div>
+          {showingQuestions && <div className={styles.questions} id={questionsId} data-inline-questions>
+            {questions.map(question => <WorkQuestionCard key={question.id} question={question}
+              drafts={work.answerDrafts} submit={async (action, answer) => {
+                await work.workRequest('items/' + current.id + '/questions', 'POST', { id: question.id, action, answer });
+                advance.current = { id: current.id, index: visible!.indexOf(current), questionId: question.id, stage };
+                await reload();
+              }} />)}
+          </div>}
         </div>
-        {open && <div className={styles.questions} id={questionsId} data-inline-questions>
-          {questions.map((question, questionIndex) => <WorkQuestionCard key={question.id} question={question}
-            showPrompt={questionIndex > 0} drafts={work.answerDrafts} submit={async (action, answer) => {
-              await work.workRequest(`items/${item.id}/questions`, 'POST', { id: question.id, action, answer });
-              advance.current = { id: item.id, index, questionId: question.id, stage };
-              await reload();
-            }} />)}
-        </div>}
-      </li>;
-    })}</ul>}
+      </section>}
+    </div>
   </section>;
 }

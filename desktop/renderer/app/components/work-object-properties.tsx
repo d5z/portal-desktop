@@ -27,9 +27,9 @@ function relationChoices(choices: WorkChoice[], icon: WorkIconName) {
 
 export type TaskPropertyColumns = { project: boolean; parent: boolean };
 
-export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, leading, trailing, className }: {
+export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, leading, trailing, className, layout }: {
   item: WorkItem; work: WorkModel; display?: TaskDisplay; compact?: boolean; projectName?: string; parentTitle?: string;
-  columns?: TaskPropertyColumns; leading?: ReactNode; trailing?: ReactNode; className?: string;
+  columns?: TaskPropertyColumns; layout?: 'row' | 'facts'; leading?: ReactNode; trailing?: ReactNode; className?: string;
 }) {
   const editable = item.id.startsWith('work_');
   const shown = (field: 'priority' | 'labels' | 'dueDate' | 'assignee') => !compact || !!(display && showTaskField(display, field, false));
@@ -40,7 +40,8 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
   const parent = parentTitle || (item.parentId ? items.find(row => row.id === item.parentId)?.title || '未同步父任务' : undefined);
   const fields: WorkProperty[] = [];
 
-  if (shown('priority')) fields.push({ id: 'priority', label: '优先级', icon: 'priority', value: item.priority === 'none' ? undefined : workPriorities[item.priority] + (columns ? '' : '优先级'),
+  if (shown('priority')) fields.push({ id: 'priority', label: '优先级', icon: 'priority', popoverWidth: 168, value: item.priority === 'none' ? undefined : workPriorities[item.priority] + '优先级',
+    placeholder: layout === 'row' ? '设置优先级' : undefined,
     editor: actions => <WorkPropertySelect label="优先级" choices={priorities} value={item.priority} actions={actions}
       onSave={value => work.updateTaskFields(item, { priority: value as WorkItem['priority'] })} /> });
   if (!compact || projectName || columns?.project) {
@@ -72,20 +73,21 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
     const overdue = !!date && item.stage !== 'done' && item.stage !== 'cancelled'
       && new Date(date + 'T23:59:59.999').getTime() < Date.now();
     fields.push({ id: 'dueDate', label: dueDateLabel,
-      icon: 'deadline', popoverWidth: 284, overdue,
+      icon: 'priority', popoverWidth: 284, overdue,
+      displayValue: layout === 'row' && date ? date.slice(5).replace('-', '/') : layout === 'facts' ? date : undefined,
       value: date ? (compact ? '' : dueDateLabel + ' ') + date + (overdue && !columns ? ' · 逾期' : '') : undefined,
       hint: overdue && columns ? date + ' · 逾期' : undefined,
       editor: actions => <WorkDateProperty label={dueDateLabel} value={date || ''} actions={actions}
         onSave={value => work.updateTaskFields(item, { dueDate: value })} /> });
   }
   if (shown('labels')) fields.push({ id: 'labels', label: '标签', icon: 'tag', value: item.labels[0],
-    count: Math.max(0, item.labels.length - 1), hint: item.labels.join('、'),
+    count: Math.max(0, item.labels.length - 1), hint: item.labels.join('、'), labels: item.labels,
     editor: actions => <TaskLabelChoices item={item} work={work} actions={actions} /> });
   if (shown('assignee')) fields.push({ id: 'assignee', label: '负责人', icon: 'person', value: item.assignee?.display || item.assignee?.townId,
     editor: actions => <TaskAssigneeChoices item={item} work={work} actions={actions} /> });
 
   return <WorkProperties label="任务属性" className={className} fields={editable ? fields : fields.map(field => ({ ...field, editor: undefined }))}
-    compact={compact} reserve={!!columns} leading={leading} trailing={trailing} />;
+    compact={compact} layout={layout} leading={leading} trailing={trailing} />;
 }
 
 function TaskLabelChoices({ item, work, actions }: { item: WorkItem; work: WorkModel; actions: PropertyActions }) {
@@ -149,9 +151,9 @@ function TaskGoalChoices({ work, itemId, actions }: { work: WorkModel; itemId: s
   </>;
 }
 
-export function WorkProjectProperties({ project, work }: { project: WorkProject; work: WorkModel }) {
+export function WorkProjectProperties({ project, work, facts }: { project: WorkProject; work: WorkModel; facts?: boolean }) {
   const goal = work.goals.find(row => row.id === project.goalId);
-  return <WorkProperties label="项目属性" className={styles.objectStrip} fields={work.goals.length || project.goalId ? [{
+  return <WorkProperties label="项目属性" layout={facts ? 'facts' : undefined} className={styles.objectStrip} fields={work.goals.length || project.goalId ? [{
     id: 'goalId', label: '所属目标', icon: 'goal', value: goal?.title || (project.goalId ? '未同步目标' : undefined),
   }] : []} />;
 }

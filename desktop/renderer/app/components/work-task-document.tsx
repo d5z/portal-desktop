@@ -22,21 +22,22 @@ export function revealWorkTaskSection(work: WorkModel, section: TaskDetailSectio
   });
 }
 
-export function WorkTaskDocument({ item, work, onPlace, complete, busy, properties, actions }: {
+export function WorkTaskDocument({ item, work, onPlace, complete, busy, properties, decision, actions }: {
   item: WorkItem; work: WorkModel; onPlace: (target: PlaceTarget) => void; complete: () => void; busy: boolean;
-  properties?: ReactNode; actions?: ReactNode;
+  properties?: ReactNode; decision?: ReactNode; actions?: ReactNode;
 }) {
   const closed = item.stage === 'done' || item.stage === 'cancelled';
   const canComplete = !closed && item.stage !== 'review' && item.stage !== 'blocked' && !item.runIds.length &&
     !item.questions?.some(question => question.status === 'open');
   return <div className={styles.document}>
     <header className={styles.documentHeader}>
-      <WorkCompletion stage={closed ? item.stage : 'todo'} className={styles.completion}
+      <WorkCompletion stage={item.stage} className={styles.completion}
         label={item.stage === 'done' ? '已完成' : item.stage === 'cancelled' ? '已取消' : canComplete ? '标记完成' : '未完成'}
         action={canComplete ? { disabled: busy, onClick: complete } : undefined} />
       <TaskDocumentField item={item} work={work} field="title" busy={busy} />
       {properties}
     </header>
+    {decision}
     <TaskDocumentField item={item} work={work} field="description" busy={busy} onPlace={onPlace} />
     {actions}
   </div>;

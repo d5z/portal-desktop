@@ -151,10 +151,20 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
   const selectedProject = available.find(project => project.id === projectId);
   const projectNames = new Map(work.projects.map(project => [project.id, project.name]));
   const titles = new Map(allItems.map(item => [item.id, item.title]));
+  const children = new Map<string, WorkItem[]>();
+  for (const item of allItems) {
+    if (!item.parentId) continue;
+    const siblings = children.get(item.parentId);
+    if (siblings) siblings.push(item);
+    else children.set(item.parentId, [item]);
+  }
+  const goalColumns = { project: false, parent: goalTasks.some(item => !!item.parentId) };
+  const showChildren = goalTasks.some(item => children.has(item.id));
   const renderTask = (item: WorkItem, showProject = false) => {
     const delivery = deliveries?.[item.id];
     return <WorkTaskRow key={item.id} item={item} work={work}
-      columns={{ project: showProject, parent: !!item.parentId }} projectName={showProject ? projectNames.get(item.projectId) : undefined}
+      columns={showProject ? { ...goalColumns, project: true } : goalColumns}
+      showChildren={showChildren} childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined} projectName={showProject ? projectNames.get(item.projectId) : undefined}
       parentTitle={titles.get(item.parentId)} run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')}
       attention={attentionById.get(item.id)} menu={taskMenu(item)} open={() => work.select(item.id)} reportError={toastError}>
       {!showProject && item.goalIds?.includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}

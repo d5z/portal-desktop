@@ -1147,6 +1147,7 @@ export function ChatView({
                       text={item.role === 'being' ? text : item.text}
                       messageId={item.id}
                       planReceipts={planReceipts.get(item.id)}
+                      planRecords={item.role === 'user' && item.sceneId === state.currentScene.sceneId ? progress?.records : undefined}
                       sendWorkPlan={canWriteWorkPlan ? message => new Promise<void>((resolve, reject) => {
                         const failed = () => reject(new Error('方案未能提交，请重试。'));
                         void runtime.send(message, [], { preserveComposer: true, onAdmission: ok => ok ? resolve() : failed() }).catch(reject);

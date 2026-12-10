@@ -2,13 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { workCompletion, workStages } from '../../../shared/work';
 import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
 import { WorkIcon, workReferenceIcon } from '../../shared/icons/work-icon';
-import { WorkProgress } from '../../app/components/work-progress';
+import { markdownText } from '../../shared/components/markdown';
+import { cleanContent } from '../../shared/lib/clean-content';
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = { blocked: 6, review: 5, in_progress: 4, todo: 3, backlog: 2, done: 1, cancelled: 0 } as const;
 const executorNames: Record<string, string> = { being: 'Being', internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek' };
 
-const groupLabels = { attention: '待人处置', active: '进行中', results: '已有结果', other: '其他任务' } as const;
+const groupLabels = { attention: '需要你处理', active: '进行中', results: '已有结果', other: '其他任务' } as const;
 type Group = keyof typeof groupLabels;
 
 function openQuestion(task: WorkTaskOverview) {
@@ -121,21 +122,25 @@ export function WorkRunDock({ contextId, stepIds, record, cardKey, progress, ope
         setOpenGroups(visible ? new Map(rows.map(row => [row.task.id, row.group])) : undefined);
       }}>
       <header>
-        {goal && steps.length ? <button className={styles.heading} type="button" title={goal.title} onClick={() => navigate(goal.id, open)}>
-          {stepIds?.length ? '本轮 · ' : '目标 · '}{goal.title}
-        </button> : <span className={styles.heading} title={rows.length > 1 ? record?.title : undefined}>{rows.length > 1 ? record?.title || '本轮任务' : '任务进度'}</span>}
-        {(goal || steps.length > 1) && completion.total > 0 && <WorkProgress completion={completion} scope="round" />}
+        <WorkIcon name={goal ? 'goal' : 'task'} width="16" height="16" />
+        {goal && steps.length ? <button className={styles.heading} type="button" title={title} onClick={() => navigate(goal.id, open)}>
+          {title}
+        </button> : <strong className={styles.heading} title={title}>{title}</strong>}
         {goal && steps.length > 0 && <button className={styles.iconButton} type="button" aria-label="查看目标进度" title="查看目标进度"
           onClick={() => navigate(goal.id, intervene)}><WorkIcon name="open" width="14" /></button>}
         <button className={styles.iconButton} type="button" aria-label="隐藏本次进度" title="隐藏本次进度" onClick={() => {
           panel.current?.hidePopover(); setClosed(true); localStorage.setItem(storageKey, '1');
         }}><WorkIcon name="close" width="14" /></button>
       </header>
+      {steps.length > 1 && <div className={styles.progress}>
+        <div><span>任务进度</span><span>{completion.label}</span></div>
+        <progress aria-label={completion.label} max={completion.total} value={completion.completed} />
+      </div>}
       <div className={styles.contents}>
         {(Object.keys(groupLabels) as Group[]).map(key => {
           const group = rows.filter(row => (openGroups?.get(row.task.id) || row.group) === key);
-          return group.length > 0 && <section key={key} aria-label={groupLabels[key]}>
-            {rows.length > 1 && <h3>{groupLabels[key]}</h3>}
+          return group.length > 0 && <section key={key} aria-label={groupLabels[key]} data-attention={key === 'attention' || undefined}>
+            {(rows.length > 1 || key === 'attention') && <h3>{groupLabels[key]}{rows.length > 1 && <small>{group.length}</small>}</h3>}
             {group.map(row => {
               const { task: entry, question, failed, review, delivered, running } = row;
               const action = question ? '答复问题' : review || delivered ? '查看交付' : '查看进度';
@@ -143,21 +148,26 @@ export function WorkRunDock({ contextId, stepIds, record, cardKey, progress, ope
                 running ? 'run' : workReferenceIcon(entry.id);
               const stage = failed || entry.stage === 'blocked' ? 'blocked' : review ? 'review' : entry.stage === 'done' ? 'done' : undefined;
               const reviewer = entry.execution?.reviewer;
+              const attentionRow = key === 'attention';
+              const result = entry.result;
+              const explanation = row.summary || (review && result && (result.files[0]?.name || markdownText(cleanContent(result.summary))));
               return <article key={entry.id} data-task-id={entry.id}>
-                <div className={styles.row} data-summary={!!row.summary || undefined}>
-                  <WorkIcon name={kind} width="16" data-tone={question ? 'question' : stage} />
+                <div className={styles.row} data-summary={!!explanation || undefined}>
+                  <WorkIcon name={kind} width="14" data-tone={question ? 'question' : stage} />
                   <button className={styles.task} type="button" title={entry.title} aria-label={`在事项中打开「${entry.title}」`}
-                    onClick={() => navigate(entry.id, open)}><strong>{entry.title}</strong>{row.summary && <small title={row.summary}>{row.summary}</small>}</button>
+                    onClick={() => navigate(entry.id, open)}><strong>{entry.title}</strong></button>
                   <span className={styles.status} role="status" aria-live="off" data-tone={question ? 'question' : stage}>{row.label}</span>
-                  <button className={styles.iconButton} type="button" title={action} aria-label={action} onClick={() => navigate(entry.id, intervene)}>
-                    <WorkIcon name={question ? 'question' : delivered ? 'file' : 'chevron-right'} width="14" />
+                  <button className={attentionRow ? styles.attentionAction : styles.iconButton} type="button" title={action} aria-label={action} onClick={() => navigate(entry.id, intervene)}>
+                    {attentionRow ? action : <WorkIcon name={question ? 'question' : delivered ? 'file' : 'chevron-right'} width="14" />}
                   </button>
+                  {explanation && <small className={styles.explanation} title={explanation}>{explanation}</small>}
                 </div>
-                {!!(entry.history?.length || reviewer || entry.execution?.branch) && <details className={styles.history}>
+                {!!(entry.history?.length || entry.executor || reviewer || entry.execution?.branch || (review && result)) && <details className={styles.history}>
                   <summary>{entry.history?.length ? '状态记录' : '执行详情'}</summary>
                   {(entry.executor || reviewer) && <p>{entry.executor ? `执行 · ${executorNames[entry.executor] || entry.executor}` : ''}
                     {reviewer ? ` 审核 · ${executorNames[reviewer] || reviewer}` : ''}</p>}
                   {entry.execution?.branch && <p title={entry.execution.branch}>分支 · {entry.execution.branch}</p>}
+                  {review && result && <p><time dateTime={new Date(result.at).toISOString()}>{new Date(result.at).toLocaleString()}</time>交付</p>}
                   {!!entry.history?.length && <ol>{entry.history.slice().reverse().map((event, i) => <li key={i}>
                     <time dateTime={new Date(event.at).toISOString()}>{new Date(event.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
                     {workStages[event.from]} → {workStages[event.to]}

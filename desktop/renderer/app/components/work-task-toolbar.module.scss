@@ -1,20 +1,20 @@
-.toolbar {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  gap: 4px;
-  margin: 0 0 14px;
-}
-
 .bar {
-  display: grid;
+  position: relative;
+  display: flex;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) 160px auto auto;
-  grid-template-rows: minmax(44px, auto);
+  min-height: 28px;
+  flex: 1;
   align-items: center;
-  gap: 4px 12px;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+  user-select: auto;
 }
 
+.bar > .search {
+  flex: 0 1 168px;
+  min-width: 100px;
+  min-height: 28px;
+}
 .viewControls {
   display: flex;
   align-items: center;
@@ -24,9 +24,9 @@
 .summary {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
+  flex: 1;
+  white-space: nowrap;
   align-items: center;
-  gap: 4px 12px;
   color: var(--secondary);
   font-size: var(--font-xs);
   line-height: 18px;
@@ -40,6 +40,7 @@
 }
 
 .bar .control {
+  min-height: 28px;
   line-height: 20px;
 
   &:is([aria-expanded='true'], [data-active]):not(:hover, :active) {
@@ -68,6 +69,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  padding: 3px 8px;
+  border-block-end: 1px solid var(--work-divider);
 }
 
 .condition {
@@ -320,45 +323,42 @@
   color: var(--error);
   font-size: var(--font-xs);
 }
-@container (max-width: 570px) {
-  .bar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
+@container (max-width: 730px) {
   .bar .control.searchToggle {
     display: inline-flex;
   }
 
   .bar > .search {
-    width: min(100%, 200px);
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: end;
+    position: absolute;
+    z-index: 4;
+    inset-block-start: calc(100% + 8px);
+    inset-inline-end: 0;
+    width: min(210px, 60vw);
+    background: var(--bg);
 
     &[data-open='false'] {
       display: none;
     }
   }
-}
 
-@container (max-width: 350px) {
-  .bar {
-    gap: 4px;
-  }
-
-  .bar .control {
-    &:not([data-icon-only]) {
-      min-width: var(--work-control-height);
-      padding-inline: 0;
-    }
+  .bar .control:not([data-icon-only]) {
+    min-width: 27px;
+    padding-inline: 5px;
 
     > span:not([data-work-button-icon]),
     > small {
       display: none;
     }
   }
+}
+
+@container (max-width: 395px) {
+  .bar,
+  .viewControls {
+    gap: 2px;
+  }
 
   .summary {
-    gap: 2px 6px;
+    display: none;
   }
 }

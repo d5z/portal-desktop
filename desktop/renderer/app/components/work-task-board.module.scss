@@ -2,7 +2,7 @@
   display: grid;
   inline-size: 100%;
   min-inline-size: 0;
-  gap: 16px;
+  gap: 0;
 
   > .group {
     min-inline-size: 0;
@@ -20,6 +20,7 @@
     gap: 4px;
     padding-inline: 8px;
     border: 0;
+    background: var(--work-subtle-surface);
 
     h3 {
       align-items: center;
@@ -80,11 +81,7 @@
     }
   }
 
-  .groupHeading + .entries:not([hidden], :empty) {
-    margin-block-start: 2px;
-  }
-
-  .entries > li + li {
+  .entries > li {
     border-block-start: 1px solid var(--work-divider);
   }
 }
@@ -95,17 +92,17 @@
   max-block-size: calc(100dvh - var(--work-header-height));
   min-inline-size: 0;
   max-inline-size: 100%;
-  grid-auto-columns: 280px;
+  grid-auto-columns: 288px;
   grid-auto-flow: column;
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
-  gap: 12px;
+  gap: 10px;
   overflow: auto hidden;
   padding-block: 8px 16px;
   overscroll-behavior-x: contain;
 
   &:has(> .group:only-child) {
-    grid-auto-columns: min(280px, 100%);
+    grid-auto-columns: min(288px, 100%);
   }
 
   &:focus-visible {
@@ -117,6 +114,9 @@
     display: flex;
     min-block-size: 0;
     flex-direction: column;
+    padding: 0 8px 8px;
+    border-radius: 10px;
+    background: var(--work-subtle-surface);
   }
 
   .groupHeading {

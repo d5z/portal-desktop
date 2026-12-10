@@ -14,6 +14,9 @@ export interface WorkProperty {
   label: string;
   icon: WorkIconName;
   value?: string;
+  labels?: readonly string[];
+  displayValue?: string;
+  placeholder?: string;
   count?: number;
   hint?: string;
   overdue?: boolean;
@@ -22,10 +25,11 @@ export interface WorkProperty {
 }
 
 const relationFields = new Set(['projectId', 'parentId', 'goals', 'goalId', 'tasks']);
+const rowEndFields = new Set(['projectId', 'dueDate']);
 
-export function WorkProperties({ fields, label, className, compact = false, reserve = false, leading, trailing }: {
+export function WorkProperties({ fields, label, className, compact = false, leading, trailing, layout }: {
   fields: readonly WorkProperty[]; label: string; className?: string; compact?: boolean;
-  reserve?: boolean; leading?: ReactNode; trailing?: ReactNode;
+  leading?: ReactNode; trailing?: ReactNode; layout?: 'row' | 'facts';
 }) {
   const popover = useId();
   const group = useRef<HTMLDivElement>(null);
@@ -35,9 +39,9 @@ export function WorkProperties({ fields, label, className, compact = false, rese
   const [editor, setEditor] = useState<WorkProperty | 'add'>('add');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const values = fields.filter(field => field.value);
+  const visible = fields.filter(field => field.value || (layout === 'row' && field.id === 'priority' && field.placeholder && field.editor));
+  const rowPriority = layout === 'row' ? visible.find(field => field.id === 'priority') : undefined;
   const available = compact ? [] : fields.filter(field => !field.value && field.editor);
-  const visible = reserve ? fields : values;
   const relation = editor !== 'add' && relationFields.has(editor.id);
   if (!open && !visible.length && !available.length && !leading && !trailing) return null;
 
@@ -60,27 +64,41 @@ export function WorkProperties({ fields, label, className, compact = false, rese
     finally { setBusy(false); }
   }
 
-  return <div ref={group} role="group" aria-label={label} className={[styles.properties, className].filter(Boolean).join(' ')} data-compact={compact || undefined}>
-    {leading}
-    {visible.map(field => {
-      if (!field.value) return <span key={field.id} data-work-property={field.id} data-empty="" aria-hidden="true" />;
-      const title = `${field.label} · ${field.hint || field.value}`;
-      const content = <><PropertyIcon name={field.icon} /><span>{field.value}</span>{!!field.count && <small>+{field.count}</small>}</>;
-      return field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
-        data-work-property={field.id} data-overdue={field.overdue || undefined} title={title}
-        aria-description={field.hint || field.value}
-        aria-haspopup="dialog" aria-expanded={open && editor !== 'add' && editor.id === field.id} popoverTarget={popover}
-        onClick={event => { opener.current = event.currentTarget; setEditor(field); setError(''); }}>{content}</button>
-        : <span key={field.id} data-work-property={field.id} data-overdue={field.overdue || undefined} title={title} className={styles.property}>{content}</span>;
-    })}
+  function property(field: WorkProperty) {
+    const title = field.value ? field.label + ' · ' + (field.hint || field.value) : field.label;
+    const content = field.labels?.length && compact
+      ? <><span className={styles.tags}>{field.labels.slice(0, 2).map((label, index) =>
+        <span key={index}>{label}</span>)}</span>{field.labels.length > 2 && <small>+{field.labels.length - 2}</small>}</>
+      : <><PropertyIcon name={field.icon} /><span>{field.displayValue || field.value || field.placeholder}</span>{!!field.count && <small>+{field.count}</small>}</>;
+    const control = field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
+      data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title}
+      aria-description={field.hint || field.value}
+      aria-haspopup="dialog" aria-expanded={open && editor !== 'add' && editor.id === field.id} popoverTarget={popover}
+      onClick={event => { opener.current = event.currentTarget; setEditor(field); setError(''); }}>{content}</button>
+      : <span key={field.id} data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title} className={styles.property}>{content}</span>;
+
+    return layout === 'facts' ? <div className={styles.fact} key={field.id}><span>{field.label}</span>{control}</div> : control;
+  }
+
+  return <div ref={group} role="group" aria-label={label} className={[styles.properties, className].filter(Boolean).join(' ')}
+    data-layout={layout} data-compact={compact || undefined}>
+    {layout === 'row' ? <>
+      {rowPriority && property(rowPriority)}
+      <div data-work-row-metadata>
+        {leading}
+        {visible.filter(field => field !== rowPriority && !rowEndFields.has(field.id)).map(property)}
+        {visible.filter(field => rowEndFields.has(field.id)).map(property)}
+        {trailing}
+      </div>
+    </> : <>{leading}{visible.map(property)}</>}
     {!!available.length && <button ref={add} className={`${styles.property} ${styles.add}`} type="button" aria-haspopup="dialog"
       aria-expanded={open && opener.current === add.current} popoverTarget={popover} onClick={event => {
         opener.current = event.currentTarget;
         setEditor('add');
         setError('');
       }}><PropertyIcon name="add" /><span>添加属性</span></button>}
-    {trailing}
-    {!!(open || available.length || values.some(field => field.editor)) && <WorkPopover id={popover} label={editor === 'add' ? '添加属性' : editor.label}
+    {layout !== 'row' && trailing}
+    {!!(open || available.length || visible.some(field => field.editor && (field.value || field.placeholder))) && <WorkPopover id={popover} label={editor === 'add' ? '添加属性' : editor.label}
       className={relation ? `${styles.editor} ${styles.relationEditor}` : styles.editor}
       width={relation ? 300 : editor === 'add' ? undefined : editor.popoverWidth} fallbackFocus={fallbackFocus} onOpenChange={setOpen}>
       {open && (editor === 'add' ? <WorkChoiceList label="添加属性" drillDown

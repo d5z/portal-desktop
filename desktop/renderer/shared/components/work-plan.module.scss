@@ -410,20 +410,21 @@
   width: 100%;
   box-sizing: border-box;
   container-type: inline-size;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px;
-  gap: 8px;
+  border: 0;
+  border-block: 1px solid var(--border, var(--line));
+  border-radius: 0;
+  padding: 12px 0;
+  gap: 10px;
   background: transparent;
   font-size: 13px;
   line-height: 20px;
 
-  > h3,
   .goalPlanHeader h3,
-  .overviewHead h3 {
-    font-size: 14px;
+  .overviewHead h3,
+  .confirmedPlan h3 {
+    font-size: max(16px, var(--font-body, 16px));
     font-weight: 600;
-    line-height: 20px;
+    line-height: 1.5;
   }
 
   > .planBody {
@@ -451,7 +452,22 @@
     }
   }
   .planBody > section {
-    padding-top: 0;
+    padding-block-start: 0;
+  }
+
+  .planBody > section:not(:first-child),
+  .planBody > details,
+  .planBody > label.reviewSetting {
+    border-block-start: 1px solid var(--border, var(--line));
+    padding-block-start: 6px;
+  }
+
+  .questionBody h4 {
+    overflow-wrap: anywhere;
+  }
+
+  .planBody > button:first-of-type {
+    justify-self: start;
   }
   .questionNext button:enabled {
     color: var(--text);
@@ -515,8 +531,10 @@
     }
   }
   .planBody > details {
-    border: 0;
-    padding: 0;
+    border-inline: 0;
+    border-block-end: 0;
+    padding-inline: 0;
+    padding-block-end: 0;
     summary {
       padding-block: 3px;
     }
@@ -609,9 +627,6 @@
   align-items: center;
   gap: 10px;
 }
-.plan[data-goal-brief] {
-  width: min(440px, 100%);
-}
 .goalPlanHeader {
   display: flex;
   align-items: flex-start;
@@ -640,7 +655,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  min-height: 28px;
+  min-height: 20px;
   color: var(--text-muted, var(--secondary));
   font-size: var(--font-xs);
 }
@@ -684,8 +699,6 @@
   li > [aria-hidden] {
     flex: none;
     min-width: 20px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-soft, var(--surface));
     color: var(--text-muted, var(--secondary));
     font-size: var(--font-xs);
     line-height: 20px;
@@ -709,15 +722,6 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-}
-.planMark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft, var(--surface));
 }
 .plan > .planBody > label.reviewSetting {
   display: flex;
@@ -851,6 +855,9 @@
     gap: 5px;
     font-size: var(--font-xs);
   }
+  header > span {
+    color: var(--text-muted, var(--secondary));
+  }
   header > button {
     flex: none;
     min-height: 28px;
@@ -882,12 +889,24 @@
     white-space: pre-wrap;
   }
   details {
-    margin-block-start: 10px;
-    border-top: 1px solid color-mix(in srgb, currentcolor 25%, transparent);
+    margin-block-start: 6px;
     font-size: var(--font-sm);
   }
+  &[data-work-confirmation] header > span {
+    color: inherit;
+  }
+  > .liveTasks {
+    margin-block-start: 6px;
+
+    button,
+    button > svg,
+    summary,
+    time {
+      color: inherit;
+    }
+  }
   summary {
-    padding-block-start: 8px;
+    padding-block: 4px;
     cursor: pointer;
   }
   dl {
@@ -909,11 +928,10 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft, var(--surface));
+  padding-block: 8px;
+  border-block: 1px solid var(--border, var(--line));
   color: var(--text);
-  text-align: left;
+  text-align: start;
   white-space: normal;
   header {
     display: flex;
@@ -945,9 +963,6 @@
   summary {
     cursor: pointer;
   }
-  details[open] > .liveTasks {
-    margin-block: 10px;
-  }
 }
 .liveTasks {
   display: grid;
@@ -958,16 +973,30 @@
   list-style: none;
   text-align: left;
   button {
-    display: flex;
-    align-items: baseline;
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 4px 0;
+    min-height: 30px;
+    padding: 4px 6px;
     border: 0;
+    border-radius: var(--radius-compact);
     background: none;
     color: var(--text);
-    text-align: left;
-    cursor: pointer;
+    text-align: start;
+    &:enabled {
+      cursor: pointer;
+    }
+    &:enabled:hover {
+      background: var(--hover-overlay, var(--hover));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+    }
+    > svg {
+      color: var(--text-muted, var(--secondary));
+    }
   }
   strong {
     overflow-wrap: anywhere;
@@ -984,7 +1013,7 @@
     font-size: var(--font-xs);
   }
   details {
-    margin-left: 4em;
+    margin-inline-start: 28px;
   }
 }
 .state {

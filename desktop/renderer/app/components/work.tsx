@@ -50,7 +50,7 @@ import type { WorkTaskMenuAction } from './work-task-row';
 import styles from './work.module.scss';
 
 const filters = [['all', '全部会话'], ['active', '进行中'], ['attention', '需关注'], ['done', '已完成']] as const;
-const DEFAULT_SIDEBAR_WIDTH = 232;
+const DEFAULT_SIDEBAR_WIDTH = 220;
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 300;
 const SIDEBAR_CONTENT_RESERVE = 520;
@@ -194,8 +194,12 @@ export function Work({ app }: { app: AppModel }) {
   const [preferredSidebarWidth, resizeSidebar] = usePanelWidth('work-navigation', DEFAULT_SIDEBAR_WIDTH);
   const [workWidth, setWorkWidth] = useState(Infinity);
   const [sidebarOverlay, setSidebarOverlay] = useState(false);
+  const [projectSearchOpen, setProjectSearchOpen] = useState(false);
   const [sharing, setSharing] = useState<{ itemId: string; endpoint: string }>();
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
+  const [taskToolbarHost, setTaskToolbarHost] = useState<HTMLDivElement | null>(null);
+  const [taskPeek, setTaskPeek] = useState<{ endpoint: string; projectId: string; itemId: string }>();
+  const [projectInspector, setProjectInspector] = useState<{ projectId: string; open: boolean }>();
   const [projectEditor, setProjectEditor] = useState<{ endpoint: string; goalId?: string; directoryRequired?: boolean }>();
   const sharingItem = sharing?.endpoint === work.endpoint ? work.snapshot?.items?.find(item => item.id === sharing.itemId) : undefined;
   const allThreads = work.threads;
@@ -414,15 +418,23 @@ export function Work({ app }: { app: AppModel }) {
   const parentItem = selectedItem?.parentId ? work.snapshot?.items?.find(row => row.id === selectedItem.parentId) : undefined;
   const contextProject = parentProject || (!selectedProjectId && !work.creating ? project : undefined);
   const taskOverview = work.panel === 'items' && !work.importing && !work.itemId;
+  const peeking = !!selectedItem && !work.selectedId && !work.importing && work.panel === 'items' &&
+    taskPeek?.itemId === selectedItem.id && taskPeek.endpoint === endpoint && taskPeek.projectId === work.projectId;
+  useEffect(() => {
+    if (taskPeek && (taskPeek.endpoint !== endpoint || taskPeek.itemId !== work.itemId)) setTaskPeek(undefined);
+  }, [taskPeek, endpoint, work.itemId]);
+  const collectionHeading = taskOverview || peeking;
+  const inspectorOpen = !!project && (projectInspector?.projectId === project.id ? projectInspector.open : workWidth >= 1160);
+  const collectionTitle = project?.name || (work.projectId === 'unassigned' ? '未分配项目' : '全部任务');
   const ancestors: WorkAncestor[] = [];
   if (goalView && work.goalId) ancestors.push({ kind: 'goal', id: '', title: '目标' });
-  else if (!work.importing && (selectedItem || selected || work.creating || taskOverview && project)) {
-    const owningProject = parentProject || (taskOverview ? project : undefined);
+  else if (!work.importing && (selectedItem || selected || work.creating || collectionHeading && project)) {
+    const owningProject = peeking ? project : parentProject || (taskOverview ? project : undefined);
     const owningGoal = work.goalForProject(owningProject?.id);
     if (owningGoal) ancestors.push({ kind: 'goal', id: owningGoal.id, title: owningGoal.title });
-    if (owningProject && !taskOverview) ancestors.push({ kind: 'project', id: owningProject.id, title: owningProject.name });
+    if (owningProject && !collectionHeading) ancestors.push({ kind: 'project', id: owningProject.id, title: owningProject.name });
     const parents: WorkAncestor[] = [];
-    for (let parent = parentItem; parent; parent = work.snapshot?.items?.find(row => row.id === parent?.parentId)) {
+    for (let parent = peeking ? undefined : parentItem; parent; parent = work.snapshot?.items?.find(row => row.id === parent?.parentId)) {
       parents.push({ kind: 'task', id: parent.id, title: parent.title });
     }
     ancestors.push(...parents.reverse());
@@ -434,9 +446,9 @@ export function Work({ app }: { app: AppModel }) {
   const overview = !selected && !work.creating && !work.importing && !managing;
   const unread = work.snapshot?.results?.unread || 0;
   const paneTitle = work.importing ? '导入 / 同步' : managedChat ? '执行对话' : selectedItem || selected ? title
-    : work.creating ? '新建执行会话' : attentionView ? '待我处理' : goalView ? work.goal?.title || '目标' : work.panel === 'results' ? '工作结果' : artifactsView ? '最近交付文件'
+    : work.creating ? '新建执行会话' : attentionView ? '待你处理' : goalView ? work.goal?.title || '目标' : work.panel === 'results' ? '工作结果' : artifactsView ? '最近交付文件'
     : work.itemId ? '任务详情' : work.selectedId ? '执行记录'
-    : taskOverview ? project?.name || (work.projectId === 'unassigned' ? '未分配项目' : '全部任务') : overview ? '执行记录' : filterLabel;
+    : taskOverview ? collectionTitle : overview ? '执行记录' : filterLabel;
   const linkedItem = !selectedItem && selected ? work.snapshot?.items?.find(item => item.runIds.includes(selected.id)) : undefined;
   const conversationItem = selectedItem || linkedItem;
   const codexThread = selected?.tasks[0].executor === 'codex' ? selected.tasks[0].nativeId : undefined;
@@ -452,14 +464,14 @@ export function Work({ app }: { app: AppModel }) {
     if (work.loading) return;
     const { elements } = restoredScroll.current;
     for (const node of detailRef.current?.querySelectorAll<HTMLElement>('[data-work-scroll]') || []) {
-      if (elements.has(node)) continue;
+      if (elements.has(node) || peeking && node.closest('[data-work-under-peek]')) continue;
       const surface = node.dataset.workScroll;
       const saved = work.viewScroll.get(viewKey + ':' + surface);
       if (surface === 'conversation' && saved && work.detailLoading) continue;
       elements.add(node);
       if (saved || surface !== 'conversation') node.scrollTo(saved?.left || 0, saved?.top || 0);
     }
-  }, [viewKey, work, work.loading, work.snapshot, work.detailLoading, work.details]);
+  }, [viewKey, work, work.loading, work.snapshot, work.detailLoading, work.details, peeking]);
   const historyAnchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const focusedResult = useRef('');
   const conversation = work.conversation;
@@ -676,14 +688,73 @@ export function Work({ app }: { app: AppModel }) {
     discussItem={item => void app.run(() => app.draftWorkMessage(
       beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
     discuss={prompt => void app.run(() => app.draftWorkMessage('/work ' + prompt))} />;
-  return <WarmTooltipGroup delay={450} closeDuration={80} travel={0} tooltipClassName={styles.tooltip}><div
-    className={styles.work} style={workTheme} ref={rootRef} data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
-    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]')) {
-      event.preventDefault();
-      dismissSidebar();
-    }
-  }}>
-    <header className={styles.header}>
+  const sidebar = endpoint && <WorkspaceDrawer as="aside" ref={sidebarRef} edge="left" open={sidebarOpen}
+    id="work-session-navigation" className={styles.sidebar} aria-label="事项导航" style={{ width: sidebarWidth }}>
+    <div className={styles.sidebarContent}>
+      <header className={styles.sidebarHeading}>
+        <span className={styles.sidebarBadge}><WorkIcon name="clipboard" width="14" height="14" /></span>
+        <h2>事项</h2>
+        <div className={styles.sidebarHeadingActions}>
+          <WorkIconButton icon="add" compact label="新建任务" aria-haspopup="dialog" onClick={() => navigateSidebar(() => work.createItem())} />
+          <WorkIconButton icon="more" compact label="事项侧栏操作" title="更多事项操作" popoverTarget="work-sidebar-actions" aria-haspopup="dialog" />
+          <WorkPopover id="work-sidebar-actions" className={styles.displayMenu} label="事项侧栏操作" align="end"
+            initialFocus="button:enabled" onClick={event => {
+              if ((event.target as Element).closest('button:enabled')) event.currentTarget.hidePopover();
+            }}>
+            <button type="button" onClick={() => setProjectSearchOpen(!projectSearchOpen)}>
+              <WorkIcon name="search" width="16" height="16" />{projectSearchOpen ? '关闭项目搜索' : '查找项目或任务'}
+            </button>
+            {projectGroups.some(group => group.id === 'unassigned') && <button type="button" onClick={() => navigateSidebar(() => work.selectProject('unassigned'))}>
+              <WorkIcon name="list" width="16" height="16" />未分配项目
+            </button>}
+            {work.panel !== 'results' && <button type="button" onClick={() => navigateSidebar(() => work.openPanel('results', '', true))}>
+              <WorkIcon name="mail" width="16" height="16" />工作结果{unread > 0 && <small>{unread} 未读</small>}
+            </button>}
+            <button type="button" disabled={work.importLoading || work.importSaving} onClick={() => navigateSidebar(() => void work.openImports())}>
+              <WorkIcon name="download" width="16" height="16" />导入 / 同步
+            </button>
+            <button type="button" onClick={() => navigateSidebar(() => app.openWorkAgentSettings())}>
+              <WorkIcon name="settings" width="16" height="16" />执行器连接
+            </button>
+          </WorkPopover>
+        </div>
+      </header>
+      <nav className={styles.filters} aria-label="事项视图">
+        <button type="button" aria-description={attentionCount ? `${attentionCount} 项待处理` : undefined}
+          aria-current={attentionView ? 'page' : undefined} onClick={() => navigateSidebar(() => {
+            work.attentionStage = 'all';
+            work.openPanel('attention');
+          })}>
+          <WorkIcon name="help-circle" width="14" height="14" />
+          <span>待你处理</span>{attentionCount > 0 && <small aria-hidden="true">{attentionCount}</small>}
+        </button>
+        <button type="button" aria-current={collectionHeading && !work.projectId ? 'page' : undefined}
+          onClick={() => navigateSidebar(() => work.selectProject(''))}>
+          <WorkIcon name="list" width="14" height="14" /><span>全部任务</span>
+        </button>
+        <button type="button" aria-current={goalView ? 'page' : undefined} onClick={() => navigateSidebar(() => work.openGoals())}>
+          <WorkIcon name="goal" width="14" height="14" /><span>目标</span>
+        </button>
+        <button type="button" aria-current={artifactsView && !work.importing ? 'page' : undefined}
+          onClick={() => navigateSidebar(() => work.openPanel('artifacts', '', true))}>
+          <WorkIcon name="file" width="14" height="14" /><span>成果</span>
+        </button>
+        <button type="button" aria-current={work.panel === 'sessions' && !work.importing ? 'page' : undefined}
+          onClick={() => navigateSidebar(() => work.openPanel('sessions', '', true))}>
+          <WorkIcon name="terminal" width="14" height="14" /><span>执行</span>
+        </button>
+      </nav>
+      <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedTreeItemId}
+        visible={sidebarOpen} searchOpen={projectSearchOpen} expandedBranches={work.expandedProjectTree} setExpanded={work.setProjectTreeExpanded}
+        add={() => openProjectEditor(goalView ? work.goalId || undefined : undefined)} projectMenu={projectMenuProps}
+        taskMenu={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
+        selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
+    </div>
+    <PanelResizeHandle panel={sidebarRef} label="调整事项侧栏宽度" edge="right" width={sidebarWidth} onResize={resizeSidebar}
+      initial={DEFAULT_SIDEBAR_WIDTH} min={MIN_SIDEBAR_WIDTH} max={MAX_SIDEBAR_WIDTH} reserve={SIDEBAR_CONTENT_RESERVE} disabled={compact || !sidebarOpen} />
+  </WorkspaceDrawer>;
+  const main = <div className={styles.workMain}>
+    <header className={styles.header} data-task-collection-header={endpoint && hasSnapshot && collectionHeading || undefined}>
       {(endpoint || work.canGoBack) && <div className={styles.headerNav}>
         {endpoint && <WorkIconButton ref={sidebarToggle} className={styles.sidebarToggle} icon="panel-left" label={sidebarOpen ? '收起事项侧栏' : '展开事项侧栏'}
           aria-expanded={sidebarOpen} aria-controls="work-session-navigation" onClick={() => {
@@ -721,8 +792,9 @@ export function Work({ app }: { app: AppModel }) {
           </ol>
         </nav>}
         {!work.importing && headingExecutor !== undefined && <WorkExecutorMark executor={headingExecutor} />}
-        <h1 id="view-title" ref={headingRef} tabIndex={-1} aria-current={ancestors.length ? 'page' : undefined} title={endpoint ? paneTitle : undefined}>{endpoint ? paneTitle : '事项'}</h1>
+        <h1 id="view-title" ref={headingRef} tabIndex={-1} aria-current={ancestors.length ? 'page' : undefined} title={endpoint ? peeking ? collectionTitle : paneTitle : undefined}>{endpoint ? peeking ? collectionTitle : paneTitle : '事项'}</h1>
       </div>
+      {endpoint && hasSnapshot && collectionHeading && <div ref={setTaskToolbarHost} className={styles.taskToolbarHost} />}
       <div className={styles.headerActions}>
         {endpoint && goalView && !work.goalId && <WorkButton className={styles.headerCommand} variant="primary" icon="add"
           aria-label="新建目标" aria-haspopup="dialog" onClick={() => work.createGoal()}><span>新建目标</span></WorkButton>}
@@ -824,44 +896,15 @@ export function Work({ app }: { app: AppModel }) {
       <span>{attentionQueue.offline ? (work.snapshot ? '当前离线，显示上次读取的事项' : '当前离线，暂无法读取事项') : workError}</span>
       {!attentionQueue.offline && <WorkButton onClick={() => { work.error = ''; void work.refresh(); }}>重试</WorkButton>}
     </div>}
-    {!endpoint ? <EmptyResults quiet title="连接 Being，开始工作" action={{ label: '连接 Being', onClick: () => app.showSettings() }} /> : <div className={styles.columns} data-compact={compact}>
-      <WorkspaceDrawer as="aside" ref={sidebarRef} edge="left" open={sidebarOpen} id="work-session-navigation" className={styles.sidebar} aria-label="事项导航"
-        style={{ width: sidebarWidth }}>
-        <div className={styles.sidebarContent}>
-          <nav className={styles.filters} aria-label="事项视图">
-            <IconButton label="待我处理" aria-description={attentionCount ? `${attentionCount} 项待处理` : undefined}
-              aria-current={attentionView ? 'page' : undefined} onClick={() => navigateSidebar(() => {
-                work.attentionStage = 'all';
-                work.openPanel('attention');
-              })}>
-              <WorkIcon name="inbox" width="16" height="16" />
-              <span>待我处理</span>{attentionCount > 0 && <small aria-hidden="true">{attentionCount}</small>}
-            </IconButton>
-            <button type="button" aria-current={goalView ? 'page' : undefined} onClick={() => navigateSidebar(() => work.openGoals())}>
-              <WorkIcon name="goal" width="16" height="16" /><span>目标</span>
-            </button>
-            <button type="button" aria-current={taskOverview && !work.projectId ? 'page' : undefined} onClick={() => navigateSidebar(() => work.selectProject(''))}>
-              <WorkIcon name="task" width="16" height="16" /><span>全部任务</span>
-            </button>
-          </nav>
-          <WorkProjectTree key={endpoint} projects={projectGroups} activeProjectId={activeProjectId} selectedItemId={selectedTreeItemId}
-            visible={sidebarOpen} expandedBranches={work.expandedProjectTree} setExpanded={work.setProjectTreeExpanded}
-            add={() => openProjectEditor(goalView ? work.goalId || undefined : undefined)} projectMenu={projectMenuProps}
-            taskMenu={row => row.id.startsWith('work_') ? taskMenuProps(row) : sessionMenuProps(row.id, row.title)}
-            selectProject={id => navigateSidebar(() => work.selectProject(id))} selectTask={id => navigateSidebar(() => work.select(id))} />
-        </div>
-        <PanelResizeHandle panel={sidebarRef} label="调整事项侧栏宽度" edge="right" width={sidebarWidth} onResize={resizeSidebar}
-          initial={DEFAULT_SIDEBAR_WIDTH} min={MIN_SIDEBAR_WIDTH} max={MAX_SIDEBAR_WIDTH} reserve={SIDEBAR_CONTENT_RESERVE} disabled={compact || !sidebarOpen} />
-      </WorkspaceDrawer>
-      {compact && sidebarOpen && <button className={styles.sidebarBackdrop} tabIndex={-1} aria-hidden="true" onClick={dismissSidebar} />}
+    {!endpoint ? <EmptyResults quiet title="连接 Being，开始工作" action={{ label: '连接 Being', onClick: () => app.showSettings() }} /> :
       <section ref={detailRef} className={styles.detail} aria-label="工作对话" inert={compact && sidebarOpen}
         onScrollCapture={event => {
           const node = event.target;
           const restored = restoredScroll.current;
-          if (node instanceof HTMLElement && node.dataset.workScroll && restored?.view === viewKey && restored.elements.has(node))
+          if (node instanceof HTMLElement && node.dataset.workScroll && !node.closest('[data-work-under-peek]') && restored?.view === viewKey && restored.elements.has(node))
             work.viewScroll.set(viewKey + ':' + node.dataset.workScroll, { top: node.scrollTop, left: node.scrollLeft });
         }}>
-        {attentionView ? <div className={styles.itemsPanel} data-work-scroll="page">{attention}</div>
+        {attentionView ? <div className={styles.itemsPanel} data-attention-panel>{attention}</div>
           : awaitingFirstRead ? <div className={styles.workLoading} role="status">
             <span className={styles.srOnly}>{goalView ? '正在读取目标…' : '正在读取事项…'}</span>
             <div aria-hidden="true"><span /><span /><span /></div>
@@ -881,7 +924,16 @@ export function Work({ app }: { app: AppModel }) {
               viewingConversation={managedChat}
               beingAction={selectedItem && { label: beingTaskActions[selectedItem.stage].label, open: () => discussItem(selectedItem) }}
               plan={planWithBeing} openCanvas={openCanvas} sendResult={sendResult} taskMenuProps={(row, actions) => row.id.startsWith('work_') ? taskMenuProps(row, actions) : sessionMenuProps(row.id, row.title)}
-              attachProjectDirectory={attachProjectDirectory} rowRuns={rowRuns} attentionById={attentionById} reportError={app.toastError}
+              attachProjectDirectory={attachProjectDirectory} toolbarHost={taskToolbarHost} peek={peeking}
+              onPeek={itemId => setTaskPeek({ endpoint, projectId: work.projectId, itemId })}
+              expandPeek={() => {
+                setTaskPeek(undefined);
+                requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
+              }}
+              closePeek={() => { setTaskPeek(undefined); work.back(); }}
+              inspector={project ? { open: inspectorOpen,
+                toggle: () => setProjectInspector({ projectId: project.id, open: !inspectorOpen }) } : undefined}
+              rowRuns={rowRuns} attentionById={attentionById} reportError={app.toastError}
               draftRework={(threadId, message) => {
                 const draft = work.drafts[threadId] || '';
                 if (!draft.includes(message)) work.drafts[threadId] = [draft, message].filter(Boolean).join('\n\n');
@@ -925,8 +977,20 @@ export function Work({ app }: { app: AppModel }) {
             </section>;
           })}
         </div> : sessionChat}
-      </section>
-    </div>}
+      </section>}
+  </div>;
+  return <WarmTooltipGroup delay={450} closeDuration={80} travel={0} tooltipClassName={styles.tooltip}><div
+    className={styles.work} style={workTheme} ref={rootRef} data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
+    if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]')) {
+      event.preventDefault();
+      dismissSidebar();
+    }
+  }}>
+    <div className={styles.columns} data-compact={compact} data-sidebar-docked={!!endpoint && sidebarOpen && !compact || undefined}>
+      {sidebar}
+      {endpoint && compact && sidebarOpen && <button className={styles.sidebarBackdrop} tabIndex={-1} aria-hidden="true" onClick={dismissSidebar} />}
+      {main}
+    </div>
     <WorkGoalEditor key={endpoint} work={work} />
     {projectEditor?.endpoint === endpoint && <WorkProjectEditor directoryRequired={projectEditor.directoryRequired} choose={() => app.api.choose('project')}
       create={async input => {

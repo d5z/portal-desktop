@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { SceneTask } from '../../../shared/types';
 import StatusMark from '../../shared/components/react-bits/status-mark/StatusMark';
-import { workStages, type WorkAttentionEntry, type WorkItem, type WorkStage } from '../../../shared/work';
+import { workStages, type workCompletion, type WorkAttentionEntry, type WorkItem, type WorkStage } from '../../../shared/work';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workStatus, type WorkModel } from '../models/work';
 import { showTaskField, type TaskDisplay } from '../models/work-task-view';
@@ -20,10 +20,11 @@ export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map(val
 }));
 const rowStageChoices = workStageChoices.filter(choice => choice.value !== 'done');
 
-export function WorkTaskRow({ item, work, menu, open, attention, run, showStage = true, display, columns, projectName, parentTitle, children, reportError, card, subtask, dragHandle, parentDrop, dropEdge, dragging, dropHandlers }: {
+export function WorkTaskRow({ item, work, menu, open, attention, run, showStage = true, display, columns, projectName, parentTitle, childProgress, showChildren, active, children, reportError, card, subtask, dragHandle, parentDrop, dropEdge, dragging, dropHandlers }: {
   item: WorkItem; work: WorkModel; menu: WorkTaskMenuProps; open: () => void;
   attention?: WorkAttentionEntry; run?: SceneTask; showStage?: boolean; display?: TaskDisplay;
   parentTitle?: string; projectName?: string; columns?: TaskPropertyColumns; children?: ReactNode; reportError: (error: unknown) => void;
+  childProgress?: ReturnType<typeof workCompletion>; showChildren?: boolean; active?: boolean;
   card?: boolean; subtask?: boolean; dragHandle?: ReactNode; parentDrop?: ReactNode; dropEdge?: 'before' | 'after'; dragging?: boolean;
   dropHandlers?: Pick<ComponentProps<'li'>, 'onDragOver' | 'onDragLeave' | 'onDrop'>;
 }) {
@@ -32,9 +33,10 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
   const [completing, setCompleting] = useState(false);
   const editable = item.id.startsWith('work_');
   const closed = item.stage === 'done' || item.stage === 'cancelled';
-  const judgment = [(item.questions ?? attention?.questions)?.some(question => question.status === 'open') && '待你答复',
-    item.stage === 'review' && '待你审核', item.stage === 'blocked' && '需要你解阻'].filter(Boolean).join(' · ');
-  const canComplete = !closed && !judgment && !item.runIds.length;
+  const question = (item.questions ?? attention?.questions)?.find(question => question.status === 'open');
+  const signal = question ? '待你答复' : item.stage === 'review' ? '待你审核' : item.stage === 'blocked' ? '已阻塞' : undefined;
+  const signalDetail = question?.prompt || (item.stage === 'blocked' ? attention?.reason : undefined);
+  const canComplete = !closed && !signal && !item.runIds.length;
   const currentRun = run?.status ?? item.executions?.at(-1)?.status;
   const showExecution = !display || showTaskField(display, 'execution', false);
   const shownRun = showExecution && (!closed || !editable) ? currentRun : undefined;
@@ -42,8 +44,11 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
   const runLabel = shownRun && (editable ? '运行 · ' : '执行会话 · ') + workStatus[shownRun];
   const runIcon = shownRun === 'queued' ? 'time' : shownRun === 'done' ? 'check'
     : shownRun === 'unknown' ? 'info' : shownRun === 'cancelled' ? 'stop' : 'error';
-  const stage = editable && showStage && !closed && item.stage !== 'todo' && <WorkFieldPicker compact label="任务阶段" className={styles.property}
-    value={item.stage} options={rowStageChoices} onChange={stage => work.moveItems([item.id], stage)} />;
+  const canSetStage = editable && showStage && !closed && item.stage !== 'todo';
+  const stagePicker = canSetStage && <WorkFieldPicker compact width={180} label="任务阶段" className={styles.property}
+    value={item.stage} options={rowStageChoices} onChange={stage => work.moveItems([item.id], stage)}>
+    <WorkStageMark stage={item.stage} />
+  </WorkFieldPicker>;
   async function complete() {
     if (completing) return;
     const row = titleButton.current?.closest('li');
@@ -65,9 +70,10 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
     }
   }
 
-  const details = <>
-    {judgment && <span className={styles.judgment} role="img" aria-label={judgment} data-warm-tooltip={judgment}>
-      <WorkIcon name="question" width="14" height="14" />
+  const metadata = <>
+    {signal && <span className={styles.judgment} data-signal={question ? 'question' : item.stage}
+      role="img" aria-label={signalDetail ? signal + ' · ' + signalDetail : signal} data-warm-tooltip={signalDetail || signal}>
+      <span>{signal}</span>
     </span>}
     {shownRun && <span className={styles.run} role="img" data-run-status={shownRun} aria-label={runLabel || undefined} data-warm-tooltip={runLabel || undefined}>
       {shownRun === 'running' ? <StatusMark status="running" color="var(--work-running)" size={14} fillOpacity={0} />
@@ -75,27 +81,35 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
       <span>{workStatus[shownRun]}</span>
     </span>}
     {assignedExecutor && <span className={styles.run}><WorkExecutorMark executor={assignedExecutor} /></span>}
-    {columns && stage}
-    <WorkTaskProperties compact item={item} work={work} display={display} columns={columns} projectName={projectName} parentTitle={parentTitle}
-      className={styles.properties} leading={columns ? undefined : stage} />
+    {canComplete && stagePicker}
   </>;
-
+  const priorityColumn = !!display && showTaskField(display, 'priority', false);
+  const properties = <WorkTaskProperties compact item={item} work={work} display={display} columns={columns}
+    projectName={projectName} parentTitle={parentTitle} layout={card ? undefined : 'row'} className={styles.properties}
+    leading={metadata} trailing={!card && showChildren && !!childProgress?.total &&
+      <span className={styles.childProgress} title={childProgress.label} aria-label={childProgress.label} role="img">
+        {childProgress.completed}/{childProgress.total}
+      </span>} />;
+  const state = <span className={styles.state}>
+    {canSetStage && !canComplete ? stagePicker : editable ? <WorkCompletion stage={item.stage} className={styles.completion}
+      label={canComplete ? '标记完成' : workStages[item.stage]}
+      hint={!closed && !canComplete ? workStages[item.stage] + ' · 打开任务可查看完成条件' : undefined}
+      action={canComplete ? { 'aria-describedby': titleId, 'aria-disabled': completing || undefined, onClick: () => void complete() } : undefined} />
+      : <span className={styles.completion} role="img" aria-label="执行会话" data-warm-tooltip="执行会话">
+        <WorkIcon name="session" width="16" height="16" />
+      </span>}
+  </span>;
   return <li data-task-stage={item.stage} className={styles.entry} data-card={card || undefined} data-collection={!!columns || undefined}
-    data-subtask={subtask || undefined}
+    data-subtask={subtask || undefined} data-active={active || undefined}
+    data-col-priority={priorityColumn || undefined}
     data-reorder={dropEdge} data-dragging={dragging || undefined} {...dropHandlers}>
     <div className={styles.row}>
       {dragHandle}
-      {editable ? <WorkCompletion stage={closed ? item.stage : 'todo'} className={styles.completion}
-        label={canComplete ? '标记完成' : closed ? workStages[item.stage] : '未完成'}
-        hint={!closed && !canComplete ? '打开任务可查看完成条件' : undefined}
-        action={canComplete ? { 'aria-describedby': titleId, 'aria-disabled': completing || undefined, onClick: () => void complete() } : undefined} />
-        : <span className={styles.completion} role="img" aria-label="执行会话" data-warm-tooltip="执行会话">
-          <WorkIcon name="session" width={card || columns || subtask ? 16 : 14} height={card || columns || subtask ? 16 : 14} />
-        </span>}
-      <button ref={titleButton} id={titleId} type="button" className={styles.title} data-work-item={item.id}
+      {state}
+      <button ref={titleButton} id={titleId} type="button" className={styles.title} data-work-item={item.id} aria-current={active || undefined}
         data-warm-tooltip={item.title} data-warm-tooltip-overflow=""
         {...menu} onClick={open}>{item.title}</button>
-      {card ? <div className={styles.cardDetails}>{details}</div> : details}
+      {card ? <div className={styles.cardDetails}>{properties}</div> : properties}
       <button className={styles.more} type="button" data-warm-tooltip="更多任务操作"
         data-warm-tooltip-shortcut={menu['aria-keyshortcuts']?.split(' ')[0]} aria-label="更多任务操作" aria-describedby={titleId}
         {...menu} onClick={menu.onContextMenu}><WorkIcon name="more" width={card || columns || subtask ? 14 : 16} height={card || columns || subtask ? 14 : 16} /></button>

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { IconButton } from '../../shared/components/icon-button';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
@@ -28,9 +29,12 @@ const orderChoices = Object.entries(taskSortLabels).map(([value, label]) => valu
   ? { value, label: '请选择字段', disabled: true }
   : { value, label });
 const orderDirections = [{ value: 'asc', label: '升序' }, { value: 'desc', label: '降序' }] as const;
+type DisplaySetting = 'group' | 'sort' | 'direction';
+const displayChoiceWidth = 180;
 
-export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownTasks, shownSessions, scopeName }: {
+export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownTasks, shownSessions, scopeName, host, inspector }: {
   work: WorkModel; options: TaskFilterOptions; taskCount: number; sessionCount: number; shownTasks: number; shownSessions: number; scopeName: string;
+  host?: HTMLDivElement | null; inspector?: { open: boolean; toggle: () => void };
 }) {
   const { search, filters } = work.taskView;
   const id = useId();
@@ -43,6 +47,7 @@ export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownT
   const searchExpanded = searchOpen ?? !!search;
   const [filterOpen, setFilterOpen] = useState(false);
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [displaySetting, setDisplaySetting] = useState<DisplaySetting>();
   const [field, setField] = useState<TaskFilterField>();
   const fields = filterFields.filter(key => options[key].length || filters[key]?.length);
   const conditions = fields.flatMap(key => (filters[key] || []).map(value => {
@@ -62,12 +67,11 @@ export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownT
     .map(value => ({ value, label: value || '未设置', detail: '当前范围无此候选项' }))] : [];
   const clearFilters = () => work.setTaskView({ filters: {} });
 
-  return <div className={styles.toolbar} role="group" aria-label="任务视图工具栏">
-    <div className={styles.bar}>
+  const bar = <div className={styles.bar} role="group" aria-label="任务视图工具栏">
       <div className={styles.summary}>
         <output className={styles.count} aria-live="polite" title={scopeName + ' · ' + (hidden ? '显示 ' + shown + ' / ' : '') + (filtering ? '匹配 ' : '共 ') + count}>
-          {hidden ? '显示 ' + shown : (filtering ? '匹配 ' : '') + count}
-          {hidden && <> · {filtering ? '匹配 ' : '共 '}{count}</>}
+          {hidden ? shown : (filtering ? '匹配 ' : '') + count}
+          {hidden && <small> / {count}</small>}
         </output>
       </div>
       <WorkSearchField id={id + '-search'} className={styles.search} data-open={searchExpanded}
@@ -93,11 +97,16 @@ export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownT
         <WorkButton icon="settings" aria-label="显示" className={styles.control} aria-haspopup="dialog" aria-expanded={displayOpen} popoverTarget={displayId}>
           <span>显示</span>
         </WorkButton>
+        {inspector && <WorkIconButton icon="panel-left" label="项目检视栏" aria-expanded={inspector.open}
+          className={styles.control} data-active={inspector.open || undefined} onClick={inspector.toggle} />}
       </div>
       <WorkButton icon="add" variant="primary" aria-label="手动新建任务" className={styles.control} aria-haspopup="dialog" onClick={() => work.createItem()}>
         <span>新建任务</span>
       </WorkButton>
-    </div>
+    </div>;
+
+  return <>
+    {host ? createPortal(bar, host) : bar}
     {conditions.length > 0 && <div className={styles.conditions} aria-label="已生效的筛选" role="group">
       {conditions.map(({ key, value, label, detail }) => {
         const accessibleValue = label + (detail ? ' · ' + detail : '');
@@ -136,33 +145,64 @@ export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownT
         </div>}
       </>)}
     </WorkPopover>
-    <WorkPopover id={displayId} label="显示设置" width={292} className={styles.displayMenu} onOpenChange={setDisplayOpen}
-      initialFocus='[role="radio"][aria-checked="true"]'>
-      <TaskDisplayMenu work={work} filtering={filtering} dismiss={() => document.getElementById(displayId)?.hidePopover()} />
+    <WorkPopover id={displayId} label="显示设置" width={284} className={styles.displayMenu} onOpenChange={open => {
+      setDisplayOpen(open);
+      if (!open) setDisplaySetting(undefined);
+    }} initialFocus='[role="radio"][aria-checked="true"]'>
+      <TaskDisplayMenu work={work} filtering={filtering} field={displaySetting} selectField={setDisplaySetting}
+        dismiss={() => document.getElementById(displayId)?.hidePopover()} />
     </WorkPopover>
-  </div>;
+  </>;
 }
 
-function TaskDisplayMenu({ work, filtering, dismiss }: { work: WorkModel; filtering: boolean; dismiss: () => void }) {
+function TaskDisplayMenu({ work, filtering, dismiss, field, selectField }: {
+  work: WorkModel; filtering: boolean; dismiss: () => void;
+  field?: DisplaySetting; selectField: (field?: DisplaySetting) => void;
+}) {
   const { display } = work.taskView;
   const { grouping, showEmptyGroups } = taskViewPresentation(display, work.projectId, filtering);
   const hasProjectContext = !!work.projectId || grouping === 'project';
   const manual = display.sort === 'manual';
+  const settings = {
+    group: { label: '分组依据', value: display.group, options: groupChoices, disabled: false,
+      change: (value: string) => work.setTaskDisplay({ group: value as TaskDisplay['group'] }) },
+    sort: { label: '排序依据', value: display.sort, options: orderChoices, disabled: false,
+      change: (value: string) => work.setTaskDisplay({ sort: value as TaskDisplay['sort'] }) },
+    direction: { label: '排序方向', value: display.direction ?? (display.sort === 'updated' ? 'desc' : 'asc'), options: orderDirections, disabled: manual,
+      change: (value: string) => work.setTaskDisplay({ direction: value as TaskDisplay['direction'] }) },
+  };
+  const openFrom = useRef<HTMLElement | null>(null);
+  const closeField = () => {
+    selectField(undefined);
+    requestAnimationFrame(() => openFrom.current?.querySelector<HTMLElement>('[data-display-setting="' + field + '"] button')?.focus());
+  };
+  if (field) {
+    const { label, value, options, change } = settings[field];
+    return <div>
+      <div className={styles.filterHeading}><WorkIconButton icon="back" compact label="返回显示设置" onClick={closeField} /><strong>{label}</strong></div>
+      <WorkChoiceList label={label} options={options} selected={[value]} onSelect={next => { change(next); closeField(); }} />
+    </div>;
+  }
   return <>
     <WorkViewSwitch value={display.layout} onChange={value => work.setTaskLayout(value)} />
     <div className={styles.displaySection}>
-      <div className={styles.setting}><span>分组依据</span>
-        <WorkFieldPicker label="分组依据" value={display.group} options={groupChoices}
-          onChange={value => work.setTaskDisplay({ group: value as TaskDisplay['group'] })} />
-      </div>
-      <div className={styles.setting}><span>排序依据</span>
-        <WorkFieldPicker label="排序依据" value={display.sort} options={orderChoices}
-          onChange={value => work.setTaskDisplay({ sort: value as TaskDisplay['sort'] })} />
-      </div>
-      <div className={styles.setting}><span>排序方向</span>
-        <WorkFieldPicker label="排序方向" value={display.direction ?? (display.sort === 'updated' ? 'desc' : 'asc')} disabled={manual}
-          options={orderDirections} onChange={direction => work.setTaskDisplay({ direction })} />
-      </div>
+      {(Object.keys(settings) as DisplaySetting[]).map(key => {
+        const { label, value, options, disabled, change } = settings[key];
+        return <div key={key} className={styles.setting} data-display-setting={key}><span>{label}</span>
+          <WorkFieldPicker label={label} value={value} options={options} disabled={disabled} width={displayChoiceWidth} onChange={change}
+            onClick={event => {
+              const popup = event.currentTarget.closest<HTMLElement>('[popover]');
+              const boundary = popup?.closest<HTMLElement>('[data-work-popover-boundary]');
+              if (!popup || !boundary) return;
+              const menu = popup.getBoundingClientRect();
+              const area = boundary.getBoundingClientRect();
+              if (Math.max(menu.left - area.left, area.right - menu.right) >= displayChoiceWidth + 8) return;
+              event.preventDefault();
+              openFrom.current = popup;
+              selectField(key);
+            }} />
+        </div>;
+      })}
       <label className={styles.check}><input type="checkbox" checked={manual}
         onChange={event => work.setTaskDisplay({ sort: event.target.checked ? 'manual' : 'updated' })} />手动排序</label>
     </div>

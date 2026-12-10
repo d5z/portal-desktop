@@ -16,6 +16,7 @@ import { default as Calendar03Icon } from '@hugeicons/core-free-icons/Calendar03
 import { default as CalendarClockIcon } from '@hugeicons/core-free-icons/CalendarClockIcon';
 import { default as Cancel01Icon } from '@hugeicons/core-free-icons/Cancel01Icon';
 import { default as CheckListIcon } from '@hugeicons/core-free-icons/CheckListIcon';
+import { default as ClipboardListIcon } from '@hugeicons/core-free-icons/ClipboardListIcon';
 import { default as Copy01Icon } from '@hugeicons/core-free-icons/Copy01Icon';
 import { default as Delete02Icon } from '@hugeicons/core-free-icons/Delete02Icon';
 import { default as Download01Icon } from '@hugeicons/core-free-icons/Download01Icon';
@@ -25,6 +26,7 @@ import { default as Flag01Icon } from '@hugeicons/core-free-icons/Flag01Icon';
 import { default as Flowchart01Icon } from '@hugeicons/core-free-icons/Flowchart01Icon';
 import { default as Folder01Icon } from '@hugeicons/core-free-icons/Folder01Icon';
 import { default as GripVerticalIcon } from '@hugeicons/core-free-icons/GripVerticalIcon';
+import { default as HelpCircleIcon } from '@hugeicons/core-free-icons/HelpCircleIcon';
 import { default as InboxIcon } from '@hugeicons/core-free-icons/InboxIcon';
 import { default as InformationCircleIcon } from '@hugeicons/core-free-icons/InformationCircleIcon';
 import { default as KanbanIcon } from '@hugeicons/core-free-icons/KanbanIcon';
@@ -47,6 +49,7 @@ import { default as Search01Icon } from '@hugeicons/core-free-icons/Search01Icon
 import { default as SentIcon } from '@hugeicons/core-free-icons/SentIcon';
 import { default as SlidersHorizontalIcon } from '@hugeicons/core-free-icons/SlidersHorizontalIcon';
 import { default as SparklesIcon } from '@hugeicons/core-free-icons/SparklesIcon';
+import { default as SquareTerminalIcon } from '@hugeicons/core-free-icons/SquareTerminalIcon';
 import { default as StopIcon } from '@hugeicons/core-free-icons/StopIcon';
 import { default as Tag01Icon } from '@hugeicons/core-free-icons/Tag01Icon';
 import { default as Target01Icon } from '@hugeicons/core-free-icons/Target01Icon';
@@ -66,6 +69,7 @@ const glyphs = {
   'chevron-down': ArrowDown01Icon,
   'chevron-left': ArrowLeft01Icon,
   'chevron-right': ArrowRight01Icon,
+  clipboard: ClipboardListIcon,
   close: Cancel01Icon,
   conversation: Message01Icon,
   copy: Copy01Icon,
@@ -81,6 +85,7 @@ const glyphs = {
   folder: Folder01Icon,
   goal: Target01Icon,
   grip: GripVerticalIcon,
+  'help-circle': HelpCircleIcon,
   inbox: InboxIcon,
   info: InformationCircleIcon,
   link: Link01Icon,
@@ -108,6 +113,7 @@ const glyphs = {
   stop: StopIcon,
   tag: Tag01Icon,
   task: CheckListIcon,
+  terminal: SquareTerminalIcon,
   time: Time01Icon,
   up: ArrowUp02Icon,
   workflow: Flowchart01Icon,

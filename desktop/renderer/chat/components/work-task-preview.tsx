@@ -43,10 +43,10 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
         disabled={sending} onClick={close}><WorkIcon name="close" width="16" /></button>
     </header>
     {!!(task.description || task.waitingFor || task.questions?.length || task.decision || result || task.criteria?.length) && <div className={styles.previewBody}>
-      {task.description && <p className={styles.previewDescription}>{task.description}</p>}
-      {task.waitingFor && <p className={styles.previewHint}>{task.waitingFor}</p>}
       {task.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={task.stage === 'done' || task.stage === 'cancelled'} submit={(action, answer) => answerQuestion(question.id, action, answer)} />)}
       {task.decision && <section><h3 className={styles.previewLabel}>需要你决定</h3><p>{task.decision}</p></section>}
+      {task.description && <p className={styles.previewDescription}>{task.description}</p>}
+      {task.waitingFor && <p className={styles.previewHint}>{task.waitingFor}</p>}
       {(result || !!task.criteria?.length) && <section className={styles.previewReview}>
         {result && <>
           <h3 className={styles.previewLabel}>{result.status === 'done' && (task.stage === 'review' || task.stage === 'done') ? '本次交付' : '最近一次执行结果'}</h3>

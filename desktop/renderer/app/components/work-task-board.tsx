@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import type { SceneTask } from '../../../shared/types';
-import type { WorkAttentionEntry, WorkItem, WorkItemFields } from '../../../shared/work';
+import { workCompletion, type WorkAttentionEntry, type WorkItem, type WorkItemFields } from '../../../shared/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { WorkModel } from '../models/work';
 import { canSetTaskParent, showTaskField, taskGroupChange,
@@ -44,6 +44,14 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
   const visible = groups.filter(group => !grouped || group.rows.length || showEmptyGroups);
   const items = work.snapshot?.items || [];
   const byId = new Map(items.map(item => [item.id, item]));
+  const children = new Map<string, WorkItem[]>();
+  for (const item of items) {
+    if (!item.parentId) continue;
+    const siblings = children.get(item.parentId);
+    if (siblings) siblings.push(item);
+    else children.set(item.parentId, [item]);
+  }
+  const showChildren = !board && visible.some(group => group.rows.some(item => children.has(item.id)));
   const byProject = new Map(work.projects.map(project => [project.id, project.name]));
   const projectField = showTaskField(display, 'project', projectContext || grouping === 'project');
   const columns = board ? undefined : { project: projectField,
@@ -211,6 +219,8 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
               const projectName = projectField && item.projectId ? byProject.get(item.projectId) || '未同步项目' : undefined;
               return <WorkTaskRow key={item.id} item={item} work={work} card={board} columns={columns} dragging={dragging?.item.id === item.id}
                 showStage={grouping !== 'stage'} display={display} projectName={projectName}
+                active={work.itemId === item.id} showChildren={showChildren}
+                childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined}
                 parentTitle={byId.get(item.parentId)?.title}
                 run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')} attention={attentionById.get(item.id)}
                 menu={menu(item, actions)} open={() => open(item, grouped ? group.id : undefined)} reportError={reportError}

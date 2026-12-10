@@ -165,11 +165,11 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     </form>;
   if (confirmed && !reopening && !busy && !sentHere.current) return <WorkConfirmation split={confirmed} fromProposal
     onEdit={chatGoal && writable ? () => { setReopening(true); setEditingOverview(true); } : undefined} />;
-  return <section data-work-plan="" data-inline={!manual} data-goal-brief={brief && !sent || undefined} className={styles.plan} aria-label="Being 工作计划">
+  return <section data-work-plan="" data-inline={!manual} className={styles.plan} aria-label="Being 工作计划">
     {chatGoal && !sent && <header className={styles.goalPlanHeader}>
       <div><span className={styles.goalPlanMeta}><WorkIcon name="goal" width="14" height="14" />
-        {brief ? '目标草案' : '目标详情'}{brief && included.length > 0 && ` · ${included.length} 个任务`}</span>
-        {brief && <h3>{title.trim() || '未命名目标'}</h3>}
+        {reopening ? '目标草案 · 已提交' : '目标草案'}{brief && included.length > 0 && ` · ${included.length} 个任务`}</span>
+        <h3>{title.trim() || '未命名目标'}</h3>
       </div>
       {reopening && confirmed && !sentHere.current ? <button type="button" disabled={busy} onClick={() => setReopening(false)}>
         <WorkIcon name="back" width="14" height="14" />返回提交记录
@@ -179,8 +179,8 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       </button>}
     </header>}
     {!writable && readOnlyMessage && <small>{readOnlyMessage}</small>}
-    {sent && !manual && <div className={styles.confirmedPlan}><strong>{title}</strong>
-      <small>{[!standalone && included.length + ' 个初始任务', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
+    {sent && !manual && <div className={styles.confirmedPlan}><span className={styles.goalPlanMeta}><WorkIcon name={chatGoal ? 'goal' : 'task'} width="14" height="14" />{kind}方案</span><h3>{title}</h3>
+      <small>{[included.length > 0 && included.length + ' 个初始任务', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
     </div>}
     {brief && !sent && <div className={styles.goalBrief}>
       {summary.trim() && <p className={styles.goalSummary}>{summary}</p>}
@@ -200,7 +200,9 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     </div>}
     <fieldset id={chatGoal ? detailId : undefined} hidden={brief || (sent && !manual)} className={styles.planBody} disabled={busy || !writable}>
       {!manual && !chatGoal && <header className={styles.overviewHead}>
-        <div className={styles.overviewTitle}><span className={styles.planMark}><WorkIcon name="task" width="19" height="19" /></span><h3>{editingOverview ? '编辑' + kind : title}</h3></div>
+        <div className={styles.overviewTitle}><span className={styles.goalPlanMeta}><WorkIcon name="task" width="14" height="14" />任务草案</span>
+          <h3>{title.trim() || '未命名任务'}</h3>
+        </div>
         <button type="button" disabled={!!editor || busy || !writable} aria-expanded={editingOverview} onClick={() => setEditingOverview(!editingOverview)}>
           {editingOverview ? '完成编辑' : '编辑' + kind}</button>
       </header>}
@@ -249,7 +251,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       {standalone && <button type="button" disabled={!!editor} onClick={() => { setStepsOpen(true); editStep(0); }}>＋ 添加初始任务</button>}
       {!standalone && <section aria-label="初始任务">
         <header className={styles.stepsHead}>{manual ? <h3>初始任务</h3> : <button ref={stepsToggle} type="button" className={styles.disclosure} aria-expanded={stepsOpen} disabled={editor?.kind === 'step'} onClick={() => setStepsOpen(!stepsOpen)}>
-          <strong>初始任务</strong><small>{included.length} 项</small><WorkIcon name="chevron-right" width="14" height="14" />
+          <strong>初始任务</strong>{included.length > 0 && <small>{included.length} 项</small>}<WorkIcon name="chevron-right" width="14" height="14" />
         </button>}
         {stepsOpen && <>
           {!!steps.length && <button type="button" disabled={!!editor} aria-pressed={canvas} onClick={() => setCanvas(!canvas)}>{canvas ? '任务清单' : '编排画布'}</button>}
@@ -268,8 +270,8 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
               <label className={styles.planSelection}><input type="checkbox" aria-label={`纳入任务 ${i + 1} ${s.title}`} checked={s.included}
                 onChange={e => setSteps(steps.map((v, n) => n === i ? { ...v, included: e.target.checked } : v))} /></label>
               <button type="button" disabled={!!editor} onClick={() => editStep(i)}><span><strong>{s.title}</strong><small>
-                {manual ? names[s.executor] : !s.included ? '未纳入' : '待创建'}
-                {s.after ? ` · 等待「${steps[s.after - 1].title}」` : ''}</small></span>
+                {[(!s.included && !manual) && '未纳入', (manual || s.executor) && names[s.executor],
+                  s.after > 0 && `等待「${steps[s.after - 1].title}」`].filter(Boolean).join(' · ')}</small></span>
                 <WorkIcon name="edit" width="14" height="14" /></button>
               {!manual && editor?.kind === 'step' && editor.index === i && rowForm}
             </li>;})}</ol>}
@@ -279,7 +281,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
         </>}
       </section>}
       {(criteria.length > 0 || !standalone) && <details open={manual || undefined}>
-        <summary onClick={e => { if (editor?.kind === 'criterion') e.preventDefault(); }}>验收标准 <small>{criteria.length} 项</small></summary>
+        <summary onClick={e => { if (editor?.kind === 'criterion') e.preventDefault(); }}>验收标准{(manual || criteria.length > 0) && <> <small>{criteria.length} 项</small></>}</summary>
         {criteria.length > 0 && <ol className={styles.planRows}>{criteria.map((c, i) => <li key={i}>
           <small>C{i + 1}</small>
           <button type="button" disabled={!!editor} onClick={() => editCriterion(i)}><strong>{c.title}</strong><small>{c.required === false ? '可选' : '必选'}</small><WorkIcon name="edit" width="14" height="14" /></button>

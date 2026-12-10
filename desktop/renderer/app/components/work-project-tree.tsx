@@ -15,11 +15,12 @@ type TaskNode = { item: WorkItem; children: TaskNode[] };
 type ProjectGroup = { project: WorkProject; roots: TaskNode[]; nodes: Map<string, TaskNode>; completion: ReturnType<typeof workCompletion> };
 type SearchHit = { item: WorkItem; path: string };
 
-export function WorkProjectTree({ projects, activeProjectId, selectedItemId, visible, expandedBranches, setExpanded, add, selectTask, selectProject, projectMenu, taskMenu }: {
+export function WorkProjectTree({ projects, activeProjectId, selectedItemId, visible, searchOpen, expandedBranches, setExpanded, add, selectTask, selectProject, projectMenu, taskMenu }: {
   projects: Array<WorkProject & { items: WorkItem[] }>;
   activeProjectId: string;
   selectedItemId?: string;
   visible: boolean;
+  searchOpen: boolean;
   expandedBranches: ReadonlySet<string>;
   setExpanded: (ids: readonly string[], open: boolean) => void;
   add: () => void;
@@ -33,7 +34,10 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, vis
   const treeRef = useRef<HTMLElement>(null);
   const selectionRef = useRef<HTMLButtonElement>(null);
   const revealed = useRef<{ itemId?: string; branches: string[] }>({ branches: [] });
-  const needle = query.trim().toLowerCase();
+  const needle = searchOpen ? query.trim().toLowerCase() : '';
+  useLayoutEffect(() => {
+    if (visible && searchOpen) searchInput.current?.focus({ preventScroll: true });
+  }, [visible, searchOpen]);
   const tree = useMemo(() => projects.map(project => {
     const nodes = new Map<string, TaskNode>(project.items.map(item => [item.id, { item, children: [] }]));
     const roots: TaskNode[] = [];
@@ -142,28 +146,30 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, vis
     const current = selected ? (selectedItemId ? 'ancestor' : 'page') : undefined;
     const menu = projectMenu(project, canExpand ? { expanded, run: () => setExpanded([project.id], !expanded) } : undefined);
     const progress = completion.total > 0 && project.id !== 'unassigned';
-    return <div className={styles.projectTreeHeader}>
-      {canExpand && <Collapsible.Trigger type="button" className={styles.projectToggle}
-        aria-label={`${expanded ? '收起' : '展开'} ${project.name} 的任务`}>
-        <WorkIcon name="chevron-right" width="10" height="10" />
-      </Collapsible.Trigger>}
+    return <div className={styles.projectTreeHeader} data-project-active={selected || undefined}>
       <button type="button" className={styles.projectName} data-work-tree-project={project.id} aria-label={project.name} title={project.name}
         aria-current={current === 'page' ? 'page' : undefined}
         aria-description={current === 'ancestor' ? '包含当前打开的事项' : undefined}
         ref={selected && !selectedItemId ? selectionRef : undefined}
         {...menu} onClick={() => selectProject(project.id)}>
-        <WorkIcon name={project.id === 'unassigned' ? 'task' : 'project'} width="16" height="16" />
+        <WorkIcon name={project.id === 'unassigned' ? 'list' : 'folder'} width="14" height="14" />
         <span>{project.name}</span>
       </button>
-      {progress && <span className={styles.projectProgress}><WorkProgress completion={completion} scope="project" iconOnly /></span>}
-      <WorkIconButton className={styles.projectMore} icon="more" compact label={`${project.name} 的更多项目操作`} title="更多项目操作"
-        {...menu} onClick={menu.onContextMenu} />
+      <div className={styles.projectRowActions}>
+        {progress && <span className={styles.projectProgress}><WorkProgress completion={completion} scope="project" iconOnly /></span>}
+        {canExpand && <Collapsible.Trigger type="button" className={styles.projectToggle}
+          aria-label={`${expanded ? '收起' : '展开'} ${project.name} 的任务`}>
+          <WorkIcon name="chevron-right" width="10" height="10" />
+        </Collapsible.Trigger>}
+        <WorkIconButton className={styles.projectMore} icon="more" compact label={`${project.name} 的更多项目操作`} title="更多项目操作"
+          {...menu} onClick={menu.onContextMenu} />
+      </div>
     </div>;
   };
 
   return <section className={styles.projects} aria-label="项目">
     <header><h2 className={styles.sectionHeading}>项目</h2><WorkIconButton icon="add" compact label="新建项目" aria-haspopup="dialog" onClick={add} /></header>
-    <WorkSearchField className={styles.projectSearch} clear={query ? () => setQuery('') : undefined} clearLabel="清除项目搜索">
+    {searchOpen && <WorkSearchField className={styles.projectSearch} clear={query ? () => setQuery('') : undefined} clearLabel="清除项目搜索">
       <input ref={searchInput} type="search" placeholder="查找项目或任务" aria-label="查找项目、任务或分支" value={query}
         onChange={event => setQuery(event.target.value)} onKeyDown={event => {
           if (event.key !== 'Escape' || !query || event.nativeEvent.isComposing) return;
@@ -171,7 +177,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, vis
           event.stopPropagation();
           setQuery('');
         }} />
-    </WorkSearchField>
+    </WorkSearchField>}
     <nav ref={treeRef} className={styles.projectTree} aria-label={matches ? '项目与任务搜索结果' : '项目列表'}>
       {matches ? <>
         {matches.projects.length > 0 && <section className={styles.projectSearchGroup} aria-label="匹配项目">
@@ -188,6 +194,7 @@ export function WorkProjectTree({ projects, activeProjectId, selectedItemId, vis
             action={{ label: '清除搜索', onClick: () => { setQuery(''); searchInput.current?.focus(); } }} />}
       </> : tree.map(group => {
         const id = group.project.id;
+        if (id === 'unassigned' && activeProjectId !== id) return null;
         return <Collapsible.Root key={id} className={styles.projectBranch} open={expandedBranches.has(id)} onOpenChange={open => setExpanded([id], open)}>
           {projectRow(group, true)}
           {group.roots.length > 0 && <Collapsible.Content className={styles.projectDisclosure}>

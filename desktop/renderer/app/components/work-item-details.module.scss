@@ -27,7 +27,7 @@
 
   display: grid;
   min-inline-size: 0;
-  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-columns: 24px minmax(0, 1fr);
   align-items: start;
   gap: 12px 10px;
 
@@ -40,14 +40,14 @@
   }
 
   + :is(.documentBody, .documentEditor, .textAction) {
-    margin-block-start: 20px;
+    margin-block-start: 16px;
   }
 }
 
 .documentHeader :is(.documentTitle, .documentEditor[data-field='title'] > textarea) {
-  font-size: var(--font-xl);
+  font-size: calc(var(--font-ui) + 9px);
   font-weight: 600;
-  line-height: 32px;
+  line-height: 30px;
   overflow-wrap: anywhere;
 }
 
@@ -289,7 +289,7 @@
   gap: 6px;
 }
 
-@container task-detail (max-width: 355px) {
+@container (max-width: 355px) {
   .documentActions {
     column-gap: 4px;
   }
@@ -375,5 +375,107 @@
   dt {
     font-size: var(--font-xs);
     line-height: 18px;
+  }
+}
+
+
+.taskLayout {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 720px) 264px;
+  align-items: start;
+  justify-content: center;
+  column-gap: clamp(18px, 4cqi, 48px);
+}
+
+.taskMain {
+  min-inline-size: 0;
+}
+
+.taskProperties {
+  min-inline-size: 0;
+  padding: 0 0 12px 16px;
+  border-inline-start: 1px solid var(--work-divider);
+
+  > h3 {
+    margin: 0 0 10px;
+  }
+}
+
+.taskProperties .taskStage {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(64px, 36%) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  > :is(button, [popover]) {
+    grid-column: 2;
+  }
+
+  > button {
+    justify-self: start;
+  }
+}
+
+.taskDecision {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+  margin-block: 16px 12px;
+
+  > p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    overflow-wrap: anywhere;
+  }
+}
+
+.peekHead {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 12px;
+  border-block-end: 1px solid var(--work-divider);
+  background: var(--bg);
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  > span {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+
+[data-peek] .taskLayout {
+  display: block;
+  padding: 18px 16px 24px;
+}
+
+@container (max-width: 735px) {
+  .taskLayout {
+    grid-template-columns: minmax(0, 720px);
+    gap: 20px;
+  }
+
+  .taskProperties {
+    padding: 16px 0 0;
+    border-inline: none;
+    border-block-start: 1px solid var(--work-divider);
   }
 }

@@ -188,9 +188,10 @@ export function WorkChoiceList<Value extends string>({ label, options, selected,
   </div>;
 }
 
-export function WorkFieldPicker<Value extends string>({ label, value, options, onChange, searchLabel, disabled, children, className, compact }: {
+export function WorkFieldPicker<Value extends string>({ label, value, options, onChange, searchLabel, disabled, children, className, compact, width, onClick }: {
   label: string; value: Value; options: readonly WorkChoice<Value>[]; onChange: (value: Value) => void | Promise<unknown>;
   searchLabel?: string; disabled?: boolean; children?: ReactNode; className?: string; compact?: boolean;
+  width?: number; onClick?: ComponentProps<'button'>['onClick'];
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -220,10 +221,10 @@ export function WorkFieldPicker<Value extends string>({ label, value, options, o
 
   return <>
     <button ref={trigger} type="button" className={className} title={label + ' · ' + current} aria-label={label}
-      aria-haspopup="dialog" aria-expanded={open} data-value={value} popoverTarget={id} disabled={disabled}>
+      aria-haspopup="dialog" aria-expanded={open} data-value={value} popoverTarget={id} disabled={disabled} onClick={onClick}>
       {children}<span>{current}</span>{!compact && <WorkIcon name="chevron-down" width="12" height="12" />}
     </button>
-    <WorkPopover id={id} label={'选择' + label} width={240} onOpenChange={visible => {
+    <WorkPopover id={id} label={'选择' + label} width={width ?? 240} onOpenChange={visible => {
       setOpen(visible);
       if (visible) setError('');
     }}>
