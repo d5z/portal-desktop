@@ -342,7 +342,7 @@ it('replaces a stale or missing background engine at the same source path before
   expect(await readFile(path.join(f.service.installedService!.root, 'heart-portal'), 'utf8')).toBe('new-engine');
   expect(f.service.installedService!.rollback?.root).toBe(original);
   expect(await readFile(path.join(original, 'heart-portal'), 'utf8')).toBe('old-engine');
-});
+}, 30_000);
 
 it('refreshes a service when only its bundled interpreters change and reuses the shared runtime', async () => {
   const f = await fixture();

@@ -81,7 +81,6 @@ export function createDesktopApplication(options: DesktopOptions) {
   let stopBackgroundPoll = () => { };
   let stopResourceMonitor = () => { };
   const errorLog = new ClientErrorLog(userData, () => [store?.savedConnection?.token || '', store?.savedConnection?.relaySecret || '']);
-  if (process.platform === 'win32') fileDiagnostics.directory = nativeResource();
   fileDiagnostics.report = (context, error, fields) => { errorLog.report(context, error, undefined, fields); };
   const subagentNetwork = new SubagentModelNetwork(shellURL, error => errorLog.report('subagent-model', error), (url, init) => net.fetch(url as string, init));
   const mutations = new MutationQueue();
@@ -114,6 +113,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const { showWindow, finishQuit } = lifecycle;
 
   async function ready() {
+    if (process.platform === 'win32') fileDiagnostics.directory = nativeResource();
     // OAuth success pages wake the installed client without carrying credentials.
     try {
       if (app.isPackaged) app.setAsDefaultProtocolClient('being-app');
