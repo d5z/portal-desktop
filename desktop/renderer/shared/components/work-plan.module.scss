@@ -899,7 +899,7 @@
     margin-block-start: 6px;
 
     button,
-    button > svg,
+    button > svg:not([data-work-stage-mark]),
     summary,
     time {
       color: inherit;
@@ -1015,7 +1015,7 @@
     &:focus-visible {
       outline: 2px solid var(--accent);
     }
-    > svg {
+    > svg:not([data-work-stage-mark]) {
       color: var(--text-muted, var(--secondary));
     }
   }
@@ -1038,29 +1038,15 @@
   }
 }
 .state {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 4px;
+  color: var(--secondary, var(--text-dim));
   font-size: var(--font-xs);
-  &::before {
-    width: 6px;
-    height: 6px;
-    border: 1px solid currentcolor;
-    border-radius: var(--radius-circle);
-    content: '';
+
+  &[data-stage='review'] {
+    color: var(--work-running, var(--yellow));
   }
-  &[data-stage='done']::before {
-    background: var(--green, #459768);
-  }
-  &[data-stage='in_progress']::before {
-    background: var(--accent, #528acc);
-  }
-  &[data-stage='review']::before {
-    background: var(--work-review, #7972bc);
-  }
-  &[data-stage='blocked']::before {
-    background: var(--error, #c4534d);
+  &[data-stage='blocked'] {
+    color: var(--error, var(--red));
   }
 }
 
@@ -1306,4 +1292,136 @@
   &:hover:not(:disabled) {
     background: color-mix(in srgb, var(--text), var(--bg) 10%);
   }
+}
+
+.confirmation[data-linked] {
+  overflow: clip;
+  padding: 9px 10px;
+  border: 1px solid var(--border, var(--line));
+  border-radius: var(--radius-md);
+  background: var(--bg);
+
+  &:has(.goalResultHeader) {
+    padding: 0;
+  }
+}
+
+.goalResultHeader {
+  padding: 9px 12px 10px;
+
+  > p {
+    margin: 4px 0 0 30px;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+  }
+}
+
+.goalResultIdentity {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  color: var(--text);
+
+  small,
+  > svg {
+    color: var(--text-muted, var(--secondary));
+  }
+  small {
+    font-size: var(--font-xs);
+  }
+  h3 {
+    margin: 2px 0 0;
+  }
+
+  > button {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-compact);
+    background: transparent;
+    color: var(--secondary);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-overlay, var(--hover));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+    }
+  }
+}
+
+.goalResultBody {
+  display: grid;
+  gap: 4px;
+  padding: 4px 8px 6px;
+  border-block-start: 1px solid var(--border, var(--line));
+
+  .confirmedProject {
+    min-width: 0;
+    margin: 0;
+
+    > summary {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 7px;
+      padding: 5px 7px;
+      border-radius: var(--radius-compact);
+      background: var(--bg-soft, var(--hover));
+      color: var(--text);
+
+      strong {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      small,
+      svg {
+        color: var(--text-muted, var(--secondary));
+      }
+    }
+
+    &[open] > summary > svg:first-child {
+      rotate: 90deg;
+    }
+
+    > ul {
+      margin: 4px 0 4px 22px;
+      padding-inline-start: 6px;
+      border-inline-start: 1px solid var(--border, var(--line));
+    }
+  }
+
+  .confirmedDirect {
+    margin-inline-start: 10px;
+
+    > h4 {
+      margin: 5px 0 3px 6px;
+      color: var(--secondary);
+      font-size: var(--font-xs);
+      font-weight: 550;
+    }
+  }
+
+  .state[data-signal] {
+    padding-inline: 5px;
+    border: 1px solid var(--border, var(--line));
+    border-radius: var(--radius-pill);
+    color: var(--yellow, var(--secondary));
+  }
+}
+
+.goalResultHeader ~ .confirmationRequirements {
+  margin: 0;
+  padding: 2px 12px;
+  border-block-start: 1px solid var(--border, var(--line));
+  color: var(--secondary);
 }

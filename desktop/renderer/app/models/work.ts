@@ -55,8 +55,14 @@ const emptyArtifactFilters = { query: '', task: '', project: '', session: '', ex
 
 export class WorkModel extends Store {
   artifactFilters = emptyArtifactFilters;
-  setArtifactFilters(changes?: Partial<typeof emptyArtifactFilters>) {
-    this.artifactFilters = changes ? { ...this.artifactFilters, ...changes } : emptyArtifactFilters;
+  private projectArtifactFilters = new Map<string, typeof emptyArtifactFilters>();
+  getArtifactFilters(projectId?: string) {
+    return projectId ? this.projectArtifactFilters.get(projectId) ?? emptyArtifactFilters : this.artifactFilters;
+  }
+  setArtifactFilters(changes?: Partial<typeof emptyArtifactFilters>, projectId?: string) {
+    const next = changes ? { ...this.getArtifactFilters(projectId), ...changes } : emptyArtifactFilters;
+    if (projectId) this.projectArtifactFilters.set(projectId, next);
+    else this.artifactFilters = next;
     this.changed();
   }
   private taskViews = new Map<string, TaskViewState>();
@@ -180,7 +186,6 @@ export class WorkModel extends Store {
   syncError = '';
   submissionIssue?: { id: string; executor: string; title: string; reason: string; taskId?: string; retry?: () => Promise<void> };
   sidebarCollapsed = false;
-  readonly expandedProjectTree = new Set<string>();
   private readonly taskGroupExpansion = new Map<string, boolean>();
   taskGroupOpen(grouping: string, id: string, fallback: boolean) {
     return this.taskGroupExpansion.get(JSON.stringify([this.taskViewKey, grouping, id])) ?? fallback;
@@ -284,6 +289,7 @@ export class WorkModel extends Store {
     if (this.panel === 'goals') return JSON.stringify(['goals', this.goalId, this.taskLayout]);
     if (this.panel === 'items') return JSON.stringify(['items', this.projectId, this.taskLayout, this.activeSavedTaskView, this.projectOverview]);
     if (this.panel === 'sessions') return JSON.stringify(['sessions', this.projectId, this.sessionItemScope]);
+    if (this.panel === 'artifacts' && this.projectId) return JSON.stringify(['artifacts', this.projectId]);
     return this.panel;
   }
   get canGoBack() {
@@ -333,19 +339,10 @@ export class WorkModel extends Store {
     this.changed();
     void this.loadDetails();
   }
-  setProjectTreeExpanded = (ids: readonly string[], open: boolean) => {
-    if (!ids.some(id => this.expandedProjectTree.has(id) !== open)) return;
-    for (const id of ids) {
-      if (open) this.expandedProjectTree.add(id);
-      else this.expandedProjectTree.delete(id);
-    }
-    this.changed();
-  };
   configure(endpoint: string) {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.submissionIssue = undefined;
-    this.expandedProjectTree.clear();
     this.viewHistory = [];
     this.viewDisclosures.clear();
     this.viewScroll.clear();
@@ -358,6 +355,7 @@ export class WorkModel extends Store {
     this.automationDrafts.clear();
     this.earlierResults = undefined;
     this.artifactFilters = emptyArtifactFilters;
+    this.projectArtifactFilters.clear();
     this.expandedResult = '';
     this.goalList = { filter: 'active', query: '', sort: 'updated', group: false };
     this.goalEditor = undefined;
@@ -462,6 +460,11 @@ export class WorkModel extends Store {
     if (this.panel === 'items' && this.projectOverview && this.projectId === id && !this.itemId && !this.importing) return;
     this.rememberView();
     this.showPanel('items', id, '', '', '', true);
+  }
+  openProjectPanel(panel: 'sessions' | 'artifacts', projectId: string) {
+    if (this.panel === panel && this.projectId === projectId && !this.sessionItemScope && !this.itemId && !this.selectedId && !this.creating && !this.importing) return;
+    this.rememberView();
+    this.showPanel(panel, projectId);
   }
   openDelivery(itemId: string, resultId: string) {
     if (this.itemId !== itemId || this.selectedId || this.deliveryResultId !== resultId) this.rememberView();

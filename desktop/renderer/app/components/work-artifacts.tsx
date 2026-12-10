@@ -12,8 +12,10 @@ import styles from './work.module.scss';
 const deliveryTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const fileExtension = (name: string) => name.split('.').at(-1)!.toLowerCase();
 
-export function WorkArtifactsPanel({ artifacts, work }: { artifacts: WorkRecentArtifact[]; work: WorkModel }) {
-  const { query, task, project, session, extension, days } = work.artifactFilters;
+export function WorkArtifactsPanel({ artifacts, work, scopeProjectId }: {
+  artifacts: WorkRecentArtifact[]; work: WorkModel; scopeProjectId?: string;
+}) {
+  const { query, task, project, session, extension, days } = work.getArtifactFilters(scopeProjectId);
   const owners = new Map((work.snapshot?.items || []).map(item => [item.id, item]));
   const projects = new Map(work.projects.map(row => [row.id, row.name]));
   const sessions = new Map(work.threads.flatMap(thread => thread.tasks.map(row => [row.id, thread] as const)));
@@ -26,7 +28,7 @@ export function WorkArtifactsPanel({ artifacts, work }: { artifacts: WorkRecentA
     const root = source?.tasks.find(row => row.id === source.id);
     const sourceName = root && (workTitleFromMessage(root.brief || root.userMessage || '') || '执行会话');
     return { artifact, owner, source, projectId, projectName, title, sourceName };
-  });
+  }).filter(row => !scopeProjectId || row.projectId === scopeProjectId);
   const filters = [
     { key: 'task', label: '任务', value: task, options: new Map(rows.flatMap(({ owner, title, projectName }) =>
       owner ? [[owner.id, projectName ? `${title} · ${projectName}` : title] as const] : [])) },
@@ -35,8 +37,8 @@ export function WorkArtifactsPanel({ artifacts, work }: { artifacts: WorkRecentA
     { key: 'session', label: '会话', value: session, options: new Map(rows.flatMap(({ source, sourceName }) =>
       source && sourceName ? [[source.id, sourceName] as const] : [])) },
     { key: 'extension', label: '文件类型', value: extension,
-      options: new Map(artifacts.map(({ file }) => [fileExtension(file.name), fileExtension(file.name).toUpperCase()])) },
-  ];
+      options: new Map(rows.map(({ artifact: { file } }) => [fileExtension(file.name), fileExtension(file.name).toUpperCase()])) },
+  ].filter(({ key }) => !scopeProjectId || key !== 'project');
   const name = query.trim().toLowerCase();
   const from = days ? Date.now() - days * 86_400_000 : 0;
   const visible = rows.filter(({ artifact, owner, projectId, projectName, source, sourceName, title }) =>
@@ -46,24 +48,24 @@ export function WorkArtifactsPanel({ artifacts, work }: { artifacts: WorkRecentA
   const hasFilter = !!(name || task || project || session || extension || days);
 
   return <section className={styles.artifactPanel} aria-label="产物列表" data-work-scroll="page">
-    <div className={styles.resultViewTabs} role="group" aria-label="成果视图">
+    {!scopeProjectId && <div className={styles.resultViewTabs} role="group" aria-label="成果视图">
       <button type="button" onClick={() => work.openPanel('results')}>工作结果</button>
       <span aria-current="page">最近产物</span>
-    </div>
-    {!!artifacts.length && <>
+    </div>}
+    {!!rows.length && <>
       <div className={styles.artifactFilters} role="group" aria-label="筛选最近交付文件">
-        <input aria-label="搜索交付文件" placeholder="搜索文件或来源" type="search" value={query} onChange={event => work.setArtifactFilters({ query: event.target.value })} />
-        {filters.map(({ key, label, value, options }) => <select key={key} aria-label={label} value={value} onChange={event => work.setArtifactFilters({ [key]: event.target.value })}>
+        <input aria-label="搜索交付文件" placeholder="搜索文件或来源" type="search" value={query} onChange={event => work.setArtifactFilters({ query: event.target.value }, scopeProjectId)} />
+        {filters.map(({ key, label, value, options }) => <select key={key} aria-label={label} value={value} onChange={event => work.setArtifactFilters({ [key]: event.target.value }, scopeProjectId)}>
           <option value="">{label} · 全部</option>
           {value && !options.has(value) && <option value={value}>当前筛选 · 来源已移除</option>}
           {[...options].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>)}
-        <select aria-label="交付时间" value={days} onChange={event => work.setArtifactFilters({ days: Number(event.target.value) })}>
+        <select aria-label="交付时间" value={days} onChange={event => work.setArtifactFilters({ days: Number(event.target.value) }, scopeProjectId)}>
           <option value={0}>交付时间 · 全部</option><option value={7}>最近 7 天</option><option value={30}>最近 30 天</option>
         </select>
-        {hasFilter && <button type="button" onClick={() => work.setArtifactFilters()}>清除筛选</button>}
+        {hasFilter && <button type="button" onClick={() => work.setArtifactFilters(undefined, scopeProjectId)}>清除筛选</button>}
       </div>
-      <p className={styles.hint} role="status">{hasFilter ? `${visible.length} / ${artifacts.length}` : artifacts.length} 个文件 · 最近归档的交付</p>
+      <p className={styles.hint} role="status">{hasFilter ? `${visible.length} / ${rows.length}` : rows.length} 个文件 · 最近归档的交付</p>
     </>}
     {visible.length ? <table className={styles.artifactTable} aria-label="最近交付的产物" role="table">
       <thead role="rowgroup">

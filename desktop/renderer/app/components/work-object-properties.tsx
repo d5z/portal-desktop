@@ -9,6 +9,7 @@ import { canSetTaskParent, showTaskField, type TaskDisplay } from '../models/wor
 import { WorkChoiceList, type WorkChoice } from './work-picker';
 import { PropertyButtons, WorkDateProperty, WorkProperties, WorkPropertySelect, type PropertyActions, type WorkProperty } from './work-properties';
 import styles from './work-properties.module.scss';
+import { WorkPriorityMark } from './work-stage-mark';
 
 const priorities = Object.entries(workPriorities).map(([value, label]) => ({ value, label: value === 'none' ? '无优先级' : label }));
 const goalStates = Object.entries(goalStateLabel).map(([value, label]) => ({ value, label }));
@@ -27,9 +28,10 @@ function relationChoices(choices: WorkChoice[], icon: WorkIconName) {
 
 export type TaskPropertyColumns = { project: boolean; parent: boolean };
 
-export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, leading, trailing, className, layout }: {
+export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, leading, trailing, className, layout, editRequest }: {
   item: WorkItem; work: WorkModel; display?: TaskDisplay; compact?: boolean; projectName?: string; parentTitle?: string;
   columns?: TaskPropertyColumns; layout?: 'row' | 'facts'; leading?: ReactNode; trailing?: ReactNode; className?: string;
+  editRequest?: { field: 'goals' | 'assignee' };
 }) {
   const editable = item.id.startsWith('work_');
   const shown = (field: 'priority' | 'labels' | 'dueDate' | 'assignee') => !compact || !!(display && showTaskField(display, field, false));
@@ -40,7 +42,7 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
   const parent = parentTitle || (item.parentId ? items.find(row => row.id === item.parentId)?.title || '未同步父任务' : undefined);
   const fields: WorkProperty[] = [];
 
-  if (shown('priority')) fields.push({ id: 'priority', label: '优先级', icon: 'priority', popoverWidth: 168, value: item.priority === 'none' ? undefined : workPriorities[item.priority] + '优先级',
+  if (shown('priority')) fields.push({ id: 'priority', label: '优先级', icon: 'priority', marker: <WorkPriorityMark priority={item.priority} />, popoverWidth: 168, value: item.priority === 'none' ? undefined : workPriorities[item.priority] + '优先级',
     placeholder: layout === 'row' ? '设置优先级' : undefined,
     editor: actions => <WorkPropertySelect label="优先级" choices={priorities} value={item.priority} actions={actions}
       onSave={value => work.updateTaskFields(item, { priority: value as WorkItem['priority'] })} /> });
@@ -73,7 +75,9 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
     const overdue = !!date && item.stage !== 'done' && item.stage !== 'cancelled'
       && new Date(date + 'T23:59:59.999').getTime() < Date.now();
     fields.push({ id: 'dueDate', label: dueDateLabel,
-      icon: 'priority', popoverWidth: 284, overdue,
+      icon: 'deadline', popoverWidth: 284, overdue,
+      marker: <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 14V3h8.5l-2 2.7 2 2.8H3.5" /></svg>,
       displayValue: layout === 'row' && date ? date.slice(5).replace('-', '/') : layout === 'facts' ? date : undefined,
       value: date ? (compact ? '' : dueDateLabel + ' ') + date + (overdue && !columns ? ' · 逾期' : '') : undefined,
       hint: overdue && columns ? date + ' · 逾期' : undefined,
@@ -87,7 +91,7 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
     editor: actions => <TaskAssigneeChoices item={item} work={work} actions={actions} /> });
 
   return <WorkProperties label="任务属性" className={className} fields={editable ? fields : fields.map(field => ({ ...field, editor: undefined }))}
-    compact={compact} layout={layout} leading={leading} trailing={trailing} />;
+    compact={compact} layout={layout} leading={leading} trailing={trailing} editRequest={editRequest} />;
 }
 
 function TaskLabelChoices({ item, work, actions }: { item: WorkItem; work: WorkModel; actions: PropertyActions }) {

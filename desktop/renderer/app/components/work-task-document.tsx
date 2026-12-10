@@ -22,13 +22,16 @@ export function revealWorkTaskSection(work: WorkModel, section: TaskDetailSectio
   });
 }
 
+export function canCompleteTask(item: WorkItem) {
+  return !['done', 'cancelled', 'review', 'blocked'].includes(item.stage) && !item.runIds.length &&
+    !item.questions?.some(question => question.status === 'open');
+}
+
 export function WorkTaskDocument({ item, work, onPlace, complete, busy, properties, decision, actions }: {
   item: WorkItem; work: WorkModel; onPlace: (target: PlaceTarget) => void; complete: () => void; busy: boolean;
   properties?: ReactNode; decision?: ReactNode; actions?: ReactNode;
 }) {
-  const closed = item.stage === 'done' || item.stage === 'cancelled';
-  const canComplete = !closed && item.stage !== 'review' && item.stage !== 'blocked' && !item.runIds.length &&
-    !item.questions?.some(question => question.status === 'open');
+  const canComplete = canCompleteTask(item);
   return <div className={styles.document}>
     <header className={styles.documentHeader}>
       <WorkCompletion stage={item.stage} className={styles.completion}

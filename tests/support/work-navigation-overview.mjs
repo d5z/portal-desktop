@@ -62,12 +62,30 @@ export async function runWorkNavigationOverview({ page, baseline, reopen }) {
   await capture('project-overview-light');
 
   await projectRow(longName).hover();
-  await tree.getByRole('button', { name: '展开 ' + longName + ' 的任务' }).click();
-  await tree.getByRole('button', { name: '确认一楼入口和签到安排', exact: true }).waitFor();
+  if (baseline) {
+    await tree.getByRole('button', { name: '展开 ' + longName + ' 的任务' }).click();
+    await tree.getByRole('button', { name: '确认一楼入口和签到安排', exact: true }).waitFor();
+  } else {
+    assert.equal(await tree.locator('[aria-expanded], [data-work-tree-item]').count(), 0);
+  }
   assert.equal(await page.locator('#view-title').textContent(), longName);
   await projectRow(longName).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '重命名项目', exact: true }).waitFor();
+  const projectMenu = page.getByRole('menu', { name: '项目操作' });
+  await projectMenu.getByRole('menuitem', { name: '重命名项目', exact: true }).waitFor();
+  if (!baseline) assert.equal(await projectMenu.getByRole('menuitem', { name: /展开项目|收起项目/ }).count(), 0);
   await page.keyboard.press('Escape');
+  if (!baseline) {
+    const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
+    await sidebar.getByRole('button', { name: '事项侧栏操作', exact: true }).click();
+    await page.getByRole('button', { name: '查找项目或任务', exact: true }).click();
+    const searchProjects = sidebar.getByRole('searchbox', { name: '查找项目、任务或分支' });
+    await searchProjects.fill('签到桌标识');
+    await sidebar.getByRole('navigation', { name: '项目与任务搜索结果' })
+      .getByRole('button', { name: '打印签到桌标识并在现场核对', exact: true }).waitFor();
+    await searchProjects.press('Escape');
+    await projectRow(longName).waitFor();
+    assert.equal(await tree.locator('[data-work-tree-item]').count(), 0);
+  }
   await tabs.getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '手动新建任务' }).click();
   const editor = page.getByRole('dialog', { name: '新建任务', exact: true });
@@ -78,14 +96,25 @@ export async function runWorkNavigationOverview({ page, baseline, reopen }) {
   if (await searchToggle.isVisible()) await searchToggle.click();
   const search = page.getByRole('searchbox', { name: '搜索任务', exact: true });
   await search.fill('打印');
-  await page.getByRole('button', { name: '显示', exact: true }).click();
-  const display = page.getByRole('dialog', { name: '显示设置' });
-  await display.getByRole('button', { name: '保存当前视图', exact: true }).click();
-  await display.getByRole('textbox', { name: '视图名称' }).fill('现场复核');
-  await display.getByRole('button', { name: '保存视图', exact: true }).click();
-  await display.getByRole('button', { name: '固定视图', exact: true }).click();
+  await page.getByRole('button', { name: baseline ? '显示' : '保存的视图', exact: true }).click();
+  const views = page.getByRole('dialog', { name: baseline ? '显示设置' : '保存的视图' });
+  await views.getByRole('button', { name: '保存当前视图', exact: true }).click();
+  await views.getByRole('textbox', { name: '视图名称' }).fill('现场复核');
+  await views.getByRole('button', { name: '保存视图', exact: true }).click();
+  await views.getByRole('button', { name: '固定视图', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: '我的视图' }).getByRole('button', { name: '现场复核', exact: true }).waitFor();
+
+  if (!baseline) {
+    await tabs.getByRole('button', { name: '执行', exact: true }).click();
+    await page.getByRole('group', { name: '执行记录工具栏' }).waitFor();
+    assert.equal(await page.locator('#view-title').textContent(), longName);
+    await tabs.getByRole('button', { name: '成果', exact: true }).click();
+    await page.getByRole('region', { name: '产物列表' }).getByRole('heading', { name: '暂无产物' }).waitFor();
+    assert.equal(await page.locator('#view-title').textContent(), longName);
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+    assert.equal(await tabs.getByRole('button', { name: '执行', exact: true }).getAttribute('aria-current'), 'page');
+  }
 
   await projectRow(empty.name).click();
   await tabs.getByRole('button', { name: '概览', exact: true }).click();
@@ -115,5 +144,5 @@ export async function runWorkNavigationOverview({ page, baseline, reopen }) {
   }
   assert.equal(project.name, longName);
   assert.equal(emptyGoal.title, '下一季社区活动');
-  console.log('PASS native Goal navigation, Project overview and progress filter, sidebar tree, dark layout and persisted view');
+  console.log('PASS native Goal navigation, Project overview and progress filter, flat project navigation with search, dark layout and persisted view');
 }

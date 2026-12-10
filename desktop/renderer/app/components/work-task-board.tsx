@@ -18,10 +18,10 @@ type Change = { value: string; label: string; detail?: string; fields: Partial<W
 type Selection = { item: WorkItem; label: string; choices: Change[] };
 type ParentMove = { item: WorkItem; parentId: string; parentTitle?: string };
 
-export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, menu, create, reportError,
+export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, preview, menu, create, reportError,
   rowRuns, attentionById, selecting, exitSelection }: {
   work: WorkModel; groups: TaskGroup[]; grouping: TaskGrouping; display: TaskDisplay; showEmptyGroups: boolean;
-  filtering: boolean; projectContext: boolean; busy?: boolean; open: (item: WorkItem, groupId?: string) => void; menu: WorkTaskMenu;
+  filtering: boolean; projectContext: boolean; busy?: boolean; open: (item: WorkItem, groupId?: string) => void; preview?: boolean; menu: WorkTaskMenu;
   selecting?: boolean; exitSelection?: () => void;
   create?: (defaults: Partial<WorkItemFields>) => void; reportError: (error: unknown) => void;
   rowRuns: ReadonlyMap<string, SceneTask>; attentionById: ReadonlyMap<string, WorkAttentionEntry>;
@@ -277,10 +277,11 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
               const actions = taskActions(item, group, index);
               const startDrag = editable && !disabled && !selecting && actions.length > 0;
               const projectName = projectField && item.projectId ? byProject.get(item.projectId) || '未同步项目' : undefined;
+              const openRow = () => open(item, grouped ? group.id : undefined);
               return <WorkTaskRow key={item.id} item={item} work={work} card={board} columns={columns} dragging={dragging?.item.id === item.id}
                 showStage={grouping !== 'stage'} display={display} projectName={projectName}
                 active={work.itemId === item.id} showChildren={showChildren} nested={group.depths?.get(item.id)}
-                selecting={selecting} checked={checked.has(item.id)} onCheck={editable ? () => setChecked(previous => {
+                selectionSlot={!!exitSelection} selecting={selecting} checked={checked.has(item.id)} onCheck={editable ? () => setChecked(previous => {
                   const next = new Set(previous);
                   if (next.has(item.id)) next.delete(item.id);
                   else if (next.size < 200) next.add(item.id);
@@ -289,7 +290,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
                 childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined}
                 parentTitle={byId.get(item.parentId)?.title}
                 run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')} attention={attentionById.get(item.id)}
-                menu={menu(item, actions)} open={() => open(item, grouped ? group.id : undefined)} reportError={reportError}
+                menu={menu(item, actions, preview && editable ? openRow : undefined)} open={openRow} reportError={reportError}
                 dragHandle={startDrag && <span draggable className={styles.grip} title={dragLabel}
                   data-task-drag-handle="" onDragStart={event => {
                     event.dataTransfer.effectAllowed = 'move';

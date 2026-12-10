@@ -21,6 +21,10 @@ export async function runWorkTaskViews({ page }) {
   const openDisplay = async () => {
     if (!await display.isVisible()) await toolbar.getByRole('button', { name: '显示', exact: true }).click();
   };
+  const saved = page.getByRole('dialog', { name: '保存的视图' });
+  const openSaved = async () => {
+    if (!await saved.isVisible()) await toolbar.getByRole('button', { name: '保存的视图', exact: true }).click();
+  };
   const create = page.getByRole('dialog', { name: '新建任务', exact: true });
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -33,11 +37,21 @@ export async function runWorkTaskViews({ page }) {
   await page.getByText('暂无任务', { exact: true }).waitFor();
   await toolbar.getByRole('button', { name: '手动新建任务' }).click();
   assert(await create.getByRole('button', { name: '创建任务' }).isDisabled());
+  const stage = create.getByRole('button', { name: '状态', exact: true });
+  assert.equal(await stage.getAttribute('data-value'), 'todo');
+  assert.match(await stage.innerText(), /待办/);
+  await stage.click();
+  const stageOptions = create.getByRole('listbox', { name: '状态' });
+  await stageOptions.getByRole('option', { name: '待规划', exact: true }).click();
+  assert.equal(await stage.getAttribute('data-value'), 'backlog');
+  await stage.click();
+  await stageOptions.getByRole('option', { name: '待办', exact: true }).click();
   await create.getByRole('textbox', { name: '标题', exact: true }).fill('采购咖啡豆');
   await create.getByRole('button', { name: '创建任务' }).click();
   await create.waitFor({ state: 'hidden' });
   const first = (await request('items')).find(row => row.title === '采购咖啡豆');
   assert.equal(first.projectId, project.id);
+  assert.equal(first.stage, 'todo');
   assert.deepEqual(first.runIds, []);
   await task(list, first.id).waitFor();
 
@@ -76,21 +90,27 @@ export async function runWorkTaskViews({ page }) {
   await toolbar.getByRole('button', { name: '筛选', exact: true }).click();
   const filter = page.getByRole('dialog', { name: '筛选任务', exact: true });
   await filter.getByRole('option', { name: '标签', exact: true }).click();
-  await filter.getByRole('option', { name: '生活', exact: true }).click();
+  const labelChoices = page.getByRole('dialog', { name: '标签条件', exact: true });
+  await labelChoices.getByRole('option', { name: '生活', exact: true }).click();
+  assert.equal(await labelChoices.getByRole('button', { name: /返回/ }).count(), 0);
+  assert.equal(await filter.getAttribute('data-menu-popover-motion'), '');
+  await page.keyboard.press('Escape');
+  await labelChoices.waitFor({ state: 'hidden' });
+  assert(await filter.isVisible());
   await page.keyboard.press('Escape');
   await task(list, appointment.id).waitFor();
   assert.equal(await list.locator('[data-work-item]:visible').count(), 1);
   await openDisplay();
   await display.getByRole('radio', { name: '看板', exact: true }).click();
   await task(board, appointment.id).waitFor();
-  await openDisplay();
-  await display.getByRole('button', { name: '保存当前视图', exact: true }).click();
-  await display.getByRole('textbox', { name: '视图名称' }).fill('生活复核');
-  await display.getByRole('button', { name: '保存视图', exact: true }).click();
-  await display.getByRole('button', { name: '重命名视图', exact: true }).click();
-  await display.getByRole('textbox', { name: '视图名称' }).fill('体检复核');
-  await display.getByRole('button', { name: '保存视图', exact: true }).click();
-  await display.getByRole('button', { name: '固定视图', exact: true }).click();
+  await openSaved();
+  await saved.getByRole('button', { name: '保存当前视图', exact: true }).click();
+  await saved.getByRole('textbox', { name: '视图名称' }).fill('生活复核');
+  await saved.getByRole('button', { name: '保存视图', exact: true }).click();
+  await saved.getByRole('button', { name: '重命名视图', exact: true }).click();
+  await saved.getByRole('textbox', { name: '视图名称' }).fill('体检复核');
+  await saved.getByRole('button', { name: '保存视图', exact: true }).click();
+  await saved.getByRole('button', { name: '固定视图', exact: true }).click();
   await page.keyboard.press('Escape');
   const favorite = page.getByRole('navigation', { name: '我的视图' }).getByRole('button', { name: '体检复核', exact: true });
   await favorite.waitFor();
@@ -100,8 +120,19 @@ export async function runWorkTaskViews({ page }) {
   await task(board, appointment.id).waitFor();
   assert.equal(await board.locator('[data-work-item]:visible').count(), 1);
   await capture('02-saved-board');
-  await openDisplay();
-  await display.getByRole('button', { name: '删除视图', exact: true }).click();
+  await page.setViewportSize({ width: 920, height: 640 });
+  await task(board, appointment.id).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: '任务操作', exact: true });
+  await menu.getByRole('menuitem', { name: '删除任务', exact: true }).waitFor();
+  assert(await menu.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return node.hasAttribute('data-menu-popover-motion') && node.scrollHeight <= node.clientHeight + 1 &&
+      rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  }));
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSaved();
+  await saved.getByRole('button', { name: '删除视图', exact: true }).click();
   await favorite.waitFor({ state: 'hidden' });
   assert.equal((await item(appointment.id)).title, '预约体检');
   console.log('PASS task form, partial batch updates, label filters, board and saved-view lifecycle');

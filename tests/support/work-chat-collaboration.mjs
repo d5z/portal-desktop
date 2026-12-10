@@ -39,6 +39,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await input.waitFor();
   if (process.argv.includes('--work-chat-collaboration-plan')) {
     const planSteps = ['汇总旧活动名单', '制作报名流程说明'];
+    const projectName = '活动报名准备';
     await say('/work 给下一次活动列个草案。', async () => {
       const plan = { kind: 'goal', title: '社区活动准备', summary: '明确下次活动的准备工作', questions: [],
         criteria: ['包含明确可交付的准备事项'],
@@ -60,7 +61,14 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
       const splitRef = /社区活动准备 → ([a-f0-9]{24})/.exec(wire)?.[1];
       assert(splitRef);
       const goal = await callWork('create-goal', { splitRef, title: '社区活动准备' });
-      const task = await callWork('create', { splitRef, title: planSteps[0], stage: 'todo', goalIds: [goal.id] });
+      const project = await page.evaluate(async ({ name, goalId }) => {
+        const response = await fetch('beings://desktop/api/subagent/projects', {
+          method: 'POST', headers: { 'X-Being-Endpoint': 'fixture-being' }, body: JSON.stringify({ name, goalId }),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+      }, { name: projectName, goalId: goal.id });
+      const task = await callWork('create', { splitRef, title: planSteps[0], stage: 'todo', projectId: project.id });
       return '已创建一条待办。\n\n[' + task.title + '](beings://work/' + task.id + ')';
     };
     const submitted = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().method() === 'POST');
@@ -77,7 +85,19 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
     const savedPlan = await callWork('goal ' + goals[0].id);
     assert.deepEqual(savedPlan.tasks.map(task => [task.title, task.stage]), [[planSteps[0], 'todo']]);
     assert.equal(nativeWrites().length, 0);
+    const confirmation = chat.getByRole('region', { name: '方案确认记录', exact: true });
+    await confirmation.getByRole('heading', { name: '社区活动准备', exact: true }).waitFor();
+    const branch = confirmation.locator('summary').filter({ hasText: projectName });
+    const confirmedTask = confirmation.getByRole('button', { name: /汇总旧活动名单/ });
+    await branch.waitFor();
+    assert(await confirmedTask.isHidden());
     await shot('10-plan-created');
+    await branch.click();
+    await confirmedTask.waitFor();
+    assert.equal(await confirmation.getByText(planSteps[1], { exact: true }).count(), 0);
+    await shot('11-plan-created-expanded');
+    await confirmedTask.click();
+    await chat.getByRole('dialog', { name: '任务小窗' }).getByRole('heading', { name: planSteps[0] }).waitFor();
     console.log('PASS 草案不写记录、选择部分事项、仅创建待办、开工动作独立可见');
     return;
   }
@@ -115,7 +135,12 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await entry.press('Escape');
   await progress.waitFor({ state: 'hidden' });
   assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
-  console.log('PASS 三项真实受理回执、后台并行、无关话题与浮层键盘关闭');
+  await toggle.click();
+  await progress.getByRole('button', { name: '继续讨论', exact: true }).click();
+  await progress.waitFor({ state: 'hidden' });
+  assert.equal(await input.locator('[data-work-mention]').count(), 1);
+  assert.equal(nativeWrites().length, 3);
+  console.log('PASS 三项真实受理回执、后台并行、无关话题、浮层键盘关闭和继续讨论草稿');
 
   const draft = '先保留这段草稿，晚上再发。';
   await input.fill(draft);
@@ -150,7 +175,12 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await callWork('ask', { item_id: items[1].id, prompt: '将安排放在周六还是周日？', options: ['周六', '周日'] });
   await entryFor(items[0]).getByRole('button', { name: '答复问题' }).waitFor();
   await entryFor(items[1]).getByRole('button', { name: '答复问题' }).waitFor();
-  assert.deepEqual(await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId)), order);
+  const needsAnswer = new Set(items.slice(0, 2).map(item => item.id));
+  const waiting = progress.getByRole('region', { name: '需要你处理' });
+  assert.deepEqual(await waiting.locator('article[data-task-id]').evaluateAll(rows => rows.map(row => row.dataset.taskId)),
+    order.filter(id => needsAnswer.has(id)));
+  assert.deepEqual(await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId)),
+    [...order.filter(id => needsAnswer.has(id)), ...order.filter(id => !needsAnswer.has(id))]);
   await shot('04-parallel-asks');
   await entryFor(items[0]).getByRole('button', { name: '答复问题' }).click();
   const question = preview.getByRole('region', { name: '清单按物品还是按用途分类？' });
@@ -217,4 +247,29 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   assert.equal(requests.length, 2);
   console.log('PASS 三次结果分别归档并保留原 Task、Run、Scene 与原消息入口');
 
+  const extra = [];
+  for (const title of ['整理签到文档', '整理会场文档', '整理宣传文档', '整理复盘文档']) {
+    const task = await callWork('create', { title, stage: 'todo', executor: 'internal' });
+    await callWork('run', { item_id: task.id });
+    extra.push(task);
+  }
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await toggle.click();
+  const others = progress.getByRole('region', { name: '其他任务' });
+  const more = others.getByRole('button', { name: '其余 1 项任务' });
+  await more.waitFor();
+  assert.equal(await others.locator('article').count(), 3);
+  await shot('12-dock-collapsed');
+  await more.click();
+  assert.equal(await others.locator('article').count(), 4);
+  await shot('13-dock-expanded');
+  await others.getByRole('button', { name: '收起', exact: true }).click();
+  assert.equal(await others.locator('article').count(), 3);
+  const visible = await others.locator('article').evaluateAll(rows => rows.map(row => row.dataset.taskId));
+  const hidden = extra.find(task => !visible.includes(task.id));
+  assert(hidden);
+  await callWork('ask', { item_id: hidden.id, prompt: '需要原始版本还是修订版？' });
+  await waiting.locator('article[data-task-id="' + hidden.id + '"]').getByRole('button', { name: '答复问题' }).waitFor();
+  assert(await more.isHidden());
+  console.log('PASS 普通任务折叠、展开和收起，待处理项始终可见');
 }

@@ -106,7 +106,7 @@ Portal 记录并合并可见 `text_delta`，忽略模型私有 thinking；客户
 - 派发回合只确认启动。若执行器仍在启动，Being 报告当前状态。若启动确认超时，Being 可通过 `@work status <work_id>` 核对原派发。查询回合通过 `@work results <work_id> [<work_id> ...]` 一次读取这些任务在当前场景的最新回执和任务状态。直接调用 `@work results` 则获取当前场景的近期回执。
 - 内置通道未接收派发时，Portal 将原派发键锁定后开放重试。在原执行存在时返回它的回执，证据不足时保留「未确认」。
 - `@work goals` 列出当前 Being 的事项目标，`@work goal <goal_id>` 读取目标、关联项目及去重后的任务 `tasks`。任务的 `goalIds` 列出直接关联，`goal` 仍是任务要求文本。执行与审核沿用 Project 所属目标的版本。`@work create-goal` 和 `@work update-goal` 管理目标，`@work link-project` 关联已经添加的项目。Being 可以用 `[目标标题](beings://work/<goal_id>)` 链接到目标。
-- `@work add-project` 接受目录绝对路径 `directory` 和可选的 `goal_id`。加 `create_directory: true` 可创建目录并登记项目，父目录须已存在。已有无目录项目用 `@work attach-directory {"project_id":"…","directory":"<绝对路径>"}`，同样支持创建。电脑操作权限为「始终允许」且路径位于 Portal 工作区或此前已登记的项目内时，直接处理。其他明确路径会请求相应的授权。省略路径和项目名时仍打开目录选择器。
+- `@work add-project` 接受目录绝对路径 `directory` 和可选的 `goal_id`。加 `create_directory: true` 可创建目录并登记项目，父目录须已存在。已有无目录项目用 `@work attach-directory {"project_id":"…","directory":"<绝对路径>"}`，同样支持创建。对明确指定的目录，「始终允许」直接处理，「每次询问」先展示实际路径供确认。省略路径和项目名时仍打开目录选择器。
 - `@work projects` 列出项目及目录；`@work project <project_id>` 读取项目和对应任务。当前事项项目也包含在客户端场景上下文中。
 - `@work <task_id>` 读取完整会话：从首轮或任意续聊 ID 均可读取首轮及所有后续轮次，保留用户补充、公开回复、工具参数、结果和错误。原生会话附其接口公开的对话记录（不包含运行时注入的配置提示）。超过 12000 字符时返回固定快照的 JSON 文本分页，按 offset 拼接 content，并跟随 next 读取至 null；无最近六轮或单条截断。每个快照保留 10 分钟、最多保留 8 个，过期明确报错并要求重读。重启后可重新读取原生持久历史。
 - `portal_subagent_control` 新增 `action: "continue"`，参数为 `task_id` 和 `message`。Being 和事项页面使用同一续聊实现。

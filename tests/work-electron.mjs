@@ -424,7 +424,6 @@ workTest: try {
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         workContext:(args,signal,sceneId)=>network.context(args,signal,sceneId),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
-      network.workspace=()=>${JSON.stringify(root)};
       network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workFallback ? 'full-access' : 'supervised')};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
@@ -1230,23 +1229,19 @@ workTest: try {
     await more.click();
     await page.getByRole('dialog',{name:'更多事项操作',exact:true}).getByRole('button',{name,exact:true}).click();
   };
-  const displaySettings=header.getByRole('button',{name:'显示',exact:true});
+  const displaySettings=page.getByRole('button',{name:'显示',exact:true});
   const displayMenu=page.getByRole('dialog',{name:'显示设置',exact:true});
   const viewMode=displayMenu.getByRole('radiogroup',{name:'任务展示方式'});
   const chooseLayout=async name=>{
-    const display=header.getByRole('button',{name:'显示',exact:true});
-    if (await display.isVisible()) await display.click();
-    await page.getByRole('radiogroup',{name:'任务展示方式'}).getByRole('radio',{name,exact:true}).click();
-    if (await displayMenu.isVisible()) await page.keyboard.press('Escape');
-  };
-  const setTaskFilter=async (field,value)=>{
-    await header.getByRole('button',{name:'筛选',exact:true}).click();
-    const menu=page.getByRole('dialog',{name:'筛选任务'});
-    await menu.locator('[role="option"][data-value="'+field+'"]').click();
-    const selected=menu.getByRole('option',{selected:true});
-    for (const option of await selected.all()) await option.click();
-    if (value) await menu.locator('[role="option"][data-value="'+value+'"]').click();
-    await page.keyboard.press('Escape');
+    if (await displaySettings.isVisible()) {
+      await displaySettings.click();
+      await viewMode.getByRole('radio',{name,exact:true}).click();
+      await page.keyboard.press('Escape');
+      await displayMenu.waitFor({state:'hidden'});
+    } else {
+      await page.getByRole('region',{name:'事项目标'}).getByRole('radiogroup',{name:'任务展示方式'})
+        .getByRole('radio',{name,exact:true}).click();
+    }
   };
   const openTaskSearch=async()=>{
     const toggle=page.getByRole('button',{name:'展开任务搜索',exact:true});
@@ -1254,6 +1249,20 @@ workTest: try {
     const input=page.getByRole('searchbox',{name:'搜索任务',exact:true});
     await input.waitFor();
     return input;
+  };
+  const setTaskFilter=async (field,value)=>{
+    await header.getByRole('button',{name:'筛选',exact:true}).click();
+    await page.getByRole('listbox',{name:'筛选字段',exact:true}).locator('[data-value="' + field + '"]').click();
+    const choices=page.getByRole('dialog',{name:field==='stage' ? '阶段条件' : '项目条件',exact:true});
+    for (const selected of await choices.getByRole('option',{selected:true}).all()) {
+      if (await selected.getAttribute('data-value')!==value) await selected.click();
+    }
+    if (value) {
+      const option=choices.locator('[role="option"][data-value="' + value + '"]');
+      if (await option.getAttribute('aria-selected')!=='true') await option.click();
+    }
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
   };
   const openWork=()=>page.getByRole('button',{name:'事项',exact:true}).click();
   const workViews=sidebar.getByRole('navigation',{name:'事项视图',exact:true});
@@ -1829,9 +1838,14 @@ workTest: try {
   await page.getByText('已同步 2 个会话，可在所属项目中查看。',{exact:true}).waitFor();
   await openWork();
   await openSidebar();
-  await projectNav.getByRole('button',{name:'Codex Product',exact:true}).hover();
-  await projectNav.getByRole('button',{name:'展开 Codex Product 的任务',exact:true}).click();
-  const importedTask=projectNav.getByRole('button',{name:'长会话性能检查',exact:true});
+  const projectSearch = sidebar.getByRole('searchbox', { name: '查找项目、任务或分支' });
+  if (!await projectSearch.isVisible()) {
+    await sidebar.getByRole('button', { name: '事项侧栏操作', exact: true }).click();
+    await sidebar.getByRole('button', { name: '查找项目或任务', exact: true }).click();
+  }
+  await projectSearch.fill('长会话性能检查');
+  const importedTask = sidebar.getByRole('navigation', { name: '项目与任务搜索结果' })
+    .getByRole('button', { name: '长会话性能检查', exact: true });
   await importedTask.click({button:'right'});
   await page.getByRole('menu',{name:'会话操作',exact:true}).getByRole('menuitem',{name:'删除任务',exact:true}).click();
   const deleteImported=page.getByRole('dialog',{name:'删除任务？',exact:true});
@@ -2129,7 +2143,7 @@ workTest: try {
     await page.locator('html[data-theme="'+theme+'"]').waitFor({state:'attached'});
     await editor.screenshot({path:path.join(output,'task-create-compact-'+theme+'.png'),animations:'disabled'});
   }
-  assert.equal(await editor.getByLabel('状态',{exact:true}).inputValue(),'todo');
+  assert.equal(await editor.getByRole('button',{name:'状态',exact:true}).getAttribute('data-value'),'todo');
   assert.equal(await editor.getByLabel('执行器',{exact:true}).inputValue(),'');
   assert.equal(await editor.getByRole('button',{name:'项目',exact:true}).innerText(),'Town-Client');
   assert.equal(await editor.getByRole('button',{name:'创建任务',exact:true}).isEnabled(),false);
@@ -2777,6 +2791,7 @@ workTest: try {
   await editor.getByLabel('验收标准',{exact:true}).fill(agendaCriterion);
   await editor.getByRole('button',{name:'创建任务',exact:true}).click();
   await todo.locator('[data-work-item]').filter({hasText:/生成可筛选的开放日 HTML 议程/}).click();
+  await page.getByRole('button',{name:'展开任务详情'}).click();
   const goalRun=page.waitForResponse(response=>response.url().endsWith('/runs'));
   await manager.getByRole('button',{name:'开始执行',exact:true}).click();
   assert.equal((await goalRun).status(),200);
@@ -2794,6 +2809,7 @@ workTest: try {
   await page.getByRole('navigation',{name:'项目视图'}).getByRole('button',{name:'任务',exact:true}).click();
   await page.screenshot({path:path.join(output,'goal-project-list.png')});
   await review.locator('[data-work-item]').filter({hasText:/生成可筛选的开放日 HTML 议程/}).click();
+  await page.getByRole('button',{name:'展开任务详情'}).click();
   await taskDetail.waitFor();
   assert.equal(await managedComposer.count(),0);
   await workPath.getByRole('button',{name:'社区开放日准备',exact:true}).waitFor();
@@ -3272,7 +3288,6 @@ workTest: try {
   await d5GroupToggle.press('Enter');
   await d5List.locator('[data-task-stage="blocked"] [data-work-item="'+cases.id+'"]').waitFor();
   await openSidebar();
-  const projectToggle=sidebar.getByRole('button',{name:'展开 D5 官网 的任务',exact:true});
   const filterProjects=sidebar.getByRole('searchbox',{name:'查找项目、任务或分支'});
   if (!await filterProjects.isVisible()) {
     await sidebar.getByRole('button',{name:'事项侧栏操作',exact:true}).click();
@@ -3286,22 +3301,10 @@ workTest: try {
   await sidebar.getByText('没有匹配的项目或任务',{exact:true}).waitFor();
   await sidebar.getByRole('button',{name:'清除搜索',exact:true}).click();
   assert(await filterProjects.evaluate(input=>document.activeElement===input));
-  const d5Sidebar=sidebar.getByRole('button',{name:'D5 官网',exact:true}).locator('..').locator('..');
-  const attention=d5Sidebar.getByRole('button',{name:'1 项需关注'});
-  await attention.click();
-  await d5Sidebar.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
-  assert.equal(await d5Sidebar.getByRole('button',{name:/制作 D5 首页/}).count(),0);
-  await attention.click();
-  await projectToggle.click();
-  await sidebar.getByRole('button',{name:/整理案例展示.*已阻塞/}).waitFor();
-  await page.clock.runFor(200);
+  const d5Sidebar = sidebar.getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: 'D5 官网', exact: true });
+  assert.equal(await sidebar.getByRole('navigation', { name: '项目列表' }).locator('[aria-expanded], [data-work-tree-item]').count(), 0);
   await page.screenshot({path:path.join(output,'d5-project-list.png')});
-  await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await d5Sidebar.locator('[aria-expanded="true"] svg').evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
-  assert.equal(await d5Sidebar.getByRole('list').locator('..').evaluate(el=>getComputedStyle(el).animationName),'none');
-  await page.emulateMedia({reducedMotion:null});
-  await sidebar.getByRole('button',{name:'收起 D5 官网 的任务',exact:true}).click();
-  await setTaskFilter('projectId',d5.id);
+  await d5Sidebar.click();
   assert.equal(await taskList.locator('[data-work-item]').count(),3);
   await taskList.getByRole('region',{name:'已阻塞',exact:true}).locator('[data-work-item="'+cases.id+'"]').waitFor();
   await command('automate',{item_id:download.id,wakeup:{kind:'task_done',itemId:home.id,enabled:true,executor:'internal',instruction:'首页完成后核对下载入口'}});
@@ -3362,6 +3365,7 @@ workTest: try {
   await setTaskFilter('projectId','');
   await chooseLayout('列表');
   await d5List.locator('[data-work-item="'+home.id+'"]').click();
+  await page.getByRole('button',{name:'展开任务详情'}).click();
   const splitChat=page.locator('#toggle-split-chat');
   await page.emulateMedia({reducedMotion:'reduce'});
   if(await splitChat.getAttribute('aria-expanded')==='false') await splitChat.click();
@@ -3437,8 +3441,8 @@ workTest: try {
   assert.equal(children.entries[0].id,cases.id);
   const childRecord=await page.evaluate(id=>window.workApp.work.workRequest('items/'+id),cases.id);
   assert.equal(childRecord.parentId,home.id);
-  const subtasksPage=await command('read-item',{item_id:home.id,section:'subtasks'});
-  assert.deepEqual(subtasksPage.entries.map(row=>row.id),[cases.id]);
+  const subtaskSummaries=await command('read-item',{item_id:home.id,section:'subtasks'});
+  assert.deepEqual(subtaskSummaries.entries.map(row=>row.id),[cases.id]);
   await command('update',{...d5Fields,item_id:home.id,title:home.title,stage:'in_progress'});
   await command('update',{...d5Fields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'review'});
   await page.clock.runFor(100);
@@ -3705,8 +3709,7 @@ workTest: try {
   await openSidebar();
   await resizeSidebar.press('Home');
   const longProjectRow=projectNav.getByRole('button',{name:longName,exact:true});
-  const longCount=longProjectRow.locator('..').getByRole('button',{name:'1 项需关注',exact:true});
-  await longCount.waitFor();
+  await longProjectRow.waitFor();
   assert(await longProjectRow.locator('span').evaluate(el=>{
     const style=getComputedStyle(el);
     return style.whiteSpace==='nowrap' && style.textOverflow==='ellipsis' && el.scrollWidth>el.clientWidth;
@@ -3719,19 +3722,12 @@ workTest: try {
   await page.getByText('项目路径已复制',{exact:true}).waitFor();
   assert.equal(await app.evaluate(()=>globalThis.workCopied),longDirectory);
   await longProjectRow.press('Shift+F10');
-  await projectMenu.getByRole('menuitem',{name:'展开项目',exact:true}).click();
-  await projectNav.getByRole('button',{name:/验收桌面布局.*待办/}).waitFor();
-  await longProjectRow.press('Shift+F10');
-  await projectMenu.getByRole('menuitem',{name:'收起项目',exact:true}).click();
+  assert.equal(await projectMenu.getByRole('menuitem', { name: /展开项目|收起项目/ }).count(), 0);
+  await page.keyboard.press('Escape');
   assert(await projectNav.evaluate(el=>el.scrollWidth<=el.clientWidth));
-  assert(await longCount.evaluate(el=>el.getBoundingClientRect().right<=el.closest('nav').getBoundingClientRect().right));
-  assert(await longCount.locator('span').isHidden());
-  await longCount.click();
-  await projectNav.getByRole('button',{name:/验收桌面布局.*待办/}).waitFor();
   await townGroup.getByRole('heading').getByRole('button').click();
   await page.screenshot({path:path.join(output,'all-tasks-project-groups.png'),animations:'disabled'});
   await resizeSidebar.press('End');
-  assert(await longCount.locator('span').isVisible());
   await writeFile(path.join(output,'network.json'),JSON.stringify(network,null,2));
   await openAllTasks();
   await header.getByLabel('搜索任务').fill('验收桌面布局');

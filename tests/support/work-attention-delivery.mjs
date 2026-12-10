@@ -147,6 +147,20 @@ export async function runAttentionDelivery({ app, page, callWork, exchange }) {
   await page.getByRole('button', { name: '返回上一页', exact: true }).click();
   assert.equal(await search.inputValue(), file.name);
   assert.equal(await artifacts.getByRole('combobox', { name: '文件类型' }).inputValue(), 'html');
+
+  await page.evaluate(id => window.workApp.work.selectProject(id), book.projectId);
+  const projectTabs = page.getByRole('navigation', { name: '项目视图' });
+  await projectTabs.getByRole('button', { name: '成果', exact: true }).click();
+  await search.fill(file.name);
+  await capture('09-project-artifacts');
+  assert.equal(await artifacts.getByRole('combobox', { name: '项目', exact: true }).count(), 0);
+  await artifacts.getByRole('button', { name: '查看 ' + file.name + ' 的交付 v1' }).click();
+  await delivery.getByText('历史版本 · 只读', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+  assert.equal(await search.inputValue(), file.name);
+  await page.getByRole('navigation', { name: '事项视图' }).getByRole('button', { name: '成果', exact: true }).click();
+  assert.equal(await artifacts.getByRole('combobox', { name: '文件类型' }).inputValue(), 'html');
+
   const handoff = await current(exchange.handoff);
   const archived = handoff.executions.at(-1).files[0];
   await callWork('update', { item_id: handoff.id, stage: 'cancelled' });
