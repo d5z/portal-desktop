@@ -477,7 +477,7 @@ describe("React desktop state lifecycle", () => {
     expect(app.toastMessage).toContain('日志已打包');
     await app.collectLogs();
     expect(app.collectingLogs).toBe(false);
-    expect(app.toastMessage).toContain('权限不足');
+    expect(app.toastMessage).toContain('请检查访问权限');
   });
   it("previews Portal logs through Together without posting until the user composes a reference", async () => {
     vi.useFakeTimers();

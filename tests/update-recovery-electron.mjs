@@ -207,10 +207,11 @@ try {
     if (scenario === 'download-race') {
       // Startup used development paths. Only enable the download gate after
       // initialization; this never stages or replaces a real application.
-      await app.evaluate(({ app }) => {
+      await app.evaluate(({ app }, resources) => {
+        Object.defineProperty(process, 'resourcesPath', { value: resources });
         Object.defineProperty(app, 'isPackaged', { value: true });
         globalThis.fixtureDefaultApp = false;
-      });
+      }, path.resolve('resources'));
       const cancelled = page.evaluate(() => Promise.all([window.beings.downloadUpdate(), window.beings.downloadUpdate()]));
       await page.waitForFunction(async () => (await window.beings.updateState()).phase === 'checking');
       await page.evaluate(() => window.beings.cancelUpdate());

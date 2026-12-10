@@ -3,13 +3,27 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
-import { publicErrorMessage } from '../desktop/shared/errors';
+import { PortalRuntimeError, publicErrorMessage } from '../desktop/shared/errors';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { PortalConflict } from '../desktop/main/portal/external';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const connection = parseConnection('https://example.org/alice/?token=private-fixture');
 const unknownGuardian = '检测到实例冲突，但无法确认旧守护程序。已停止自动重试，请检查旧 Portal 后手动启动。';
+it.each(['runtime-directory-busy', 'restore-failed'] as const)('uses the persisted %s outcome independently of diagnostic wording', async reason => {
+  const f = await fixture(); f.targets([]);
+  const destination = path.join(f.root, 'portal-runtimes', 'a'.repeat(64));
+  const failure = new PortalRuntimeError(reason, { path: destination, detail: 'opaque diagnostic' });
+  f.start.mockRejectedValueOnce(failure);
+  await expect(f.takeover.run(connection, 'automatic', f.start)).rejects.toThrow(publicErrorMessage(failure));
+  const record = JSON.parse(await readFile(f.takeover.file, 'utf8'));
+  expect(record.failure).toEqual({ reason, path: destination });
+  record.message = unknownGuardian;
+  await writeFile(f.takeover.file, JSON.stringify(record));
+  const reopened = new PortalTakeover(f.root, f.options);
+  expect(await reopened.run(connection, 'automatic', f.start)).toBe(reason === 'runtime-directory-busy');
+  if (reason === 'restore-failed') expect(reopened.holdMessage).toBe(publicErrorMessage(failure));
+});
 it.each(['legacy', 'bounded-retry'])('recovers a saved %s runtime rename failure on client startup', async format => {
   const f = await fixture(); f.targets([]);
   const destination = path.join(f.root, 'portal-runtimes', 'a'.repeat(64));

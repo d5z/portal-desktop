@@ -1,5 +1,6 @@
 {
   "appId": "town.beings.portal-desktop",
   "guid": "6c60f1a1-e159-5c1d-b957-49045ea94314",
-  "executableName": "portal-desktop"
+  "executableName": "portal-desktop",
+  "fileOperationsHelper": "windows-file-ops.exe"
 }

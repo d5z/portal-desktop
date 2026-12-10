@@ -106,10 +106,22 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
   const settings = { endpoint: '', being: '', hasToken: true, portalName: 'recovery-fixture', portalBinary: binary,
     workspace: root, autoStart: false, backgroundEnabled: true, allowExec: false, kitsEnabled: false };
   const connection = parseConnection('http://127.0.0.1:1/fixture/?token=recovery-fixture');
-  await writeFile(binary, '#!/bin/sh\nprintf x >> attempts\nprintf "another Portal instance is already running for this relay/Being\\n" >&2\nexit 1\n', { mode: 0o700 });
+  await writeFile(binary, `#!/bin/sh
+if [ -f corrected ]; then
+  printf x >> restarts
+  if [ "$(wc -c < restarts)" -eq 1 ]; then exit 0; fi
+fi
+printf '{"pid":%s,"nonce":"%s"}' "$$" "$HEART_PORTAL_READY_NONCE" > "$HEART_PORTAL_READY_FILE"
+if [ -f corrected ]; then exec /bin/sleep 60; fi
+while [ ! -f conflict ]; do /bin/sleep 0.1; done
+printf x >> attempts
+echo "another Portal instance is already running for this relay/Being" >&2
+exit 1
+`, { mode: 0o700 });
   try {
     await background.enable(settings, connection);
     const service = background.installedService!;
+    await writeFile(path.join(root, 'conflict'), '');
     await vi.waitFor(async () => expect(await readFile(path.join(service.root, '.portal-start-failure'), 'utf8')).toBe('conflict'), { timeout: 12_000, interval: 250 });
     await vi.waitFor(async () => expect(await background.portalState()).toMatchObject({ phase: 'error' }), { timeout: 4000, interval: 250 });
     const status = () => command('/bin/launchctl', ['print', `gui/${process.getuid!()}/${background.label}`]);
@@ -123,12 +135,12 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
     expect(await readFile(path.join(root, 'attempts'), 'utf8')).toBe('x');
     // The native portal_restart tool exits successfully. Recovery must still
     // run after exit 0; SuccessfulExit=false alone would break that contract.
-    await writeFile(path.join(service.root, 'heart-portal'), '#!/bin/sh\nprintf x >> restarts\nif [ "$(wc -c < restarts | tr -d " ")" = "1" ]; then exit 0; fi\nexec /bin/sleep 60\n', { mode: 0o700 });
+    await writeFile(path.join(root, 'corrected'), '');
     await background.enable(settings, connection);
     await vi.waitFor(async () => expect(await readFile(path.join(root, 'restarts'), 'utf8')).toBe('xx'), { timeout: 10_000, interval: 250 });
     await vi.waitFor(async () => expect((await background.refresh()).running).toBe(true), { timeout: 6000, interval: 250 });
     expect(background.installedService!.root).toBe(service.root);
-    expect((await background.portalState()).phase).toBe('starting');
+    expect((await background.portalState()).phase).toBe('running');
     await expect(readFile(path.join(service.root, '.portal-start-failure'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     await background.disable();

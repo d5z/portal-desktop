@@ -129,4 +129,6 @@
   }
 }
 
-#welcome:has(.welcome-connect + #connect-button) { gap: var(--space-sm); }
+#welcome:has(.welcome-connect + #connect-button) {
+  gap: var(--space-sm);
+}

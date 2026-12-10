@@ -29,6 +29,7 @@ import { registerDshIpc } from '../plugins/dsh/ipc';
 import { DshPluginManager } from '../plugins/dsh/manager';
 import { resolvePluginModel } from '../plugins/dsh/being-model';
 import { BackgroundPortal } from '../portal/background';
+import { fileDiagnostics } from '../portal/file-operations';
 import { createPortalController } from '../portal/controller';
 import { registerPortalIpc } from '../portal/ipc';
 import { SubagentModelNetwork } from '../portal/subagent-network';
@@ -80,6 +81,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   let stopBackgroundPoll = () => { };
   let stopResourceMonitor = () => { };
   const errorLog = new ClientErrorLog(userData, () => [store?.savedConnection?.token || '', store?.savedConnection?.relaySecret || '']);
+  fileDiagnostics.report = (context, error, fields) => { errorLog.report(context, error, undefined, fields); };
   const subagentNetwork = new SubagentModelNetwork(shellURL, error => errorLog.report('subagent-model', error), (url, init) => net.fetch(url as string, init));
   const mutations = new MutationQueue();
   const exclusive = mutations.run;
@@ -111,6 +113,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const { showWindow, finishQuit } = lifecycle;
 
   async function ready() {
+    if (process.platform === 'win32') fileDiagnostics.directory = nativeResource();
     // OAuth success pages wake the installed client without carrying credentials.
     try {
       if (app.isPackaged) app.setAsDefaultProtocolClient('being-app');
@@ -162,6 +165,10 @@ export function createDesktopApplication(options: DesktopOptions) {
     portal = new PortalSupervisor(directory);
     portal.on('log', line => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
+    background.onCandidateDiagnostics = (root, logs) => errorLog.info('portal-rollback-candidate', JSON.stringify({ root, logs }));
+    background.onCleanupError = (target, outcome, error) => {
+      errorLog.report('portal-runtime-cleanup', error, undefined, { outcome, target, clientVersion: app.getVersion() });
+    };
     try { await background.discover(store.settings, store.connection); }
     catch (error) {
       startupNotice = errorLog.report('background-discovery', error, '后台 Portal 状态读取失败，请稍后重试。');

@@ -847,7 +847,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
 
   if (!api) return <p className="field-help">当前客户端未启用 Home Connector。</p>;
   if (!authenticated && catalogLoading && !authenticating) return <ConnectorLoading label="正在加载应用…" />;
-  if (!authenticated) return <section className="connector-empty"><h3>连接 Home 后管理应用</h3><p>请先完成 Home 登录，再回来添加应用。</p><div className="connector-action-row"><button className="primary" type="button" onClick={() => void model.homeAction('login')}>登录 Home</button></div>{catalogError && <p className="form-error" role="alert">{catalogError}</p>}</section>;
+  if (!authenticated) return <section className="connector-empty"><h3>连接 Home 后管理应用</h3><p>{authenticating ? '请在浏览器中完成 Home 登录。' : '请先完成 Home 登录，再回来添加应用。'}</p><div className="connector-action-row"><button className="primary" type="button" onClick={() => void model.homeAction(authenticating ? 'cancel-login' : 'login')}>{authenticating ? '取消登录' : '登录 Home'}</button></div>{catalogError && <p className="form-error" role="alert">{catalogError}</p>}</section>;
 
   const weixinSelected = detail?.pairing === 'weixin_qr' || tools?.some(tool => tool.connection_id === accountId && tool.action.startsWith('weixin_bot.'));
   const autoChannel = selected && resources && activeAccount && activeInstallation && weixinSelected && !authenticating && <WeixinAutoChannelSettingsCard

@@ -12,6 +12,7 @@ import type { PortalState, Settings } from '../../shared/types';
 import { signalWindowsSandboxCancel, windowsEnvironment, windowsExecutable } from './windows';
 import { saveForegroundRecord } from './foreground-record';
 import { permissionMode } from '../../shared/security';
+import { prepareForegroundExecutable } from './executable';
 import { ensurePortalRuntime } from './task-runtime';
 
 export function portalConfig(settings: Settings): string {
@@ -70,9 +71,10 @@ export class PortalSupervisor extends EventEmitter {
     const configPath = settings.portalConfigPath || path.join(this.directory, 'desktop-portal.toml');
     if (settings.portalConfigPath) await access(configPath, constants.R_OK);
     else await writeFile(configPath, portalConfig(settings), { mode: 0o600 });
-    const runtime = await ensurePortalRuntime(settings.portalBinary, this.directory);
+    const runtime = environment.HEART_PORTAL_RUNTIME_DIR || await ensurePortalRuntime(settings.portalBinary, this.directory);
     this.secrets = [connection.token, connection.relaySecret];
-    this.run = { settings: { ...settings }, connection: { ...connection }, configPath,
+    const portalBinary = await prepareForegroundExecutable(this.directory, settings.portalBinary);
+    this.run = { settings: { ...settings, portalBinary }, connection: { ...connection }, configPath,
       environment: { ...environment, ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}) } };
     this.wanted = true;
     this.crashes = 0;
@@ -117,7 +119,6 @@ export class PortalSupervisor extends EventEmitter {
         RUST_LOG: 'info', NO_COLOR: '1' },
     });
     this.child = child;
-    this.publish({ pid: child.pid });
     let conflict = false;
     for (const stream of [child.stdout, child.stderr]) {
       const decoder = new StringDecoder('utf8');
@@ -199,6 +200,9 @@ export class PortalSupervisor extends EventEmitter {
         return error instanceof Error ? error : new Error(String(error));
       }
     }
+    // State listeners open the readiness file as soon as they see a PID. Let the
+    // Windows child publish its marker while the synchronous record write runs.
+    this.publish({ pid: child.pid });
   }
   async stop(): Promise<PortalState> {
     if (this.stopPromise) { await this.stopPromise; return this.state; }

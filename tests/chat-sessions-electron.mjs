@@ -348,7 +348,8 @@ review: try {
   await chat.locator('#send-btn').click();
   const sceneResponse = await sceneSend;
   assert.equal(sceneResponse.status(),200);
-  assert.match(await sceneResponse.text(),new RegExp(createdId));
+  assert.match(sceneResponse.headers()['content-type'], /text\/event-stream/);
+  await chat.locator('.message.being').getByText('回复：新场景第一条消息', {exact:true}).waitFor();
   assert.equal(await application.evaluate(()=>globalThis.fixture.requests.at(-1).scene_id),createdId);
   await chooseScene(original);
   await legacyHistory.waitFor();

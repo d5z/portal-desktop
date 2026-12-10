@@ -5,7 +5,6 @@ import path from 'node:path';
 import { BackgroundPortal, command } from '../desktop/main/portal/background';
 import { ExternalPortalObserver } from '../desktop/main/portal/external';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
-import { RuntimeUpdater } from '../desktop/main/updates/runtime';
 import { parseConnection } from '../desktop/main/chat/connection';
 
 it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.platform !== 'darwin')('takes over a real old client guardian automatically and leaves unrelated Being services running', async () => {
@@ -20,8 +19,8 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
   const unrelated = parseConnection(`http://127.0.0.1:1/${path.basename(root)}-other/?token=local-test`);
   const observer = new ExternalPortalObserver();
   try {
-    await old.enable(settings, connection); await new RuntimeUpdater(root, old).waitReady(old.installedService!);
-    await other.enable({ ...settings, portalName: 'other-being' }, unrelated); await new RuntimeUpdater(root, other).waitReady(other.installedService!);
+    await old.enable(settings, connection);
+    await other.enable({ ...settings, portalName: 'other-being' }, unrelated);
     const pid = old.state.pid!, otherPid = other.state.pid!;
     const options = {
       discover: () => observer.conflicts(connection, client.installedService?.root),
@@ -34,7 +33,6 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
       expect(() => process.kill(pid, 0)).toThrow();
       expect((await old.refresh()).enabled).toBe(false);
       await client.enable({ ...settings, portalName: 'chosen-laptop' }, connection);
-      await new RuntimeUpdater(root, client).waitReady(client.installedService!);
     };
     expect(await manager.run(connection, 'automatic', start)).toBe(true);
     expect((await other.refresh()).pid).toBe(otherPid);

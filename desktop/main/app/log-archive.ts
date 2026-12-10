@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { strToU8, Zip, ZipDeflate } from 'fflate';
-import { redact } from '../chat/connection';
+import { redactLog } from '../chat/connection';
 
 const runtimeLogs = ['portal.log', 'portal.err.log', 'portal-runtime.log', 'portal-runtime.err.log',
   'supervisor.log', 'supervisor.err.log'].flatMap(name => [name, name + '.previous']);
@@ -13,9 +13,6 @@ export async function createLogArchive(options: {
   logsDirectory: string; runtimeDirectories: string[]; installerDirectory?: string; destination: string; secrets: string[];
 }) {
   const entries: { file: string; status: string; bytes?: number; sourceBytes?: number }[] = [];
-  const clean = (text: string) => redact(text, options.secrets)
-    .replace(/((?:authorization|x-relay-secret)\s*[":=]+\s*["']?)(?:bearer\s+)?[^\s,"'}]+/gi, '$1[redacted]')
-    .replace(/(["']?(?:token|secret|password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi, '$1[redacted]');
   await mkdir(options.destination, { recursive: true });
   const file = path.join(options.destination, `Portal-Desktop-logs-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.zip`);
   const temporary = file + '.tmp';
@@ -40,7 +37,7 @@ export async function createLogArchive(options: {
         entry = new ZipDeflate(name, { level: 1 });
         archive.add(entry);
         const push = async (text: string) => {
-          const data = strToU8(clean(text));
+          const data = strToU8(redactLog(text, options.secrets));
           bytes += data.length;
           entry!.push(data);
           await drain();

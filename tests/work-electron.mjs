@@ -2757,8 +2757,8 @@ workTest: try {
   const planDraft=await lastDraft();
   assert(planDraft.text.includes(home.id+'#plan') && planDraft.text.includes(d5.id+'#project'));
   assert.match(planDraft.text,/Codex｜等待任务 1/);
-  const parentRecord=await app.evaluate((_electron,id)=>globalThis.beingWorkCommand(id),home.id);
-  assert.equal(parentRecord.children[0].id,cases.id);
+  const childRecord=await page.evaluate(id=>window.workApp.work.workRequest('items/'+id),cases.id);
+  assert.equal(childRecord.parentId,home.id);
   await command('update',{...d5Fields,item_id:home.id,title:home.title,stage:'in_progress'});
   await command('update',{...d5Fields,item_id:cases.id,title:cases.title,parentId:home.id,stage:'review'});
   await page.clock.runFor(100);

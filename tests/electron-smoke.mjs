@@ -467,10 +467,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
   console.log('PASS: packaged app, encrypted persistence, local chat + SSE, real Rust Relay/tool call + stdio Kit, workspace boundary, stop, restart, process cleanup.');
 } catch (error) {
+  console.error((await readFile(path.join(profile, 'logs', 'client-errors.log'), 'utf8').catch(() => '')).split('\n').slice(-15).join('\n'));
   if (app) {
     const page = app.windows()[0];
     if (page) {
       await mkdir('test-results', { recursive: true });
+      console.error(await page.evaluate(async () => (await window.beings.snapshot()).portal.logs.slice(-12)).catch(() => []));
       await page.screenshot({ path: 'test-results/failure.png' }).catch(() => {});
       console.error((await page.locator('body').innerText().catch(() => '')).slice(-3000));
     }
