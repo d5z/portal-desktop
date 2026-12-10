@@ -36,6 +36,7 @@ import { WorkSearchField } from './work-search-field';
 import { WorkPopover } from './work-picker';
 import popoverStyles from './work-picker.module.scss';
 import { WorkStatusShareDialog } from './work-status-share';
+import { readableWorkTheme } from './work-theme';
 import { WorkProjectTree } from './work-project-tree';
 import { WorkProjectEditor } from './work-project-editor';
 import { WorkExecutorMark } from './work-executor-mark';
@@ -179,6 +180,8 @@ export function Work({ app }: { app: AppModel }) {
     dispatchShortcuts(event, { sendWork: () => { input.closest('form')?.requestSubmit(); } });
   });
   const work = useModel(app.work);
+  const palette = app.desktopPalette;
+  const workTheme = useMemo(() => readableWorkTheme(palette), [palette]);
   const openPlace = useCallback(({ view, id, resultId }: PlaceTarget) => {
     if (view === 'work') app.openWork(id, false, resultId);
     else app.navigate(view, id);
@@ -983,7 +986,7 @@ export function Work({ app }: { app: AppModel }) {
       </section>}
   </div>;
   return <WarmTooltipGroup delay={450} closeDuration={80} travel={0} tooltipClassName={styles.tooltip}><div
-    className={styles.work} ref={rootRef} data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
+    className={styles.work} style={workTheme} ref={rootRef} data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
     if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]') && !event.currentTarget.querySelector(':popover-open')) {
       event.preventDefault();
       dismissSidebar();

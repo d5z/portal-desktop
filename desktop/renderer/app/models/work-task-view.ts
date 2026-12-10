@@ -1,7 +1,5 @@
 import type { WorkProject } from '../../../shared/types';
-import { workPriorities, workStages, type WorkItem, type WorkItemFields, type WorkStage } from '../../../shared/work';
-
-type WorkOrderGroup = { field: 'projectId' | 'stage' | 'priority' | 'dueDate'; value: string };
+import { workPriorities, workStages, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkStage } from '../../../shared/work';
 
 export type WorkTaskLayout = 'list' | 'board';
 export const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];

@@ -8,7 +8,7 @@ import { localFileReference, type LocalFileRevealResult } from '../../shared/loc
 import type { PermissionMode } from '../../shared/security';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workGoalTasks, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkOrderGroup, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { workFallbackInstructions, workPlanningInstructions, workReviewerInstructions, workSceneInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
 import { linkedWorktreeCommonDir, prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, codexProjectAliases, directoryProject, prepareWorkProjectDirectory } from './work-projects';
@@ -235,7 +235,7 @@ export class WorkNetwork {
     await this.openNativeSession(launch);
     return { task_id: task.id };
   }
-  matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
+  matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
   async snapshot(): Promise<WorkSnapshot> {
     const snapshot = await this.readTasks();
     const [selection, data] = await Promise.all([this.imports.read(snapshot.endpoint), this.items.read(snapshot.endpoint)]);
@@ -332,7 +332,9 @@ export class WorkNetwork {
       if (recentArtifacts.size === 50) break;
     }
     const goalProjectIds = new Set(projects.filter(project => project.goalId).map(project => project.id));
-    const deliveredGoalTasks = items.filter(item => (item.stage === 'done' || item.stage === 'review') && goalProjectIds.has(item.projectId));
+    const knownGoals = new Set(data.goals?.map(goal => goal.id));
+    const deliveredGoalTasks = items.filter(item => (item.stage === 'done' || item.stage === 'review') &&
+      (goalProjectIds.has(item.projectId) || item.goalIds?.some(id => knownGoals.has(id))));
     const goalTaskDeliveries: NonNullable<WorkSnapshot['goalTaskDeliveries']> = {};
     if (deliveredGoalTasks.length) {
       const runs = new Map([...snapshot.tasks, ...tasks].map(task => [task.id, task]));
@@ -1070,18 +1072,28 @@ export class WorkNetwork {
     }
     if (id === 'order' && request.method === 'POST') {
       const input = await request.json();
-      if (typeof input?.id !== 'string' || typeof input?.before !== 'string' || input.id === input.before ||
-        typeof input.stage !== 'string' || !Object.hasOwn(workStages, input.stage)) throw new AgentError('请选择有效的任务位置。', 400);
+      const anchorId = input?.before ?? input?.after;
+      const stage: WorkStage | undefined = input?.stage;
+      const group: WorkOrderGroup | undefined = input?.group;
+      if (typeof input?.id !== 'string' || typeof anchorId !== 'string' || input.id === anchorId ||
+        (input.before !== undefined && input.after !== undefined) ||
+        (stage !== undefined ? typeof stage !== 'string' || !Object.hasOwn(workStages, stage) || input.after !== undefined : !anchorId) ||
+        (group !== undefined && (!group || !['projectId', 'stage', 'priority', 'dueDate'].includes(group.field) || typeof group.value !== 'string')))
+        throw new AgentError('请选择有效的任务位置。', 400);
       const updated = await this.items.update(endpoint, current => {
         const item = current.items.find(row => row.id === input.id);
-        const before = current.items.find(row => row.id === input.before && row.stage === input.stage);
-        if (!item || (input.before && !before)) throw new AgentError('任务或目标位置已变化。', 409);
-        this.checkClose(endpoint, item, input.stage, current);
+        const anchor = current.items.find(row => row.id === anchorId && (stage === undefined || row.stage === stage));
+        if (!item || (anchorId && !anchor) ||
+          (group && (item[group.field] !== group.value || anchor?.[group.field] !== group.value)))
+          throw new AgentError('任务或目标位置已变化，请重新选择落点。', 409);
+        if (stage !== undefined && stage !== item.stage) {
+          this.checkClose(endpoint, item, stage, current);
+          delete item.dispatch;
+          setWorkStage(item, stage);
+        }
         current.items.splice(current.items.indexOf(item), 1);
-        if (item.stage !== input.stage) delete item.dispatch;
-        setWorkStage(item, input.stage);
-        if (before) current.items.splice(current.items.indexOf(before), 0, item);
-        else current.items.push(item);
+        const index = anchor ? current.items.indexOf(anchor) + (input.after !== undefined ? 1 : 0) : current.items.length;
+        current.items.splice(index, 0, item);
         return item;
       });
       return Response.json(updated, { headers });
@@ -1129,6 +1141,7 @@ export class WorkNetwork {
       const delivery = this.reviewDelivery(item, data.results);
       return Response.json({
         id, kind: 'item', title, description, stage, projectId, priority, labels, dueDate, parentId, updatedAt, specification,
+        ...(item.goalIds?.length && { goalIds: item.goalIds }),
         acceptanceCriteria, acceptedResultId, acceptedDeliveryVersion, planVersion: item.planHistory?.at(-1)?.version || 1,
         hasSource: !!(item.chatSource || item.sourceSceneId),
         ...(delivery?.status === 'done' && { delivery: { resultId: delivery.id, deliveryVersion: delivery.deliveryVersion, planVersion: delivery.planVersion } }),
@@ -1235,6 +1248,12 @@ export class WorkNetwork {
         return item;
       });
       return Response.json(overview ? { id: updated.id, planVersion: updated.planHistory?.at(-1)?.version || 1 } : updated, { headers });
+    }
+    if (action === 'goals') {
+      if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
+      const input = await request.json().catch(() => null);
+      if (!input || typeof input.add !== 'boolean') throw new AgentError('请选择关联或解除关联。', 400);
+      return Response.json(await this.items.linkGoal(endpoint, id, input.goalId, input.add), { headers });
     }
     if (action === 'assignee') {
       if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
@@ -1707,7 +1726,7 @@ export class WorkNetwork {
         latest.set(result.workItemId, result);
     }
     const targets = [...data.items, ...(data.goals || [])]
-      .filter(row => row.sourceSceneId === scene || linked.has(row.id) || ('projectId' in row && goalProjects.has(row.projectId)) || ('launches' in row && row.launches?.some(run => run.sceneId === scene)))
+      .filter(row => row.sourceSceneId === scene || linked.has(row.id) || ('projectId' in row && (goalProjects.has(row.projectId) || row.goalIds?.some(id => goalIds.has(id)))) || ('launches' in row && row.launches?.some(run => run.sceneId === scene)))
       .map(row => {
         const result = latest.get(row.id);
         const delivery = reviews.get(row.id);
@@ -1721,7 +1740,8 @@ export class WorkNetwork {
             (row.stage === 'review' && row.handoff?.executor === 'being' && row.handoff.callback?.delivered === true &&
               row.handoff.callback.resultId === row.executions?.at(-1)?.resultId),
         } : undefined;
-        return { ...workSplitTarget(row), sourceSceneId: row.sourceSceneId, chatSource: row.chatSource, project: project?.name, goalId: 'projectId' in row ? project?.goalId || '' : undefined, execution,
+        return { ...workSplitTarget(row), sourceSceneId: row.sourceSceneId, chatSource: row.chatSource, project: project?.name, goalId: 'projectId' in row ? project?.goalId || '' : undefined,
+          goalIds: 'projectId' in row ? row.goalIds : undefined, execution,
           parent: 'parentId' in row ? taskNames.get(row.parentId) : undefined, description: ('description' in row ? row.description || row.specification : row.outcome)?.slice(0, 600),
           criteria: row.acceptanceCriteria, currentPlanVersion, deliveryPlanVersion: delivery && (delivery.planVersion ?? 1), unresolvedChecks: delivery?.reviews?.filter(check => check.verdict !== 'pass').length,
           decision: blockers.get(row.id), questions: 'questions' in row ? row.questions : undefined,
@@ -1941,10 +1961,14 @@ export class WorkNetwork {
       if (!goal) throw new AgentError('目标不存在。', 404);
       if (new URL(request.url).searchParams.get('view') === 'source')
         return workSourceResponse(goal.chatSource?.sceneId || goal.sourceSceneId, goal.chatSource?.seq, headers);
-      const projects = (await this.projects.list(endpoint)).filter(project => project.goalId === id);
-      return Response.json({ ...goal, splits: data.splits?.filter(row => row.targetIds.includes(goal.id)), work_url: `beings://work/${id}`, projects: projects.map(project => ({ ...project,
-        tasks: data.items.filter(item => item.projectId === project.id).map(item => workTaskSummary(item, project.rules)),
-      })) }, { headers });
+      const allProjects = await this.projects.list(endpoint);
+      const projects = allProjects.filter(project => project.goalId === id);
+      const projectRules = new Map(allProjects.map(project => [project.id, project.rules]));
+      const tasks = workGoalTasks(data.items, id, projects);
+      return Response.json({ ...goal, splits: data.splits?.filter(row => row.targetIds.includes(goal.id)), work_url: `beings://work/${id}`,
+        tasks: tasks.map(item => ({ ...workTaskSummary(item, projectRules.get(item.projectId)), projectId: item.projectId, goalIds: item.goalIds || [] })),
+        projects: projects.map(project => ({ ...project, tasks: tasks.filter(task => task.projectId === project.id).map(task => workTaskSummary(task, project.rules)) })),
+      }, { headers });
     }
     if (id && request.method === 'DELETE') {
       const deleteProjects = new URL(request.url).searchParams.get('deleteProjects');
@@ -1959,6 +1983,9 @@ export class WorkNetwork {
         const linked = projects.filter(project => project.goalId === id && !data.removedProjects?.some(row => row.id === project.id));
         if (linked.length) this.removeProjects(endpoint, data, linked, true, activeRuns);
         data.goals!.splice(index, 1);
+        for (const item of data.items) {
+          if (item.goalIds?.includes(id)) item.goalIds = item.goalIds.filter(goalId => goalId !== id);
+        }
         (data.removedGoalIds ??= []).push(id);
       });
       // Keep goal association edits ordered with the ledger commit.

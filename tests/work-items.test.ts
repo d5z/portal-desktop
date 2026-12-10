@@ -344,6 +344,45 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it('links tasks directly to goals and reorders tasks in the same group without changing their stages', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-goal-order-')));
+  const endpoint = 'fixture';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }));
+  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  const request = (route: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/work/' + route, {
+    method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const goal = await (await request('goals', 'POST', { title: '目标', outcome: '交付', acceptanceCriteria: ['可用'], status: 'active' })).json();
+    const fields = { title: '首项', description: '', stage: 'todo', executor: '', projectId: '', priority: 'high', labels: [], dueDate: '', parentId: '' };
+    const first = await (await request('items', 'POST', fields)).json();
+    const second = await (await request('items', 'POST', { ...fields, title: '次项', stage: 'in_progress' })).json();
+    const route = 'items/' + first.id + '/goals';
+    expect(network.matches('/api/work/' + route)).toBe(true);
+    for (const add of [true, true, false, true]) {
+      const response = await request(route, 'PATCH', { goalId: goal.id, add });
+      expect(response.status).toBe(200);
+      expect((await response.json()).goalIds).toEqual(add ? [goal.id] : []);
+    }
+    expect((await (await request('goals/' + goal.id)).json()).tasks.map((row: WorkItem) => row.id)).toEqual([first.id]);
+    const group = { field: 'priority', value: 'high' };
+    for (const edge of ['before', 'after']) {
+      const order = await request('items/order', 'POST', { id: first.id, [edge]: second.id, group });
+      expect(order.status).toBe(200);
+      const items = (await network.snapshot()).items!;
+      expect(items.map(item => item.id)).toEqual(edge === 'before' ? [first.id, second.id] : [second.id, first.id]);
+      expect(items.find(item => item.id === first.id)?.stage).toBe('todo');
+      expect(items.find(item => item.id === second.id)?.stage).toBe('in_progress');
+    }
+    expect((await request('items/order', 'POST', { id: first.id, before: second.id, group: { ...group, value: 'low' } })).status).toBe(409);
+    expect((await request('items/order', 'POST', { id: first.id, before: second.id, after: second.id })).status).toBe(400);
+    expect((await network.snapshot()).items!.map(item => item.id)).toEqual([second.id, first.id]);
+    expect((await request('goals/' + goal.id, 'DELETE')).status).toBe(200);
+    expect((await (await request('items/' + first.id)).json()).goalIds).toEqual([]);
+    expect((await request(route, 'PATCH', { goalId: goal.id, add: true })).status).toBe(404);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-missing-admission-')));
   const endpoint = 'fixture';

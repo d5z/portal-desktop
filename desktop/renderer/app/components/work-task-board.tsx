@@ -122,12 +122,12 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
     const actions: WorkTaskMenuAction[] = [];
     if (disabled || !byId.has(item.id)) return actions;
     if (manual) {
-      const before = group.rows.slice(0, index).findLast(other => other.stage === item.stage && byId.has(other.id));
-      const after = group.rows.slice(index + 1).find(other => other.stage === item.stage && byId.has(other.id));
+      const before = group.rows.slice(0, index).findLast(other => byId.has(other.id));
+      const after = group.rows.slice(index + 1).find(other => byId.has(other.id));
       if (before) actions.push({ label: '上移', icon: 'up', run: () =>
-        void persist(() => work.reorderTask(item, before, 'before')).then(() => focusTask(item.id)) });
+        void persist(() => work.reorderTask(item, before, 'before', group.order)).then(() => focusTask(item.id)) });
       if (after) actions.push({ label: '下移', icon: 'chevron-down', run: () =>
-        void persist(() => work.reorderTask(item, after, 'after')).then(() => focusTask(item.id)) });
+        void persist(() => work.reorderTask(item, after, 'after', group.order)).then(() => focusTask(item.id)) });
     }
     const choices = groups.flatMap(next => {
       const fields = taskGroupChange(item, next, items);
@@ -210,7 +210,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
           <ul id={rowListId} className={styles.entries} hidden={!expanded} data-work-scroll={board ? `board:${group.id}` : undefined}>
             {group.rows.map((item, index) => {
               const editable = byId.has(item.id);
-              const canReorder = manual && dragging && dragging.group === group.id && dragging.item.id !== item.id && dragging.item.stage === item.stage && editable && !disabled;
+              const canReorder = manual && dragging && dragging.group === group.id && dragging.item.id !== item.id && editable && !disabled;
               const parentZone = dragging && !disabled && editable && item.id !== dragging.item.id && item.projectId === dragging.item.projectId;
               const canParent = parentZone && canSetTaskParent(dragging.item, item, byId);
               const edge = canReorder && target?.id === item.id && (target.kind === 'before' || target.kind === 'after') ? target.kind : undefined;
@@ -244,7 +244,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
                   },
                   onDrop: event => {
                     const edge = dropEdge(event);
-                    place(event, () => work.reorderTask(dragging.item, item, edge));
+                    place(event, () => work.reorderTask(dragging.item, item, edge, group.order));
                   },
                 } : undefined}
                 parentDrop={parentZone && <span className={styles.parentTarget} data-parent-target={canParent ? 'available' : 'blocked'}

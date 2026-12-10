@@ -27,6 +27,15 @@ export function workCompletion(items: ReadonlyArray<{ stage: WorkStage }>) {
   return { total, completed, label };
 }
 
+type GoalProject = { id: string; goalId?: string };
+// Direct Goal links may be present in records from clients that support them.
+type GoalTaskLink = { projectId: string; goalIds?: readonly string[] };
+
+export function workGoalTasks<T extends GoalTaskLink>(items: readonly T[], goalId: string, projects: readonly GoalProject[]) {
+  const projectIds = new Set(projects.filter(project => project.goalId === goalId).map(project => project.id));
+  return items.filter(item => projectIds.has(item.projectId) || item.goalIds?.includes(goalId));
+}
+
 export const workPriorities = { none: '无', low: '低', medium: '中', high: '高', urgent: '紧急' } as const;
 
 export type WorkModelSelection = { model: string; provider?: string };
@@ -122,6 +131,8 @@ export interface WorkExecutionVersion {
   reviews?: WorkCriterionReview[];
 }
 
+export type WorkOrderGroup = { field: 'projectId' | 'stage' | 'priority' | 'dueDate'; value: string };
+
 export interface WorkItemFields extends WorkPlanFields {
   isolated?: boolean;
   title: string;
@@ -144,6 +155,7 @@ export interface WorkAssignee {
 export interface WorkItem extends WorkItemFields {
   /** Derived from the open blocker when reading a snapshot. */
   reason?: string;
+  goalIds?: string[];
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
   chatSource?: WorkChatSource;

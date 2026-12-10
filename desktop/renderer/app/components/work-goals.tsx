@@ -10,7 +10,7 @@ import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workCompletion, workStages, workVerdicts, type WorkStage, type WorkAttentionEntry, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkTaskDelivery } from '../../../shared/work';
 import type { SceneTask, WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
-import { goalStateLabel, goalWork, taskGoalLinks } from '../models/work-goal-view';
+import { goalStateLabel, goalWork } from '../models/work-goal-view';
 import { WorkProgress } from './work-progress';
 import { WorkCriteria, WorkCriteriaList } from './work-criteria';
 import { WorkViewSwitch } from './work-view-switch';
@@ -167,7 +167,7 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
       showChildren={showChildren} childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined} projectName={showProject ? projectNames.get(item.projectId) : undefined}
       parentTitle={titles.get(item.parentId)} run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')}
       attention={attentionById.get(item.id)} menu={taskMenu(item)} open={() => work.select(item.id)} reportError={toastError}>
-      {!showProject && taskGoalLinks(item).includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}
+      {!showProject && item.goalIds?.includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}
       {delivery && <GoalTaskDelivery delivery={delivery} onPlace={onPlace} openArtifact={openArtifact} />}
     </WorkTaskRow>;
   };

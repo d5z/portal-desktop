@@ -133,7 +133,7 @@ export function currentWorkContext(progress: WorkSceneProgress, items: ChatItem[
       const goals = progress.targets.filter(target => target.id.startsWith('goal_') && target.createdAt < requestedAt && message.text.includes(target.title));
       if (goals.length === 1) {
         const goal = goals[0];
-        const steps = progress.targets.filter(target => target.goalId === goal.id && (!target.sourceSceneId || target.sourceSceneId === sceneId) &&
+        const steps = progress.targets.filter(target => (target.goalId === goal.id || target.goalIds?.includes(goal.id)) && (!target.sourceSceneId || target.sourceSceneId === sceneId) &&
           target.createdAt >= requestedAt && target.createdAt < nextTurnAt);
         if (steps.length) return { id: goal.id, record: undefined, messageId: message.id, stepIds: steps.map(step => step.id) };
       }

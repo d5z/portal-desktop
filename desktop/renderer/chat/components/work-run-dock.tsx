@@ -46,7 +46,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const [expanded, setExpanded] = useState(false);
   const linked = new Set(record ? record.targets.map(row => row.id) : [contextId]);
   const goal = progress.targets.find(row => linked.has(row.id) && row.id.startsWith('goal_'));
-  const targets = progress.targets.filter(row => goal && row.goalId !== undefined ? row.goalId === goal.id : linked.has(row.id));
+  const targets = progress.targets.filter(row => goal && row.goalId !== undefined ? row.goalId === goal.id || row.goalIds?.includes(goal.id) : linked.has(row.id));
   const steps = targets.filter(row => row.id.startsWith('work_') && (!stepIds || stepIds.includes(row.id)));
   const pendingSteps = steps.some(row => row.stage !== 'done' && row.stage !== 'cancelled');
   const task = goal?.stage === 'done' && !pendingSteps ? goal : steps.reduce<typeof goal>((current, next) => {

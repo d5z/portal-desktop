@@ -2,7 +2,7 @@ import { workAgentRequest, workSessionTransport } from '../../../shared/work-exe
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { workReviewExecution, WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
+import { workReviewExecution, WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 import { workThreads } from '../../../shared/work-view';
 import { defaultTaskView, readSavedTaskViews, type SavedTaskView, type TaskDisplay, type TaskViewState, type WorkTaskLayout } from './work-task-view';
@@ -581,6 +581,11 @@ export class WorkModel extends Store {
     await this.workRequest('items/' + item.id + '/assignee', 'PATCH', { assignee });
     if (endpoint === this.endpoint) await this.refresh();
   }
+  async linkTaskGoal(itemId: string, goalId: string, add: boolean) {
+    const endpoint = this.endpoint;
+    await this.workRequest(`items/${itemId}/goals`, 'PATCH', { goalId, add });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
   async deleteEntry(kind: 'project' | 'goal' | 'item' | 'importedTask', id: string, removeRelated: boolean) {
     const endpoint = this.endpoint;
     if (kind === 'importedTask') {
@@ -644,14 +649,9 @@ export class WorkModel extends Store {
     await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();
   }
-  async reorderTask(item: WorkItem, anchor: WorkItem, edge: 'before' | 'after') {
+  async reorderTask(item: WorkItem, anchor: WorkItem, edge: 'before' | 'after', group?: WorkOrderGroup) {
     const endpoint = this.endpoint;
-    const rows = this.snapshot?.items || [];
-    const anchorIndex = rows.findIndex(row => row.id === anchor.id && row.stage === item.stage);
-    if (anchorIndex < 0) throw new Error('目标位置已变化，请重新选择落点。');
-    const before = edge === 'before' ? anchor.id
-      : rows.slice(anchorIndex + 1).find(row => row.id !== item.id && row.stage === item.stage)?.id || '';
-    await this.workRequest('items/order', 'POST', { id: item.id, before, stage: item.stage });
+    await this.workRequest('items/order', 'POST', { id: item.id, [edge]: anchor.id, group });
     if (endpoint === this.endpoint) await this.refresh();
   }
   startNew(projectId = this.project?.id) {
