@@ -1,0 +1,27 @@
+.reference {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: baseline;
+  background: var(--bg-soft);
+  border-radius: var(--radius-compact);
+  font-size: var(--font-sm);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    padding: 1px 4px;
+    min-width: 0;
+    cursor: pointer;
+    &:hover { background: var(--hover-overlay); }
+    &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    svg { flex: none; color: var(--text-muted); }
+    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    &:last-child { flex: none; }
+  }
+}

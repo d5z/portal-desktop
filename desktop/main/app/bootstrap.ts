@@ -286,6 +286,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
       recoveryBlocked: () => portalController.recoveryBlocked, errorLog
     });
+    handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
+      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor));
     handle('beings:floating-composer', (enabled: unknown) => {
       if (typeof enabled !== 'boolean') throw new Error('无效的悬浮输入设置。');
       return requestFloatingComposer(lifecycle.window, enabled);

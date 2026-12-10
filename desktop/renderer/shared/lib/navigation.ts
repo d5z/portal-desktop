@@ -30,7 +30,7 @@ export function workDraftReference(raw: string): (WorkDraftAction & { id: string
   if (kind === 'run' && item && encoded && /^[a-zA-Z0-9-]{1,80}$/.test(encoded)) return { id, kind, value: encoded };
   if (kind === 'stage' && item && encoded && Object.hasOwn(workStages, encoded)) return { id, kind, value: encoded as WorkStage };
   if ((kind === 'assign' || kind === 'share') && item && encoded?.startsWith('t_') && validTownIdentity(encoded)) return { id, kind, value: encoded };
-  if (((kind === 'result' && session) || (kind === 'accept' && item)) && encoded) {
+  if (((kind === 'result' && (item || session)) || (kind === 'accept' && item)) && encoded) {
     const resultId = encoded.replace(/%3A/gi, ':');
     if (workResultId.test(resultId)) return { id, kind, value: resultId };
   }
@@ -46,7 +46,7 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
   if (!Object.hasOwn(placeNames, target.view)) return false;
   if (target.view === 'work') return target.resultId === undefined
     ? target.id === undefined || typeof target.id === 'string' && (isWorkProjectId(target.id) || workGoalId.test(target.id) || workItemId.test(target.id) || workSessionId.test(target.id))
-    : typeof target.id === 'string' && workSessionId.test(target.id) && typeof target.resultId === 'string' && workResultId.test(target.resultId);
+    : typeof target.id === 'string' && (workSessionId.test(target.id) || workItemId.test(target.id)) && typeof target.resultId === 'string' && workResultId.test(target.resultId);
   if (target.id === undefined) return true;
   if (typeof target.id !== 'string') return false;
   return target.view === 'firesides' ? /^\d{1,16}$/.test(target.id) :

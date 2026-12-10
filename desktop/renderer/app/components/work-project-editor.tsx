@@ -3,13 +3,16 @@ import { Dialog } from '../../shared/components/dialog';
 import { WorkButton } from './work-button';
 import styles from './work.module.scss';
 
-export function WorkProjectEditor({ choose, create, close, directoryRequired = false }: {
-  choose: () => Promise<string | null | undefined>;
-  create: (input: { name: string; directory?: string }) => Promise<void>;
-  close: () => void;
-  directoryRequired?: boolean;
-}) {
-  const [name, setName] = useState('');
+type ProjectEditorProps = { close: () => void } & (
+  { choose: () => Promise<string | null | undefined>; create: (input: { name: string; directory?: string }) => Promise<void>; directoryRequired?: boolean }
+  | { initialName: string; rename: (name: string) => Promise<void> }
+);
+
+export function WorkProjectEditor(props: ProjectEditorProps) {
+  const { close } = props;
+  const creating = 'create' in props;
+  const directoryRequired = creating && props.directoryRequired;
+  const [name, setName] = useState(creating ? '' : props.initialName);
   const [directory, setDirectory] = useState('');
   const [active, setActive] = useState<'directory' | 'create'>();
   const [error, setError] = useState('');
@@ -28,33 +31,34 @@ export function WorkProjectEditor({ choose, create, close, directoryRequired = f
     }} onSubmit={event => {
       event.preventDefault();
       if (canCreate) void perform('create', async () => {
-        await create({ name: name.trim(), ...(directory && { directory }) });
+        if (creating) await props.create({ name: name.trim(), ...(directory && { directory }) });
+        else await props.rename(name.trim());
         close();
       });
     }}>
-      <header className="dialog-heading"><h2 id="work-project-editor-title">新建项目</h2></header>
+      <header className="dialog-heading"><h2 id="work-project-editor-title">{creating ? '新建项目' : '重命名项目'}</h2></header>
       <div className={`dialog-body ${styles.itemEditorBody}`}>
         <label>项目名称<input className={styles.textField} autoFocus required maxLength={200} value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
-        <fieldset className={styles.projectDirectoryField}>
+        {creating && <fieldset className={styles.projectDirectoryField}>
           <legend>{directoryRequired ? '关联执行文件夹（必选）' : '关联文件夹（可选）'}</legend>
           {directory && <p>{directory}</p>}
           <div className={styles.itemActions}>
             <WorkButton icon="folder" variant="secondary" pending={active === 'directory'} disabled={busy} onClick={() => void perform('directory', async () => {
-              const selected = await choose();
+              const selected = await props.choose();
               if (!selected) return;
               setDirectory(selected);
               setName(previous => previous.trim() ? previous : (selected.split(/[\\/]/).filter(Boolean).at(-1) || selected).slice(0, 200));
             })}>{directory ? '更换文件夹' : '选择文件夹'}</WorkButton>
             {directory && <WorkButton disabled={busy} onClick={() => setDirectory('')}>移除关联</WorkButton>}
           </div>
-        </fieldset>
+        </fieldset>}
         {error && <p className={styles.itemError} role="alert">{error}</p>}
       </div>
       <footer className="dialog-footer">
         <div className={styles.itemActions}>
           <WorkButton variant="secondary" disabled={busy} onClick={close}>取消</WorkButton>
           <WorkButton type="submit" variant="primary" icon="add" pending={active === 'create'} disabled={!canCreate}
-            disabledReason={!name.trim() ? '请输入项目名称' : directoryRequired && !directory ? '请选择执行文件夹' : undefined}>创建项目</WorkButton>
+            disabledReason={!name.trim() ? '请输入项目名称' : directoryRequired && !directory ? '请选择执行文件夹' : undefined}>{creating ? '创建项目' : '保存名称'}</WorkButton>
         </div>
       </footer>
     </form>

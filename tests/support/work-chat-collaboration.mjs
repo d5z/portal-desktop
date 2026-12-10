@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export async function runWorkChatCollaboration({ app, page, bookModel, callWork, tasks, details, received }) {
+  const folder = path.resolve('test-results/chat-collaboration');
+  await mkdir(folder, { recursive: true });
+  await page.setViewportSize({ width: 1600, height: 960 });
+  const chat = page.frameLocator('#chat-frame');
+  const input = chat.locator('#input');
+  const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
+  const toggle = dock.getByRole('button', { name: /^任务进度[， ·]/ });
+  const progress = dock.getByRole('dialog', { name: '任务进度详情' });
+  const entries = progress.locator('article[data-task-id]');
+  const entryFor = item => progress.locator('article[data-task-id="' + item.id + '"]');
+  const shot = name => page.screenshot({ path: path.join(folder, name + '.png'), animations: 'disabled' });
+  const nativeWrites = () => received.filter(entry => entry.path === '/api/subagent/tasks' && entry.method === 'POST');
+  const requests = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/api/chat/stream') && request.method() === 'POST') requests.push(request);
+  });
+  async function say(text, respond, reply) {
+    bookModel.respond = async (wire, scene) => {
+      assert.equal(scene, 'scene-main');
+      assert(wire.includes(text));
+      return respond(wire);
+    };
+    await input.fill(text);
+    const sent = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().method() === 'POST');
+    await chat.locator('#send-btn').click();
+    const response = await sent.catch(async error => {
+      console.log('SEND', await input.innerText(), await chat.locator('#send-btn').getAttribute('aria-label'));
+      await shot('debug-send');
+      throw error;
+    });
+    assert.equal(response.status(), 200);
+    await chat.locator('.message.being').getByText(reply, { exact: true }).last().waitFor();
+  }
+  await input.waitFor();
+  if (process.argv.includes('--work-chat-collaboration-plan')) {
+    const planSteps = ['汇总旧活动名单', '制作报名流程说明'];
+    await say('/work 给下一次活动列个草案。', async () => {
+      const plan = { kind: 'goal', title: '社区活动准备', summary: '明确下次活动的准备工作', questions: [],
+        criteria: ['包含明确可交付的准备事项'],
+        steps: planSteps.map(title => ({ title, instruction: '梳理现有信息并记录结果', executor: 'internal', after: 0 })) };
+      return '先确认草案范围。\n\n```work-plan\n' + JSON.stringify(plan) + '\n```';
+    }, '先确认草案范围。');
+    const proposal = chat.getByRole('region', { name: 'Being 工作计划' }).last();
+    assert.equal((await callWork('goals')).length, 0);
+    assert.equal(nativeWrites().length, 0);
+    await proposal.getByRole('button', { name: '编辑目标' }).click();
+    await proposal.getByLabel('纳入任务 2 制作报名流程说明').uncheck();
+    await proposal.getByRole('button', { name: '创建并开工', exact: true }).waitFor();
+    await shot('09-plan-selection');
+    bookModel.respond = async (wire, scene) => {
+      assert.equal(scene, 'scene-main');
+      assert.match(wire, /【纳入的任务】[\s\S]+汇总旧活动名单[\s\S]+【未纳入的任务】[\s\S]+制作报名流程说明/);
+      assert.match(wire, /复用已有事项/);
+      assert.match(wire, /先建成待办，等我确认后再开工/);
+      const splitRef = /社区活动准备 → ([a-f0-9]{24})/.exec(wire)?.[1];
+      assert(splitRef);
+      const goal = await callWork('create-goal', { splitRef, title: '社区活动准备' });
+      const task = await callWork('create', { splitRef, title: planSteps[0], stage: 'todo', goalIds: [goal.id] });
+      return '已创建一条待办。\n\n[' + task.title + '](beings://work/' + task.id + ')';
+    };
+    const submitted = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().method() === 'POST');
+    await proposal.getByRole('button', { name: '创建目标', exact: true }).click();
+    const response = await submitted;
+    assert.equal(response.status(), 200);
+    await chat.locator('.message.being').getByText('已创建一条待办。', { exact: true }).waitFor().catch(async error => {
+      console.log('PLAN', await chat.locator('#messages').innerText(), await proposal.getByRole('alert').allTextContents());
+      await shot('debug-plan');
+      throw error;
+    });
+    const goals = await callWork('goals');
+    assert.equal(goals.length, 1);
+    const savedPlan = await callWork('goal ' + goals[0].id);
+    assert.deepEqual(savedPlan.tasks.map(task => [task.title, task.stage]), [[planSteps[0], 'todo']]);
+    assert.equal(nativeWrites().length, 0);
+    await shot('10-plan-created');
+    console.log('PASS 草案不写记录、选择部分事项、仅创建待办、开工动作独立可见');
+    return;
+  }
+  await dock.waitFor({ state: 'hidden' });
+  await shot('01-empty');
+
+  const titles = ['整理返校物品清单', '核对周末天气和活动安排', '制作社区活动报名指南'];
+  let items, launches;
+  await say('/work 交办三项独立工作，现在都开始。', async wire => {
+    const sourceRef = /事项消息标识 ([0-9a-f-]{36})/.exec(wire)?.[1];
+    assert(sourceRef);
+    items = await Promise.all(titles.map(title => callWork('create', {
+      sourceRef, title, stage: 'todo', executor: 'internal', acceptanceCriteria: ['生成清单文件'],
+    })));
+    launches = await Promise.all(items.map(item => callWork('run', { item_id: item.id })));
+    return '三项工作均已受理。\n\n' + items.map(item => '[' + item.title + '](beings://work/' + item.id + ')').join(' · ');
+  }, titles[0]);
+  assert.equal(new Set(launches.map(run => run.task_id)).size, 3);
+  assert.equal(nativeWrites().length, 3);
+  const current = item => callWork('item', { item_id: item.id });
+  const source = (await current(items[0])).chatSource;
+  assert.deepEqual(source, { sceneId: 'scene-main', seq: 1 });
+  await say('换个话题，明天家里还要买牛奶。', async () => {
+    assert.equal(nativeWrites().length, 3);
+    return '知道了，我们可以接着聊明天的安排。';
+  }, '知道了，我们可以接着聊明天的安排。');
+  await toggle.waitFor();
+  await toggle.click();
+  for (const item of items) await entryFor(item).getByRole('button', { name: '处理任务', exact: true }).waitFor();
+  assert.equal(await entries.count(), 3);
+  assert.equal(await entries.getByText('进行中', { exact: true }).count(), 3);
+  await shot('02-three-running');
+  const entry = entryFor(items[0]).getByRole('button', { name: '在事项中打开「' + titles[0] + '」' });
+  await entry.focus();
+  await entry.press('Escape');
+  await progress.waitFor({ state: 'hidden' });
+  assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
+  console.log('PASS 三项真实受理回执、后台并行、无关话题与浮层键盘关闭');
+
+  const draft = '先保留这段草稿，晚上再发。';
+  await input.fill(draft);
+  await chat.locator('#file-input').setInputFiles({ name: '待发送附件.txt', mimeType: 'text/plain', buffer: Buffer.from('原草稿附件') });
+  const attachment = chat.getByRole('button', { name: '移除 待发送附件.txt' });
+  await attachment.waitFor();
+  const preview = chat.getByRole('dialog', { name: '任务小窗' });
+  const draftReferences = input.locator('[data-work-mention]');
+  for (const item of [items[0], items[2]]) {
+    await chat.locator('[data-work-task="' + item.id + '"]').last().click();
+    await preview.getByRole('heading', { name: item.title }).waitFor();
+    assert.equal(await preview.getByRole('textbox', { name: '给 Being 的补充' }).inputValue(), '');
+    assert.equal(await draftReferences.getByText(item.title, { exact: true }).count(), 0);
+    await preview.getByRole('button', { name: '继续讨论' }).click();
+    await preview.waitFor({ state: 'hidden' });
+    assert((await input.innerText()).includes(draft));
+    assert.equal(await attachment.count(), 1);
+  }
+  await shot('03-draft-references');
+  await draftReferences.getByRole('button', { name: new RegExp('^移除引用 .*' + titles[0] + '$') }).click();
+  assert.equal(await draftReferences.count(), 1);
+  assert((await draftReferences.innerText()).includes(titles[2]));
+  assert((await input.innerText()).includes(draft));
+  assert.equal(await attachment.count(), 1);
+  assert.equal(requests.length, 2);
+  assert.equal(nativeWrites().length, 3);
+  console.log('PASS 查看任务、追加多个引用、只移除一项、保留正文和附件、未额外发送');
+
+  await toggle.click();
+  const order = await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId));
+  await callWork('ask', { item_id: items[0].id, prompt: '清单按物品还是按用途分类？', options: ['按物品', '按用途'] });
+  await callWork('ask', { item_id: items[1].id, prompt: '将安排放在周六还是周日？', options: ['周六', '周日'] });
+  await entryFor(items[0]).getByRole('button', { name: '答复问题' }).waitFor();
+  await entryFor(items[1]).getByRole('button', { name: '答复问题' }).waitFor();
+  assert.deepEqual(await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId)), order);
+  await shot('04-parallel-asks');
+  await entryFor(items[0]).getByRole('button', { name: '答复问题' }).click();
+  const question = preview.getByRole('region', { name: '清单按物品还是按用途分类？' });
+  await question.getByRole('button', { name: '按物品', exact: true }).click();
+  await question.getByRole('button', { name: '提交答复' }).click();
+  await question.getByText('已答复 · 按物品', { exact: true }).waitFor();
+  assert.equal((await current(items[0])).questions[0].answer, '按物品');
+  assert.equal((await current(items[1])).questions[0].status, 'open');
+  await preview.getByRole('button', { name: '关闭任务小窗' }).click();
+  assert((await input.innerText()).includes(draft));
+  assert.equal(await attachment.count(), 1);
+  console.log('PASS 两条独立 Ask，仅提交一条，后台更新维持列表顺序');
+
+  await page.setViewportSize({ width: 940, height: 720 });
+  await toggle.click();
+  const lastOrder = await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId));
+  await app.evaluate(() => { globalThis.fixtureProgressUnavailable = true; });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await progress.getByText('显示上次确认的进度').waitFor();
+  assert.deepEqual(await entries.evaluateAll(rows => rows.map(row => row.dataset.taskId)), lastOrder);
+  await shot('05-unavailable-narrow');
+  await entryFor(items[1]).getByRole('button', { name: '答复问题' }).click();
+  await preview.getByText('当前连接不可用，显示上次确认的事项。').waitFor();
+  assert.equal(await preview.getByRole('button', { name: '提交答复' }).count(), 0);
+  await preview.getByRole('button', { name: '关闭任务小窗' }).click();
+  await app.evaluate(() => { globalThis.fixtureProgressUnavailable = false; });
+  await toggle.click();
+  await progress.getByRole('button', { name: '重新核对' }).click();
+  await progress.getByText('显示上次确认的进度').waitFor({ state: 'hidden' });
+  await entryFor(items[1]).getByRole('button', { name: '答复问题' }).waitFor();
+  assert.equal(await entries.count(), 3);
+  assert.equal(nativeWrites().length, 3);
+  await shot('06-recovered-narrow');
+  await toggle.click();
+  console.log('PASS 进度读取失效、窄窗状态、停用过期 Ask、恢复查询且没有重派发');
+
+  for (const [i, launch] of launches.entries()) {
+    const task = tasks.find(row => row.id === launch.task_id);
+    assert.equal(task.status, 'running');
+    const file = path.join(task.workdir, '清单.md');
+    await writeFile(file, '# ' + titles[i]);
+    task.endedAt = Date.now();
+    details[task.id].steps.push({ kind: 'message', at: task.endedAt, output: '已交付 [清单.md](<' + file + '>)' });
+    task.status = 'done';
+  }
+  assert.equal(new Set(launches.map(launch => tasks.find(task => task.id === launch.task_id).workdir)).size, 3);
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await toggle.click();
+  await entryFor(items[0]).getByRole('button', { name: '审核交付' }).waitFor();
+  for (const [i, item] of items.entries()) {
+    const saved = await current(item);
+    assert.deepEqual(saved.chatSource, source);
+    assert.equal(saved.executions.at(-1).taskId, launches[i].task_id);
+    assert.equal(await readFile(saved.executions.at(-1).files[0].path, 'utf8'), '# ' + titles[i]);
+  }
+  assert(nativeWrites().every(entry => JSON.parse(entry.body).scene_id === source.sceneId));
+  await shot('07-delivery-list');
+  await entryFor(items[0]).getByRole('button', { name: '审核交付' }).click();
+  await preview.getByRole('list', { name: '交付文件' }).getByText('清单.md', { exact: true }).waitFor();
+  await preview.getByRole('button', { name: '查看原消息' }).click();
+  await chat.locator('.index-target[data-history-seq="1"]').waitFor();
+  await shot('08-original-message');
+  assert.equal(requests.length, 2);
+  console.log('PASS 三次结果分别归档并保留原 Task、Run、Scene 与原消息入口');
+
+}

@@ -119,12 +119,15 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const goal = JSON.parse(await network.context(`create-goal ${JSON.stringify(goalFields)}`, undefined, 'scene'));
     expect(goal).toMatchObject({ version: 1, work_url: `beings://work/${goal.id}` });
     expect(JSON.parse(await network.context('goals'))).toMatchObject([{ id: goal.id }]);
+    const supporting = await (await request('work/goals', 'POST', {
+      ...goalFields, title: '另一个受支持的目标', outcome: '不参与此任务的执行要求', acceptanceCriteria: ['单独验收'],
+    })).json();
     const project = await (await request('subagent/projects', 'POST', { directory })).json();
     expect(project.goalId).toBeUndefined();
     const linked = JSON.parse(await network.context(`link-project ${JSON.stringify({ project_id: project.id, goal_id: goal.id })}`));
     expect(linked).toMatchObject({ id: project.id, goalId: goal.id });
     const plan = { title: '会议议程', description: '', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
-      goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'] };
+      goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'], goalIds: [supporting.id] };
     const item = await (await request('work/items', 'POST', plan)).json();
     const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
     expect(launch.status).toBe(504);
@@ -168,6 +171,8 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
       }
       await network.collectResults();
     };
+    const directLink = (add: boolean) => request(`work/items/${item.id}/goals`, 'PATCH', { goalId: supporting.id, add });
+    expect(await (await directLink(false)).json()).toMatchObject({ id: item.id, goalIds: [] });
     await finish('<h1>首版议程</h1>');
     if (executor === 'codex') {
       // After reconnecting, Codex can lose the end state of a turn Work already collected.
@@ -177,6 +182,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
       expect((await network.snapshot()).tasks.find(task => task.id === root)?.status).toBe('done');
       expect(await (await request(`subagent/tasks/${root}`)).json()).toMatchObject({ turns: [{ task: { status: 'done' } }] });
     }
+    expect(await (await directLink(true)).json()).toMatchObject({ id: item.id, goalIds: [supporting.id] });
     const changed = { ...plan, stage: 'review', specification: '加搜索', expectedVersion: 1 };
     expect((await request(`work/items/${item.id}`, 'PATCH', changed)).status).toBe(200);
     expect((await request(`work/items/${item.id}`, 'PATCH', changed)).status).toBe(409);
@@ -193,6 +199,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     const delivered: WorkItem = await (await request(`work/items/${item.id}`)).json();
     expect(delivered.planHistory?.map(row => row.version)).toEqual([1, 2]);
     expect(delivered.executions?.map(row => [row.planVersion, row.deliveryVersion])).toEqual([[1, 1], [2, 2]]);
+    expect(delivered.goalIds).toEqual([supporting.id]);
     expect(delivered.executions?.map(row => row.goalRevision)).toEqual([{ goalId: goal.id, version: 1 }, { goalId: goal.id, version: 2 }]);
     expect(delivered.executions?.map(row => row.files?.map(file => file.source))).toEqual([[html], [html]]);
     expect(await readFile(delivered.executions![0].files![0].path, 'utf8')).toBe('<h1>首版议程</h1>');
@@ -225,6 +232,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect((await request(acceptance, 'POST', { ...accept, resultId: v1.resultId })).status).toBe(409);
     expect((await request(acceptance, 'POST', { ...accept, expectedVersion: 1 })).status).toBe(409);
     expect((await request(itemPath, 'PATCH', { stage: 'done' })).status).toBe(409);
+    await expect(network.context('update ' + JSON.stringify({ item_id: item.id, stage: 'done' }), undefined, 'scene')).rejects.toThrow('验收');
     expect((await request('work/items/order', 'POST', { id: item.id, before: '', stage: 'done' })).status).toBe(409);
     expect((await request('work/items/batch', 'POST', { ids: [item.id], stage: 'done' })).status).toBe(409);
     const attention = await request('work/attention');
@@ -259,6 +267,13 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect((await request(itemPath, 'PATCH', { stage: 'blocked' })).status).toBe(200);
     expect((await request(itemPath, 'PATCH', { stage: 'done', specification: '补充要求' })).status).toBe(409);
     expect((await request(itemPath, 'PATCH', { stage: 'done' })).status).toBe(200);
+    expect((await request(`subagent/projects/${project.id}`, 'PATCH', { goalId: '', expectedGoalId: goal.id })).status).toBe(200);
+    const directDelivery = (await network.snapshot()).goalTaskDeliveries?.[item.id];
+    expect(directDelivery?.files).toEqual(v2.files?.map(({ name, path }) => ({ name, path })));
+    expect(directDelivery?.acceptance).toMatchObject({ accepted: true });
+    expect(await (await directLink(false)).json()).toMatchObject({ id: item.id, goalIds: [] });
+    expect((await network.snapshot()).goalTaskDeliveries?.[item.id]).toBeUndefined();
+    expect(await (await request(itemPath)).json()).toMatchObject({ executions: delivered.executions, acceptedResultId: v2.resultId });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

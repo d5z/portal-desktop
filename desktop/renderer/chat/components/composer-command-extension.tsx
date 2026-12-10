@@ -4,6 +4,10 @@ import { AllSelection, Plugin, Selection, type EditorState } from '@tiptap/pm/st
 import { composerCommands } from '../models/composer-commands';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
+import { Icon } from '../../shared/icons/icon';
+import styles from './work-draft-references.module.scss';
+
+export type WorkReferencePresentation = (href: string) => { context: string; open: () => void } | undefined;
 
 const nodeName = 'composerCommand';
 const commandFor = (token: string) => composerCommands.find(command =>
@@ -57,9 +61,26 @@ function normalizeCommands(state: EditorState) {
   return tr;
 }
 
-function CommandLabel({ node, selected }: NodeViewProps) {
+function CommandLabel({ node, selected, extension, editor, getPos }: NodeViewProps) {
   const command = commandFor(node.attrs.token);
   const mention = !!node.attrs.href;
+  const reference = mention ? extension.options.workReference?.(node.attrs.href) : undefined;
+  if (reference) {
+    const title = String(node.attrs.token).slice(1);
+    const label = reference.context + ' · ' + title;
+    return <NodeViewWrapper as="span" className={styles.reference} contentEditable={false} data-work-mention>
+      <button type="button" onClick={reference.open} aria-label={'查看引用 · ' + label} title={label}>
+        <Icon name="rail-work" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <span>{title}</span>
+      </button>
+      <button type="button" aria-label={'移除引用 · ' + label} onClick={() => {
+        const from = getPos();
+        if (typeof from === 'number') editor.chain().deleteRange({ from, to: from + node.nodeSize }).focus().run();
+      }}>
+        <Icon name="chat-close" width="12" height="12" />
+      </button>
+    </NodeViewWrapper>;
+  }
   return <NodeViewWrapper as="span" className={`composer-command-token${selected ? ' is-selected' : ''}`}
     style={mention ? { maxWidth: '100%', overflowWrap: 'anywhere' } : { whiteSpace: 'nowrap' }} contentEditable={false} data-command={command?.id}
     data-work-mention={mention || undefined} title={node.attrs.token} aria-label={command ? `${command.label} (${node.attrs.token})` : node.attrs.token}>
@@ -67,8 +88,9 @@ function CommandLabel({ node, selected }: NodeViewProps) {
   </NodeViewWrapper>;
 }
 
-const ComposerCommandNode = Node.create({
+const ComposerCommandNode = Node.create<{ workReference?: WorkReferencePresentation }>({
   name: nodeName,
+  addOptions: () => ({}),
   group: 'inline',
   inline: true,
   atom: true,
@@ -106,4 +128,4 @@ const ComposerCommandNode = Node.create({
   },
 });
 
-export const composerEditorExtensions = [ComposerCommandNode];
+export const composerEditorExtensions = (workReference: WorkReferencePresentation) => [ComposerCommandNode.configure({ workReference })];

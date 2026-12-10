@@ -1,4 +1,5 @@
-import type { WorkDeliveryFile, WorkGoal, WorkItem, WorkResult, WorkStage } from './work';
+import type { SceneTask } from './types';
+import type { WorkCompletion, WorkDeliveryFile, WorkGoal, WorkItem, WorkResult, WorkStage } from './work';
 import { agvExecutor } from './work-executor';
 
 // The confirmation is editable in the composer. Archive the submitted text so
@@ -26,12 +27,17 @@ export interface WorkSplitView extends Pick<WorkSplitRecord, 'id' | 'title' | 'b
 }
 
 export interface WorkTaskOverview extends WorkSplitTarget {
+  progress?: WorkCompletion;
+  subtaskProgress?: WorkCompletion;
   goalId?: string;
+  goalIds?: string[];
   sourceSceneId?: string;
   chatSource?: WorkItem['chatSource'];
   project?: string;
   parent?: string;
-  execution?: { branch?: string; runId?: string; reviewer?: string; reviewing: boolean };
+  execution?: { branch?: string; runId?: string; taskId?: string; status?: SceneTask['status']; relatedIds?: string[]; reviewer?: string; reviewing: boolean };
+  launchReferences?: { taskId: string; requestId: string }[];
+  dispatch?: 'pending' | 'starting' | 'unconfirmed' | 'failed';
   description?: string;
   criteria?: string[];
   currentPlanVersion?: number;
@@ -94,8 +100,8 @@ export const workPlanningInstructions = [
   '目标结构示例 {"kind":"goal","title":"标题","summary":"预期交付","constraints":"用户已给出的执行约束，没有则留空","criteria":[{"title":"检查项","detail":"检查范围","method":"agent","evidence":"通过条件及证据","required":true}],"questions":[{"question":"影响交付的具体问题","detail":"说明该选择如何影响交付","options":["方案一","方案二"]}],"steps":[{"title":"任务名","instruction":"一个可独立验收的交付及完成条件","executor":"","after":0}]}。',
   `kind 取 task 或 goal；验收 method 取 agent 或 human。执行约束沿用用户给出的时间、费用或资源要求，硬性费用上限须核实执行器支持后再开工。最多三题，每题给具体可选答案；executor 为空表示由 Being 选择，也可填写 @work agents 返回的可用 ID，例如内置 Subagent（internal）、Codex（codex）、DeepSeek（deepseek）、${agvExecutor.name}（${agvExecutor.id}）。after 为已有明确依赖的任务序号（从 1 开始），0 表示未指定依赖；列表顺序不代表执行顺序。范围或方案确有不同取舍时才给用户选项，执行方法、工具及下一项任务由你决定。`,
   '创建待办与开工分别按用户授权处理；「按方案开工」「做到完成」已包含派发授权，不要求用户懂执行器或再说一次开始。只建待办时不派发。用 @work 写入后返回实际对象的标题链接。',
-  '目标通过项目归集任务。无需文件的目标可以用 @work add-project {"name":"项目名称","goal_id":"目标 ID"} 创建无目录项目。复用已有项目时用 @work link-project {"project_id":"项目 ID","goal_id":"目标 ID"}，再用 @work create 的 projectId 将任务放入该项目。@work goal <目标 ID> 可读回项目和全部任务。parentId 只用于任务之间的父子关系。',
-  '目录明确时，把绝对路径传给 @work add-project；已有无目录项目用 @work attach-directory。需要创建目录时加 create_directory:true，父目录须已存在。优先使用当前已授权的工作区或项目目录。客户端需要授权时会展示具体路径。',
+  '目标可直接关联任务。新建用 @work create 的 goalIds，已有任务用 @work link-goal {"item_id":"任务 ID","goalId":"目标 ID","add":true}。需要按项目组织时，用 @work link-project 将已有项目归入目标，并用 projectId 指定任务所属项目。@work goal <目标 ID> 的 tasks 汇总直接和项目关联的任务。使用 goal 记录任务要求，parentId 表示任务的父子关系。直接关联用于组织工作，执行和审核的目标版本仍取自任务所属项目。',
+  '目录明确时，把绝对路径传给 @work add-project；已有无目录项目用 @work attach-directory。需要创建目录时加 create_directory:true，父目录须已存在。优先使用当前已授权的工作区或项目目录。客户端需要授权时会展示具体路径。普通独立任务和无目录项目的任务由客户端分配各自的工作目录。',
   '提交时以用户最终编辑的名称、预期结果、已选任务、排除项和验收条件为准。初始任务不是封闭清单；已获执行授权后，可在已确认目标和约束内自行选择复用、创建、修改或拆分任务，无需每扩展一项就重新确认整个计划。不得重新加入用户明确排除的内容。目标也可在已确认范围内按需要细化或拆出；超出已确认的交付范围或改变预算等约束时，向用户提供有实际取舍的选项。',
   '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。',
   '可选原子操作：goal.get / task.get 了解现状；goal.create / goal.update 表达或细化预期结果；task.create / task.update 添加缺少的交付、细化要求或拆出子任务；run.start / run.send / run.steer 执行、续聊或调整；delivery.get / delivery.accept 核验并收口。这些是可组合的操作选项，不是必须依次执行的流程。选择最能缩小目标差距的操作；先复用已有任务和交付，不按固定模板补齐所有阶段。',

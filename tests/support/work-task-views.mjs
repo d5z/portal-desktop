@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+
+export async function runWorkTaskViews({ page }) {
+  const output = path.resolve('test-results/task-views/after');
+  await mkdir(output, { recursive: true });
+  const capture = name => page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
+  const request = (resource, method, body, base) => page.evaluate(
+    args => window.workApp.work.workRequest(...args), [resource, method, body, base],
+  );
+  const refresh = () => page.evaluate(() => window.workApp.work.refresh());
+  const item = id => request('items/' + id);
+  const navigate = id => page.evaluate(projectId => window.workApp.work.selectProject(projectId), id);
+  const toolbar = page.getByRole('group', { name: '任务视图工具栏' });
+  const list = page.getByRole('region', { name: '任务列表', exact: true });
+  const board = page.getByRole('region', { name: '任务看板', exact: true });
+  const task = (area, id) => area.locator('[data-work-item="' + id + '"]');
+  const search = page.getByRole('searchbox', { name: '搜索任务', exact: true });
+  const display = page.getByRole('dialog', { name: '显示设置' });
+  const openDisplay = async () => {
+    if (!await display.isVisible()) await toolbar.getByRole('button', { name: '显示', exact: true }).click();
+  };
+  const create = page.getByRole('dialog', { name: '新建任务', exact: true });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: '事项', exact: true }).click();
+  const split = page.locator('#toggle-split-chat');
+  if (await split.getAttribute('aria-expanded') === 'true') await split.click();
+  const project = await request('projects', 'POST', { name: '本周生活' }, 'subagent');
+  await refresh();
+  await navigate(project.id);
+  await page.getByText('暂无任务', { exact: true }).waitFor();
+  await toolbar.getByRole('button', { name: '手动新建任务' }).click();
+  assert(await create.getByRole('button', { name: '创建任务' }).isDisabled());
+  await create.getByRole('textbox', { name: '标题', exact: true }).fill('采购咖啡豆');
+  await create.getByRole('button', { name: '创建任务' }).click();
+  await create.waitFor({ state: 'hidden' });
+  const first = (await request('items')).find(row => row.title === '采购咖啡豆');
+  assert.equal(first.projectId, project.id);
+  assert.deepEqual(first.runIds, []);
+  await task(list, first.id).waitFor();
+
+  const appointment = await request('items', 'POST', { projectId: project.id, title: '预约体检', labels: ['生活'], dueDate: '2026-12-15' });
+  const guarded = await request('items', 'POST', { projectId: project.id, title: '派发待确认' });
+  await request('items/' + guarded.id + '/dispatch', 'POST', { scene_id: 'scene-main', before: '' });
+  await refresh();
+  await openDisplay();
+  await display.getByRole('button', { name: '选择任务' }).click();
+  const selection = page.getByRole('group', { name: '任务多选' });
+  await selection.getByRole('button', { name: '选择当前结果' }).click();
+  await selection.getByText('已选择 3 项').waitFor();
+  await selection.getByRole('button', { name: '清除选择' }).click();
+  const choose = record => page.getByRole('checkbox', { name: '选择「' + record.title + '」' }).check();
+  await choose(first);
+  await choose(appointment);
+  await selection.getByRole('textbox', { name: '批量添加的标签' }).fill('本周');
+  await selection.getByRole('button', { name: '添加标签', exact: true }).click();
+  await selection.getByText('成功 2 项，失败 0 项。').waitFor();
+  assert.deepEqual((await item(first.id)).labels, ['本周']);
+  assert.deepEqual((await item(appointment.id)).labels, ['生活', '本周']);
+  await choose(first);
+  await choose(guarded);
+  await selection.getByRole('combobox', { name: '批量状态' }).selectOption('cancelled');
+  await selection.getByRole('button', { name: '应用状态' }).click();
+  await selection.getByText('成功 1 项，失败 1 项。').waitFor();
+  await page.getByRole('alert').getByText(/派发待确认/).waitFor();
+  assert.equal((await item(first.id)).stage, 'cancelled');
+  assert.notEqual((await item(guarded.id)).stage, 'cancelled');
+  await capture('01-bulk-partial-result');
+  await selection.getByRole('button', { name: '退出多选' }).click();
+
+  const searchToggle = toolbar.getByRole('button', { name: '展开任务搜索' });
+  if (await searchToggle.isVisible()) await searchToggle.click();
+  await search.fill('体检');
+  await toolbar.getByRole('button', { name: '筛选', exact: true }).click();
+  const filter = page.getByRole('dialog', { name: '筛选任务', exact: true });
+  await filter.getByRole('option', { name: '标签', exact: true }).click();
+  await filter.getByRole('option', { name: '生活', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await task(list, appointment.id).waitFor();
+  assert.equal(await list.locator('[data-work-item]:visible').count(), 1);
+  await openDisplay();
+  await display.getByRole('radio', { name: '看板', exact: true }).click();
+  await task(board, appointment.id).waitFor();
+  await openDisplay();
+  await display.getByRole('button', { name: '保存当前视图', exact: true }).click();
+  await display.getByRole('textbox', { name: '视图名称' }).fill('生活复核');
+  await display.getByRole('button', { name: '保存视图', exact: true }).click();
+  await display.getByRole('button', { name: '重命名视图', exact: true }).click();
+  await display.getByRole('textbox', { name: '视图名称' }).fill('体检复核');
+  await display.getByRole('button', { name: '保存视图', exact: true }).click();
+  await display.getByRole('button', { name: '固定视图', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const favorite = page.getByRole('navigation', { name: '我的视图' }).getByRole('button', { name: '体检复核', exact: true });
+  await favorite.waitFor();
+  await navigate('');
+  await favorite.click();
+  assert.equal(await search.inputValue(), '体检');
+  await task(board, appointment.id).waitFor();
+  assert.equal(await board.locator('[data-work-item]:visible').count(), 1);
+  await capture('02-saved-board');
+  await openDisplay();
+  await display.getByRole('button', { name: '删除视图', exact: true }).click();
+  await favorite.waitFor({ state: 'hidden' });
+  assert.equal((await item(appointment.id)).title, '预约体检');
+  console.log('PASS task form, partial batch updates, label filters, board and saved-view lifecycle');
+}

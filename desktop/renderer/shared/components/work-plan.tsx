@@ -67,6 +67,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   const [note, setNote] = useState(plan.constraints || '');
   const [start, setStart] = useState(false);
   const [receipt, setReceipt] = useState('');
+  const [submittedStart, setSubmittedStart] = useState(false);
   const sentHere = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -84,7 +85,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
   const answered = answers.filter(answer => answer.value.trim()).length;
   const answerQuestion = (value: string, custom: boolean) => setAnswers(answers.map((answer, i) => i === tab ? { value, custom } : answer));
   const names = { ...executors, ...Object.fromEntries([...steps.map(s => s.executor), ...(available || [])].filter(id => id && !executors[id]).map(id => [id, id])) };
-  const submit = async (direct: boolean) => {
+  const submit = async (direct: boolean, startNow = start) => {
     const accept = direct ? send : prepare;
     if (!accept || !valid || busy || (direct && receipt === '已发给 Being')) return;
     const decisions = plan.questions.map((q, i) => [q.question, q.detail, '可选：' + q.options.join(' ／ '),
@@ -96,6 +97,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       : '/work 我已确认以下' + kind + '方案，请按此创建：' + title.trim(), reference && '【编排对象】\n' + kind, standalone ? '【任务交付】\n' + (summary.trim() || title.trim()) : summary.trim(),
       decisions.length && '【范围选择】\n' + decisions.join('\n\n'),
       !standalone && '【纳入的任务】\n' + (included.length ? steps.flatMap((s, i) => s.included ? [stepText(s, i)] : []).join('\n\n') : '由 Being 根据目标与已有任务动态拓展。'),
+      !manual && included.length > 0 && '【复用已有事项】\n先核对原引用与现有对象。相同范围的任务沿用原 ID，只创建明确缺少的已选任务。',
       plan.kind === 'goal' && '【编排方式】\n由 Being 按目标、当前任务和执行结果动态拓展任务，初始任务不代表固定流程；在已确认范围内自行调整，保留明确排除项和执行约束。',
       included.length < steps.length && '【未纳入的任务】\n' + steps.flatMap((s, i) => s.included ? [] : [stepText(s, i)]).join('\n\n'),
       criteria.length && '【验收标准】\n' + criteria.map((c, i) => [
@@ -104,12 +106,12 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
       ].filter(Boolean).join('\n')).join('\n\n'), note.trim() && '【执行约束与补充说明】\n' + note.trim(),
       reviewer && '【审核方式】\n' + (reviewer === 'human' ? '人工审核' : reviewer === 'being' ? 'Being 自动验收' : names[reviewer] || reviewer),
       !manual && !incompleteGoal && title.trim() !== plan.title.trim() && '【原草案名称】\n' + plan.title.trim(),
-      !incompleteGoal && '【执行方式】\n' + (start ? '按这个方案开工。' : '先建成待办，等我确认后再开工。')].filter(Boolean).join('\n\n');
+      !incompleteGoal && '【执行方式】\n' + (startNow ? '按这个方案开工。' : '先建成待办，等我确认后再开工。')].filter(Boolean).join('\n\n');
     setBusy(true);
     setError('');
     try {
       await accept(message);
-      if (direct) sentHere.current = true;
+      if (direct) { sentHere.current = true; setSubmittedStart(startNow); }
       setScopeOpen(false);
       setReceipt(direct ? '已发给 Being' : '已放入对话草稿');
     } catch (failure) { setError((failure as Error).message); }
@@ -179,7 +181,7 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     </header>}
     {!writable && readOnlyMessage && <small>{readOnlyMessage}</small>}
     {sent && !manual && <div className={styles.confirmedPlan}><span className={styles.goalPlanMeta}><Icon name={chatGoal ? 'rail-goal' : 'rail-work'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" />{kind}方案</span><h3>{title}</h3>
-      <small>{[included.length > 0 && included.length + ' 个初始任务', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : start ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
+      <small>{[included.length > 0 && included.length + ' 个初始任务', criteria.length > 0 && criteria.length + ' 项验收标准', incompleteGoal ? '请求 Being 完善计划' : submittedStart ? '创建后开工' : '创建为待办'].filter(Boolean).join(' · ')}</small>
     </div>}
     {brief && !sent && <div className={styles.goalBrief}>
       {summary.trim() && <p className={styles.goalSummary}>{summary}</p>}
@@ -303,8 +305,10 @@ export function WorkPlan({ plan, confirmed, prepare, send, manual = false, avail
     <footer>{sent ? <>
       <button type="button" onClick={() => { if (chatGoal) setEditingOverview(true); setReceipt(''); }}>调整提交选项</button>
       <span className={styles.sentReceipt} role="status"><Icon name="chat-check" width="15" height="15" />{receipt}</span>
-    </> : <>{!brief && !incompleteGoal && <label className={styles.check}><input type="checkbox" disabled={busy || !writable} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
+    </> : <>{(manual || !send) && !brief && !incompleteGoal && <label className={styles.check}><input type="checkbox" disabled={busy || !writable} checked={start} onChange={e => setStart(e.target.checked)} />创建后开工</label>}
       {!manual && steps.length > 0 && <small>{included.length} / {steps.length} 项已选</small>}
+      {!manual && !brief && send && !incompleteGoal && <button type="button" disabled={!!editor || !valid || busy || !writable}
+        onClick={() => void submit(true, true)}>创建并开工</button>}
       {send && prepare && <button type="button" disabled={!!editor || !valid || busy || receipt === '已放入对话草稿'} onClick={() => void submit(false)}>放入草稿</button>}
       <button type="button" disabled={!!editor || !valid || busy || !writable} onClick={() => void submit(!!send)}>
         {busy ? '正在提交…' : incompleteGoal ? '让 Being 完善目标计划' : send ? (start ? '创建并开工' : '创建' + kind) : '准备创建'}</button></>}</footer>
