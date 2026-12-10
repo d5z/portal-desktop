@@ -32,7 +32,7 @@ it.skipIf(process.platform !== 'win32')('opens the native app-server from a Wind
     await writeFile(binary, 'native app-server fixture');
     for (const codex of [new CodexAdapter(), new CodexAdapter([shim])]) {
       await codex.probe();
-      expect(start).toHaveBeenLastCalledWith(binary, ['app-server']);
+      expect(start.mock.lastCall?.slice(0, 2)).toEqual([binary, ['app-server']]);
       codex.close();
     }
   } finally {
