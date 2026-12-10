@@ -108,7 +108,7 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
         const transitions = element.getAnimations();
         if (!transitions.length) onOpenChange?.(false);
         else void Promise.allSettled(transitions.map(transition => transition.finished)).then(() => {
-          if (!element.matches(':popover-open') && !element.getAnimations().length) onOpenChange?.(false);
+          if (panel.current === element && !element.matches(':popover-open') && !element.getAnimations().length) onOpenChange?.(false);
         });
       }
     }}>
