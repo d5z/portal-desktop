@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import type { SceneTask } from '../../../shared/types';
-import { workCompletion, type WorkAttentionEntry, type WorkItem, type WorkItemFields } from '../../../shared/work';
+import { workCompletion, workStages, type WorkStage, type WorkAttentionEntry, type WorkItem, type WorkItemFields } from '../../../shared/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { WorkModel } from '../models/work';
 import { canSetTaskParent, showTaskField, taskGroupChange,
@@ -19,9 +19,10 @@ type Selection = { item: WorkItem; label: string; choices: Change[] };
 type ParentMove = { item: WorkItem; parentId: string; parentTitle?: string };
 
 export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, menu, create, reportError,
-  rowRuns, attentionById }: {
+  rowRuns, attentionById, selecting, exitSelection }: {
   work: WorkModel; groups: TaskGroup[]; grouping: TaskGrouping; display: TaskDisplay; showEmptyGroups: boolean;
   filtering: boolean; projectContext: boolean; busy?: boolean; open: (item: WorkItem, groupId?: string) => void; menu: WorkTaskMenu;
+  selecting?: boolean; exitSelection?: () => void;
   create?: (defaults: Partial<WorkItemFields>) => void; reportError: (error: unknown) => void;
   rowRuns: ReadonlyMap<string, SceneTask>; attentionById: ReadonlyMap<string, WorkAttentionEntry>;
 }) {
@@ -36,6 +37,15 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
   const query = JSON.stringify([grouping, work.taskView.search, work.taskView.filters]);
   useEffect(() => { setCollapsedMatches(new Set()); }, [query]);
   const [saving, setSaving] = useState(false);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [batchStage, setBatchStage] = useState<WorkStage>('todo');
+  const [batchLabel, setBatchLabel] = useState('');
+  const [batchResult, setBatchResult] = useState<{ completed: number; errors: string[] }>();
+  useEffect(() => {
+    setChecked(new Set());
+    setBatchLabel('');
+    setBatchResult(undefined);
+  }, [work.endpoint, work.projectId, work.activeSavedTaskView, selecting]);
   const [failure, setFailure] = useState<{ message: string; needsRead: boolean }>();
   const board = display.layout === 'board';
   const grouped = grouping !== 'none';
@@ -57,6 +67,8 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
   const columns = board ? undefined : { project: projectField,
     parent: visible.some(group => group.rows.some(item => Boolean(item.parentId))) };
   const disabled = busy || saving || failure?.needsRead;
+  const matching = new Set(visible.flatMap(group => group.rows.filter(row => byId.has(row.id)).map(row => row.id)));
+  const selectedTaskIds = [...checked].filter(id => matching.has(id));
 
   const focusTask = (id: string) => requestAnimationFrame(() => {
     const region = viewport.current;
@@ -86,6 +98,31 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
       writing.current = false;
       setSaving(false);
     }
+  }
+
+  function applyBatch(change: { stage: WorkStage } | { addLabel: string }) {
+    const endpoint = work.endpoint;
+    void persist(async () => {
+      setBatchResult(undefined);
+      const completed = new Set<string>();
+      const errors: string[] = [];
+      for (const id of selectedTaskIds) {
+        if (work.endpoint !== endpoint) return;
+        try {
+          if ('stage' in change) await work.workRequest('items/batch', 'POST', { ids: [id], stage: change.stage });
+          else await work.workRequest('items/' + id, 'PATCH', change);
+          completed.add(id);
+        } catch (error) {
+          errors.push(`${byId.get(id)?.title || id} · ${(error as Error).message}`);
+          if (error instanceof TypeError) break;
+        }
+      }
+      if (work.endpoint !== endpoint) return;
+      await work.refresh();
+      if (work.endpoint !== endpoint) return;
+      setChecked(previous => new Set([...previous].filter(id => !completed.has(id))));
+      setBatchResult({ completed: completed.size, errors });
+    });
   }
 
   function endDrag() {
@@ -122,12 +159,12 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
     const actions: WorkTaskMenuAction[] = [];
     if (disabled || !byId.has(item.id)) return actions;
     if (manual) {
-      const before = group.rows.slice(0, index).findLast(other => other.stage === item.stage && byId.has(other.id));
-      const after = group.rows.slice(index + 1).find(other => other.stage === item.stage && byId.has(other.id));
+      const before = group.rows.slice(0, index).findLast(other => byId.has(other.id));
+      const after = group.rows.slice(index + 1).find(other => byId.has(other.id));
       if (before) actions.push({ label: '上移', icon: 'up', run: () =>
-        void persist(() => work.reorderTask(item, before, 'before')).then(() => focusTask(item.id)) });
+        void persist(() => work.reorderTask(item, before, 'before', group.order)).then(() => focusTask(item.id)) });
       if (after) actions.push({ label: '下移', icon: 'chevron-down', run: () =>
-        void persist(() => work.reorderTask(item, after, 'after')).then(() => focusTask(item.id)) });
+        void persist(() => work.reorderTask(item, after, 'after', group.order)).then(() => focusTask(item.id)) });
     }
     const choices = groups.flatMap(next => {
       const fields = taskGroupChange(item, next, items);
@@ -151,6 +188,29 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
   }
 
   return <>
+    {selecting && <div className={styles.batch} role="group" aria-label="任务多选">
+      <WorkIconButton icon="close" compact label="退出多选" onClick={exitSelection} />
+      <span role="status">已选择 {selectedTaskIds.length} 项</span>
+      <button type="button" disabled={disabled || !matching.size} onClick={() => {
+        setChecked(selectedTaskIds.length ? new Set() : new Set([...matching].slice(0, 200)));
+      }}>{selectedTaskIds.length ? '清除选择' : '选择当前结果'}</button>
+      <label>状态 <select aria-label="批量状态" value={batchStage} onChange={event => setBatchStage(event.target.value as WorkStage)}>
+        {Object.entries(workStages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <button type="button" disabled={disabled || !selectedTaskIds.length} onClick={() => applyBatch({ stage: batchStage })}>应用状态</button>
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (selectedTaskIds.length && batchLabel.trim()) applyBatch({ addLabel: batchLabel.trim() });
+      }}>
+        <input aria-label="批量添加的标签" placeholder="标签名称" maxLength={40} value={batchLabel}
+          onChange={event => setBatchLabel(event.target.value)} />
+        <button type="submit" disabled={disabled || !selectedTaskIds.length || !batchLabel.trim()}>添加标签</button>
+      </form>
+      {batchResult && <span role="status">成功 {batchResult.completed} 项，失败 {batchResult.errors.length} 项。</span>}
+    </div>}
+    {selecting && !!batchResult?.errors.length && <ul className={styles.batchErrors} role="alert">
+      {batchResult.errors.map((error, index) => <li key={index}>{error}</li>)}
+    </ul>}
     {failure && <div className={styles.failure} role="alert">
       <span>{failure.message}</span>
       {failure.needsRead && <button type="button" disabled={saving} onClick={async () => {
@@ -210,16 +270,22 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
           <ul id={rowListId} className={styles.entries} hidden={!expanded} data-work-scroll={board ? `board:${group.id}` : undefined}>
             {group.rows.map((item, index) => {
               const editable = byId.has(item.id);
-              const canReorder = manual && dragging && dragging.group === group.id && dragging.item.id !== item.id && dragging.item.stage === item.stage && editable && !disabled;
+              const canReorder = manual && dragging && dragging.group === group.id && dragging.item.id !== item.id && editable && !disabled;
               const parentZone = dragging && !disabled && editable && item.id !== dragging.item.id && item.projectId === dragging.item.projectId;
               const canParent = parentZone && canSetTaskParent(dragging.item, item, byId);
               const edge = canReorder && target?.id === item.id && (target.kind === 'before' || target.kind === 'after') ? target.kind : undefined;
               const actions = taskActions(item, group, index);
-              const startDrag = editable && !disabled && actions.length > 0;
+              const startDrag = editable && !disabled && !selecting && actions.length > 0;
               const projectName = projectField && item.projectId ? byProject.get(item.projectId) || '未同步项目' : undefined;
               return <WorkTaskRow key={item.id} item={item} work={work} card={board} columns={columns} dragging={dragging?.item.id === item.id}
                 showStage={grouping !== 'stage'} display={display} projectName={projectName}
-                active={work.itemId === item.id} showChildren={showChildren}
+                active={work.itemId === item.id} showChildren={showChildren} nested={group.depths?.get(item.id)}
+                selecting={selecting} checked={checked.has(item.id)} onCheck={editable ? () => setChecked(previous => {
+                  const next = new Set(previous);
+                  if (next.has(item.id)) next.delete(item.id);
+                  else if (next.size < 200) next.add(item.id);
+                  return next;
+                }) : undefined}
                 childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined}
                 parentTitle={byId.get(item.parentId)?.title}
                 run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')} attention={attentionById.get(item.id)}
@@ -244,7 +310,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
                   },
                   onDrop: event => {
                     const edge = dropEdge(event);
-                    place(event, () => work.reorderTask(dragging.item, item, edge));
+                    place(event, () => work.reorderTask(dragging.item, item, edge, group.order));
                   },
                 } : undefined}
                 parentDrop={parentZone && <span className={styles.parentTarget} data-parent-target={canParent ? 'available' : 'blocked'}

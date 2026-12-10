@@ -26,7 +26,7 @@ import { TownModel } from "../../town/models/town";
 import type { HistoryScope } from "../../chat/models/scenes";
 import { CHAT_HISTORY_LIMIT_KEY, DEFAULT_CHAT_HISTORY_LIMIT, chatHistoryLimit, validChatHistoryLimit } from '../../../shared/chat-history';
 import { LocalHistoryReader } from './local-history';
-import { isWorkProjectId, workLocation } from '../../../shared/work-location';
+import { isWorkProjectId, workItemId, workLocation } from '../../../shared/work-location';
 import type { PluginWorkLocation } from '../../../../plugins/sdk';
 
 type SettingsRoute = "" | "connection" | "town" | "model" | "portal" | "diagnostics" | "plugins" | "apps" | "work-agents";
@@ -106,8 +106,9 @@ export class AppModel extends Store {
   readonly work = new WorkModel();
   workLocation: PluginWorkLocation = { page: 'goals' };
   openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
-    if (alongsideChat || this.view !== "work") this.chatSplitOpen = true;
-    if (taskId || !alongsideChat || this.view !== 'work') {
+    if (alongsideChat) this.chatSplitOpen = true;
+    else if (this.view !== 'work') this.chatSplitOpen = this.work.chatSplitPreference ?? true;
+    if (taskId || resultId) {
       this.workLocation = workLocation(taskId, resultId, alongsideChat);
       if (!this.plugins.workProvider) this.restoreWorkLocation();
     }
@@ -126,10 +127,13 @@ export class AppModel extends Store {
     const { page, id, taskId } = this.workLocation;
     if (page === 'goals') this.work.openGoals(id);
     else if (page === 'imports') void this.work.openImports();
-    else if (page === 'results' && taskId) this.work.select(taskId, id);
+    else if (page === 'results' && taskId) {
+      if (id && workItemId.test(taskId)) this.work.openDelivery(taskId, id);
+      else this.work.select(taskId, id);
+    }
     else if (id && (page === 'items' || page === 'sessions')) {
       this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
-      if (isWorkProjectId(id)) this.work.selectProject(id);
+      if (isWorkProjectId(id)) this.work.openProject(id);
       else this.work.select(id);
     } else {
       this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';

@@ -11,8 +11,7 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   const plugin = page.frameLocator('iframe.plugin-frame');
   const nav = plugin.getByRole('navigation', { name: '事项页面' });
   const entry = id => plugin.locator(`[data-entry="${id}"]`);
-  // Fixture assertions inspect internal run/dependency fields; task.get is a public summary.
-  const currentTask = id => callWork('item', { item_id: id });
+  const currentTask = id => callWork('cli task detail ' + id);
   const resource = (id, operation) => '/api/work/items/' + id + '/' + operation;
   const observe = async (method, pathname, action) => {
     const response = page.waitForResponse(response => new URL(response.url()).pathname === pathname && response.request().method() === method);

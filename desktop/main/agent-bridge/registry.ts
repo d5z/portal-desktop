@@ -106,10 +106,12 @@ export class AgentBridge {
       return { agents: rows.map(row => row.descriptor), projects: rows.flatMap(row => row.projects), tasks: rows.flatMap(row => row.tasks) };
     })();
   }
-  async start(executor: string, directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>) {
+  async start(executor: string, directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>, managedWorkspace?: boolean) {
     const adapter = this.adapter(executor);
     if (!this.executionEnabled(executor)) throw new AgentError(workExecutionDisabled, 403);
-    const nativeId = onCreated ? await adapter.start(directory, message, modelSelection, onCreated) : await adapter.start(directory, message, modelSelection);
+    const nativeId = onCreated || managedWorkspace
+      ? await adapter.start(directory, message, modelSelection, onCreated, managedWorkspace)
+      : await adapter.start(directory, message, modelSelection);
     this.invalidate(); return { task_id: agentTaskId(executor, nativeId) };
   }
   async read(task: Pick<SceneTask, 'executor' | 'nativeId'>) { return this.adapter(task.executor!).read(task.nativeId!); }

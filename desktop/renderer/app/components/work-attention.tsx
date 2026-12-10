@@ -39,7 +39,16 @@ export function useWorkAttention(work: WorkModel, api: DesktopAPI) {
     const request = ++revision.current;
     try {
       const entries = await work.workRequest<WorkAttentionEntry[]>('attention');
-      if (request === revision.current) setState({ endpoint, entries });
+      if (request === revision.current) setState(previous => {
+        if (previous?.endpoint !== endpoint || !previous.entries) return { endpoint, entries };
+        const incoming = new Map(entries.map(item => [item.id, item]));
+        const retained = previous.entries.flatMap(({ id }) => {
+          const item = incoming.get(id);
+          incoming.delete(id);
+          return item ? [item] : [];
+        });
+        return { endpoint, entries: [...retained, ...incoming.values()] };
+      });
     } catch (failure) {
       if (request === revision.current) setState(previous => ({
         endpoint, entries: previous?.endpoint === endpoint ? previous.entries : undefined,
@@ -193,13 +202,15 @@ export function WorkAttention({ work, queue, discuss, discussItem }: {
               && <button className={styles.action} type="button" onClick={() => discussItem(current)}>
                 {current.stage === 'review' ? '让 Being 核对' : '让 Being 排查'}
               </button>}
+            {current.stage === 'review' && current.latestResultId && <button className={styles.action} type="button"
+              onClick={() => work.openDelivery(current.id, current.latestResultId!)}>{current.deliveryVersion ? `查看交付 v${current.deliveryVersion}` : '查看交付'}</button>}
             <button className={styles.action} type="button" onClick={() => work.select(current.id)}>
               <WorkIcon name="open" width="14" height="14" />{current.id.startsWith('work_') ? '打开任务' : '打开执行记录'}
             </button>
           </div>
           {showingQuestions && <div className={styles.questions} id={questionsId} data-inline-questions>
             {questions.map(question => <WorkQuestionCard key={question.id} question={question}
-              drafts={work.answerDrafts} submit={async (action, answer) => {
+              drafts={work.answerDrafts} closed={offline} submit={async (action, answer) => {
                 await work.workRequest('items/' + current.id + '/questions', 'POST', { id: question.id, action, answer });
                 advance.current = { id: current.id, index: visible!.indexOf(current), questionId: question.id, stage };
                 await reload();

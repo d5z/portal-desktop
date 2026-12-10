@@ -304,3 +304,27 @@ li:is(:hover, :focus-within) .grip {
   color: var(--error);
   font-size: var(--font-ui);
 }
+
+.batch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 4px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.batchErrors {
+  margin: 0 12px 6px;
+  padding-inline-start: 1rem;
+  color: var(--error);
+  font-size: var(--font-xs);
+}

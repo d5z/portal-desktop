@@ -13,10 +13,16 @@ export async function workAgentRequest<T>(endpoint: string, resource = '', optio
   return response.json();
 }
 
+export class WorkSessionStartError extends Error {
+  constructor(readonly nativeId: string, cause: unknown) {
+    super((cause as Error).message, { cause });
+  }
+}
+
 /** Executor transports preserve each native API's method, resource path and request body. */
 export interface WorkExecutorTransport {
   models(signal: AbortSignal): Promise<WorkModelGroup[]>;
-  start(directory: string, message: string, modelSelection?: WorkModelSelection, files?: readonly File[]): Promise<string>;
+  start(directory: string, message: string, modelSelection?: WorkModelSelection, files?: readonly File[], managedWorkspace?: boolean): Promise<string>;
   send(id: string, message: string, options?: { planVersion?: string; files?: readonly File[] }): Promise<void>;
   steer(id: string, message: string, files: readonly File[], turnId?: string): Promise<void>;
   readImage?(id: string, reference: unknown, signal: AbortSignal): Promise<string | null>;
@@ -46,7 +52,7 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
       signal,
     });
     if (!response.ok) {
-      if (agent === 'codex' && response.status === 502 && ['project/list', 'project/create', 'thread/backgroundTerminals/clean'].includes(method) &&
+      if (agent === 'codex' && response.status === 502 && ['project/list', 'project/create'].includes(method) &&
         isUnsupportedCodexMethod(method, await response.clone().json().catch(() => undefined))) return null;
       const body = await workFailureReason(response);
       if (agent === 'codex' && method === 'thread/resume' && response.status === 502 &&
@@ -97,21 +103,25 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
         } while (cursor);
         return [{ id: '', name: 'Codex', models }];
       },
-      async start(directory, message, modelSelection, files = []) {
+      async start(directory, message, modelSelection, files = [], managedWorkspace = false) {
         const input = await codexInput(message, files);
         let projectId: string | undefined;
-        let hasProjectAPI = true;
-        const key = workDirectoryKey(directory);
-        let cursor: string | null = null;
-        do {
-          const page = await codex('project/list', { limit: 100, cursor });
-          if (page === null) { hasProjectAPI = false; break; }
-          projectId = page.data.find((p: { roots: { path: string }[] }) => p.roots.some(root => workDirectoryKey(root.path) === key))?.id;
-          cursor = page.nextCursor;
-        } while (!projectId && cursor);
-        if (!projectId && hasProjectAPI) projectId = (await codex('project/create', { name: directory.split(/[\\/]/).at(-1) || directory, roots: [{ path: directory }], idempotencyKey: `town:${key}` }))?.project.id;
+        if (!managedWorkspace) {
+          let hasProjectAPI = true;
+          const key = workDirectoryKey(directory);
+          let cursor: string | null = null;
+          do {
+            const page = await codex('project/list', { limit: 100, cursor });
+            if (page === null) { hasProjectAPI = false; break; }
+            projectId = page.data.find((p: { roots: { path: string }[] }) => p.roots.some(root => workDirectoryKey(root.path) === key))?.id;
+            cursor = page.nextCursor;
+          } while (!projectId && cursor);
+          if (!projectId && hasProjectAPI) projectId = (await codex('project/create', { name: directory.split(/[\\/]/).at(-1) || directory, roots: [{ path: directory }], idempotencyKey: `town:${key}` }))?.project.id;
+        }
         const { thread } = await codex('thread/start', { cwd: directory, ...(projectId && { projectId }), ephemeral: false, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', model: modelSelection?.model });
-        await codexSend(thread.id, input); return thread.id;
+        try { await codexSend(thread.id, input); }
+        catch (error) { throw new WorkSessionStartError(thread.id, error); }
+        return thread.id;
       },
       async send(id, message, { planVersion, files = [] } = {}) {
         const input = await codexInput(message, files);
@@ -124,7 +134,6 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
       },
       async cancel(id, turnId) {
         if (!turnId) throw new Error('尚未同步当前 Codex 运行，请刷新会话后再停止。');
-        await codex('thread/backgroundTerminals/clean', { threadId: id });
         await codex('turn/interrupt', { threadId: id, turnId });
       },
     },
@@ -136,8 +145,11 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
       async start(directory, message, modelSelection, files = []) {
         const { workspace } = await deepseek('workspace/create', { path: directory });
         const { sessionId } = await deepseek('session/create', { workspaceId: workspace.workspaceId });
-        if (modelSelection) await deepseek('session/selectModel', { sessionId, ...modelSelection });
-        await deepseekSend(sessionId, message, files, 'queue'); return sessionId;
+        try {
+          if (modelSelection) await deepseek('session/selectModel', { sessionId, ...modelSelection });
+          await deepseekSend(sessionId, message, files, 'queue');
+        } catch (error) { throw new WorkSessionStartError(sessionId, error); }
+        return sessionId;
       },
       send: (id, message, { planVersion, files = [] } = {}) => deepseekSend(id, message, files, 'queue', planVersion),
       steer: (id, message, files) => deepseekSend(id, message, files, 'steer'),
@@ -168,9 +180,9 @@ export function workSessionTransport(executor: string, endpoint: string, sceneId
     return response.json();
   };
   return {
-    async start(directory: string, message: string, modelSelection?: WorkModelSelection, files: readonly File[] = []) {
-      if (native) return { task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files)}` };
-      return submit('', { brief: message || '请查看附图。', workdir: directory, scene_id: sceneId,
+    async start(directory: string, message: string, modelSelection?: WorkModelSelection, files: readonly File[] = [], managedWorkspace = false) {
+      if (native) return { task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files, managedWorkspace)}` };
+      return submit('', { brief: message || '请查看附图。', ...(directory && { workdir: directory }), scene_id: sceneId,
         ...(executor !== 'internal' && { executor }), ...(files.length && { attachments: await workPromptImages(files, dataURL) }) });
     },
     async send(task: SceneTask, message: string, options: { action: 'messages' | 'steer' | 'cancel'; files?: readonly File[]; planVersion?: string; turnId?: string }) {

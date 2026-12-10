@@ -260,6 +260,7 @@ const api: DesktopAPI = {
   },
   toolApprovalPending: () => ipcRenderer.invoke('beings:tool-approval-pending'),
   answerToolApproval: (id, allowed) => ipcRenderer.invoke('beings:tool-approval-answer', id, allowed),
+  prepareWorkSessionDirectory: (endpoint, sceneId, executor) => ipcRenderer.invoke('beings:work-session-directory', endpoint, sceneId, executor),
   onWorkChanged: callback => {
     const listener = (_event: unknown, endpoint: string) => callback(endpoint);
     ipcRenderer.on('beings:work-changed', listener);

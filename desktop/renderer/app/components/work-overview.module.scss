@@ -1,0 +1,235 @@
+.viewTabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: var(--space-md);
+  min-width: 0;
+  padding-inline: var(--space-lg);
+  border-bottom: 1px solid var(--work-divider);
+  background: var(--work-canvas);
+
+  button {
+    min-height: 35px;
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--secondary);
+    background: transparent;
+    font-size: var(--font-sm);
+  }
+
+  button[aria-current='page'] {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+  }
+
+  button:hover { background: var(--hover); }
+  button:active { background: var(--pressed); }
+  button:focus-visible { outline-offset: -2px; }
+}
+
+.projectPane {
+  padding-block-start: var(--space-lg);
+}
+
+.projectOverview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 28%);
+  gap: clamp(20px, 4cqi, 54px);
+  max-width: 1050px;
+  margin-inline: auto;
+}
+
+.mainColumn {
+  min-width: 0;
+}
+
+.overviewSection {
+  padding-block-end: var(--space-lg);
+
+  & + & {
+    border-top: 1px solid var(--work-divider);
+    padding-block-start: var(--space-md);
+  }
+}
+
+.overviewSection > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-inline: 6px;
+    min-height: 28px;
+    color: var(--secondary);
+  }
+}
+
+.projectPane :is(.overviewSection, .properties) > h2,
+.projectPane .overviewSection > header > h2 {
+  margin-block-end: var(--space-sm);
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.progress {
+  display: grid;
+  gap: var(--space-sm);
+  color: var(--secondary);
+  font-size: var(--font-sm);
+}
+
+.progressTrack {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+
+  progress {
+    flex: 1;
+    min-width: 20px;
+    max-width: 340px;
+    height: 4px;
+    border: 0;
+    appearance: none;
+  }
+
+  progress::-webkit-progress-bar { background: var(--selected); }
+  progress::-webkit-progress-value { background: var(--green); }
+  small { flex: none; }
+}
+
+.progressActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-sm);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding-inline: 5px;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+    font-variant-numeric: tabular-nums;
+
+    span { color: var(--text); font-weight: 600; }
+    &[aria-pressed='true'] { background: var(--selected); color: var(--text); }
+    &:hover:not(:disabled) { background: var(--hover); }
+    &:active:not(:disabled) { background: var(--pressed); }
+  }
+}
+
+.overviewRows,
+.resourceRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li + li { border-top: 1px solid var(--work-divider); }
+}
+
+.overviewRows > li > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 35px;
+  padding: 4px 6px;
+  text-align: start;
+
+  > span:first-child { flex: none; }
+  > span:nth-child(2) { min-width: 0; flex: 1; }
+  > span:last-child { flex: none; color: var(--secondary); }
+  strong {
+    display: block;
+    overflow: hidden;
+    font-weight: 500;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.properties {
+  min-width: 0;
+  padding-inline-start: var(--space-md);
+  border-inline-start: 1px solid var(--work-divider);
+
+  dl {
+    display: grid;
+    grid-template-columns: minmax(48px, auto) minmax(0, 1fr);
+    gap: var(--space-sm);
+    margin: var(--space-sm) 0;
+    font-size: var(--font-sm);
+  }
+
+  dt, h3 { color: var(--secondary); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  dd button { text-align: start; padding: 0; }
+}
+
+.properties .rule p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+}
+
+.properties .sessionLink {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  small { white-space: nowrap; }
+}
+
+.resourceRows > li {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 0;
+  padding-block: var(--space-xs);
+
+  > button {
+    min-width: 0;
+    color: var(--secondary);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  > time {
+    flex-shrink: 0;
+    font-size: var(--font-caption);
+    color: var(--secondary);
+  }
+}
+
+
+@container (max-width: 720px) {
+  .projectOverview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.relationChoice {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+
+  input, select { min-width: 0; width: 100%; }
+}
+.favorites {
+  padding-block: 8px;
+}

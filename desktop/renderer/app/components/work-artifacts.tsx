@@ -1,27 +1,71 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import type { SceneTask, WorkProject } from '../../../shared/types';
-import { workReviewExecution, type WorkItem, type WorkRecentArtifact } from '../../../shared/work';
-import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
-import { EmptyResults } from '../../shared/components/empty-results';
+import type { WorkProject } from '../../../shared/types';
 import { WorkIcon } from '../../shared/icons/work-icon';
-import type { WorkModel } from '../models/work';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import { WorkChoiceList, WorkPopover } from './work-picker';
 import material from './work-materials.module.scss';
+import { workReviewExecution, workTitleFromMessage, type WorkItem, type WorkRecentArtifact } from '../../../shared/work';
+import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
+import type { WorkModel } from '../models/work';
 import styles from './work.module.scss';
 
 const deliveryTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const fileExtension = (name: string) => name.split('.').at(-1)!.toLowerCase();
 
-export function WorkArtifactsPanel({ artifacts, tasks, openSource }: {
-  artifacts: WorkRecentArtifact[];
-  tasks: SceneTask[];
-  openSource: (taskId: string, resultId: string) => void;
-}) {
-  const sourceIds = new Set(tasks.map(task => task.id));
+export function WorkArtifactsPanel({ artifacts, work }: { artifacts: WorkRecentArtifact[]; work: WorkModel }) {
+  const { query, task, project, session, extension, days } = work.artifactFilters;
+  const owners = new Map((work.snapshot?.items || []).map(item => [item.id, item]));
+  const projects = new Map(work.projects.map(row => [row.id, row.name]));
+  const sessions = new Map(work.threads.flatMap(thread => thread.tasks.map(row => [row.id, thread] as const)));
+  const rows = artifacts.map(artifact => {
+    const owner = owners.get(artifact.workItemId || '');
+    const source = sessions.get(artifact.taskId);
+    const projectId = owner?.projectId || source?.tasks[0]?.projectId || '';
+    const projectName = projects.get(projectId);
+    const title = owner?.title || artifact.title || '来源会话';
+    const root = source?.tasks.find(row => row.id === source.id);
+    const sourceName = root && (workTitleFromMessage(root.brief || root.userMessage || '') || '执行会话');
+    return { artifact, owner, source, projectId, projectName, title, sourceName };
+  });
+  const filters = [
+    { key: 'task', label: '任务', value: task, options: new Map(rows.flatMap(({ owner, title, projectName }) =>
+      owner ? [[owner.id, projectName ? `${title} · ${projectName}` : title] as const] : [])) },
+    { key: 'project', label: '项目', value: project, options: new Map(rows.flatMap(({ projectId, projectName }) =>
+      projectName ? [[projectId, projectName] as const] : [])) },
+    { key: 'session', label: '会话', value: session, options: new Map(rows.flatMap(({ source, sourceName }) =>
+      source && sourceName ? [[source.id, sourceName] as const] : [])) },
+    { key: 'extension', label: '文件类型', value: extension,
+      options: new Map(artifacts.map(({ file }) => [fileExtension(file.name), fileExtension(file.name).toUpperCase()])) },
+  ];
+  const name = query.trim().toLowerCase();
+  const from = days ? Date.now() - days * 86_400_000 : 0;
+  const visible = rows.filter(({ artifact, owner, projectId, projectName, source, sourceName, title }) =>
+    (!name || [artifact.file.name, title, projectName, sourceName].some(value => value?.toLowerCase().includes(name))) &&
+    (!task || task === owner?.id) && (!project || project === projectId) && (!session || session === source?.id) &&
+    (!extension || extension === fileExtension(artifact.file.name)) && artifact.at >= from);
+  const hasFilter = !!(name || task || project || session || extension || days);
 
-  return <section data-work-scroll="page" className={styles.artifactPanel} aria-label="交付文件列表">
-    {!!artifacts.length && <header className={styles.collectionHeading}><h2>最近交付文件 <small>{artifacts.length} 个</small></h2></header>}
-    {artifacts.length ? <table className={styles.artifactTable} aria-label="最近交付的文件" role="table">
+  return <section className={styles.artifactPanel} aria-label="产物列表" data-work-scroll="page">
+    <div className={styles.resultViewTabs} role="group" aria-label="成果视图">
+      <button type="button" onClick={() => work.openPanel('results')}>工作结果</button>
+      <span aria-current="page">最近产物</span>
+    </div>
+    {!!artifacts.length && <>
+      <div className={styles.artifactFilters} role="group" aria-label="筛选最近交付文件">
+        <input aria-label="搜索交付文件" placeholder="搜索文件或来源" type="search" value={query} onChange={event => work.setArtifactFilters({ query: event.target.value })} />
+        {filters.map(({ key, label, value, options }) => <select key={key} aria-label={label} value={value} onChange={event => work.setArtifactFilters({ [key]: event.target.value })}>
+          <option value="">{label} · 全部</option>
+          {value && !options.has(value) && <option value={value}>当前筛选 · 来源已移除</option>}
+          {[...options].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>)}
+        <select aria-label="交付时间" value={days} onChange={event => work.setArtifactFilters({ days: Number(event.target.value) })}>
+          <option value={0}>交付时间 · 全部</option><option value={7}>最近 7 天</option><option value={30}>最近 30 天</option>
+        </select>
+        {hasFilter && <button type="button" onClick={() => work.setArtifactFilters()}>清除筛选</button>}
+      </div>
+      <p className={styles.hint} role="status">{hasFilter ? `${visible.length} / ${artifacts.length}` : artifacts.length} 个文件 · 最近归档的交付</p>
+    </>}
+    {visible.length ? <table className={styles.artifactTable} aria-label="最近交付的产物" role="table">
       <thead role="rowgroup">
         <tr role="row">
           <th scope="col" role="columnheader">文件名</th>
@@ -31,19 +75,29 @@ export function WorkArtifactsPanel({ artifacts, tasks, openSource }: {
         </tr>
       </thead>
       <tbody role="rowgroup">
-        {artifacts.map(({ file, title, at, resultId, taskId, deliveryVersion }) => <tr key={file.path} role="row">
-          <td role="cell" className={styles.artifactName}><WorkArtifactFile file={file} /></td>
-          <td role="cell" className={styles.artifactSource}>
-            {sourceIds.has(taskId) ? <button type="button" aria-label={`查看 ${file.name} 的来源会话`} title={title} onClick={() => openSource(taskId, resultId)}>
-              <WorkIcon name="conversation" width="14" height="14" />
-              <span className={styles.artifactLabel}>{title || '来源会话'}</span>
-            </button> : <span className={styles.artifactLabel} title={title}>{title || '—'}</span>}
-          </td>
-          <td role="cell" className={styles.artifactVersion}>{deliveryVersion ? `第 ${deliveryVersion} 版` : '—'}</td>
-          <td role="cell" className={styles.artifactTime}><time dateTime={new Date(at).toISOString()}>{deliveryTime.format(at)}</time></td>
-        </tr>)}
+        {visible.map(({ artifact, owner, source, title, projectName }) => {
+          const { file, at, resultId, taskId, deliveryVersion } = artifact;
+          const exactVersion = owner?.executions?.some(run => run.resultId === resultId);
+          const accepted = owner?.acceptedResultId === resultId;
+          const review = owner?.stage === 'review' && workReviewExecution(owner)?.resultId === resultId;
+          return <tr key={resultId + file.path} role="row">
+            <td role="cell" className={styles.artifactName}><WorkArtifactFile file={file} /></td>
+            <td role="cell" className={styles.artifactSource}><div>
+              <span className={styles.artifactLabel} title={[projectName, title].filter(Boolean).join(' / ')}>{title}</span>
+              {source && <button type="button" aria-label={`查看 ${file.name} 的来源会话`} onClick={() => work.select(taskId, resultId)}>来源会话</button>}
+            </div></td>
+            <td role="cell" className={styles.artifactVersion}>
+              {owner && exactVersion ? <button type="button" aria-label={`查看 ${file.name} 的${deliveryVersion ? `交付 v${deliveryVersion}` : '交付记录'}`}
+                onClick={() => work.openDelivery(owner.id, resultId)}>{deliveryVersion ? `v${deliveryVersion}` : '查看交付'}</button>
+                : deliveryVersion ? `v${deliveryVersion}` : '—'}
+              {accepted ? <small>已验收</small> : review && <small>待审核</small>}
+            </td>
+            <td role="cell" className={styles.artifactTime}><time dateTime={new Date(at).toISOString()}>{deliveryTime.format(at)}</time></td>
+          </tr>;
+        })}
       </tbody>
-    </table> : <EmptyResults quiet title="暂无交付文件" />}
+    </table> : <div className={styles.empty}><h2>{hasFilter ? '没有匹配的文件' : '暂无产物'}</h2>
+      <p>{hasFilter ? '可调整筛选查看其他交付文件。' : '任务交付的文件会显示在这里。'}</p></div>}
   </section>;
 }
 

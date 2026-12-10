@@ -249,8 +249,15 @@ describe('SDK 1.2 workspace, contributions, events and tasks', () => {
     const id = 'work_' + 'a'.repeat(36);
     const readonly = await registry(fixture().services, ['work.read']);
     await expect(readonly.host.call(readonly.session.token, 'work.goals.create', { body })).rejects.toThrow('未获准');
+    await expect(readonly.host.call(readonly.session.token, 'work.items.linkGoal', { id, body: { goalId: 'goal_' + 'b'.repeat(36), add: true } })).rejects.toThrow('未获准');
+    const read = await readonly.host.call(readonly.session.token, 'work.items.get', { id }) as PluginWorkRequestGrant;
+    expect(await readonly.host.authorizeWorkRequest(new Request(read.url, {
+      method: 'DELETE', headers: { [pluginWorkAccessHeader]: read.access },
+    }))).toBeUndefined();
     const writer = await registry(fixture().services, ['work.write']);
     await expect(writer.host.call(writer.session.token, 'work.runs.start', { id, body: { request_id: 'once' } })).rejects.toThrow('未获准');
+    for (const method of ['work.goals.delete', 'work.projects.delete', 'work.items.delete'])
+      await expect(writer.host.call(writer.session.token, method, { id })).rejects.toThrow('尚未开放');
     await expect(writer.host.call(writer.session.token, 'work.projects.linkGoal', {
       id: 'proj_fixture', body: { goalId: 'goal_fixture', directory: '/fixture' },
     })).rejects.toThrow('字段无效');

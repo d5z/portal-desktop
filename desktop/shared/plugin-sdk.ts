@@ -114,7 +114,8 @@ export const PLUGIN_SDK = String.raw`
         list: () => workRequest('work.read', { resource: 'items' }),
         get: id => workRequest('work.items.get', { id }),
         create: body => workRequest('work.items.create', { body }),
-        update: (id, body) => workRequest('work.items.update', { id, body })
+        update: (id, body) => workRequest('work.items.update', { id, body }),
+        linkGoal: (id, body) => workRequest('work.items.linkGoal', { id, body })
       }),
       runs: Object.freeze({
         start: (id, { requestId, executor, instruction }) => workRequest('work.runs.start', { id, body: { request_id: requestId, executor, instruction } }),
