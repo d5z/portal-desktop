@@ -3758,6 +3758,7 @@ details[open] > .detailDisclosure > svg:last-child {
   }
 }
 .orchestrationDialog {
+  --work-mode-height: 28px;
   width: min(704px, calc(100vw - 32px));
 
   .itemEditorBody {
@@ -4367,7 +4368,7 @@ button.orchestrationLabel {
     top: 4px;
     left: 4px;
     width: calc((100% - 8px) / 2);
-    height: 24px;
+    height: var(--work-mode-height, 24px);
     border-radius: var(--radius-compact);
     background: var(--segment-selected);
     box-shadow: var(--selection-shadow);
@@ -4385,7 +4386,7 @@ button.orchestrationLabel {
   > button {
     position: relative;
     min-width: 0;
-    min-height: 24px;
+    min-height: var(--work-mode-height, 24px);
     flex: 1 1 0;
     padding: 0 10px;
     font-weight: 500;

@@ -1632,7 +1632,10 @@ workTest: try {
   await page.screenshot({path:path.join(output,'chat-tools-light.png')});
   await page.locator('.run-activity > summary').first().click();
   await page.screenshot({path:path.join(output,'wide-light.png')});
-  assert.equal(await page.locator('#view-title').evaluate(el=>getComputedStyle(el).fontSize),'15px');
+  assert(await page.locator('#view-title').evaluate(el=>{
+    const style=getComputedStyle(el);
+    return style.fontSize===style.getPropertyValue('--font-ui').trim();
+  }));
   const sessionInfo=page.locator('summary').filter({hasText:/^工作目录$/});
   const sessionDirectory=sessionInfo.locator('..').getByText(projectDirectory,{exact:true});
   assert(await sessionInfo.evaluate(summary=>{
