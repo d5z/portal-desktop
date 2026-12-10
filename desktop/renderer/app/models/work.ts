@@ -605,10 +605,10 @@ export class WorkModel extends Store {
     this.attentionReturnItem = panel === 'attention' ? returnItem : '';
     this.finishNavigation();
   }
-  openPanel(panel: WorkModel['panel'], returnItem = '', remember = false) {
+  openPanel(panel: WorkModel['panel'], returnItem = '', remember = false, projectId = this.projectId) {
     if (remember) this.rememberView();
     else this.viewHistory = [];
-    this.showPanel(panel, panel === 'items' || panel === 'sessions' ? this.projectId : '', '', returnItem);
+    this.showPanel(panel, panel === 'items' || panel === 'sessions' ? projectId : '', '', returnItem);
   }
   back() {
     if (this.importing) { this.importing = false; this.changed(); return; }

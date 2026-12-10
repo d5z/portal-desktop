@@ -768,7 +768,7 @@ review: try {
     const item=JSON.parse(await work.context('create '+JSON.stringify(fields),undefined,scene));
     await work.context('update '+JSON.stringify({...homeTask,...fields,item_id:item.id,stage:'cancelled'}),undefined,scene);
   },original);
-  await detail.getByRole('progressbar',{name:'1 / 4 项已完成 · 1 项已取消'}).waitFor();
+  await detail.getByRole('progressbar',{name:'1 / 3 项已完成 · 1 项已取消'}).waitFor();
   await dock.getByRole('button',{name:'在事项中打开「制作首页」'}).click();
   await page.waitForFunction(id=>window.fixtureApp.work.itemId===id && window.fixtureApp.view==='work',homeId);
   await toggle.click();

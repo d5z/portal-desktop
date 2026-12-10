@@ -775,7 +775,7 @@ export function Work({ app }: { app: AppModel }) {
           <WorkIcon name="file" width="14" height="14" /><span>成果</span>
         </button>
         <button type="button" aria-current={work.panel === 'sessions' && !work.importing ? 'page' : undefined}
-          onClick={() => navigateSidebar(() => work.openPanel('sessions', '', true))}>
+          onClick={() => navigateSidebar(() => work.openPanel('sessions', '', true, ''))}>
           <WorkIcon name="terminal" width="14" height="14" /><span>执行</span>
         </button>
       </nav>

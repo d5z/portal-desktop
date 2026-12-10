@@ -1312,6 +1312,21 @@
   font-variant-numeric: tabular-nums;
 }
 @container work (max-width: 420px) {
+  .header[data-task-collection-header] {
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: 4px;
+
+    .breadcrumb {
+      flex: 1;
+    }
+
+    .taskToolbarHost {
+      flex: 0 0 100%;
+      order: 1;
+    }
+  }
+
   .work .overviewRow {
     grid-template-columns: 28px minmax(0, 1fr) auto;
     gap: var(--space-xs) var(--space-sm);
@@ -3759,6 +3774,7 @@ details[open] > .detailDisclosure > svg:last-child {
 }
 .orchestrationDialog {
   --work-mode-height: 28px;
+
   width: min(704px, calc(100vw - 32px));
 
   .itemEditorBody {

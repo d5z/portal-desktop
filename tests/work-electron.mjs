@@ -1737,7 +1737,7 @@ workTest: try {
   });
   assert(network.some(row=>row.url===steerUrl && row.status===200));
   await page.getByRole('button',{name:'停止本轮运行',exact:true}).click();
-  await page.getByRole('dialog',{name:'停止本轮运行？',exact:true}).getByRole('button',{name:'停止本轮',exact:true}).click();
+  await page.getByRole('dialog',{name:'停止本轮运行？',exact:true}).getByRole('button',{name:'确认停止',exact:true}).click();
   await page.getByLabel('工作对话',{exact:true}).getByText(/已取消/).first().waitFor();
   await page.getByRole('button',{name:'返回上一页',exact:true}).click();
   await openWork();
@@ -1789,7 +1789,7 @@ workTest: try {
   await page.getByRole('button',{name:'新建项目',exact:true}).filter({visible:true}).last().click();
   const executionProject = page.getByRole('dialog',{name:'新建项目',exact:true});
   await executionProject.getByLabel('项目名称').fill('待确认的无目录项目');
-  assert.equal(await executionProject.getByRole('button',{name:'创建项目',exact:true}).isEnabled(),true);
+  assert.equal(await executionProject.getByRole('button',{name:'创建项目',exact:true}).isEnabled(),false);
   await executionProject.getByRole('button',{name:'取消',exact:true}).click();
   assert.equal(await page.getByLabel('发送消息开始工作',{exact:true}).innerText(),'独立工作：整理后续行动');
   await page.getByRole('button',{name:'发送',exact:true}).click();
@@ -1826,8 +1826,9 @@ workTest: try {
   await page.getByText('已同步 2 个会话，可在所属项目中查看。',{exact:true}).waitFor();
   await openWork();
   await openSidebar();
+  await projectNav.getByRole('button',{name:'Codex Product',exact:true}).hover();
   await projectNav.getByRole('button',{name:'展开 Codex Product 的任务',exact:true}).click();
-  const importedTask=projectNav.getByRole('button',{name:/长会话性能检查.*已完成.*执行会话/});
+  const importedTask=projectNav.getByRole('button',{name:'长会话性能检查',exact:true});
   await importedTask.click({button:'right'});
   await page.getByRole('menu',{name:'会话操作',exact:true}).getByRole('menuitem',{name:'删除任务',exact:true}).click();
   const deleteImported=page.getByRole('dialog',{name:'删除任务？',exact:true});
@@ -1908,7 +1909,7 @@ workTest: try {
   const cachedSwitchMs=performance.now()-switchStart;
   assert.equal(detailRequests.length,1);
   assert(cachedSwitchMs<1500,'cached switch should not wait for a native history request');
-  await moreAction('删除任务');
+  await moreAction('移除导入会话');
   await deleteImported.getByRole('button',{name:'取消',exact:true}).click();
   await more.click();
   await page.getByRole('button',{name:'在 Codex 打开',exact:true}).click();
@@ -1998,7 +1999,8 @@ workTest: try {
   await page.screenshot({path:path.join(output,'codex-continue-error.png')});
   await page.evaluate(()=>window.workApp.toast(''));
   await openWork();
-  await openSessions();
+  await openSidebar();
+  await workViews.getByRole('button',{name:'执行',exact:true}).click();
   await sessionList.getByRole('button',{name:/调研导入交互/}).click();
   await page.locator('input[type=file][aria-label="选择附件"]').setInputFiles([
     {name:'附件说明.txt',mimeType:'text/plain',buffer:Buffer.from('attachment fixture')},
