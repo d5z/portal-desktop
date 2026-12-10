@@ -1,7 +1,8 @@
 import { appendFile, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { redact } from '../chat/connection';
-import { publicErrorMessage } from '../../shared/errors';
+import { PortalRuntimeError, publicErrorMessage } from '../../shared/errors';
+import { Win32FileError } from '../portal/file-operations';
 
 export class ClientErrorLog {
   readonly directory: string;
@@ -77,9 +78,28 @@ export class ClientErrorLog {
     const text = redact(String(detail), this.secrets()).slice(0, 32_000);
     this.append(this.runtimeFile, `${new Date().toISOString()} [${context}]\n${text}\n\n`, 10 * 1024 * 1024);
   }
-  report(context: string, error: unknown, fallback?: string): string {
-    const raw = error instanceof Error ? error.stack || error.message : String(error);
-    const detail = redact(raw, this.secrets()).slice(0, 32_000);
+  report(context: string, error: unknown, fallback?: string, fields?: Record<string, unknown>): string {
+    const message = publicErrorMessage(error, fallback);
+    const secrets = this.secrets();
+    const lines = [fields && JSON.stringify(fields), message].filter(Boolean);
+    const stacks: string[] = [];
+    const seen = new Set<Error>();
+    const appendError = (value: unknown) => {
+      if (!(value instanceof Error)) { lines.push(String(value)); return; }
+      if (seen.has(value)) return;
+      seen.add(value);
+      const { code, errno, syscall, path, dest, exitCode } = value as NodeJS.ErrnoException & { dest?: string; exitCode?: number };
+      const native = JSON.stringify({ reason: value instanceof PortalRuntimeError ? value.reason : undefined, code, errno, syscall, path, dest, exitCode,
+        ...(value instanceof Win32FileError ? value.failure : {}) });
+      if (native !== '{}') lines.push(native);
+      // Keep native fields and nested causes ahead of verbose command output and stacks.
+      lines.push(redact(value.message, secrets).slice(0, 1500));
+      if (value.stack) stacks.push(value.stack);
+      if (value.cause !== undefined) appendError(value.cause);
+      if (value instanceof AggregateError) value.errors.forEach(appendError);
+    };
+    appendError(error);
+    const detail = redact([...lines, ...stacks].join('\n'), secrets).slice(0, 32_000);
     const key = context + '\n' + detail;
     const now = Date.now();
     if (now - (this.recent.get(key) || 0) > 15_000) {
@@ -88,7 +108,7 @@ export class ClientErrorLog {
       const entry = `${new Date(now).toISOString()} [${context}]\n${detail}\n\n`;
       this.append(this.file, entry, 1024 * 1024);
     }
-    return publicErrorMessage(error, fallback);
+    return message;
   }
   async flush() {
     // Wait only for records already accepted, so ongoing telemetry cannot hold

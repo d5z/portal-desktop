@@ -9,6 +9,17 @@ import type { Settings } from '../desktop/shared/types';
 import { portalConfig } from '../desktop/main/portal/supervisor';
 import { ClientInstall } from '../desktop/main/updates/client-install';
 import { PortalTakeover } from '../desktop/main/portal/takeover';
+import { ClientErrorLog } from '../desktop/main/app/error-log';
+import { createLogArchive } from '../desktop/main/app/log-archive';
+import { strFromU8, unzipSync } from 'fflate';
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, rm: vi.fn(fs.rm) };
+});
+vi.mock('../desktop/main/portal/file-operations', async importOriginal => ({
+  ...await importOriginal<typeof import('../desktop/main/portal/file-operations')>(),
+  removeFile: rm,
+}));
 const dirs: string[] = [];
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
@@ -55,6 +66,84 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
   calls.length = 0;
   return { root, profile, background, previous, original, settings, connection, binary, bundle, calls, updater };
 }
+it('logs a denied cleanup with the locked file and keeps the committed new runtime', async () => {
+  const f = await fixture('win32');
+  const cleanupRoot = path.join(f.previous.root, 'portal-runtime');
+  const lockedFile = path.join(cleanupRoot, 'python.exe');
+  const errorLog = new ClientErrorLog(f.profile);
+  f.background.onCleanupError = (target, outcome, error) => { errorLog.report('portal-runtime-cleanup', error, undefined, { target, outcome }); };
+  const native = Object.assign(new Error('unlink denied'), { code: 'EPERM', errno: -4048, syscall: 'unlink', path: lockedFile });
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const updater = f.updater(async () => {
+    vi.mocked(rm).mockImplementation((target, options) => target === cleanupRoot ? Promise.reject(native) : actual.rm(target, options));
+  });
+  try {
+    expect((await updater.sync(f.binary, f.bundle, f.settings, f.connection)).phase).toBe('updated');
+    expect(f.background.installedService?.bundleId).toBe(f.bundle.id);
+    expect((await f.background.refresh()).running).toBe(true);
+    expect(await updater.recover()).toBe(false);
+    await errorLog.flush();
+    const log = await readFile(errorLog.file, 'utf8');
+    expect(log).toContain('新引擎已就绪且升级已提交');
+    expect(log).toContain(JSON.stringify(lockedFile));
+    expect(log).toContain('"code":"EPERM","errno":-4048,"syscall":"unlink"');
+  } finally { vi.mocked(rm).mockImplementation(actual.rm); }
+});
+it('skips invalid persisted runtime IDs during cleanup and keeps profile data', async () => {
+  const f = await fixture('win32');
+  const sentinel = path.join(f.profile, 'preserved');
+  await writeFile(sentinel, 'keep');
+  await f.background.setService({ ...f.previous, runtimeId: '..' });
+  const report = vi.fn();
+  f.background.onCleanupError = report;
+  expect((await f.updater().sync(f.binary, f.bundle, f.settings, f.connection)).phase).toBe('updated');
+  expect(await readFile(sentinel, 'utf8')).toBe('keep');
+  expect(report).toHaveBeenCalledWith(path.join(f.profile, 'portal-service.json'), expect.any(String), expect.any(Error));
+});
+
+it('keeps the registration failure when deleting the candidate directory also fails', async () => {
+  const f = await fixture('win32');
+  const register = new Error('registration failed');
+  const cleanup = new Error('delete failed');
+  vi.spyOn(f.background, 'registerWindows').mockRejectedValueOnce(register);
+  const report = vi.fn();
+  f.background.onCleanupError = report;
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  vi.mocked(rm).mockImplementation((file, options) => options?.recursive ? Promise.reject(cleanup) : actual.rm(file, options));
+  try {
+    await expect(f.background.enable({ ...f.settings, portalBinary: f.binary }, f.connection)).rejects.toBe(register);
+    expect(report).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('清理'), cleanup);
+  } finally { vi.mocked(rm).mockImplementation(actual.rm); }
+});
+
+it('captures the failed candidate and redacted stderr before rollback removes its directory', async () => {
+  const f = await fixture();
+  await f.background.discover(f.settings, f.connection);
+  const log = new ClientErrorLog(f.profile);
+  f.background.onCandidateDiagnostics = (root, logs) => log.info('portal-rollback-candidate', JSON.stringify({ root, logs }));
+  let candidateRoot = '';
+  const apiKey = 'independent model credential';
+  await expect(f.updater(async service => {
+    candidateRoot = service.root;
+    await writeFile(path.join(candidateRoot, 'supervisor.err.log'), 'start failed: ' + f.connection.token);
+    await writeFile(path.join(candidateRoot, 'portal.err.log.previous'), JSON.stringify({ api_key: apiKey, detail: 'last engine error' }));
+    await writeFile(path.join(candidateRoot, 'supervisor.log'), 'conflict: engine exit=73');
+    throw new Error('candidate failed');
+  }).sync(f.binary, f.bundle, f.settings, f.connection)).rejects.toThrow('已恢复旧服务');
+  await log.flush();
+  const archive = await createLogArchive({ logsDirectory: log.directory, runtimeDirectories: [], destination: f.root, secrets: [] });
+  const files = unzipSync(await readFile(archive));
+  for (const output of [await readFile(log.runtimeFile, 'utf8'), strFromU8(files['client/client-runtime.log'])]) {
+    expect(output).toContain(JSON.stringify(candidateRoot));
+    expect(output).toContain('last engine error');
+    expect(output).toContain('conflict: engine exit=73');
+    expect(output).toContain('start failed: [redacted]');
+    expect(output).not.toContain(apiKey);
+    expect(output).not.toContain(f.connection.token);
+  }
+  await expect(readFile(path.join(candidateRoot, 'supervisor.err.log'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 for (const platform of ['darwin', 'win32'] as const) {
   it(`reuses the upgraded ${platform} registration when startup saves its generated config path`, async () => {
     const f = await fixture(platform);
@@ -242,6 +331,19 @@ it('activates the exact bundled engine once even when the old service used a dif
   await expect(f.updater().sync(f.binary, f.bundle, f.settings, f.connection)).rejects.toThrow('校验失败');
   expect(f.calls).toEqual([]);
 });
+it.each(['..', '.', 'alias-of-previous'])('rejects an unsafe recovery directory before unloading the service (%s)', async segment => {
+  const f = await fixture();
+  const staging = f.background.runtimeDirectory;
+  const root = segment === 'alias-of-previous' ? staging + path.sep + '.' + path.sep + path.basename(f.previous.root)
+    : staging + path.sep + segment;
+  const journal = path.join(f.profile, 'runtime-update.json');
+  await writeFile(journal, JSON.stringify({ schema: 1, previous: f.previous, candidate: { ...f.previous, root }, enabled: true }));
+  const unload = vi.spyOn(f.background, 'unload');
+  await expect(f.updater().recover()).rejects.toMatchObject({ path: journal });
+  expect(unload).not.toHaveBeenCalled();
+  expect(await readFile(f.previous.configPath!, 'utf8')).toBe(f.original);
+});
+
 it('recovers an interrupted runtime switch before retrying any upgrade', async () => {
   const f = await fixture();
   const candidate = { ...f.previous, root: path.join(f.background.runtimeDirectory, 'interrupted') };

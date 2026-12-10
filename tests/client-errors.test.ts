@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { publicErrorMessage } from '../desktop/shared/errors';
+import { PortalRuntimeError, publicErrorMessage } from '../desktop/shared/errors';
 import { ClientErrorLog } from '../desktop/main/app/error-log';
 import { portalLogText } from '../desktop/main/portal/diagnostics';
 import { WorkspaceModel } from '../desktop/renderer/app/models/workspace';
@@ -65,7 +65,7 @@ it('shows concise guidance for native failures and strips Electron wrappers with
   expect(publicErrorMessage(new Error("Failed to get 'appData' path"))).toBe('客户端配置目录不可用，请检查系统用户目录后重试。');
   expect(publicErrorMessage(new Error(cliXml))).toBe('旧 Portal 版本不兼容，请停止旧实例后重试。');
   expect(publicErrorMessage(new Error('spawn powershell.exe ENOENT'))).toBe('Windows 命令环境不可用，请检查后重试。');
-  expect(publicErrorMessage(new Error('EACCES C:\\private\\portal.toml'))).toBe('权限不足，请检查文件或系统权限后重试。');
+  expect(publicErrorMessage(new Error('EACCES C:\\private\\portal.toml'))).toBe('系统拒绝访问所需资源，请检查访问权限。');
   expect(publicErrorMessage("Error invoking remote method 'beings:portal-start': Error: " + cliXml)).not.toMatch(/CLIXML|powershell|_x000D_|Config file/);
   expect(publicErrorMessage("Error invoking remote method 'beings:home-connector-catalog': Error: 连接失败，请重试。", '连接失败，请重试。')).toBe('连接失败，请重试。');
   expect(publicErrorMessage('<Objs><S S="Error">Unexpected details</S></Objs>')).toBe('操作未完成，请重试或查看日志。');
@@ -80,8 +80,50 @@ it('recognizes legacy runtime staging renames while preserving unrelated EPERM g
   expect(publicErrorMessage(native(stage, root))).toBe('Portal 运行时部署未完成，目录可能被占用，请稍后点击启动重试。');
   for (const [from, to] of [[stage, root.slice(0, -1) + 'b'], [root + '.backup', root],
     [stage.replace('portal-runtimes', 'workspace'), root.replace('portal-runtimes', 'workspace')]]) {
-    expect(publicErrorMessage(native(from, to))).toBe('权限不足，请检查文件或系统权限后重试。');
+    expect(publicErrorMessage(native(from, to))).toBe('系统未允许此操作，请查看日志了解失败步骤。');
   }
+});
+
+it('uses native causes before generic text and keeps committed rollback outcomes visible', () => {
+  const native = Object.assign(new Error('open failed'), { code: 'EACCES', syscall: 'open', path: 'C:\\private\\portal.toml' });
+  const wrapped = new Error('配置保存失败', { cause: native });
+  expect(publicErrorMessage(wrapped)).toBe('系统拒绝访问所需文件或目录，请检查其访问权限。');
+  const full = Object.assign(new Error('write failed'), { code: 'ENOSPC' });
+  expect(publicErrorMessage(new Error('权限不足', { cause: full }))).toBe('存储空间不足，请释放空间后重试。');
+  const restored = new PortalRuntimeError('registration-restored', { cause: native, detail: 'Independent diagnostic wording' });
+  for (const error of [new Error('EACCES', { cause: restored }),
+    'Portal 更新失败，已恢复旧服务：Error: EACCES\n已暂停自动切换和重试，请处理后点击启动按钮。']) {
+    expect(publicErrorMessage(error)).toBe('Portal 更新失败，已恢复旧服务登记。');
+  }
+  expect(publicErrorMessage(new PortalRuntimeError('restore-failed', { cause: new AggregateError([full, native]) })))
+    .toBe('Portal 更新失败，旧服务恢复未完成，请查看日志。');
+});
+
+it('classifies text-only system errors while leaving filenames and unknown codes to the fallback', () => {
+  expect(publicErrorMessage('EBUSY: resource busy')).toBe('所需资源正在使用，请稍后重试。');
+  expect(publicErrorMessage('connect ETIMEDOUT 127.0.0.1')).toBe('操作超时，请稍后重试。');
+  expect(publicErrorMessage('spawn engine.exe ENOENT')).toBe('所需文件不存在，请检查配置后重试。');
+  expect(publicErrorMessage('Access is denied')).toBe('系统拒绝访问所需资源，请检查访问权限。');
+  expect(publicErrorMessage('EIO: read C:\\EPERM\\config', '读取配置失败。')).toBe('读取配置失败。');
+  expect(publicErrorMessage('EIO: read failed', '读取配置失败。')).toBe('读取配置失败。');
+});
+
+it('records both failed operations, paths and native codes through a takeover wrapper', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'portal-log-causes-'));
+  const log = new ClientErrorLog(root, () => ['test-secret']);
+  try {
+    const native = Object.assign(new Error('rename denied test-secret'), { syscall: 'rename', code: 'EPERM', errno: -4048, path: 'from.tmp', dest: 'final.json' });
+    const rollback = Object.assign(new Error('task registration denied'), { exitCode: 1, path: 'powershell.exe' });
+    const error = new Error('切换已暂停', { cause: new AggregateError([native, rollback], '升级失败且恢复未完成') });
+    log.report('portal-startup', error, undefined, { stage: '保存新服务登记' });
+    await log.flush();
+    const detail = await readFile(log.file, 'utf8');
+    for (const text of ['切换已暂停', '升级失败且恢复未完成', '保存新服务登记', 'rename denied', '"code":"EPERM"',
+      '"errno":-4048', '"syscall":"rename"', '"path":"from.tmp"', '"dest":"final.json"', '"exitCode":1', 'powershell.exe', 'task registration denied']) {
+      expect(detail).toContain(text);
+    }
+    expect(detail).not.toContain('test-secret');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 it('writes redacted details to a bounded local log, deduplicates repeated failures and retains one rotated file', async () => {
