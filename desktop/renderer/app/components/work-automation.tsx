@@ -367,11 +367,12 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   const fields = edits ?? {
     executor: rule?.executor || (kind === 'handoff' ? inheritedReview?.executor || '' : item.executor),
     instruction: rule?.instruction ?? inheritedReview?.instruction ?? '',
+    requireHumanAcceptance: item.handoff?.requireHumanAcceptance,
     trigger: item.wakeup?.kind || 'children_done',
     dependency: item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '',
     at: date ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '',
   };
-  const { executor, instruction, trigger, dependency, at } = fields;
+  const { executor, instruction, trigger, dependency, at, requireHumanAcceptance } = fields;
   const update = (changes: Partial<typeof fields>) => {
     const next = { ...fields, ...changes };
     work.automationDrafts.set(draftKey, next);
@@ -387,7 +388,7 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
     setError('');
     setBusy(true);
     const fields = { executor, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' };
-    const value = kind === 'handoff' ? fields : {
+    const value = kind === 'handoff' ? { ...fields, ...(executor !== 'being' && requireHumanAcceptance && { requireHumanAcceptance }) } : {
       ...fields, kind: trigger, ...(trigger === 'at' ? { at: Date.parse(at) } : trigger === 'task_done' ? { itemId: dependency } : {}),
     };
     try {
@@ -435,6 +436,10 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
           {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>
+      {kind === 'handoff' && executor && executor !== 'being' && <label>
+        <input type="checkbox" checked={!!requireHumanAcceptance} onChange={event => update({ requireHumanAcceptance: event.target.checked })} />
+        复核后由我验收
+      </label>}
       <label>本轮指令<textarea required={kind === 'wakeup' || (!!executor && executor !== 'being')} maxLength={1000} rows={3} value={instruction} onChange={event => update({ instruction: event.target.value })} /></label>
       {error && <p role="alert" className={styles.itemError}>{error}</p>}
       <div className={styles.itemActions}>

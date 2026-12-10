@@ -43,7 +43,9 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   contextId: string; messageId?: string; stepIds?: string[]; record?: WorkSplitView; cardKey: string; progress: WorkSceneProgress; open: (id: string) => void; intervene: (id: string) => void;
 }) {
   const storageKey = 'beings:closed-work-card:' + cardKey;
-  const [closed, setClosed] = useState(() => localStorage.getItem(storageKey) === '1');
+  const [dismissed, setDismissed] = useState(() => new Set(localStorage.getItem(storageKey)?.split('\n')));
+  const cardIds = activityRows.length ? activityRows.map(row => row.id) : [contextId];
+  const closed = dismissed.has('1') || cardIds.every(id => dismissed.has(id));
   const dock = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -174,7 +176,10 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
         {goal && <button className={styles.iconButton} type="button" aria-label="补充目标" title="补充目标"
           onClick={() => navigate(goal.id, intervene)}><Icon name="chat-external-link" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>}
         <button className={styles.iconButton} type="button" aria-label="隐藏本次进度" title="隐藏本次进度" onClick={() => {
-          panel.current?.hidePopover(); setClosed(true); localStorage.setItem(storageKey, '1');
+          panel.current?.hidePopover();
+          const hidden = new Set([...dismissed, ...cardIds]);
+          setDismissed(hidden);
+          localStorage.setItem(storageKey, [...hidden].join('\n'));
         }}><Icon name="chat-close" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>
       </header>
       {unavailable && <p className={styles.syncStatus} role="status">显示上次确认的进度 <button type="button" onClick={refresh}>重新核对</button></p>}

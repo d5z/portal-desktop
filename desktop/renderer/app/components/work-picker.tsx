@@ -242,7 +242,8 @@ export function WorkFieldPicker<Value extends string>({ label, value, options, o
 
   return <>
     <button ref={trigger} type="button" className={className} title={label + ' · ' + current} aria-label={label}
-      aria-haspopup="dialog" aria-expanded={open} data-value={value} popoverTarget={id} disabled={disabled} onClick={onClick}>
+      aria-haspopup="dialog" aria-expanded={open} aria-busy={busy || undefined} aria-disabled={busy || undefined}
+      data-value={value} popoverTarget={id} disabled={disabled} onClick={busy ? event => event.preventDefault() : onClick}>
       {children}<span>{current}</span>{!compact && <WorkIcon name="chevron-down" width="12" height="12" />}
     </button>
     <WorkPopover id={id} label={'选择' + label} width={width ?? 240} placement={placement} onOpenChange={visible => {

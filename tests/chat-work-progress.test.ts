@@ -36,3 +36,12 @@ it('shows one row for an executing task with an Ask and ignores questions on clo
     { id: 'work_uncertain', signal: 'unknown' },
   ]);
 });
+
+it('keeps the independent thread visible during a follow-up and hides it after completion', () => {
+  const root = session('sub_root', { status: 'done', brief: '清点文档' });
+  const followup = session('sub_next', { parentTaskId: root.id, createdAt: 3 });
+  expect(workProgressRows(undefined, [followup, root], 'one')).toMatchObject([
+    { id: root.id, title: root.brief, sessionId: followup.id, signal: 'running' },
+  ]);
+  expect(workProgressRows(undefined, [root, { ...followup, status: 'done' }], 'one')).toEqual([]);
+});

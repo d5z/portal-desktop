@@ -67,3 +67,11 @@ it('keeps unmatched parents out of results and changes visible rows without muta
   expect([...partial.depths!.values()]).toEqual([0, 1]);
   expect(ids(rows)).toEqual(['grandchild','cancelled','child','parent']);
 });
+
+it('orders creation timestamps chronologically and preserves labels starting with @', () => {
+  const rows = [row('new', { createdAt: 2 }), row('old', { labels: ['@联验'] })];
+  expect(ids(orderTaskView(rows, 'created', 'asc'))).toEqual(['old', 'new']);
+  expect(ids(orderTaskView(rows, 'created', 'desc'))).toEqual(['new', 'old']);
+  const grouped = taskGroups(rows, 'labels', projects, taskFilterOptions(rows, projects, ''), '', {}, defaultTaskDisplay);
+  expect(ids(grouped.find(group => group.id === '@联验')!.rows)).toEqual(['old']);
+});

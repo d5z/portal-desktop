@@ -221,7 +221,7 @@ export interface WorkItem extends WorkItemFields {
   launches?: WorkLaunch[];
   runGroups?: WorkRunGroup[];
   activeRun?: { taskId: string; submittedAt?: number };
-  handoff?: WorkRule & { kind: 'review'; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
+  handoff?: WorkRule & { kind: 'review'; requireHumanAcceptance?: boolean; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
   projectHandoffDisabled?: boolean;
   workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
     callback?: { delivered: boolean; error?: string; retryAt?: number } };

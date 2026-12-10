@@ -296,7 +296,8 @@ export function ChatView({
   const inferredPushes = isMainChat && state.currentScene.sceneId
     ? inferredPushMessages(timelineItems, state.currentScene.sceneId) : undefined;
   const planReceipts = submittedPlanReceipts(timelineItems, state.mainSceneId || state.currentScene.sceneId);
-  const workRows = workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId);
+  const workRows = useMemo(() => workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId),
+    [progress, state.sceneTasks, state.currentScene.sceneId]);
   const workContext = progress?.records.length || progress?.targets.length || workRows.length
     ? currentWorkContext(progress ?? { records: [], targets: [] }, state.items, state.currentScene.sceneId)
     : undefined;
@@ -363,7 +364,7 @@ export function ChatView({
     if (editingQueued && !queuedMessages.includes(editingQueued.item)) endQueueEdit(editingQueued.item);
   }, [editingQueued, queuedMessages, endQueueEdit]);
   const historyEndpoint = useMemo(() => new URLSearchParams(location.search).get('history_scope') || '', []);
-  const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, contextual ? workContext?.id : 'active']);
+  const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, contextual ? workContext?.id : 'activity']);
   const historyStorageScope = new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint || location.origin;
   const surfaceTimeline = useRef(new SurfaceTimeline());
   const surfaceScope = (sceneId?: string) => JSON.stringify([historyStorageScope, state.soul.being_id || state.name, sceneId || 'global']);

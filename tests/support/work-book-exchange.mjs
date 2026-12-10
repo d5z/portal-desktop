@@ -247,15 +247,15 @@ export async function runBookExchange({
     reviewDetail.getByRole('heading', { name: new RegExp('^' + name) }).boundingBox()));
   assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
   await routingToggle.click();
-  const verdictField = checks.getByLabel('核对结论');
-  const evidenceField = checks.getByLabel('核对依据');
-  assert(Math.abs((await verdictField.boundingBox()).y - (await evidenceField.boundingBox()).y) <= 1);
+  const fieldPositions = () => form.evaluate(el => [el.querySelector('select'), el.querySelector('textarea')]
+    .map(field => field.getBoundingClientRect().toJSON()));
+  const [wideVerdict, wideEvidence] = await fieldPositions();
+  assert(Math.abs(wideVerdict.y - wideEvidence.y) <= 1);
   await panel.evaluate(el => { el.scrollTop = 0; });
   await panel.screenshot({path:path.join(folder,'任务详情与验收.png'), animations:'disabled'});
   await page.setViewportSize({width:390, height:844});
   await page.waitForFunction(el => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1, await form.elementHandle());
-  const verdictBox = await verdictField.boundingBox();
-  const evidenceBox = await evidenceField.boundingBox();
+  const [verdictBox, evidenceBox] = await fieldPositions();
   assert(evidenceBox.y >= verdictBox.y + verdictBox.height);
   assert(Math.abs(evidenceBox.x - verdictBox.x) <= 1);
   assert(await form.evaluate(el => el.scrollWidth <= el.clientWidth));

@@ -49,7 +49,7 @@ export type TaskTextField = 'title' | 'description';
 type TaskTextDraft = { value: string; original: string; version: number; editing: boolean };
 export type TaskRequirementsDraft = { version: number; goal: string; specification: string; acceptanceCriteria: string[] };
 export type TaskDetailSection = 'task-workflow' | 'task-activity' | 'task-versions';
-type WorkAutomationDraft = { executor: string; instruction: string; trigger: WorkWakeupTrigger['kind']; dependency: string; at: string };
+type WorkAutomationDraft = { requireHumanAcceptance?: boolean; executor: string; instruction: string; trigger: WorkWakeupTrigger['kind']; dependency: string; at: string };
 
 const emptyArtifactFilters = { query: '', task: '', project: '', session: '', extension: '', days: 0 };
 
@@ -645,14 +645,16 @@ export class WorkModel extends Store {
   }
   async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
-    const draftKey = this.itemEditor?.draftKey;
-    const originGoal = !id && this.itemEditor?.originGoal;
+    const editor = this.itemEditor;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
-      if (draftKey) this.storeItemDraft(draftKey);
-      this.itemEditor = undefined;
+      if (editor?.draftKey) this.storeItemDraft(editor.draftKey);
       await this.refresh();
-      if (originGoal && endpoint === this.endpoint) this.openGoals(originGoal);
+      if (endpoint === this.endpoint && this.itemEditor === editor) {
+        this.itemEditor = undefined;
+        if (!id && editor?.originGoal) this.openGoals(editor.originGoal);
+        else this.changed();
+      }
     }
     return item;
   }

@@ -1224,14 +1224,16 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(workflowCallbacks.at(-1)).toMatchObject({status:'timeout', scene_id:'scene', workflow:{work_id:unsuccessful.id}});
     expect((await retry.snapshot()).items?.find(item => item.id === unsuccessful.id)?.stage).toBe('blocked');
 
-    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked']]) {
+    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked'], ['WORK_REVIEW_PASS', 'review']]) {
       const task = await reviewCommand('create', { ...fields, title: verdict, executor: 'internal' });
+      if (stage === 'review') await reviewCommand('automate', { item_id: task.id, scene_id: 'scene',
+        handoff: { executor: 'codex', instruction: '核实文件', requireHumanAcceptance: true } });
       await retry.context('run ' + JSON.stringify({ item_id: task.id }), undefined, 'scene');
       const work = submitted.at(-1)!;
       Object.assign(work, { status: 'done', endedAt: Date.now() });
       await retry.collectResults();
       const review = submitted.at(-1)!;
-      expect(review.brief).toContain('WORK_REVIEW_PASS ' + work.id);
+      expect(review.brief).toContain(stage === 'review' ? '保留待审核供用户验收' : 'WORK_REVIEW_PASS ' + work.id);
       verdicts.set(review.id, verdict + ' ' + work.id);
       review.status = 'done';
       bridge.invalidate();
@@ -1240,6 +1242,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       expect(result?.stage).toBe(stage);
       expect(result?.executions?.filter(run => run.deliveryVersion)).toHaveLength(1);
       if (stage === 'done') expect(result?.acceptedDeliveryVersion).toBe(1);
+      else if (stage === 'review') expect(result?.acceptedResultId).toBeUndefined();
       else {
         const request = (body?: object) => retry.handle(new Request('beings://desktop/api/work/blockers', {
           method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),

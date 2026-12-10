@@ -272,4 +272,13 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await waiting.locator('article[data-task-id="' + hidden.id + '"]').getByRole('button', { name: '答复问题' }).waitFor();
   assert(await more.isHidden());
   console.log('PASS 普通任务折叠、展开和收起，待处理项始终可见');
+  await progress.getByRole('button', { name: '隐藏本次进度' }).click();
+  await dock.waitFor({ state: 'hidden' });
+  await page.reload();
+  await input.waitFor();
+  await dock.waitFor({ state: 'hidden' });
+  const next = await callWork('create', { title: '核对新到的申请', stage: 'blocked' });
+  await toggle.click();
+  await entryFor(next).getByRole('button', { name: '在事项中打开「核对新到的申请」' }).waitFor();
+  console.log('PASS 隐藏已有任务后，新任务仍会显示进度');
 }

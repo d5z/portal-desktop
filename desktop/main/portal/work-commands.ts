@@ -99,7 +99,7 @@ const workCliGroups = {
     artifact: ['artifact --input', '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。'],
     ask: ['ask --input', '记录需要用户决定的问题，可提供选项。'],
     answer: ['answer --input', '按用户已给的决定记录答复，或暂缓、重开该问题。'],
-    automate: ['automate --input', '设置或清除一次性审核交接或唤醒规则，适合有前置任务的工作。'],
+    automate: ['automate --input', '设置或清除审核交接或一次性唤醒。执行器复核后留给人验收时，handoff 传 executor、instruction 和 requireHumanAcceptance:true。'],
     delete: ['delete --input', '删除指定任务，按当前客户端权限处理。'],
   } },
   run: { description: '查看可用执行器，在任务上派发、续跑及读取运行日志。', actions: {

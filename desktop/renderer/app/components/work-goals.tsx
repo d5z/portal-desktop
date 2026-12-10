@@ -283,6 +283,7 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
   const visible = !!editor && work.panel === 'goals' && (!work.goalId || editor.id === work.goalId) && !work.importing;
   const creating = !editor?.id;
   const title = creating ? '新建目标' : '编辑目标';
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => {
@@ -297,7 +298,8 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editor || busy) return;
+    if (!editor || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError('');
     try {
@@ -306,6 +308,7 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };

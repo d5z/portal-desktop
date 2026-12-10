@@ -437,7 +437,7 @@ export class WorkNetwork {
         worker.planVersion === (item.planHistory?.at(-1)?.version || 1)) {
       const project = (await this.projects.list(endpoint)).find(row => row.id === item.projectId);
       const goal = data.goals?.find(row => row.id === project?.goalId);
-      if (worker.goalRevision?.goalId === project?.goalId && worker.goalRevision?.version === goal?.version) {
+      if (!item.handoff.requireHumanAcceptance && worker.goalRevision?.goalId === project?.goalId && worker.goalRevision?.version === goal?.version) {
         const verdict = result.summary.trim().split('\n').at(-1)?.trim();
         if (verdict === 'WORK_REVIEW_PASS ' + worker.resultId && !worker.reviews?.some(check => check.verdict !== 'pass')) stage = 'done';
         if (verdict === 'WORK_REVIEW_REVISE ' + worker.resultId) stage = 'blocked';
@@ -847,7 +847,16 @@ export class WorkNetwork {
         throw new AgentError('请选择执行器并填写本轮指令。', 400);
       return { id: randomUUID(), executor: rule.executor, instruction: rule.instruction.trim(), sceneId, status: 'armed' } satisfies WorkRule;
     };
-    const handoff = body.handoff == null ? body.handoff : { ...validate(body.handoff, true), kind: 'review' as const };
+    let handoff: WorkItem['handoff'];
+    if (body.handoff != null) {
+      const rule = validate(body.handoff, true);
+      const { requireHumanAcceptance } = body.handoff as { requireHumanAcceptance?: unknown };
+      if (requireHumanAcceptance !== undefined && typeof requireHumanAcceptance !== 'boolean')
+        throw new AgentError('请选择是否保留人工验收。', 400);
+      if (requireHumanAcceptance && rule.executor === 'being')
+        throw new AgentError('人工验收前的复核请选择独立执行器。', 400);
+      handoff = { ...rule, kind: 'review', ...(requireHumanAcceptance && { requireHumanAcceptance }) };
+    }
     let wakeup: WorkItem['wakeup'];
     if (body.wakeup != null) {
       const trigger = body.wakeup as Partial<WorkWakeupTrigger> & { enabled?: boolean };
@@ -1646,7 +1655,9 @@ export class WorkNetwork {
           current.description.slice(0, 1300),
           requirements,
           automatic.context,
-          reviewTarget && `本轮审核交付 v${reviewTarget.deliveryVersion}。逐项核实标准并给出证据。全部必选项通过时，最后单独一行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；缺少人工确认或证据不足时说明待确认项，保留待审核。`,
+          reviewTarget && (current.handoff?.requireHumanAcceptance
+            ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
+            : `本轮审核交付 v${reviewTarget.deliveryVersion}。逐项核实标准并给出证据。全部必选项通过时，最后单独一行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；缺少人工确认或证据不足时说明待确认项，保留待审核。`),
         ].filter(Boolean).join('\n\n');
       }
       const previousDirectory = data.results.find(result => result.id === reviewTarget?.resultId)?.workdir
