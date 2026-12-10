@@ -35,6 +35,11 @@ export async function runWorkTaskViews({ page }) {
   await refresh();
   await navigate(project.id);
   await page.getByText('暂无任务', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 520, height: 900 });
+  await page.getByRole('button', { name: '更多事项操作', exact: true }).click();
+  await page.getByRole('dialog', { name: '更多事项操作' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
   await toolbar.getByRole('button', { name: '手动新建任务' }).click();
   assert(await create.getByRole('button', { name: '创建任务' }).isDisabled());
   const stage = create.getByRole('button', { name: '状态', exact: true });
