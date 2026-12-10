@@ -2135,7 +2135,8 @@ workTest: try {
   assert.equal(await editor.getByRole('button',{name:'创建任务',exact:true}).isEnabled(),false);
   await editor.getByLabel('标题',{exact:true}).fill('待办验收');
   await editor.getByLabel('描述',{exact:true}).fill('保存第一步，稍后启动。');
-  await editor.getByLabel('优先级',{exact:true}).selectOption('high');
+  await editor.getByRole('button',{name:'优先级',exact:true}).click();
+  await page.getByRole('dialog',{name:'选择优先级'}).locator('[role="option"][data-value="high"]').click();
   await editor.getByRole('button',{name:'暂存草稿'}).click();
   await editor.waitFor({state:'hidden'});
   await openAllTasks();
@@ -2147,8 +2148,9 @@ workTest: try {
   await newItem();
   assert.equal(await taskTitle.inputValue(),'待办验收');
   assert.equal(await editor.getByLabel('描述',{exact:true}).inputValue(),'保存第一步，稍后启动。');
-  assert.equal(await editor.getByLabel('优先级',{exact:true}).inputValue(),'high');
+  assert.equal(await editor.getByRole('button',{name:'优先级',exact:true}).getAttribute('data-value'),'high');
   assert(await taskTitle.evaluate(el=>!el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}))));
+  await extraProperties.click();
   for (const [executor,label,url] of [
     ['codex','Codex Fixture','beings://codex/model/list'],
     ['deepseek','DeepSeek Fixture','beings://deepseek/api/session/modelCatalog'],
