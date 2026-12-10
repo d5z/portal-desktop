@@ -2,10 +2,21 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { BackgroundPortal, launchAgent, unixRunner, windowsRunner, type Command } from '../desktop/main/portal/background';
+import { BackgroundPortal, command, launchAgent, unixRunner, windowsPowerShellScript, windowsRunner, type Command } from '../desktop/main/portal/background';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { Settings } from '../desktop/shared/types';
 const dirs: string[] = [];
+it.skipIf(process.platform !== 'win32')('retains native PowerShell failure identifiers and the affected path', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'portal-command-error-')); dirs.push(root);
+  const file = path.join(root, 'missing-file');
+  const script = windowsPowerShellScript(`Get-Item -LiteralPath '${file.replaceAll("'", "''")}'`);
+  const error = await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+    Buffer.from(script, 'utf16le').toString('base64')]).catch(failure => failure);
+  expect(error).toMatchObject({ exitCode: 1, path: expect.stringMatching(/powershell\.exe$/i) });
+  expect(error.message).toContain('command=Get-Item errorId=PathNotFound');
+  expect(error.message).toMatch(/hresult=0x[\da-f]{8}/i);
+  expect(error.message).toContain(file);
+});
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'beings-background-')); dirs.push(root);

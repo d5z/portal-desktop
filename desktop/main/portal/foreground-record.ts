@@ -1,4 +1,5 @@
-import { renameSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { renameFileSync as renameSync } from './file-operations';
 import path from 'node:path';
 
 /** No credentials: birth bounds bind the record to its process, and the nonce

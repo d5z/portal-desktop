@@ -1,5 +1,6 @@
 import { app, dialog, net, type BrowserWindow } from 'electron';
-import { access, readFile, rm } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import { removeFile as rm } from './file-operations';
 import path from 'node:path';
 import type { SaveSettings } from '../../shared/types';
 import { BackgroundPoll } from '../app/background-poll';
@@ -10,7 +11,8 @@ import { SettingsStore } from '../app/settings';
 import { ChatProxy } from '../chat/proxy';
 import { verifyBeingConnection } from '../chat/ready';
 import { ClientInstall } from '../updates/client-install';
-import { loadRuntimeBundle, RuntimeRollbackError, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
+import { loadRuntimeBundle, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
+import { PortalRuntimeError } from '../../shared/errors';
 import { atomic, BackgroundPortal } from './background';
 import { ExternalPortalObserver } from './external';
 import { OrphanPortalRecovery } from './orphan';
@@ -139,7 +141,8 @@ export async function createPortalController(options: {
         await new RuntimeUpdater(directory, background).waitReady(background.installedService!);
       } catch (error) {
         // A failed readiness check must not leave a retrying guardian behind.
-        await background.disable();
+        try { await background.disable(); }
+        catch (stopError) { throw new AggregateError([error, stopError], '后台 Portal 启动失败，且未能停用后台服务。'); }
         throw error;
       }
       await publishBackground();
@@ -309,18 +312,24 @@ export async function createPortalController(options: {
     }
   });
   async function restoreStartup(intent: 'manual' | 'automatic' = 'automatic') {
+    const updater = new RuntimeUpdater(directory, background);
+    let title = 'Portal 恢复检查未完成';
+    let stage = '读取安装与升级恢复记录';
+    let targetPortalVersion: string | undefined;
+    let fromClientVersion = installIntent?.from;
     try {
       // Local rollback must not depend on network availability or takeover holds.
       const recovered = await recoverRuntime();
+      fromClientVersion = installIntent?.from;
       if (!store.connection) {
         if (installIntent) {
+          stage = '清除安装交接记录';
           await finishClientInstall();
           runtimeUpdate = { phase: 'current', message: '客户端已安装；连接配置完成后使用客户端 Portal。' };
         }
         return;
       }
       const connection = store.connection;
-      const updater = new RuntimeUpdater(directory, background);
       const resumeInstalledRuntime = async () => {
         if (!installIntent) return;
         await clientInstall.resume(installIntent, async () => {
@@ -338,6 +347,7 @@ export async function createPortalController(options: {
         installIntent = null;
       };
       if (recovered && background.installedService) {
+        stage = '恢复旧服务的启动方式';
         await resumeInstalledRuntime();
         await takeover.clearRuntimeFailure(connection);
         recoveryBlocked = false;
@@ -356,43 +366,71 @@ export async function createPortalController(options: {
         // Retain the install intent; it can be resumed or superseded offline.
         return;
       }
+      title = installIntent ? 'Portal 更新未完成' : '本地 Portal 启动未完成';
+      stage = '检查旧实例与服务接管记录';
       await takeover.run(connection, intent, async replacing => {
-        if (replacing) { await startClientPortal(true); if (installIntent) await finishClientInstall(); return; }
+        if (replacing) {
+          stage = '接管并启动本地 Portal';
+          await startClientPortal(true);
+          if (installIntent) { stage = '清除安装交接记录'; await finishClientInstall(); }
+          stage = '结束服务接管';
+          return;
+        }
         if (isPackagedClient()) {
+          stage = '校验客户端附带的 Portal';
           const { bundle, binary: bundledBinary } = await loadRuntimeBundle(process.resourcesPath);
+          targetPortalVersion = bundle.portalVersion;
           try { runtimeUpdate = await updater.sync(bundledBinary, bundle, store.settings, connection, installIntent); }
           catch (error) {
-            if (error instanceof RuntimeRollbackError) await resumeInstalledRuntime();
+            stage = updater.step || '同步客户端运行时';
+            if (installIntent || updater.switchingRuntime) title = 'Portal 更新未完成';
+            if (error instanceof PortalRuntimeError && error.reason === 'registration-restored' && installIntent) {
+              try { await resumeInstalledRuntime(); }
+              catch (resumeError) { throw new PortalRuntimeError('resume-failed', { cause: new AggregateError([error, resumeError]) }); }
+            }
             throw error;
           }
           if (runtimeUpdate.phase !== 'skipped') {
             if (runtimeUpdate.phase === 'current' || runtimeUpdate.phase === 'updated') {
               const service = background.installedService!;
+              stage = '保存 Portal 配置路径';
               await store.save({ ...store.settings, portalConfigPath: service.configPath, workspace: service.cwd || store.settings.workspace });
+              stage = '按配置启动本地 Portal';
               await startClientPortal(false);
-              if (installIntent) await finishClientInstall();
+              if (installIntent) { stage = '清除安装交接记录'; await finishClientInstall(); }
             }
+            stage = '发布服务状态并结束接管';
             await publishCurrentPortal();
             // The replacement follows the existing background/foreground preference.
             return;
           }
+          stage = '保存客户端引擎路径';
           await store.save({ ...store.settings, portalBinary: bundledBinary });
           runtimeUpdate = { phase: 'current', message: '已选择随客户端附带的 Portal，下次启动按原配置运行。', portalVersion: bundle.portalVersion };
         }
         // Opening the client starts its Portal. Login startup and keeping it
         // alive after the client exits are separate preferences.
+        stage = '按配置启动本地 Portal';
         await startClientPortal(false);
-        if (installIntent) await finishClientInstall();
+        if (installIntent) { stage = '清除安装交接记录'; await finishClientInstall(); }
+        stage = '结束服务接管';
       });
+      stage = '发布本地 Portal 状态';
       await publishCurrentPortal();
     } catch (error) {
       recoveryBlocked = await access(path.join(directory, 'runtime-update.json')).then(() => true, () => false);
-      const message = errorLog.report('portal-startup', error, 'Portal 启动未完成，请查看日志后重试。');
+      const message = errorLog.report('portal-startup', error, title + '，请查看日志后重试。', {
+        title, stage, intent, clientVersion: app.getVersion(), fromClientVersion, targetPortalVersion,
+        configuredBinary: store.settings.portalBinary, configuredWorkspace: store.settings.workspace,
+        configPath: store.settings.portalConfigPath,
+        service: background.installedService?.label, serviceRoot: background.installedService?.root,
+        lastPortalPhase: portal.state.phase, recoveryBlocked,
+      });
       runtimeUpdate = { phase: 'error', message };
       portal.state = { phase: 'error', message, logs: [] };
       portal.emit('state', portal.state);
       const window = getWindow();
-      if (!isQuitting() && window) void dialog.showMessageBox(window, { type: 'warning', title: 'Portal 更新未完成', message: runtimeUpdate.message, buttons: ['知道了'] });
+      if (!isQuitting() && window) void dialog.showMessageBox(window, { type: 'warning', title, message, buttons: ['知道了'] });
     }
   }
   const shutdown = async (target: string, handoff?: () => Promise<void>) => {

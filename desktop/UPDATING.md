@@ -45,6 +45,8 @@ macOS 更新流程读取 GitHub `releases/latest`，使用 `vX.Y.Z` 正式 tag �
 
 这里只升级引擎与其守护；不自动升级第三方 Kits、npm/Python、系统组件或改写 Portal 配置。恢复日志用于 Portal 恢复，不替代客户端安装包回退。当前没有破坏性配置迁移；未来新增不兼容配置需单独设计迁移及回退。
 
+Windows 上排查 Portal 启动、升级或恢复期间的文件操作失败时，在客户端日志目录的 `client-errors.log` 中搜索 `[windows-file-operation]`。`operation` 标明删除、重命名或移动，`path` 是失败操作的路径，重命名和移动还包含目标路径 `dest`。`win32Api`、`win32Code` 和 `win32Message` 记录失败调用及 Windows 返回的错误码和本机语言的系统说明。递归删除遇到被占用的文件时，记录对应子文件。若移动整个目录失败，Windows 提供的是参与移动的目录路径；共享冲突码本身无法识别持有句柄的进程。
+
 ## 发布维护
 
 - `npm version X.Y.Z --no-git-tag-version` 同步客户端与 lockfile 版本。

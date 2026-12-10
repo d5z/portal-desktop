@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { readFile, rm } from 'node:fs/promises';
+import { removeFile as rm } from '../portal/file-operations';
+import { readPortalJson } from '../portal/read-json';
 import { atomic, BackgroundPortal, type Service } from '../portal/background';
 import type { Connection } from '../chat/connection';
 
@@ -16,10 +17,11 @@ export class ClientInstall {
   }
   async read(): Promise<InstallIntent | null> {
     let value: InstallIntent;
-    try { value = JSON.parse(await readFile(this.file, 'utf8')); }
+    const invalid = '客户端安装恢复记录无效。';
+    try { value = await readPortalJson<InstallIntent>(this.file, invalid); }
     catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
     if (value.schema !== 1 || !/^\d+\.\d+\.\d+$/.test(value.from) || !/^\d+\.\d+\.\d+$/.test(value.target) ||
-      !Array.isArray(value.services) || value.services.some(s => !s.service || !path.isAbsolute(s.service.root) || s.service.label !== this.background.label)) throw new Error('客户端安装恢复记录无效。');
+      !Array.isArray(value.services) || value.services.some(s => !s.service || !path.isAbsolute(s.service.root) || s.service.label !== this.background.label)) throw Object.assign(new Error(invalid), { path: this.file });
     return value;
   }
   async prepare(from: string, target: string, _connection: Connection | null, foreground: boolean) {

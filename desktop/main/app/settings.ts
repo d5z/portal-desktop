@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile, rename, stat, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { renameFile as rename, removeFile as rm } from '../portal/file-operations';
 import path from 'node:path';
 import os from 'node:os';
 import { createHmac } from 'node:crypto';

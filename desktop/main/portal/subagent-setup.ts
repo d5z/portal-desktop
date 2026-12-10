@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { writeFile, mkdir, readFile, rename, chmod } from 'node:fs/promises';
+import { writeFile, mkdir, readFile, chmod } from 'node:fs/promises';
+import { renameFile as rename } from './file-operations';
 import path from 'node:path';
 import type { Settings, SubagentSetup, SubagentConfig } from '../../shared/types';
 import { portalConfig } from './supervisor';

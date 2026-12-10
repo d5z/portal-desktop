@@ -1,16 +1,17 @@
 import { spawn } from 'node:child_process';
-import { access, chmod, copyFile, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, open, readFile } from 'node:fs/promises';
+import { renameFile as rename, removeFile as rm } from './file-operations';
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { redact, type Connection } from '../chat/connection';
+import { redact, redactLog, type Connection } from '../chat/connection';
 import { portalArguments, portalConfig } from './supervisor';
 import { readPortalSample, readPortalReady, portalSampleState } from './status';
 import type { BackgroundState, PortalState, Settings } from '../../shared/types';
 import { permissionMode } from '../../shared/security';
 import { windowsEnvironment, windowsExecutable, windowsSandboxCancellation } from './windows';
-import { ensurePortalRuntime, portalRuntimeId } from './task-runtime';
+import { ensurePortalRuntime, isRuntimeId, portalRuntimeDirectory, portalRuntimeId } from './task-runtime';
 import { windowsLogCopy } from './windows-log-copy';
 
 // No shell interpolation or credentials in command arguments. Windows DPAPI input uses stdin.
@@ -26,7 +27,8 @@ export const command: Command = (file, args, input, timeoutMs = 30_000) => new P
   child.stdout.on('data', data => { stdout = (stdout + data).slice(-256_000); });
   child.stderr.on('data', data => { stderr = (stderr + data).slice(-8000); });
   child.on('error', error => { clearTimeout(timer); reject(error); });
-  child.on('close', code => { clearTimeout(timer); code === 0 ? resolve(stdout) : reject(new Error(`${path.basename(file)} (${code}): ${redact(stderr)}`)); });
+  child.on('close', code => { clearTimeout(timer); code === 0 ? resolve(stdout) : reject(Object.assign(
+    new Error(`${path.basename(file)} (${code}): ${redact(stderr)}`), { path: child.spawnfile, exitCode: code })); });
   child.stdin.on('error', () => {}); child.stdin.end(input);
 });
 const sh = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -46,7 +48,14 @@ function Find-PortalTask([string]$name) {
   }
 }
 try { $ErrorActionPreference='Stop'; ${script} }
-catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  [Console]::Error.WriteLine(('command={0} errorId={1} hresult=0x{2:X8}' -f $_.InvocationInfo.MyCommand.Name, $_.FullyQualifiedErrorId, $_.Exception.HResult))
+  if ($null -ne $_.Exception.NativeErrorCode) { [Console]::Error.WriteLine(('nativeErrorCode={0}' -f $_.Exception.NativeErrorCode)) }
+  if ($_.TargetObject -is [IO.FileSystemInfo]) { [Console]::Error.WriteLine(('path={0}' -f $_.TargetObject.FullName)) }
+  elseif ($_.TargetObject -is [string] -and [IO.Path]::IsPathRooted($_.TargetObject)) { [Console]::Error.WriteLine(('path={0}' -f $_.TargetObject)) }
+  exit 1
+}
 # A deliberately ignored missing PID file can leave $? false. Successful
 # cleanup must not become an unexplained exit 1 under -EncodedCommand.
 exit 0
@@ -218,15 +227,26 @@ export async function atomic(file: string, contents: string) {
     try { await parent.sync(); } finally { await parent.close(); }
   }
 }
-async function tail(file: string) {
+async function tail(file: string, completeLines = false) {
   try {
     const handle = await open(file, 'r');
-    try { const { size } = await handle.stat(); const data = Buffer.alloc(Math.min(size, 64_000)); await handle.read(data, 0, data.length, Math.max(0, size - data.length)); return data.toString(); }
+    try {
+      const { size } = await handle.stat();
+      const data = Buffer.alloc(Math.min(size, 64_000));
+      const { bytesRead } = await handle.read(data, 0, data.length, size - data.length);
+      const output = data.toString('utf8', 0, bytesRead);
+      if (!completeLines || size <= data.length) return output;
+      // An incomplete first line could start halfway through a credential field.
+      const newline = output.indexOf('\n');
+      return newline < 0 ? '' : output.slice(newline + 1);
+    }
     finally { await handle.close(); }
   } catch { return ''; }
 }
 
 export class BackgroundPortal {
+  onCandidateDiagnostics?: (root: string, logs: Record<string, string>) => void;
+  onCleanupError: (target: string, outcome: string, error: unknown) => void = (target, outcome, error) => console.warn(outcome, target, error);
   private service: Service | null = null;
   private connection: Connection | null = null;
   private launcherSource?: string;
@@ -240,6 +260,38 @@ export class BackgroundPortal {
       message: ['darwin', 'win32'].includes(platform) ? '未启用后台服务' : '此版本的后台服务支持 macOS 和 Windows' };
   }
   private get domain() { return `gui/${process.getuid?.() ?? 0}`; }
+  async removeRetiredDirectory(target: string, outcome: string) {
+    await rm(target, { recursive: true, force: true }).catch(error => this.onCleanupError(target, outcome, error));
+  }
+  async cleanPreviousRuntime(previous: Service, current: Service, outcome: string) {
+    if (path.relative(previous.root, current.root) !== '' && path.relative(path.dirname(path.resolve(previous.root)), this.runtimeDirectory) === '') {
+      const oldRoot = await lstat(previous.root).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') this.onCleanupError(previous.root, outcome, error);
+        return null;
+      });
+      if (oldRoot?.isDirectory()) await this.removeRetiredDirectory(path.join(previous.root, 'portal-runtime'), outcome);
+      else if (oldRoot) this.onCleanupError(previous.root, outcome, new Error('旧服务路径不是普通目录，已跳过清理。'));
+    }
+    if (previous.runtimeId && previous.runtimeId !== current.runtimeId) {
+      if (!isRuntimeId(previous.runtimeId)) {
+        this.onCleanupError(path.join(this.directory, 'portal-service.json'), outcome, new Error('旧服务记录中的运行时 ID 无效，已跳过清理。'));
+        return;
+      }
+      await this.removeRetiredDirectory(path.join(portalRuntimeDirectory(this.directory), previous.runtimeId), outcome);
+    }
+  }
+  async recordCandidateDiagnostics(root: string) {
+    if (!this.onCandidateDiagnostics) return;
+    const logs: Record<string, string> = {};
+    const secrets = this.connection ? [this.connection.token, this.connection.relaySecret] : [];
+    for (const name of ['supervisor.log', 'portal.err.log', 'supervisor.err.log'].flatMap(file => [file, file + '.previous'])) {
+      const file = path.join(root, name);
+      if (!(await lstat(file).catch(() => null))?.isFile()) continue;
+      const output = await tail(file, true);
+      if (output) logs[name] = redactLog(output, secrets).slice(-4000);
+    }
+    this.onCandidateDiagnostics(root, logs);
+  }
   async observe() {
     // An observation must not overwrite live state while start/stop changes it.
     const observer = new BackgroundPortal(this.directory, this.run, this.platform, this.home);
@@ -403,11 +455,6 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
       await this.refresh();
       // Persist ownership only after registration succeeds. Stable runtime survives app moves/updates.
       await atomic(path.join(this.directory, 'portal-service.json'), JSON.stringify(service));
-      if (previous && previous.root !== service.root) await rm(path.join(previous.root, 'portal-runtime'), { recursive: true, force: true });
-      if (previous?.runtimeId && previous.runtimeId !== service.runtimeId) {
-        await rm(path.join(this.directory, 'portal-runtimes', previous.runtimeId), { recursive: true, force: true });
-      }
-      return this.state;
     } catch (error) {
       if (registrationChanged) {
         await this.unload(service).catch(() => {});
@@ -420,9 +467,11 @@ if ([string]$t.State -eq 'Running' -and (Test-Path -LiteralPath $pidFile)) {
       this.service = previous;
       if (previous) await this.refresh();
       else this.state = { supported: true, installed: false, enabled: false, running: false, existing: false, message: '后台服务安装失败，请重试' };
-      await rm(root, { recursive: true, force: true });
+      await this.removeRetiredDirectory(root, '后台服务登记失败，清理候选目录失败');
       throw error;
     }
+    if (previous) await this.cleanPreviousRuntime(previous, service, '后台服务登记已保存，清理旧运行时失败');
+    return this.state;
   }
   async registerWindows(service: Service) {
     const launcher = path.join(service.root, 'portal-background-v1.exe');
