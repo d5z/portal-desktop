@@ -133,10 +133,14 @@
   border-radius: var(--radius-compact);
 }
 
-.properties:not([data-compact]) :is(
-  [data-work-property='projectId'], [data-work-property='parentId'],
-  [data-work-property='goals'], [data-work-property='goalId'], [data-work-property='tasks']
-) {
+.properties:not([data-compact])
+  :is(
+    [data-work-property='projectId'],
+    [data-work-property='parentId'],
+    [data-work-property='goals'],
+    [data-work-property='goalId'],
+    [data-work-property='tasks']
+  ) {
   font-size: var(--font-sm);
   font-weight: 500;
   line-height: 20px;

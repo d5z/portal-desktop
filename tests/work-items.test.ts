@@ -295,7 +295,6 @@ it('archives a result when its task starts and finishes during a ledger read', a
   });
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), fetcher);
   network.sceneIds = () => ['scene'];
-  network.workspace = () => directory;
   network.permissionMode = () => 'full-access';
   network.readTasks = async () => {
     if (blockLedger) {
@@ -333,7 +332,6 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   const receipt = { content: [{ type: 'text', text: JSON.stringify({ task_id: 'sub_retry', status: 'running' }) }] };
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async () => Response.json(receipt), directory);
   network.sceneIds = () => ['scene'];
-  network.workspace = () => directory;
   network.permissionMode = () => 'full-access';
   network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
   const command = async (args: string) => JSON.parse(await network.context(args, undefined, 'scene'));
@@ -1263,7 +1261,6 @@ it('queues budget and launch failures for the active Being, retries with a note,
   const tasks: SceneTask[] = [];
   network.readTasks = async () => ({ endpoint, tasks, subagentReady: available });
   network.sceneIds = () => ['scene'];
-  network.workspace = () => directory;
   network.permissionMode = () => 'full-access';
   const signal = vi.fn();
   network.onBlockersChanged = signal;
