@@ -1,4 +1,5 @@
 import type { WorkDeliveryFile, WorkGoal, WorkItem, WorkResult, WorkStage } from './work';
+import { agvExecutor } from './work-executor';
 
 // The confirmation is editable in the composer. Archive the submitted text so
 // Work reflects the user's final wording, including custom answers and omissions.
@@ -33,6 +34,8 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   execution?: { branch?: string; runId?: string; reviewer?: string; reviewing: boolean };
   description?: string;
   criteria?: string[];
+  currentPlanVersion?: number;
+  deliveryPlanVersion?: number;
   unresolvedChecks?: number;
   decision?: string;
   questions?: WorkItem['questions'];
@@ -89,11 +92,12 @@ export const workPlanningInstructions = [
   '多个可独立跟进的交付共同达成一个结果时用 kind=goal：summary 写可验证的预期成果，criteria 给出整体验收标准。steps 仅表示当前已明确的初始任务，可以为空，不要求一次列全或排成流水线。每项写一个具体交付及验收要求；executor 留空由你选择，after 默认 0，仅在确实需要另一个任务的产物时设置依赖。目标清楚后即可创建，后续按新证据逐步拓展目标内容与任务集合。',
   '先判断本轮是在规划、确认开工、补充要求、查询进度还是验收。用户只询问进度或交付时只读；已有目标和任务沿用原记录。只有尚未确认的新需求才返回一个可编辑的 work-plan 围栏 JSON 代码块，按需查询 @work agents。用户已确认方案或明确要求直接创建、开工时直接落实，不再要求确认同一方案。',
   '目标结构示例 {"kind":"goal","title":"标题","summary":"预期交付","constraints":"用户已给出的执行约束，没有则留空","criteria":[{"title":"检查项","detail":"检查范围","method":"agent","evidence":"通过条件及证据","required":true}],"questions":[{"question":"影响交付的具体问题","detail":"说明该选择如何影响交付","options":["方案一","方案二"]}],"steps":[{"title":"任务名","instruction":"一个可独立验收的交付及完成条件","executor":"","after":0}]}。',
-  'kind 取 task 或 goal；验收 method 取 agent 或 human。执行约束沿用用户给出的时间、费用或资源要求，硬性费用上限须核实执行器支持后再开工。最多三题，每题给具体可选答案；executor 为空表示由 Being 选择，也可填写 @work agents 返回的可用 ID，例如内置 Subagent（internal）、Codex（codex）、DeepSeek（deepseek）。after 为已有明确依赖的任务序号（从 1 开始），0 表示未指定依赖；列表顺序不代表执行顺序。范围或方案确有不同取舍时才给用户选项，执行方法、工具及下一项任务由你决定。',
+  `kind 取 task 或 goal；验收 method 取 agent 或 human。执行约束沿用用户给出的时间、费用或资源要求，硬性费用上限须核实执行器支持后再开工。最多三题，每题给具体可选答案；executor 为空表示由 Being 选择，也可填写 @work agents 返回的可用 ID，例如内置 Subagent（internal）、Codex（codex）、DeepSeek（deepseek）、${agvExecutor.name}（${agvExecutor.id}）。after 为已有明确依赖的任务序号（从 1 开始），0 表示未指定依赖；列表顺序不代表执行顺序。范围或方案确有不同取舍时才给用户选项，执行方法、工具及下一项任务由你决定。`,
   '创建待办与开工分别按用户授权处理；「按方案开工」「做到完成」已包含派发授权，不要求用户懂执行器或再说一次开始。只建待办时不派发。用 @work 写入后返回实际对象的标题链接。',
   '目标通过项目归集任务。无需文件的目标可以用 @work add-project {"name":"项目名称","goal_id":"目标 ID"} 创建无目录项目。复用已有项目时用 @work link-project {"project_id":"项目 ID","goal_id":"目标 ID"}，再用 @work create 的 projectId 将任务放入该项目。@work goal <目标 ID> 可读回项目和全部任务。parentId 只用于任务之间的父子关系。',
   '目录明确时，把绝对路径传给 @work add-project；已有无目录项目用 @work attach-directory。需要创建目录时加 create_directory:true，父目录须已存在。优先使用当前已授权的工作区或项目目录。客户端需要授权时会展示具体路径。',
   '提交时以用户最终编辑的名称、预期结果、已选任务、排除项和验收条件为准。初始任务不是封闭清单；已获执行授权后，可在已确认目标和约束内自行选择复用、创建、修改或拆分任务，无需每扩展一项就重新确认整个计划。不得重新加入用户明确排除的内容。目标也可在已确认范围内按需要细化或拆出；超出已确认的交付范围或改变预算等约束时，向用户提供有实际取舍的选项。',
+  '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。',
   '可选原子操作：goal.get / task.get 了解现状；goal.create / goal.update 表达或细化预期结果；task.create / task.update 添加缺少的交付、细化要求或拆出子任务；run.start / run.send / run.steer 执行、续聊或调整；delivery.get / delivery.accept 核验并收口。这些是可组合的操作选项，不是必须依次执行的流程。选择最能缩小目标差距的操作；先复用已有任务和交付，不按固定模板补齐所有阶段。',
   '每次拿到结果或新信息后，比较目标验收条件与当前证据，决定继续已有任务、增加必要任务、调整目标表述或完成目标。没有新交付需要时不要为凑步骤新建任务；已完成目标产生新的必要工作时，先恢复为 active，再跟进，直到整体条件满足。',
   '执行中用户变更要求时，先读当前目标、任务要求和运行状态，再把变更写回原目标与受影响任务；正在执行的任务用 @work steer 补充，已经结束的任务需要返工时沿用原任务开启下一轮。按更新后的要求重新核验，旧版本通过不能代表新要求已完成。',
@@ -105,5 +109,6 @@ export const workPlanningInstructions = [
   '依赖等待的是前置任务验收完成，不只是执行器返回成功。用户授权自动验收时，可按任务保存相应审核规则；确有依赖时，让前置任务验收后唤醒后续任务；人工审核时明确说明正在等待哪项确认。收到结果后按当前要求核对实际交付，缺项则沿原任务返工；全部任务验收通过后还要核对目标整体验收条件，满足后保存目标为 done 并读回。不能把已派发、文件生成或待审核称为目标完成。',
   '确需等待另一项任务完成时，可用 @work automate 的 wakeup={kind:"task_done",itemId:"前置任务实际 ID",executor:"执行器 ID",instruction:"该步执行指令",enabled:false} 持久保存。',
   '确有需要汇总多个交付的任务时，可创建汇总任务，把各前置任务的 parentId 指向它，为汇总任务设置 wakeup={kind:"children_done",executor:"执行器 ID",instruction:"汇总每个子任务的已验收交付",enabled:false}。要求开工时启用规则，等待全部子任务完成后再执行。',
+  '已获开工授权且有两个或更多可同时开始的独立子任务时，优先用 portal_work run.parallel，传父事项 item_id、唯一 request_id 和子任务 runs。各子任务用自己的执行器和会话。可按单项回执处理问题，用 run.group 读取整组进度、实际输出及交付 ID。整组仍在运行时等完成回执，避免频繁查询。只有核对所有子任务的执行结果后再汇报整组；执行完成和通过事项验收分开。',
   '同一 Git 仓库中并行修改文件的独立任务可在 @work create 指定 isolated:true，从当前提交创建各自分支。需要直接读取另一任务尚未合并文件的任务使用共享目录。只创建时保持 enabled:false。用户要求开工时，把相同规则改为 enabled:true，再通过 @work run 派发可开始的任务。',
 ].join(' ');

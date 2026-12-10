@@ -12,6 +12,7 @@ import { codexDirectoryProjectId, directoryProject } from '../portal/work-projec
 import { localFileReference } from '../../shared/local-file';
 import { JsonRpcError, JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId, type AgentAdapter, type AgentNativeLifecycle } from './types';
+import { probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
 
 type Item = { id: string; type: string; text?: string; phase?: SubagentStep['phase']; content?: { type: string; text?: string; path?: string; url?: string }[]; summary?: string[]; command?: string; query?: string; aggregatedOutput?: string; status?: string; tool?: string; arguments?: unknown; result?: unknown; changes?: unknown; startedAtMs?: number };
 type Turn = { id: string; status: string; startedAt: number | null; completedAt: number | null; items: Item[]; error?: { message: string } };
@@ -93,10 +94,12 @@ export class CodexAdapter implements AgentAdapter {
   constructor(private candidates = [
     process.env.TOWN_CODEX_CLI,
     ...(process.platform === 'darwin' ? ['/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'] : []),
-    ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).flatMap(dir => process.platform === 'win32'
+    ...workCLIPath().flatMap(dir => process.platform === 'win32'
       ? [path.join(dir, 'codex.exe'), path.join(dir, 'codex.cmd')]
       : [path.join(dir, 'codex')]),
-  ].filter((candidate): candidate is string => !!candidate)) {
+  ].filter((candidate): candidate is string => !!candidate), managedDirectory?: string, nodeDirectory?: string) {
+    if (managedDirectory) this.candidates = [...this.candidates, path.join(managedDirectory, process.platform === 'win32' ? 'codex.cmd' : 'bin/codex')];
+    this.env = { ...process.env, PATH: workCLIPath(nodeDirectory).join(path.delimiter) };
     const fileChanges = new Map<string, unknown>();
     const pending = new Map<string | number, { turn: string; controller: AbortController }>();
     this.rpc.closed = () => {
@@ -144,6 +147,7 @@ export class CodexAdapter implements AgentAdapter {
       } finally { pending.delete(id); }
     };
   }
+  private env: NodeJS.ProcessEnv;
   async status() {
     if (!this.binary) for (const candidate of this.candidates) {
       if (!await access(candidate).then(() => true, () => false)) continue;
@@ -153,12 +157,11 @@ export class CodexAdapter implements AgentAdapter {
         const launcher = path.join(npmModules, '@openai', 'codex');
         const platformPackage = `codex-win32-${process.arch}`;
         const target = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
-        for (const packageRoot of [
+        for (const binary of [
           path.join(launcher, 'node_modules', '@openai', platformPackage),
           path.join(npmModules, '@openai', platformPackage),
           launcher,
-        ]) {
-          const binary = path.join(packageRoot, 'vendor', target, 'codex', 'codex.exe');
+        ].flatMap(packageRoot => ['bin', 'codex'].map(layout => path.join(packageRoot, 'vendor', target, layout, 'codex.exe')))) {
           if (await access(binary).then(() => true, () => false)) { this.binary = binary; break; }
         }
         if (!this.binary) continue;
@@ -171,7 +174,9 @@ export class CodexAdapter implements AgentAdapter {
   }
   async probe() {
     await this.connectRPC();
-    await Promise.all([this.rpc.request('model/list', { limit: 1 }), this.rpc.request('thread/list', { limit: 1 })]);
+    const [version] = await Promise.all([probeWorkCLI(this.binary, [], this.env).catch(() => undefined),
+      this.rpc.request('model/list', { limit: 1 }), this.rpc.request('thread/list', { limit: 1 })]);
+    return { name: 'Codex App Server', version, loginCommand: workCLILoginCommand(this.binary, ['login']) };
   }
   private async connectRPC() {
     if (!(await this.status()).available) throw new AgentError('Codex CLI 未安装。', 503);
@@ -182,7 +187,7 @@ export class CodexAdapter implements AgentAdapter {
       const file = resolved ? await stat(resolved).catch(() => undefined) : undefined;
       const shared = resolved && file?.isSocket() && file.uid === owner && (file.mode & 0o077) === 0
         && await this.rpc.openSocket(resolved).then(() => true, () => false);
-      if (!shared) this.rpc.start(this.binary, ['app-server']);
+      if (!shared) this.rpc.start(this.binary, ['app-server'], this.env);
       await this.rpc.request('initialize', { clientInfo: { name: 'town_work', title: 'Town Work', version: '1.0.0' }, capabilities: { experimentalApi: true } });
       this.rpc.notify('initialized');
     })().catch(error => { this.connecting = undefined; this.rpc.close(); throw error; });
@@ -287,7 +292,7 @@ export class CodexAdapter implements AgentAdapter {
       const active = this.active.get(thread.id) || (summary?.status === 'running' ? summary.turnId : undefined);
       return { id, executor: this.id, nativeId: thread.id, session: thread.id, projectId, workdir: thread.cwd, sceneId: '',
         brief: thread.name || thread.preview || 'Codex 新对话', createdAt: thread.updatedAt * 1000,
-        activeTurnId: active ? `${id}:${active}` : undefined,
+        activeTurnId: active ? `${id}:${active}` : undefined, latestTurnId: summary?.turnId ? `${id}:${summary.turnId}` : undefined,
         status: this.active.has(thread.id) || thread.status.type === 'active' ? 'running' : thread.status.type === 'systemError' ? 'failed' : summary?.status || 'done' };
     });
     return { projects, tasks };
@@ -304,6 +309,19 @@ export class CodexAdapter implements AgentAdapter {
       turns.push(...page.data); cursor = page.nextCursor;
     } while (cursor);
     return codexDetail({ ...thread, turns });
+  }
+  async reconcileDetached(id: string) {
+    await this.connectRPC();
+    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
+    if (thread.status.type !== 'notLoaded') return this.read(id);
+    // Codex grants a single writer per thread. Loading history confirms a lost
+    // writer without starting a turn or replaying the original instruction.
+    const restored = await this.rpc.request<{ thread: Thread }>('thread/resume', { threadId: id });
+    try {
+      if (restored.thread.status.type === 'idle') return await this.read(id);
+    } finally {
+      if (!this.active.has(id) && !this.starting.has(id)) await this.rpc.request('thread/unsubscribe', { threadId: id });
+    }
   }
   async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (nativeId: string) => Promise<void>) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());

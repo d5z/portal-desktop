@@ -169,6 +169,14 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
       await network.collectResults();
     };
     await finish('<h1>首版议程</h1>');
+    if (executor === 'codex') {
+      // After reconnecting, Codex can lose the end state of a turn Work already collected.
+      Object.assign(tasks[0], { status: 'unknown', latestTurnId: turns[0].task.id });
+      turns[0].task.status = 'unknown';
+      bridge.invalidate();
+      expect((await network.snapshot()).tasks.find(task => task.id === root)?.status).toBe('done');
+      expect(await (await request(`subagent/tasks/${root}`)).json()).toMatchObject({ turns: [{ task: { status: 'done' } }] });
+    }
     const changed = { ...plan, stage: 'review', specification: '加搜索', expectedVersion: 1 };
     expect((await request(`work/items/${item.id}`, 'PATCH', changed)).status).toBe(200);
     expect((await request(`work/items/${item.id}`, 'PATCH', changed)).status).toBe(409);
@@ -377,6 +385,225 @@ it('allows a fresh launch only after the original Portal admission is proven abs
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s native continuation to the blocked item and its Being card', async scenario => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-native-continuation-')));
+  const endpoint = 'fixture';
+  const sceneId = 'scene';
+  const root = 'sub_original';
+  const continued = 'sub_continued';
+  const goalRevision = { goalId: 'goal_fixture', version: 1 };
+  try {
+    const store = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    const item = await store.create(endpoint, { title: 'Recover delivery', description: '', projectId: '', executor: 'internal',
+      stage: 'in_progress', priority: 'none', labels: [], dueDate: '', parentId: '', acceptanceCriteria: [] }, 'user', undefined, sceneId);
+    await store.update(endpoint, data => {
+      const saved = data.items[0];
+      saved.runIds = [root];
+      saved.activeRun = { taskId: root };
+      saved.runPlans = { [root]: 1 };
+      saved.runGoals = { [root]: goalRevision };
+    });
+    const at = Date.now();
+    const tasks: SceneTask[] = [{ id: root, sceneId, status: 'failed', createdAt: at, endedAt: at, error: 'Missing input' }];
+    const onChanged = vi.fn();
+    const open = () => {
+      const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+      network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+      network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ kind: 'message', at: at + 3, output: 'Recovery delivered' }] }));
+      network.onChanged = onChanged;
+      return network;
+    };
+    let network = open();
+    const progress = async () => {
+      const response = await network.handle(new Request('beings://desktop/api/work/progress', {
+        headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': sceneId },
+      }));
+      expect(response.status).toBe(200);
+      return (await response.json()).targets[0];
+    };
+    await network.collectResults();
+    expect(await progress()).toMatchObject({ id: item.id, stage: 'blocked', decision: 'Missing input' });
+    tasks.push({ id: 'sub_independent', sceneId, status: 'done', createdAt: at + 1, endedAt: at + 1 });
+    await network.collectResults();
+    expect(await progress()).toMatchObject({ id: item.id, stage: 'blocked', execution: { runId: root + ':' } });
+    const running = scenario === 'running';
+    const next: SceneTask = { id: continued, parentTaskId: root, sceneId, status: running ? 'running' : 'done', createdAt: at + 2,
+      endedAt: running ? undefined : at + 3 };
+    tasks.push(next);
+    if (scenario === 'previously collected') {
+      const saved = new WorkItems(path.join(directory, 'work-projects', 'items'));
+      await saved.update(endpoint, data => {
+        data.results.push({ id: continued, taskId: continued, workItemId: item.id, sceneId, executor: 'internal', status: 'done',
+          title: item.title, summary: 'Recovery delivered', at: at + 3, deliveryVersion: 1 });
+        data.items[0].executions!.push({ resultId: continued, taskId: continued, executor: 'internal', status: 'done', at: at + 3, deliveryVersion: 1 });
+      });
+      network = open();
+    }
+    onChanged.mockClear();
+    await network.collectResults();
+    expect(onChanged).toHaveBeenCalledWith(endpoint);
+    if (running) {
+      const resumed = await progress();
+      expect(resumed).toMatchObject({ id: item.id, stage: 'in_progress', execution: { runId: continued + ':' } });
+      expect(resumed).not.toHaveProperty('decision');
+      next.status = 'done';
+      next.endedAt = at + 3;
+      await network.collectResults();
+    }
+    const review = await progress();
+    expect(review).toMatchObject({ id: item.id, stage: 'review', execution: { runId: continued + ':' },
+      result: { id: continued, summary: 'Recovery delivered' } });
+    expect(review).not.toHaveProperty('decision');
+    const reloaded = await new WorkItems(path.join(directory, 'work-projects', 'items')).read(endpoint);
+    expect(reloaded.items[0]).toMatchObject({
+      runIds: [root], activeRun: { taskId: continued },
+      executions: [{ taskId: root, status: 'failed' }, { taskId: continued, status: 'done', planVersion: 1, goalRevision, deliveryVersion: 1 }],
+    });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('recovers the original automatic wakeup and its delivery after a lost receipt and restart', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-wakeup-recovery-')));
+  const endpoint = 'fixture';
+  const runtime = () => ({ directory, endpoint, pid: 7 });
+  const tasks: SceneTask[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    expect(new URL(String(url)).pathname).toBe('/api/subagent/tasks');
+    expect(new Headers(init?.headers).get('X-Work-Launch')).toBeTruthy();
+    return new Response('reply lost', { status: 408 });
+  });
+  const open = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', runtime, fetcher);
+    network.sceneIds = () => ['scene'];
+    network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
+    network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ at: Date.now(), kind: 'message', output: 'Original delivery' }] }));
+    return network;
+  };
+  const request = (network: WorkNetwork, route: string, body?: object) => network.handle(new Request('beings://desktop/api/' + route, {
+    method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  }));
+  try {
+    await writeFile(path.join(directory, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
+    await writeFile(path.join(directory, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture', launchAdmission: 'fixture-epoch' }));
+    const network = open();
+    const project = await (await request(network, 'subagent/projects', { directory })).json();
+    const dependency = await (await request(network, 'work/items', { title: 'Accepted dependency', stage: 'done', projectId: project.id })).json();
+    const item = await (await request(network, 'work/items', { title: 'Automatic task', projectId: project.id, executor: 'internal' })).json();
+    const resource = 'work/items/' + item.id;
+    const automation = { scene_id: 'scene', wakeup: { kind: 'task_done', itemId: dependency.id, executor: 'internal', instruction: 'Produce the delivery.' } };
+    expect((await request(network, resource + '/automation', automation)).status).toBe(200);
+    await network.collectResults();
+    const pending = await (await request(network, resource)).json();
+    expect(pending).toMatchObject({ wakeup: { status: 'starting' }, launches: [{ status: 'unconfirmed', recovery: { automatic: 'wakeup' } }] });
+    const restarted = open();
+    expect((await request(restarted, resource + '/automation', { scene_id: 'scene', wakeup: null })).status).toBe(409);
+    tasks.push({ id: 'sub_original_wakeup', sceneId: 'scene', session: 'work-' + pending.launches[0].recovery.key,
+      status: 'done', createdAt: Date.now(), endedAt: Date.now() });
+    await restarted.collectResults();
+    await restarted.collectResults();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await (await request(restarted, resource)).json()).toMatchObject({
+      stage: 'review', wakeup: { status: 'started', runId: 'sub_original_wakeup' }, runIds: ['sub_original_wakeup'],
+      executions: [{ resultId: 'sub_original_wakeup', status: 'done', deliveryVersion: 1 }],
+    });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('reuses the original batch receipt after a child switches to its fallback executor', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-group-fallback-')));
+  const endpoint = 'fixture';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+  network.sceneIds = () => ['scene'];
+  network.readTasks = async () => ({ endpoint, tasks: [] });
+  const start = vi.fn(async () => String(start.mock.calls.length));
+  const adapters: AgentAdapter[] = ['codex', 'agv'].map(id => ({
+    id, name: id, status: async () => ({ id, name: id, available: id === 'agv' }),
+    list: async () => ({ projects: [], tasks: [] }), read: async id => ({ taskId: id, steps: [] }),
+    start, send: async () => {}, cancel: async () => {}, close: () => {},
+  }));
+  network.bridge = new AgentBridge(adapters);
+  const request = (route: string, body?: object) => network.handle(new Request('beings://desktop/api/' + route, {
+    method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const project = await (await request('subagent/projects', { directory })).json();
+    const parent = await (await request('work/items', { title: 'Parent', projectId: project.id })).json();
+    const children = await Promise.all(['codex', 'agv'].map(async executor =>
+      (await request('work/items', { title: executor, projectId: project.id, parentId: parent.id, executor })).json()));
+    const resource = `work/items/${parent.id}/run-groups`;
+    const input = { scene_id: 'scene', request_id: 'fallback-group', runs: [
+      { item_id: children[0].id, executor: 'codex', fallback_executor: 'agv' }, { item_id: children[1].id, executor: 'agv' },
+    ] };
+    expect((await request(resource, input)).status).toBe(202);
+    await vi.waitFor(async () => {
+      await network.collectResults();
+      const response = await request(resource + '/fallback-group');
+      expect((await response.json()).runs.every((row: { run_id?: string }) => row.run_id)).toBe(true);
+    });
+    const beforeReplay = await (await request(resource + '/fallback-group')).json();
+    const replay = await request(resource, input);
+    expect(replay.status).toBe(200);
+    const saved = await replay.json();
+    expect(saved.runs).toEqual(beforeReplay.runs);
+    expect(saved.runs).toMatchObject([
+      { item_id: children[0].id, executor: 'agv', run_id: expect.stringMatching(/^agent_agv_/) },
+      { item_id: children[1].id, executor: 'agv', run_id: expect.stringMatching(/^agent_agv_/) },
+    ]);
+    expect(saved.runs.every((run: { error?: string }) => run.error === undefined)).toBe(true);
+    expect(start).toHaveBeenCalledTimes(2);
+
+    // Reopen a ledger with two admitted children and one member still awaiting admission.
+    const third = await (await request('work/items', { title: 'Third', projectId: project.id, parentId: parent.id, executor: 'agv' })).json();
+    const ledger = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    await ledger.update(endpoint, state => {
+      state.items.find(row => row.id === parent.id)!.runGroups![0].runs.push({ itemId: third.id, executor: 'agv' });
+    });
+    const reopen = () => {
+      const client = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+      client.sceneIds = network.sceneIds;
+      client.readTasks = network.readTasks;
+      client.bridge = network.bridge;
+      return client;
+    };
+    const restored = reopen();
+    const query = (operation: string, client = restored) => client.context(operation + ' ' + JSON.stringify({
+      item_id: parent.id, request_id: 'fallback-group',
+    }), undefined, 'scene').then(JSON.parse);
+    expect(await query('read-run-group')).toMatchObject({ attention: true, next_step: expect.stringContaining('resume-group'), runs: [
+      { run_id: saved.runs[0].run_id }, { run_id: saved.runs[1].run_id }, { status: 'pending' },
+    ] });
+    await Promise.all([query('resume-run-group'), query('resume-run-group')]);
+    await vi.waitFor(async () => expect((await query('read-run-group')).runs[2].run_id).toBeTruthy());
+    await query('resume-run-group');
+    expect(start).toHaveBeenCalledTimes(3);
+
+    // One group member keeps its original thread after an interrupted turn.
+    const recoveryLedger = new WorkItems(path.join(directory, 'work-projects', 'items'));
+    const taskId = saved.runs[1].run_id;
+    const interrupted = { id: taskId + ':one', taskId, workItemId: children[1].id, executor: 'agv', title: 'Child',
+      status: 'interrupted' as const, at: 1, sceneId: 'scene', summary: 'Interrupted' };
+    await recoveryLedger.update(endpoint, data => {
+      const child = data.items.find(row => row.id === children[1].id)!;
+      data.results.push(interrupted);
+      child.executions = [{ taskId, resultId: interrupted.id, status: 'interrupted', executor: 'agv', at: 1 }];
+      data.pending = data.pending.filter(row => row.taskId !== taskId);
+      data.pending.push({ taskId, sceneId: 'scene', submittedAt: 2, message: 'Verify the existing file', offlineNotified: true });
+    });
+    expect((await query('read-run-group', reopen())).runs[1]).toMatchObject({ run_id: taskId, status: 'unknown' });
+    await recoveryLedger.update(endpoint, data => {
+      data.pending = data.pending.filter(row => row.taskId !== taskId);
+      const result = { ...interrupted, id: taskId + ':two', status: 'done' as const, summary: 'File verified', at: 3, deliveryVersion: 1 };
+      data.results.push(result);
+      data.items.find(row => row.id === children[1].id)!.executions!.push({
+        taskId, resultId: result.id, executor: 'agv', status: 'done', at: 3, deliveryVersion: 1,
+      });
+    });
+    expect((await query('read-run-group', reopen())).runs[1]).toMatchObject({ run_id: taskId, result_id: taskId + ':two', status: 'done', delivery_version: 1 });
+    await query('resume-run-group');
+    expect(start).toHaveBeenCalledTimes(3);
+  } finally { network.bridge.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 it('makes a persisted result available while notification delivery is still pending', async () => {
@@ -996,6 +1223,15 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(resumed).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
     for (const fact of [quote, 'Reviewer evidence only', '保留已有交付的样式', archivedZip!.source]) expect(resumed.brief).toContain(fact);
     expect(resumed.brief).not.toContain('仅限其他任务的记录');
+    verdicts.set(resumed.id, 'Second worker delivery');
+    resumed.status = 'done';
+    bridge.invalidate();
+    await retry.collectResults();
+    const secondReview = submitted.at(-1)!;
+    expect(secondReview.id).not.toBe(resumed.id);
+    expect(secondReview.id).not.toBe(submitted[1].id);
+    expect(secondReview.brief).toContain('Second worker delivery');
+    expect((await retry.snapshot()).items?.find(item => item.id === primary.id)?.handoff?.runId).toBe(secondReview.id);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1027,10 +1263,13 @@ it('queues budget and launch failures for the active Being, retries with a note,
     expect((await request('work/items/' + item.id + '/runs', { scene_id: 'scene', executor: 'internal' })).status).toBe(409);
     const [environment] = await (await request('work/blockers')).json();
     expect(environment).toMatchObject({ itemId: item.id, executor: 'internal', title: '生成官网', reason: expect.stringContaining('不可用') });
+    expect(await (await request('work/attention')).json()).toMatchObject([{ id: item.id, stage: 'todo', reason: environment.reason }]);
+    expect((await network.snapshot()).items?.find(row => row.id === item.id)?.reason).toBe(environment.reason);
     expect(signal).toHaveBeenCalledWith(endpoint, true);
     expect(sent).toEqual([]);
     available = true;
     expect((await request('work/blockers', { id: environment.id, action: 'retry', note: '先生成首页' })).ok).toBe(true);
+    expect(await (await request('work/attention')).json()).toEqual([]);
     expect(sent).toEqual([expect.stringContaining('先生成首页')]);
     expect((await request('work/blockers', { id: environment.id, action: 'retry' })).status).toBe(409);
     tasks.push({ id: 'sub_recovered', status: 'budget_exhausted', error: 'Budget exceeded', sceneId: 'scene', createdAt: Date.now(), endedAt: Date.now() });

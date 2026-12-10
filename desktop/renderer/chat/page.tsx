@@ -925,12 +925,12 @@ export function ChatView({
           <label className="chat-scope-switch">
             <input type="checkbox" checked={state.historyScope === "all"} disabled={!state.currentScene.sceneId}
               onChange={event => changeScope(event.target.checked ? "all" : "current")} />
-            显示全部场景上下文
+            显示全部对话上下文
           </label>
           <span className="chat-scope-caption" title={state.currentScene.sceneId}>
             {state.currentScene.sceneId
               ? state.historyScope === "all" ? `发送到：${currentSceneName}` : currentSceneName
-              : "包含未标记场景的历史对话"}
+              : "包含未归入对话的历史消息"}
           </span>
         </div>}
         {progress && workContext && <WorkRunDock key={workCardKey}
@@ -956,7 +956,7 @@ export function ChatView({
           {!state.historyLoading && !state.historyRefreshing && !state.historyLoadFailed && !visibleItems.some(item => item.kind === "message") && !state.thinking && (
             <div className="chat-scope-empty" role="status">
               {homeChat ? '给你的 Being 发第一条消息。' : '暂无对话记录。'}
-              {!state.mainSceneId && state.historyScope === "current" && <button type="button" onClick={() => changeScope("all")}>查看所有场景的消息</button>}
+              {!state.mainSceneId && state.historyScope === "current" && <button type="button" onClick={() => changeScope("all")}>查看所有对话的消息</button>}
             </div>
           )}
           <div className="history-page-control">

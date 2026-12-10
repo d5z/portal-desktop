@@ -39,7 +39,7 @@ export function createDesktopPlugins(options: {
       if (!window) return false;
       return (await dialog.showMessageBox(window, {
         type: 'question', title: '插件发起 Being 对话',
-        message: `${name} 请求向 ${being.name} 发送消息`, detail: `场景：${being.sceneLabel}\n\n${message}`,
+        message: `${name} 请求向 ${being.name} 发送消息`, detail: `对话：${being.sceneLabel}\n\n${message}`,
         buttons: ['取消', '发送'], defaultId: 0, cancelId: 0
       })).response === 1;
     },

@@ -7,6 +7,8 @@ import { WorkNetwork } from '../portal/work-network';
 import { AgentBridge } from '../agent-bridge/registry';
 import { CodexAdapter } from '../agent-bridge/codex';
 import { DeepSeekAdapter } from '../agent-bridge/deepseek';
+import { GeminiAdapter } from '../agent-bridge/gemini';
+import { workAgentInstallers } from '../agent-bridge/install';
 import { app, dialog, net, protocol, shell } from 'electron';
 import path from 'node:path';
 import { openAsBlob } from 'node:fs';
@@ -219,8 +221,11 @@ export function createDesktopApplication(options: DesktopOptions) {
       if (newRequest) showWindow();
       lifecycle.window?.webContents.send('beings:work-blockers-changed');
     };
-    const adapters = [new CodexAdapter(), new DeepSeekAdapter()];
-    const agentBridge = new AgentBridge(adapters, path.join(directory, 'work-agent-connections.json'));
+    const agentDirectory = path.join(directory, 'work-executors');
+    const node = nativeResource('portal-runtime', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
+    const approvalAdapters = [new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)), new DeepSeekAdapter()];
+    const adapters = [...approvalAdapters, new GeminiAdapter(path.join(directory, 'work-agv-sessions'), undefined, path.join(agentDirectory, 'agv'))];
+    const agentBridge = new AgentBridge(adapters, path.join(directory, 'work-agent-connections.json'), workAgentInstallers(agentDirectory, node, bundledNpmCLI(), downloadFetch));
     await agentBridge.loadSettings().catch(error => errorLog.report('work-agent-connections', error));
     for (const adapter of adapters) {
       adapter.permissionMode = () => permissionMode(store.settings.permissionMode);
@@ -237,7 +242,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     const commands = await createDesktopCommands({
       workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
       homeWeb: (args, signal) => homeWeb(args, signal),
-      directory, store, plugins, chatSessions, errorLog, shellURL, window: () => lifecycle.window,
+      directory, store, plugins, chatSessions, exclusive, closePluginSessions, errorLog, shellURL, window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
     workNetwork.chooseFiles = async (mode, title) => {
@@ -261,7 +266,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();
-    for (const adapter of adapters) adapter.confirmApproval = commands.confirmExecutor;
+    for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmExecutor;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
       directory, binary, store, portal, background,

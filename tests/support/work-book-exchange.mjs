@@ -371,7 +371,27 @@ export async function runBookExchange({
   await checkpoint('验收指南 v2，交接清单自动开工。', ['done', 'done', 'cancelled', 'in_progress']);
   const handoffRuns = (await current(handoff)).runIds;
   assert.equal(handoffRuns.length, 1);
-  await deliver(handoffRuns[0], '志愿者交接清单.md', '一楼入口签到，二楼阅览室换书。\n\n请向志愿者交接签到说明 v1 和现场指南 v2。\n');
+  const failed = tasks.find(task => task.id === handoffRuns[0]);
+  const cardStage = stage => dock.locator('button[aria-haspopup="dialog"] [data-stage="' + stage + '"]');
+  Object.assign(failed, { status: 'failed', error: '缺少交接地点', endedAt: Date.now() });
+  await checkpoint('交接清单执行遇到阻塞。', ['done', 'done', 'cancelled', 'blocked']);
+  await cardStage('blocked').waitFor();
+  const retryId = 'sub_book_handoff_retry';
+  await say('在一楼入口交接，请恢复清单任务。', async () => {
+    tasks.push({ ...failed, id: retryId, parentTaskId: failed.id, status: 'running', createdAt: Date.now(), endedAt: undefined, error: undefined });
+    details[retryId] = { taskId: retryId, steps: [] };
+    return '原清单任务已恢复执行。';
+  });
+  await cardStage('in_progress').waitFor();
+  const synced = page.waitForResponse(async response => {
+    if (response.url() !== 'beings://desktop/api/work/progress' || response.request().method() !== 'GET' || response.status() !== 200) return false;
+    const { targets } = await response.json();
+    return targets.some(target => target.id === handoff.id && target.stage === 'review' && target.result?.id === retryId);
+  });
+  await deliver(retryId, '志愿者交接清单.md', '一楼入口签到，二楼阅览室换书。\n\n请向志愿者交接签到说明 v1 和现场指南 v2。\n');
+  const progress = await synced;
+  assert.match(progress.headers()['content-type'], /^application\/json/);
+  await cardStage('review').waitFor();
   await checkpoint('交接清单已交付。', ['done', 'done', 'cancelled', 'review']);
   await board.locator('[data-work-item="' + handoff.id + '"]').click();
   await reviewDetail.getByRole('button', {name:'验收 v1', exact:true}).click();
@@ -427,6 +447,6 @@ export async function runBookExchange({
     ),
   );
   console.log(
-    'PASS: book exchange, nine checkpoints, offline mobile guide, revision acceptance, dependent handoff and persisted closure',
+    'PASS: book exchange, offline mobile guide, revision acceptance, blocked handoff recovery and persisted closure',
   );
 }

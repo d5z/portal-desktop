@@ -37,7 +37,7 @@ export function workDraftReference(raw: string): (WorkDraftAction & { id: string
 }
 
 export function workTaskReferences(text: string) {
-  return [...text.matchAll(/(?<![a-zA-Z0-9_-])(?:goal_|work_|sub_|agent_codex_|agent_deepseek_session-)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![a-zA-Z0-9_-])/g)]
+  return [...text.matchAll(/(?<![a-zA-Z0-9_-])(?:goal_|work_|sub_|agent_codex_|agent_deepseek_session-|agent_agv_)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![a-zA-Z0-9_-])/g)]
     .map(match => ({ id: match[0], index: match.index }));
 }
 export function validPlaceTarget(value: unknown): value is PlaceTarget {

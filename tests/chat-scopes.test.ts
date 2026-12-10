@@ -917,7 +917,7 @@ describe("chat scene scopes", () => {
       .toEqual({ sceneId: "loom-Willow", sceneLabel: "Loom" });
     expect(messageScene({ scene_id: null, scene_label: "not an identity" })).toEqual({});
     expect(sceneName({ sceneId: "desktop-test" }, current)).toBe("桌面·测试机");
-    expect(sceneName({}, current)).toBe("未标记场景");
+    expect(sceneName({}, current)).toBe("未标记对话");
   });
 
   it("defaults to the supplied current room and keeps unconfigured clients in all scenes", () => {

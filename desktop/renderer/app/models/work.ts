@@ -1,4 +1,4 @@
-import { workExecutors, workPromptImages } from '../../../shared/work-executors';
+import { workAgentRequest, workSessionTransport } from '../../../shared/work-executors';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
 import { workReviewExecution, WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
@@ -49,6 +49,7 @@ export class WorkModel extends Store {
   panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' | 'attention' = 'goals';
   attentionStage: 'all' | 'questions' | 'review' | 'blocked' | 'deferred' = 'all';
   attentionReturnItem = '';
+  blockerItemId = '';
   private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
   goalId = '';
   itemId = '';
@@ -134,8 +135,7 @@ export class WorkModel extends Store {
   }
   async connectAgent(id: string) {
     try {
-      const response = await fetch(`beings://desktop/api/work/agents/${id}/connect`, { method: 'POST', headers: { 'X-Being-Endpoint': this.endpoint } });
-      if (!response.ok) throw new Error('连接安装失败，请查看 Network 响应。');
+      await workAgentRequest(this.endpoint, `/${id}/connect`, { method: 'POST' });
       this.connectionNotice = `连接插件已安装，请重启 ${this.agents.find(agent => agent.id === id)?.name || '执行器'}。`; await this.refresh();
     } catch (error) { this.error = (error as Error).message; this.changed(); }
   }
@@ -174,7 +174,7 @@ export class WorkModel extends Store {
     } catch { /* Local preferences may be unavailable during startup. */ }
     this.taskStage = '';
     this.attentionStage = 'all';
-    this.attentionReturnItem = '';
+    this.attentionReturnItem = ''; this.blockerItemId = '';
     this.requestRevision++; this.selectionRevision++;
     this.pendingTask = undefined; this.syncError = '';
     this.detailCache.clear(); this.detailRequests.clear();
@@ -402,10 +402,10 @@ export class WorkModel extends Store {
     this.itemEditor = undefined;
     this.changed();
   }
-  async acceptDelivery(item: WorkItem, resultId: string) {
+  async acceptDelivery(item: WorkItem, resultId: string, deliveryPlanVersion?: number) {
     const endpoint = this.endpoint;
     await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
-      resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
+      resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1, deliveryPlanVersion,
     });
     if (endpoint === this.endpoint) await this.refresh();
   }
@@ -440,14 +440,9 @@ export class WorkModel extends Store {
     const endpoint = this.endpoint;
     this.sending = true; this.error = ''; this.changed();
     try {
-      const external = workExecutors(endpoint, sceneId)[this.executor];
-      const receipt = external ? { task_id: `agent_${this.executor}_${await external.start(project.directory, draft.trim(), this.newModel ?? undefined, files)}` } : await this.request<{ task_id: string }>('', {
-        brief: draft.trim() || '请查看附图。', workdir: project.directory, scene_id: sceneId,
-        ...(this.executor !== 'internal' ? { executor: this.executor } : {}),
-        ...(files.length ? { attachments: await workPromptImages(files) } : {}),
-      });
+      const receipt = await workSessionTransport(executor, endpoint, sceneId).start(project.directory, message, this.newModel ?? undefined, files);
       if (endpoint !== this.endpoint) return;
-      if (external) this.pendingTask = { id: receipt.task_id, nativeId: receipt.task_id.slice(`agent_${this.executor}_`.length), executor: this.executor, projectId: project.id, workdir: project.directory, sceneId, brief: draft.trim() || files[0]?.name, userMessage: draft.trim(), status: 'queued', createdAt: Date.now() };
+      if (executor !== 'internal') this.pendingTask = { id: receipt.task_id, nativeId: receipt.task_id.slice(`agent_${executor}_`.length), executor, projectId: project.id, workdir: project.directory, sceneId, brief: message || files[0]?.name, userMessage: message, status: 'queued', createdAt: Date.now() };
       if (this.newDraft === draft) this.newDraft = '';
       if (this.attachmentDrafts[attachmentKey] === files) delete this.attachmentDrafts[attachmentKey];
       this.newModel = null;
@@ -528,23 +523,12 @@ export class WorkModel extends Store {
     const item = !cancel && !steering ? this.item : undefined;
     const goal = this.goalForProject(item?.projectId);
     const version = item ? workPlanVersionToken(item.planHistory?.at(-1)?.version || 1, goal) : undefined;
-    const message = draft || (files.length && !task.executor ? '请查看附图。' : '');
     const endpoint = this.endpoint;
     this.sending = true; this.error = ''; this.changed();
     try {
-      const external = task.executor && workExecutors(endpoint, task.sceneId || sceneId)[task.executor];
-      if (steering && external && files.length) {
-        const turnId = this.conversation.at(-1)?.task.id.split(':')[1];
-        await external.steer(task.nativeId!, message, files, turnId);
-      } else if (steering) await this.request(`/${task.id}/steer`, {
-        message, ...(files.length ? { attachments: await workPromptImages(files) } : {}),
+      await workSessionTransport(task.executor || 'internal', endpoint, task.sceneId || sceneId).send(task, draft, {
+        action: cancel ? 'cancel' : steering ? 'steer' : 'messages', files, planVersion: version, turnId: this.conversation.at(-1)?.task.id.split(':')[1],
       });
-      else if (external) {
-        if (cancel) await external.cancel(task.nativeId!, this.conversation.at(-1)?.task.id.split(':')[1]);
-        else await external.send(task.nativeId!, message, { planVersion: version, files });
-      } else await this.request(`/${task.id}/${cancel ? 'cancel' : 'messages'}`, cancel ? {} : {
-        message, ...(files.length ? { attachments: await workPromptImages(files) } : {}),
-      }, 'tasks', undefined, { planVersion: version });
       if (endpoint !== this.endpoint) return;
       if (!cancel && this.drafts[selected.id] === submittedDraft) this.drafts[selected.id] = '';
       if (!cancel && this.attachmentDrafts[selected.id] === files) delete this.attachmentDrafts[selected.id];

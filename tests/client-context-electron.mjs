@@ -1,7 +1,7 @@
 // Real sandboxed Electron IDB + authenticated Desktop bridge; no visible chat needed.
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
@@ -52,6 +52,9 @@ try {
     import { registerLocalProtocol, configureLocalSession } from './desktop/main/app/protocol';
     import { ClientContextReader } from './desktop/main/chat/client-context';
     import { ClientCommandServer } from './desktop/main/chat/client-server';
+    import { ChatSessions } from './desktop/main/chat/scene';
+    import { createSceneCommand } from './desktop/main/chat/scene-commands';
+    import { MutationQueue } from './desktop/main/app/mutations';
     import { WorkNetwork } from './desktop/main/portal/work-network';
     import { readFile } from 'node:fs/promises';
     const disabled = app.commandLine.getSwitchValue('disable-features').split(',').filter(name => name !== 'ThirdPartyStoragePartitioning');
@@ -66,11 +69,16 @@ try {
       const reader = new ClientContextReader(${JSON.stringify(new URL('/', endpoint).href)});
       const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:${JSON.stringify(directory)},endpoint:${JSON.stringify(endpoint)}}));
       work.readTasks = async () => ({endpoint:${JSON.stringify(endpoint)},tasks:[],subagentReady:false});
+      const sessions = new ChatSessions(${JSON.stringify(directory)}, {scene_id:'desktop-main',scene_meta:{client:'test',scene_label:'主对话'}});
+      await sessions.load();
+      const sceneChanges = [];
+      const sceneCommand = createSceneCommand(sessions, new MutationQueue().run, () => ${JSON.stringify(endpoint)}, (...change) => sceneChanges.push(change));
       const server = new ClientCommandServer(${JSON.stringify(path.join(directory, 'client.json'))}, () => ${JSON.stringify(endpoint)}, (request, signal) =>
         request.verb === 'work' ? work.context(request.args, signal, request.sceneId)
+          : request.verb === 'scene' ? sceneCommand(request, signal)
           : reader.execute({...request, scenes: [{scene_id:"desktop-empty",scene_meta:{client:"test",scene_label:"新会话"}}]}));
       await server.start();
-      globalThis.fixture = { reader, server, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
+      globalThis.fixture = { reader, server, sessions, sceneChanges, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
       const seed = new BrowserWindow({show:false, webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}});
       await seed.loadURL(${JSON.stringify(new URL('/client-context-host.html', endpoint).href)});
       const frame = seed.webContents.mainFrame.frames.find(frame => frame.url === 'beings://chat/client-context.html');
@@ -104,7 +112,7 @@ try {
   await application.evaluate(() => globalThis.fixture.reader.close());
   assert.match(await invoke('context', 'scene-b'), /跨场景 Electron 历史/);
   await writeFile(path.join(directory, 'portal.toml'), `name = "client-context-fixture"\nworkspace = ${JSON.stringify(directory)}\nkits_enabled = false\n[tools]\nexec = true\ncustom_tools_enabled = false\n`);
-  portal = spawn(path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'), ['--config', path.join(directory, 'portal.toml')], {
+  portal = spawn(process.env.PORTAL_CLIENT_CONTEXT_BINARY || path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'), ['--config', path.join(directory, 'portal.toml')], {
     cwd: directory, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
       PORTAL_CONNECT_LINK: endpoint + '/?token=client-context-fixture',
       HEART_PORTAL_CLIENT_FILE: path.join(directory, 'client.json'),
@@ -130,7 +138,49 @@ try {
     assert(!reply.result.isError);
     return JSON.parse(reply.result.content[0].text);
   };
-  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')), { capabilities: ['work'] });
+  assert.deepEqual(resultValue(await rpc('portal_client', {}, 'scene-b')), { capabilities: ['work', 'scene'] });
+  const sceneCall = (operation, args = {}, source = 'desktop-main') => rpc('portal_client', {capability:'scene',operation:'scene.'+operation,...args},source);
+  assert.deepEqual(resultValue(await sceneCall('list')).scenes, [{scene_id:'desktop-main',name:'主对话',is_main:true}]);
+  assert.deepEqual(resultValue(await sceneCall('update.help')).actions, [{operation:'scene.update',fields:['scene_id','name'],description:'修改已有对话名称，保留对话 ID 和历史。'}]);
+  assert.match(resultValue(await sceneCall('create.help')).actions[0].optional.activate, /true/);
+  const activeScene = () => application.evaluate((_, key) => globalThis.fixture.sessions.current(key).scene_id, endpoint);
+  const createdScene = resultValue(await sceneCall('create', {input_json:JSON.stringify({name:'项目讨论'})}));
+  assert.match(createdScene.scene_id, /^desktop-/);
+  assert.equal(createdScene.name, '项目讨论');
+  assert.equal(await activeScene(),'desktop-main');
+  const sceneId = createdScene.scene_id;
+  assert.deepEqual(resultValue(await sceneCall('get',{id:sceneId})), createdScene);
+  const renamed = resultValue(await sceneCall('update',{input:{scene_id:sceneId,name:'交付讨论'}}));
+  assert.deepEqual(renamed,{...createdScene,name:'交付讨论'});
+  for (const denied of [
+    await sceneCall('create',{input:{name:'越权场景'}},sceneId),
+    await sceneCall('create',{input:{name:'缺少来源'}},null),
+    await sceneCall('update',{input:{scene_id:'desktop-main',name:'改主对话'}}),
+    await sceneCall('delete',{id:'desktop-main'}),
+    await sceneCall('update',{input:{scene_id:sceneId,name:'无效字段',endpoint:'other'}}),
+    await sceneCall('create',{input:{name:'无效布尔值',activate:'true'}}),
+    await sceneCall('select',{id:sceneId},'web-scene'),
+    await sceneCall('select',{id:'missing-scene'}),
+  ]) assert.ok(denied.error || denied.result?.isError);
+  assert.deepEqual(resultValue(await sceneCall('select',{id:sceneId})),{...renamed,selected:true});
+  assert.equal(await activeScene(),sceneId);
+  assert.deepEqual(resultValue(await sceneCall('list',{},sceneId)).scenes[1],renamed);
+  assert.deepEqual(resultValue(await sceneCall('select',{id:'desktop-main'},sceneId)),
+    {scene_id:'desktop-main',name:'主对话',is_main:true,selected:true});
+  assert.equal(await activeScene(),'desktop-main');
+  const opened = resultValue(await sceneCall('create',{input:{name:'创建后打开',activate:true}}));
+  assert.equal(opened.selected,true);
+  assert.equal(await activeScene(),opened.scene_id);
+  assert.deepEqual(resultValue(await sceneCall('delete',{id:opened.scene_id})),{scene_id:opened.scene_id,deleted:true});
+  assert.equal(await activeScene(),'desktop-main');
+  assert.deepEqual(resultValue(await sceneCall('delete',{id:sceneId})),{scene_id:sceneId,deleted:true});
+  assert.equal(resultValue(await sceneCall('list')).scenes.length,1);
+  assert.deepEqual(await application.evaluate(() => globalThis.fixture.sceneChanges),[
+    [endpoint,false,false],[endpoint,false,false],[endpoint,true,true],[endpoint,true,true],
+    [endpoint,true,true],[endpoint,false,true],[endpoint,false,false],
+  ]);
+  const savedScenes = JSON.parse(await readFile(path.join(directory, 'chat-sessions.json'),'utf8'));
+  assert.deepEqual(savedScenes.groups[endpoint].scenes.map(scene=>scene.scene_id),['desktop-main']);
   const catalogTool = (await relayRequest('tools/list', {})).result.tools.find(tool => tool.name === 'portal_work');
   assert.match(catalogTool.description, /task\.get.*task\.attention/);
   assert.match(catalogTool.inputSchema.properties.operation.description, /group\.action\.help/);
@@ -176,7 +226,7 @@ try {
   assert.equal(answer.status, 'answered');
   assert.equal(answer.answer, 'A');
   await application.evaluate(async () => { globalThis.fixture.reader.close(); await globalThis.fixture.server.close(); });
-  console.log('PASS: Rust MCP relay → authenticated Desktop bridge → Electron Work help, creation, questions and compatible read paths.');
+  console.log('PASS: Rust MCP relay → authenticated Desktop bridge → scene CRUD, scene selection, and compatible Work operations.');
 } finally {
   if (portal && portal.exitCode === null) {
     portal.kill('SIGTERM');

@@ -6,11 +6,13 @@
 
 「全部任务」的列表按项目分组。点击项目标题可以独立收起或展开任务，点行末的「单独查看」可进入该项目。搜索会展开匹配的项目，清空搜索会恢复之前的折叠状态。侧栏的项目名称旁显示状态数量，点击数量可在侧栏筛出该项目进行中或需关注的任务。
 
-「目标」首页列出当前 Being 的目标。还没有目标时，点「去主对话创建」即可在 Being 对话中补充需求。「待我处理」汇总跨项目的待审核任务、已阻塞任务和待答复问题。侧栏显示待处理任务数，目标首页显示待处理预览。打开完整列表时默认显示所有待处理任务，并可按类型查看。「更多事项操作」中的「工作结果」显示未读结果数。
+「目标」首页列出当前 Being 的目标。还没有目标时，点「去主对话创建」即可在 Being 对话中补充需求。「待我处理」汇总跨项目的待审核任务、已阻塞任务和待答复问题。派发失败或待确认的任务即使仍在待办，也会显示原因并计入侧栏。在弹窗选择「稍后处理」后可从这里继续。侧栏显示待处理任务数，目标首页显示待处理预览。打开完整列表时默认显示所有待处理任务，并可按类型查看。「更多事项操作」中的「工作结果」显示未读结果数。
 
 在 Being 主对话输入 `/work 搭建 D5 渲染器官网`，创建目标卡默认显示目标名称、预期结果和最多三个已纳入步骤。点「编辑目标」可修改名称、预期结果、范围选择、执行步骤、前置依赖和验收标准。「返回简要」会显示修改后的摘要，并保留编辑进度。选「放入草稿」可在发送前补充说明，选「创建目标」会将确认后的安排发给 Being。需要立即执行时可以选择「创建后开工」。计划缺少预期结果、步骤或验收标准时，可以请 Being 补全后再确认。
 
-发送确认方案后，目标和任务详情的「查看拆分详情与选择」会保留当时的选项、自定义答案、跳过的问题、纳入与排除的步骤，以及各步执行器和前置依赖。对话中的编排动态按实际创建、状态变化和执行回执的时间展示。点其中的任务名可以在小窗查看审核要求、阻塞原因和最新交付，直接给 Being 补充要求，或进入事项详情。待审核且已有成功交付时，可以在小窗点「验收通过」。验收绑定所看的交付回执，交付发生变化时需要重新查看。Being 用 `@work progress` 读取当前对话的进度，面板和主对话共用事项台账。
+发送确认方案后，目标和任务详情的「查看拆分详情与选择」会保留当时的选项、自定义答案、跳过的问题、纳入与排除的步骤，以及各步执行器和前置依赖。对话中的编排动态按实际创建、状态变化和执行回执的时间展示。点其中的任务名可以在小窗查看审核要求、阻塞原因和最新交付，直接给 Being 补充要求，或进入事项详情。待审核且已有成功交付时，可以在小窗点「验收通过」。验收绑定所看的交付回执和任务要求版本。要求变更后，在事项详情核对当前要求，仍可接受已有交付。Being 用 `@work progress` 读取当前对话的进度，面板和主对话共用事项台账。
+
+Being 用 `goal.create` 和 `task.create` 创建时，每个对象可以指定独立的 `request_id`。同一对话重试同一请求会得到原对象 ID，更换参数返回 409。已确认的拆分使用相同拆分引用和相同创建内容时，也会复用原对象。
 
 目标或任务创建后，主对话右上角显示一行任务进度。有阻塞或待审核任务时会优先提示。点开可看各项任务、交付和状态记录，也能直接处理任务或补充目标。按 Esc 或点面板外可收起，「隐藏本次进度」会隐藏这一轮的入口。
 
@@ -73,7 +75,7 @@
 - 待规划可让 Being 梳理需求，进行中可查看实际进度，已阻塞可排查并建议恢复方式，已完成可总结结案交付，已取消可回顾取消前的进展。
 - 在 Being 对话输入 `@` 可按标题选择事项任务。标签会随草稿保存，发送后可点击打开对应任务。
 - Being 可用 `@work create` 创建待办，`@work run {"item_id":"work_…","scene_id":"<当前场景 ID>"}` 显式派发，`@work update` 修改字段，`@work note` 和 `@work artifact` 登记补充。Being 可以在派发时用可选的 `instruction` 字段补充本轮需要的目标背景或交付格式。启动较慢时先返回 `starting`，通过 `@work status <work_id>` 查询同一条派发和实际运行 ID。重复首轮派发或重发相同接管 ID 会复用原回执。通过 `@work <work_id>` 获取任务摘要，需要关联运行时再用 `run.list`。通过 `[任务标题](beings://work/<work_id>)` 打开任务。
-- 任务详情的「自动化」或 Being 的 `@work automate` 可配置一次性审核交接和自动唤醒。交接在任务进入待审核时启动审核执行器，附上上一轮结果。唤醒在待办或阻塞任务的指定时间到达、同项目指定任务完成，或所有子任务完成后发起。触发记录保留执行器、状态和运行 ID。
+- 任务详情的「自动化」或 Being 的 `@work automate` 可配置审核交接和自动唤醒。交接在任务进入待审核时启动审核执行器，附上上一轮结果。唤醒在待办或阻塞任务的指定时间到达、同项目指定任务完成，或所有子任务完成后发起。客户端先保存派发回执，重启后会核对并接回原运行。新版交付使用独立的审核派发记录。
 - `@work automate` 接收 `item_id`、`scene_id` 以及 `handoff` 或 `wakeup`。两个规则都需要 `executor` 和 `instruction`。唤醒另需 `kind`（`at` 需 Unix 毫秒 `at`，`task_done` 需 `itemId`，`children_done` 无额外参数）。唤醒规则可用 `enabled: false` 保存为待启用，在确认开工时用同一配置提交 `enabled: true`。将某个规则设为 `null` 可移除。当前场景由 `/work` 上下文提供，Portal 已提供场景时优先使用。
 - 选择已注册的项目后，可在「项目规则」设置默认执行器和审核交接。默认执行器供 Being 选择时参考，任务指定的执行器优先。默认审核在任务首次成功后触发一次，任务可覆盖或跳过该规则。
 
@@ -167,7 +169,7 @@ heart-portal work delivery for-task <item_id>
 | PATCH | `beings://desktop/api/work/imports` | 在同一写事务内添加或移除指定的项目与会话，正文包含 `add` 或 `remove`，每组使用 `projectIds` 和 `taskIds` |
 | GET | `beings://desktop/api/work/attention` | 当前 Being 的跨项目待处理清单；主对话通过 `@work attention` 读取同一资源 |
 | PATCH | `beings://desktop/api/work/items/{item_id}` | 仅提交需要修改的任务字段，可带 `expectedVersion`。主进程在写事务内合并最新记录 |
-| POST | `beings://desktop/api/work/items/{item_id}/acceptance` | 正文为 `{ "resultId": "回执 ID", "expectedVersion": 2 }`。Being 使用 `@work accept` 并加上 `item_id`。成功返回验收回执，版本、状态或交付冲突返回 409 |
+| POST | `beings://desktop/api/work/items/{item_id}/acceptance` | 提交 `resultId` 和当前要求的 `expectedVersion`。跨版本复核通过后还须提交交付原要求版本 `deliveryPlanVersion`。Being 使用 `@work accept` 并加上 `item_id`。成功返回验收回执，版本、状态或交付冲突返回 409 |
 | GET / POST | `beings://desktop/api/work/goals` | 查询或创建当前 Being 的事项目标 |
 | GET / PATCH | `beings://desktop/api/work/goals/{goal_id}` | 读取目标及关联项目，或更新目标要求和状态 |
 | GET | `beings://desktop/api/contacts` | 读取 Town 公共通讯录供指派选择 |
@@ -176,6 +178,8 @@ heart-portal work delivery for-task <item_id>
 | POST | `beings://desktop/api/subagent/projects` | 正文为 `{ "directory": "绝对目录" }`，可加 `goalId`，校验目录后注册项目 |
 | PATCH | `beings://desktop/api/subagent/projects/{project_id}` | 更新所属目标，或保存默认执行器及审核指令 |
 | POST | `beings://desktop/api/work/items/{item_id}/runs` | 按任务要求启动执行，使用当前 `scene_id`，可传 `executor` 和 `request_id` |
+| POST | `beings://desktop/api/work/items/{item_id}/run-groups` | 保存父事项下的派发批次并启动选定的子任务 |
+| GET / POST | `beings://desktop/api/work/items/{item_id}/run-groups/{request_id}` | GET 查询批次成员和状态，POST 使用来源 `scene_id` 继续未派发的子任务 |
 | GET / POST / PATCH | `beings://desktop/api/work/items/{item_id}/dispatch` | 查原派发、创建接管请求或记录对话接收及派发失败 |
 | GET | `beings://desktop/api/subagent/tasks` | 现有 ledger 快照与可用状态 |
 | POST | `beings://desktop/api/subagent/tasks` | 创建独立任务，正文包含 `brief`、`workdir`、`scene_id`，可选 `executor`、`modelSelection`。内置 Subagent 支持可选 `attachments` |
@@ -227,14 +231,24 @@ heart-portal work delivery for-task <item_id>
 
 - 事项根据执行器声明的能力显示附件和模型入口。内置 Subagent 在新建独立会话或上一轮结束后支持图片，Portal 将 `{ name, mediaType, data }` 格式的 Base64 图片传给内置执行进程。Codex 使用 `turn/start` 或 `turn/steer` 的图片输入；DeepSeek Harness 通过 `session/uploadFileBinary` 上传图片或文件，由 `session/prompt` 携带上传回执。
 - 「导入 / 同步」可按执行器和项目勾选外部历史会话，选择按 Being 保存。导入的会话可从任务菜单或执行记录的「更多事项操作」中删除，原始会话和文件会保留，也可重新导入。事项创建的原生会话自动保留，清空历史导入选择后仍可在事项中打开。
-- 「设置 → 执行器连接」集中诊断本机 Subagent、Codex 和 DeepSeek Harness。外部执行器可分别关闭事项执行，设置保存在客户端本机，历史同步和停止已运行任务仍可用。设置通过 `GET beings://desktop/api/work/agents` 查看诊断，`PATCH beings://desktop/api/work/agents/{id}` 保存 `{ "enabled": boolean }`，DeepSeek 的本机连接配置继续使用 `POST beings://desktop/api/work/agents/deepseek/connect`。同一 Codex 会话仍由单个客户端持有写入权。
+- 「设置 → 执行器连接」集中诊断本机 Subagent、Codex、DeepSeek Harness 和 Antigravity CLI，展示已检测到的运行时与版本。缺少 Codex 或 Antigravity CLI 时，可在支持的平台一键安装到客户端管理目录，或复制官方安装命令。DeepSeek 使用官方桌面版，并通过连接组件接入其原生宿主。外部执行权限可独立开关，已接入的历史与停止操作继续可用。
+- 连接操作使用 `GET beings://desktop/api/work/agents` 诊断，`PATCH beings://desktop/api/work/agents/{id}` 保存执行权限，`POST beings://desktop/api/work/agents/{id}/install` 安装，以及 `POST beings://desktop/api/work/agents/deepseek/connect` 配置原生连接。安装来源由主进程固定，Antigravity CLI 使用 Google 发布清单的 SHA-512 校验。登录复用各 CLI 或宿主已有的账号，首次登录可以复制包含实际 CLI 路径的命令。
 
 ### 执行器架构
 
 | 层 | 职责 |
 | --- | --- |
-| 事项 | 展示任务、会话和附件，根据 `WorkAgentDescriptor.capabilities` 提供操作，保存原始执行器与事项任务的关联。 |
+| 事项 | 展示任务、会话和附件，根据 `WorkAgentDescriptor.capabilities` 提供操作。客户端和 Being 的选文件命令通过 `workSessionTransport` 提交启动、续聊、追加和停止操作。 |
 | 客户端主进程 | `AgentBridge` 注册并选择 `AgentAdapter`，隔离单个执行器的发现故障。`WorkNetwork` 转发 DevTools 可见的原生请求，并通过 `AgentNativeLifecycle` 接收会话创建和开工回执。 |
 | 执行器适配器 | 使用 `AgentAdapter` 实现项目和会话发现、历史、启动、追加和取消。通过 `WorkExecutorTransport` 提交原生请求并把附件投影为事项能展示的类型。 |
 
-这套分层参考了 Codex Host 的 [Adapter 工厂](https://github.com/BytePioneer-AI/codex-host/blob/466d54c8fbafb57c01e97ab64ec850fefcba862d/packages/harness-adapter/src/plugin.ts)和[适配器加载器](https://github.com/BytePioneer-AI/codex-host/blob/466d54c8fbafb57c01e97ab64ec850fefcba862d/packages/host-runtime/src/harness-plugin-loader.ts)。本版由客户端启动代码注册执行器。未来 Kit 的清单可以声明执行器与协议版本，Kit 的工厂向同一注册表提供适配器。具备原生接口的执行器由自己的适配器接入，支持 ACP 的执行器可以共用 ACP 适配器。
+CodexHost 将适配器工厂、CLI 发现、安装状态和会话协议分开。其 Antigravity 适配器用 ACP 开启、恢复、提交和取消会话。Town 由主进程注册执行器，通过 Codex App Server、DeepSeek 原生宿主和 Antigravity CLI 的结构化标准输入输出执行任务。Codex 与 DeepSeek 保留原生 Network 路径，Antigravity CLI 由事项本地任务接口管理，执行器 ID 为 `agv`。 [适配器工厂](https://github.com/BytePioneer-AI/codex-host/blob/d2275098d9a38493f23936149d017ded77e568d9/packages/harness-adapter/src/plugin.ts) · [安装管理](https://github.com/BytePioneer-AI/codex-host/blob/d2275098d9a38493f23936149d017ded77e568d9/packages/harness-discovery/src/installer.ts) · [Antigravity ACP 调用](https://github.com/BytePioneer-AI/codex-host/blob/d2275098d9a38493f23936149d017ded77e568d9/packages/adapters/antigravity/src/acp-transport.ts)
+
+### 并行协作
+
+- 在同一项目内把可独立开工的工作登记为同一个父事项的直接子任务。Being 用 `portal_work run.parallel` 提交子任务列表，主进程先保存派发记录，再并行调用现有启动事务。每项分别记录执行器、原生会话和交付，可用原 `request_id` 与参数重试，已启动的任务沿用原会话。
+- `portal_work run.group` 和父事项的「并行协作」查看同一批运行，按子任务核对状态、输出和交付。查询可短暂等待，遇到待答复问题时会先返回。原生执行器的完成回执提示来源 Being 读取整组；执行回执与事项验收分别记录，原有审核交接和依赖唤醒规则可以继续使用。
+- 客户端重启后，已经记录但尚未派发的子任务显示「待恢复派发」。在父事项点击「继续未派发任务」，或由来源 Being 用 `run.resume-group` 提交原父事项和请求 ID。已取得启动回执的成员沿用原运行。
+- 已启动的 Codex 会话在客户端重启后可能失去最终回执。客户端会核对原会话的执行状态；若其他进程仍占用会话，批次显示「执行状态待核对」。确认中断后保留原会话和中断记录，可在原会话续聊核对已有产物。中断后在原会话核对成功的交付会显示在批次中，已成功交付的成员保留当时的回执。
+- 保存前置任务或调整父子关系时，若形成循环，接口返回 409 并列出循环涉及的任务。
+- 设置独立 Git 工作树的子任务使用各自的目录。需要读取未合并产物时，按已有事项依赖和工作目录规则安排后续交接。 [CodexHost 委派协调器](https://github.com/BytePioneer-AI/codex-host/blob/d2275098d9a38493f23936149d017ded77e568d9/packages/host-runtime/src/harness-delegation-coordinator.ts)

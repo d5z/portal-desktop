@@ -67,7 +67,7 @@ it('diagnoses local connections independently and persists read-only execution p
   const codex = new CodexAdapter([process.execPath]);
   const deepseek = adapter('deepseek');
   const probe = vi.fn(async () => { throw new Error('private transport details'); });
-  codex.probe = async () => {};
+  codex.probe = async () => ({ name: 'Codex App Server', version: '1.2.3', loginCommand: "'/fixture/codex' 'login'" });
   codex.permissionMode = () => 'full-access';
   deepseek.probe = probe;
   const bridge = new AgentBridge([codex, deepseek], file);
@@ -82,7 +82,9 @@ it('diagnoses local connections independently and persists read-only execution p
     const response = await request();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject([
-      { id: 'internal', diagnostic: 'unavailable' }, { id: 'codex', available: true, enabled: true }, { id: 'deepseek', diagnostic: 'error' },
+      { id: 'internal', diagnostic: 'unavailable' },
+      { id: 'codex', available: true, enabled: true, runtime: { version: '1.2.3', loginCommand: "'/fixture/codex' 'login'" } },
+      { id: 'deepseek', diagnostic: 'error' },
     ]);
     expect(probe).toHaveBeenCalledTimes(1);
     expect((await request('/codex', 'PATCH', { enabled: false }, 'https://foreign.test')).status).toBe(403);
@@ -98,6 +100,37 @@ it('diagnoses local connections independently and persists read-only execution p
     expect(reopened.executionEnabled('deepseek')).toBe(true);
     expect((await request()).headers.get('Content-Type')).toMatch(/^application\/json/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+it('installs only a registered executor from the trusted settings route and refreshes availability', async () => {
+  const agv = adapter('agv');
+  let available = false;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  agv.status = async () => ({ id: agv.id, name: agv.name, available });
+  const install = vi.fn(async () => { await gate; available = true; })
+    .mockRejectedValueOnce(new AgentError('发布服务暂时不可用。', 503, 'Release unavailable', 'text/plain'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: '/unused', endpoint: '' }));
+  network.readTasks = async () => ({ endpoint: '', tasks: [] });
+  network.bridge = new AgentBridge([agv], undefined, { agv: install });
+  const request = (resource = '', method = 'GET', origin = 'beings://desktop') => network.handle(new Request(`beings://desktop/api/work/agents${resource}`, {
+    method, headers: { Origin: origin, 'X-Being-Endpoint': '' },
+  }));
+  expect((await request('/agv/install', 'POST', 'https://foreign.test')).status).toBe(403);
+  expect((await request('/missing/install', 'POST')).status).toBe(400);
+  const rejected = await request('/agv/install', 'POST');
+  expect(rejected.status).toBe(503);
+  expect(rejected.headers.get('Content-Type')).toBe('text/plain');
+  expect(await rejected.text()).toBe('Release unavailable');
+  const initial = await (await request()).json();
+  expect(initial[1]).toMatchObject({ available: false, canInstall: true, installing: false });
+  const installs = [request('/agv/install', 'POST'), request('/agv/install', 'POST')];
+  const during = await (await request()).json();
+  expect(during[1]).toMatchObject({ available: false, installing: true });
+  release();
+  expect((await Promise.all(installs)).map(response => response.status)).toEqual([201, 201]);
+  expect(install).toHaveBeenCalledTimes(2);
+  expect((await (await request()).json())[1]).toMatchObject({ available: true, canInstall: false, installing: false });
+  expect((await request('/agv/install', 'POST')).status).toBe(409);
 });
 it('merges the same project directory while preserving the local registration', () => {
   const p = { id: 'local', name: 'A', directory: '/A', createdAt: 1 };
@@ -217,6 +250,38 @@ it('keeps Computer Use completion metadata out of the Codex transcript', () => {
   expect(result.turns?.[0].steps[0].input).toBe(marker);
   expect(result.turns?.[0].steps[2].output).toBe(example);
 });
+it('confirms a detached Codex turn only after acquiring its thread, without starting a new turn', async () => {
+  const codex = new CodexAdapter([process.execPath]);
+  let loaded = false;
+  let busy = true;
+  const turn = { id: 'old', status: 'interrupted', startedAt: 1, completedAt: null, items: [] };
+  const thread = () => ({ thread: { id: 'owned', status: { type: loaded ? 'idle' : 'notLoaded' }, turns: [turn] } });
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(() => {});
+  const connect = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('private server'));
+  const notify = vi.spyOn(JsonRpcProcess.prototype, 'notify').mockImplementation(() => {});
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async method => {
+    if (method === 'thread/read') return thread() as never;
+    if (method === 'thread/resume') {
+      if (busy) throw new Error('already has an active writer');
+      loaded = true;
+      return thread() as never;
+    }
+    if (method === 'thread/turns/list') return { data: [turn], nextCursor: null } as never;
+    if (method === 'thread/unsubscribe') loaded = false;
+    return {} as never;
+  });
+  try {
+    await expect(codex.reconcileDetached('owned')).rejects.toThrow('active writer');
+    busy = false;
+    expect((await codex.reconcileDetached('owned'))?.turns?.[0].task.status).toBe('interrupted');
+    expect(loaded).toBe(false);
+    expect(request.mock.calls.filter(([method]) => method === 'thread/unsubscribe')).toHaveLength(1);
+    expect(request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
+  } finally {
+    codex.close(); request.mockRestore(); notify.mockRestore(); connect.mockRestore(); start.mockRestore();
+  }
+});
+
 it('does not report a detached Codex turn as interrupted without a recorded end', () => {
   const thread = { id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2,
     status: { type: 'notLoaded' }, turns: [

@@ -427,6 +427,42 @@ describe("React desktop state lifecycle", () => {
     await app.returnToMainChat();
     expect(changeChatSession).toHaveBeenCalledTimes(1);
   });
+  it('refreshes the scene list and opens the selected conversation in the existing chat pane', async () => {
+    const main = { scene_id: 'desktop-main', scene_meta: { client: 'portal-desktop', scene_label: '主对话' } };
+    const created = { scene_id: 'desktop-created', scene_meta: { client: 'portal-desktop', scene_label: '项目讨论' } };
+    const initial = { ...state(), chatScene: main, chatSessions: [main] };
+    const snapshot = vi.fn().mockResolvedValueOnce(initial).mockResolvedValue({ ...initial, chatSessions: [main, created] });
+    const subscribe = vi.fn((_notify: (endpoint: string, open: boolean) => void) => () => {});
+    const app = new AppModel(api({ snapshot, onChatSessionsChanged: subscribe }).value);
+    app.post = vi.fn();
+    const stop = app.start();
+    try {
+      await vi.waitFor(() => expect(app.startup).toBe('ready'));
+      const source = app.chatSource;
+      const notify = subscribe.mock.calls[0][0];
+      notify('https://fixture.test/other', false);
+      expect(snapshot).toHaveBeenCalledTimes(1);
+      notify(initial.settings.endpoint, false);
+      await vi.waitFor(() => expect(app.snapshot?.chatSessions).toEqual([main, created]));
+      expect(app.chatSource).toBe(source);
+      expect(app.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'beings:session-select', scene: main, scenes: [main, created], scope: 'all' }));
+
+      app.navigate('bonfire');
+      app.toggleChatSplit();
+      snapshot.mockResolvedValue({ ...initial, chatScene: created, chatSessions: [main, created] });
+      notify(initial.settings.endpoint, true);
+      await vi.waitFor(() => expect(app.snapshot?.chatScene).toEqual(created));
+      expect(app.chatSplitOpen).toBe(true);
+      expect(app.view).toBe('bonfire');
+      expect(app.chatSource).toBe(source);
+      expect(app.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scene: created, scenes: [main, created], scope: 'current' }));
+
+      snapshot.mockResolvedValue({ ...initial, chatSessions: [main, created] });
+      notify(initial.settings.endpoint, true);
+      await vi.waitFor(() => expect(app.snapshot?.chatScene).toEqual(main));
+      expect(app.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'beings:session-select', scene: main, scope: 'all' }));
+    } finally { stop(); }
+  });
   it("prevents duplicate log collections and allows retry after an export failure", async () => {
     vi.useFakeTimers();
     const pending = deferred<string>();

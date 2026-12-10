@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { workStages, type WorkStage } from '../../../shared/work';
+import { agvExecutor } from '../../../shared/work-executor';
 import type { WorkTaskOverview } from '../../../shared/work-split';
 import { WorkQuestionCard, type QuestionAction } from '../../shared/components/work-question';
 import { Markdown } from '../../shared/components/markdown';
@@ -39,7 +40,7 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
         <h2>{task.title}</h2>
         {(task.project || task.parent || task.executor) && <div className={styles.previewMeta}>
           {(task.project || task.parent) && <span>{[task.project, task.parent].filter(Boolean).join(' / ')}</span>}
-          {task.executor && <span>执行器 {({internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness'})[task.executor] || task.executor}</span>}
+          {task.executor && <span>执行器 {({internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness', [agvExecutor.id]: agvExecutor.name})[task.executor] || task.executor}</span>}
         </div>}
       </div>
       <button className={styles.previewButton} type="button" aria-label={isGoal ? '关闭目标小窗' : '关闭任务小窗'} disabled={sending} onClick={close}><Icon name="chat-close" width="16" height="16" /></button>
@@ -59,8 +60,9 @@ export function WorkTaskPreview({ task, answerQuestion, willQueue, close, openWo
       </>}
       {!!task.criteria?.length && <details className={styles.previewDetails}><summary>验收标准</summary><ul>{task.criteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul></details>}
       {task.stage === 'review' && !!task.unresolvedChecks && <p className={styles.previewHint}>{task.unresolvedChecks} 项退回或未核实，可在事项中复核。</p>}
-      {task.stage === 'review' && result?.status === 'done' && <button className={`${styles.previewButton} ${styles.sendFollowUp}`} type="button" disabled={sending || !!task.unresolvedChecks}
-        onClick={() => submit('我已核对这次交付，验收通过。', result.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
+      {task.stage === 'review' && result?.status === 'done' && task.deliveryPlanVersion !== task.currentPlanVersion && <button className={styles.previewButton} type="button" onClick={openWork}>按当前要求复核交付</button>}
+      {task.stage === 'review' && result?.status === 'done' && task.deliveryPlanVersion === task.currentPlanVersion && <button className={`${styles.previewButton} ${styles.sendFollowUp}`} type="button" disabled={sending || !!task.unresolvedChecks}
+        onClick={() => submit(`我已按要求 v${task.currentPlanVersion ?? 1} 核对这次交付，验收通过。`, result.id)}>{willQueue ? '排队提交验收' : '验收通过'}</button>}
     </section>}
     {task.description && <details className={styles.previewDetails}><summary>{isGoal ? '目标说明' : '任务说明'}</summary><p>{task.description}</p></details>}
     <div className={styles.followUp}>

@@ -18,6 +18,7 @@ export interface PendingWorkResult {
   deferCallback?: boolean;
 }
 export interface WorkData {
+  creations?: Record<string, { id: string; fingerprint: string }>;
   splits?: WorkSplitRecord[];
   blockers?: WorkBlocker[];
   goals?: WorkGoal[];
@@ -92,6 +93,46 @@ export function workItemFields(input: unknown): WorkItemFields {
 }
 
 export interface WorkSplitSource { id: string; sceneId: string | null; quote?: unknown }
+
+export function checkWorkDependencyCycle(item: WorkItem, items: WorkItem[]) {
+  const visited = new Set<string>();
+  const path: WorkItem[] = [];
+  const visit = (current: WorkItem) => {
+    if (visited.has(current.id)) return;
+    visited.add(current.id);
+    path.push(current);
+    const rule = current.wakeup;
+    const next = rule?.kind === 'task_done' ? items.filter(row => row.id === rule.itemId && row.projectId === current.projectId)
+      : rule?.kind === 'children_done' ? items.filter(row => row.parentId === current.id) : [];
+    for (const dependency of next) {
+      if (dependency.id === item.id)
+        throw new AgentError('执行依赖形成循环：' + [...path, item].map(row => row.title).join(' → '), 409);
+      visit(dependency);
+    }
+    path.pop();
+  };
+  visit(item);
+}
+
+// Reserve the ID in the same ledger write as the new object. Keep the receipt
+// when the object is deleted so a delayed retry cannot recreate it.
+function creationId(data: WorkData, kind: 'goal' | 'work', fields: object, scene: string | undefined,
+  split: WorkSplitSource | undefined, requestId: unknown, sourceRef: unknown) {
+  if (requestId === undefined && !split) return { id: kind + '_' + randomUUID() };
+  if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId)))
+    throw new AgentError('创建请求 ID 须为 1 到 80 位字母、数字、下划线或短横线。', 400);
+  const fingerprint = createHash('sha256').update(JSON.stringify([fields, split?.id, split?.quote, sourceRef])).digest('hex');
+  const key = JSON.stringify([kind, scene || '', requestId ?? null, requestId === undefined ? fingerprint : null]);
+  const receipts = data.creations ??= {};
+  const saved = receipts[key];
+  if (saved) {
+    if (saved.fingerprint !== fingerprint) throw new AgentError('此 request_id 已用于不同的创建参数。', 409);
+    return { id: saved.id, replay: true };
+  }
+  const id = kind + '_' + randomUUID();
+  receipts[key] = { id, fingerprint };
+  return { id };
+}
 
 export function linkWorkSplit(data: WorkData, source: WorkSplitSource | undefined, targetId: string) {
   if (!source) return;
@@ -203,21 +244,33 @@ export class WorkItems {
         Object.assign(goal, criteria, { status, updatedAt: at });
         return goal;
       }
-      const created = { ...criteria, status, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id: 'goal_' + randomUUID(), version: 1,
+      const payload = input as { request_id?: unknown; sourceRef?: unknown };
+      const creation = creationId(data, 'goal', { ...criteria, status }, sceneId, source, payload.request_id, payload.sourceRef);
+      if (creation.replay) {
+        const existing = goals.find(row => row.id === creation.id);
+        if (!existing) throw new AgentError('原请求创建的目标已删除。', 410);
+        return existing;
+      }
+      const created = { ...criteria, status, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id: creation.id, version: 1,
         createdAt: at, updatedAt: at, history: [{ ...criteria, version: 1, at }] };
       linkWorkSplit(data, source, created.id);
       goals.push(created);
       return created;
     });
   }
-  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource']) {
+  create(endpoint: string, fields: WorkItemFields, source: WorkPlanVersion['source'] = 'user', split?: WorkSplitSource, sceneId?: string, chatSource?: WorkItem['chatSource'], requestId?: unknown, sourceRef?: unknown) {
     return this.update(endpoint, data => {
+      const { id, replay } = creationId(data, 'work', fields, sceneId, split, requestId, sourceRef);
+      if (replay) {
+        const existing = data.items.find(row => row.id === id);
+        if (!existing) throw new AgentError('原请求创建的任务已删除。', 410);
+        return existing;
+      }
       if (data.removedProjects?.some(project => project.id === fields.projectId))
         throw new AgentError('项目已删除，请重新选择项目。', 409);
       if (fields.parentId && !data.items.some(item => item.id === fields.parentId && item.projectId === fields.projectId))
         throw new AgentError('请选择同项目中的父任务。', 400);
       const now = Date.now();
-      const id = 'work_' + randomUUID();
       const excerpt = linkWorkSplit(data, split, id);
       if (excerpt) fields = { ...fields, confirmedExcerpt: excerpt };
       const item: WorkItem = { ...fields, ...(sceneId && { sourceSceneId: sceneId }), ...(chatSource && { chatSource }), id, createdAt: now, updatedAt: now, runIds: [], artifacts: [], notes: [],

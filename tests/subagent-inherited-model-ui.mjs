@@ -8,17 +8,19 @@ import {createRoot} from 'react-dom/client';
 import {StrictMode} from 'react';
 import {Store} from './desktop/renderer/shared/models/store';
 import {SubagentModelSettings} from './desktop/renderer/app/components/subagent-model-settings';
+import './desktop/renderer/app/styles.scss';
 const main={provider:'portal-custom',model:'local-model',base_url:'http://127.0.0.1:9900/v1',api:'openai-completions',thinking:'high'};
-let local={...main,enabled:true,inherit_model:true,api_key_configured:false};
+const defaultModel={...main,model:'glm5.3flash',enabled:true,inherit_model:true,api_key_configured:true};
+let local=defaultModel;
 const snapshot={settings:{hasToken:true,workspace:'/tmp',portalName:'fixture'}};
 window.saves=[];
 const app=Object.assign(new Store(), {
-  subagentSettingsOpen:true,snapshot,
+  subagentSettingsOpen:true,snapshot,modelSettingsTarget:'subagent',
   api:{
     beingModelConfig:async patch => patch ? {ok:true,config:{...main,...patch}} : {...main,presets:[]},
     subagentConfig:async()=>local,
     subagentStatus:async()=>({enabled:true,configured:true,ready:true,provider:local.provider,model:local.model,thinking:local.thinking,api:local.api,baseUrl:local.base_url,apiKeyConfigured:local.api_key_configured,inheritModel:local.inherit_model,health:'error',message:'最近一次 subagent 任务未完成。',lastTask:{id:'test-failed',status:'failed',turns:1,error:'模型鉴权失败，请检查接口凭据'}}),
-    save:async input=>{window.saves.push(input);local=input.subagentSetup?{...input.subagentSetup,inherit_model:false,api_key_configured:!!input.subagentSetup.api_key}:{...main,inherit_model:true,api_key_configured:false};return snapshot},
+    save:async input=>{window.saves.push(input);local=input.subagentSetup?{...input.subagentSetup,inherit_model:false,api_key_configured:!!input.subagentSetup.api_key}:{...defaultModel,default_thinking:input.subagentDefaultThinking};return snapshot},
     onPortal:()=>()=>{},onSceneTasks:()=>()=>{}
   },
   applySnapshot(){},
@@ -53,19 +55,25 @@ try {
   browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage({viewport:{width:1100,height:900}});
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.getByRole('heading',{name:'local-model',exact:true}).waitFor();
-  await page.getByRole('alert').filter({hasText:'subagent 配置出错'}).waitFor();
+  const current = page.getByRole('region',{name:'当前 subagent 模型'});
+  await current.getByRole('heading',{name:'glm5.3flash',exact:true}).waitFor();
+  await page.getByRole('alert').filter({hasText:'运行状态异常'}).waitFor();
   assert.equal(await page.getByText('启用 subagent',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'重新配置',exact:true}).click();
+  await current.getByRole('button',{name:'更换',exact:true}).click();
   assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
   await page.getByLabel('思考强度',{exact:true}).selectOption('off');
   await page.getByLabel('模型来源',{exact:true}).selectOption('custom');
   await page.getByLabel('模型名称',{exact:true}).fill('custom-model');
+  await page.getByLabel('接口地址',{exact:true}).fill('https://fixture.example/v1');
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
   await page.getByText('模型验证成功，已应用并重启 Portal。',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.saves.at(-1).subagentSetup.model),'custom-model');
   assert.equal(await page.evaluate(()=>window.saves.at(-1).subagentInherit),false);
+  await current.getByRole('heading',{name:'custom-model',exact:true}).waitFor();
+  await current.getByRole('button',{name:'更换',exact:true}).click();
   await page.getByLabel('模型来源',{exact:true}).selectOption('inherit');
+  assert.equal(await page.getByLabel('思考强度',{exact:true}).inputValue(),'medium');
+  await page.getByLabel('思考强度',{exact:true}).selectOption('off');
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
   await page.getByText('模型验证成功，已应用并重启 Portal。',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.saves.at(-1).subagentInherit),true);

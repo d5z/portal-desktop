@@ -49,7 +49,7 @@ export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: str
   const completed = tasks.filter(t => t.status === 'done').length;
   const unknown = tasks.filter(t => t.status === 'unknown').length;
   const summary = [active && `${active} 项进行中`, failed && `${failed} 项未完成`, unknown && `${unknown} 项状态待确认`, completed && `${completed}/${tasks.length} 项完成`].filter(Boolean).join(' · ') || '等待状态同步';
-  return <section className="scene-scheduling scene-task-list" aria-label="场景调度">
+  return <section className="scene-scheduling scene-task-list" aria-label="对话调度">
     <header className="scene-task-header">
       <h4><span className={active ? 'scene-task-spinner' : ''} aria-hidden="true" />后台任务</h4>
       <span className={`scene-task-summary${failed ? ' has-failures' : ''}`} role="status">
@@ -57,7 +57,7 @@ export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: str
       </span>
     </header>
     {hint && <pre>{hint}</pre>}
-    {tasks.length > 0 && <p className="scene-task-note">任务在后台独立执行，结果会回到对应场景。</p>}
+    {tasks.length > 0 && <p className="scene-task-note">任务在后台独立执行，结果会回到对应对话。</p>}
     <ul>{[...tasks].reverse().slice(0, 30).map(task => <li key={task.id} data-status={task.status}>
       <div className="scene-task-row">
         <span className="scene-task-status">{labels[task.status]}</span>

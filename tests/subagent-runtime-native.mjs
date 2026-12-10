@@ -76,6 +76,7 @@ const steps={
  output:[['portal_exec',script(`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`)]],
  // An explicit CMD exit preserves the missing command's errorlevel (9009).
  commandFailure:[['portal_exec',{command:windows?'portal-test-missing-executable & exit /b':'portal-test-missing-executable'}]],
+ modelTool:[['portal_exec',script(`node -e ${quote('setTimeout(() => console.log("tool finished"), 2500)')}`,{timeout_secs:10})]],
  parallelA:[['portal_file_write',{path:'a.txt',content:'A'}]],
  parallelB:[['portal_file_write',{path:'b.txt',content:'B'}]],
  approvalPeer:[['portal_file_read',{path:'edit.txt'}]],
@@ -405,6 +406,18 @@ const server=createServer(async(req,res)=>{
   if(name==='webReadResume'&&index===1)assert.equal(JSON.parse(results[0].content).url,longUrl);
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   const chunk=(delta,finish=null)=>res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[{index:0,delta,finish_reason:finish}]})+'\n\n');
+  if(name==='modelIdle'){
+   chunk({role:'assistant',content:'Partial output before model stalled'});
+   const keepalive=setInterval(()=>res.write(': keepalive\n\n'),200);
+   res.once('close',()=>clearInterval(keepalive));
+   held.push(res);return;
+  }
+  if(name==='modelProgress'){
+   for(let i=0;i<4;i++){
+    chunk({role:'assistant',reasoning_content:`reasoning ${i}`});
+    await new Promise(resolve=>setTimeout(resolve,650));
+   }
+  }
   if(name==='live'&&livePrompts.length===1){
    chunk({role:'assistant',content:'Drafting the initial answer'});
    await new Promise(resolve=>{releaseLive=resolve;});
@@ -981,6 +994,24 @@ try{
  await start('read-only');await runWebCases();
  const legacyConfig=parse(await readFile(configFile,'utf8'));legacyConfig.subagent.inherit_model=false;await writeFile(configFile,stringify(legacyConfig));
  await start('full-access');await runWebCases();
+ }
+ const lifetimeConfig=parse(await readFile(configFile,'utf8'));
+ lifetimeConfig.subagent.model_idle_timeout_secs=2;
+ await writeFile(configFile,stringify(lifetimeConfig));
+ await start();
+ const idle=await call('portal_subagent_spawn',{brief:'CASE:modelIdle'});
+ assert.equal(idle.budget.timeout_secs,0);
+ const idleResult=await finish(idle,10000);
+ assert.equal(idleResult.status,'failed');
+ assert.match(idleResult.error,/model made no progress for 2 seconds/);
+ assert.match(idleResult.result_head,/Partial output before model stalled/);
+ assert.equal((await until(()=>callbacks.find(item=>item.task_id===idle.task_id))).result.status,'failed');
+ report.cases.push({name:'model-idle-ignores-keepalive',status:'failed'});console.log('PASS model idle ignores keepalive');
+ for(const name of ['modelProgress','modelTool']){
+  const task=await call('portal_subagent_spawn',{brief:`CASE:${name}`});
+  assert.equal(task.budget.timeout_secs,0);
+  assert.equal((await finish(task,10000)).result_head,`CASE_DONE:${name}`);
+  report.cases.push({name,status:'done'});console.log('PASS',name);
  }
  assert(requests.every(r=>r.authorized));assert(requests.every(r=>r.model!=='must-be-ignored'));
  assert(requests.every(r=>!r.tools?.includes('bash')),'All tasks must use Portal tools, including full access');

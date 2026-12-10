@@ -4,8 +4,8 @@ import { useReducedMotion } from 'motion/react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { workReviewExecution, workTaskWait, workDependencyWait, workPriorities, workStages, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkPlanFields, type WorkResult, type WorkResultPage, type WorkStage } from '../../../shared/work';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import { workReviewExecution, workTaskWait, workDependencyWait, workPriorities, workStages, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkPlanFields, type WorkResult, type WorkResultPage, type WorkRunGroupView, type WorkStage } from '../../../shared/work';
 import { workActive, workSessionStages, workStatus, type WorkModel } from '../models/work';
 import { Icon, type IconName } from '../../shared/icons/icon';
 import { IconButton } from '../../shared/components/icon-button';
@@ -94,6 +94,55 @@ function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecu
   </div>;
 }
 
+const groupRunStatus: Record<string, string> = { ...workStatus, unknown: '执行状态待核对', pending: '待恢复派发', starting: '正在派发', unconfirmed: '待确认派发', removed: '已移除' };
+
+function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem }) {
+  const groups = item.runGroups || [];
+  const [selected, setSelected] = useState('');
+  const [resuming, setResuming] = useState(false);
+  const groupId = groups.find(group => group.id === selected)?.id || groups.at(-1)?.id;
+  const snapshot = work.snapshot;
+  const [state, setState] = useState<{ groupId?: string; result?: WorkRunGroupView; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    if (groupId) void work.workRequest<WorkRunGroupView>(`items/${item.id}/run-groups/${groupId}`).then(result => {
+      if (current) setState({ groupId, result });
+    }, (error: Error) => { if (current) setState({ groupId, error: error.message }); });
+    return () => { current = false; };
+  }, [work, item.id, groupId, snapshot]);
+  const view = state?.groupId === groupId ? state?.result : undefined;
+  const error = state?.groupId === groupId ? state?.error : undefined;
+  return <section className={styles.itemPlan} aria-label="并行协作">
+    <header><h3 className={styles.detailSectionTitle}>并行协作</h3>
+      {view && <span>{view.attention ? '有任务待处理' : view.status === 'done' ? '执行已全部完成' : '执行中'}</span>}
+      {view?.runs.some(run => run.status === 'pending') && <button type="button" disabled={resuming} onClick={async () => {
+        setResuming(true);
+        try {
+          const group = groups.find(row => row.id === groupId)!;
+          await work.workRequest(`items/${item.id}/run-groups/${group.id}`, 'POST', { scene_id: group.sceneId });
+          await work.refresh();
+        } catch (failure) { setState({ groupId, result: view, error: (failure as Error).message }); }
+        finally { setResuming(false); }
+      }}>继续未派发任务</button>}
+      {groups.length > 1 && <select aria-label="并行派发记录" value={groupId} onChange={event => setSelected(event.target.value)}>
+        {groups.slice().reverse().map(group => <option key={group.id}>{group.id}</option>)}
+      </select>}
+    </header>
+    {error ? <p className={styles.itemError} role="alert">{error}</p> : !view
+      ? <p className={styles.hint} role="status">正在读取子任务执行记录…</p>
+      : view.runs.map(run => <div key={run.item_id} className={styles.resultRow}>
+        <button type="button" disabled={run.status === 'removed'} onClick={() => {
+          if (run.run_id && run.result_id) work.select(run.run_id, run.result_id);
+          else work.select(run.item_id);
+        }}>
+          <span className={styles.executorTitle}>{run.executor && <WorkExecutorMark executor={run.executor} />}{run.title || '已移除的子任务'}</span>
+        </button>
+        <span title={run.error || run.question?.prompt}>{groupRunStatus[run.status] || run.status}
+          {run.delivery_version !== undefined && ` · 交付 v${run.delivery_version}`}</span>
+      </div>)}
+  </section>;
+}
+
 export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, viewingConversation, draftRework, onPlace, sendResult, taskMenuProps, deleteTask, attachProjectDirectory }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel; listedTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
@@ -173,7 +222,9 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const latestDelivery = workReviewExecution(item);
   const canReviewDelivery = item?.stage === 'review' && latestDelivery?.status === 'done' && executions.at(-1)?.status === 'done';
   const deliveryCriteria = item?.planHistory?.find(plan => plan.version === latestDelivery?.planVersion)?.acceptanceCriteria;
-  const acceptFromHeader = canReviewDelivery && !deliveryCriteria?.length;
+  const currentPlan = item?.planHistory?.at(-1);
+  const changedPlan = canReviewDelivery && currentPlan && currentPlan.version !== (latestDelivery.planVersion ?? 1) ? currentPlan : undefined;
+  const acceptFromHeader = canReviewDelivery && !deliveryCriteria?.length && !changedPlan;
   const deliveryThread = latestDelivery && threads.find(thread => thread.tasks.some(task => task.id === latestDelivery.taskId));
   const previousExecutions = executions.filter(run => run !== latestDelivery).reverse();
   const checkpoints = workflow && [
@@ -208,7 +259,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const reviewer = item?.handoff?.executor || (!item?.projectHandoffDisabled && itemProject?.rules?.handoff?.executor);
   const wakeup = item?.wakeup;
   const dependency = wakeup?.kind === 'task_done' ? items.find(row => row.id === wakeup.itemId) : undefined;
-  const launchNotice = item && dispatchStatus(item);
+  const launchNotice = item && (dispatchStatus(item) || item.reason);
   const editingGoal = work.goalForProject(editing?.projectId);
   const editingAgent = work.executorChoices.find(agent => agent.id === editing?.executor);
   const assignedExecutor = item?.executor || item?.wakeup?.executor || itemProject?.rules?.executor;
@@ -321,8 +372,8 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   });
   const acceptDelivery = canReviewDelivery && <button type="button" className={styles.primaryButton}
     disabled={busy || latestDelivery.reviews?.some(check => check.verdict !== 'pass')}
-    onClick={() => void perform(() => work.acceptDelivery(item, latestDelivery.resultId))}>
-    验收{latestDelivery.deliveryVersion ? ' v' + latestDelivery.deliveryVersion : '这次交付'}
+    onClick={() => void perform(() => work.acceptDelivery(item, latestDelivery.resultId, changedPlan ? latestDelivery.planVersion ?? 1 : undefined))}>
+    {changedPlan && `已按要求 v${changedPlan.version} 复核，`}验收{latestDelivery.deliveryVersion ? ' v' + latestDelivery.deliveryVersion : '这次交付'}
   </button>;
   if (viewingConversation) return null;
   const content = <>
@@ -501,6 +552,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
         </p>}
         {(launchNotice || setupNotice || launchCheck?.itemId === item.id) && <div className={styles.itemRunNotice}>
           {(launchNotice || setupNotice) && <p role="status">{launchNotice || setupNotice}</p>}
+          {item.reason && <button type="button" onClick={() => { work.blockerItemId = item.id; work.changed(); }}>处理阻塞</button>}
           {showDirectStart && itemProject && !itemProject.directory && <button type="button" onClick={() => attachProjectDirectory(itemProject.id)}>关联文件夹</button>}
           {['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') && <button type="button" disabled={busy} onClick={() => void perform(async () => {
             const reply = await work.workRequest<{ status: string }>(`items/${item.id}/dispatch`);
@@ -517,6 +569,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
             {item.workspace?.branch && <code>{item.workspace.branch}</code>}
             <IconButton label="复制工作目录" onClick={() => copyDirectory(directory)}><Icon name="chat-copy" width="14" height="14" /></IconButton>
           </div>}
+          {!!item.runGroups?.length && <WorkGroupRuns key={item.id} work={work} item={item} />}
           {(latestDelivery || workflow) && <section className={styles.itemPlan} aria-label="交付与验收">
             <header><h3 className={styles.detailSectionTitle}>交付与验收</h3>{item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><Icon name="chat-check" width="13" height="13" strokeWidth="1.7" />{item.stage === 'done' ? '已验收' : '上次验收'} v{item.acceptedDeliveryVersion}</span>}</header>
             {(workflow?.reviewError || workflow?.callback?.error || item.handoff?.callback?.error) && <p role="alert" className={styles.itemError}>{[workflow?.reviewError, workflow?.callback?.error, item.handoff?.callback?.error].filter(Boolean).join(' · ')}</p>}
@@ -532,6 +585,12 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
                   </LocalFileAction.Provider>
                 </details>}
               </WorkDeliveryRow>
+              {changedPlan && <section aria-label="当前验收要求">
+                <h4>本次交付按要求 v{latestDelivery.planVersion ?? 1} 执行，请按当前要求 v{changedPlan.version} 复核</h4>
+                <strong>{changedPlan.title}</strong>
+                {changedPlan.description && <WorkDescription text={changedPlan.description} label="查看完整任务说明" />}
+                <WorkPlanContent plan={changedPlan} />
+              </section>}
               <WorkDeliveryChecks key={latestDelivery.resultId} item={item} run={latestDelivery} work={work} editable={item.stage === 'review'}
                 draftRework={deliveryThread?.tasks.at(-1)?.status === 'done' ? message => draftRework(deliveryThread.id, message) : undefined}>
                 {!acceptFromHeader && acceptDelivery}

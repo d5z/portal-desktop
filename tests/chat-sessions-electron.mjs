@@ -82,7 +82,8 @@ review: try {
     app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
     protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
     app.whenReady().then(async () => {
-      const original = await loadDesktopScene(${JSON.stringify(directory)}, 'test', '测试设备');
+      const main = await loadDesktopScene(${JSON.stringify(directory)}, 'test');
+      const original = {...main,scene_meta:{...main.scene_meta,scene_label:'desktop-mac'}};
       const legacy = {scene_id:'feishu-shared',scene_meta:{client:'fixture',scene_label:'旧方案讨论'}};
       const temporary = {scene_id:'temporary-scene',scene_meta:{client:'fixture',scene_label:'临时场景'}};
       await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
@@ -158,9 +159,10 @@ review: try {
             await work.context('note '+JSON.stringify({item_id:id,value:'补充移动端检查结果'}),undefined,body.scene_id);
             reply='已把移动端检查结果补到原任务。';
           }
-          if(content.includes('#accept=layout%3Aresult') && content.includes('我已核对这次交付')) {
-            const task=globalThis.fixture.splitTask;
-            await work.context('accept '+JSON.stringify({item_id:task.id,resultId:'layout:result',expectedVersion:task.planHistory.at(-1).version}),undefined,body.scene_id);
+          if(content.includes('#accept=layout%3Aresult')) {
+            const reviewed=content.match(/我已按要求 v([0-9]+) 核对这次交付，验收通过/);
+            if(!reviewed) throw Error('验收请求缺少用户核对的要求版本');
+            await work.context('accept '+JSON.stringify({item_id:globalThis.fixture.splitTask.id,resultId:'layout:result',expectedVersion:Number(reviewed[1])}),undefined,body.scene_id);
             reply='已完成布局检查。';
           }
           history.push({...row,seq:history.length+1,role:'being',content:reply});
@@ -220,8 +222,12 @@ review: try {
   // Subagent uses the Being model; stale setup flags must not block either picker.
   const subagentSetup = chat.getByRole('menuitem',{name:/Subagent/});
   const commandInput = chat.getByRole('textbox',{name:'消息输入框'});
+  await commandInput.fill('/sce');
+  await chat.getByRole('option',{name:'对话',exact:true}).click();
+  assert.equal((await commandInput.evaluate(el => el.value ?? el.editor.getMarkdown())).trim(),'/scene');
   await commandInput.fill('保留已有要求');
   await chat.getByRole('button',{name:'添加附件和工具'}).click();
+  await chat.getByRole('menuitem',{name:'对话',exact:true}).waitFor();
   await subagentSetup.click();
   assert.equal(await commandInput.evaluate(el => el.value ?? el.editor.getMarkdown()),'/subagent 保留已有要求');
   assert.equal(await page.evaluate(() => window.fixtureApp.subagentSettingsOpen),false);
@@ -233,20 +239,22 @@ review: try {
   await commandInput.fill('');
   const original = await page.evaluate(async () => (await window.beings.snapshot()).chatScene.scene_id);
   const picker = page.getByRole('button',{name:'查看历史对话'});
-  const sceneMenu = page.getByRole('group',{name:'场景对话',exact:true});
+  const sceneMenu = page.getByRole('group',{name:'对话列表',exact:true});
   const chooseScene = async id => {
     await picker.click();
     await sceneMenu.locator(`[data-scene-id="${id}"]`).click();
   };
   await picker.press('ArrowDown');
   const mainChoice = sceneMenu.locator(`[data-scene-id="${original}"]`);
+  assert.equal((await picker.innerText()).trim(),'主对话');
+  assert.equal((await mainChoice.innerText()).trim(),'主对话');
   assert.equal(await mainChoice.getAttribute('aria-current'),'true');
   assert.equal(await mainChoice.evaluate(el=>el === document.activeElement),true);
   await mainChoice.press('ArrowDown');
   const firstHistory = sceneMenu.locator('[data-scene-id="feishu-shared"]');
   assert.equal(await firstHistory.evaluate(el=>el === document.activeElement),true);
   await firstHistory.press('Escape');
-  assert.equal(await page.getByRole('button',{name:'新建场景',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'新建对话',exact:true}).count(),0);
   const legacyHistory = chat.getByText('升级前的旧消息',{exact:true});
   const otherHistory = chat.getByText('来自另一台设备的回复',{exact:true});
   await legacyHistory.waitFor();
@@ -282,14 +290,14 @@ review: try {
   await otherHistory.waitFor();
   assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
 
-  const removeScene = sceneMenu.getByRole('button',{name:'删除场景：临时场景',exact:true});
+  const removeScene = sceneMenu.getByRole('button',{name:'删除对话：临时场景',exact:true});
   const temporary = sceneMenu.getByRole('button',{name:'临时场景',exact:true});
-  const removeDialog = page.getByRole('dialog',{name:'删除场景？'});
+  const removeDialog = page.getByRole('dialog',{name:'删除对话？'});
   await picker.hover();
   await sceneMenu.waitFor({state:'hidden'});
   await picker.click();
   await sceneMenu.waitFor();
-  assert.equal(await sceneMenu.getByRole('button',{name:/^删除场景：/}).count(),2);
+  assert.equal(await sceneMenu.getByRole('button',{name:/^删除对话：/}).count(),2);
   assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
   const rowBounds = await temporary.boundingBox();
   await temporary.hover();
@@ -322,7 +330,7 @@ review: try {
   assert.equal(await temporary.count(),0);
   await mainChoice.press('Escape');
   assert.equal(await chat.locator('#input').evaluate(el=>el.editor.getMarkdown()),'原会话草稿');
-  await assert.rejects(page.evaluate(()=>window.fixtureApp.changeChatSession('create','未开启的场景')),/请先在设置中启用场景创建/);
+  await assert.rejects(page.evaluate(()=>window.fixtureApp.changeChatSession('create','未开启的场景')),/请先在设置中启用对话创建/);
   const createdId = await page.evaluate(async () => {
     const app = window.fixtureApp;
     app.setSceneCreationEnabled(true);

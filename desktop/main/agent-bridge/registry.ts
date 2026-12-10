@@ -12,8 +12,11 @@ export class AgentBridge {
   private refreshedAt = 0;
   private selectionKey = '';
   private disabled = new Set<string>();
+  private installing = new Map<string, Promise<void>>();
   private saving: Promise<unknown> = Promise.resolve();
-  constructor(adapters: AgentAdapter[], private settingsFile?: string) { for (const adapter of adapters) this.register(adapter); }
+  constructor(adapters: AgentAdapter[], private settingsFile?: string, private installers: Partial<Record<string, () => Promise<void>>> = {}) {
+    for (const adapter of adapters) this.register(adapter);
+  }
   register(adapter: AgentAdapter) {
     if (this.adapters.has(adapter.id)) throw new Error(`执行器 ID 已注册：${adapter.id}`);
     this.adapters.set(adapter.id, adapter);
@@ -59,14 +62,29 @@ export class AgentBridge {
       let status: AgentDescriptor = { id: adapter.id, name: adapter.name, available: false };
       try {
         status = await adapter.status();
-        if (status.available) await adapter.probe?.();
+        const runtime = status.available ? await adapter.probe?.() : undefined;
         return { ...this.executionStatus(status), enabled: this.executionEnabled(adapter.id),
+          ...(runtime && { runtime }), ...(this.installers[adapter.id] && { canInstall: !status.available, installing: this.installing.has(adapter.id) }),
           diagnostic: status.available ? undefined : 'unavailable' };
       } catch (error) {
         return { ...status, enabled: this.executionEnabled(adapter.id), available: false, canExecute: false,
           diagnostic: 'error', message: error instanceof AgentError ? `无法连接到本机执行器（${error.status}）。` : '无法连接到本机执行器。' };
       }
     }));
+  }
+  install(id: string) {
+    const adapter = this.adapter(id);
+    const install = this.installers[id];
+    if (!install) throw new AgentError('请通过该执行器的官方安装指引安装。', 400);
+    const pending = this.installing.get(id);
+    if (pending) return pending;
+    const operation = (async () => {
+      if ((await adapter.status()).available) throw new AgentError('此执行器已安装，请重新检测连接。', 409);
+      await install();
+      if (!(await adapter.status()).available) throw new AgentError('安装完成后仍未检测到执行器，请检查官方安装指引。', 502);
+    })().finally(() => { this.installing.delete(id); this.invalidate(); });
+    this.installing.set(id, operation);
+    return operation;
   }
   snapshot(taskIds: string[] = []) {
     const key = JSON.stringify(taskIds);
@@ -94,7 +112,7 @@ export class AgentBridge {
     const nativeId = onCreated ? await adapter.start(directory, message, modelSelection, onCreated) : await adapter.start(directory, message, modelSelection);
     this.invalidate(); return { task_id: agentTaskId(executor, nativeId) };
   }
-  async read(task: SceneTask) { return this.adapter(task.executor!).read(task.nativeId!); }
+  async read(task: Pick<SceneTask, 'executor' | 'nativeId'>) { return this.adapter(task.executor!).read(task.nativeId!); }
   async send(task: SceneTask, message: string, replayTurnId?: string) {
     if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled, 403);
     const turn = await this.adapter(task.executor!).send(task.nativeId!, message, replayTurnId);

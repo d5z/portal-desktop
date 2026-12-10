@@ -137,7 +137,7 @@ export interface PluginWorkImports extends PluginWorkImportSelection {
 export interface PluginWorkAPI {
   goals: {
     list(): Promise<PluginWorkGoal[]>;
-    create(input: PluginWorkGoalInput): Promise<{ id: string; version: number }>;
+    create(input: PluginWorkGoalInput & { request_id?: string }): Promise<{ id: string; version: number }>;
     update(id: string, changes: Partial<PluginWorkGoalInput> & { expectedVersion: number }): Promise<{ id: string; version: number }>;
   };
   projects: {
@@ -147,7 +147,7 @@ export interface PluginWorkAPI {
   items: {
     list(): Promise<PluginWorkTask[]>;
     get(id: string): Promise<PluginWorkTaskDetail>;
-    create(input: PluginWorkTaskInput): Promise<{ id: string; planVersion: number }>;
+    create(input: PluginWorkTaskInput & { request_id?: string }): Promise<{ id: string; planVersion: number }>;
     update(id: string, changes: Partial<PluginWorkTaskInput> & { expectedVersion: number }): Promise<{ id: string; planVersion: number }>;
   };
   runs: {
@@ -157,7 +157,7 @@ export interface PluginWorkAPI {
   };
   automation: { setWakeup(id: string, wakeup: PluginWorkWakeup | null): Promise<{ id: string }> };
   deliveries: {
-    accept(id: string, input: { resultId: string; expectedVersion: number }): Promise<{
+    accept(id: string, input: { resultId: string; expectedVersion: number; deliveryPlanVersion?: number }): Promise<{
       id: string; stage: 'done'; resultId: string; acceptedDeliveryVersion?: number;
     }>;
   };

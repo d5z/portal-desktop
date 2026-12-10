@@ -73,7 +73,7 @@ export class DeepSeekAdapter implements AgentAdapter {
       message: available ? (!this.allowExec() ? externalExecNotice : this.permissionMode() === 'full-access' ? undefined : externalApprovalNotice) : '连接后重启 DeepSeek Harness，再选择需要导入的项目和会话。' };
   }
   async connect() { await installDeepSeekDiscovery(this.home); }
-  async probe() { await this.call('session/modelCatalog'); }
+  async probe() { await this.call('session/modelCatalog'); return { name: 'DeepSeek 原生宿主' }; }
   private async connection() {
     const discovery = JSON.parse(await readFile(path.join(this.home, 'town-bridge/host.json'), 'utf8'));
     const url = new URL(discovery.url);

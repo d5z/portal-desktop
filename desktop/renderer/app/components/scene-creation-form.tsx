@@ -9,7 +9,7 @@ export function SceneCreationForm({ create, close }: { create: (name: string) =>
   const [error, setError] = useState('');
 
   return <Dialog open busy={busy} onClose={close} aria-labelledby={`${id}-title`} className={`utility-dialog ${styles.dialog}`}>
-    <h2 id={`${id}-title`}>新建场景</h2>
+    <h2 id={`${id}-title`}>新建对话</h2>
     <form className="settings-field" onSubmit={async event => {
       event.preventDefault();
       if (busy) return;
@@ -25,11 +25,11 @@ export function SceneCreationForm({ create, close }: { create: (name: string) =>
         setBusy(false);
       }
     }}>
-      <label htmlFor={id}>场景名称</label>
+      <label htmlFor={id}>对话名称</label>
       <div className={`settings-item-control ${styles.controls}`}>
         <input id={id} name="name" required maxLength={128} autoFocus readOnly={busy} onChange={() => setError('')} />
         <button type="button" disabled={busy} onClick={close}>取消</button>
-        <button type="submit" disabled={busy}>{busy ? '创建中…' : '新建场景'}</button>
+        <button type="submit" disabled={busy}>{busy ? '创建中…' : '新建对话'}</button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
     </form>

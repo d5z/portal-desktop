@@ -262,7 +262,8 @@
       } else if (review.stage === 'review' && review.delivery?.resultId === result.id) {
         actions.append(action('验收通过', async () => {
           try {
-            const receipt = await grove.work.deliveries.accept(result.workItemId, { resultId: result.id, expectedVersion: review.planVersion });
+            const receipt = await grove.work.deliveries.accept(result.workItemId, { resultId: result.id, expectedVersion: review.planVersion,
+              ...((result.planVersion ?? 1) !== review.planVersion && { deliveryPlanVersion: result.planVersion ?? 1 }) });
             reviews.set(result.id, { ...review, acceptedResultId: receipt.resultId });
             return '已验收「' + result.title + '」。';
           } catch (error) {

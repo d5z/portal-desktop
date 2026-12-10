@@ -414,6 +414,18 @@ export class AppModel extends Store {
       this.api.onNotificationOpen(() => {
         if (this.startup === "ready") void this.openNotification();
       }),
+      this.api.onChatSessionsChanged?.((endpoint, open) => {
+        if (this.homeOnly || this.snapshot?.settings.endpoint !== endpoint) return;
+        const request = this.sessionChange;
+        void this.run(async () => {
+          const next = await this.api.snapshot();
+          if (!active || request !== this.sessionChange || this.snapshot?.settings.endpoint !== endpoint || next.settings.endpoint !== endpoint) return;
+          const switched = next.chatScene?.scene_id !== this.snapshot.chatScene?.scene_id;
+          this.applySnapshot(next);
+          if (open || switched) this.openCurrentSession();
+          this.postCurrentSession();
+        });
+      }) ?? (() => {}),
       this.api.onPortal((state) => {
         if (this.homeOnly) return;
         if (this.snapshot) {
@@ -601,7 +613,7 @@ export class AppModel extends Store {
     if (!ok) this.toast('未能定位这条对话，请刷新对话动态后重试。');
   }
   async changeChatSession(operation: Parameters<DesktopAPI['changeChatSession']>[0], value: string, historySeq?: number) {
-    if (operation === 'create' && !this.sceneCreationEnabled) throw new Error('请先在设置中启用场景创建。');
+    if (operation === 'create' && !this.sceneCreationEnabled) throw new Error('请先在设置中启用对话创建。');
     const endpoint = this.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error("请先连接 Being。");
     const request = ++this.sessionChange;
@@ -609,14 +621,15 @@ export class AppModel extends Store {
     if (this.snapshot?.settings.endpoint !== endpoint || request !== this.sessionChange) return;
     const keepCurrent = operation === "delete" && next.chatScene?.scene_id === this.snapshot.chatScene?.scene_id;
     this.applySnapshot(next);
-    if (!keepCurrent) {
-      this.historyTarget = next.chatScene && Number.isSafeInteger(historySeq) && historySeq! > 0
-        ? { endpoint, sceneId: next.chatScene.scene_id, seq: historySeq! } : undefined;
-      this.chatHistoryScope = !this.historyTarget && next.chatScene && next.chatScene.scene_id === next.chatSessions?.[0]?.scene_id
-        ? "all" : "current";
-      this.navigate("chat");
-    }
+    if (!keepCurrent) this.openCurrentSession(historySeq);
     this.postCurrentSession();
+  }
+  private openCurrentSession(historySeq?: number) {
+    const { chatScene, chatSessions, settings } = this.snapshot!;
+    this.historyTarget = chatScene && historySeq !== undefined && Number.isSafeInteger(historySeq) && historySeq > 0
+      ? { endpoint: settings.endpoint, sceneId: chatScene.scene_id, seq: historySeq } : undefined;
+    this.chatHistoryScope = !this.historyTarget && chatScene && chatScene.scene_id === chatSessions?.[0]?.scene_id ? "all" : "current";
+    this.navigate("chat");
   }
   private postCurrentSession() {
     if (this.chatSource && this.snapshot?.chatScene) this.post({
@@ -750,7 +763,7 @@ export class AppModel extends Store {
   }
   setSceneCreationEnabled(enabled: boolean) {
     try { localStorage.setItem("beings:scene-creation", String(enabled)); }
-    catch { this.toast("无法保存场景创建设置，请重试。"); return; }
+    catch { this.toast("无法保存对话创建设置，请重试。"); return; }
     this.sceneCreationEnabled = enabled;
     this.changed();
   }

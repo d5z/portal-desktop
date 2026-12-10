@@ -21,31 +21,31 @@ afterEach(async () => {
 });
 
 describe('persistent desktop room', () => {
-  it('keeps its ID across restart and upgrade, updates labels, and separates profiles', async () => {
+  it('keeps its ID and main label across restart and upgrade, and separates profiles', async () => {
     const directory = await profile();
-    const first = await loadDesktopScene(directory, '0.1.2', '广春泽PC');
+    const first = await loadDesktopScene(directory, '0.1.2');
     expect(first.scene_id).toMatch(/^desktop-[0-9a-f-]{36}$/);
-    expect(first.scene_meta).toEqual({ client: 'portal-desktop/0.1.2', scene_label: '桌面·广春泽PC' });
-    expect(await loadDesktopScene(directory, '0.1.2', '广春泽PC')).toEqual(first);
-    const upgraded = await loadDesktopScene(directory, '0.1.3', '新设备名');
+    expect(first.scene_meta).toEqual({ client: 'portal-desktop/0.1.2', scene_label: '主对话' });
+    expect(await loadDesktopScene(directory, '0.1.2')).toEqual(first);
+    const upgraded = await loadDesktopScene(directory, '0.1.3');
     expect(upgraded.scene_id).toBe(first.scene_id);
-    expect(upgraded.scene_meta).toEqual({ client: 'portal-desktop/0.1.3', scene_label: '桌面·新设备名' });
+    expect(upgraded.scene_meta).toEqual({ client: 'portal-desktop/0.1.3', scene_label: '主对话' });
     expect(JSON.parse(await readFile(path.join(directory, 'chat-scene.json'), 'utf8'))).toEqual({ scene_id: first.scene_id });
-    const other = await loadDesktopScene(path.join(directory, 'other-profile'), '0.1.2', '广春泽PC');
+    const other = await loadDesktopScene(path.join(directory, 'other-profile'), '0.1.2');
     expect(other.scene_id).not.toBe(first.scene_id);
   });
 
   it.each(['{incomplete', '{"scene_id":""}'])('preserves an invalid saved identity instead of silently switching rooms: %s', async saved => {
     const directory = await profile(), file = path.join(directory, 'chat-scene.json');
     await writeFile(file, saved);
-    await expect(loadDesktopScene(directory, '0.1.2', 'PC')).rejects.toThrow();
+    await expect(loadDesktopScene(directory, '0.1.2')).rejects.toThrow();
     expect(await readFile(file, 'utf8')).toBe(saved);
   });
 
   it('does not return a temporary identity if persistence fails', async () => {
     const directory = await profile();
     await mkdir(path.join(directory, 'chat-scene.json.tmp'));
-    await expect(loadDesktopScene(directory, '0.1.2', 'PC')).rejects.toThrow();
+    await expect(loadDesktopScene(directory, '0.1.2')).rejects.toThrow();
     await expect(readFile(path.join(directory, 'chat-scene.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
@@ -85,7 +85,7 @@ describe('desktop scene request scope', () => {
     const proxy = new ChatProxy(() => connection, upstream);
     const result = await proxy.handle(new Request('beings://chat/api/chat/stream', { method: 'POST', body: JSON.stringify({ message: '你好', ...suppliedScene }) }));
     expect(result.status).toBe(409);
-    expect(await result.json()).toEqual({ error: '客户端场景不可用，暂时无法发送消息。请检查启动提示并重启客户端。' });
+    expect(await result.json()).toEqual({ error: '客户端对话不可用，暂时无法发送消息。请检查启动提示并重启客户端。' });
     expect(upstream).not.toHaveBeenCalled();
   });
 
@@ -101,19 +101,21 @@ describe('desktop scene request scope', () => {
 describe('multiple sessions for one Being', () => {
   it('opens the original main conversation and preserves all saved history across restarts', async () => {
     const directory = await profile();
-    const main = await loadDesktopScene(directory, 'test', 'PC');
+    const fallback = await loadDesktopScene(directory, 'test');
+    const main = { ...fallback, scene_id: 'desktop-previous-main' };
     const legacy = { ...main, scene_id: 'existing-bound-chat', scene_meta: { ...main.scene_meta, scene_label: '旧讨论' } };
-    const saved = JSON.stringify({ version: 1, groups: { alice: { active: legacy.scene_id, scenes: [main, legacy] } } });
+    const oldMain = { ...main, scene_meta: { ...main.scene_meta, scene_label: 'desktop-mac' } };
+    const saved = JSON.stringify({ version: 1, groups: { alice: { active: legacy.scene_id, scenes: [oldMain, legacy] } } });
     const file = path.join(directory, 'chat-sessions.json');
     await writeFile(file, saved);
-    const sessions = new ChatSessions(directory, main);
+    const sessions = new ChatSessions(directory, fallback);
     await sessions.load();
     expect(sessions.current('alice')).toEqual(main);
     expect(sessions.list('alice')).toEqual([main, legacy]);
     sessions.select('alice', legacy.scene_id);
     expect(sessions.current('alice')).toEqual(legacy);
     expect(() => sessions.select('bob', legacy.scene_id)).toThrow();
-    expect(sessions.list('bob')).toEqual([main]);
+    expect(sessions.list('bob')).toEqual([fallback]);
     await sessions.load();
     expect(sessions.current('alice')).toEqual(main);
     expect(await readFile(file, 'utf8')).toBe(saved);
@@ -121,7 +123,7 @@ describe('multiple sessions for one Being', () => {
 
   it('persists removal of a historical scene for one Being and falls back to the main scene', async () => {
     const directory = await profile();
-    const main = await loadDesktopScene(directory, 'test', 'PC');
+    const main = await loadDesktopScene(directory, 'test');
     const legacy = { ...main, scene_id: 'existing-bound-chat' };
     const group = { active: main.scene_id, scenes: [main, legacy] };
     const file = path.join(directory, 'chat-sessions.json');

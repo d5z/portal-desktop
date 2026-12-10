@@ -54,7 +54,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
   const active = entries?.filter(item => workNeedsAttention(item));
   const groups = {
     all: active, questions: active?.filter(item => item.questions?.some(q => q.status === 'open')),
-    review: active?.filter(item => item.stage === 'review'), blocked: active?.filter(item => item.stage === 'blocked'),
+    review: active?.filter(item => item.stage === 'review'), blocked: active?.filter(item => item.stage === 'blocked' || item.reason !== undefined),
     deferred: entries?.filter(item => item.questions?.some(q => q.status === 'deferred')),
   };
   const visible = full ? groups[stage] : active?.slice(0, 5);
@@ -87,7 +87,7 @@ export function WorkAttention({ work, api, discuss, discussAll }: {
           </button>
           {!full && item.questions?.some(q => q.status === 'open') ? <button type="button" className={styles.attentionAction}
             onClick={() => { work.attentionStage = 'questions'; work.openPanel('attention', item.id); }}>答复问题</button>
-            : (item.stage === 'blocked' || item.stage === 'review') && stage !== 'deferred' && stage !== 'questions' && <button type="button" className={styles.attentionAction} aria-label={`${item.stage === 'review' ? '让 Being 核对' : '让 Being 排查'}「${item.title}」`}
+            : (item.stage === 'blocked' || item.reason !== undefined || item.stage === 'review') && stage !== 'deferred' && stage !== 'questions' && <button type="button" className={styles.attentionAction} aria-label={`${item.stage === 'review' ? '让 Being 核对' : '让 Being 排查'}「${item.title}」`}
             onClick={() => discuss(item)}><Icon name="rail-chat" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <span><span className={styles.actionPrefix}>请 Being </span>{item.stage === 'review' ? '核对' : '排查'}</span></button>}
           {full && item.questions?.filter(q => (stage === 'deferred') === (q.status === 'deferred')).map(question => <WorkQuestionCard key={question.id} question={question} submit={async (action, answer) => {

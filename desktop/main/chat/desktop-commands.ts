@@ -2,6 +2,7 @@ import { app, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import { permissionMode } from '../../shared/security';
 import { ClientErrorLog } from '../app/error-log';
+import type { Exclusive } from '../app/mutations';
 import { windowPresentation } from '../app/window-presentation';
 import { SettingsStore } from '../app/settings';
 import { PluginRegistry } from '../plugins/registry';
@@ -9,15 +10,17 @@ import { ApprovalDialogs } from './approval-dialogs';
 import { ClientContextReader } from './client-context';
 import { ClientCommandServer } from './client-server';
 import { ChatSessions } from './scene';
+import { createSceneCommand } from './scene-commands';
 import { ToolApproval, type ApprovalPrompt } from './tool-approval';
 
 export async function createDesktopCommands(options: {
   workContext?(id: string, signal: AbortSignal, sceneId?: string): Promise<string>;
   homeWeb(args: string, signal: AbortSignal): Promise<string>;
   directory: string; store: SettingsStore; plugins: PluginRegistry; chatSessions?: ChatSessions;
+  exclusive: Exclusive; closePluginSessions(): void;
   errorLog: ClientErrorLog; shellURL(): string; window(): BrowserWindow | null;
 }) {
-  const { directory, store, plugins, chatSessions, errorLog, shellURL, window: getWindow } = options;
+  const { directory, store, plugins, chatSessions, exclusive, errorLog, shellURL, window: getWindow } = options;
   let startupNotice: string | undefined;
   const clientContext = new ClientContextReader(shellURL());
   const logApproval = (entry: object) => errorLog.info('approval', JSON.stringify(entry));
@@ -40,17 +43,23 @@ export async function createDesktopCommands(options: {
     const current = approvalDialogs.current();
     if (current) logApproval({ event: 'queued', behindId: current.id });
   });
+  const sceneCommand = createSceneCommand(chatSessions, exclusive, () => store.connection?.endpoint, (endpoint, open, activeChanged) => {
+    if (activeChanged) options.closePluginSessions();
+    const window = getWindow();
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('beings:chat-sessions-changed', endpoint, open);
+  });
   const clientCommands = new ClientCommandServer(path.join(directory, '.portal-client.json'),
     () => store.connection?.endpoint, (request, signal) => {
       if (request.verb === 'security-approve') return toolApproval.request(request, signal);
       if (request.verb === 'work' && options.workContext) return options.workContext(request.args.trim(), signal, request.sceneId);
+      if (request.verb === 'scene') return sceneCommand(request, signal);
       if (request.verb === 'home-web') return options.homeWeb(request.args, signal);
       return request.verb === 'plugins'
         ? plugins.agentCommand(request.endpoint, request.args, request.sceneId)
         : clientContext.execute({ ...request, scenes: chatSessions?.list(request.endpoint) });
     });
   try { await clientCommands.start(); }
-  catch (error) { startupNotice = errorLog.report('client-commands', error, '场景历史服务启动失败。'); }
+  catch (error) { startupNotice = errorLog.report('client-commands', error, '对话历史服务启动失败。'); }
   app.once('will-quit', () => { clientContext.close(); void clientCommands.close().catch(error => errorLog.report('client-commands-close', error)); });
   return { approvalDialogs, confirmExecutor: (input: ApprovalPrompt) => toolApproval.confirm({ ...input, focusDialog: true }), startupNotice };
 }

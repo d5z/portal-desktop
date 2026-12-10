@@ -1385,6 +1385,19 @@
   align-items: center;
   gap: 4px;
 }
+.composerExecutor {
+  position: relative;
+  display: inline-grid;
+  min-width: 0;
+  align-items: center;
+
+  > span {
+    position: absolute;
+    inset-inline-start: 8px;
+    display: flex;
+    pointer-events: none;
+  }
+}
 .composerActions:has(.composerSelectors) {
   align-items: flex-end;
 }
@@ -1400,6 +1413,9 @@
   color: var(--secondary);
   font: inherit;
   font-size: var(--font-xs);
+}
+.composerActions .composerExecutor select {
+  padding-inline-start: 29px;
 }
 .composerActions > span {
   color: var(--secondary);

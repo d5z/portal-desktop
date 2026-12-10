@@ -3,6 +3,7 @@ import { WorkGraph } from './work-graph';
 import { Dialog } from './dialog';
 import { Icon } from '../icons/icon';
 import type { SubmittedWorkSplit } from '../../../shared/work-split';
+import { agvExecutor } from '../../../shared/work-executor';
 import { WorkConfirmation } from './work-split';
 import styles from './work-plan.module.scss';
 
@@ -11,7 +12,7 @@ type Step = { title: string; instruction: string; executor: string; after: numbe
 type Criterion = { title: string; detail?: string; method?: 'agent' | 'human'; evidence?: string; required?: boolean };
 type Plan = { title: string; summary: string; kind: 'task' | 'goal'; reviewer?: string; constraints?: string; criteria?: (string | Criterion)[]; questions: Question[]; steps: Step[] };
 type RowEditor = { kind: 'step'; index: number; value: Step } | { kind: 'criterion'; index: number; value: Criterion };
-const executors: Record<string, string> = { '': '由 Being 选择', internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness' };
+const executors: Record<string, string> = { '': '由 Being 选择', internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek Harness', [agvExecutor.id]: agvExecutor.name };
 
 // Older conversations used one string per criterion.
 export function readWorkPlan(text: string): Plan | undefined {

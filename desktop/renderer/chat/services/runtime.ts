@@ -1237,7 +1237,7 @@ function createStreamRuntime(state: any, options: any): any {
     const message = addMessageNotice("⚠ 网络连接失败，请检查网络后重试", target, scene);
     message.retry = () => {
       if (state.currentScene.sceneId !== scene.sceneId) {
-        message.text = "请切换回这条消息所属的场景后重试。"; changed(); return;
+        message.text = "请切换回这条消息所属的对话后重试。"; changed(); return;
       }
       removeMessage(message);
       return send(text, files?.length ? files : null, { isManualRetry: true, requestMessage, queuedMessage: target });
@@ -1286,6 +1286,13 @@ function createStreamRuntime(state: any, options: any): any {
   ]);
   // 'usage' 故意不算进展——它可能在流末尾单独出现
 
+  function isProgressEvent(type: string, data: any) {
+    if (type === 'content_block_delta') return !!data?.delta?.text;
+    if (type === 'thinking' || type === 'reasoning')
+      return !!(data?.text || data?.delta?.text || (typeof data?.delta === 'string' && data.delta));
+    return PROGRESS_EVENTS.has(type);
+  }
+
   // 按相位分档的静默预算。宁可慢一点也不要误杀正常的慢工具。
   const STALL_MS: Record<string, number> = {
     awaiting_first: 75000, // POST 已 200，但一个 SSE 事件都没有（TTFT 上限 + 余量）
@@ -1316,13 +1323,9 @@ function createStreamRuntime(state: any, options: any): any {
     if (type === "meta" && (data.continuation === true ||
         (data.stream_id && data.stream_id !== currentStreamId))) lastServerError = undefined;
     if (type === "meta") showContinuationMarker(data);
-    if (!PROGRESS_EVENTS.has(type)) return;
+    if (!isProgressEvent(type, data)) return;
     const active = type !== "message_stop" && type !== "error";
     if (active) {
-      // Empty deltas and transport boundaries do not resume processing.
-      if (type === "content_block_delta" && !data?.delta?.text) return;
-      if ((type === "thinking" || type === "reasoning") &&
-          !(data?.text || data?.delta?.text || (typeof data?.delta === "string" && data.delta))) return;
       lastServerError = undefined;
       replayTransportOnly = false;
       autonomousHandedOff = false;
@@ -1730,7 +1733,7 @@ function createStreamRuntime(state: any, options: any): any {
             // persistence acknowledgements belong to the replay event log.
             if (eventType && (eventType !== "meta" || data.continuation === true || data.persisted)) {
               liveSeq++;
-              if (PROGRESS_EVENTS.has(eventType)) lastTransportProgressTime = Date.now();
+              if (isProgressEvent(eventType, data)) lastTransportProgressTime = Date.now();
             }
 
             if (myEpoch !== writerEpoch) continue;
@@ -2043,7 +2046,7 @@ function createStreamRuntime(state: any, options: any): any {
       if (disposed) return;
     }
     if (location.protocol === "beings:" && !homeChat && !state.currentScene.sceneId) {
-      addMessage("system", "客户端场景不可用，暂时无法发送消息。请检查启动提示并重启客户端。");
+      addMessage("system", "客户端对话不可用，暂时无法发送消息。请检查启动提示并重启客户端。");
       return;
     }
     if (isStreaming) {
@@ -3544,11 +3547,9 @@ function createStreamRuntime(state: any, options: any): any {
     pollActiveStream(data.stream_id, lastSeq);
   }
 
-  // ---- Replay polling (P1-8) --------------------------------------------------
-  // 旧实现：没有绝对截止、没有空转计数、网络异常时只是静默退避重试。
-  // provider fallback / stub 部署下 ActiveStream 永远 finished:false + 空 events，
-  // 会让 UI 永久"思考中"且 isStreaming 卡死。
-  const POLL_ABSOLUTE_MAX_MS = 1800000; // 30 min — 兜底硬截止
+  // ---- Replay polling -------------------------------------------------------
+  // Replay follows the server while it makes progress. As with live SSE,
+  // only inactivity or a transport failure triggers recovery.
   const POLL_MAX_NET_FAILS = 6;
 
   function pollActiveStream(streamId: any, lastSeq: any) {
@@ -3557,7 +3558,6 @@ function createStreamRuntime(state: any, options: any): any {
     let cursor = lastSeq;
     let netFails = 0;
     const stall = makeStallTracker();
-    const deadline = Date.now() + POLL_ABSOLUTE_MAX_MS;
     const myEpoch = ++writerEpoch; // F2: 接管写权，作废可能还活着的 live reader
 
     const reschedule = () => {
@@ -3571,40 +3571,24 @@ function createStreamRuntime(state: any, options: any): any {
       if (myEpoch !== writerEpoch) return; // F2: 已经被更新的写者接管
       if (currentStreamId && currentStreamId !== streamId) return; // 已经被别的流接管
 
-      if (Date.now() > deadline) {
-        console.warn(
-          "pollActiveStream: absolute deadline reached, falling back to history",
-        );
-        await recoverViaHistory();
-        return;
-      }
-
-      let events = [];
-      let sawResponse = false;
+      const progressBefore = lastTransportProgressTime;
       try {
         const res = await fetch(apiUrl(`/api/stream/active?after=${cursor}`), {
           cache: "no-store",
           signal: timeoutSignal(15000),
         });
         if (disposed || !isStreaming || myEpoch !== writerEpoch) return;
-        sawResponse = true;
-        netFails = 0;
-        if (connState === "reconnecting" || connState === "offline")
-          setConnState("online");
-
         if (res.status === 204) {
           // 流已被清理（10s 后台清理）→ 内容一定已经落盘
           await recoverViaHistory();
           return;
         }
-        if (!res.ok) {
-          interval = Math.min(interval * 1.5, MAX_INTERVAL);
-          reschedule();
-          return;
-        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const data = await res.json();
         if (disposed || !isStreaming || myEpoch !== writerEpoch) return;
+        netFails = 0;
+        if (connState === "reconnecting" || connState === "offline") setConnState("online");
         traceNetwork('active-poll', {streamId: data.stream_id, origin: data.origin,
           activeSceneId: data.scene_id ?? null, finished: data.finished,
           nextSeq: data.next_seq, after: cursor, eventCount: data.events?.length || 0});
@@ -3614,7 +3598,7 @@ function createStreamRuntime(state: any, options: any): any {
           return;
         }
 
-        events = Array.isArray(data.events) ? data.events : [];
+        const events = Array.isArray(data.events) ? data.events : [];
         for (const item of events) {
           const seq = Number(item.seq);
           if (Number.isFinite(seq) && seq <= cursor) continue;
@@ -3649,14 +3633,14 @@ function createStreamRuntime(state: any, options: any): any {
         }
       }
 
-      if (events.length > 0) {
+      if (lastTransportProgressTime !== progressBefore) {
         interval = 500; // got data, poll fast
         stall.reset();
       } else {
         interval = Math.min(interval * 1.5, MAX_INTERVAL); // no data, slow down
         // 空转：既没有事件也没有 finished。可能是 provider/stub 路径（永远不写缓冲），
         // 也可能是真卡住。按相位预算升级提示，超过总预算就回落历史对账。
-        if (sawResponse) {
+        if (netFails === 0) {
           const stalledFor = stalledForMs();
           updateStallHint(stalledFor);
           if (stalledFor >= stallBudgetMs() && stall.dueForProbe()) {
@@ -3701,7 +3685,7 @@ function createStreamRuntime(state: any, options: any): any {
     finally { replayingSettledReply = previous; }
   }
   function applyReplayEvent(eventType: any, eventData: any, seq: number | undefined, source: 'sse' | 'replay', proactive: boolean) {
-    if (PROGRESS_EVENTS.has(eventType)) lastTransportProgressTime = Date.now();
+    if (isProgressEvent(eventType, eventData)) lastTransportProgressTime = Date.now();
     traceStreamEvent(seq === undefined ? 'routed' : 'replay', eventType, eventData, seq);
     if (options.routeEvent?.(eventType, eventData, replayingSettledReply, source, proactive)) {
       // SBS may hand the same transport to a room. Close the previous activity
@@ -3720,7 +3704,7 @@ function createStreamRuntime(state: any, options: any): any {
           currentRun.outcome = 'done';
           currentRun.status = 'done';
           currentRun.label = '已切换到当前对话';
-          currentRun.hint = 'SBS 本段活动已结束，后续进展显示在对应场景。';
+          currentRun.hint = 'SBS 本段活动已结束，后续进展显示在对应对话。';
         }
         replayTransportOnly = true;
         autonomousHandedOff = true;

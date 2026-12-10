@@ -2,12 +2,13 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { animate } from 'motion/mini';
 import { WorkStateText } from '../../shared/components/work-state-text';
 import { workCompletion, workStages } from '../../../shared/work';
+import { agvExecutor } from '../../../shared/work-executor';
 import type { WorkSceneProgress, WorkSplitView } from '../../../shared/work-split';
 import { Icon } from '../../shared/icons/icon';
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = { blocked: 6, review: 5, in_progress: 4, todo: 3, backlog: 2, done: 1, cancelled: 0 } as const;
-const executorNames: Record<string, string> = { being: 'Being', internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek' };
+const executorNames: Record<string, string> = { being: 'Being', internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek', [agvExecutor.id]: agvExecutor.name };
 
 export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, progress, open, intervene }: {
   contextId: string; messageId?: string; stepIds?: string[]; record?: WorkSplitView; cardKey: string; progress: WorkSceneProgress; open: (id: string) => void; intervene: (id: string) => void;

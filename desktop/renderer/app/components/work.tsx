@@ -101,7 +101,7 @@ const WorkTurn = memo(function WorkTurn({ task, steps, request, detail, endpoint
     const outcome = outcomes.get(step.callId);
     const entry = { type: 'tool', toolCallId: step.callId, name: step.name, arg: step.input?.split('\n')[0], inputDetail: step.input, resultDetail: outcome?.output, done: !!outcome, error: outcome?.failed };
     lastTrace = index;
-    if (codex && task.status === 'running' && !outcome) pendingTool = entry;
+    if (task.status === 'running' && !outcome) pendingTool = entry;
     return entry;
   });
   const status: Run['status'] = statusUnknown ? 'waiting' : pendingTool ? 'working' : task.status === 'running' ? 'thinking' : task.status === 'queued' ? 'queued'
@@ -438,10 +438,11 @@ export function Work({ app }: { app: AppModel }) {
     return app.draftWorkMessage(`请私信「${recipient.display || recipient.townId}」，分享 ${link} 的当前状态。\n\n${body}`);
   };
   const steering = latest?.status === 'running';
+  const waitingForTurn = steering && work.currentAgent?.capabilities?.steer === false;
   const syncing = !work.creating && latest?.status === 'unknown';
   const archiving = !work.creating && !syncing && hasStructuredPlan && selectedItem?.stage === 'in_progress' && latest && !workActive(latest);
   const canSubmit = !work.sending && !archiving && (!!draft.trim() || draftAttachments.length > 0) &&
-    (!draftAttachments.length || !!work.attachmentMode) && (!steering || work.currentAgent?.capabilities?.steer !== false) &&
+    (!draftAttachments.length || !!work.attachmentMode) && !waitingForTurn &&
     work.ready && (work.creating ? !!currentProject?.directory && !!sceneId : !syncing && latest?.status !== 'queued');
   const workScope = [
     '事项；通过 portal_exec 的 @work 命令读取目标、项目、任务和执行记录',
@@ -559,12 +560,15 @@ export function Work({ app }: { app: AppModel }) {
             {draftAttachments.map((source, index) => <WorkAttachmentTile key={index} source={source} endpoint={endpoint} disabled={work.sending}
               remove={() => work.removeDraftAttachment(index)} />)}
           </div>}
-          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} aria-keyshortcuts={shortcutAria(workSendKeys)} />
+          <RichComposer key={conversationKey} textareaRef={composerRef} id="work-message" aria-label={work.creating ? '发送消息开始工作' : '继续与子智能体对话'} placeholder={waitingForTurn ? '本轮结束后可发送…' : steering ? '向本轮追加要求' : work.creating ? '描述你想完成的工作…' : '继续这项工作…'} value={draft} disabled={work.sending} onChange={value => { if (work.creating) work.newDraft = value; else if (selected) work.drafts[selected.id] = value; work.changed(); }} aria-keyshortcuts={shortcutAria(workSendKeys)} />
           <div className={styles.composerActions}>{work.creating ? <div className={styles.composerSelectors}>
-            <select aria-label="执行器" value={work.currentExecutor} disabled={work.sending} onChange={event => { work.executor = event.target.value; work.newModel = null; work.changed(); }}>
-              {!work.currentExecutor && <option value="" disabled hidden>选择可用执行器</option>}
-              {work.executorChoices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-            </select>
+            <label className={styles.composerExecutor}>
+              <span aria-hidden="true"><WorkExecutorMark executor={work.currentExecutor} /></span>
+              <select aria-label="执行器" value={work.currentExecutor} disabled={work.sending} onChange={event => { work.executor = event.target.value; work.newModel = null; work.changed(); }}>
+                {!work.currentExecutor && <option value="" disabled hidden>选择可用执行器</option>}
+                {work.executorChoices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+              </select>
+            </label>
             {work.currentAgent?.capabilities?.models && <WorkModelPicker key={work.executor} endpoint={endpoint}
               executor={work.executor} value={work.newModel} disabled={work.sending} onChange={model => { work.newModel = model; work.changed(); }} />}
           </div> : <WorkExecutorMark executor={work.currentExecutor} showName />}<div className={styles.runActions}>
@@ -580,7 +584,7 @@ export function Work({ app }: { app: AppModel }) {
             </>}
             {latest && workActive(latest) && <IconButton type="button" label="停止工作" disabled={work.sending} onClick={() => void work.send(true).catch(app.toastError)}><Icon name="chat-stop" width="17" height="17" /></IconButton>}
             {latest && !workActive(latest) && latest.status !== 'done' && latest.status !== 'unknown' && <button type="button" disabled={work.sending || !work.ready || archiving} onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}>重试这次运行</button>}
-            {(!latest || !workActive(latest) || steering) && <IconButton className={`${styles.send} ${styles.primaryButton}`} type="submit" label={work.sending ? '正在发送' : steering ? '追加指令' : '发送'} disabled={!canSubmit}><Icon name="chat-send" width="17" height="17" /></IconButton>}
+            {(!latest || !workActive(latest) || (steering && !waitingForTurn)) && <IconButton className={`${styles.send} ${styles.primaryButton}`} type="submit" label={work.sending ? '正在发送' : steering ? '追加指令' : '发送'} disabled={!canSubmit}><Icon name="chat-send" width="17" height="17" /></IconButton>}
           </div></div>
         </form>
       </div>
@@ -594,7 +598,8 @@ export function Work({ app }: { app: AppModel }) {
   </div> : null;
   const attention = <WorkAttention key={work.endpoint} work={work} api={app.api}
     discuss={item => void app.run(() => app.draftWorkMessage(
-      beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
+      item.reason ? beingTaskActions.blocked.draft(workDraftLink(item.title, item.id))
+        : beingTaskActions[item.stage].draft(workDraftLink(item.title, item.id, { kind: 'stage', value: item.stage })), item.sourceSceneId))}
     discussAll={prompt => void app.run(() => app.draftWorkMessage('/work ' + prompt))} />;
   return <div className={styles.work} ref={rootRef} onKeyDown={event => {
     if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]')) {

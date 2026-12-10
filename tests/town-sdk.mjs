@@ -113,7 +113,7 @@ try {
   // Compact menu: nested navigation, interrupted motion, keyboard and merged settings.
   await page.locator('#options-trigger').click();
   assert.deepEqual(await page.locator('#options-home > button').evaluateAll(nodes => nodes.map(node => node.id)),
-    ['local-portal-status', 'client-settings-button', 'options-help', 'check-updates', 'collect-logs', 'quit-client']);
+    ['local-portal-status', 'client-settings-button', 'options-help', 'check-updates', 'open-changelog', 'collect-logs']);
   await page.locator('#options-help').click();
   assert.equal(await page.locator('#conversation-options').getAttribute('open'), '');
   await page.keyboard.press('Escape');

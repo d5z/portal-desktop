@@ -28,7 +28,7 @@ export class PluginsModel extends Store {
   }
   async compose(value: { text: string; sceneId: string }) {
     const host = this.host;
-    if (!host?.ready() || host.scene() !== value.sceneId) throw new Error('对话尚未就绪或场景已切换。');
+    if (!host?.ready() || host.scene() !== value.sceneId) throw new Error('对话尚未就绪或已切换。');
     if (this.draft) throw new Error('正在插入插件草稿。');
     return new Promise<{ inserted: boolean }>(resolve => {
       const id = crypto.randomUUID();

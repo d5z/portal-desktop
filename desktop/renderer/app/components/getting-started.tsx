@@ -35,7 +35,7 @@ export function GettingStarted({ app, onClose }: { app: AppModel; onClose(): voi
       <section>
         <h3>任务没有进展时</h3>
         <p>展开对话中的执行过程，查看工具结果和子任务状态；“状态待确认”不能当作完成。需要改变方向时，可使用输入区的停止、引导或排队入口。</p>
-        <p>换设备后先确认文件在哪台电脑、任务由哪个执行器运行。切换对话场景不代表清空 Being 的记忆。</p>
+        <p>换设备后先确认文件在哪台电脑、任务由哪个执行器运行。切换对话不代表清空 Being 的记忆。</p>
         <button type="button" onClick={() => { onClose(); app.openDiagnostics(); }}>连接诊断</button>
       </section>
     </div>

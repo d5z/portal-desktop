@@ -265,6 +265,11 @@ const api: DesktopAPI = {
     ipcRenderer.on('beings:work-changed', listener);
     return () => ipcRenderer.removeListener('beings:work-changed', listener);
   },
+  onChatSessionsChanged: callback => {
+    const listener = (_event: unknown, endpoint: string, open: boolean) => callback(endpoint, open);
+    ipcRenderer.on('beings:chat-sessions-changed', listener);
+    return () => ipcRenderer.removeListener('beings:chat-sessions-changed', listener);
+  },
   onWorkBlockersChanged: callback => {
     const listener = () => callback();
     ipcRenderer.on('beings:work-blockers-changed', listener);

@@ -23,8 +23,8 @@ export class JsonRpcProcess {
   closed: () => void = () => {};
   notification: (method: string, params: any) => void = () => {};
   serverRequest: (method: string, params: any, id: string | number) => Promise<unknown> = async method => { throw new AgentError(`Unsupported agent request: ${method}`); };
-  start(command: string, args: string[]) {
-    const child = spawn(command, args, { stdio: 'pipe', windowsHide: true });
+  start(command: string, args: string[], env?: NodeJS.ProcessEnv) {
+    const child = spawn(command, args, { env, stdio: 'pipe', windowsHide: true });
     const connection = this.connection = { write: frame => { child.stdin.write(frame + '\n'); }, close: () => { child.kill(); } };
     // Credentials or model payloads can occur on stderr; never forward it to UI/logs.
     child.stderr.resume();

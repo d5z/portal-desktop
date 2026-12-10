@@ -1,8 +1,17 @@
 import { codexWorkSandbox, isUnsupportedCodexMethod } from './work-executor';
 import { workDirectoryKey, workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './work';
 import { deepseekUploadPath, workImageMime } from './work-attachments';
+import type { SceneTask } from './types';
 
 export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };
+
+export async function workAgentRequest<T>(endpoint: string, resource = '', options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set('X-Being-Endpoint', endpoint);
+  const response = await fetch(`beings://desktop/api/work/agents${resource}`, { ...options, headers });
+  if (!response.ok) throw new Error((await workFailureReason(response)) || `执行器连接请求失败（${response.status}）`);
+  return response.json();
+}
 
 /** Executor transports preserve each native API's method, resource path and request body. */
 export interface WorkExecutorTransport {
@@ -137,6 +146,43 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
         return workImageMime.test(image.attachment.mediaType) ? `data:${image.attachment.mediaType};base64,${image.data}` : null;
       },
       async cancel(id) { await deepseek('session/cancel', { sessionId: id }); },
+    },
+  };
+}
+
+/** Work sessions share one submission boundary. Native transports keep their resource names and payloads. */
+export function workSessionTransport(executor: string, endpoint: string, sceneId?: string, transport: typeof fetch = fetch, dataURL = attachmentDataURL) {
+  const transports = workExecutors(endpoint, sceneId, transport, dataURL);
+  const native = Object.hasOwn(transports, executor) ? transports[executor] : undefined;
+  const submit = async (resource: string, body: object, planVersion?: string): Promise<{ task_id: string }> => {
+    const response = await transport(`beings://desktop/api/subagent/tasks${resource}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint,
+        ...(sceneId ? { 'X-Work-Scene': sceneId } : {}), ...(planVersion ? { [workPlanVersionHeader]: planVersion } : {}) },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const message = `事项请求失败（${response.status}）：${await workFailureReason(response)}`;
+      if ([401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
+      throw new Error(message);
+    }
+    return response.json();
+  };
+  return {
+    async start(directory: string, message: string, modelSelection?: WorkModelSelection, files: readonly File[] = []) {
+      if (native) return { task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files)}` };
+      return submit('', { brief: message || '请查看附图。', workdir: directory, scene_id: sceneId,
+        ...(executor !== 'internal' && { executor }), ...(files.length && { attachments: await workPromptImages(files, dataURL) }) });
+    },
+    async send(task: SceneTask, message: string, options: { action: 'messages' | 'steer' | 'cancel'; files?: readonly File[]; planVersion?: string; turnId?: string }) {
+      const { action, files = [], planVersion, turnId } = options;
+      if (native && (action !== 'steer' || files.length)) {
+        if (action === 'cancel') await native.cancel(task.nativeId!, turnId);
+        else if (action === 'steer') await native.steer(task.nativeId!, message, files, turnId);
+        else await native.send(task.nativeId!, message, { files, planVersion });
+      } else return submit(`/${task.id}/${action}`, action === 'cancel' ? {} : {
+        message: message || '请查看附图。', ...(files.length && { attachments: await workPromptImages(files, dataURL) }),
+      }, planVersion);
+      return { task_id: task.id };
     },
   };
 }

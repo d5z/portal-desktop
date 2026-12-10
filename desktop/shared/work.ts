@@ -142,6 +142,8 @@ export interface WorkAssignee {
 }
 
 export interface WorkItem extends WorkItemFields {
+  /** Derived from the open blocker when reading a snapshot. */
+  reason?: string;
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
   chatSource?: WorkChatSource;
@@ -163,6 +165,7 @@ export interface WorkItem extends WorkItemFields {
   acceptedDeliveryVersion?: number;
   dispatch?: { id: string; sceneId: string; before: string; expiresAt: number; queued?: boolean; error?: string };
   launches?: WorkLaunch[];
+  runGroups?: WorkRunGroup[];
   activeRun?: { taskId: string; submittedAt?: number };
   handoff?: WorkRule & { kind: 'review'; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
   projectHandoffDisabled?: boolean;
@@ -192,9 +195,9 @@ export function workReviewExecution(item: WorkItem | undefined) {
   return latest;
 }
 
-export function workNeedsAttention(item: Pick<WorkItem, 'stage' | 'questions'>, includeDeferred = false) {
+export function workNeedsAttention(item: Pick<WorkItem, 'stage' | 'questions' | 'reason'>, includeDeferred = false) {
   if (item.stage === 'done' || item.stage === 'cancelled') return false;
-  return item.stage === 'review' || item.stage === 'blocked' ||
+  return item.stage === 'review' || item.stage === 'blocked' || item.reason !== undefined ||
     !!item.questions?.some(q => q.status === 'open' || (includeDeferred && q.status === 'deferred'));
 }
 
@@ -235,7 +238,26 @@ export interface WorkLaunch {
   error?: string;
   fallback?: { executor: string; instruction?: string; reason?: string };
   replaces?: string;
-  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean };
+  recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string;
+    deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean; automatic?: 'handoff' | 'wakeup' };
+}
+
+export interface WorkRunGroup {
+  id: string;
+  sceneId: string;
+  launchId: string;
+  runs: { itemId: string; executor?: string; fallbackExecutor?: string; instruction?: string; error?: string }[];
+}
+
+export interface WorkRunGroupView {
+  request_id: string;
+  work_id: string;
+  work_url: string;
+  status: 'running' | 'attention' | 'done';
+  attention: boolean;
+  next_step?: string;
+  runs: { item_id: string; work_url: string; title?: string; executor?: string; status: string; run_id?: string; result_id?: string;
+    delivery_version?: number; output?: string; error?: string; question?: { id: string; prompt?: string } }[];
 }
 
 export type WorkWakeupTrigger = { kind: 'children_done' } | { kind: 'task_done'; itemId: string } | { kind: 'at'; at: number };

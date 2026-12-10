@@ -181,7 +181,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
       );
     } catch (error) {
       setSceneError(
-        error instanceof Error ? error.message : "场景目录读取失败。",
+        error instanceof Error ? error.message : "对话目录读取失败。",
       );
     }
   }, [connection]);

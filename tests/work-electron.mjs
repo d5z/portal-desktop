@@ -347,6 +347,7 @@ workTest: try {
       };
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
       const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{permissionMode:'full-access'},connection:{endpoint:'fixture-being'}},
+        exclusive:operation=>operation(), closePluginSessions:()=>{},
         workContext:(args,signal,sceneId)=>network.context(args,signal,sceneId),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
       network.workspace=()=>${JSON.stringify(root)};
@@ -425,6 +426,15 @@ workTest: try {
       observations.push({ method, url, request: fields, ...raw });
       return { status: raw.status, body: JSON.parse(raw.body) };
     };
+    const goalsURL = 'beings://desktop/api/work/goals';
+    const goalFields = { request_id: 'goal-replay', title: '开工回执', outcome: '核对开工', status: 'active', acceptanceCriteria: [] };
+    const createdGoal = await request('POST', goalsURL, goalFields);
+    const repeatedGoal = await request('POST', goalsURL, goalFields);
+    assert.equal(createdGoal.status, 201);
+    assert.equal(repeatedGoal.body.id, createdGoal.body.id);
+    const conflict = await request('POST', goalsURL, { ...goalFields, title: '另一目标' });
+    assert.equal(conflict.status, 409);
+    assert.match(conflict.body.error, /不同的创建参数/);
     const pendingFallback = await request('POST', itemURL + '/runs', dispatch);
     assert.deepEqual(pendingFallback, { status: 202, body: { work_id: id, request_id: dispatch.request_id,
       status: 'starting', fallback_executor: 'codex', error: 'raw upstream rate limit' } });
@@ -437,6 +447,8 @@ workTest: try {
     assert.equal(failed.body.status, 'failed');
     assert.equal(failed.body.executor, 'codex');
     assert.equal(failed.body.error, '备用执行器额度不足');
+    const attention = await request('GET', 'beings://desktop/api/work/attention');
+    assert.deepEqual(attention.body.filter(row => row.id === id).map(row => [row.stage, row.reason]), [['todo', failed.body.error]]);
     const updated = await request('PATCH', itemURL, { title: '已恢复的主执行器', expectedVersion: 1 });
     assert.equal(updated.status, 200);
     const retried = await request('POST', itemURL + '/runs', dispatch);
