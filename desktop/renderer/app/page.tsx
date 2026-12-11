@@ -140,6 +140,7 @@ export function App({ model }: { model: AppModel }) {
               <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
               <div
                 id="welcome"
+                className={app.homeState?.authenticated ? undefined : 'welcome-login'}
                 hidden={!app.snapshot || !!app.chatSource}
               >
                 <div className="welcome-intro">
@@ -151,7 +152,8 @@ export function App({ model }: { model: AppModel }) {
                     height={88}
                   />
                   <img className="welcome-logo town-logo-dark" src={logoWhite} alt="Portal Desktop" width={88} height={88} />
-                  <h1>{app.homeState?.authenticated ? '正在准备你的 Being' : '登录你的 Being'}</h1>
+                  <h1>{app.homeState?.authenticated ? '正在准备你的 Being' : '从一个想法开始'}</h1>
+                  {!app.homeState?.authenticated && <p>连接你的 Being，继续对话。</p>}
                   {app.homeState?.beingConnection === 'checking' && <p>正在连接绑定的 Being…</p>}
                   {app.homeState?.beingConnection === 'not_bound' && <p>请先初始化或绑定你的 Being。</p>}
                   {app.homeState?.beingConnection === 'unavailable' && <p>已登录，暂时无法连接你的 Being。</p>}
@@ -159,8 +161,13 @@ export function App({ model }: { model: AppModel }) {
                 </div>
                 {app.homeState?.authenticating ? <button className="welcome-connect" type="button"
                   onClick={() => void app.homeAction('cancel-login')}>取消登录</button>
-                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect" type="button"
-                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>在浏览器中登录</button>}
+                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect welcome-login-button" type="button"
+                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>
+                  <span>连接我的 Being</span>
+                  <span className="welcome-connect-arrow" aria-hidden="true">
+                    <Icon name="arrow-up-right-16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" />
+                  </span>
+                </button>}
                 {app.homeState?.beingConnection === 'not_bound' &&
                   <button className="welcome-connect" type="button" disabled={!!app.homeBusy}
                     onClick={() => void app.homeAction(app.homeState?.needsInitialization ? 'initialize' : 'manage-binding')}>
