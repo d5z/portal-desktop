@@ -776,8 +776,9 @@ export function ChatView({
           </div></ChatTooltipGroup>
         </div>
         <div id="input-row">
-          {!homeChat && !editingQueued && <ComposerAddMenu state={state} floating={inPopup}
-            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined} onUpload={() => chooser.current?.click()}
+          {!editingQueued && <ComposerAddMenu state={state} floating={inPopup}
+            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined}
+            onUpload={homeChat ? undefined : () => chooser.current?.click()}
             onSelect={command => {
               if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' }, inPopup);
               if (inPopup) editor.current?.focus();
