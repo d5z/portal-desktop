@@ -30,7 +30,7 @@ export type TaskPropertyColumns = { project: boolean; parent: boolean };
 export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, groupedLabel, leading, trailing, className, layout, editRequest, contextFields = true }: {
   item: WorkItem; work: WorkModel; display?: TaskDisplay; compact?: boolean; projectName?: string; parentTitle?: string; groupedLabel?: string;
   columns?: TaskPropertyColumns; layout?: 'row' | 'facts'; leading?: ReactNode; trailing?: ReactNode; className?: string;
-  editRequest?: { field: 'goals' };
+  editRequest?: { field: 'goals' | 'projectId' };
   contextFields?: boolean;
 }) {
   const editable = item.id.startsWith('work_');
@@ -47,12 +47,12 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
     editor: actions => <WorkPropertySelect label="优先级" choices={priorities} value={item.priority} actions={actions}
       onSave={value => work.updateTaskFields(item, { priority: value as WorkItem['priority'] })} /> });
   if (!compact || projectName || columns?.project) {
-    const projectLocked = !!(item.parentId || item.workspace || item.runIds.length || items.some(row => row.parentId === item.id));
+    const projectLocked = !!(item.parentId || item.workspace || item.projectId && (item.runIds.length || items.some(row => row.parentId === item.id)));
     fields.push({ id: 'projectId', label: '所属项目', icon: 'project',
       value: item.projectId && contextFields ? projectTitle : undefined, hint: item.parentId ? `${projectTitle}（由父任务继承）` : projectLocked ? `${projectTitle}（已有子任务或执行记录）` : undefined,
       editor: projectLocked || !projects.length ? undefined : actions => <WorkPropertySelect label="所属项目" search="搜索项目"
         choices={relationChoices([{ value: '', label: '无项目' }, ...projects.map(row => ({ value: row.id, label: row.name, detail: row.directory || undefined }))], 'project')}
-        value={item.projectId} context={`当前所属项目 · ${projectTitle}`} actions={actions}
+        value={item.projectId} context={!item.projectId && items.some(row => row.parentId === item.id) ? '分配项目时会一并移动子任务。' : `当前所属项目 · ${projectTitle}`} actions={actions}
         onSave={projectId => work.updateTaskFields(item, { projectId })} /> });
   }
   if (!compact || parentTitle || columns?.parent) fields.push({ id: 'parentId', label: '父任务', icon: 'task', value: contextFields ? parent : undefined,

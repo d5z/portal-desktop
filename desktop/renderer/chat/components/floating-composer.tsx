@@ -235,7 +235,7 @@ export function FloatingComposer({
     restoreFocus.current = expanded;
   }, [expanded, popup]);
 
-  return createPortal(<div id="app" className="floating-composer" ref={surface} data-expanded={panelOpen}
+  return createPortal(<div id="app" className="floating-composer" ref={surface} data-expanded={panelOpen} data-activity-phase={activity.phase}
     onKeyDown={event => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (popup.document.querySelector(':popover-open, dialog[open]') || !expanded) return;
@@ -272,8 +272,8 @@ export function FloatingComposer({
         <button type="button" aria-label="对话详情" title={activityOpen ? "收起对话详情" : "查看对话详情"} aria-expanded={activityOpen}
           aria-controls="floating-composer-activity" onClick={toggleActivity}>
           <span className="floating-composer-activity-icon">
-            <Icon name={activityOpen ? "chat-chevron-down" : "chat-history"} width={18} height={18}
-              fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+            <Icon name={activityOpen ? "chat-chevron-down" : "chat-history"} width={16} height={16}
+              fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" />
             {running && !activityOpen && <span className="floating-composer-dot" aria-hidden="true" />}
           </span>
         </button>

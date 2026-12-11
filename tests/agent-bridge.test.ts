@@ -12,7 +12,7 @@ import { JsonRpcError, JsonRpcProcess } from '../desktop/main/agent-bridge/json-
 import { ApprovalDialogs } from '../desktop/main/chat/approval-dialogs';
 import { DeepSeekAdapter, deepseekDetail } from '../desktop/main/agent-bridge/deepseek';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
-import { workExecutors } from '../desktop/shared/work-executors';
+import { workExecutors, workSessionTransport } from '../desktop/shared/work-executors';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
     start: vi.fn(async () => 'native-1'), send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), read: vi.fn(async () => ({ taskId: `agent_${id}_native-1`, steps: [] })), close: vi.fn() };
@@ -285,6 +285,50 @@ it('confirms a detached Codex turn only after acquiring its thread, without star
   }
 });
 
+it('keeps an acknowledged Codex turn running while native history catches up', async () => {
+  const adapter = new CodexAdapter([process.execPath]);
+  adapter.permissionMode = () => 'full-access';
+  const thread = { id: 'owned', cwd: '/fixture', turns: [], createdAt: 1, updatedAt: 1, status: { type: 'idle' } };
+  const turn = { id: 'new', status: 'inProgress', startedAt: 1, completedAt: null, items: [] };
+  let history: 'unavailable' | 'live' | 'interrupted' | 'failed' = 'unavailable';
+  let rpc!: JsonRpcProcess;
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) { rpc = this; });
+  const connect = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('private server'));
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async (method, params) => {
+    switch (method) {
+      case 'thread/start': return { thread } as never;
+      case 'thread/read':
+        if ((params as { includeTurns?: boolean }).includeTurns) {
+          if (history === 'unavailable') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
+          return { thread: { ...thread, turns: [{ ...turn, id: 'previous', status: 'completed', completedAt: 1 }, turn] } } as never;
+        }
+        return { thread } as never;
+      case 'project/list': return { data: [], nextCursor: null } as never;
+      case 'thread/list': return { data: [thread], nextCursor: null } as never;
+      case 'turn/start': return { turn } as never;
+      case 'thread/turns/list':
+        if (history === 'unavailable' || history === 'live') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
+        return { data: [{ ...turn, status: history, completedAt: history === 'failed' ? 2 : null }], nextCursor: null } as never;
+      default: return {} as never;
+    }
+  });
+  try {
+    await adapter.start(thread.cwd, 'fixture', undefined, undefined, true);
+    const expected = 'agent_codex_owned:new';
+    const list = async () => (await adapter.list(new Set([thread.id]))).tasks[0];
+    expect(await list()).toMatchObject({ status: 'running', activeTurnId: expected, latestTurnId: expected });
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task).toMatchObject({ id: expected, status: 'running' });
+    history = 'live';
+    expect((await adapter.read(thread.id)).turns?.map(row => row.task.status)).toEqual(['done', 'running']);
+    history = 'interrupted';
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task.status).toBe('running');
+    history = 'failed';
+    rpc.notification('turn/completed', { threadId: thread.id, turn: { ...turn, status: 'failed' } });
+    expect(await list()).toMatchObject({ status: 'failed', latestTurnId: expected });
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task.status).toBe('failed');
+  } finally { adapter.close(); request.mockRestore(); connect.mockRestore(); start.mockRestore(); }
+});
+
 it('does not report a detached Codex turn as interrupted without a recorded end', () => {
   const thread = { id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2,
     status: { type: 'notLoaded' }, turns: [
@@ -330,6 +374,25 @@ it('reads the DeepSeek catalog and selects the model before submitting the first
     expect(calls[5].body.payload.args.request).toMatchObject({ sessionId: 's', mode: 'queue', content: [{ type: 'text', text: '创建一个 HTML 页面' }] });
     expect(JSON.stringify(calls)).not.toContain('scene_id');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('uploads an internal Subagent file before submitting its receipt with the prompt', async () => {
+  const video = new File(['video fixture'], 'review clip.mp4', { type: 'video/mp4' });
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ receipt_id: 'receipt' }))
+    .mockResolvedValueOnce(Response.json({ task_id: 'sub_started' }));
+  const session = workSessionTransport('internal', 'being', 'scene-a', transport);
+  expect(await session.start('/project', 'Review the clip', undefined, [video])).toEqual({ task_id: 'sub_started' });
+  const [[upload, uploadInit], [start, startInit]] = transport.mock.calls;
+  expect(upload).toBe('beings://desktop/api/subagent/attachments?filename=review+clip.mp4&scene_id=scene-a');
+  expect(uploadInit).toMatchObject({
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Being-Endpoint': 'being' },
+  });
+  expect(uploadInit?.body).toBe(video);
+  expect(start).toBe('beings://desktop/api/subagent/tasks');
+  expect(JSON.parse(String(startInit?.body))).toEqual({
+    brief: 'Review the clip', workdir: '/project', scene_id: 'scene-a', file_receipts: ['receipt'],
+  });
 });
 
 it('requests native user approval and a workspace sandbox on both resume and turn start', async () => {

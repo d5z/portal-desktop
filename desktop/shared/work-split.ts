@@ -84,9 +84,9 @@ export function submittedWorkSplits(message: string): SubmittedWorkSplit[] {
   });
 }
 
-export const workReviewerInstructions = '用户指定审核方式时，先在已创建的任务上用 @work automate 保存审核人，成功后再 @work run。Being 自动验收用 {"item_id":"任务 ID","scene_id":"<当前场景 ID>","handoff":{"executor":"being","instruction":"按本任务标准验收并登记结果"}}，由 Portal 回调触发；其他审核执行器填其 ID。指定人工审核时填 handoff:null。未指定时沿用项目设置，必选人工确认项交还用户。';
+export const workReviewerInstructions = '用户指定审核方式时，先在已创建的任务上用 @work automate 保存审核人，成功后再 @work run。Being 自动验收用 {"item_id":"任务 ID","scene_id":"<当前场景 ID>","handoff":{"executor":"being","instruction":"按本任务标准验收并登记结果"}}，由 Portal 回调触发；其他审核执行器填其 ID。仅人工审核时填 handoff:null。若用户要求执行器先复核、最终由人验收，在该任务的 handoff 中指定审核执行器并传 requireHumanAcceptance:true，待用户明确确认后再登记验收。未指定时沿用项目设置，必选人工确认项交还用户。';
 
-export const workSceneInstructions = '创建或更新任务与目标、启动执行和保存自动规则都需要来源对话的 scene_id，以便关联用户要求并将结果送回该对话。Portal 随工具调用提供场景时会优先使用；未提供时，在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id。';
+export const workSceneInstructions = '启动执行和保存自动规则需要当前对话的 scene_id，以便将结果送回该对话。Portal 随工具调用提供场景时会优先使用；未提供时，在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id。创建或更新任务与目标时可提供场景，以便关联用户要求。';
 export const workFallbackInstructions = '用户把执行器交给你选择或允许换用时，用 @work agents 查看执行器状态，为 @work run 选择一个可执行的 fallback_executor。主执行器不可用或明确因服务额度、连接、模型不可用失败时，客户端继续派发同一任务一次。原派发未确认时用 @work status 核对。用户要求只能用某个执行器时省略备用执行器。';
 
 export const workPlanningInstructions = [
@@ -96,11 +96,11 @@ export const workPlanningInstructions = [
   '用户只需描述想得到的结果。由你担任编排者：识别单项任务或目标；目标表达想达到的结果，任务是可独立描述交付物和验收条件的原子工作单元；任务可以有真实依赖，但不是预先规定的流程阶段。由你根据当前目标、任务状态和交付证据选择下一步。',
   '尊重用户明确指定的任务或目标。单次交付用 kind=task：summary 写清交付物，只问会改变交付的范围、格式或素材问题，信息已足够时 questions=[]。默认 steps=[]，确认后用 @work create 创建一项任务。任务本身只表达一个可验收结果；只有出现可独立跟进的交付时才拆出任务，不把思考、调用工具、检查、汇报等通用动作固定拆成任务。',
   '多个可独立跟进的交付共同达成一个结果时用 kind=goal：summary 写可验证的预期成果，criteria 给出整体验收标准。steps 仅表示当前已明确的初始任务，可以为空，不要求一次列全或排成流水线。每项写一个具体交付及验收要求；executor 留空由你选择，after 默认 0，仅在确实需要另一个任务的产物时设置依赖。目标清楚后即可创建，后续按新证据逐步拓展目标内容与任务集合。',
-  '先判断本轮是在规划、确认开工、补充要求、查询进度还是验收。用户只询问进度或交付时只读；已有目标和任务沿用原记录。只有尚未确认的新需求才返回一个可编辑的 work-plan 围栏 JSON 代码块，按需查询 @work agents。用户已确认方案或明确要求直接创建、开工时直接落实，不再要求确认同一方案。',
+  '先判断本轮是在规划、确认开工、补充要求、查询进度还是验收。用户只询问进度或交付时只读；已有目标和任务沿用原记录。只有尚未确认的新需求才返回一个可编辑的方案卡片，代码块首行必须逐字写 ```work-plan，下一行起写 JSON，末行写 ```，按需查询 @work agents。用户已确认方案或明确要求直接创建、开工时直接落实，不再要求确认同一方案。',
   '目标结构示例 {"kind":"goal","title":"标题","summary":"预期交付","constraints":"用户已给出的执行约束，没有则留空","criteria":[{"title":"检查项","detail":"检查范围","method":"agent","evidence":"通过条件及证据","required":true}],"questions":[{"question":"影响交付的具体问题","detail":"说明该选择如何影响交付","options":["方案一","方案二"]}],"steps":[{"title":"任务名","instruction":"一个可独立验收的交付及完成条件","executor":"","after":0}]}。',
   `kind 取 task 或 goal；验收 method 取 agent 或 human。执行约束沿用用户给出的时间、费用或资源要求，硬性费用上限须核实执行器支持后再开工。最多三题，每题给具体可选答案；executor 为空表示由 Being 选择，也可填写 @work agents 返回的可用 ID，例如内置 Subagent（internal）、Codex（codex）、DeepSeek（deepseek）、${agvExecutor.name}（${agvExecutor.id}）。after 为已有明确依赖的任务序号（从 1 开始），0 表示未指定依赖；列表顺序不代表执行顺序。范围或方案确有不同取舍时才给用户选项，执行方法、工具及下一项任务由你决定。`,
   '创建待办与开工分别按用户授权处理；「按方案开工」「做到完成」已包含派发授权，不要求用户懂执行器或再说一次开始。只建待办时不派发。用 @work 写入后返回实际对象的标题链接。',
-  '目标可直接关联任务。新建用 @work create 的 goalIds，已有任务用 @work link-goal {"item_id":"任务 ID","goalId":"目标 ID","add":true}。需要按项目组织时，用 @work link-project 将已有项目归入目标，并用 projectId 指定任务所属项目。@work goal <目标 ID> 的 tasks 汇总直接和项目关联的任务。使用 goal 记录任务要求，parentId 表示任务的父子关系。直接关联用于组织工作，执行和审核的目标版本仍取自任务所属项目。',
+  '目标可直接关联任务。新建用 @work create 的 goalIds，已有任务用 @work link-goal {"item_id":"任务 ID","goalId":"目标 ID","add":true}。需要按项目组织时，用 @work link-project 将已有项目归入目标。已有未分配任务归入指定项目时，用 task.list（scope:"all"）按标题找到原任务，用 @work projects 确认项目 ID，再用 @work update {"item_id":"原任务 ID","projectId":"目标项目 ID","expectedProjectId":""}。项目进度按一级任务自身的状态统计，子任务进度在父任务中查看。@work goal <目标 ID> 的 tasks 汇总直接和项目关联的任务。使用 goal 记录任务要求，parentId 表示任务的父子关系。直接关联用于组织工作，执行和审核的目标版本仍取自任务所属项目。',
   '目录明确时，把绝对路径传给 @work add-project；已有无目录项目用 @work attach-directory。需要创建目录时加 create_directory:true，父目录须已存在。优先使用当前已授权的工作区或项目目录。客户端需要授权时会展示具体路径。普通独立任务和无目录项目的任务由客户端分配各自的工作目录。',
   '提交时以用户最终编辑的名称、预期结果、已选任务、排除项和验收条件为准。初始任务不是封闭清单；已获执行授权后，可在已确认目标和约束内自行选择复用、创建、修改或拆分任务，无需每扩展一项就重新确认整个计划。不得重新加入用户明确排除的内容。目标也可在已确认范围内按需要细化或拆出；超出已确认的交付范围或改变预算等约束时，向用户提供有实际取舍的选项。',
   '创建目标或任务时为每个新对象选独立 request_id，重试同一次创建时沿用原 ID 和参数。',

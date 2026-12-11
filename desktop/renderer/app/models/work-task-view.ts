@@ -1,7 +1,5 @@
 import type { WorkProject } from '../../../shared/types';
-import { workPriorities, workStages, type WorkGoal, type WorkItem, type WorkItemFields, type WorkStage } from '../../../shared/work';
-
-type WorkOrderGroup = { field: 'projectId' | 'stage' | 'priority' | 'dueDate'; value: string };
+import { workPriorities, workStages, type WorkGoal, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkStage } from '../../../shared/work';
 
 export type WorkTaskLayout = 'list' | 'board';
 export const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];
@@ -224,7 +222,7 @@ export function orderTaskView(rows: WorkItem[], sort: TaskDisplay['sort'], direc
   const multiplier = (direction ?? (sort === 'updated' ? 'desc' : 'asc')) === 'desc' ? -1 : 1;
   return [...rows].sort((a, b) => {
     switch (sort) {
-      case 'created': return multiplier * (b.createdAt - a.createdAt);
+      case 'created': return multiplier * (a.createdAt - b.createdAt);
       case 'updated': return multiplier * (a.updatedAt - b.updatedAt);
       case 'title': return multiplier * a.title.localeCompare(b.title);
       case 'priority': return multiplier * (priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority));
@@ -275,7 +273,7 @@ export function taskGroups(rows: WorkItem[], grouping: TaskGrouping, projects: r
         order: { field: 'projectId', value: projectId }, create: project || !projectId ? { projectId } : undefined };
     });
   }
-  const candidates = options[grouping].filter(option => !option.value.startsWith('@') &&
+  const candidates = options[grouping].filter(option => (grouping !== 'dueDate' || !option.value.startsWith('@')) &&
     (byValue.has(option.value) || includes(filters[grouping], option.value)));
   return candidates.map(({ value, label }) => {
     const metadata = { id: value, title: grouping === 'priority' ? value === 'none' ? '无优先级' : label + '优先级' : label, ...taskNesting(byValue.get(value) ?? [], display.nested) };

@@ -125,3 +125,11 @@ it('shows explicitly requested archived tasks using either filter layer', () => 
   expect(taskStageVisible('cancelled', defaultTaskView.display, {}, { stage: ['cancelled'] })).toBe(true);
   expect(taskStageVisible('cancelled', defaultTaskView.display, { lifecycle: ['done'] })).toBe(false);
 });
+
+it('orders creation timestamps chronologically and preserves labels starting with @', () => {
+  const rows = [row('new', { createdAt: 2 }), row('old', { labels: ['@联验'] })];
+  expect(ids(orderTaskView(rows, 'created', 'asc'))).toEqual(['old', 'new']);
+  expect(ids(orderTaskView(rows, 'created', 'desc'))).toEqual(['new', 'old']);
+  const grouped = taskGroups(rows, 'labels', projects, taskFilterOptions(rows, projects, ''), '', {}, defaultTaskDisplay);
+  expect(ids(grouped.find(group => group.id === '@联验')!.rows)).toEqual(['old']);
+});

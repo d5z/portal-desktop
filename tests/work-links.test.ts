@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Markdown, markdownText } from '../desktop/renderer/shared/components/markdown';
 import { placeFromURL, validPlaceTarget, workDraftLink, workTaskReferences } from '../desktop/renderer/shared/lib/navigation';
 import { AppModel } from '../desktop/renderer/app/models/app';
+import { WorkGoalPlanActions } from '../desktop/renderer/chat/components/scheduling';
 import { WorkModel } from '../desktop/renderer/app/models/work';
 import type { DesktopAPI } from '../desktop/shared/types';
 
@@ -11,6 +12,14 @@ const ids = ['sub_894ccaa9-1d4e-4afe-a509-57d22523b7ff', 'agent_codex_01a207e5-5
 const render = (content: string, embedded = true) => renderToStaticMarkup(createElement(Markdown, { content, chat: true, onPlace: embedded ? () => {} : undefined }));
 
 describe('Work conversation references', () => {
+  it('offers a single edit action per linked goal and ignores task links and code examples', () => {
+    const goal = 'beings://work/goal_894ccaa9-1d4e-4afe-a509-57d22523b7ff';
+    const other = goal.replace('894ccaa9', '794ccaa9');
+    const actions = (text: string) => renderToStaticMarkup(createElement(WorkGoalPlanActions, { text, open: () => {} }));
+    expect(actions(`[一](${goal}) [重复](${goal}#plan)`).match(/<button/g)).toHaveLength(1);
+    expect(actions(`[一](${goal}) [二](${other})`)).toContain('编辑「二」的目标编排');
+    expect(actions(`[任务](beings://work/${ids[0]}) [网页](https://example.com/)\n\n\`[例子](${goal})\`\n\n\`\`\`md\n[例子](${other})\n\`\`\``)).toBe('');
+  });
   it('recognizes complete executor task IDs in prose, code and punctuation without accepting truncated or extended IDs', () => {
     const text = `任务：${ids[0]}；\`${ids[1]}\`\n{"task_id":"${ids[2]}"}`;
     expect(workTaskReferences(text).map(({ id, index }) => [id, text.slice(index, index + id.length)])).toEqual(ids.map(id => [id, id]));

@@ -38,6 +38,7 @@ import { WorkButton, WorkIconButton } from './work-button';
 import { WorkSearchField } from './work-search-field';
 import { WorkFieldPicker, WorkPopover } from './work-picker';
 import popoverStyles from './work-picker.module.scss';
+import { readableWorkTheme } from './work-theme';
 import { WorkProjectList, type WorkSidebarSearchGroup } from './work-project-list';
 import { WorkProjectEditor } from './work-project-editor';
 import { WorkProjectOverview } from './work-project-overview';
@@ -184,6 +185,8 @@ export function Work({ app }: { app: AppModel }) {
     dispatchShortcuts(event, { sendWork: () => { input.closest('form')?.requestSubmit(); } });
   });
   const work = useModel(app.work);
+  const palette = app.desktopPalette;
+  const workTheme = useMemo(() => readableWorkTheme(palette), [palette]);
   const openPlace = useCallback(({ view, id, resultId }: PlaceTarget) => {
     if (view === 'work') app.openWork(id, false, resultId);
     else app.navigate(view, id);
@@ -205,7 +208,7 @@ export function Work({ app }: { app: AppModel }) {
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
   const [taskToolbarHost, setTaskToolbarHost] = useState<HTMLDivElement | null>(null);
   const [taskPeek, setTaskPeek] = useState<{ endpoint: string; projectId: string; itemId: string; expanded?: boolean }>();
-  const [editTaskProperty, setEditTaskProperty] = useState<{ itemId: string; field: 'goals' }>();
+  const [editTaskProperty, setEditTaskProperty] = useState<{ itemId: string; field: 'goals' | 'projectId' }>();
   const [projectInspector, setProjectInspector] = useState<{ projectId: string; open: boolean }>();
   const [stopConfirm, setStopConfirm] = useState<{ endpoint: string; target: SessionRunTarget; title: string }>();
   const [renamingProject, setRenamingProject] = useState<{ endpoint: string; project: WorkProject }>();
@@ -414,6 +417,10 @@ export function Work({ app }: { app: AppModel }) {
       setTaskPeek(undefined);
       work.select(item.id);
     });
+    const property = (field: 'goals' | 'projectId') => {
+      open();
+      setEditTaskProperty({ itemId: item.id, field });
+    };
     const rows: WorkMenuAction[] = [
       { label: '与 Being 讨论', icon: 'conversation', group: 'open', run: () => void app.run(() => discussItem(item)) },
     ];
@@ -445,10 +452,9 @@ export function Work({ app }: { app: AppModel }) {
         });
       } },
     );
-    if (work.goals.length) rows.push({ label: '关联目标', icon: 'goal', group: 'organize', run: () => {
-      open();
-      setEditTaskProperty({ itemId: item.id, field: 'goals' });
-    } });
+    if (!item.projectId && !item.parentId && !item.workspace && work.projects.length)
+      rows.push({ label: '分配到项目', icon: 'project', group: 'organize', run: () => property('projectId') });
+    if (work.goals.length) rows.push({ label: '关联目标', icon: 'goal', group: 'organize', run: () => property('goals') });
     rows.push(
       ...actions.map(action => ({ ...action, group: 'organize' as const })),
       { label: '复制任务 ID', icon: 'copy', group: 'copy', run: () => copy(item.id, '任务 ID') },
@@ -1168,7 +1174,7 @@ export function Work({ app }: { app: AppModel }) {
       <span>{attentionQueue.offline ? (work.snapshot ? '当前离线，显示上次读取的事项' : '当前离线，暂无法读取事项') : workError}</span>
       {!attentionQueue.offline && <WorkButton onClick={() => { work.error = ''; void work.refresh(); }}>重试</WorkButton>}
     </div>}
-    {!endpoint ? <EmptyResults quiet title="连接 Being，开始工作" action={{ label: '连接 Being', onClick: () => app.showSettings() }} /> :
+    {!endpoint ? <EmptyResults quiet title="连接 Being，开始工作" action={{ label: '前往对话', onClick: app.closePlace }} /> :
       <section ref={detailRef} className={styles.detail} aria-label="工作对话" inert={compact && sidebarOpen}
         onScrollCapture={event => {
           const node = event.target;
@@ -1212,7 +1218,7 @@ export function Work({ app }: { app: AppModel }) {
             <div aria-hidden="true"><span /><span /><span /></div>
           </div>
           : !hasSnapshot && !work.importing ? null
-          : goalView ? goalDetails ? <WorkGoalDetail key={goalDetails.id} goal={goalDetails} openSource={openSource} work={work} projects={goalProjects}
+          : goalView ? goalDetails ? <WorkGoalDetail key={goalDetails.id} goal={goalDetails} sceneId={sceneId} openSource={openSource} work={work} projects={goalProjects}
             goalMenu={goalMenuProps(goalDetails)}
             addProject={openProjectEditor} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
             delegate={project => void delegate(project)} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url).catch(app.toastError)}
@@ -1289,7 +1295,7 @@ export function Work({ app }: { app: AppModel }) {
       </section>}
   </div>;
   return <WarmTooltipGroup delay={450} closeDuration={80} travel={0} tooltipClassName={styles.tooltip}><div
-    className={styles.work} ref={rootRef} data-things-surface="" data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
+    className={styles.work} style={workTheme} ref={rootRef} data-things-surface="" data-work-popover-boundary="" data-warm-tooltip-scope="" onKeyDown={event => {
     if (event.key === 'Escape' && compact && sidebarOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog[open]') && !event.currentTarget.querySelector(':popover-open')) {
       event.preventDefault();
       dismissSidebar();

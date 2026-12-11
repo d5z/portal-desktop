@@ -49,8 +49,10 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
     panel.style.setProperty('--work-popover-available', (bottom - anchorTop) + 'px');
     return;
   }
-  const above = rect.top - top - 6;
-  const below = bottom - rect.bottom - 6;
+  const upperEdge = Math.min(rect.top - 6, bottom);
+  const lowerEdge = Math.max(rect.bottom + 6, top);
+  const above = upperEdge - top;
+  const below = bottom - lowerEdge;
   const opensAbove = below < above;
   panel.dataset.side = opensAbove ? 'top' : 'bottom';
   panel.style.setProperty('--work-popover-start', `${left}px`);
@@ -58,7 +60,7 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
   panel.style.setProperty('--work-popover-trigger-start', `${rect.left}px`);
   panel.style.setProperty('--work-popover-trigger-end', `${rect.right}px`);
   panel.style.setProperty('--work-popover-trigger-center', `${rect.left + rect.width / 2}px`);
-  panel.style.setProperty('--work-popover-edge', `${opensAbove ? innerHeight - rect.top + 6 : rect.bottom + 6}px`);
+  panel.style.setProperty('--work-popover-edge', `${opensAbove ? innerHeight - upperEdge : lowerEdge}px`);
   panel.style.setProperty('--work-popover-available', `${Math.max(0, opensAbove ? above : below)}px`);
 }
 
@@ -184,7 +186,8 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
         const transitions = element.getAnimations();
         if (!transitions.length) onOpenChange?.(false);
         else void Promise.allSettled(transitions.map(transition => transition.finished)).then(() => {
-          if (!element.matches(':popover-open') && !element.getAnimations().some(animation => animation.playState === 'running')) onOpenChange?.(false);
+          if (panel.current === element && !element.matches(':popover-open') &&
+            !element.getAnimations().some(animation => animation.playState === 'running')) onOpenChange?.(false);
         });
       }
     }}>
@@ -333,16 +336,19 @@ export function WorkFieldPicker<Value extends string>({ label, value, options, o
 
   return <>
     {filterButton ? <WorkIconButton ref={trigger} icon="filter" className={className} label={label} title={label + ' · ' + current} compact
-      aria-haspopup="dialog" aria-expanded={open} data-filter-active={active || undefined} popoverTarget={id} disabled={disabled} />
+      aria-haspopup="dialog" aria-expanded={open} aria-busy={busy || undefined} aria-disabled={busy || undefined}
+      data-filter-active={active || undefined} popoverTarget={id} disabled={disabled} onClick={busy ? event => event.preventDefault() : undefined} />
       : <button ref={trigger} type="button" className={className} title={iconOnly || placement === 'side' ? undefined : label + ' · ' + summary} aria-label={label}
         aria-description={iconOnly ? summary : undefined} data-warm-tooltip={iconOnly ? summary : undefined}
-        aria-haspopup="dialog" aria-expanded={open} data-value={value} data-work-submenu={placement === 'side' || undefined}
+        aria-haspopup="dialog" aria-expanded={open} aria-busy={busy || undefined} aria-disabled={busy || undefined}
+        data-value={value} data-work-submenu={placement === 'side' || undefined}
         popoverTarget={id} disabled={disabled} onKeyDown={event => {
           if (placement === 'side' && event.key === 'ArrowRight') {
             event.preventDefault();
             event.currentTarget.click();
           }
         }} onClick={event => {
+          if (busy) { event.preventDefault(); return; }
           onClick?.(event);
           const submenu = document.getElementById(id);
           if (placement === 'side' && submenu?.matches(':popover-open')) {

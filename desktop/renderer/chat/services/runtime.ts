@@ -256,6 +256,7 @@ function createStreamRuntime(state: any, options: any): any {
   let timedOutReply: { reply: PendingReply; run: any } | null = null;
   let replyRunSettled = false;
   let replayTransportOnly = false;
+  let replaySceneId: string | undefined;
   let autonomousStream = false;
   let autonomousOrigin: string | undefined;
   let proactiveReplay = false;
@@ -1964,7 +1965,7 @@ function createStreamRuntime(state: any, options: any): any {
     if (!spliceMsg && !files.length) return;
     timedOutReply = null;
     spliceMsg = options.prepareMessage?.(spliceMsg || `[${files.length} file(s)]`) ?? spliceMsg;
-    const requestMessage = stripLocalFileContext(withComposerCommandContext((sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, state.currentScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(state.currentScene.sceneId), state.visibleWorkCommand));
+    const requestMessage = stripLocalFileContext(withComposerCommandContext((sendOptions.requestMessage ?? spliceMsg) || `[${files.length} file(s)]`, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, state.currentScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(state.currentScene.sceneId), state.visibleWorkCommand, state.desktopThemeContext));
     const localMessage = ensureUserMessage(sendOptions.queuedMessage, spliceMsg || `[${files.length} file(s)]`);
     noteLocalEcho("user", requestMessage, state.currentScene, localMessage, [spliceMsg]);
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer) clearComposer();
@@ -2075,7 +2076,7 @@ function createStreamRuntime(state: any, options: any): any {
     if (!msg && !filesToSend.length) return;
     if (!isManualRetry) msg = options.prepareMessage?.(msg || `[${filesToSend.length} file(s)]`) ?? msg;
     const requestMessage = stripLocalFileContext(isManualRetry && typeof sendOptions.requestMessage === "string" ? sendOptions.requestMessage : withComposerCommandContext(sendOptions.requestMessage ??
-      options.prepareRequestMessage?.(msg || `[${filesToSend.length} file(s)]`, sendingScene, sendOptions) ?? msg, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, sendingScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(sendingScene.sceneId), state.visibleWorkCommand));
+      options.prepareRequestMessage?.(msg || `[${filesToSend.length} file(s)]`, sendingScene, sendOptions) ?? msg, !!sendOptions.uiAction || (!!state.intelligentUIEnabled && (sendOptions.intelligentUI ?? state.intelligentUIForMessage)), sendOptions.uiSnapshot ?? state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'], sendOptions.uiAction, sendingScene.sceneId, sendOptions.workDispatch, hasWorkFollowup(sendingScene.sceneId), state.visibleWorkCommand, state.desktopThemeContext));
     turnContext = sceneTransitionNotice(requestMessage);
     // Recovery identities belong to one request. A failed new POST (or reader
     // before its first meta event) must not probe the previous completed turn.
@@ -2654,6 +2655,7 @@ function createStreamRuntime(state: any, options: any): any {
     for (const message of messages) recentHistory.set(Number(message.seq), message);
     while (recentHistory.size > 1000) recentHistory.delete(recentHistory.keys().next().value!);
     if (disposed) return;
+    options.onHistoryRows?.(messages);
     if (!historyCacheSeeded) {
       if (historyCachePending.length >= 200) historyCachePending.shift();
       historyCachePending.push({ messages, cursor });
@@ -3462,12 +3464,14 @@ function createStreamRuntime(state: any, options: any): any {
     // This runtime may only own the replay transport. Event scene IDs, not
     // the selected desktop scene, determine which runtime has actual work.
     replayTransportOnly = true;
-    autonomousStream = !!data.origin && data.origin !== 'human' && !messageScene(data).sceneId;
+    const scene = messageScene(data);
+    replaySceneId = scene.sceneId;
+    autonomousStream = !!data.origin && data.origin !== 'human' && !replaySceneId;
     autonomousOrigin = autonomousStream ? data.origin : undefined;
     proactiveReplay = typeof data.origin === 'string' && !!data.origin && data.origin !== 'human';
     autonomousHandedOff = false;
     replyRunSettled = false;
-    if (Object.hasOwn(data, "scene_id")) setStreamScene(messageScene(data));
+    if (Object.hasOwn(data, "scene_id")) setStreamScene(scene);
 
     if (activeStreamPollTimer) {
       clearTimeout(activeStreamPollTimer);
@@ -3596,6 +3600,13 @@ function createStreamRuntime(state: any, options: any): any {
           // 别的 tab 起了新流 → 对齐内容而不是静默 finalize
           await recoverViaHistory();
           return;
+        }
+        if (replayTransportOnly && Object.hasOwn(data, 'scene_id')) {
+          const sceneId = messageScene(data).sceneId;
+          if (sceneId !== replaySceneId) {
+            replaySceneId = sceneId;
+            changed();
+          }
         }
 
         const events = Array.isArray(data.events) ? data.events : [];
@@ -4007,7 +4018,8 @@ function createStreamRuntime(state: any, options: any): any {
     syncHistoryCursor,
     replyCompletedAt: () => currentRun?.replyConfirmed ? currentRun.end || 0 : 0,
     sceneActivity: () => {
-      if (replayTransportOnly && !pendingReply) return null;
+      if (replayTransportOnly && !pendingReply)
+        return isStreaming && !replyRunSettled && replaySceneId && replaySceneId === state.currentScene.sceneId ? 'thinking' : null;
       const activity = activeActivity();
       if (activity) return activity;
       if (currentRun?.end) {

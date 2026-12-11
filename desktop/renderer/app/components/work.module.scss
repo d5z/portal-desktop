@@ -2115,6 +2115,21 @@
   white-space: nowrap;
 }
 @container work (max-width: 620px) {
+  .header[data-task-collection-header] {
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: 4px;
+
+    .breadcrumb {
+      flex: 1;
+    }
+
+    .taskToolbarHost {
+      flex: 0 0 100%;
+      order: 1;
+    }
+  }
+
   .detail {
     --work-inset: 16px;
   }

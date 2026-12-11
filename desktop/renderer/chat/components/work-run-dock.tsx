@@ -1,12 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type ToggleEvent } from 'react';
 import { animate } from 'motion/mini';
 import { workCompletion, workStages, type WorkStage } from '../../../shared/work';
+import { workSessionStages } from '../../../shared/work-view';
 import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
 import { WorkStageMark } from '../../shared/components/work-stage-mark';
 import { Icon, type IconName } from '../../shared/icons/icon';
 import { markdownText } from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
-import type { WorkProgressRow } from '../models/work-progress';
+import { runLabels, type WorkProgressRow } from '../models/work-progress';
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = { blocked: 6, review: 5, in_progress: 4, todo: 3, backlog: 2, done: 1, cancelled: 0 } as const;
@@ -30,18 +31,19 @@ function taskRow(task: WorkTaskOverview, activity?: WorkProgressRow): DockRow {
 
   const question = openQuestion(task);
   const runStatus = activity?.runStatus ?? task.execution?.status;
-  const failures = ['failed', 'timeout', 'budget_exhausted', 'interrupted'];
-  const failed = task.dispatch === 'failed' || failures.includes(runStatus ?? '') ||
-    (stage === 'blocked' && failures.includes(task.result?.status ?? ''));
+  const resultStatus = stage === 'blocked' ? task.result?.status : undefined;
+  const outcome = resultStatus && workSessionStages[resultStatus] === 'blocked' ? resultStatus : runStatus;
+  const failed = task.dispatch === 'failed' || !!outcome && workSessionStages[outcome] === 'blocked';
   const review = stage === 'review' && task.result?.status === 'done';
   const attention = question || task.decision || review || failed || stage === 'blocked' || activity?.signal === 'attention';
   const running = stage === 'in_progress' && runStatus === 'running';
-  const status = question ? '待答复' : failed ? '执行失败' : stage === 'blocked' ? workStages.blocked
+  const status = question ? '待答复' : failed ? outcome && workSessionStages[outcome] === 'blocked' ? runLabels[outcome] : '执行失败' : stage === 'blocked' ? workStages.blocked
     : stage === 'review' ? workStages.review : task.decision ? '待判断' : task.waitingFor ? '等待前置'
     : runStatus === 'queued' ? '已排队' : running ? workStages.in_progress
     : task.dispatch === 'pending' ? workStages.todo : task.dispatch === 'starting' ? '正在启动'
-    : stage === 'in_progress' || task.dispatch === 'unconfirmed' ? activity?.status || '状态待核对' : workStages[stage];
-  const failureDetail = failed && task.result?.status && failures.includes(task.result.status)
+    : stage === 'in_progress' || task.dispatch === 'unconfirmed'
+      ? activity?.status || (runStatus && runStatus !== 'unknown' ? runLabels[runStatus] : '状态待核对') : workStages[stage];
+  const failureDetail = failed && task.result && workSessionStages[task.result.status] === 'blocked'
     ? markdownText(cleanContent(task.result.summary)).trim() : '';
   return { id, title, status, phase: attention ? 'attention' : running ? 'running' : 'waiting',
     stage: failed ? 'blocked' : stage,
@@ -56,8 +58,11 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   activityRows: WorkProgressRow[]; unavailable?: boolean; refresh: () => void; discuss: (title: string, id: string) => void;
   contextId: string; messageId?: string; stepIds?: string[]; record?: WorkSplitView; cardKey: string; progress: WorkSceneProgress; open: (id: string) => void; intervene: (id: string) => void;
 }) {
-  const closeKey = 'beings:dismissed-work-card:' + cardKey;
-  const [closedEntries, setClosedEntries] = useState(() => new Set<string>(JSON.parse(sessionStorage.getItem(closeKey) || '[]')));
+  const closeKey = 'beings:closed-work-card:' + cardKey;
+  const [closedEntries, setClosedEntries] = useState(() => new Set<string>([
+    ...(localStorage.getItem(closeKey)?.split('\n') || []),
+    ...JSON.parse(sessionStorage.getItem('beings:dismissed-work-card:' + cardKey) || '[]'),
+  ]));
   const dock = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -85,7 +90,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   const entryIds = [...taskRows.map(row => row.id), ...independent.map(row => row.id)];
   const finished = taskRows.every(row => row.phase === 'done' || row.phase === 'cancelled') &&
     independent.every(row => row.signal === 'attention' || row.signal === 'finished');
-  const hidden = finished || entryIds.every(id => closedEntries.has(id));
+  const hidden = finished || closedEntries.has('1') || entryIds.every(id => closedEntries.has(id));
   const run = task?.stage === 'in_progress' ? task.execution?.runId : undefined;
   const previousRun = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -151,9 +156,10 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     trigger.current?.focus({ preventScroll: true });
   };
   const hideProgress = () => {
-    sessionStorage.setItem(closeKey, JSON.stringify(entryIds));
+    const dismissed = new Set([...closedEntries, ...entryIds]);
+    localStorage.setItem(closeKey, [...dismissed].join('\n'));
     panel.current?.hidePopover();
-    setClosedEntries(new Set(entryIds));
+    setClosedEntries(dismissed);
     document.getElementById('messages')?.focus({ preventScroll: true });
   };
   const navigate = (id: string, action: (id: string) => void) => {

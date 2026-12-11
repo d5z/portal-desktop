@@ -366,11 +366,12 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   const fields = edits ?? {
     executor: rule?.executor || (kind === 'handoff' ? inheritedReview?.executor || '' : item.executor),
     instruction: rule?.instruction ?? inheritedReview?.instruction ?? '',
+    requireHumanAcceptance: item.handoff?.requireHumanAcceptance,
     trigger: item.wakeup?.kind || 'children_done',
     dependency: item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '',
     at: date ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '',
   };
-  const { executor, instruction, trigger, dependency, at } = fields;
+  const { executor, instruction, trigger, dependency, at, requireHumanAcceptance } = fields;
   const update = (changes: Partial<typeof fields>) => {
     const next = { ...fields, ...changes };
     work.automationDrafts.set(draftKey, next);
@@ -382,15 +383,16 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   const executorAvailable = !executor || (kind === 'handoff' && executor === 'being') || choices.some(agent => agent.id === executor);
   const workflowActive = kind === 'handoff' && item.workflow && !item.workflow.callback;
 
-  const save = async (enabled: boolean) => {
+  const save = async (action: 'enable' | 'pause' | 'remove') => {
     setError('');
     setBusy(true);
     const fields = { executor, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' };
-    const value = kind === 'handoff' ? fields : {
-      ...fields, kind: trigger, ...(trigger === 'at' ? { at: Date.parse(at) } : trigger === 'task_done' ? { itemId: dependency } : {}),
+    const value = kind === 'handoff' ? { ...fields, ...(executor !== 'being' && requireHumanAcceptance && { requireHumanAcceptance }) } : {
+      ...fields, kind: trigger, ...(action === 'pause' && { enabled: false }),
+      ...(trigger === 'at' ? { at: Date.parse(at) } : trigger === 'task_done' ? { itemId: dependency } : {}),
     };
     try {
-      await work.workRequest(`items/${item.id}/automation`, 'POST', { scene_id: sceneId, [kind]: enabled ? value : null });
+      await work.workRequest(`items/${item.id}/automation`, 'POST', { scene_id: sceneId, [kind]: action === 'remove' ? null : value });
       await work.refresh();
       if (work.automationDrafts.get(draftKey) === edits) {
         work.automationDrafts.delete(draftKey);
@@ -402,8 +404,15 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
       setBusy(false);
     }
   };
-  const submit = (event: FormEvent) => { event.preventDefault(); void save(kind === 'wakeup' || !!executor); };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (kind === 'handoff') { void save(executor ? 'enable' : 'remove'); return; }
+    const button = (event.nativeEvent as SubmitEvent).submitter;
+    void save(button instanceof HTMLButtonElement && button.value === 'enable' ? 'enable' : 'pause');
+  };
   const title = kind === 'handoff' ? '自动审核' : '自动唤醒';
+  const locked = busy || !sceneId || !!workflowActive || rule?.status === 'starting';
+  const cannotSave = locked || (kind === 'wakeup' && !executor) || !executorAvailable;
   return <details className={styles.automationRule} {...work.disclosure('automation:' + kind)}>
     <summary>{title}<span>{rule ? workRuleStatus[rule.status] : inheritedReview ? '使用项目默认' : '未启用'}</span></summary>
     {rule?.error && <p role="status" className={styles.itemError}>{rule.error}</p>}
@@ -434,12 +443,17 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
           {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>
+      {kind === 'handoff' && executor && executor !== 'being' && <label>
+        <input type="checkbox" checked={!!requireHumanAcceptance} onChange={event => update({ requireHumanAcceptance: event.target.checked })} />
+        复核后由我验收
+      </label>}
       <label>本轮指令<textarea required={kind === 'wakeup' || (!!executor && executor !== 'being')} maxLength={1000} rows={3} value={instruction} onChange={event => update({ instruction: event.target.value })} /></label>
       {error && <p role="alert" className={styles.itemError}>{error}</p>}
       <div className={styles.itemActions}>
-        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || (kind === 'wakeup' && !executor) || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>{kind === 'handoff' ? '保存自动审核' : '启用一次'}</button>
+        {kind === 'wakeup' && <button type="submit" value="pause" disabled={cannotSave}>保存为待启用</button>}
+        <button type="submit" value="enable" className={styles.primaryButton} disabled={cannotSave}>{kind === 'handoff' ? '保存自动审核' : '启用一次'}</button>
         {(rule || inheritedReview) &&
-          <button type="button" disabled={busy || !sceneId || !!workflowActive || rule?.status === 'starting'} onClick={() => void save(false)}>{rule ? '移除规则' : '跳过项目默认审核'}</button>}
+          <button type="button" disabled={locked} onClick={() => void save('remove')}>{rule ? '移除规则' : '跳过项目默认审核'}</button>}
       </div>
     </form>
   </details>;

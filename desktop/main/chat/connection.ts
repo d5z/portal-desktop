@@ -1,4 +1,4 @@
-export interface Connection { endpoint: string; being: string; token: string; relaySecret: string; link: string }
+export interface Connection { endpoint: string; being: string; token: string; relaySecret: string; link: string; authMode?: "loom_token" | "relay_header"; homeAccountId?: string }
 
 export function parseConnection(input: string): Connection {
   let url: URL;
@@ -20,9 +20,24 @@ export function parseConnection(input: string): Connection {
   return { endpoint, being, token, relaySecret, link: `${endpoint}/?token=${token}` };
 }
 
+export function homeConnection(value: Record<string, unknown>, accountId: string): Connection | undefined {
+  const { endpoint, heart_being_id: being, auth_mode: authMode, credential } = value;
+  if (typeof endpoint !== 'string' || !URL.canParse(endpoint) ||
+      typeof being !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(being) ||
+      typeof credential !== 'string' || !/^[!-~]{1,2048}$/.test(credential) ||
+      (authMode !== 'loom_token' && authMode !== 'relay_header')) return;
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      (url.pathname !== '/' + being && url.pathname !== '/' + being + '/')) return;
+  const base = url.origin + '/' + being;
+  return { endpoint: base, being, authMode, homeAccountId: accountId,
+    token: authMode === 'loom_token' ? credential : '', relaySecret: authMode === 'relay_header' ? credential : '',
+    link: authMode === 'loom_token' ? base + '/?token=' + encodeURIComponent(credential) : base };
+}
+
 export function redact(text: string, secrets: string[] = []): string {
   let safe = text.replace(/\u001b\[[0-9;]*m/g, '');
-  for (const secret of secrets.filter(Boolean).sort((a, b) => b.length - a.length)) safe = safe.split(secret).join('[redacted]');
+  for (const secret of secrets.filter(Boolean).flatMap(value => [value, encodeURIComponent(value)]).sort((a, b) => b.length - a.length)) safe = safe.split(secret).join('[redacted]');
   return safe.replace(/((?:token|secret|api_key)=)[^\s&"']+/gi, '$1[redacted]');
 }
 

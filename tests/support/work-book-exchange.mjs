@@ -52,7 +52,7 @@ export async function runBookExchange({
     return '先准备签到说明和手机换书指南，海报等你决定。指南验收后，再整理志愿者交接清单。';
   });
   assert.deepEqual(await callWork('goals'), []);
-  await say('/work 就按这四项建吧，指南验收后再交接。', async text => {
+  await say('/work /doc 就按这四项建吧，指南用 HTML，验收后再交接。', async text => {
     const sourceRef = /事项消息标识 ([0-9a-f-]{36})/.exec(text)?.[1];
     assert(sourceRef);
     goal = await callWork('create-goal', {
@@ -319,14 +319,15 @@ export async function runBookExchange({
     reviewDetail.getByRole('heading', { name: new RegExp('^' + name) }).boundingBox()));
   assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
   await routingToggle.click();
-  const verdictField = checks.getByLabel('核对结论');
-  const evidenceField = checks.getByLabel('核对依据');
-  assert(Math.abs((await verdictField.boundingBox()).y - (await evidenceField.boundingBox()).y) <= 1);
+  const fieldPositions = () => form.evaluate(el => [el.querySelector('select'), el.querySelector('textarea')]
+    .map(field => field.getBoundingClientRect().toJSON()));
+  const [wideVerdict, wideEvidence] = await fieldPositions();
+  assert(Math.abs(wideVerdict.y - wideEvidence.y) <= 1);
   await panel.evaluate(el => { el.scrollTop = 0; });
   await panel.screenshot({path:path.join(folder,'任务详情与验收.png'), animations:'disabled'});
   await page.setViewportSize({width:390, height:844});
-  const verdictBox = await verdictField.boundingBox();
-  const evidenceBox = await evidenceField.boundingBox();
+  await page.waitForFunction(el => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1, await form.elementHandle());
+  const [verdictBox, evidenceBox] = await fieldPositions();
   assert(evidenceBox.y >= verdictBox.y + verdictBox.height);
   assert(Math.abs(evidenceBox.x - verdictBox.x) <= 1);
   assert(await form.evaluate(el => el.scrollWidth <= el.clientWidth));

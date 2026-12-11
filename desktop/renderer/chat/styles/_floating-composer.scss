@@ -9,7 +9,14 @@ body.floating-composer-window {
 }
 
 .floating-composer-window[data-floating-glass='true'] {
-  --floating-composer-tint: color-mix(in srgb, var(--bg) 92%, transparent);
+  --floating-composer-tint: color-mix(in srgb, var(--bg) 81%, transparent);
+  --floating-composer-sheen: linear-gradient(
+    155deg,
+    color-mix(in srgb, white 16%, transparent),
+    transparent 52%,
+    color-mix(in srgb, white 5%, transparent)
+  );
+  --floating-composer-reflection: inset 0 1px 0 #ffffff40, inset 0 -1px 0 #00000028;
 }
 
 .floating-composer-window[data-floating-grow-up='true'] {
@@ -34,6 +41,14 @@ body.floating-composer-window {
 
 #app.floating-composer[data-expanded='true'] {
   gap: 8px;
+}
+
+#app.floating-composer[data-activity-phase='running'] {
+  --floating-composer-edge: color-mix(in srgb, var(--chat-link) 46%, var(--chat-edge));
+}
+
+#app.floating-composer[data-activity-phase='completed'] {
+  --floating-composer-edge: color-mix(in srgb, var(--green) 44%, var(--chat-edge));
 }
 
 [data-floating-grow-up='true'] #app.floating-composer {
@@ -67,9 +82,11 @@ body.floating-composer-window {
     position: absolute;
     z-index: -1;
     inset: 0;
-    border: 1px solid var(--chat-edge);
+    border: 1px solid var(--floating-composer-edge, var(--chat-edge));
     border-radius: var(--radius-pill);
-    background: var(--floating-composer-tint);
+    background: var(--floating-composer-sheen, none) var(--floating-composer-tint);
+    box-shadow: var(--floating-composer-reflection, none);
+    transition: border-color 160ms ease;
     pointer-events: none;
     content: '';
   }
@@ -105,7 +122,7 @@ body.floating-composer-window {
   flex: 0 0 88px;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
   height: 44px;
   padding: 4px;
   color: var(--chat-ink);
@@ -121,8 +138,8 @@ body.floating-composer-window {
 .floating-composer-header button {
   display: grid;
   place-items: center;
-  flex: 0 0 30px;
-  height: 30px;
+  flex: 0 0 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
@@ -149,11 +166,13 @@ body.floating-composer-window {
 
 .floating-composer-activity-icon {
   position: relative;
+  display: grid;
+  place-items: center;
 }
 
 .floating-composer-dot {
   position: absolute;
-  inset: 0 0 auto auto;
+  inset: -1px -2px auto auto;
   width: 6px;
   height: 6px;
   border-radius: var(--radius-circle);
@@ -242,9 +261,11 @@ body.floating-composer-window {
   width: min(100%, 356px);
   max-block-size: min(238px, var(--floating-activity-room, 238px));
   padding: var(--space-md);
-  border: 1px solid var(--chat-edge);
+  border: 1px solid var(--floating-composer-edge, var(--chat-edge));
   border-radius: var(--radius-xl);
-  background: var(--floating-composer-tint);
+  background: var(--floating-composer-sheen, none) var(--floating-composer-tint);
+  box-shadow: var(--floating-composer-reflection, none);
+  transition: border-color 160ms ease;
   color: var(--chat-secondary);
   font-size: var(--font-xs);
   line-height: var(--lh-ui);
@@ -518,6 +539,10 @@ body.floating-composer-window {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .floating-composer-dock::before,
+  .floating-composer-activity {
+    transition: none;
+  }
   .floating-composer-dock[data-input-open]::before,
   .floating-composer-input-section:not([hidden]),
   .floating-composer-activity:not([hidden]),

@@ -460,8 +460,23 @@ export async function runWorkTaskViews({ page, reopen }) {
   await fields.getByRole('option', { name: '标签', exact: true }).hover();
   await filter.getByRole('combobox', { name: '搜索标签', exact: true }).fill('生活');
   await labelChoices.getByRole('option', { name: '生活', exact: true }).click();
+  const previousExit = await labelChoices.evaluateHandle(menu => {
+    const animation = menu.animate([{ opacity: 1 }, { opacity: 1 }], 1000);
+    animation.pause();
+    return animation;
+  });
   await page.keyboard.press('Escape');
   await fields.waitFor();
+  await page.keyboard.press('Escape');
+  await filter.waitFor({ state: 'hidden' });
+  await toolbar.getByRole('button', { name: '筛选', exact: true }).click();
+  await filter.locator('[role="option"][data-value="labels"]').click();
+  await labelChoices.waitFor();
+  await previousExit.evaluate(animation => animation.finish());
+  await labelChoices.getByRole('option', { name: '生活', exact: true }).click();
+  await labelChoices.getByRole('option', { name: '生活', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await labelChoices.waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
   await task(list, appointment.id).waitFor();
   assert.equal(await list.locator('[data-work-item]:visible').count(), 1);

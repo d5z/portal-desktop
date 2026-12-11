@@ -7,12 +7,11 @@ import { CollapsibleMotion } from '../../shared/components/animate-ui/collapsibl
 import { PermissionPicker } from '../../shared/components/permission-picker';
 import type { AppModel } from "../models/app";
 import { Dialog } from "../../shared/components/dialog";
-import { SettingsSurface, SettingsItem, SettingsField, type SettingsDetail } from "../../shared/components/settings-surface";
+import { SettingsItem, SettingsField, type SettingsDetail } from "../../shared/components/settings-surface";
 import { SubagentModelSettings } from "./subagent-model-settings";
 import { TownAuth } from "../../town/components/auth";
 import { Portal } from "../../portal/page";
 import { Diagnostics } from "./diagnostics";
-import { NavigationControls } from "../../shared/components/navigation-controls";
 import { navigateTabs } from "../../shared/lib/tab-navigation";
 import { MAX_CHAT_HISTORY_LIMIT, validChatHistoryLimit } from '../../../shared/chat-history';
 import { dshRuntime } from '../../plugins/dsh/runtime';
@@ -23,9 +22,7 @@ import { ConnectorSettings } from './connectors';
 import { WorkAgentSettings } from './work-agent-settings';
 import { AppearanceTheme } from './appearance-theme';
 import { ShortcutSettings } from './shortcut-settings';
-const showFloatingComposerSetting = false; //未充分测试，暂时隐藏
 const baseSettingsTabs = [
-  { id: "being", label: "Being", group: "connection", icon: "settings-being" as const },
   { id: "portal", label: "Portal", group: "connection", icon: "settings-portal" as const },
   { id: "town", label: "Town", group: "connection", icon: "settings-town" as const },
   { id: "work-agents", label: "执行器连接", group: "connection", icon: "lucide-sliders-horizontal" as const },
@@ -95,7 +92,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
       .catch(() => { if (active) setDownloadError("下载设置读取失败，请重新打开设置重试。"); });
     return () => { active = false; };
   }, [open, app.api]);
-  const [tab, setTab] = useState("being");
+  const [tab, setTab] = useState("general");
   const body = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width:720px)").matches);
   useEffect(() => {
@@ -148,7 +145,6 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     previouslyOpen.current = open;
     if (!open) return;
     if (route === 'model' || opening && activeTab === 'models') app.openConnectionSettings('subagent');
-    else if (opening && activeTab === 'being' && !app.settingsOpen) app.openConnectionSettings();
   }, [app, open, activeTab, route]);
   const selectTab = async (next: string) => {
     if (busy || next === activeTab) return;
@@ -158,8 +154,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     setGeneralDetail(null);
     setModelDetail(null);
     setTab(next);
-    if (next === 'being') app.openConnectionSettings();
-    else if (next === 'portal') app.openPortalSettings();
+    if (next === 'portal') app.openPortalSettings();
     else if (next === 'town') app.openTownSettings();
     else if (next === 'models') {
       app.subagentFromConnection = false;
@@ -286,15 +281,6 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         <div id="settings-panel-work-agents" role="tabpanel" aria-labelledby="settings-tab-work-agents" hidden={activeTab !== 'work-agents'}>
           {open && activeTab === 'work-agents' && <WorkAgentSettings app={app} endpoint={app.snapshot?.settings.hasToken ? app.snapshot.settings.endpoint : ''} />}
         </div>
-        <div id="settings-panel-being" role="tabpanel" aria-labelledby="settings-tab-being" hidden={activeTab !== 'being'}>
-          {open && activeTab === 'being' && <>
-            <SettingsItem label="自主醒来" htmlFor="settings-sbs" description={app.sbsKnown ? "允许 Being 在没有新消息时主动思考与行动。" : "连接 Being 后同步开关状态。"}>
-              <input id="settings-sbs" type="checkbox" role="switch" checked={app.sbsKnown && app.sbsEnabled}
-                disabled={!app.snapshot?.settings.hasToken || !app.sbsKnown || app.chatLoading || busy} onChange={() => app.toggleSbs()} />
-            </SettingsItem>
-            <ConnectionSettings model={app} embedded inline />
-          </>}
-        </div>
         <div id="settings-panel-town" role="tabpanel" aria-labelledby="settings-tab-town" hidden={activeTab !== 'town'}>
           {open && activeTab === 'town' && <TownAuth model={app.town} embedded inline />}
         </div>
@@ -319,7 +305,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               <div id="portal-config-content" role="region" aria-labelledby="portal-config-title">
                 <AnimatePresence>
                   {portalConfigOpen && <CollapsibleMotion className="portal-config-motion">
-                    <ConnectionSettings model={app} embedded inline portalConfiguration />
+                    <PortalConfiguration model={app} />
                   </CollapsibleMotion>}
                 </AnimatePresence>
               </div>
@@ -340,7 +326,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             aria-labelledby="settings-appearance"
           >
             <h3 id="settings-appearance">外观</h3>
-            {open && activeTab === 'appearance' && <AppearanceTheme app={app} />}
+            {open && activeTab === 'appearance' && <AppearanceTheme app={app} onDefineTheme={() => requestClose(() => app.defineThemeWithBeing())} />}
             <div className="settings-section-card">
               <div className="reading-setting">
                 <label htmlFor="reading-size">
@@ -421,6 +407,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           <section className="settings-group general-settings-group" aria-labelledby="settings-system-heading">
             <h3 id="settings-system-heading">系统</h3>
             <div className="settings-section-card">
+              <SettingsItem label="自主醒来" htmlFor="settings-sbs" description={app.sbsKnown ? "允许 Being 在没有新消息时主动思考与行动。" : "连接 Being 后同步开关状态。"}>
+                <input id="settings-sbs" type="checkbox" role="switch" checked={app.sbsKnown && app.sbsEnabled}
+                  disabled={!app.snapshot?.settings.hasToken || !app.sbsKnown || app.chatLoading || busy} onChange={() => app.toggleSbs()} />
+              </SettingsItem>
               <SettingsItem label="开机自启" htmlFor="client-startup-input" description={app.clientStartup && !app.clientStartup.supported ? app.clientStartup.message : undefined}>
                 <input id="client-startup-input" type="checkbox" role="switch" checked={Boolean(app.clientStartup?.enabled)}
                   disabled={app.startupBusy || !app.clientStartup?.supported} onChange={event => void app.changeClientStartup(event.target.checked)} />
@@ -428,7 +418,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {app.clientError && <p className="form-error" id="client-settings-error" role="alert">
                 {app.clientError}
               </p>}
-              {showFloatingComposerSetting && <SettingsItem label="桌面悬浮输入" htmlFor="floating-composer-input"
+              <SettingsItem label="桌面悬浮输入" htmlFor="floating-composer-input"
                 descriptionId="floating-composer-help" description={
                   !app.api.floatingComposer
                     ? '当前客户端未加载悬浮输入功能，请更新或重新启动桌面客户端。'
@@ -440,7 +430,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   checked={app.floatingComposerOpen}
                   disabled={!app.api.floatingComposer || (!app.floatingComposerOpen && (!app.chatSource || app.chatLoading))}
                   onChange={event => void app.setFloatingComposer(event.target.checked)} />
-              </SettingsItem>}
+              </SettingsItem>
               <button id="open-diagnostics" className="settings-page-link" onClick={() => app.openDiagnostics()}><span><strong>连接诊断</strong><small>检查本机服务与连接，导出诊断报告</small></span><Icon name="chevron-right-20" /></button>
             </div>
           </section>
@@ -500,24 +490,17 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   );
 });
 
-export const ConnectionSettings = memo(function ConnectionSettings({ model, embedded = false, inline = false, locked = false, portalConfiguration = false }: { model: AppModel; embedded?: boolean; inline?: boolean; locked?: boolean; portalConfiguration?: boolean }) {
-  useSyncExternalStore(model.subscribe, () => model.settingsOpen ? model.getVersion() : -1);
-  const app = model;
+const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { model: AppModel }) {
+  useSyncExternalStore(app.subscribe, () => app.getVersion());
   const form = app.form;
-  const saving = app.saving || locked;
-  const section = app.connectionSettingsSection;
+  const saving = app.saving;
   const error = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (app.settingsOpen && app.formError) error.current?.focus();
   }, [app.settingsOpen, app.formError]);
   const imported = Boolean(form?.portalConfigPath);
   return (
-    <SettingsSurface embedded={embedded} className={inline ? "settings-inline-form" : undefined}
-      open={portalConfiguration || app.settingsOpen}
-      busy={saving}
-      onClose={() => app.closeSettings()}
-      id="settings-dialog"
-    >
+    <div id="settings-dialog" className="settings-surface settings-inline-form">
       <form
         id="settings-form"
         onSubmit={(event) => {
@@ -525,147 +508,108 @@ export const ConnectionSettings = memo(function ConnectionSettings({ model, embe
           void app.saveSettings();
         }}
       >
-        {!embedded && <div className="dialog-heading">
-          <div className="dialog-heading-main">
-            <h2>连接与设置</h2>
-            <NavigationControls back={app.settingsRoute === "connection" && !saving ? app.returnToClientSettings : undefined} />
-          </div>
-          <button
-            type="button"
-            id="close-settings"
-            disabled={saving}
-            className="close"
-            aria-label="关闭设置"
-            onClick={() => app.closeSettings()}
-          ></button>
-        </div>}
         <fieldset className="dialog-body settings-fields" disabled={saving}>
-          {section === 'being' && <>
-          <SettingsField label="Being 完整连接地址" htmlFor="connection-link" descriptionId="connection-help" description="从创建 Being 的页面或管理员处取得包含 token 的完整 Loom 地址；普通聊天网址或 Being 名称不能代替。凭据加密保存在本机，请勿公开分享。">
-          <input
-            id="connection-link"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={form?.connectionLink || ""}
-            onChange={(event) =>
-              app.editForm("connectionLink", event.target.value)
-            }
-            required={!app.snapshot?.settings.hasToken}
-            placeholder={
-              app.snapshot?.settings.hasToken
-                ? `${app.snapshot.settings.endpoint}/ · 已安全保存，留空保留`
-                : "https://echo.beings.town/your_being/?token=…"
-            }
-          />
-          </SettingsField>
-          </>}
-          {section !== 'being' && !app.snapshot?.settings.hasToken && <p className="field-help">
-            请先连接 Being，再保存本机配置。<button type="button" className="text-button" onClick={() => app.openConnectionSettings()}>前往 Being 连接</button>
+          {!app.snapshot?.settings.hasToken && <p className="field-help">
+            登录并连接你的 Being 后，即可保存本机配置。
           </p>}
-          {section === 'portal' && <>
-            <div className="portal-config-fields">
-              <SettingsField label="本机 Portal 名称" htmlFor="portal-name-input" descriptionId="portal-name-help" description={app.portalNameHelp}>
+          <div className="portal-config-fields">
+            <SettingsField label="本机 Portal 名称" htmlFor="portal-name-input" descriptionId="portal-name-help" description={app.portalNameHelp}>
+              <input
+                id="portal-name-input"
+                required
+                maxLength={80}
+                pattern={"[a-zA-Z0-9_\\-]+"}
+                value={form?.portalName || ""}
+                onChange={event => app.editForm("portalName", event.target.value)}
+              />
+            </SettingsField>
+            <SettingsField label="工作目录" htmlFor="workspace-input" description="Being 通过本机 Portal 访问的默认目录。">
+              <div className="picker">
                 <input
-                  id="portal-name-input"
+                  id="workspace-input"
                   required
-                  maxLength={80}
-                  pattern={"[a-zA-Z0-9_\\-]+"}
-                  value={form?.portalName || ""}
-                  onChange={event => app.editForm("portalName", event.target.value)}
+                  value={form?.workspace || ""}
+                  onChange={event => app.editForm("workspace", event.target.value)}
+                  readOnly={imported}
                 />
-              </SettingsField>
-              <SettingsField label="工作目录" htmlFor="workspace-input" description="Being 通过本机 Portal 访问的默认目录。">
-                <div className="picker">
-                  <input
-                    id="workspace-input"
-                    required
-                    value={form?.workspace || ""}
-                    onChange={event => app.editForm("workspace", event.target.value)}
-                    readOnly={imported}
-                  />
-                  <button
-                    type="button"
-                    data-pick="workspace"
-                    disabled={imported}
-                    onClick={() => void app.run(async () => {
-                      const value = await app.api.choose("workspace");
-                      if (value) app.editForm("workspace", value);
-                    })}
-                  >
-                    选择…
-                  </button>
-                </div>
-              </SettingsField>
-            </div>
-            <p className="field-help" id="existing-config-note" hidden={!imported}>
-              {imported
-                ? `沿用现有配置：${form?.portalConfigPath}。工作目录、命令、截图及扩展工具以该文件为准；在原配置中修改后重启 Portal 生效。`
-                : ""}
-            </p>
-            <section className="portal-config-options" aria-labelledby="portal-config-runtime">
-              <h3 id="portal-config-runtime">运行与工具</h3>
-              <SettingsItem label="Portal 后台常驻与登录自启" description="打开客户端时自动启动 Portal；退出后继续运行，连续故障最多重试 5 次。未启用时，退出客户端后停止。" htmlFor="background-input">
-                <input
-                  id="background-input"
-                  type="checkbox"
-                  role="switch"
-                  checked={Boolean(form?.backgroundEnabled)}
-                  disabled={app.snapshot?.background?.supported === false}
-                  onChange={(event) =>
-                    app.editForm("backgroundEnabled", event.target.checked)
-                  }
-                />
-              </SettingsItem>
-              <SettingsItem label="允许命令执行" description="同时受下方电脑操作权限约束" htmlFor="exec-input">
-                <input
-                  id="exec-input"
-                  type="checkbox"
-                  role="switch"
-                  checked={Boolean(form?.allowExec)}
-                  onChange={(event) =>
-                    app.editForm("allowExec", event.target.checked)
-                  }
-                />
-              </SettingsItem>
-              <SettingsItem label="启用 Kits 与自定义工具" description="允许调用已安装的扩展和工具" htmlFor="kits-input">
-                <input
-                  id="kits-input"
-                  type="checkbox"
-                  role="switch"
-                  checked={Boolean(form?.kitsEnabled)}
-                  onChange={(event) =>
-                    app.editForm("kitsEnabled", event.target.checked)
-                  }
-                />
-              </SettingsItem>
-            </section>
-            <section className="permission-settings-section" aria-labelledby="portal-permissions-heading">
-              <h3 id="portal-permissions-heading" className="permission-section-heading">访问权限</h3>
-              <PermissionPicker value={form?.permissionMode ?? 'supervised'} onChange={mode => app.editForm('permissionMode', mode)}/>
-              <p className="permission-note">仅适用于 Portal 调用，主助手和子代理共用。</p>
-            </section>
-          </>}
-          {section === 'subagent' && <div className="settings-item-list">
-            <p className="field-help">subagent 随客户端自动启用，并直接继承当前 Being 的模型、接口和思考强度。请在“模型”设置中修改。</p>
-          </div>}
+                <button
+                  type="button"
+                  data-pick="workspace"
+                  disabled={imported}
+                  onClick={() => void app.run(async () => {
+                    const value = await app.api.choose("workspace");
+                    if (value) app.editForm("workspace", value);
+                  })}
+                >
+                  选择…
+                </button>
+              </div>
+            </SettingsField>
+          </div>
+          <p className="field-help" id="existing-config-note" hidden={!imported}>
+            {imported
+              ? `沿用现有配置：${form?.portalConfigPath}。工作目录、命令、截图及扩展工具以该文件为准；在原配置中修改后重启 Portal 生效。`
+              : ""}
+          </p>
+          <section className="portal-config-options" aria-labelledby="portal-config-runtime">
+            <h3 id="portal-config-runtime">运行与工具</h3>
+            <SettingsItem label="Portal 后台常驻与登录自启" description="打开客户端时自动启动 Portal；退出后继续运行，连续故障最多重试 5 次。未启用时，退出客户端后停止。" htmlFor="background-input">
+              <input
+                id="background-input"
+                type="checkbox"
+                role="switch"
+                checked={Boolean(form?.backgroundEnabled)}
+                disabled={app.snapshot?.background?.supported === false}
+                onChange={(event) =>
+                  app.editForm("backgroundEnabled", event.target.checked)
+                }
+              />
+            </SettingsItem>
+            <SettingsItem label="允许命令执行" description="同时受下方电脑操作权限约束" htmlFor="exec-input">
+              <input
+                id="exec-input"
+                type="checkbox"
+                role="switch"
+                checked={Boolean(form?.allowExec)}
+                onChange={(event) =>
+                  app.editForm("allowExec", event.target.checked)
+                }
+              />
+            </SettingsItem>
+            <SettingsItem label="启用 Kits 与自定义工具" description="允许调用已安装的扩展和工具" htmlFor="kits-input">
+              <input
+                id="kits-input"
+                type="checkbox"
+                role="switch"
+                checked={Boolean(form?.kitsEnabled)}
+                onChange={(event) =>
+                  app.editForm("kitsEnabled", event.target.checked)
+                }
+              />
+            </SettingsItem>
+          </section>
+          <section className="permission-settings-section" aria-labelledby="portal-permissions-heading">
+            <h3 id="portal-permissions-heading" className="permission-section-heading">访问权限</h3>
+            <PermissionPicker value={form?.permissionMode ?? 'supervised'} onChange={mode => app.editForm('permissionMode', mode)}/>
+            <p className="permission-note">仅适用于 Portal 调用，主助手和子代理共用。</p>
+          </section>
           <p ref={error} tabIndex={-1} className="form-error" id="settings-error" role="alert">
             {app.formError}
           </p>
         </fieldset>
         <div className="dialog-footer">
-          <span>{app.hasConnectionDraft ? "尚未保存 · 保存会一并应用 Being、Portal 与子代理的待保存配置" : "修改后保存生效，验证连接后启动 Portal"}</span>
+          <span>{app.hasConnectionDraft ? "尚未保存 · 保存会一并应用 Portal 与子代理的待保存配置" : "修改后保存生效，验证连接后启动 Portal"}</span>
           {app.hasConnectionDraft && <button type="button" disabled={saving} onClick={() => app.discardConnectionDraft()}>放弃修改</button>}
           <button
             className="primary"
             id="save-settings"
             type="submit"
-            disabled={saving || section !== 'being' && !app.snapshot?.settings.hasToken}
+            disabled={saving || !app.snapshot?.settings.hasToken}
           >
-            {saving ? (form?.subagentSetup ? "正在连接、安装并配置…" : "正在连接…") : section === 'portal' ? "保存并启动 Portal" : "保存、连接并启动"}
+            {saving ? "正在保存…" : "保存并启动 Portal"}
           </button>
         </div>
       </form>
-    </SettingsSurface>
+    </div>
   );
 });

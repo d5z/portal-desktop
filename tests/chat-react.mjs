@@ -228,6 +228,13 @@ try {
     }), `范围选择应保持单行（${width}px）`);
     await reopenedPlan.screenshot({path:`test-results/work-plan-proactive-${width}.png`,animations:'disabled'});
   }
+  await reopenedPlan.getByRole('button',{name:'全部对话',exact:true}).click();
+  await reopenedPlan.getByRole('button',{name:'下一题 · Q2'}).click();
+  const agendaAnswer = reopenedPlan.getByRole('button',{name:'首页和议程',exact:true});
+  await agendaAnswer.click();
+  assert.equal(await agendaAnswer.getAttribute('aria-pressed'),'true');
+  await reopenedPlan.getByRole('button',{name:'Q1',exact:true}).click();
+  assert.equal(await reopenedPlan.getByRole('button',{name:'全部对话',exact:true}).getAttribute('aria-pressed'),'true');
   await reopenedPlan.getByRole('button',{name:'返回提交记录'}).click();
   await submittedPlan.getByRole('heading',{name:'河岸开放日手册'}).waitFor();
   await page.setViewportSize({width:1100,height:1200});

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog } from '../../shared/components/dialog';
 import { WorkButton } from './work-button';
 import styles from './work.module.scss';
@@ -14,16 +14,22 @@ export function WorkProjectEditor(props: ProjectEditorProps) {
   const directoryRequired = creating && props.directoryRequired;
   const [name, setName] = useState(creating ? '' : props.initialName);
   const [directory, setDirectory] = useState('');
+  const operationPending = useRef(false);
   const [active, setActive] = useState<'directory' | 'create'>();
   const [error, setError] = useState('');
   const busy = active !== undefined;
   const canCreate = !busy && !!name.trim() && (!directoryRequired || !!directory);
   const perform = async (kind: 'directory' | 'create', action: () => Promise<void>) => {
+    if (operationPending.current) return;
+    operationPending.current = true;
     setActive(kind);
     setError('');
     try { await action(); }
     catch (error) { setError((error as Error).message); }
-    finally { setActive(undefined); }
+    finally {
+      operationPending.current = false;
+      setActive(undefined);
+    }
   };
   return <Dialog open busy={busy} onClose={close} className={`${styles.itemDialog} ${styles.standardDialog}`} aria-labelledby="work-project-editor-title">
     <form className={`dialog-form ${styles.itemEditor}`} onKeyDown={event => {

@@ -1,7 +1,7 @@
 import { marked } from "marked";
 import { IntelligentAnswer } from "../../shared/intelligent-ui/answer";
 import type { UIActions } from "../../shared/intelligent-ui/view";
-import { Fragment, type ComponentProps } from 'react';
+import { Fragment, memo, type ComponentProps } from 'react';
 import type { SceneTask } from '../../../shared/types';
 import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
@@ -9,6 +9,27 @@ import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components
 import { WorkConfirmation } from '../../shared/components/work-split';
 import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
+import { placeFromURL, type PlaceTarget } from '../../shared/lib/navigation';
+
+export const WorkGoalPlanActions = memo(function WorkGoalPlanActions({ text, open }: {
+  text: string; open: (target: PlaceTarget) => void;
+}) {
+  if (!text.includes('beings://work/goal_')) return null;
+  const goals = new Map<string, string>();
+  marked.walkTokens(marked.lexer(text), token => {
+    if (token.type !== 'link') return;
+    const target = placeFromURL(token.href);
+    if (target?.view === 'work' && target.id?.startsWith('goal_') && !goals.has(target.id))
+      goals.set(target.id, token.text || target.id);
+  });
+  if (!goals.size) return null;
+  return <div className="content" data-markdown-copy="exclude"><div className="chat-work-references">
+    {Array.from(goals, ([id, title]) => <button key={id} type="button" className="chat-place-link"
+      onClick={() => open({ view: 'work', id })}>
+      {goals.size === 1 ? '编辑目标编排' : `编辑「${title}」的目标编排`}
+    </button>)}
+  </div></div>;
+});
 
 export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan, workPlanReadOnlyMessage, planReceipts, planProgress }: UIActions & { planProgress?: WorkSceneProgress; planReceipts?: SubmittedWorkSplit[]; sendWorkPlan?: (text: string) => Promise<void>; workPlanReadOnlyMessage?: string; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);

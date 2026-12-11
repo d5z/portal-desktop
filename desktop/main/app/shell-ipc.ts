@@ -91,7 +91,7 @@ export function registerShellIpc(options: {
     const error = await shell.openPath(store.settings.workspace); if (error) throw new Error(error);
   });
   handle('beings:open-loom', () => exclusive(async () => {
-    if (!store.connection) throw new Error('请先配置 Being 链接，再打开原版 Loom。');
+    if (!store.connection || store.connection.homeAccountId) throw new Error('此连接仅在桌面端使用。');
     getBrowser()?.open(store.connection.link);
   }));
 }

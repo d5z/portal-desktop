@@ -38,6 +38,7 @@ async function bounded(response: Response, limit: number) {
 }
 /** Only this boundary ever sees Heart credentials or signed OSS URLs. */
 export async function handleAttachment(request: Request, connection: Connection, scene: ChatScene | undefined, fetcher: typeof fetch, signal: AbortSignal, progress?: (value: {phase:string; loaded:number; total:number}) => void, uploadedSource?: (token:string, endpoint:string, id:string, checksum:string) => Promise<void>): Promise<Response> {
+  if (connection.authMode === 'relay_header') return Response.json({ error: '当前附件服务需要 Loom 鉴权。' }, { status: 409 });
   const local = new URL(request.url);
   const gateway = base(process.env.PORTAL_ATTACHMENT_GATEWAY_URL || 'https://beings.town');
   const heart = base(process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || 'https://echo.beings.town');

@@ -37,6 +37,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
 
   const launcherWidth = 88;
   const launcherHeight = 44;
+  const glass = process.platform === 'darwin' || process.platform === 'win32';
   let lastBounds: Rectangle | undefined;
   let panelOpen = false;
   let growUp = true;
@@ -49,7 +50,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
     growUp = up;
     growLeft = left;
     if (!shell.isDestroyed() && !shell.webContents.isDestroyed()) {
-      shell.webContents.send('beings:floating-composer-placement', { growUp, growLeft, glass: process.platform === 'darwin' });
+      shell.webContents.send('beings:floating-composer-placement', { growUp, growLeft, glass });
     }
   };
   const recordMovement = (bounds: Rectangle) => {
@@ -104,7 +105,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
         widget.setContentBounds(next);
       }
       if (!widget.isVisible()) widget.showInactive();
-      return { growUp, growLeft, glass: process.platform === 'darwin' };
+      return { growUp, growLeft, glass };
     },
   });
 

@@ -10,6 +10,7 @@ it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replay
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-antigravity-')));
   const cli = path.join(directory, 'agy');
   const endpoint = 'fixture';
+  const initialPrompt = '任务：ACP task';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
   const adapter = new GeminiAdapter(path.join(directory, 'sessions'), '', undefined, [directory, path.dirname(process.execPath)]);
   adapter.permissionMode = () => 'full-access';
@@ -40,7 +41,7 @@ createInterface({input:process.stdin}).on('line', line => {
   }
   if (method === 'session/load') {
     if (params.sessionId !== nativeId || params.cwd !== process.cwd()) process.exit(45);
-    for (const [sessionUpdate,text] of [['user_message_chunk','ACP task'],['agent_message_chunk','Native ACP history']])
+    for (const [sessionUpdate,text] of [['user_message_chunk',${JSON.stringify(initialPrompt)}],['agent_message_chunk','Native ACP history']])
       emit({method:'session/update',params:{sessionId:nativeId,update:{sessionUpdate,content:{type:'text',text}}}});
     return reply({});
   }
@@ -75,7 +76,7 @@ createInterface({input:process.stdin}).on('line', line => {
     const opening = await request(route, undefined, 'POST');
     expect(opening.status, await opening.clone().text()).toBe(200);
     expect(await opening.json()).toMatchObject({ task_id, openInWork: true, detail: { turns: [{ task: { id: (await turn()).task.id },
-      steps: [{ kind: 'started', input: 'ACP task' }, { kind: 'message', output: 'Native ACP history' }] }] } });
+      steps: [{ kind: 'started', input: initialPrompt }, { kind: 'message', output: 'Native ACP history' }] }] } });
     expect(open).not.toHaveBeenCalled();
     expect((await request('work/sessions/agent_agv_unrelated/open', undefined, 'POST')).status).toBe(404);
     expect((await request(`${resource}/messages`, { message: 'continue' })).status).toBe(200);

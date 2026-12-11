@@ -648,7 +648,7 @@ describe("React desktop state lifecycle", () => {
     app.editForm('portalName', 'new-name');
     const toast = vi.spyOn(app, 'toast');
     await app.saveSettings();
-    expect(toast).toHaveBeenCalledWith(`连接设置已保存，Portal ${label}。`);
+    expect(toast).toHaveBeenCalledWith(`设置已保存，Portal ${label}。`);
     app.closeSettings();
   });
   it("does not overwrite an edited Portal name with late defaults", async () => {
@@ -657,7 +657,7 @@ describe("React desktop state lifecycle", () => {
       api({ connectionDefaults: () => pending.promise }).value,
     );
     app.applySnapshot(state());
-    app.showSettings();
+    app.openConnectionSettings('portal');
     app.editForm("portalName", "my-portal");
     pending.resolve({ portalName: "detected", source: "old config" });
     await settle();
@@ -755,18 +755,16 @@ describe("React desktop state lifecycle", () => {
     expect(app.hasConnectionDraft).toBe(false);
     app.closeSettings();
   });
-  it("invalidates closed forms and clears the connection secret", async () => {
+  it("invalidates late Portal name defaults after closing the form", async () => {
     const pending = deferred<{ portalName: string }>();
     const app = new AppModel(
       api({ connectionDefaults: () => pending.promise }).value,
     );
     app.applySnapshot(state());
-    app.showSettings();
-    app.editForm("connectionLink", "https://fixture.test/?token=secret");
+    app.openConnectionSettings('portal');
     app.closeSettings();
     pending.resolve({ portalName: "late" });
     await settle();
-    expect(app.form?.connectionLink).toBe("");
     expect(app.form?.portalName).toBe("portal");
   });
   it("returns from the subagent side panel without losing connection drafts", () => {
@@ -774,8 +772,8 @@ describe("React desktop state lifecycle", () => {
     const app = new AppModel(fixture.value), post = vi.fn();
     app.post = post;
     app.applySnapshot(state());
-    app.showSettings();
-    app.editForm("connectionLink", "https://fixture.test/?token=draft");
+    app.openConnectionSettings('portal');
+    app.editForm("workspace", "/draft-directory");
     const form = app.form;
     app.openSubagentSettings(true);
     expect(app.settingsOpen).toBe(true);
@@ -783,7 +781,7 @@ describe("React desktop state lifecycle", () => {
     app.closeSubagentSettings();
     expect(app.settingsOpen).toBe(true);
     expect(app.form).toBe(form);
-    expect(app.form?.connectionLink).toContain("token=draft");
+    expect(app.form?.workspace).toBe("/draft-directory");
     app.closeSettings();
     app.openSubagentSettings();
     expect(post).toHaveBeenCalledWith({ type: "beings:chat-action", action: "close" });
@@ -793,36 +791,33 @@ describe("React desktop state lifecycle", () => {
   it("preserves a connection draft through navigation and discards it explicitly", async () => {
     const app = new AppModel(api().value);
     app.applySnapshot(state());
-    app.openConnectionSettings();
+    app.openConnectionSettings('subagent');
     await settle();
     app.editForm("workspace", "/draft-directory");
-    app.editForm("connectionLink", "https://fixture.test/?token=draft");
     expect(app.hasConnectionDraft).toBe(true);
     app.returnToClientSettings();
     app.openPortalSettings();
     app.returnToClientSettings();
-    app.openConnectionSettings();
+    app.openConnectionSettings('subagent');
     expect(app.form?.workspace).toBe("/draft-directory");
-    expect(app.form?.connectionLink).toContain("token=draft");
     app.discardConnectionDraft();
     expect(app.form?.workspace).toBe("/workspace");
-    expect(app.form?.connectionLink).toBe("");
     expect(app.hasConnectionDraft).toBe(false);
     app.closeClientSettings();
   });
-  it("does not restore another Being's draft or a discarded secret", () => {
+  it("does not restore another Being's draft or a discarded directory", () => {
     const app = new AppModel(api().value);
     app.applySnapshot(state());
-    app.openConnectionSettings();
-    app.editForm("connectionLink", "https://fixture.test/?token=old");
+    app.openConnectionSettings('subagent');
+    app.editForm("workspace", "/other-being-directory");
     app.returnToClientSettings();
     app.applySnapshot(state("river"));
-    app.openConnectionSettings();
-    expect(app.form?.connectionLink).toBe("");
+    app.openConnectionSettings('subagent');
+    expect(app.form?.workspace).toBe("/workspace");
     expect(app.hasConnectionDraft).toBe(false);
     app.editForm("workspace", "/discard-me");
     app.closeClientSettings();
-    app.openConnectionSettings();
+    app.openConnectionSettings('subagent');
     expect(app.form?.workspace).toBe("/workspace");
     app.closeClientSettings();
   });
@@ -853,7 +848,7 @@ describe("React desktop state lifecycle", () => {
     app.applySnapshot(state());
 
     await app.openClientSettings();
-    app.openConnectionSettings();
+    app.openConnectionSettings('subagent');
     expect(app.settingsRoute).toBe("connection");
     expect(app.settingsOpen).toBe(true);
     app.returnToClientSettings();

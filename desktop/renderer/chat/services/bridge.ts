@@ -4,22 +4,27 @@ import type { HistoryScope } from "../models/scenes";
 import type { ChatEditCommand, FloatingComposerPlacement } from "../../../shared/types";
 import { validChatHistoryLimit } from '../../../shared/chat-history';
 import { connectorContextChanged } from '../../../shared/connector-resources';
-import { HistoryCache } from './history-cache';
+import { HistoryCache, type HistoryMessage } from './history-cache';
 import { localActivityHistory } from './activity-history';
+import { SceneHistoryStatuses } from './scene-history-status';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
 import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
+import { beingThemeDraftPrompt } from '../../../shared/being-theme';
 import { appendComposerDraft } from '../models/composer-commands';
-import type { ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
+import type { ChatConnectorBatchItem, ChatConnectorBatchResult, ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
 
 /** Source-checked desktop transport. It never reads or mutates rendered UI. */
 export function createChatBridge(state: ChatState) {
   const revision = new URLSearchParams(location.search).get("revision");
   const embedded = parent !== window;
   const historyEndpoint = new URLSearchParams(location.search).get('history_scope') || location.origin;
+  const historyScope = new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint;
   let activityCache: HistoryCache | undefined;
+  let sceneStatusScan: AbortController | undefined;
+  let sceneHistoryStatuses: SceneHistoryStatuses | undefined;
   // The isolated frame can have either the packaged shell or the Vite shell as its parent.
   // Only bounded, non-secret UI observations cross this channel.
   const targetOrigin = location.protocol === "beings:" ? "*" : location.origin;
@@ -33,7 +38,7 @@ export function createChatBridge(state: ChatState) {
   const waiting = new Map<string, () => void>();
   const edits = new Map<string, (ok: boolean) => void>();
   const subagentEnables = new Map<string, (ok: boolean) => void>();
-  const connectorRequests = new Map<string, (card?: ChatConnectorCardState | null) => void>();
+  const connectorRequests = new Map<string, (reply?: { card?: ChatConnectorCardState | null; batch?: ChatConnectorBatchResult }) => void>();
   const connectorEvents = new EventTarget();
   let iconCatalog: Promise<ChatConnectorIconEntry[]> | undefined;
   let finishIconCatalog: ((icons: ChatConnectorIconEntry[]) => void) | undefined;
@@ -53,19 +58,26 @@ export function createChatBridge(state: ChatState) {
     connectorEvents.addEventListener('refresh', listener);
     return () => connectorEvents.removeEventListener('refresh', listener);
   };
-  function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation): Promise<ChatConnectorCardState | null | undefined> {
-    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(null);
+  function requestConnector(request: Record<string, unknown>) {
+    if (!embedded || location.protocol !== 'beings:' || disposed) return Promise.resolve(undefined);
     const id = crypto.randomUUID();
-    return new Promise(resolve => {
-      const finish = (card?: ChatConnectorCardState | null) => {
+    return new Promise<{ card?: ChatConnectorCardState | null; batch?: ChatConnectorBatchResult } | undefined>(resolve => {
+      const finish = (reply?: { card?: ChatConnectorCardState | null; batch?: ChatConnectorBatchResult }) => {
         clearTimeout(timer);
         connectorRequests.delete(id);
-        resolve(card);
+        resolve(reply);
       };
       const timer = setTimeout(finish, 90_000);
       connectorRequests.set(id, finish);
-      send({ type: 'beings:chat-connector', id, action, operation, sceneId: state.currentScene.sceneId ?? '' });
+      send({ ...request, type: 'beings:chat-connector', id, sceneId: state.currentScene.sceneId ?? '' });
     });
+  }
+  async function connectorCard(action: ChatConnectorAction, operation: ChatConnectorOperation) {
+    if (!embedded || location.protocol !== 'beings:' || disposed) return null;
+    return (await requestConnector({ action, operation }))?.card;
+  }
+  async function enableConnectorBatch(items: ChatConnectorBatchItem[]) {
+    return (await requestConnector({ operation: 'enable-batch', items }))?.batch;
   }
   const questionReplies = new Map<string, (error?: string) => void>();
   function answerQuestion(itemId: string, questionId: string, action: string, answer?: string) {
@@ -174,6 +186,7 @@ export function createChatBridge(state: ChatState) {
       focus(): void;
       scope(value: HistoryScope): void;
     },
+    historyReady?: () => Promise<void>,
   ) {
     let selectingScene: Promise<void> | undefined;
     const refreshSbs = async () => {
@@ -209,7 +222,7 @@ export function createChatBridge(state: ChatState) {
           if (data.revision === revision) finishIconCatalog?.(data.icons);
           return;
         case 'beings:chat-connector-result':
-          if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data.card);
+          if (data.revision === revision && typeof data.id === 'string') connectorRequests.get(data.id)?.(data.failed ? undefined : data);
           return;
         case 'beings:chat-connector-refresh':
           if (data.revision === revision) connectorEvents.dispatchEvent(new Event('refresh'));
@@ -223,6 +236,14 @@ export function createChatBridge(state: ChatState) {
         case 'beings:floating-composer-close':
           ui.floatingComposer?.(null);
           return;
+        case 'beings:define-theme':
+          if (data.revision !== revision) return;
+          if (!state.draft.split('\n').some(line => line.startsWith(beingThemeDraftPrompt))) {
+            state.draft += (state.draft ? '\n\n' : '') + beingThemeDraftPrompt;
+            state.changed();
+          }
+          requestAnimationFrame(() => ui.focus());
+          return;
         case 'beings:focus-chat-composer':
           if (data.revision === revision && document.activeElement === document.body) ui.focus();
           return;
@@ -231,12 +252,24 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
-          activityCache ||= new HistoryCache(new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint);
+          activityCache ||= new HistoryCache(historyScope);
           void localActivityHistory(activityCache, state).then(
             rows => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, rows, ok: true }); },
             () => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, ok: false }); },
           );
           return;
+        case 'beings:scene-history-status-request': {
+          if (data.revision !== revision || sceneStatusScan || !Array.isArray(data.sceneIds) || !data.sceneIds.length ||
+              data.sceneIds.length > 500 || !data.sceneIds.every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 256)) return;
+          const { signal } = sceneStatusScan = new AbortController();
+          const cache = activityCache ||= new HistoryCache(historyScope);
+          const statuses = sceneHistoryStatuses = new SceneHistoryStatuses(new Set<string>(data.sceneIds), activity => {
+            if (!signal.aborted) send({ type: 'beings:scene-history-status', activity });
+          });
+          void Promise.all([selectingScene, historyReady?.()]).then(() =>
+            statuses.recover(cache, (path, init) => runtime.request(path, init), signal)).catch(() => {});
+          return;
+        }
         case 'beings:history-limit':
           if (data.revision !== revision || !validChatHistoryLimit(data.limit)) return;
           state.historyLimit = data.limit;
@@ -340,7 +373,13 @@ export function createChatBridge(state: ChatState) {
           return;
         case "beings:appearance":
           if (data.toastHost === true) { state.toastHosted = true; state.changed(); }
-          if ('palette' in data) applyDesktopTheme(normalizeDesktopTheme(data.palette));
+          if ('palette' in data) {
+            const palette = normalizeDesktopTheme(data.palette);
+            applyDesktopTheme(palette);
+            state.desktopThemeContext = palette && (data.theme === 'light' || data.theme === 'dark')
+              ? { variant: data.theme, surface: palette.surface, foreground: palette.foreground ?? palette.ink, accent: palette.accent }
+              : undefined;
+          }
           if (data.theme === "light" || data.theme === "dark")
             ui.theme(data.theme);
           return;
@@ -473,12 +512,14 @@ export function createChatBridge(state: ChatState) {
   }
   return {
     send,
+    observeHistory: (rows: HistoryMessage[]) => sceneHistoryStatuses?.observe(rows),
     edit,
     copyText,
     loadWorkTitles,
     answerQuestion,
     enableSubagent,
     connectorCard,
+    enableConnectorBatch,
     connectorIcons,
     subscribeConnectorCards,
     onSbs,
@@ -487,6 +528,7 @@ export function createChatBridge(state: ChatState) {
     dispose() {
       disposed = true;
       finishWorkTitles?.({});
+      sceneStatusScan?.abort();
       activityCache?.close();
       unsubscribeActivity();
       removeListener();

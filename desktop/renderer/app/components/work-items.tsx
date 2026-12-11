@@ -148,7 +148,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   toolbarHost: HTMLDivElement | null;
   peek: boolean; onPeek: (id: string) => void; expandPeek: () => void; closePeek: () => void;
   inspector?: { open: boolean; toggle: () => void };
-  editProperty?: { itemId: string; field: 'goals' };
+  editProperty?: { itemId: string; field: 'goals' | 'projectId' };
 }) {
   const items = work.snapshot?.items || [];
   const item = work.item;
@@ -200,6 +200,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
     const target = row?.closest('ul')?.hidden ? row.closest('section')?.querySelector<HTMLButtonElement>('h3 button') : row;
     target?.focus({ preventScroll: true });
   }, [work.panel, work.itemId, project, peek]);
+  const operationPending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [launchCheck, setLaunchCheck] = useState<{ itemId: string; text: string }>();
@@ -305,12 +306,16 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const hasVisibleGroups = showEmptyGroups && grouping !== 'none' && groups.length > 0;
 
   async function perform(operation: () => Promise<unknown>) {
-    if (busy) return;
+    if (operationPending.current) return;
+    operationPending.current = true;
     setError('');
     setBusy(true);
     try { await operation(); }
     catch (failure) { setError((failure as Error).message); }
-    finally { setBusy(false); }
+    finally {
+      operationPending.current = false;
+      setBusy(false);
+    }
   }
   function checkDispatch(target: WorkItem) {
     void perform(async () => {

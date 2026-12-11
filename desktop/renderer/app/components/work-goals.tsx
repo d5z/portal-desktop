@@ -17,6 +17,7 @@ import { WorkViewSwitch } from './work-view-switch';
 import { WorkTaskRow, type WorkTaskMenu } from './work-task-row';
 import { relationChoices } from './work-object-properties';
 import { WorkTaskGroups } from './work-task-board';
+import { WorkAutomation } from './work-automation';
 import { taskFilterOptions, taskGroups } from '../models/work-task-view';
 import { WorkMaterialLink } from './work-artifacts';
 import { WorkButton, WorkIconButton } from './work-button';
@@ -90,11 +91,12 @@ function GoalTaskDelivery({ delivery, openArtifact, onPlace }: {
 
 type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
 
-export function WorkGoalDetail({ openSource, work, goal, projects, addProject, discuss, plan, openCanvas, delegate,
+export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addProject, discuss, plan, openCanvas, delegate,
   onPlace, openArtifact, toastError, goalMenu, projectMenu, taskMenu, rowRuns, attentionById }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel;
   goal: WorkGoal;
+  sceneId: string;
   projects: Array<WorkProject & { items: WorkItem[] }>;
   addProject: (goalId: string) => void;
   discuss: (goal: WorkGoal, stage?: WorkStage) => void;
@@ -113,6 +115,8 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
   const goalProjects = projects.filter(project => project.goalId === goal.id);
   const allItems = work.snapshot?.items || [];
   const { tasks: goalTasks, directTasks, progress: completion } = goalWork(goal.id, work.projects, allItems);
+  const [taskId, setTaskId] = useState('');
+  const selectedTask = goalTasks.find(item => item.id === taskId) ?? goalTasks[0];
   const deliveries = work.snapshot?.goalTaskDeliveries;
   const splits = work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id));
   const previousVersions = goal.history.filter(version => version.version < goal.version).reverse();
@@ -305,6 +309,17 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
               {goal.chatSource ? '查看原消息' : '打开来源对话'}
             </WorkButton>}
           </div>
+          {selectedTask && <section className={detail.historyRecord} aria-label="目标编排">
+            <h4>目标编排</h4>
+            <div className={styles.goalAttach}>
+              <select aria-label="编排任务" value={selectedTask.id} onChange={event => setTaskId(event.target.value)}>
+                {goalTasks.map(item => <option key={item.id} value={item.id}>{item.title} · {workStages[item.stage]}</option>)}
+              </select>
+              <WorkButton compact onClick={() => work.select(selectedTask.id)}>查看任务</WorkButton>
+            </div>
+            <WorkAutomation key={selectedTask.id + ':wakeup'} item={selectedTask} work={work} sceneId={sceneId} kind="wakeup" />
+            <WorkAutomation key={selectedTask.id + ':handoff'} item={selectedTask} work={work} sceneId={sceneId} kind="handoff" />
+          </section>}
           {previousVersion && <section className={detail.historyRecord} aria-label="目标版本记录">
             <header><h4>目标版本记录</h4>
               {previousVersions.length > 1 ? <select aria-label="查看目标历史版本" value={previousVersion.version}
