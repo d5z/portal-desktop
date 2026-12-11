@@ -37,6 +37,8 @@ export class HomeService {
   private get desktopAccess() {
     const automatic = this.automatic?.session === this.client.sessionVersion ? this.automatic : undefined;
     if (this.client.authenticated && automatic?.usable && this.connection()?.homeAccountId === this.client.accountId) return 'linked' as const;
+    if (this.client.authenticated && automatic?.status === 'legacy' &&
+        this.readyChat?.session === this.client.sessionVersion) return 'home' as const;
     if (this.client.desktopRelinkRequired || this.connection()?.homeAccountId ||
         (automatic && automatic.status !== 'legacy')) return 'locked' as const;
     if (this.client.authenticated && this.authorizedConnection?.session === this.client.sessionVersion &&
@@ -106,7 +108,7 @@ export class HomeService {
     if (!this.client.authenticated) return this.update();
     const session = this.client.sessionVersion;
     const check = () => {
-      check();
+      this.current(generation);
       if (session !== this.client.sessionVersion) throw new Error('Home 账号已切换。');
     };
     const me = await this.client.request<HomeMe>('/v1/me'); check(); this.me = me;
@@ -178,8 +180,9 @@ export class HomeService {
       return this.state;
     }
     if (action === 'retry-being') {
+      const session = this.client.sessionVersion;
       await this.client.refreshBeingConnection();
-      return this.state;
+      return session === this.client.sessionVersion ? this.refresh() : this.state;
     }
     if (action === 'login') {
       this.closeWebTools?.(); this.viewer.close(); await this.client.login(() => this.update()); this.current(generation); return this.refresh();
