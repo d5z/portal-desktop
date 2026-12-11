@@ -1005,7 +1005,7 @@ export function Work({ app }: { app: AppModel }) {
             <div aria-hidden="true"><span /><span /><span /></div>
           </div>
           : !hasSnapshot && !work.importing ? null
-          : goalView ? goalDetails ? <WorkGoalDetail key={goalDetails.id} goal={goalDetails} openSource={openSource} work={work} projects={goalProjects}
+          : goalView ? goalDetails ? <WorkGoalDetail key={goalDetails.id} goal={goalDetails} sceneId={sceneId} openSource={openSource} work={work} projects={goalProjects}
             addProject={openProjectEditor} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
             delegate={project => void delegate(project)} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url).catch(app.toastError)}
             projectMenu={projectMenuProps} taskMenu={taskMenuProps} toastError={app.toastError} rowRuns={rowRuns} attentionById={attentionById} />

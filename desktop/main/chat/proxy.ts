@@ -6,7 +6,7 @@ import { handleImageGeneration, imageGenerationRoute } from './image-generations
 import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work-split';
 import type { ChatScene } from '../../shared/types';
-import { workCommandHint } from '../../shared/work';
+import { workCommandHint, workPageHint } from '../../shared/work';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 
 const routes: Record<string, string[]> = {
@@ -193,8 +193,9 @@ export class ChatProxy {
             message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () => '\n' + hint + ' 任务的 quote 字段逐字引用确认方案正文中对应本任务的交付要求，最多 2000 字；你的补充写入 description 或 specification。\n[/客户端斜杠功能上下文]');
           }
         }
-        const plainWork = typeof message.message === 'string' &&
-          message.message.endsWith('\n\n[客户端斜杠功能上下文]\n' + workCommandHint + '\n[/客户端斜杠功能上下文]');
+        const context = typeof message.message === 'string' ? message.message.split('\n\n[客户端斜杠功能上下文]\n').at(-1) : '';
+        const workHintEnd = workCommandHint + '\n[/客户端斜杠功能上下文]';
+        const plainWork = context === workHintEnd || (context?.startsWith(workPageHint) && context.endsWith('\n' + workHintEnd));
         if (!plainWork && scene && typeof message.message === 'string' && message.message.includes('[/客户端斜杠功能上下文]') &&
             /(?:\/work\b|@work\b)/.test(message.message)) {
           const reference = randomUUID();

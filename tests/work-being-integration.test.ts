@@ -15,6 +15,9 @@ it('keeps Being authorship when a Work command has no scene metadata', async () 
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-being-source-'));
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'being' }));
   try {
+    const plan = workCliCommand('goal plan');
+    expect(plan).toEqual({ command: 'plan' });
+    expect(await network.context('command' in plan ? plan.command : '')).toContain('work-plan');
     const help = workCliCommand('task create --help');
     const createHelp = JSON.parse('help' in help ? help.help : '').actions[0];
     const { projectId: _project, ...example } = createHelp.toolExample.input;

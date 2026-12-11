@@ -103,7 +103,7 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(parseComposerCommands(text).commands).toEqual(['work']);
   expect(matchingComposerCommands('项目').map(command => command.id)).toEqual(['work']);
   const request = withComposerCommandContext(text, false);
-  expect(request).toBe(text + '\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。\n[/客户端斜杠功能上下文]');
+  expect(request).toBe(text + '\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。自定义目标先明确成果和验收条件，按交付拆任务、选执行器。独立任务可并行，依赖前置验收。待确认时用 goal.plan 起草可编辑方案，创建后附目标链接。\n[/客户端斜杠功能上下文]');
   expect(withComposerCommandContext(request, false)).toBe(request);
   expect(stripClientMessageContext(request)).toBe(text);
   const scoped = withComposerCommandContext(text, false, undefined, undefined, 'desktop-work-scene');

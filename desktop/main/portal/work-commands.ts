@@ -71,6 +71,7 @@ type WorkAction = readonly [command: string, description: string, example?: { id
 
 const workCliGroups = {
   goal: { description: '管理预期成果、整体进度和验收条件。', actions: {
+    plan: ['plan', '读取自定义目标的编排说明、可编辑方案格式、任务拆分和依赖示例。'],
     list: ['goals', '列出当前 Being 的目标和进度，适合按标题定位。'],
     get: ['goal <goal_id>', '读取指定目标的预期成果、验收条件、项目和去重后的关联任务。'],
     create: ['create-goal --input', '创建目标。只需标题，默认进行中。', { input: { title: '整理交付资料' } }],

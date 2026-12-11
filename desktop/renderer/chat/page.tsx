@@ -40,7 +40,7 @@ import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { isWorkProjectId, placeFromURL, workDraftReference, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
 import { workProgressRows } from './models/work-progress';
-import { ScheduledMessage } from './components/scheduling';
+import { ScheduledMessage, WorkGoalPlanActions } from './components/scheduling';
 import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from './models/scheduling';
 import {
   Component,
@@ -1209,6 +1209,8 @@ export function ChatView({
                       streaming={item.streaming}
                       onPlace={!keywordNavigation ? undefined : openFromFlow}
                     />}</ImageGenerationAnswer>}
+                    {item.role === 'being' && !item.streaming && keywordNavigation && !state.workPluginActive &&
+                      <WorkGoalPlanActions text={text} open={openPlace} />}
                     {cards}
                 </MessageHoverRow>
                 </>}

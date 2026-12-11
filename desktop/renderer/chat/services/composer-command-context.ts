@@ -2,7 +2,7 @@ import { marked } from 'marked';
 import { parseComposerCommands } from '../models/composer-commands';
 import { stripSceneTransition } from '../models/scenes';
 import { withIntelligentUIContext } from '../../shared/intelligent-ui/context';
-import { workCommandHint, workDispatchReply, workStages, type WorkStage } from '../../../shared/work';
+import { workCommandHint, workPageHint, workDispatchReply, workStages, type WorkStage } from '../../../shared/work';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
 import type { ChatSendOptions } from '../models/chat';
 
@@ -115,7 +115,7 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
   const scopedWork = scopedWorkInstructions(clean, sceneId);
   if (scopedWork.length) context.push('优先用 portal_work 读取事项。已有 @work 命令可用 portal_exec。用户只要求查看时只读。', ...scopedWork);
   if (visibleWorkCommand && !dispatch && !scopedWork.length && (!commands.length || commands.includes('work')))
-    context.push(`用户和你正并排查看事项。仅当用户提及当前页面或询问它的进度时，通过 portal_exec 调用 ${visibleWorkCommand} 读取当前对象。按最新状态回答，查看页面本身不会派发任务。用户指定其他事项时按其请求处理。`);
+    context.push(`${workPageHint}仅当用户提及当前页面或询问它的进度时，通过 portal_exec 调用 ${visibleWorkCommand} 读取当前对象。按最新状态回答，查看页面本身不会派发任务。用户指定其他事项时按其请求处理。`);
   if (dispatch) context.push(
     `这是用户在事项发起的接管请求。通过 portal_exec 调用 @work ${dispatch.itemId} 读取任务，再调用 @work agents 查询当前可执行的执行器。`,
     `保留任务已指定的执行器；否则用 @work project <项目 ID> 查看项目默认执行器，适合且可用时优先选用，其余情况自行选择。调用 @work run ${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, executor: '<选定的执行器 ID>' })} 启动这个现有任务。`,

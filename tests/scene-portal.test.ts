@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatScene, PortalState } from '../desktop/shared/types';
+import { withComposerCommandContext } from '../desktop/renderer/chat/services/composer-command-context';
 import { withScenePortal } from '../desktop/main/chat/scene-portal';
 import { ChatProxy } from '../desktop/main/chat/proxy';
 import { parseConnection } from '../desktop/main/chat/connection';
@@ -78,8 +79,11 @@ describe('scene Portal identity', () => {
       await response.text();
       return sent.at(-1).message as string;
     };
-    const plainWork = '/work 查进度\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。\n[/客户端斜杠功能上下文]';
+    const plainWork = withComposerCommandContext('/work 查进度', false);
     expect(await send(plainWork)).toBe(plainWork);
+    const besideGoal = withComposerCommandContext('/work 查进度', false, undefined, undefined, a.scene_id, undefined, false, '@work goal goal_a');
+    expect(besideGoal).toContain('@work goal goal_a');
+    expect(await send(besideGoal)).toBe(besideGoal);
     expect(sent.at(-1).scene_id).toBe(a.scene_id);
     const first = await send();
     expect(first).toContain('场景 ID：desktop-a；本机 Portal：laptop；状态：已连接');

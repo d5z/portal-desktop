@@ -1,4 +1,5 @@
-export const workCommandHint = '用 portal_work 处理事项，具体操作按需查 help。';
+export const workCommandHint = '用 portal_work 处理事项，具体操作按需查 help。自定义目标先明确成果和验收条件，按交付拆任务、选执行器。独立任务可并行，依赖前置验收。待确认时用 goal.plan 起草可编辑方案，创建后附目标链接。';
+export const workPageHint = '用户和你正并排查看事项。';
 export const workDispatchReply = '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。任务在后台执行，Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。';
 
 export const workStages = {
