@@ -8,6 +8,7 @@ import { WorkChoiceList, type WorkChoice } from './work-picker';
 import { PropertyButtons, WorkDateProperty, WorkProperties, WorkPropertySelect, type PropertyActions, type WorkProperty } from './work-properties';
 import styles from './work-properties.module.scss';
 import { WorkPriorityMark } from './work-stage-mark';
+import { WorkTaskLabelChoices } from './work-task-labels';
 
 const priorities = (Object.keys(workPriorities) as WorkItem['priority'][]).reverse().map(value => ({
   value, label: value === 'none' ? '无优先级' : workPriorities[value], icon: <WorkPriorityMark priority={value} />,
@@ -87,7 +88,7 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
   if (shown('labels')) {
     const labels = groupedLabel ? item.labels.filter(label => label !== groupedLabel) : item.labels;
     fields.push({ id: 'labels', label: '标签', icon: 'tag', value: labels[0],
-      count: Math.max(0, labels.length - 1), hint: item.labels.join('、'), labels,
+      hint: item.labels.join('、'), labels,
       editor: actions => <TaskLabelChoices item={item} work={work} actions={actions} /> });
   }
   return <WorkProperties label="任务属性" className={className} fields={editable ? fields : fields.map(field => ({ ...field, editor: undefined }))}
@@ -96,20 +97,10 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
 
 function TaskLabelChoices({ item, work, actions }: { item: WorkItem; work: WorkModel; actions: PropertyActions }) {
   const [labels, setLabels] = useState(item.labels);
-  const names = [...new Set([...(work.snapshot?.items || []).flatMap(row => row.labels), ...item.labels, ...labels])];
-  const options = names.map(name => ({ value: 'label:' + name, label: name }));
-  const selection = labels.map(label => 'label:' + label);
   const changed = labels.length !== item.labels.length || labels.some(label => !item.labels.includes(label));
   return <form onSubmit={event => { event.preventDefault(); if (changed) actions.save(() => work.updateTaskFields(item, { labels })); }}>
-    <WorkChoiceList label="标签" searchLabel="搜索或创建标签" options={options} selected={selection} multiple busy={actions.busy} autoFocus={actions.autoFocus}
-      createOption={name => name.length <= 40 && labels.length < 20 && !names.includes(name)
-        ? { value: 'create:' + name, label: `创建「${name}」` } : undefined}
-      onSelect={value => {
-        const name = value.slice(value.indexOf(':') + 1);
-        if (labels.includes(name)) setLabels(labels.filter(label => label !== name));
-        else if (labels.length < 20) setLabels([...labels, name]);
-      }} />
-    {labels.length === 20 && <p className={styles.context}>最多添加 20 个标签。</p>}
+    <WorkTaskLabelChoices items={work.snapshot?.items ?? [item]} labels={labels} busy={actions.busy} autoFocus={actions.autoFocus}
+      onSelect={(_name, next) => setLabels(next)} />
     <PropertyButtons actions={actions} changed={changed} />
   </form>;
 }

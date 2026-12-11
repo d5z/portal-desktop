@@ -9,6 +9,7 @@ import { WorkChoiceList, WorkPopover } from './work-picker';
 import { WorkPriorityMark, WorkStageMark } from './work-stage-mark';
 import { WorkParentMove } from './work-subtasks';
 import { WorkTaskRow, type WorkTaskMenu, type WorkTaskMenuAction } from './work-task-row';
+import { WorkTaskLabelPicker } from './work-task-labels';
 import { WorkIconButton } from './work-button';
 import styles from './work-task-board.module.scss';
 
@@ -39,11 +40,9 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
   const [saving, setSaving] = useState(false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [batchStage, setBatchStage] = useState<WorkStage>('todo');
-  const [batchLabel, setBatchLabel] = useState('');
   const [batchResult, setBatchResult] = useState<{ completed: number; errors: string[] }>();
   useEffect(() => {
     setChecked(new Set());
-    setBatchLabel('');
     setBatchResult(undefined);
   }, [work.endpoint, work.projectId, work.activeSavedTaskView, selecting]);
   const [failure, setFailure] = useState<{ message: string; needsRead: boolean }>();
@@ -192,14 +191,8 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
         {Object.entries(workStages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       <button type="button" disabled={disabled || !selectedTaskIds.length} onClick={() => applyBatch({ stage: batchStage })}>应用状态</button>
-      <form onSubmit={event => {
-        event.preventDefault();
-        if (selectedTaskIds.length && batchLabel.trim()) applyBatch({ addLabel: batchLabel.trim() });
-      }}>
-        <input aria-label="批量添加的标签" placeholder="标签名称" maxLength={40} value={batchLabel}
-          onChange={event => setBatchLabel(event.target.value)} />
-        <button type="submit" disabled={disabled || !selectedTaskIds.length || !batchLabel.trim()}>添加标签</button>
-      </form>
+      <WorkTaskLabelPicker label="添加标签" items={items} disabled={disabled || !selectedTaskIds.length}
+        onSelect={name => applyBatch({ addLabel: name })} />
       {batchResult && <span role="status">成功 {batchResult.completed} 项，失败 {batchResult.errors.length} 项。</span>}
     </div>}
     {selecting && !!batchResult?.errors.length && <ul className={styles.batchErrors} role="alert">
@@ -275,7 +268,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
               const openRow = () => open(item, grouped ? group.id : undefined);
               return <WorkTaskRow key={item.id} item={item} work={work} card={board} collection={collection} columns={columns} dragging={dragging?.item.id === item.id}
                 showStage={grouping !== 'stage' || (!!collection && !board)} display={rowDisplay} projectName={projectName}
-                groupedLabel={collection && board && grouping === 'labels' ? group.id : undefined}
+                groupedLabel={grouping === 'labels' ? group.id : undefined}
                 active={work.itemId === item.id} showChildren={showChildren} nested={group.depths?.get(item.id)}
                 selectionSlot={!!exitSelection} selecting={selecting} checked={checked.has(item.id)} onCheck={editable ? () => setChecked(previous => {
                   const next = new Set(previous);

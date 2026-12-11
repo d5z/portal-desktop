@@ -13,6 +13,7 @@ import { workStageChoices } from './work-task-row';
 import { WorkViewSwitch } from './work-view-switch';
 import styles from './work-task-toolbar.module.scss';
 import { WorkButton, WorkIconButton } from './work-button';
+import { WorkLabelMark } from './work-task-labels';
 
 const filterFields = Object.keys(taskFilterLabels) as TaskFilterField[];
 const filterIcons: Record<TaskFilterField, WorkIconName> = {
@@ -193,7 +194,11 @@ export function WorkTaskToolbar({ work, options, host }: {
         const choices = [...options[key], ...selected.filter(value => !options[key].some(option => option.value === value))
           .map(value => ({ value, label: value || '未设置', detail: '当前范围无此候选项' }))];
         return { key, label: taskFilterLabels[key], icon: filterIcons[key], selected, multiple: true,
-          choices: key === 'stage' ? choices.map(choice => ({ ...choice, icon: workStageChoices.find(stage => stage.value === choice.value)?.icon })) : choices };
+          choices: choices.map(choice => ({
+            ...choice,
+            icon: key === 'stage' ? workStageChoices.find(stage => stage.value === choice.value)?.icon
+              : key === 'labels' && choice.value ? <WorkLabelMark name={choice.value} /> : undefined,
+          })) };
       })} />
     <WorkPopover id={displayId} label="显示设置" align="end" className={styles.displayMenu}
       onOpenChange={setDisplayOpen} initialFocus='[role="radio"][aria-checked="true"]'>

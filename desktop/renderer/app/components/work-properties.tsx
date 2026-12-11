@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { WorkChoiceList, WorkPopover, type WorkChoice } from './work-picker';
 import styles from './work-properties.module.scss';
+import { WorkLabelChips } from './work-task-labels';
 
 export interface PropertyActions {
   busy: boolean;
@@ -29,10 +30,6 @@ export interface WorkProperty {
 const relationFields = new Set(['projectId', 'parentId', 'goals', 'goalId', 'tasks']);
 const editorWidth = (field: WorkProperty) => relationFields.has(field.id) ? 300 : field.popoverWidth ?? 240;
 const rowEndFields = new Set(['projectId', 'dueDate']);
-const tagColors = new Map([
-  ['生活', '#78a18b'], ['采购', '#c5a26c'], ['摄影', '#8d86b7'], ['产品', '#8b92bd'], ['研发', '#729ab7'],
-  ['测试', '#b69b72'], ['设计', '#b18aa6'], ['旅行', '#719d98'], ['文档', '#9697a6'],
-]);
 
 export function WorkProperties({ fields, label, className, compact = false, leading, trailing, layout, editRequest }: {
   fields: readonly WorkProperty[]; label: string; className?: string; compact?: boolean;
@@ -45,7 +42,8 @@ export function WorkProperties({ fields, label, className, compact = false, lead
   const opener = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [editor, setEditor] = useState<WorkProperty>();
+  const [editor, setEditor] = useState<{ field: WorkProperty; revision: number }>();
+  const activeField = editor?.field;
   const [addOpen, setAddOpen] = useState(false);
   const [selection, setSelection] = useState<{ id: string; focus: boolean }>();
   const [busy, setBusy] = useState(false);
@@ -63,7 +61,7 @@ export function WorkProperties({ fields, label, className, compact = false, lead
     handled.current = editRequest;
     const trigger = group.current?.querySelector<HTMLButtonElement>(`button[data-work-property="${requested.id}"]`);
     opener.current = trigger || add.current;
-    setEditor(requested);
+    setEditor(previous => ({ field: requested, revision: (previous?.revision ?? 0) + 1 }));
     setError('');
     panel.showPopover({ source: opener.current ?? group.current ?? undefined });
   }, [editRequest, popover, requested]);
@@ -110,15 +108,18 @@ export function WorkProperties({ fields, label, className, compact = false, lead
 
   function property(field: WorkProperty) {
     const title = field.value ? field.label + ' · ' + (field.hint || field.value) : field.label;
-    const content = field.labels?.length && compact
-      ? <><span className={styles.tags}>{field.labels.slice(0, 2).map((label, index) =>
-        <span key={index}><i aria-hidden="true" style={{ backgroundColor: tagColors.get(label) }} />{label}</span>)}</span>{field.labels.length > 2 && <small>+{field.labels.length - 2}</small>}</>
+    const content = field.labels?.length
+      ? <WorkLabelChips labels={field.labels} />
       : <>{field.marker ?? <PropertyIcon name={field.icon} />}<span>{field.displayValue || field.value || field.placeholder}</span>{!!field.count && <small>+{field.count}</small>}</>;
     const control = field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
       data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title}
       aria-description={field.hint || field.value}
-      aria-haspopup="dialog" aria-expanded={open && editor?.id === field.id} popoverTarget={popover}
-      onClick={event => { opener.current = event.currentTarget; setEditor(field); setError(''); }}>{content}</button>
+      aria-haspopup="dialog" aria-expanded={open && activeField?.id === field.id} popoverTarget={popover}
+      onClick={event => {
+        opener.current = event.currentTarget;
+        setEditor(previous => ({ field, revision: (previous?.revision ?? 0) + 1 }));
+        setError('');
+      }}>{content}</button>
       : <span key={field.id} data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title} className={styles.property}>{content}</span>;
 
     return layout === 'facts' ? <div className={styles.fact} key={field.id}><span>{field.label}</span>{control}</div> : control;
@@ -138,9 +139,9 @@ export function WorkProperties({ fields, label, className, compact = false, lead
     {!!available.length && <button ref={add} className={`${styles.property} ${styles.add}`} type="button" aria-haspopup="dialog"
       aria-expanded={addOpen} popoverTarget={addMenu}><PropertyIcon name="add" /><span>添加属性</span></button>}
     {layout !== 'row' && trailing}
-    {!!(open || requested || visible.some(field => field.editor)) && <WorkPopover id={popover} label={editor?.label ?? label}
-      className={editor ? editorClass(editor) : styles.editor} width={editor && editorWidth(editor)} fallbackFocus={fallbackFocus} onOpenChange={setOpen}>
-      {open && editor && renderEditor(editor, false)}
+    {!!(open || requested || visible.some(field => field.editor)) && <WorkPopover id={popover} label={activeField?.label ?? label}
+      className={activeField ? editorClass(activeField) : styles.editor} width={activeField && editorWidth(activeField)} fallbackFocus={fallbackFocus} onOpenChange={setOpen}>
+      {open && editor && <Fragment key={editor.revision}>{renderEditor(editor.field, false)}</Fragment>}
     </WorkPopover>}
     {!!(addOpen || available.length) && <WorkPopover id={addMenu} label="添加属性" width={248} fallbackFocus={fallbackFocus}
       submenuWidth={row => {

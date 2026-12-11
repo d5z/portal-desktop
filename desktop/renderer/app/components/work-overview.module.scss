@@ -149,9 +149,20 @@
 }
 
 .projectSettings {
+  display: grid;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px;
   padding-block-start: 12px;
   border-block-start: 1px solid var(--work-divider);
+
+  > h2 {
+    margin: 0;
+    padding: 6px 8px;
+    font-size: var(--font-sm);
+    font-weight: 600;
+  }
 
   summary {
     display: flex;
@@ -174,7 +185,7 @@
     }
   }
 
-  &[open] summary svg {
+  > details[open] > summary svg {
     transform: rotate(90deg);
   }
 }
@@ -202,18 +213,22 @@
   dd {
     margin: 0;
     overflow-wrap: anywhere;
+
+    > button {
+      max-width: 100%;
+
+      > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
   }
 }
 
 .rule p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.settingActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
 }
 
 .resourceRows > li {

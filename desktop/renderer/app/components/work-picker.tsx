@@ -199,11 +199,12 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
   </div>;
 }
 
-export function WorkChoiceList<Value extends string>({ label, options, selected, onSelect, searchLabel, multiple, drillDown, hoverSubmenu, busy, createOption, autoFocus = true }: {
+export function WorkChoiceList<Value extends string>({ label, options, selected, onSelect, searchLabel, multiple, drillDown, hoverSubmenu, busy, createOption, clearSearchOnSelect, autoFocus = true }: {
   label: string; options: readonly WorkChoice<Value>[]; selected?: readonly Value[];
   onSelect: (value: Value) => void; hoverSubmenu?: boolean;
   searchLabel?: string; multiple?: boolean; drillDown?: boolean; busy?: boolean; autoFocus?: boolean;
   createOption?: (query: string) => WorkChoice<Value> | undefined;
+  clearSearchOnSelect?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -227,6 +228,10 @@ export function WorkChoiceList<Value extends string>({ label, options, selected,
     setCursor(undefined);
     if (list.current) list.current.scrollTop = 0;
   };
+  const select = (value: Value) => {
+    if (clearSearchOnSelect && query) clearSearch();
+    onSelect(value);
+  };
 
   useLayoutEffect(() => {
     if (autoFocus) (input.current || list.current)?.focus({ preventScroll: true });
@@ -243,7 +248,7 @@ export function WorkChoiceList<Value extends string>({ label, options, selected,
     }
     if (event.key === 'Enter' || (event.key === 'ArrowRight' && hoverSubmenu && !query)) {
       event.preventDefault();
-      if (active && !busy) onSelect(active.value);
+      if (active && !busy) select(active.value);
       return;
     }
     if (!available.length || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
@@ -267,7 +272,7 @@ export function WorkChoiceList<Value extends string>({ label, options, selected,
         onCompositionEnd={() => { composing.current = false; }} />
     </WorkSearchField>}
     <div ref={list} id={id} className={styles.list} role="listbox" aria-label={label} aria-busy={busy || undefined}
-      data-icons={options.some(option => option.icon) || undefined}
+      data-icons={options.some(option => option.icon) || !!(create && create.icon) || undefined}
       data-actions={options.some(option => option.action) || undefined}
       aria-multiselectable={multiple || undefined} aria-activedescendant={searchLabel ? undefined : activeId}
       tabIndex={searchLabel ? -1 : 0} onKeyDown={searchLabel ? undefined : keyDown}
@@ -284,7 +289,7 @@ export function WorkChoiceList<Value extends string>({ label, options, selected,
           data-danger={option.danger || undefined} className={styles.option}
           data-work-submenu={hoverSubmenu || undefined}
           onMouseDown={event => event.preventDefault()} onClick={() => {
-            if (!option.disabled && !busy) onSelect(option.value);
+            if (!option.disabled && !busy) select(option.value);
           }}>
           <span className={styles.optionIcon} aria-hidden="true">{option.icon}</span>
           <span className={styles.optionText}><strong title={option.label}>{option.label}</strong>

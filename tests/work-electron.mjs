@@ -2875,7 +2875,14 @@ workTest: try {
   await editor.getByLabel('要求正文',{exact:true}).fill('交付可运行的 HTML 看板');
   await editor.getByLabel('执行器',{exact:true}).selectOption('internal');
   await editor.getByLabel('验收条件',{exact:true}).fill('可按类别筛选\n可导出列表');
-  await editor.getByLabel('标签（逗号分隔）',{exact:true}).fill('看板，HTML');
+  await editor.getByRole('button',{name:'标签',exact:true}).click();
+  const createLabels=editor.getByRole('dialog',{name:'标签',exact:true});
+  const labelSearch=createLabels.getByRole('combobox',{name:'搜索或创建标签',exact:true});
+  for (const name of ['看板','HTML']) {
+    await labelSearch.fill(name);
+    await createLabels.getByRole('option',{name:`创建「${name}」`,exact:true}).click();
+  }
+  await labelSearch.press('Escape');
   await editor.getByLabel('截止日期',{exact:true}).fill('2027-01-15');
   await page.setViewportSize({width:520,height:420});
   assert(await editor.locator('.dialog-body').evaluate(el=>el.scrollWidth===el.clientWidth && el.scrollHeight>el.clientHeight));
@@ -3338,22 +3345,21 @@ workTest: try {
   await header.getByRole('heading',{name:child.title,exact:true}).waitFor();
   await openResults();
   const artifactList=page.getByRole('region',{name:'成果',exact:true});
-  await artifactList.getByRole('button',{name:/^handoff\.MD/}).waitFor();
-  assert.equal(await artifactList.getByText(/implementation\.TS|package\.json/).count(),0);
-  const agenda=artifactList.getByRole('article').filter({has:page.getByRole('button',{name:'agenda.html',exact:true})});
-  const agendaFile=agenda.getByRole('button',{name:/^agenda\.html/});
-  await agendaFile.waitFor();
-  assert.match(await agendaFile.getAttribute('data-local-file'),/deliveries[\\/][^\\/]+[\\/]agenda\.html$/);
+  const resultPreview=artifactList.getByRole('region',{name:'成果详情',exact:true});
+  await artifactList.getByRole('button',{name:'预览文件：handoff.MD',exact:true}).waitFor();
   assert(await artifactList.evaluate(element=>element.scrollWidth===element.clientWidth));
   await page.screenshot({path:path.join(output,'recent-artifacts-narrow.png')});
   await page.setViewportSize({width:320,height:680});
   assert(await artifactList.evaluate(element=>element.scrollWidth===element.clientWidth));
   await page.setViewportSize({width:460,height:720});
+  const agendaFile=artifactList.locator('article[data-result-id="sub_goal_agenda"]').getByRole('button',{name:'预览文件：agenda.html',exact:true});
+  assert.match(await agendaFile.getAttribute('data-local-file'),/deliveries[\\/][^\\/]+[\\/]agenda\.html$/);
   await agendaFile.click();
   await preview.getByRole('heading',{name:'开放日议程'}).waitFor();
   await page.getByRole('button',{name:'关闭文件预览',exact:true}).click();
-  await agenda.locator('button[aria-expanded="false"]').click();
-  await agenda.getByRole('button',{name:'查看执行记录',exact:true}).click();
+  await agendaFile.click({button:'right'});
+  await page.getByRole('menu',{name:'文件操作',exact:true}).getByRole('menuitem',{name:'查看所属成果',exact:true}).click();
+  await resultPreview.getByRole('button',{name:'查看执行记录',exact:true}).click();
   await header.getByRole('heading',{name:'生成可筛选的开放日 HTML 议程',exact:true}).waitFor();
   await openResults();
   await artifactList.waitFor();

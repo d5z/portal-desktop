@@ -1,6 +1,6 @@
 import { EmptyResults } from '../../shared/components/empty-results';
 import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../../shared/shortcuts';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { AppModel } from '../models/app';
 import type { SceneTask, SubagentStep, WorkProject } from '../../../shared/types';
 import { workStages, workTitleFromMessage, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../../shared/work';
@@ -16,7 +16,7 @@ import { Dialog } from '../../shared/components/dialog';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { isWorkProjectId, workDraftLink, type PlaceTarget } from '../../shared/lib/navigation';
-import { LocalFileDirectory } from '../../shared/components/local-file-link';
+import { LocalFileAction, LocalFileDirectory } from '../../shared/components/local-file-link';
 import { RichComposer, type ComposerHandle } from '../../shared/components/rich-composer';
 import { WorkspaceDrawer } from '../../shared/components/workspace-drawer';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
@@ -203,8 +203,9 @@ export function Work({ app }: { app: AppModel }) {
   const [sidebarSearch, setSidebarSearch] = useState('');
   const sidebarSearchInput = useRef<HTMLInputElement>(null);
   const [searchHistoryError, setSearchHistoryError] = useState(false);
-  const [searchResult, setSearchResult] = useState('');
-  const clearSearchResult = () => setSearchResult('');
+  const [searchResult, setSearchResult] = useState<{ id: string; filePath?: string }>();
+  const clearSearchResult = () => setSearchResult(undefined);
+  const previewResultFile = useContext(LocalFileAction);
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
   const [taskToolbarHost, setTaskToolbarHost] = useState<HTMLDivElement | null>(null);
   const [taskPeek, setTaskPeek] = useState<{ endpoint: string; projectId: string; itemId: string; expanded?: boolean }>();
@@ -490,7 +491,7 @@ export function Work({ app }: { app: AppModel }) {
     setViewDeleting(undefined);
     setSidebarSearchOpen(false);
     setSidebarSearch('');
-    setSearchResult('');
+    setSearchResult(undefined);
     setDeleting(undefined);
     setProjectEditor(undefined);
     setRenamingProject(undefined);
@@ -924,7 +925,7 @@ export function Work({ app }: { app: AppModel }) {
       { label: '文件', rows: results.flatMap(result => result.files.map(file => ({
         id: result.id + ':' + file.path, title: file.name, icon: 'file' as const,
         description: [result.title, result.deliveryVersion && `交付 v${result.deliveryVersion}`].filter(Boolean).join(' · '),
-        open: () => openSearchHit(() => openSearchResult(result.id)),
+        open: () => openSearchHit(() => openSearchResult(result.id, file.path)),
       }))) },
       { label: '执行会话', rows: allThreads.map(thread => {
         const root = thread.tasks[0];
@@ -939,11 +940,12 @@ export function Work({ app }: { app: AppModel }) {
       })) },
     );
   }
-  function openSearchResult(id: string) {
+  function openSearchResult(id: string, filePath?: string) {
     work.openProjectPanel('results');
-    work.expandedResult = id;
-    setSearchResult(id);
+    work.selectedResultId = filePath ? '' : id;
+    setSearchResult({ id, filePath });
     work.changed();
+    if (filePath) previewResultFile?.(filePath);
     void work.markResultRead(work.resultEntries.find(result => result.id === id)).catch(app.toastError);
   }
   const addView = () => navigateSidebar(() => work.startTaskView('new'));
@@ -1227,14 +1229,15 @@ export function Work({ app }: { app: AppModel }) {
             : <WorkGoalList key={endpoint} work={work} host={taskToolbarHost} menu={goalMenuProps} toastError={app.toastError} />
           : resultsView && !work.importing ? <WorkResultsPanel key={projectPage?.id || 'all'} work={work} scopeProjectId={projectPage?.id} host={taskToolbarHost}
             searchResult={projectPage ? undefined : searchResult} clearSearchResult={clearSearchResult}
-            openPlace={openPlace} sendResult={sendResult} menu={menuProps} reportError={app.toastError}
+            openPlace={openPlace} openArtifact={url => void app.api.openBrowser(url).catch(app.toastError)}
+            sendResult={sendResult} menu={menuProps} reportError={app.toastError}
             reveal={path => void app.run(async () => {
               const error = await revealLocalFile(app.api, path);
               if (error) throw new Error(error);
             })} />
           : taskOverview && work.projectOverview && project ? <WorkProjectOverview key={project.id} project={project} work={work}
             copyDirectory={() => copy(project.directory, '项目路径')} attachDirectory={() => attachProjectDirectory(project.id)}
-            showTasks={() => work.selectProject(project.id)} showSessions={() => work.openProjectPanel('sessions', project.id)}
+            showTasks={() => work.selectProject(project.id)}
             showResults={() => work.openProjectPanel('results', project.id)}
             showResult={(id, resultId) => work.select(id, resultId)} taskMenu={taskMenuProps} toastError={app.toastError} />
           : managing ? <>

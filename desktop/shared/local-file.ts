@@ -21,6 +21,10 @@ export function localFileReference(value: unknown, decodeURLPath = false): strin
   return file;
 }
 
+export function resolveLocalFilePath(reference: string, directory?: string): string {
+  return directory && !/^(?:[\\/]|[a-z]:[\\/]|~\/)/i.test(reference) ? `${directory.replace(/[\\/]$/, '')}/${reference}` : reference;
+}
+
 export const rasterPreviewExtension = /\.(png|jpe?g|webp|gif)$/i;
 
 export const localFileUnavailableReasons = ['missing', 'permission', 'invalid-path', 'unsupported', 'too-large', 'unavailable'] as const;

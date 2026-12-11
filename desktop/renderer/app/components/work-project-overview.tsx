@@ -1,34 +1,36 @@
 import { Dialog } from '../../shared/components/dialog';
 import { WorkRelationSelect, workRelationTaskOptions } from './work-relation-select';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { WorkProject } from '../../../shared/types';
 import { workCompletion, workNeedsAttention } from '../../../shared/work';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { markdownText } from '../../shared/components/markdown';
 import { Icon } from '../../shared/icons/icon';
 import { LocalFileLink } from '../../shared/components/local-file-link';
-import { WorkButton } from './work-button';
+import { WorkButton, WorkIconButton } from './work-button';
 import type { WorkModel } from '../models/work';
 import { WorkExecutorMark } from './work-executor-mark';
+import { WorkPopover } from './work-picker';
 import { WorkTaskRow, type WorkTaskMenu } from './work-task-row';
 import { WorkOverviewProgress, workProgressGroups, type WorkProgressFilter } from './work-overview-progress';
 import { workResultRows } from './work-results';
 import base from './work.module.scss';
 import styles from './work-overview.module.scss';
 
-export function WorkProjectOverview({ project, work, attachDirectory, copyDirectory, showTasks, showSessions, showResults, showResult, taskMenu, toastError }: {
+export function WorkProjectOverview({ project, work, attachDirectory, copyDirectory, showTasks, showResults, showResult, taskMenu, toastError }: {
   project: WorkProject;
   work: WorkModel;
   attachDirectory: () => void;
   copyDirectory: () => void;
   showTasks: () => void;
-  showSessions: () => void;
   showResults: () => void;
   showResult: (taskId: string, resultId: string) => void;
   taskMenu: WorkTaskMenu;
   toastError: (error: unknown) => void;
 }) {
   const [filter, selectFilter] = useState<WorkProgressFilter>();
+  const settingsId = useId();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const allItems = work.snapshot?.items || [];
   const tasks = allItems.filter(item => item.projectId === project.id);
   const [organize, setOrganize] = useState<'goal' | 'task'>();
@@ -64,6 +66,8 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
       .sort((a, b) => Number(workNeedsAttention(b)) - Number(workNeedsAttention(a)) || b.updatedAt - a.updatedAt).slice(0, 5);
   const rules = project.rules;
   const executor = rules?.executor || project.executor;
+  const hasSettings = goal || project.directory || executor || rules?.handoff || rules?.instruction;
+  const directoryName = project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory;
   return <section className={`${base.itemsPanel} ${styles.projectPane}`} aria-label="项目概览" data-work-scroll="page">
     <div className={styles.projectOverview}>
       <div className={styles.mainColumn}>
@@ -102,25 +106,30 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
             </li>)}
           </ul>
         </section>}
-        <details className={styles.projectSettings} {...work.disclosure('project-settings')}>
-          <summary>项目设置 <Icon name="chat-chevron-right" width="12" height="12" /></summary>
-          <div className={styles.settingsBody}>
-            <dl>
-              {goal && <><dt>所属目标</dt><dd><WorkButton compact title={goal.title} onClick={() => work.openGoals(goal.id)}>{goal.title}</WorkButton></dd></>}
-              {project.directory && <><dt>目录</dt><dd><WorkButton compact title={project.directory}
-                onClick={copyDirectory} aria-label="复制项目目录">{project.directory}</WorkButton></dd></>}
-              {executor && <><dt>执行器</dt><dd><WorkExecutorMark executor={executor} showName /></dd></>}
-              {rules?.handoff && <><dt>审核</dt><dd><WorkExecutorMark executor={rules.handoff.executor} showName /></dd></>}
-            </dl>
-            {rules?.instruction && <section className={styles.rule}><h3>项目规则</h3><p>{rules.instruction}</p></section>}
-            <div className={styles.settingActions}>
-              <WorkButton compact aria-haspopup="dialog" onClick={() => begin('goal')}>{goal ? '修改所属目标' : '关联目标'}</WorkButton>
-              {!project.directory && <WorkButton compact onClick={attachDirectory}>关联文件夹</WorkButton>}
-              <WorkButton compact aria-haspopup="dialog" onClick={() => begin('task')}>移动已有任务</WorkButton>
-              <WorkButton compact onClick={showSessions}>执行会话</WorkButton>
+        <div className={styles.projectSettings}>
+          {hasSettings ? <details {...work.disclosure('project-settings')}>
+            <summary>项目设置 <Icon name="chat-chevron-right" width="12" height="12" /></summary>
+            <div className={styles.settingsBody}>
+              <dl>
+                {goal && <><dt>目标</dt><dd><WorkButton compact title={goal.title} onClick={() => work.openGoals(goal.id)}><span>{goal.title}</span></WorkButton></dd></>}
+                {project.directory && <><dt>目录</dt><dd><WorkButton compact title={project.directory}
+                  onClick={copyDirectory} aria-label="复制项目目录"><span>{directoryName}</span></WorkButton></dd></>}
+                {executor && <><dt>执行器</dt><dd><WorkExecutorMark executor={executor} showName /></dd></>}
+                {rules?.handoff && <><dt>审核</dt><dd><WorkExecutorMark executor={rules.handoff.executor} showName /></dd></>}
+              </dl>
+              {rules?.instruction && <section className={styles.rule}><h3>项目规则</h3><p>{rules.instruction}</p></section>}
             </div>
-          </div>
-        </details>
+          </details> : <h2>项目设置</h2>}
+          <WorkIconButton icon="more" compact label="项目设置操作" aria-haspopup="dialog" aria-expanded={settingsOpen} popoverTarget={settingsId} />
+          <WorkPopover id={settingsId} label="项目设置操作" className={base.displayMenu} width={192} align="end" initialFocus="button"
+            onOpenChange={setSettingsOpen} onClick={event => {
+              if ((event.target as Element).closest('button')) event.currentTarget.hidePopover();
+            }}>
+            <WorkButton icon="goal" aria-haspopup="dialog" onClick={() => begin('goal')}>{goal ? '修改目标' : '关联目标'}</WorkButton>
+            {!project.directory && <WorkButton icon="folder" onClick={attachDirectory}>关联文件夹</WorkButton>}
+            <WorkButton icon="move" aria-haspopup="dialog" onClick={() => begin('task')}>移动任务</WorkButton>
+          </WorkPopover>
+        </div>
       </div>
     </div>
     {organize && <Dialog open busy={busy} onClose={() => setOrganize(undefined)} aria-labelledby="work-project-organize-title">

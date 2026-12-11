@@ -329,7 +329,7 @@ export class WorkModel extends Store {
   get resultEntries() {
     return [...new Map([...(this.earlierResults?.entries || []), ...(this.snapshot?.results?.entries || [])].map(row => [row.id, row])).values()];
   }
-  expandedResult = '';
+  selectedResultId = '';
   goalId = '';
   goalList: { filter: 'active' | 'closed' | 'all'; sort: 'updated' | 'name'; group: boolean } =
     { filter: 'active', sort: 'updated', group: false };
@@ -531,7 +531,7 @@ export class WorkModel extends Store {
     this.earlierResultsRequest = undefined;
     this.artifactFilters = emptyArtifactFilters;
     this.projectArtifactFilters.clear();
-    this.expandedResult = '';
+    this.selectedResultId = '';
     this.goalList = { filter: 'active', sort: 'updated', group: false };
     this.goalEditor = undefined;
     this.taskGroupExpansion.clear();

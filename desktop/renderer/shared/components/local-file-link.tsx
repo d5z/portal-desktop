@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FileCard, type FileCardMenu } from './file-card';
-import { localFileReference } from '../../../shared/local-file';
+import { localFileReference, resolveLocalFilePath } from '../../../shared/local-file';
 import { checkLocalFile } from '../services/local-file-availability';
 import { localFileUnavailableMessage, readLocalFileAvailability, type LocalFileAvailability } from '../services/local-file-check';
 import { postFilePreview } from '../services/file-preview-bridge';
@@ -14,7 +14,7 @@ export function LocalFileLink({ path: reference, children, card = false, listCar
 }) {
   const preview = useContext(LocalFileAction);
   const directory = useContext(LocalFileDirectory);
-  const path = directory && !/^(?:[\\/]|[a-z]:[\\/]|~\/)/i.test(reference) ? `${directory.replace(/[\\/]$/, '')}/${reference}` : reference;
+  const path = resolveLocalFilePath(reference, directory);
   const [availability, setAvailability] = useState<{path:string;ready:LocalFileAvailability}>({ path: '', ready: null });
   const [check, setCheck] = useState(0);
   const version = useRef(0);

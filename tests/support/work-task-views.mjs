@@ -365,8 +365,10 @@ export async function runWorkTaskViews({ page, reopen }) {
   const choose = record => page.getByRole('checkbox', { name: '选择「' + record.title + '」' }).check();
   await choose(first);
   await choose(appointment);
-  await selection.getByRole('textbox', { name: '批量添加的标签' }).fill('本周');
   await selection.getByRole('button', { name: '添加标签', exact: true }).click();
+  const batchLabels = selection.getByRole('dialog', { name: '添加标签', exact: true });
+  await batchLabels.getByRole('combobox', { name: '搜索或创建标签' }).fill('本周');
+  await batchLabels.getByRole('option', { name: '创建「本周」', exact: true }).click();
   await selection.getByText('成功 2 项，失败 0 项。').waitFor();
   assert.deepEqual((await item(first.id)).labels, ['采购', '本周']);
   assert.deepEqual((await item(appointment.id)).labels, ['生活', '本周']);
@@ -444,6 +446,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   assert.equal(await filter.getByRole('combobox').count(), 0);
   for (const label of ['生活', '本周']) await labelChoices.getByRole('option', { name: label, exact: true }).click();
   assert.equal(await labelChoices.locator('[aria-selected="true"]').count(), 2);
+  await capture('task-label-filter');
   await page.keyboard.press('Escape');
   await labelSubmenu.waitFor({ state: 'hidden' });
   await fields.waitFor();
@@ -495,6 +498,8 @@ export async function runWorkTaskViews({ page, reopen }) {
   await grouping.press('ArrowRight');
   await settings('分组依据', '标签').click();
   await display.getByRole('button', { name: '标签', exact: true }).click();
+  const lifeGroup = list.locator('[data-task-group="生活"]');
+  assert.equal(await property(lifeGroup, appointment.id, 'labels').textContent(), '本周');
   await display.getByRole('radio', { name: '看板', exact: true }).click();
   const lifeColumn = board.getByRole('region', { name: '生活', exact: true });
   assert.equal(await property(lifeColumn, appointment.id, 'labels').textContent(), '本周');

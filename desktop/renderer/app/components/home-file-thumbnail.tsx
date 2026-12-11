@@ -5,22 +5,30 @@ import TiltedCard from '../../shared/components/react-bits/TiltedCard';
 import { loadPdfDocument } from './pdf-document';
 import styles from './home-library.module.scss';
 
-export function HomeFileThumbnail({ file, api, onOpen }: { file: HomeFileEntry; api?: HomeFilesAPI; onOpen?: () => void }) {
+export function HomeFileThumbnail({ file, api, local = false, onOpen }: {
+  file: Pick<HomeFileEntry, 'path' | 'name'> & Partial<Pick<HomeFileEntry, 'size'>>;
+  api?: HomeFilesAPI; local?: boolean; onOpen?: () => void;
+}) {
+  const { name, path, size } = file;
   const host = useRef<HTMLDivElement>(null);
   const [thumbnail, setThumbnail] = useState<{ url: string; width: number; height: number }>();
 
   useEffect(() => {
     setThumbnail(undefined);
-    const pdf = /\.pdf$/i.test(file.name);
-    if (!api || file.size > MAX_HOME_PREVIEW || (!pdf && !/\.(png|jpe?g|gif|webp|avif)$/i.test(file.name))) return;
+    const pdf = /\.pdf$/i.test(name);
+    if (local ? size === undefined || !window.beings?.previewLocalFile : !api) return;
+    if ((size ?? 0) > MAX_HOME_PREVIEW || (!pdf && !/\.(png|jpe?g|gif|webp|avif)$/i.test(name))) return;
 
     let disposed = false;
     let objectUrl: string | undefined;
     let documentTask: ReturnType<typeof loadPdfDocument> | undefined;
 
     const load = async () => {
-      const { bytes } = await api.preview(file.path);
-      if (disposed) return;
+      const bytes = local ? await window.beings.previewLocalFile?.(path).then(preview => {
+        if (preview.url) void window.beings.releaseLocalFilePreview?.(preview.id);
+        return preview.bytes;
+      }) : (await api!.preview(path)).bytes;
+      if (disposed || !bytes || bytes.byteLength > MAX_HOME_PREVIEW) return;
       const canvas = document.createElement('canvas');
       // Keep only a 2x thumbnail in memory; opening the file still loads the original.
       if (pdf) {
@@ -71,7 +79,7 @@ export function HomeFileThumbnail({ file, api, onOpen }: { file: HomeFileEntry; 
       void documentTask?.destroy().catch(() => {});
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [api, file]);
+  }, [api, local, name, path, size]);
 
   const fallback = <FileTypeIcon path={file.path} className={styles.fileTypeIcon} glyph="chat-file" />;
   const previewLabel = `预览缩略图：${file.name}`;

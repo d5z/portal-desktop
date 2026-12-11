@@ -32,6 +32,7 @@ import { WorkProjectMaterials, WorkTaskMaterials } from './work-artifacts';
 import { WorkTaskGroups } from './work-task-board';
 import { WorkTaskToolbar, WorkTaskViewEditor } from './work-task-toolbar';
 import { WorkFieldPicker } from './work-picker';
+import { WorkTaskLabelPicker } from './work-task-labels';
 import { combineTaskFilters, orderTaskView, taskFilterOptions, taskGroups, taskStageVisible, taskViewPresentation } from '../models/work-task-view';
 import { WorkProgress } from './work-progress';
 import { WorkTaskAdd, WorkTaskDocument } from './work-task-document';
@@ -704,8 +705,10 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
               <WorkFieldPicker className={styles.taskChip} width={168} label="优先级" value={editing.priority}
                 options={priorities.map(value => ({ value, label: value === 'none' ? '优先级' : `${workPriorities[value]}优先级` }))}
                 onChange={priority => update({ priority })}><WorkPriorityMark priority={editing.priority} /></WorkFieldPicker>
+              <WorkTaskLabelPicker className={styles.taskChip} label="标签" items={items} labels={editing.labels}
+                onSelect={(_name, labels) => update({ labels })} />
             </div>
-            <details className={styles.taskExtraFields} open={editing.dueDate || editing.labels.some(Boolean) ? true : undefined}>
+            <details className={styles.taskExtraFields} open={editing.dueDate ? true : undefined}>
               <summary>更多属性<WorkIcon name="chevron-down" width="14" height="14" /></summary>
               <div className={styles.itemFields}>
                 <label>截止日期<input type="date" value={editing.dueDate} onChange={event => update({ dueDate: event.target.value })} /></label>
@@ -721,7 +724,6 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                 <label>验收条件<textarea className={styles.textField} aria-label="验收条件" rows={3} placeholder="每行一项" value={editing.acceptanceCriteria?.join('\n') || ''}
                   onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
               </details>
-              <label>标签（逗号分隔）<input className={styles.textField} value={editing.labels.join(',')} onChange={event => update({ labels: event.target.value.split(/[,，]/) })} /></label>
               {executionFields}
             </details>
             </>}

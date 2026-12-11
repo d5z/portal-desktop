@@ -78,15 +78,19 @@
     border-radius: 999px;
     text-overflow: ellipsis;
 
-    > i {
-      display: inline-block;
-      width: 6px;
-      height: 6px;
+    > .tagDot {
       margin-inline-end: 4px;
-      border-radius: 50%;
-      background: #999cb2;
     }
   }
+}
+
+.tagDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #999cb2;
+  vertical-align: 1px;
 }
 
 .properties[data-layout='facts'] {

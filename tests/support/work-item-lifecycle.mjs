@@ -187,8 +187,16 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   const currentNav = sidebar.locator('[aria-current="page"]');
   const createDialog = page.getByRole('dialog', { name: '新建任务', exact: true });
   const createTask = sidebar.getByRole('button', { name: '新建任务', exact: true });
+  const createLabels = createDialog.getByRole('dialog', { name: '标签', exact: true });
+  const labelSearch = createLabels.getByRole('combobox', { name: '搜索或创建标签', exact: true });
   await createTask.click();
   await createDialog.getByLabel('标题', { exact: true }).fill('第一份交接清单');
+  await createDialog.getByRole('button', { name: '标签', exact: true }).click();
+  await labelSearch.fill('现场');
+  await labelSearch.press('Enter');
+  await createLabels.getByRole('option', { name: '现场', exact: true, selected: true }).waitFor();
+  assert(await createDialog.isVisible());
+  await labelSearch.press('Escape');
   await holdTaskListRefresh();
   try {
     const [created] = await Promise.all([
@@ -206,6 +214,13 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await createTask.click();
   await createDialog.getByLabel('标题', { exact: true }).fill('第二份交接清单');
   await createDialog.getByLabel('描述', { exact: true }).fill('核对第二批交付');
+  await createDialog.getByRole('button', { name: '标签', exact: true }).click();
+  await createLabels.getByRole('option', { name: '现场', exact: true }).click();
+  await labelSearch.fill('志愿者');
+  await capture('task-create-label-picker');
+  await createLabels.getByRole('option', { name: '创建「志愿者」', exact: true }).click();
+  assert.equal(await labelSearch.inputValue(), '');
+  await labelSearch.press('Escape');
   await createDialog.locator('summary').filter({ hasText: '更多属性' }).click();
   await createDialog.getByLabel('执行器', { exact: true }).selectOption('internal');
   assert.equal(await createDialog.getByLabel('标题', { exact: true }).inputValue(), '第二份交接清单');
@@ -214,7 +229,24 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await createDialog.waitFor({ state: 'hidden' });
   const batch = (await request('items')).filter(item => item.title.endsWith('份交接清单'));
   assert.equal(batch.length, 2);
-  assert.equal(batch.find(item => item.title === '第二份交接清单').executor, 'internal');
+  const second = batch.find(item => item.title === '第二份交接清单');
+  assert.equal(second.executor, 'internal');
+  assert.deepEqual(second.labels, ['现场', '志愿者']);
+  await openItem(second.id);
+  await heading(second.title).waitFor();
+  const labelProperty = detail.getByRole('button', { name: '标签', exact: true });
+  const editLabels = detail.getByRole('dialog', { name: '标签', exact: true });
+  await labelProperty.click();
+  await editLabels.getByRole('option', { name: '现场', exact: true, selected: true }).click();
+  await editLabels.getByRole('button', { name: '取消', exact: true }).click();
+  assert.deepEqual((await read(second.id)).labels, ['现场', '志愿者']);
+  await labelProperty.click();
+  await editLabels.getByRole('option', { name: '现场', exact: true, selected: true }).click();
+  await capture('task-detail-label-picker');
+  await editLabels.getByRole('button', { name: '保存', exact: true }).click();
+  await editLabels.waitFor({ state: 'hidden' });
+  assert.deepEqual((await read(second.id)).labels, ['志愿者']);
+  await openList();
 
   await sidebar.getByRole('button', { name: '搜索', exact: true }).click();
   const search = sidebar.getByRole('searchbox', { name: '搜索事项', exact: true });

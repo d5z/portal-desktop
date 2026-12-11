@@ -333,8 +333,18 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     assert.equal(await settings.getAttribute('open'), null);
     assert.equal(await overview.getByRole('region', { name: '当前工作', exact: true }).locator('[data-work-item]').count(), 1);
     await settings.locator('summary').click();
-    await settings.getByRole('button', { name: '执行会话', exact: true }).waitFor();
+    await settings.getByRole('button', { name: '复制项目目录', exact: true }).waitFor();
+    assert.equal(await settings.getByRole('button', { name: /移动任务|执行会话|修改目标/ }).count(), 0);
+    await capture('project-settings-compact');
     await settings.locator('summary').click();
+    const settingsButton = overview.getByRole('button', { name: '项目设置操作', exact: true });
+    const settingsMenu = overview.getByRole('dialog', { name: '项目设置操作', exact: true });
+    await settingsButton.click();
+    await settingsMenu.getByRole('button', { name: '修改目标', exact: true }).waitFor();
+    await capture('project-settings-menu');
+    await settingsMenu.getByRole('button', { name: '移动任务', exact: true }).click();
+    const moveTask = page.getByRole('dialog', { name: '移动已有任务', exact: true });
+    await moveTask.getByRole('button', { name: '取消', exact: true }).click();
   }
   await overview.getByRole('button', { name: '查看已取消任务，1 项', exact: true }).click();
   const cancelled = overview.getByRole('region', { name: '已取消任务', exact: true });
@@ -350,9 +360,11 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
   } else {
     assert.equal(await tree.locator('[data-work-tree-project][aria-expanded]').count(), 0);
     const title = projectRow(longName);
+    const label = title.locator('span');
     const row = title.locator('..');
     const more = tree.getByRole('button', { name: longName + ' 的更多项目操作', exact: true });
-    const width = (await title.boundingBox()).width;
+    const labelWidth = (await label.boundingBox()).width;
+    assert.equal((await title.boundingBox()).width, (await row.boundingBox()).width);
     const hoverColor = await row.evaluate(element => getComputedStyle(element).backgroundColor);
     await page.mouse.down();
     assert.notEqual(await row.evaluate(element => getComputedStyle(element).backgroundColor), hoverColor);
@@ -360,9 +372,11 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await page.mouse.up();
     await title.evaluate(button => button.blur());
     assert.equal(await more.evaluate(button => getComputedStyle(button).opacity), '0');
+    assert.equal(await label.evaluate(element => getComputedStyle(element).maskImage), 'none');
     await title.press('Tab');
     assert(await more.evaluate(button => button === document.activeElement && getComputedStyle(button).opacity === '1'));
-    assert.equal((await title.boundingBox()).width, width);
+    assert.notEqual(await label.evaluate(element => getComputedStyle(element).maskImage), 'none');
+    assert.equal((await label.boundingBox()).width, labelWidth);
   }
   assert.equal(await page.locator('#view-title').textContent(), longName);
   assert.equal(await projectRow(longName).getAttribute('title'), longName);
@@ -469,7 +483,14 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await page.getByRole('group', { name: '执行记录工具栏' }).waitFor();
     assert.equal(await page.locator('#view-title').textContent(), longName);
     await tabs.getByRole('tab', { name: '成果', exact: true }).click();
-    await page.getByRole('region', { name: '成果', exact: true }).getByText('暂无成果', { exact: true }).waitFor();
+    const projectResults = page.getByRole('region', { name: '成果', exact: true });
+    const materials = projectResults.getByRole('region', { name: '任务资料', exact: true });
+    await materials.getByRole('button', { name: '预览文件：签到说明.html', exact: true }).click();
+    await page.frameLocator('iframe[title="HTML 文件预览"]').getByRole('heading', { name: '现场签到预览', exact: true }).waitFor();
+    await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
+    await materials.getByText('check-in', { exact: true }).waitFor();
+    assert.equal(await materials.getByText('entrance-note', { exact: true }).count(), 0);
+    await capture('project-results-linked-materials');
     assert.equal(await page.locator('#view-title').textContent(), longName);
     await page.getByRole('button', { name: '返回上一页', exact: true }).click();
     assert.equal(await tabs.getByRole('tab', { name: '执行', exact: true }).getAttribute('aria-selected'), 'true');

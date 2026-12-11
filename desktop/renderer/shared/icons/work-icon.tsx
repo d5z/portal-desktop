@@ -55,7 +55,7 @@ const glyphs = {
   settings: 'lucide-sliders-horizontal',
   sparkle: 'chat-spark',
   stop: 'chat-stop',
-  tag: 'chat-info',
+  tag: 'work-tag',
   task: 'rail-work',
   terminal: 'terminal',
   time: 'chat-clock',

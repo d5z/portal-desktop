@@ -10,6 +10,7 @@ const glyphs = {
     <path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
   </>) },
   'lucide-folder': { viewBox: '0 0 24 24', content: <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /> },
+  'work-tag': { viewBox: '0 0 24 24', content: <><path d="M3 5a2 2 0 0 1 2-2h6l10 10a2 2 0 0 1 0 2.8L15.8 21a2 2 0 0 1-2.8 0L3 11Z" /><circle cx="7.5" cy="7.5" r="1" fill="currentColor" stroke="none" /></> },
   'lucide-layout-grid': { viewBox: '0 0 24 24', content: (<>
     <rect width="7" height="7" x="3" y="3" rx="1" />
     <rect width="7" height="7" x="14" y="3" rx="1" />
