@@ -9,7 +9,7 @@ import type { ChatState } from '../models/chat';
 
 
 export function ComposerAddMenu({ state, onUpload, onSelect, floating, onReturnFocus }: {
-  state: ChatState; onUpload: () => void; onSelect: (command: ComposerCommandId) => void;
+  state: ChatState; onUpload?: () => void; onSelect: (command: ComposerCommandId) => void;
   floating?: boolean; onReturnFocus?: () => void;
 }) {
   const id = useId();
@@ -83,8 +83,10 @@ export function ComposerAddMenu({ state, onUpload, onSelect, floating, onReturnF
         items[next]?.focus();
       }}>
       <span className="glide-select__pill" aria-hidden="true" />
-      <button type="button" role="menuitem" title="图片、文档和其他文件" onClick={() => { close(); onUpload(); }}><ComposerMenuIcon chat kind="file"/><span className="composer-menu-copy"><strong>上传附件</strong></span></button>
-      <div role="separator"/>
+      {onUpload && <>
+        <button type="button" role="menuitem" title="图片、文档和其他文件" onClick={() => { close(); onUpload(); }}><ComposerMenuIcon chat kind="file"/><span className="composer-menu-copy"><strong>上传附件</strong></span></button>
+        <div role="separator"/>
+      </>}
       {composerCommands.map(command => <button key={command.id} className="composer-command-main" type="button" role="menuitem" title={command.description} onClick={() => {
         close();
         if (!canUseComposerCommand(command.id, state)) return;

@@ -194,6 +194,7 @@ export class ChatState extends Store {
   }
   workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null; unavailable?: boolean };
   visibleWorkCommand = '';
+  desktopThemeContext?: import('../../../shared/being-theme').BeingThemeProposal;
   workPluginActive = false;
   intelligentUIEnabled = readIntelligentUIPreference();
   permissionMode?: import('../../../shared/security').PermissionMode;

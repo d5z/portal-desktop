@@ -271,13 +271,10 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
               <button id="open-getting-started" onClick={() => { toggle(false, true); setGuideOpen(true); }}>
                 连接与使用指南
               </button>
-              <button
-                id="open-loom"
-                disabled={!hasToken}
-                onClick={() => void app.run(() => app.api.openLoom())}
-              >
-                打开原版 Loom
-              </button>
+              {app.homeState?.homeBound && app.homeState.beingConnection === 'unavailable' &&
+                <button disabled={!!app.homeBusy} onClick={() => void app.homeAction('retry-being')}>重试 Being 连接</button>}
+              {app.homeState?.homeBound && app.homeState.beingConnection === 'ready' && app.homeState.localPortalUnavailable &&
+                <span>此 Being 的本机 Portal 暂不可用</span>}
               <button
                 data-chat-action="being"
                 disabled={!hasToken}

@@ -128,7 +128,3 @@
     z-index: 1;
   }
 }
-
-#welcome:has(.welcome-connect + #connect-button) {
-  gap: var(--space-sm);
-}

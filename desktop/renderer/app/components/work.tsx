@@ -985,7 +985,7 @@ export function Work({ app }: { app: AppModel }) {
       <span>{attentionQueue.offline ? (work.snapshot ? '当前离线，显示上次读取的事项' : '当前离线，暂无法读取事项') : workError}</span>
       {!attentionQueue.offline && <WorkButton onClick={() => { work.error = ''; void work.refresh(); }}>重试</WorkButton>}
     </div>}
-    {!endpoint ? <EmptyResults quiet title="连接 Being，开始工作" action={{ label: '连接 Being', onClick: () => app.showSettings() }} /> :
+    {!endpoint ? <EmptyResults quiet title="连接 Being，开始工作" action={{ label: '前往对话', onClick: app.closePlace }} /> :
       <section ref={detailRef} className={styles.detail} aria-label="工作对话" inert={compact && sidebarOpen}
         onScrollCapture={event => {
           const node = event.target;

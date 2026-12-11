@@ -12,11 +12,10 @@ export function GettingStarted({ app, onClose }: { app: AppModel; onClose(): voi
     <div className={`dialog-body ${styles.body}`}>
       <p>先连接 Being，再按任务需要接入本机文件或第三方应用。</p>
       <section>
-        <h3>1. 连接你的 Being</h3>
-        <p>从创建 Being 的页面或管理员处取得完整 Loom 连接地址，地址需要包含 token。普通聊天网址或 Being 名称不能代替连接凭据；不要公开分享该地址。</p>
-        <p>{app.snapshot?.settings.hasToken ? '已保存连接凭据。若无法对话，可检查连接或模型设置。' : '尚未保存连接凭据。连接后，先发送一个简单问题确认能收到回复。'}</p>
+        <h3>1. 登录你的 Being</h3>
+        <p>登录后，桌面端会自动连接账号绑定的 Being。</p>
         <div className={styles.actions}>
-          <button type="button" onClick={() => { onClose(); app.openConnectionSettings(); }}>Being 连接</button>
+          {!app.homeState?.authenticated && <button type="button" onClick={() => { onClose(); void app.homeAction('login'); }}>登录</button>}
           <button type="button" onClick={() => { onClose(); app.openModelSettings(); }}>模型设置</button>
         </div>
       </section>
@@ -29,7 +28,7 @@ export function GettingStarted({ app, onClose }: { app: AppModel; onClose(): voi
       </section>
       <section>
         <h3>3. 连接飞书等应用</h3>
-        <p>在“应用”中选择需要的服务，按该应用提供的方式完成登录或填写凭据。Being 的连接地址不能代替飞书等应用的授权。接入后，先验证能否读取一份你有权访问的资料。</p>
+        <p>在“应用”中选择需要的服务，按该应用提供的方式完成登录或填写凭据。接入后，先验证能否读取一份你有权访问的资料。</p>
         <button type="button" onClick={() => { onClose(); app.openAppSettings(); }}>管理应用连接</button>
       </section>
       <section>

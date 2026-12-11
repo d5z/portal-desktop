@@ -29,7 +29,7 @@ import { TownComposer } from "../town/components/composer";
 import { KitInstall } from "../town/components/kit-install";
 import { KitDelete } from "../town/components/kit-delete";
 import { ChatSearch } from "./components/search";
-import { ConnectionSettings, ClientSettings } from "./components/settings";
+import { ClientSettings } from "./components/settings";
 import { SubagentModelSettings } from "./components/subagent-model-settings";
 import { SubagentTasks } from "./components/subagent-tasks";
 import { Diagnostics } from "./components/diagnostics";
@@ -140,6 +140,7 @@ export function App({ model }: { model: AppModel }) {
               <PanelResizeHandle panel={chatPanel} label="调整并排对话宽度" edge="right" width={chatWidth} onResize={setChatWidth} initial={640} min={300} max={1000} disabled={app.view === "chat" || !app.chatSplitOpen} />
               <div
                 id="welcome"
+                className={app.homeState?.authenticated ? undefined : 'welcome-login'}
                 hidden={!app.snapshot || !!app.chatSource}
               >
                 <div className="welcome-intro">
@@ -151,19 +152,30 @@ export function App({ model }: { model: AppModel }) {
                     height={88}
                   />
                   <img className="welcome-logo town-logo-dark" src={logoWhite} alt="Portal Desktop" width={88} height={88} />
-                  <h1>{app.homeOnly ? (app.homeState?.authenticated ? 'Being Home' : '登录 Being Home') : '从一个想法开始'}</h1>
-                  {app.homeState?.relinkRequired && <p>{app.homeState.authenticated ? '已登录 Being Home，请重新连接你的 Being。' : '登录 Being Home 后，重新输入 Being 链接。'}</p>}
-                  {app.homeOnly && app.homeState?.authenticated && !app.homeState.relinkRequired && <p>{app.homeState.binding ? '当前账号尚无可用的 Being。' : '正在确认账号的 Being…'}</p>}
+                  <h1>{app.homeState?.authenticated ? '正在准备你的 Being' : '从一个想法开始'}</h1>
+                  {!app.homeState?.authenticated && <p>连接你的 Being，继续对话。</p>}
+                  {app.homeState?.beingConnection === 'checking' && <p>正在连接绑定的 Being…</p>}
+                  {app.homeState?.beingConnection === 'not_bound' && <p>请先初始化或绑定你的 Being。</p>}
+                  {app.homeState?.beingConnection === 'unavailable' && <p>已登录，暂时无法连接你的 Being。</p>}
+                  {app.homeState?.beingConnection === 'legacy' && <p>暂未获取到你的 Being 连接信息。</p>}
                 </div>
                 {app.homeState?.authenticating ? <button className="welcome-connect" type="button"
                   onClick={() => void app.homeAction('cancel-login')}>取消登录</button>
-                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect" type="button"
-                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>通过 Being Home 登录</button>}
-                {!app.homeOnly && <button className="button" id="connect-button" onClick={() => app.showSettings()}>连接我的 Being</button>}
-                {app.homeState?.authenticated && app.homeState.relinkRequired
-                  ? <button className="welcome-connect" id="connect-button" type="button" disabled={!!app.homeBusy}
-                    onClick={() => app.showSettings()}>重新连接 Being</button>
-                  : app.homeOnly && app.homeState?.authenticated && <button className="button" type="button" onClick={app.refreshHome}>刷新状态</button>}
+                : !app.homeState?.authenticated && app.api.home && <button className="welcome-connect welcome-login-button" type="button"
+                  disabled={!!app.homeBusy} onClick={() => void app.homeAction('login')}>
+                  <span>连接我的 Being</span>
+                  <span className="welcome-connect-arrow" aria-hidden="true">
+                    <Icon name="arrow-up-right-16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" />
+                  </span>
+                </button>}
+                {app.homeState?.beingConnection === 'not_bound' &&
+                  <button className="welcome-connect" type="button" disabled={!!app.homeBusy}
+                    onClick={() => void app.homeAction(app.homeState?.needsInitialization ? 'initialize' : 'manage-binding')}>
+                    {app.homeState.needsInitialization ? '初始化 Being' : '前往绑定 Being'}
+                  </button>}
+                {(app.homeState?.beingConnection === 'unavailable' || app.homeState?.beingConnection === 'not_bound' || app.homeState?.beingConnection === 'legacy') &&
+                  <button className="button" type="button" disabled={!!app.homeBusy}
+                    onClick={() => void app.homeAction('retry-being')}>重新检查连接</button>}
                 {app.homeState?.error && <p className="form-error" role="alert">{app.homeState.error}</p>}
               </div>
               <iframe
@@ -197,7 +209,6 @@ export function App({ model }: { model: AppModel }) {
       <TownComposer model={app.town} />
       {app.settingsRoute !== "town" && <TownAuth model={app.town} />}
       <ClientSettings model={app} />
-      {!app.settingsRoute && <ConnectionSettings model={app} />}
       <KitInstall model={app.town} />
       <KitDelete model={app.town} />
       <PermissionSettings app={app}/>

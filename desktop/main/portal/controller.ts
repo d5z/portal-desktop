@@ -9,6 +9,7 @@ import type { MutationQueue } from '../app/mutations';
 import { isPackagedClient } from '../app/resources';
 import { SettingsStore } from '../app/settings';
 import { ChatProxy } from '../chat/proxy';
+import type { Connection } from '../chat/connection';
 import { verifyBeingConnection } from '../chat/ready';
 import { ClientInstall } from '../updates/client-install';
 import { loadRuntimeBundle, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
@@ -59,7 +60,7 @@ export async function createPortalController(options: {
   let startupConnectionNotice: { endpoint: string; message: string } | undefined;
   let runtimeUpdate: RuntimeUpdateResult = { phase: 'current', message: 'Portal 升级状态将在启动检查后显示。' };
   const verifyConnection = async () => {
-    await reusePreviousConfig();
+    if (!store.connection?.homeAccountId) await reusePreviousConfig();
     await verifyBeingConnection(store.connection, net.fetch.bind(net) as typeof fetch,
       result => errorLog.info('portal-being-check', JSON.stringify(result)));
     startupNotice = undefined;
@@ -87,7 +88,7 @@ export async function createPortalController(options: {
       await verifyConnection();
       // Our foreground engine already uses this profile's saved settings.
       // Import only external configs, not an older generated foreground TOML.
-      if (!force) await store.reusePortalConfig(targets.filter(item => !item.orphan).map(item => item.service?.configPath || path.join(item.root, 'portal.toml')));
+      if (!force && !store.connection?.homeAccountId) await store.reusePortalConfig(targets.filter(item => !item.orphan).map(item => item.service?.configPath || path.join(item.root, 'portal.toml')));
       await store.save(store.settings);
       if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
       else await access(binary);
@@ -101,7 +102,13 @@ export async function createPortalController(options: {
     },
   });
   const startClientPortal = async (replacing = false, restart = false) => {
-    if (!store.connection) throw new Error('请先连接 Being。');
+    const connection = store.connection;
+    if (!connection) throw new Error('请先连接 Being。');
+    if (connection.homeAccountId) {
+      if (restart) await portal.stop();
+      await launchHomePortal(connection);
+      return;
+    }
     errorLog.info('portal-start', JSON.stringify({ endpoint: store.connection.endpoint, portalName: store.settings.portalName,
       mode: store.settings.backgroundEnabled ? 'background' : 'foreground', replacing, restart,
       binary: store.settings.portalBinary, configPath: store.settings.portalConfigPath }));
@@ -174,6 +181,16 @@ export async function createPortalController(options: {
         credentialChanged: previousConnection?.token !== store.connection!.token,
         backgroundEnabled: store.settings.backgroundEnabled, portalName: store.settings.portalName }));
       await verifyConnection();
+      if (store.connection?.homeAccountId) {
+        if (input.subagentSetup || input.subagentInherit !== undefined || input.subagentEnabled !== undefined)
+          throw new Error('此 Home 连接暂不支持配置本机默认模型。');
+        await store.save(input);
+        if (store.connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(store.connection.token)) {
+          restartAttempted = true;
+          await startHomeConnection(store.connection, true);
+        }
+        return;
+      }
       if (input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
       if (input.subagentSetup || input.subagentInherit === true || input.subagentEnabled !== undefined) {
@@ -221,7 +238,7 @@ export async function createPortalController(options: {
         else await atomic(modelBackup.path, modelBackup.contents);
       }
       store.directLoom = previousDirectLoom;
-      if (previousConnection) await store.save({ ...previous, connectionLink: previousConnection.link + '&relay_secret=' + encodeURIComponent(previousConnection.relaySecret) });
+      if (previousConnection) await store.save(previous, true, previousConnection);
       else { store.connection = null; store.settings = previous; }
       options.connectionChanged();
       if (resumeService && background.installedService === resumeService) {
@@ -231,7 +248,25 @@ export async function createPortalController(options: {
       throw error;
     }
   };
+  const launchHomePortal = async (connection: Connection) => {
+    if (connection.authMode !== 'loom_token' || !/^[a-zA-Z0-9._~-]+$/.test(connection.token))
+      throw new Error('当前 Portal 引擎不支持此 Being 的鉴权方式。');
+    if (background.state.enabled) await background.disable();
+    await portal.start({ ...store.settings, portalConfigPath: undefined }, connection);
+    await portal.waitReady();
+  };
+  const startHomeConnection = async (connection: Connection, restart = false) => {
+    if (restart) await portal.stop();
+    const started = await takeover.run(connection, restart ? 'manual' : 'automatic', () => launchHomePortal(connection));
+    await publishCurrentPortal();
+    if (!started) throw new Error('Portal 启动已暂停，请在本机设置中重试。');
+  };
   const requestPortalStart = async (restart = false) => {
+    if (store.connection?.homeAccountId) {
+      await verifyBeingConnection(store.connection, net.fetch.bind(net) as typeof fetch);
+      await startHomeConnection(store.connection, restart);
+      return portal.state;
+    }
     if (startupDeferred || recoveryBlocked || installIntent) {
       await restoreStartup('manual');
       if (startupDeferred || recoveryBlocked) throw new Error(startupConnectionNotice?.message || startupNotice || runtimeUpdate?.message);
@@ -245,6 +280,7 @@ export async function createPortalController(options: {
   };
   const forceStart = async () => {
     if (process.platform !== 'win32') throw new Error('强制接管目前仅支持 Windows。');
+    if (store.connection?.homeAccountId) throw new Error('Home 连接请使用常规启动。');
     if (!store.connection) throw new Error('请先连接 Being。');
     await verifyConnection();
     if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
@@ -334,6 +370,7 @@ export async function createPortalController(options: {
         return;
       }
       const connection = store.connection;
+      if (connection.homeAccountId) return;
       const resumeInstalledRuntime = async () => {
         if (!installIntent) return;
         await clientInstall.resume(installIntent, async () => {
@@ -443,7 +480,13 @@ export async function createPortalController(options: {
       await recoverRuntime();
       await clientInstall.shutdown(app.getVersion(), target, store.connection, portal.managing, {
         cleanup: options.cleanup, handoff, quit: options.quit,
-        startForeground: async () => { if (store.connection) await portal.start(store.settings, store.connection); },
+        startForeground: async () => {
+          const connection = store.connection;
+          if (!connection) return;
+          if (connection.homeAccountId) {
+            if (connection.token && /^[a-zA-Z0-9._~-]+$/.test(connection.token)) await launchHomePortal(connection);
+          } else await portal.start(store.settings, connection);
+        },
       });
     } catch (error) {
       await options.resumeAfterFailedShutdown();
@@ -475,7 +518,7 @@ export async function createPortalController(options: {
   };
   return {
     subagentConfig: () => readSubagentConfig(directory, store.settings),
-    save, connectionDefaults, start: requestPortalStart, forceStart, stop, restoreStartup, shutdown, startPolling,
+    save, connectionDefaults, startHomeConnection, start: requestPortalStart, forceStart, stop, restoreStartup, shutdown, startPolling,
     get notice() { return [startupNotice, startupConnectionNotice?.message].filter(Boolean).join('\n') || undefined; },
     get recoveryBlocked() { return recoveryBlocked; },
     diagnostics: () => ({

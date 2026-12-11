@@ -90,6 +90,7 @@ import { composerWorkReferences } from "./services/composer-command-context";
 import { ChatIndex, JumpToLatest } from "./components/navigation";
 import type { ChatBridge } from "./services/bridge";
 import { useChatSession } from "./hooks/use-chat-session";
+import { BeingThemePreview, extractBeingThemePreview } from './components/being-theme-preview';
 import { ConnectorCard, ConnectorRecord, type CardEntry } from './components/connector-card';
 import { connectorCards } from './models/connector-cards';
 
@@ -775,8 +776,9 @@ export function ChatView({
           </div></ChatTooltipGroup>
         </div>
         <div id="input-row">
-          {!homeChat && !editingQueued && <ComposerAddMenu state={state} floating={inPopup}
-            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined} onUpload={() => chooser.current?.click()}
+          {!editingQueued && <ComposerAddMenu state={state} floating={inPopup}
+            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined}
+            onUpload={homeChat ? undefined : () => chooser.current?.click()}
             onSelect={command => {
               if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' }, inPopup);
               if (inPopup) editor.current?.focus();
@@ -1068,10 +1070,12 @@ export function ChatView({
             const canWriteWorkPlan = globalBeingMessage ? isMainChat : inCurrentScene(item, state.currentScene);
             const showPushLabel = isMainChat && item.role === 'being' &&
               (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
+            const themePreview = !mobileWeb && location.protocol === 'beings:' && parent !== window &&
+              item.role === 'being' && !item.streaming ? extractBeingThemePreview(item.text) : undefined;
             const attachment = hasAttachmentMessage(item);
             const processing = attachment ? attachmentProcessing(item) : null;
             const notices = (item.sourceMessageIds || [item.id]).flatMap(id => bubbleNotices.get(id) || []);
-            let text = splitSchedulingHint(attachment ? originalMessageText(item) : item.text).text;
+            let text = splitSchedulingHint(attachment ? originalMessageText(item) : themePreview?.body ?? item.text).text;
             let mixedMedia = false;
             if (item.role === 'being') {
               if (text.includes('being.image-generation')) {
@@ -1173,7 +1177,7 @@ export function ChatView({
                       tone="error"
                       retry={{ label: '重新读取这条消息', run: () => void runtime.loadHistoryTarget(item.historySeq!, item.sceneId || '', true) }}
                     /> : attachment ? <AttachmentMessageContent message={item} processing={processing} /> : <ImageGenerationAnswer
-                      text={item.role === 'being' ? item.text : ''}
+                      text={item.role === 'being' ? themePreview?.body ?? item.text : ''}
                       streaming={item.streaming}
                       endpoint={historyEndpoint}
                       enabled={!mobileWeb}
@@ -1211,6 +1215,10 @@ export function ChatView({
                       streaming={item.streaming}
                       onPlace={!keywordNavigation ? undefined : openFromFlow}
                     />}</ImageGenerationAnswer>}
+                    {themePreview && (themePreview.proposal
+                      ? <BeingThemePreview proposal={themePreview.proposal}
+                        apply={() => bridge.send({ type: 'beings:apply-theme-proposal', proposal: themePreview.proposal })} />
+                      : <p role="status">这组配色格式无效或文字对比度不足，请让 Being 重新生成。</p>)}
                     {item.role === 'being' && !item.streaming && keywordNavigation && !state.workPluginActive &&
                       <WorkGoalPlanActions text={text} open={openPlace} />}
                     {cards}
