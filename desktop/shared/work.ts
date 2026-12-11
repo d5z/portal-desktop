@@ -1,3 +1,4 @@
+export const workCommandHint = '用 portal_work 处理事项，具体操作按需查 help。';
 export const workDispatchReply = '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。任务在后台执行，Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。';
 
 export const workStages = {

@@ -143,7 +143,7 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
     const launchedPrompt = executor === 'internal' ? JSON.parse(String(fetcher.mock.calls[0][1]?.body)).brief : nativeStart.mock.calls[0][1];
-    expect(launchedPrompt).toBe('会议议程\n\n任务目标：离线浏览议程\n\n规格：带分类筛选\n\n验收标准：\n- 有空态');
+    expect(launchedPrompt).toBe('任务：会议议程\n交付：离线浏览议程\n带分类筛选\n验收：有空态');
     const changedGoal = { ...goalFields, goal_id: goal.id, expectedVersion: 1, outcome: '增加无障碍筛选提示' };
     const invalidGoal = await request(`work/goals/${goal.id}`, 'PATCH', { ...changedGoal, acceptanceCriteria: ['首页可打开', '验'.repeat(134)] });
     expect(invalidGoal.status).toBe(400);

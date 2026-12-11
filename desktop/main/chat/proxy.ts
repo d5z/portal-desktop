@@ -6,6 +6,7 @@ import { handleImageGeneration, imageGenerationRoute } from './image-generations
 import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work-split';
 import type { ChatScene } from '../../shared/types';
+import { workCommandHint } from '../../shared/work';
 import { stripScenePortalNotice, withScenePortalNotice } from '../../shared/scene-portal-context';
 
 const routes: Record<string, string[]> = {
@@ -192,13 +193,15 @@ export class ChatProxy {
             message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () => '\n' + hint + ' 任务的 quote 字段逐字引用确认方案正文中对应本任务的交付要求，最多 2000 字；你的补充写入 description 或 specification。\n[/客户端斜杠功能上下文]');
           }
         }
-        if (scene && typeof message.message === 'string' && message.message.includes('[/客户端斜杠功能上下文]') &&
+        const plainWork = typeof message.message === 'string' &&
+          message.message.endsWith('\n\n[客户端斜杠功能上下文]\n' + workCommandHint + '\n[/客户端斜杠功能上下文]');
+        if (!plainWork && scene && typeof message.message === 'string' && message.message.includes('[/客户端斜杠功能上下文]') &&
             /(?:\/work\b|@work\b)/.test(message.message)) {
           const reference = randomUUID();
           message.message = message.message.replace('\n[/客户端斜杠功能上下文]', () =>
             '\n事项消息标识 ' + reference + '。本轮创建或更新任务、目标时将此标识作为 sourceRef 传给 @work。\n[/客户端斜杠功能上下文]');
         }
-        if (this.notifyScenePortal && scene && typeof message.message === 'string') {
+        if (!plainWork && this.notifyScenePortal && scene && typeof message.message === 'string') {
           notice = { key: JSON.stringify([connection.endpoint, scene, this.portalRevision]), sequence: ++this.noticeSequence };
           message.message = stripScenePortalNotice(message.message);
           if (notice.key !== this.acceptedNotice?.key) message.message = withScenePortalNotice(message.message, scene);

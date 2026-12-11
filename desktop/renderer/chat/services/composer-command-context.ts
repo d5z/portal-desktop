@@ -2,14 +2,14 @@ import { marked } from 'marked';
 import { parseComposerCommands } from '../models/composer-commands';
 import { stripSceneTransition } from '../models/scenes';
 import { withIntelligentUIContext } from '../../shared/intelligent-ui/context';
-import { workDispatchReply, workStages, type WorkStage } from '../../../shared/work';
+import { workCommandHint, workDispatchReply, workStages, type WorkStage } from '../../../shared/work';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
 import type { ChatSendOptions } from '../models/chat';
 
 const start = '\n\n[客户端斜杠功能上下文]\n';
 const end = '\n[/客户端斜杠功能上下文]';
 const workPlanningGuide = '需要方案卡时，通过 portal_exec 读取 @work plan 获取 work-plan 格式。已确认或明确要求开工时直接落实。';
-const workDelegation = '派发只写本项要做的事、交付物和必要约束；文件交付请执行器返回文件链接。任务已有的要求会随派发传入，instruction 只写本轮补充。';
+const workDelegation = '派发只写要做什么、交付什么、怎么验收。';
 const workLaunchInstructions = '开工后报告派发回执；未确认时查 run.status，重试沿用原请求。';
 const workReplyInstructions = '用任务标题链接和简短中文回复，状态用面板里的中文名称。';
 const workResumeInstructions = '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。操作后用 task.get 读回状态。';
@@ -121,14 +121,13 @@ export function withComposerCommandContext(text: string, uiEnabled: boolean, sna
     `保留任务已指定的执行器；否则用 @work project <项目 ID> 查看项目默认执行器，适合且可用时优先选用，其余情况自行选择。调用 @work run ${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, executor: '<选定的执行器 ID>' })} 启动这个现有任务。`,
     `只有确认执行器拒绝派发时，才通过 @work decline ${JSON.stringify({ item_id: dispatch.itemId, dispatch_id: dispatch.id, scene_id: sceneId, error: '<简短原因>' })} 报告给事项。收到 starting 就报告正在启动。派发超时可用 @work status ${dispatch.itemId} 查询一次原派发，重发须使用原 dispatch_id。${workDispatchReply}`,
   );
-  if (!dispatch && !scopedWork.length && (commands.includes('work') || workFollowup)) {
-    context.push('用 portal_work 处理当前事项。只发 /work 时简述用法；查进度只读，按需用 task.get、run.list、delivery.get。操作参数查对应的 .help。');
-    if (commands.includes('work')) context.push(workPlanningGuide);
-    context.push('沿用原目标和任务。按授权创建或开工，独立子任务可用 run.parallel。验收时核对本轮归档与现行要求，按已授权的审核方式结案。', workLaunchInstructions);
+  if (dispatch || scopedWork.length) {
+    if (dispatch && !scopedWork.includes(workDelegation)) context.push(workDelegation);
+    if (sceneId) context.push(`需要指定来源对话的事项操作使用当前对话 "scene_id":${JSON.stringify(sceneId)}。`);
+    context.push(workReplyInstructions);
+  } else if (commands.includes('work') || workFollowup) {
+    context.push(workCommandHint);
   }
-  if (!scopedWork.includes(workDelegation) && (dispatch || (!scopedWork.length && (commands.includes('work') || workFollowup)))) context.push(workDelegation);
-  if ((commands.includes('work') || scopedWork.length || workFollowup) && sceneId) context.push(`需要指定来源对话的事项操作使用当前对话 "scene_id":${JSON.stringify(sceneId)}。`);
-  if (commands.includes('work') || scopedWork.length || dispatch || workFollowup) context.push(workReplyInstructions);
   if (commands.includes('computer')) context.push('用户通过 /computer 请求使用云电脑。请先读取 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg，作为本次任务的参考上下文。');
   if (commands.includes('doc')) context.push('用户通过 /doc 请求生成 HTML 或 Markdown（.md）文档。请先读取 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3 中的文档生成说明，作为本次生成文档的参考上下文。结合本条需求、相关对话和已附资料，按用户要求的格式生成文档。');
   if (commands.includes('image')) context.push('用户通过 /image 请求出图。请先读取 https://beings.town/seeds/x9rHgeiSThLjQXCduZ5oY 中的出图说明，作为本次出图的参考上下文。请使用当前可用的图片生成或编辑工具，根据本条描述、已附图片及相关对话上下文执行；保留用户指定的风格、尺寸和数量。返回工具实际生成的图片或生成任务回执，不要编造图片地址、任务 ID 或成功结果。工具不可用时明确说明。');

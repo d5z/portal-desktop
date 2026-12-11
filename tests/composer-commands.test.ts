@@ -103,14 +103,11 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(parseComposerCommands(text).commands).toEqual(['work']);
   expect(matchingComposerCommands('项目').map(command => command.id)).toEqual(['work']);
   const request = withComposerCommandContext(text, false);
-  expect(request.length - text.length).toBeLessThan(600);
-  for (const instruction of ['portal_work', '.help', '@work plan', 'run.parallel', 'instruction 只写本轮补充']) expect(request).toContain(instruction);
-  expect(request).not.toContain('目标结构示例');
-  expect(request).not.toContain('fallback_executor');
+  expect(request).toBe(text + '\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。\n[/客户端斜杠功能上下文]');
   expect(withComposerCommandContext(request, false)).toBe(request);
   expect(stripClientMessageContext(request)).toBe(text);
   const scoped = withComposerCommandContext(text, false, undefined, undefined, 'desktop-work-scene');
-  expect(scoped).toContain('"scene_id":"desktop-work-scene"');
+  expect(scoped).toBe(request);
   expect(stripClientMessageContext(scoped)).toBe(text);
 });
 
@@ -226,9 +223,7 @@ it.each(['a', 'b'])('keeps Work result guidance after a file-only reply in the o
     await runtime.send(question);
     await vi.advanceTimersByTimeAsync(20);
     expect(received).toHaveLength(1);
-    for (const command of ['task.get', 'delivery.get', '状态用面板里的中文名称']) {
-      expect(received[0].includes(command)).toBe(replyScene === 'a');
-    }
+    expect(received[0].includes('用 portal_work 处理事项，具体操作按需查 help。')).toBe(replyScene === 'a');
     expect(stripClientMessageContext(received[0]).endsWith(question)).toBe(true);
     expect(state.items.some(item => item.kind === 'message' && item.role === 'user' && item.text === question)).toBe(true);
   } finally { runtime.dispose(); }

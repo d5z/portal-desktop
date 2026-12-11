@@ -78,6 +78,9 @@ describe('scene Portal identity', () => {
       await response.text();
       return sent.at(-1).message as string;
     };
+    const plainWork = '/work 查进度\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。\n[/客户端斜杠功能上下文]';
+    expect(await send(plainWork)).toBe(plainWork);
+    expect(sent.at(-1).scene_id).toBe(a.scene_id);
     const first = await send();
     expect(first).toContain('场景 ID：desktop-a；本机 Portal：laptop；状态：已连接');
     expect(first).toContain('已有事项的派发、排查和续跑都用 portal_work');

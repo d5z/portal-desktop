@@ -1736,20 +1736,20 @@ export class WorkNetwork {
           sections.push(label + text);
         }
       };
-      if (!descriptionIncludesTitle) add(current.title);
+      if (!descriptionIncludesTitle) add(current.title, '任务：');
       add(automatic?.rule.instruction);
-      add(current.description, automatic?.key === 'handoff' ? '原任务：' : '');
-      add(current.goal, '任务目标：');
-      add(current.specification, '规格：');
+      add(current.description, descriptionIncludesTitle ? '任务：' : '');
+      add(current.goal, '交付：');
+      add(current.specification, current.goal ? '' : '交付：');
       add(current.confirmedExcerpt?.text);
-      if (current.acceptanceCriteria?.length) add(current.acceptanceCriteria.map(value => '- ' + value).join('\n'), '验收标准：\n');
       if (automatic?.key !== 'handoff') add(rules?.instruction);
       if (!automatic) add(selection?.instruction);
       add(automatic?.context);
       if (reviewTarget) add(current.handoff?.requireHumanAcceptance
         ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
         : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`);
-      let brief = sections.join('\n\n');
+      if (current.acceptanceCriteria?.length) add(current.acceptanceCriteria.join('\n'), '验收：');
+      let brief = sections.join('\n');
       const previousDirectory = data.results.find(result => result.id === reviewTarget?.resultId)?.workdir
         || byId.get(reviewTarget?.taskId || previousRun || '')?.workdir;
       let workdir = reviewTarget && previousDirectory || project?.directory;
