@@ -136,10 +136,10 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(project.goalId).toBeUndefined();
     const linked = JSON.parse(await network.context(`link-project ${JSON.stringify({ project_id: project.id, goal_id: goal.id })}`));
     expect(linked).toMatchObject({ id: project.id, goalId: goal.id });
-    const plan = { title: '会议议程', description: '', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
+    const plan = { title: '会议议程', description: '会议议程', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
       goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'], goalIds: [supporting.id] };
     const item = await (await request('work/items', 'POST', plan)).json();
-    const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
+    const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene', instruction: plan.specification });
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
     const launchedPrompt = executor === 'internal' ? JSON.parse(String(fetcher.mock.calls[0][1]?.body)).brief : nativeStart.mock.calls[0][1];
@@ -1200,7 +1200,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     bridge.invalidate();
     await Promise.all([network.collectResults(), network.collectResults()]);
     expect(submitted.map(task => task.executor)).toEqual(['codex', 'deepseek']);
-    expect(submitted[1].brief).toContain('first result');
+    expect(submitted[1].brief).toContain(path.join(submitted[0].workdir!, 'release.zip'));
+    expect(submitted[1].brief).not.toContain('first result');
     await expect(command('automate', { item_id: primary.id, scene_id: 'scene', handoff: null })).rejects.toThrow('请等待本轮审核结束');
     verdicts.set(submitted[1].id, 'Reviewer evidence only');
     submitted[1].status = 'done';
@@ -1230,13 +1231,15 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(items.find(item => item.id === primary.id)?.handoff).toMatchObject({ status: 'started', runId: submitted[1].id });
     expect(items.find(item => item.id === draftStep.id)?.wakeup).toMatchObject({ status: 'paused', itemId: primary.id });
     expect(items.filter(item => item.wakeup?.status === 'started')).toHaveLength(3);
-    expect(submitted[2].brief).toContain(otherChild.id);
-    for (const child of extraChildren) expect(submitted[2].brief).toContain(child.id);
-    expect(submitted[3].brief).toContain(primary.id);
+    for (const child of [otherChild, ...extraChildren]) {
+      expect(submitted[2].brief).toContain('前置任务「' + child.title + '」已完成');
+      expect(submitted[2].brief).not.toContain(child.id);
+    }
+    expect(submitted[3].brief).toContain(primary.title);
     const archivedZip = items.find(item => item.id === primary.id)?.executions?.[0].files?.find(file => file.name === 'release.zip');
     expect(archivedZip).toBeDefined();
-    expect(submitted[3].brief).toContain(JSON.stringify(archivedZip!.path));
-    expect(submitted[3].brief).toContain('first result');
+    expect(submitted[3].brief).toContain(archivedZip!.path);
+    expect(submitted[3].brief).not.toContain('first result');
     expect(submitted[3].brief).not.toContain('Reviewer evidence only');
     const config = await restarted.handle(new Request(`beings://desktop/api/subagent/projects/${project.id}`, {
       method: 'PATCH', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
@@ -1400,7 +1403,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await reviewCommand('run', { item_id: primary.id, request_id: 'new-executor' });
     const resumed = submitted.at(-1)!;
     expect(resumed).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
-    for (const fact of [quote, 'Reviewer evidence only', '保留已有交付的样式', archivedZip!.source]) expect(resumed.brief).toContain(fact);
+    for (const fact of [quote, archivedZip!.source]) expect(resumed.brief).toContain(fact);
+    for (const history of ['Reviewer evidence only', '保留已有交付的样式']) expect(resumed.brief).not.toContain(history);
     expect(resumed.brief).not.toContain('仅限其他任务的记录');
     verdicts.set(resumed.id, 'Second worker delivery');
     resumed.status = 'done';

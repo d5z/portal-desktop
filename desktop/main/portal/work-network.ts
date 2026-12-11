@@ -9,7 +9,7 @@ import type { PermissionMode } from '../../shared/security';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
 import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workGoalTasks, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkOrderGroup, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
-import { workFallbackInstructions, workPlanningInstructions, workReviewerInstructions, workSceneInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
+import { workFallbackInstructions, workPlanningInstructions, workSceneInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
 import { linkedWorktreeCommonDir, prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, codexProjectAliases, directoryProject, namedWorkProject, prepareWorkProjectDirectory, resolveExecutionDirectory, workProjectName } from './work-projects';
 import { workExecutors, workSessionTransport, WorkSessionStartError } from '../../shared/work-executors';
@@ -982,16 +982,19 @@ export class WorkNetwork {
           if (!this.sceneIds().includes(rule.sceneId)) failure = '来源对话已不可用，请从当前对话重新启用。';
           else {
             const dependency = item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '';
-            const related = key === 'handoff' ? [item] : state.items.filter(row => dependency ? row.id === dependency : row.parentId === item.id);
-            const context = JSON.stringify(related.map(row => {
+            const related = key === 'handoff' ? [item] : state.items.filter(row =>
+              dependency ? row.id === dependency : item.wakeup?.kind === 'children_done' && row.parentId === item.id);
+            const context = related.map(row => {
               const delivery = key === 'handoff'
-                ? row.executions?.filter(run => run.deliveryVersion).at(-1)
+                ? row.executions?.findLast(run => run.deliveryVersion)
                 : row.executions?.find(run => run.deliveryVersion !== undefined && run.deliveryVersion === row.acceptedDeliveryVersion);
-              const taskId = delivery?.taskId || row.activeRun?.taskId || row.runIds.at(-1);
-              const outcome = delivery ? state.results.find(result => result.id === delivery.resultId) : state.results.filter(result => result.taskId === taskId).at(-1);
-              return { work_id: row.id, workspace: row.workspace, title: row.title.slice(0, 100), stage: row.stage, task_id: outcome?.taskId || taskId,
-                delivery_version: delivery?.deliveryVersion, result: outcome?.summary.slice(key === 'handoff' ? -1400 : -300), files: (delivery?.files || outcome?.files)?.map(file => key === 'handoff' ? file.source : file.path) };
-            }));
+              const taskId = row.activeRun?.taskId || row.runIds.at(-1);
+              const outcome = delivery ? state.results.find(result => result.id === delivery.resultId) : state.results.findLast(result => result.taskId === taskId);
+              const files = (delivery?.files || outcome?.files)?.map(file => key === 'handoff' ? file.source : file.path);
+              const input = files?.length ? files.join('\n') : outcome?.summary.slice(key === 'handoff' ? -1400 : -300);
+              if (key === 'handoff') return input ? '待审核交付：\n' + input : '';
+              return '前置任务「' + row.title + '」' + (input ? '交付：\n' + input : workStages[row.stage]);
+            }).join('\n');
             try {
               const response = await this.startItem(endpoint, item.id, rule.sceneId, AbortSignal.timeout(30_000), {}, { key, rule, context });
               if (response.ok) continue;
@@ -1723,21 +1726,30 @@ export class WorkNetwork {
       const goal = snapshot.goals?.find(row => row.id === project?.goalId);
       const goalRevision = workGoalRevision(goal);
       const descriptionIncludesTitle = current.description === current.title || current.description.startsWith(current.title + '\n') || workTitleFromMessage(current.description) === current.title;
-      const requirements = workTaskRequirements(current);
-      let brief = [!descriptionIncludesTitle && current.title, current.description, requirements, rules?.instruction, selection?.instruction].filter(Boolean).join('\n\n');
-      const reviewTarget = automatic?.key === 'handoff' ? current.executions?.filter(run => run.deliveryVersion).at(-1) : undefined;
-      if (automatic) {
-        brief = [
-          current.title, automatic.key === 'wakeup' && rules?.instruction, automatic.rule.instruction,
-          '以下原始任务和触发记录仅作背景。请按本轮指令执行。',
-          current.description.slice(0, 1300),
-          requirements,
-          automatic.context,
-          reviewTarget && (current.handoff?.requireHumanAcceptance
-            ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
-            : `本轮审核交付 v${reviewTarget.deliveryVersion}。逐项核实标准并给出证据。全部必选项通过时，最后单独一行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；缺少人工确认或证据不足时说明待确认项，保留待审核。`),
-        ].filter(Boolean).join('\n\n');
-      }
+      const reviewTarget = automatic?.key === 'handoff' ? current.executions?.findLast(run => run.deliveryVersion) : undefined;
+      const sections: string[] = [];
+      const seen = new Set<string>();
+      const add = (value: string | undefined, label = '') => {
+        const text = value?.trim();
+        if (text && !seen.has(text)) {
+          seen.add(text);
+          sections.push(label + text);
+        }
+      };
+      if (!descriptionIncludesTitle) add(current.title);
+      add(automatic?.rule.instruction);
+      add(current.description, automatic?.key === 'handoff' ? '原任务：' : '');
+      add(current.goal, '任务目标：');
+      add(current.specification, '规格：');
+      add(current.confirmedExcerpt?.text);
+      if (current.acceptanceCriteria?.length) add(current.acceptanceCriteria.map(value => '- ' + value).join('\n'), '验收标准：\n');
+      if (automatic?.key !== 'handoff') add(rules?.instruction);
+      if (!automatic) add(selection?.instruction);
+      add(automatic?.context);
+      if (reviewTarget) add(current.handoff?.requireHumanAcceptance
+        ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
+        : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`);
+      let brief = sections.join('\n\n');
       const previousDirectory = data.results.find(result => result.id === reviewTarget?.resultId)?.workdir
         || byId.get(reviewTarget?.taskId || previousRun || '')?.workdir;
       let workdir = reviewTarget && previousDirectory || project?.directory;
@@ -1751,30 +1763,16 @@ export class WorkNetwork {
       workdir ||= previousDirectory && this.projects.ownsExecutionDirectory(endpoint, previousDirectory)
         ? previousDirectory : await this.projects.allocateExecutionDirectory(endpoint, id);
       if (Buffer.byteLength(brief) > 16000) throw new AgentError('执行指令超过 16000 字节，请缩短后重新派发。', 400);
-      // Each new session reads this item's ledger. The current instructions take
-      // priority over optional history within the executor's UTF-8 input limit.
-      const previous = automatic ? undefined : current.executions?.at(-1);
-      const outcome = previous && data.results.find(row => row.id === previous.resultId);
-      const delivery = automatic ? undefined : current.executions?.filter(row => row.deliveryVersion).at(-1);
-      const references = [
-        ...(current.questions || []).filter(q => q.status === 'answered').map(q => `已确认：${q.prompt}\n用户答复：${q.answer}`),
-        ...(delivery?.reviews || []).map(check => `交付 v${delivery?.deliveryVersion} 第 ${check.index + 1} 项 · ${workVerdicts[check.verdict]}：${check.evidence}`),
-        outcome && `上轮执行（${outcome.executor}，${outcome.status}）：${outcome.summary.slice(-1200)}`,
-        ...(delivery?.files?.map(file => `交付 v${delivery.deliveryVersion} 文件：${file.source}`) || []),
-        ...current.notes.slice(-3).map(note => `任务备注：${note.text.slice(0, 800)}`),
-        ...current.artifacts.slice(-5).map(value => `已登记产物：${value}`),
+      const delivery = automatic ? undefined : current.executions?.findLast(run => run.deliveryVersion);
+      const inputs = [
+        ...(current.questions || []).filter(q => q.status === 'answered').map(q => `${q.prompt}：${q.answer}`),
+        ...(delivery?.reviews || []).filter(check => check.verdict !== 'pass').map(check => `待复核第 ${check.index + 1} 项：${check.evidence}`),
+        ...(delivery?.files?.map(file => file.source) || []),
+        ...current.artifacts.slice(-5),
       ];
-      let history = '';
-      const heading = '\n\n本任务的历史记录（供本轮参考）';
-      let remaining = 16000 - Buffer.byteLength(brief + heading);
-      for (const reference of references) {
-        if (!reference) continue;
-        const bytes = Buffer.byteLength('\n' + reference);
-        if (bytes > remaining) continue;
-        history += '\n' + reference;
-        remaining -= bytes;
+      for (const input of new Set(inputs)) {
+        if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= 16000) brief += '\n' + input;
       }
-      if (history) brief += heading + history;
       const recovery = { key: randomUUID(), executor, submittedAt: Date.now(), planVersion, goalRevision,
         promptHash: createHash('sha256').update(brief).digest('hex'), instruction: selection?.instruction, workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
         workflowHandoff: workflowHandoff || undefined, automatic: automatic?.key };
@@ -2399,7 +2397,7 @@ export class WorkNetwork {
       const workLink = { work_id: input.item_id, work_url: `beings://work/${input.item_id}`, next_step: workDispatchReply };
       if (response) {
         if (!response.ok) throw new Error(await response.text() || '事项操作失败，请核对对象 ID（' + response.status + '）。');
-        if (command === 'create') return JSON.stringify({ ...await response.json(), next_step: workReviewerInstructions });
+        if (command === 'create') return JSON.stringify({ ...await response.json(), next_step: '指定了审核方式时，先用 @work automate 保存，再开工。' });
         if (command === 'run') return JSON.stringify({ ...await response.json(), ...workLink });
         if (command === 'start') return JSON.stringify({ ...await response.json(), next_step: workDispatchReply });
         const text = await response.text();
