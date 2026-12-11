@@ -86,7 +86,7 @@ export function submittedWorkSplits(message: string): SubmittedWorkSplit[] {
 
 export const workReviewerInstructions = '用户指定审核方式时，先在已创建的任务上用 @work automate 保存审核人，成功后再 @work run。Being 自动验收用 {"item_id":"任务 ID","scene_id":"<当前场景 ID>","handoff":{"executor":"being","instruction":"按本任务标准验收并登记结果"}}，由 Portal 回调触发；其他审核执行器填其 ID。仅人工审核时填 handoff:null。若用户要求执行器先复核、最终由人验收，在该任务的 handoff 中指定审核执行器并传 requireHumanAcceptance:true，待用户明确确认后再登记验收。未指定时沿用项目设置，必选人工确认项交还用户。';
 
-export const workSceneInstructions = '创建或更新任务与目标、启动执行和保存自动规则都需要来源对话的 scene_id，以便关联用户要求并将结果送回该对话。Portal 随工具调用提供场景时会优先使用；未提供时，在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id。';
+export const workSceneInstructions = '启动执行和保存自动规则需要当前对话的 scene_id，以便将结果送回该对话。Portal 随工具调用提供场景时会优先使用；未提供时，在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id。创建或更新任务与目标时可提供场景，以便关联用户要求。';
 export const workFallbackInstructions = '用户把执行器交给你选择或允许换用时，用 @work agents 查看执行器状态，为 @work run 选择一个可执行的 fallback_executor。主执行器不可用或明确因服务额度、连接、模型不可用失败时，客户端继续派发同一任务一次。原派发未确认时用 @work status 核对。用户要求只能用某个执行器时省略备用执行器。';
 
 export const workPlanningInstructions = [

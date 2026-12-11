@@ -2,6 +2,7 @@ import { LEGACY_WEB_ATTACHMENT_BYTES, MAX_ATTACHMENT_BYTES } from './attachment-
 export const workImageMime = /^image\/(png|jpeg|webp|gif)$/;
 export const workImageAccept = 'image/png,image/jpeg,image/webp,image/gif';
 export const deepseekUploadPath = '/api/session/uploadFileBinary';
+export const subagentUploadPath = '/api/subagent/attachments';
 
 export function checkWorkFiles(mode: 'image' | 'file', files: readonly File[]) {
   if (mode === 'image') {

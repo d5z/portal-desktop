@@ -357,8 +357,13 @@ workTest: try {
           return Response.json({thread:{id:'created'}},{status:201});
         },
         start:async(directory, message, _model, onCreated)=>{
-          if (id === 'codex' && message.startsWith('备用派发回执验收'))
-            throw new AgentError('备用执行器额度不足',429,'备用执行器额度不足','text/plain');
+          if (${workFallback}) {
+            if (id === 'codex') throw new AgentError('备用执行器额度不足',429,'备用执行器额度不足','text/plain');
+            const nativeId = 'fallback-success';
+            nativeTasks.push({id:'agent_'+id+'_'+nativeId,nativeId,executor:id,workdir:directory,brief:message,status:'running',createdAt:Date.now()});
+            await onCreated?.(nativeId);
+            return nativeId;
+          }
           if (!${bookExchange} || id !== 'codex') return '';
           checkinTask = {id:'agent_codex_checkin',nativeId:'checkin',executor:id,workdir:directory,brief:message,status:'running',createdAt:Date.now()};
           nativeTasks.push(checkinTask);
@@ -429,10 +434,10 @@ workTest: try {
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
       network.confirmCommand=(title,detail,signal,livePermissionMode)=>commands.confirmOperation({title,message:'允许 Being 执行此事项操作？',detail,signal,livePermissionMode});
       const registration=JSON.parse(await (await import('node:fs/promises')).readFile(${JSON.stringify(path.join(root,'.portal-client.json'))},'utf8'));
-      globalThis.beingWorkCommand=async args=>{
+      globalThis.beingWorkCommand=async (args, sceneId='scene-main')=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{
           method:'POST',headers:{Authorization:'Bearer '+registration.token,'Content-Type':'application/json'},
-          body:JSON.stringify({endpoint:'fixture-being',verb:'work',args,sceneId:'scene-main'}),
+          body:JSON.stringify({endpoint:'fixture-being',verb:'work',args,sceneId:sceneId ?? undefined}),
         });
         const result=await response.json();
         if(!response.ok || result.error) throw Error(result.error || String(response.status));
@@ -453,7 +458,8 @@ workTest: try {
   const launchOptions={executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}};
   app=await launchDesktop(launchOptions);
   const page=await app.firstWindow();page.setDefaultTimeout(12000);
-  const callWork=(verb,fields)=>app.evaluate((_electron,raw)=>globalThis.beingWorkCommand(raw),fields===undefined?verb:verb+' '+JSON.stringify(fields));
+  const callWork=(verb,fields,sceneId)=>app.evaluate((_electron,{raw,sceneId})=>globalThis.beingWorkCommand(raw,sceneId),
+    {raw:fields===undefined?verb:verb+' '+JSON.stringify(fields),sceneId});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const network=[];const cdp=await page.context().newCDPSession(page);await cdp.send('Network.enable');
   cdp.on('Network.responseReceived',({response})=>{if(response.url.includes('/api/subagent/')||response.url.includes('/api/work/')||response.url.endsWith('/api/contacts')||response.url.startsWith('beings://codex/')||response.url.startsWith('beings://deepseek/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
@@ -1017,6 +1023,14 @@ workTest: try {
     await app.evaluate(() => { globalThis.fixtureWorkPermission = 'full-access'; });
 
     const { id } = await callWork('create', { title: '备用派发回执验收 force-failure', projectId: project.id, executor: 'internal' });
+    const { actions } = await callWork('cli run --help');
+    for (const operation of ['run.start', 'run.parallel']) {
+      const help = actions.find(action => action.operation === operation);
+      assert.match(help.fields, /scene_id（Portal 未传时必填）/);
+      assert.match(help.scene, /在命令的 JSON 参数中填写当前客户端对话上下文里的 scene_id/);
+      assert.equal(help.toolExample.input.scene_id, '<当前场景 ID>');
+    }
+    await assert.rejects(callWork('cli run start --input', { item_id: id }, null), /请在 scene_id 中提供当前客户端对话的场景 ID/);
     const itemURL = `beings://desktop/api/work/items/${id}`;
     const dispatch = { scene_id: 'scene-main', request_id: 'fallback-retry', fallback_executor: 'codex' };
     const statusURL = `${itemURL}/dispatch?request_id=${dispatch.request_id}`;
@@ -1074,7 +1088,30 @@ workTest: try {
     const repeated = await request('POST', itemURL + '/runs', dispatch);
     assert.equal(repeated.status, 200);
     assert.equal(repeated.body.task_id, retried.body.task_id);
+    const fromBeing = await callWork('cli run start --input', { item_id: id, ...dispatch }, null);
+    assert.equal(fromBeing.task_id, retried.body.task_id);
     assert.equal(received.filter(row => row.path === '/api/subagent/tasks' && row.method === 'POST').length, 2);
+    await app.evaluate(() => globalThis.setWorkTestReadiness({ codex: { available: false, message: '执行器连接中断' } }));
+    const agents = await callWork('cli run executors');
+    assert.equal(agents.find(agent => agent.id === 'codex').available, false);
+    assert.equal(agents.find(agent => agent.id === 'deepseek').available, true);
+    const disconnected = await callWork('create', { title: '断连后自动派发', projectId: project.id, executor: 'codex' });
+    const disconnectedURL = `beings://desktop/api/work/items/${disconnected.id}`;
+    const pendingSwitch = await request('POST', disconnectedURL + '/runs', { scene_id: 'scene-main', request_id: 'switch-on-disconnect', fallback_executor: 'deepseek' });
+    assert.equal(pendingSwitch.status, 202);
+    assert.equal(pendingSwitch.body.fallback_executor, 'deepseek');
+    assert.equal(pendingSwitch.body.error, '执行器连接中断');
+    const switchedURL = disconnectedURL + '/dispatch?request_id=switch-on-disconnect';
+    let switched = await request('GET', switchedURL);
+    for (let attempts = 0; switched.body.status === 'starting' && attempts < 40; attempts++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      switched = await request('GET', switchedURL);
+    }
+    assert.equal(switched.status, 200);
+    assert.equal(switched.body.status, 'started');
+    assert.equal(switched.body.executor, 'deepseek');
+    assert.equal(switched.body.task_id, 'agent_deepseek_fallback-success');
+    assert.deepEqual((await request('GET', disconnectedURL)).body.runIds, [switched.body.task_id]);
     assert.deepEqual(errors, []);
     await writeFile(path.join(output, 'work-fallback-network.json'), JSON.stringify(observations, null, 2) + '\n');
     console.log('PASS: project directory creation and cancellation, fallback receipt and idempotent retry over beings protocol.');

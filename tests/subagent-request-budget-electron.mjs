@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -18,7 +18,7 @@ const limit = 2 * 1024 * 1024;
 const threshold = 1536 * 1024;
 const modelRequests = [], workRequests = [], fixtureErrors = [];
 const output = 'test-results/pi-request-budget-network.json';
-let app, scenario = 'settings', historyBatch = 0;
+let app, scenario = 'settings', historyBatch = 0, videoPath;
 
 function pngImage() {
   const width = 1024, height = 640;
@@ -64,6 +64,20 @@ const server = createServer(async (request, response) => {
       toolResults: toolResults.length, maxToolResultBytes: Math.max(0, ...toolResults.map(message => Buffer.byteLength(JSON.stringify(message.content)))),
       imageBytes: imageURLs.map(url => Buffer.byteLength(url)), compacted };
     modelRequests.push(record);
+    if (scenario === 'video-file') {
+      const prompt = messages.filter(message => message.role === 'user').map(message => typeof message.content === 'string'
+        ? message.content : message.content.filter(part => part.type === 'text').map(part => part.text).join('\n')).join('\n');
+      videoPath = /"path":"(portal-inputs-[a-f0-9-]+\/1-review\.mp4)"/.exec(prompt)?.[1];
+      assert.ok(videoPath);
+      assert.ok(body.length < 128 * 1024);
+      assert.equal(imageURLs.length, 0);
+    }
+    if (scenario === 'text-only' && imageURLs.length) {
+      const error = JSON.stringify({ error: { message: 'This model does not support image inputs.' } });
+      Object.assign(record, { status: 400, responseContentType: 'application/json', responseBody: error });
+      response.writeHead(400, { 'content-type': 'application/json' }).end(error);
+      return;
+    }
     if (body.length > limit || scenario === 'upstream-reject') {
       const text = '请求体超过 2 MiB；fixture 原始错误';
       Object.assign(record, { status: 413, responseContentType: 'text/plain', responseBody: text });
@@ -140,9 +154,9 @@ try {
   const project = await request('projects', { directory: workspace });
   assert.equal(project.status, 201);
 
-  async function run(name, attachments) {
+  async function run(name, inputs = {}) {
     scenario = name;
-    const start = await request('tasks', { brief: 'CASE:' + name, scene_id: scene, workdir: workspace, executor: 'internal', attachments });
+    const start = await request('tasks', { brief: 'CASE:' + name, scene_id: scene, workdir: workspace, executor: 'internal', ...inputs });
     assert.ok(start.status >= 200 && start.status < 300, JSON.stringify(start));
     const id = start.body.task_id;
     assert.ok(id);
@@ -167,11 +181,38 @@ try {
 
   const image = pngImage();
   assert.ok(Buffer.byteLength(image.toString('base64')) > limit);
-  assert.equal((await run('image', [{ name: 'detail.png', mediaType: 'image/png', data: image.toString('base64') }])).status, 'done');
+  assert.equal((await run('image', { attachments: [{ name: 'detail.png', mediaType: 'image/png', data: image.toString('base64') }] })).status, 'done');
   const imageCall = modelRequests.find(row => row.scenario === 'image');
   assert.equal(imageCall.status, 200);
   assert.equal(imageCall.imageBytes.length, 1);
   assert.ok(imageCall.imageBytes[0] <= 256 * 1024);
+  const textOnly = await run('text-only', { attachments: [{ name: 'detail.png', mediaType: 'image/png', data: image.toString('base64') }] });
+  assert.equal(textOnly.status, 'failed');
+  assert.match(textOnly.error, /does not support image inputs/);
+  const textOnlyTask = (await request('tasks')).body.tasks.find(task => task.id === textOnly.task_id);
+  assert.match(textOnlyTask.error, /请切换支持图片的模型/);
+
+  // The fixture exercises binary transfer and file access. The model server receives only the reference.
+  const bytes = 16 * 1024 * 1024;
+  const videoUpload = `beings://desktop/api/subagent/attachments?${new URLSearchParams({filename: 'review.mp4', scene_id: scene})}`;
+  const observedUpload = page.waitForResponse(response => response.url() === videoUpload && response.request().method() === 'POST');
+  const uploaded = await page.evaluate(async ({ endpoint, bytes, videoUpload }) => {
+    const response = await fetch(videoUpload, {
+      method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/octet-stream' },
+      body: new Blob([new Uint8Array(bytes).fill(0x61)]),
+    });
+    return { status: response.status, body: await response.json() };
+  }, { endpoint, bytes, videoUpload });
+  const rawUpload = await observedUpload;
+  assert.equal(rawUpload.status(), 200);
+  assert.equal(rawUpload.request().headers()['content-type'], 'application/octet-stream');
+  assert.equal(uploaded.status, rawUpload.status());
+  assert.deepEqual(uploaded.body, await rawUpload.json());
+  assert.match(uploaded.body.receipt_id, /^[a-f0-9-]{36}$/);
+  assert.equal((await run('video-file', { file_receipts: [uploaded.body.receipt_id] })).status, 'done');
+  const storedVideo = await readFile(path.join(workspace, videoPath));
+  assert.equal(storedVideo.length, bytes);
+  assert.equal(createHash('sha256').update(storedVideo).digest('hex'), createHash('sha256').update(Buffer.alloc(bytes, 0x61)).digest('hex'));
   assert.equal((await run('history')).status, 'done');
   const history = modelRequests.filter(row => row.scenario === 'history');
   assert.ok(history.some(row => row.compacted));
