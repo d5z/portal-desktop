@@ -333,6 +333,15 @@ export class AppModel extends Store {
   private initializeRevision = 0;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};
+  defineThemeWithBeing() {
+    if (!this.chatSource || this.chatLoading) return;
+    const source = this.chatSource;
+    this.navigate('chat');
+    requestAnimationFrame(() => {
+      if (source === this.chatSource)
+        this.post({ type: 'beings:define-theme', revision: new URL(source).searchParams.get('revision') });
+    });
+  }
   async draftWorkMessage(text: string, originSceneId?: string) {
     const source = this.chatSource;
     const currentSceneId = this.snapshot?.chatScene?.scene_id;

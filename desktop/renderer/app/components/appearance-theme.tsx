@@ -17,7 +17,7 @@ const macFonts = ['Helvetica Neue', 'PingFang SC', 'Songti SC', 'Kaiti SC', 'Hei
 const windowsCodeFonts = ['Cascadia Mono', 'Consolas', 'Courier New'];
 const macCodeFonts = ['SF Mono', 'Menlo', 'Monaco', 'Courier New'];
 
-export function AppearanceTheme({ app }: { app: AppModel }) {
+export function AppearanceTheme({ app, onDefineTheme }: { app: AppModel; onDefineTheme: () => void }) {
   const variant = app.colorScheme;
   const preferences = app.themePreferences;
   const preset = selectedThemePreset(preferences, variant);
@@ -73,6 +73,9 @@ export function AppearanceTheme({ app }: { app: AppModel }) {
             title="导出 Codex 主题" disabled={app.themeSaving || exporting} onClick={() => void exportTheme()}>
             <Icon name="chat-upload" aria-hidden="true" />
           </button>}
+          {app.api.desktopTheme && <button type="button" className="button"
+            disabled={app.themeSaving || !app.chatSource || app.chatLoading}
+            style={{ whiteSpace: 'nowrap' }} onClick={onDefineTheme}>Being 定义</button>}
           <select id="theme-toggle" className="desktop-theme-select" aria-label="主题预设" value={selection} disabled={app.themeSaving}
             onChange={event => {
               const next = event.target.value;

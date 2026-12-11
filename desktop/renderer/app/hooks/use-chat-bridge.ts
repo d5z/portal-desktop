@@ -8,6 +8,8 @@ import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
+import { readBeingThemeProposal } from '../../../shared/being-theme';
+import { activeDesktopTheme } from '../../../shared/desktop-theme';
 import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat-connectors';
 import { chatConnectorIcons, enableChatConnectorBatch, runChatConnectorAction } from '../services/chat-connectors';
 
@@ -163,6 +165,16 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:apply-theme-proposal') {
+        const proposal = readBeingThemeProposal(message.proposal);
+        if (!proposal) return;
+        const { variant, surface, foreground, accent } = proposal;
+        const current = activeDesktopTheme(app.themePreferences, variant);
+        void app.changeDesktopTheme({
+          variant, theme: { ...current, surface, foreground, ink: foreground, accent }, activate: true,
+        }).then(applied => { if (applied) app.toast('主题已应用。'); });
+        return;
+      }
       if (message.type === 'beings:chat-connector-icons') {
         const source = target.src;
         const session = app.homeState?.sessionVersion;

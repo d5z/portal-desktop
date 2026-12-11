@@ -327,7 +327,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             aria-labelledby="settings-appearance"
           >
             <h3 id="settings-appearance">外观</h3>
-            {open && activeTab === 'appearance' && <AppearanceTheme app={app} />}
+            {open && activeTab === 'appearance' && <AppearanceTheme app={app} onDefineTheme={() => requestClose(() => app.defineThemeWithBeing())} />}
             <div className="settings-section-card">
               <div className="reading-setting">
                 <label htmlFor="reading-size">

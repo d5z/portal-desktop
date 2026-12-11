@@ -11,6 +11,7 @@ import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
 import { applyDesktopTheme } from '../../shared/desktop-theme';
 import { workDraftReference } from '../../shared/lib/navigation';
+import { beingThemeDraftPrompt } from '../../../shared/being-theme';
 import { appendComposerDraft } from '../models/composer-commands';
 import type { ChatConnectorBatchItem, ChatConnectorBatchResult, ChatConnectorIconEntry, ChatConnectorAction, ChatConnectorCardState, ChatConnectorOperation } from '../../../shared/chat-connectors';
 
@@ -230,6 +231,14 @@ export function createChatBridge(state: ChatState) {
         case 'beings:floating-composer-close':
           ui.floatingComposer?.(null);
           return;
+        case 'beings:define-theme':
+          if (data.revision !== revision) return;
+          if (!state.draft.split('\n').some(line => line.startsWith(beingThemeDraftPrompt))) {
+            state.draft += (state.draft ? '\n\n' : '') + beingThemeDraftPrompt;
+            state.changed();
+          }
+          requestAnimationFrame(() => ui.focus());
+          return;
         case 'beings:focus-chat-composer':
           if (data.revision === revision && document.activeElement === document.body) ui.focus();
           return;
@@ -347,7 +356,13 @@ export function createChatBridge(state: ChatState) {
           return;
         case "beings:appearance":
           if (data.toastHost === true) { state.toastHosted = true; state.changed(); }
-          if ('palette' in data) applyDesktopTheme(normalizeDesktopTheme(data.palette));
+          if ('palette' in data) {
+            const palette = normalizeDesktopTheme(data.palette);
+            applyDesktopTheme(palette);
+            state.desktopThemeContext = palette && (data.theme === 'light' || data.theme === 'dark')
+              ? { variant: data.theme, surface: palette.surface, foreground: palette.foreground ?? palette.ink, accent: palette.accent }
+              : undefined;
+          }
           if (data.theme === "light" || data.theme === "dark")
             ui.theme(data.theme);
           return;
