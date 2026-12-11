@@ -172,6 +172,7 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
   codex.permissionMode = () => 'full-access';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
   network.bridge = new AgentBridge([codex]);
+  network.readTasks = async () => ({ endpoint: 'being', tasks: [] });
   const failed: { url: string; response: Response }[] = [];
   const fetcher: typeof fetch = async (url, init) => {
     const request = new Request(url, init);
@@ -180,6 +181,9 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
     return response;
   };
   try {
+    expect((await network.handle(new Request('beings://desktop/api/subagent/projects', {
+      method: 'POST', headers: { 'X-Being-Endpoint': 'being' }, body: JSON.stringify({ directory: cwd }),
+    }))).status).toBe(201);
     const renderer = workExecutors('being', undefined, fetcher).codex;
     if (variant === 'invalid-params') {
       await expect(codex.list()).rejects.toMatchObject({ code: -32600 });
@@ -211,7 +215,6 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
     if (variant === 'legacy') expect(request.mock.calls.some(([method]) => method === 'project/create')).toBe(false);
     const expected = variant === 'legacy' ? [
       ['beings://codex/project/list', -32600, 'Invalid request: unknown variant `project/list`, expected `thread/list`'],
-      ['beings://codex/thread/backgroundTerminals/clean', -32600, 'Invalid request: unknown variant `thread/backgroundTerminals/clean`, expected `turn/interrupt`'],
     ] : variant === 'no-create' ? [['beings://codex/project/create', -32601, 'Method not found']] : [];
     expect(await Promise.all(failed.map(async ({ url, response }) => {
       expect(response.status).toBe(502);
@@ -282,6 +285,50 @@ it('confirms a detached Codex turn only after acquiring its thread, without star
   }
 });
 
+it('keeps an acknowledged Codex turn running while native history catches up', async () => {
+  const adapter = new CodexAdapter([process.execPath]);
+  adapter.permissionMode = () => 'full-access';
+  const thread = { id: 'owned', cwd: '/fixture', turns: [], createdAt: 1, updatedAt: 1, status: { type: 'idle' } };
+  const turn = { id: 'new', status: 'inProgress', startedAt: 1, completedAt: null, items: [] };
+  let history: 'unavailable' | 'live' | 'interrupted' | 'failed' = 'unavailable';
+  let rpc!: JsonRpcProcess;
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) { rpc = this; });
+  const connect = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('private server'));
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async (method, params) => {
+    switch (method) {
+      case 'thread/start': return { thread } as never;
+      case 'thread/read':
+        if ((params as { includeTurns?: boolean }).includeTurns) {
+          if (history === 'unavailable') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
+          return { thread: { ...thread, turns: [{ ...turn, id: 'previous', status: 'completed', completedAt: 1 }, turn] } } as never;
+        }
+        return { thread } as never;
+      case 'project/list': return { data: [], nextCursor: null } as never;
+      case 'thread/list': return { data: [thread], nextCursor: null } as never;
+      case 'turn/start': return { turn } as never;
+      case 'thread/turns/list':
+        if (history === 'unavailable' || history === 'live') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
+        return { data: [{ ...turn, status: history, completedAt: history === 'failed' ? 2 : null }], nextCursor: null } as never;
+      default: return {} as never;
+    }
+  });
+  try {
+    await adapter.start(thread.cwd, 'fixture', undefined, undefined, true);
+    const expected = 'agent_codex_owned:new';
+    const list = async () => (await adapter.list(new Set([thread.id]))).tasks[0];
+    expect(await list()).toMatchObject({ status: 'running', activeTurnId: expected, latestTurnId: expected });
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task).toMatchObject({ id: expected, status: 'running' });
+    history = 'live';
+    expect((await adapter.read(thread.id)).turns?.map(row => row.task.status)).toEqual(['done', 'running']);
+    history = 'interrupted';
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task.status).toBe('running');
+    history = 'failed';
+    rpc.notification('turn/completed', { threadId: thread.id, turn: { ...turn, status: 'failed' } });
+    expect(await list()).toMatchObject({ status: 'failed', latestTurnId: expected });
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task.status).toBe('failed');
+  } finally { adapter.close(); request.mockRestore(); connect.mockRestore(); start.mockRestore(); }
+});
+
 it('does not report a detached Codex turn as interrupted without a recorded end', () => {
   const thread = { id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2,
     status: { type: 'notLoaded' }, turns: [
@@ -338,7 +385,7 @@ it('requests native user approval and a workspace sandbox on both resume and tur
     expect(calls[1].url).toBe('beings://codex/turn/start');
   } finally { vi.unstubAllGlobals(); }
 });
-it('cleans the stopped Codex session terminals before interrupt releases the thread, from both entry points', async () => {
+it('interrupts only the selected renderer turn and preserves the existing adapter cancellation contract', async () => {
   const calls: { url: string; body: any }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({}); }));
   const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) {
@@ -352,7 +399,6 @@ it('cleans the stopped Codex session terminals before interrupt releases the thr
   try {
     await workExecutors('being').codex.cancel('native', 'turn');
     expect(calls).toEqual([
-      { url: 'beings://codex/thread/backgroundTerminals/clean', body: { threadId: 'native' } },
       { url: 'beings://codex/turn/interrupt', body: { threadId: 'native', turnId: 'turn' } },
     ]);
     await adapter.native(new Request('beings://codex/turn/start', { method: 'POST', body: JSON.stringify({

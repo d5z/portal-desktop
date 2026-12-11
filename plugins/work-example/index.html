@@ -108,6 +108,8 @@
     <label data-field="description"><span id="description-label">任务说明</span><textarea name="description" rows="3"></textarea></label>
     <label data-field="criteria">验收条件，每行一条<textarea name="criteria" rows="3"></textarea></label>
     <label data-field="project">已登记项目<select name="project"></select></label>
+    <label data-field="relation"><span id="relation-label"></span><select name="relation"></select></label>
+    <div id="linked-goals"></div>
     <label data-field="dependency">前置任务<select name="dependency"></select></label>
     <label data-field="instruction">唤醒时的执行指令<textarea name="instruction" rows="3" maxlength="1000"></textarea></label>
     <p id="editor-error" role="alert" hidden></p>
@@ -192,24 +194,55 @@
   async function openEditor(kind, row) {
     editing = { kind, row };
     form.reset();
-    const titles = { goal: '新建目标', item: '新建任务', link: '关联项目', dependency: '设置前置任务' };
+    const titles = { goal: '新建目标', item: '新建任务', 'goal-item': '新建任务', link: '关联项目',
+      'link-item': '关联已有任务', 'link-goal': '关联目标', dependency: '设置前置任务' };
     const fields = {
-      goal: ['title', 'description', 'criteria'], item: ['title', 'description', 'criteria', 'project'],
-      link: ['project'], dependency: ['dependency', 'instruction'],
+      goal: ['title', 'description', 'criteria'], item: ['title', 'description', 'criteria', 'project'], 'goal-item': ['title', 'description', 'criteria'],
+      link: ['project'], 'link-item': ['relation'], 'link-goal': ['relation'], dependency: ['dependency', 'instruction'],
     }[kind];
     editor.querySelector('#editor-title').textContent = titles[kind];
     editor.querySelector('#description-label').textContent = kind === 'goal' ? '预期结果' : '任务说明';
-    save.textContent = kind === 'goal' || kind === 'item' ? '创建' : '保存';
+    save.textContent = kind === 'link-item' || kind === 'link-goal' ? '关联' : ['goal', 'item', 'goal-item'].includes(kind) ? '创建' : '保存';
+    const linked = editor.querySelector('#linked-goals');
+    linked.replaceChildren();
+    save.hidden = false;
     for (const label of form.querySelectorAll('[data-field]')) {
       const field = label.dataset.field;
       label.hidden = !fields.includes(field);
-      form.elements.namedItem(field).required = !label.hidden && ['title','project','dependency','instruction'].includes(field);
+      form.elements.namedItem(field).required = !label.hidden && (['title','relation','dependency','instruction'].includes(field) || (field === 'project' && kind === 'link'));
     }
     if (fields.includes('project')) {
       const projects = await grove.work.projects.list();
-      const choices = kind === 'link' ? projects.filter(project => !project.goalId) : projects.filter(project => project.hasDirectory);
-      if (!choices.length) throw new Error(kind === 'link' ? '当前没有可关联的未分配项目。' : '请先在内置事项中登记带文件夹的项目。');
-      form.elements.project.replaceChildren(...choices.map(project => new Option(project.name, project.id)));
+      const choices = kind === 'link' ? projects.filter(project => !project.goalId) : projects;
+      if (kind === 'link' && !choices.length) throw new Error('当前没有可关联的未分配项目。');
+      form.elements.project.replaceChildren(
+        ...(kind === 'item' ? [new Option('独立任务', '')] : []),
+        ...choices.map(project => new Option(project.name, project.id))
+      );
+    }
+    if (kind === 'link-item' || kind === 'link-goal') {
+      const forGoal = kind === 'link-item';
+      const rows = forGoal ? (await grove.work.items.list()).filter(item => item.kind === 'item') : await grove.work.goals.list();
+      const choices = rows.filter(candidate => forGoal ? !candidate.goalIds.includes(row.id) : !row.goalIds.includes(candidate.id));
+      const label = editor.querySelector('#relation-label');
+      label.textContent = forGoal ? '选择任务' : '选择目标';
+      label.parentElement.hidden = save.hidden = !choices.length;
+      form.elements.relation.required = choices.length > 0;
+      form.elements.relation.replaceChildren(new Option(label.textContent, ''), ...choices.map(candidate => new Option(candidate.title, candidate.id)));
+      if (!forGoal) {
+        for (const goal of rows.filter(goal => row.goalIds.includes(goal.id))) {
+          const remove = action('解除关联', async () => {
+            await grove.work.items.linkGoal(row.id, { goalId: goal.id, add: false });
+            editor.close();
+            return '已解除关联。';
+          });
+          remove.setAttribute('aria-label', '解除关联 ' + goal.title);
+          const line = element('div', goal.title, 'toolbar');
+          line.append(remove);
+          linked.append(line);
+        }
+      }
+      if (!choices.length && !linked.children.length) linked.textContent = forGoal ? '没有可关联的任务。' : '没有可关联的目标。';
     }
     if (kind === 'dependency') {
       const choices = data.rows.filter(item => item.kind === 'item' && item.id !== row.id && item.projectId === row.projectId);
@@ -222,6 +255,7 @@
   function taskActions(item) {
     if (item.kind !== 'item') return;
     const actions = element('div', '', 'toolbar');
+    if (grove.work.items.linkGoal) actions.append(action('关联目标', () => openEditor('link-goal', item)));
     if (['backlog', 'todo', 'blocked'].includes(item.stage)) {
       actions.append(action('派发任务', async () => {
         const previous = launchIds.get(item.id);
@@ -382,12 +416,30 @@
     if (page === 'goals') {
       for (const goal of data) {
         const progress = element('progress');
-        progress.max = goal.progress.total || 1;
+        const denominator = goal.progress.denominator ?? goal.progress.total;
+        progress.max = denominator || 1;
         progress.value = goal.progress.completed;
         progress.setAttribute('aria-label', '已完成任务');
+        const tasks = element('ul');
+        for (const task of goal.tasks || []) {
+          const line = element('li');
+          line.append(action(task.title, () => openFromRow({ page: 'items', id: task.id })));
+          if (task.goalIds.includes(goal.id)) {
+            const remove = action('解除关联', async () => {
+              await grove.work.items.linkGoal(task.id, { goalId: goal.id, add: false });
+              return '已解除关联。';
+            });
+            remove.setAttribute('aria-label', '解除关联 ' + task.title);
+            line.append(remove);
+          }
+          tasks.append(line);
+        }
         list.append(entry(goal, [goal.status === 'done' ? '已完成' : '进行中', goal.progress.label].join(' · '), [
-          goal.outcome, goal.projects.map(project => project.name).join('、'), goal.progress.total ? progress : '',
-          ...goal.acceptanceCriteria, sourceAction('goal', goal), action('关联项目', () => openEditor('link', goal)),
+          goal.outcome, goal.projects.map(project => project.name).join('、'), denominator ? progress : '',
+          ...goal.acceptanceCriteria, sourceAction('goal', goal), tasks.childElementCount ? tasks : '',
+          grove.work.items.linkGoal && action('新建任务', () => openEditor('goal-item', goal)),
+          grove.work.items.linkGoal && action('关联已有任务', () => openEditor('link-item', goal)),
+          action('关联项目', () => openEditor('link', goal)),
         ], openIds, { page, id: goal.id }));
       }
     } else if (page === 'items') {
@@ -396,17 +448,22 @@
       for (const item of data.rows) {
         if (![item.title, item.description, ...item.labels].some(text => text.toLocaleLowerCase().includes(query))) continue;
         if (!projects.has(item.projectId)) projects.set(item.projectId, {
-          name: item.project || (item.projectId ? '未同步项目' : '未分配项目'), rows: element('ul'),
+          name: item.project || (item.projectId ? '未同步项目' : '未分配项目'),
+          progress: data.projects.get(item.projectId)?.progress, rows: element('ul'),
         });
         const details = data.detail?.id === item.id ? data.detail : undefined;
         const target = { page: item.kind === 'item' ? 'items' : 'sessions', id: item.id };
         const read = action(item.kind === 'item' ? '查看任务详情' : '查看执行记录', () => openFromRow(target));
         projects.get(item.projectId).rows.append(entry(item, stageLabels[item.stage],
           [item.description, details?.specification, ...(details?.acceptanceCriteria || []), details && sourceAction('item', details),
-            item.labels.join('、'), item.dueDate && '截止 ' + item.dueDate, !details && read, taskActions(item)], openIds, target));
+            item.labels.join('、'), item.dueDate && '截止 ' + item.dueDate,
+            details?.subtaskProgress?.total ? '子任务进度 · ' + details.subtaskProgress.label : '',
+            !details && read, taskActions(item)], openIds, target));
       }
       for (const project of projects.values()) {
-        content.append(element('h2', project.name + ' · ' + project.rows.children.length + ' 项'), project.rows);
+        content.append(element('h2', project.name + ' · ' + project.rows.children.length + ' 项'));
+        if (project.progress) content.append(element('p', '项目进度 · ' + project.progress.label));
+        content.append(project.rows);
       }
     } else if (page === 'attention') {
       const filters = {
@@ -469,8 +526,11 @@
       const { id } = workPosition;
       let result;
       if (page === 'items') {
-        const [rows, detail] = await Promise.all([grove.work.items.list(), id?.startsWith('work_') ? grove.work.items.get(id) : undefined]);
-        result = { rows: id && !detail ? rows.filter(row => row.projectId === id) : rows, detail };
+        const [rows, detail, projects] = await Promise.all([
+          grove.work.items.list(), id?.startsWith('work_') ? grove.work.items.get(id) : undefined, grove.work.projects.list(),
+        ]);
+        result = { rows: id && !detail ? rows.filter(row => row.projectId === id) : rows, detail,
+          projects: new Map(projects.map(project => [project.id, project])) };
       } else if (page === 'sessions') {
         const [rows, detail] = await Promise.all([grove.work.sessions.list(), id ? grove.work.sessions.get(id) : undefined]);
         result = { rows, detailId: id, history: detail?.entries || [] };
@@ -504,7 +564,7 @@
   editor.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   // The sandbox blocks native form submission. Button and keyboard use the SDK.
   save.addEventListener('click', () => {
-    if (!form.reportValidity()) return;
+    if (save.hidden || !form.reportValidity()) return;
     const { kind, row } = editing;
     const fields = new FormData(form);
     const acceptanceCriteria = String(fields.get('criteria')).split('\n').map(text => text.trim()).filter(Boolean);
@@ -513,12 +573,20 @@
       if (kind === 'item') await grove.work.items.create({
         title: fields.get('title'), description: fields.get('description'), projectId: fields.get('project'), executor: 'internal', acceptanceCriteria,
       });
+      if (kind === 'goal-item') await grove.work.items.create({
+        title: fields.get('title'), description: fields.get('description'), goalIds: [row.id], acceptanceCriteria,
+      });
+      if (kind === 'link-item' || kind === 'link-goal') {
+        const id = fields.get('relation');
+        await grove.work.items.linkGoal(kind === 'link-item' ? id : row.id, { goalId: kind === 'link-item' ? row.id : id, add: true });
+      }
       if (kind === 'link') await grove.work.projects.linkGoal(fields.get('project'), { goalId: row.id });
       if (kind === 'dependency') await grove.work.automation.setWakeup(row.id, {
         kind: 'task_done', itemId: fields.get('dependency'), executor: 'internal', instruction: fields.get('instruction'),
       });
       editor.close();
-      return { goal: '目标已创建。', item: '任务已创建。', link: '项目已关联。', dependency: '已保存依赖，前置任务验收后将自动派发。' }[kind];
+      return { goal: '目标已创建。', item: '任务已创建。', 'goal-item': '任务已创建。', link: '项目已关联。',
+        'link-item': '任务已关联。', 'link-goal': '目标已关联。', dependency: '已保存依赖，前置任务验收后将自动派发。' }[kind];
     });
   });
   form.addEventListener('keydown', event => {

@@ -82,7 +82,7 @@ async function showWork(page, enabled) {
   await page.locator('body[data-view="work"]').waitFor();
   if (enabled) await page.frameLocator('#place-panel .plugin-frame').getByRole('heading', { name: '目标', exact: true }).waitFor();
   else {
-    await page.locator('#place-panel').getByRole('heading', { name: '连接 Being，开始工作', exact: true }).waitFor();
+    await page.locator('#place-panel').getByRole('status').getByText('连接 Being，开始工作', { exact: true }).waitFor();
     assert.equal(await page.locator('#place-panel .plugin-frame').count(), 0);
   }
 }

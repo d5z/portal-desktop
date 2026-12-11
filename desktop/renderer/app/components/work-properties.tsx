@@ -13,6 +13,7 @@ export interface WorkProperty {
   id: string;
   label: string;
   icon: WorkIconName;
+  marker?: ReactNode;
   value?: string;
   labels?: readonly string[];
   displayValue?: string;
@@ -27,9 +28,9 @@ export interface WorkProperty {
 const relationFields = new Set(['projectId', 'parentId', 'goals', 'goalId', 'tasks']);
 const rowEndFields = new Set(['projectId', 'dueDate']);
 
-export function WorkProperties({ fields, label, className, compact = false, leading, trailing, layout }: {
+export function WorkProperties({ fields, label, className, compact = false, leading, trailing, layout, editRequest }: {
   fields: readonly WorkProperty[]; label: string; className?: string; compact?: boolean;
-  leading?: ReactNode; trailing?: ReactNode; layout?: 'row' | 'facts';
+  leading?: ReactNode; trailing?: ReactNode; layout?: 'row' | 'facts'; editRequest?: { field: string };
 }) {
   const popover = useId();
   const group = useRef<HTMLDivElement>(null);
@@ -43,6 +44,19 @@ export function WorkProperties({ fields, label, className, compact = false, lead
   const rowPriority = layout === 'row' ? visible.find(field => field.id === 'priority') : undefined;
   const available = compact ? [] : fields.filter(field => !field.value && field.editor);
   const relation = editor !== 'add' && relationFields.has(editor.id);
+  const handled = useRef<typeof editRequest>(undefined);
+  const requested = editRequest && fields.find(field => field.id === editRequest.field && field.editor);
+  useLayoutEffect(() => {
+    if (!editRequest || handled.current === editRequest || !requested) return;
+    const panel = document.getElementById(popover) as (HTMLElement & { showPopover(options: { source?: HTMLElement }): void }) | null;
+    if (!panel) return;
+    handled.current = editRequest;
+    const trigger = group.current?.querySelector<HTMLButtonElement>(`button[data-work-property="${requested.id}"]`);
+    opener.current = trigger || add.current;
+    setEditor(requested);
+    setError('');
+    panel.showPopover({ source: opener.current ?? group.current ?? undefined });
+  }, [editRequest, popover, requested]);
   if (!open && !visible.length && !available.length && !leading && !trailing) return null;
 
   const fallbackFocus = () => add.current || group.current?.querySelector<HTMLButtonElement>('button')
@@ -69,7 +83,7 @@ export function WorkProperties({ fields, label, className, compact = false, lead
     const content = field.labels?.length && compact
       ? <><span className={styles.tags}>{field.labels.slice(0, 2).map((label, index) =>
         <span key={index}>{label}</span>)}</span>{field.labels.length > 2 && <small>+{field.labels.length - 2}</small>}</>
-      : <><PropertyIcon name={field.icon} /><span>{field.displayValue || field.value || field.placeholder}</span>{!!field.count && <small>+{field.count}</small>}</>;
+      : <>{field.marker ?? <PropertyIcon name={field.icon} />}<span>{field.displayValue || field.value || field.placeholder}</span>{!!field.count && <small>+{field.count}</small>}</>;
     const control = field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
       data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title}
       aria-description={field.hint || field.value}

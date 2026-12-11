@@ -421,7 +421,7 @@ review: try {
   await mentionOption.waitFor();
   await mentionOption.click();
   const workMention = compose.locator('[data-work-mention="true"]');
-  await workMention.getByText('@'+itemTitles[0],{exact:true}).waitFor();
+  await workMention.getByText(itemTitles[0],{exact:true}).waitFor();
   assert((await compose.evaluate(el => el.editor.getMarkdown())).includes(`beings://work/${itemIds[0]}#read`));
   assert.equal((await application.evaluate(() => globalThis.fixture.requests)).length,requestCount);
   await compose.press('End');
@@ -435,12 +435,12 @@ review: try {
   });
   assert.equal(draftScene.current,draftScene.first);
   await page.evaluate(text => window.fixtureApp.draftWorkMessage(text), arrangeText);
-  await workMention.getByText('@'+itemTitles[0],{exact:true}).waitFor();
+  await workMention.getByText(itemTitles[0],{exact:true}).waitFor();
   assert.equal(await page.evaluate(() => window.fixtureApp.snapshot.chatScene.scene_id),draftScene.current);
   const combinedDraft = await compose.evaluate(el => el.value ?? el.editor.getMarkdown());
   assert(combinedDraft.startsWith('已有的对话草稿\n\n请为 '));
   assert(combinedDraft.includes(`beings://work/${itemIds[0]}#run=after-fixture-run`));
-  assert.equal((await compose.innerText()).replace(/\s+/g,' ').trim(),'已有的对话草稿 请为 @'+itemTitles[0]+' 安排下一轮执行。');
+  assert.equal((await compose.innerText()).replace(/\s+/g,' ').trim(),'已有的对话草稿 请为 '+itemTitles[0]+' 安排下一轮执行。');
   await compose.screenshot({path:'test-results/work-mention-composer.png'});
   assert.equal((await application.evaluate(() => globalThis.fixture.requests)).length,requestCount);
   const scopedSend = page.waitForRequest(request => request.url().endsWith('/api/chat/stream') && request.postData()?.includes('#run=after-fixture-run'));
@@ -461,7 +461,7 @@ review: try {
   await chooseScene(resultScene);
   await chat.getByText('升级前的旧消息',{exact:true}).waitFor();
   await page.evaluate(text => window.fixtureApp.draftWorkMessage(text), reviewText);
-  await workMention.getByText('@'+itemTitles[1],{exact:true}).waitFor();
+  await workMention.getByText(itemTitles[1],{exact:true}).waitFor();
   assert(!(await compose.innerText()).includes('@work'));
   assert.equal((await application.evaluate(() => globalThis.fixture.requests.filter(row=>row.message.includes('#stage=review')))).length,0);
   const reviewSend = page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.request().postData()?.includes('#stage=review'));
@@ -537,7 +537,9 @@ review: try {
   await splitRequirements.getByText('已选：单页',{exact:false}).waitFor();
   assert.match(await splitRequirements.innerText(),/未纳入的任务[\s\S]*制作下载页/);
   const linkedTargets = split.getByRole('list',{name:'关联目标和任务'});
-  for (const title of ['D5 官网可预览','制作首页','检查布局'])
+  await split.getByRole('button',{name:'打开目标 D5 官网可预览'}).waitFor();
+  await split.locator('summary').filter({hasText:'D5 官网'}).click();
+  for (const title of ['制作首页','检查布局'])
     await linkedTargets.getByRole('button',{name:new RegExp(title)}).waitFor();
   await application.evaluate(async (_,scene)=>{
     const {work,splitTask}=globalThis.fixture;
@@ -562,7 +564,7 @@ review: try {
   await mkdir('test-results/work',{recursive:true});
   await split.screenshot({path:'test-results/work/d5-chat-live-split.png'});
   await toggle.click();
-  await dock.getByText('状态记录',{exact:true}).click();
+  await dock.locator('summary[aria-label="状态记录 · 检查布局"]').click();
   await dock.getByText('待办 → 已阻塞',{exact:false}).waitFor();
   await detail.screenshot({path:'test-results/work/d5-chat-activity.png'});
   await compose.fill('保留我的下一条草稿');
@@ -768,7 +770,7 @@ review: try {
     const item=JSON.parse(await work.context('create '+JSON.stringify(fields),undefined,scene));
     await work.context('update '+JSON.stringify({...homeTask,...fields,item_id:item.id,stage:'cancelled'}),undefined,scene);
   },original);
-  await detail.getByRole('progressbar',{name:'1 / 4 项已完成 · 1 项已取消'}).waitFor();
+  await detail.getByRole('progressbar',{name:'1 / 3 项已完成 · 1 项已取消'}).waitFor();
   await dock.getByRole('button',{name:'在事项中打开「制作首页」'}).click();
   await page.waitForFunction(id=>window.fixtureApp.work.itemId===id && window.fixtureApp.view==='work',homeId);
   await toggle.click();

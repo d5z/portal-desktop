@@ -29,3 +29,18 @@
   background: color-mix(in srgb, var(--error) 9%, var(--bg));
   color: var(--error);
 }
+
+.quiet:popover-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 13%, transparent);
+  font-size: var(--font-sm);
+  line-height: 20px;
+
+  > svg {
+    flex: none;
+    margin-block-start: 2px;
+  }
+}

@@ -1,6 +1,6 @@
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { WorkGoal, WorkItem, WorkProjectRules, WorkRule, WorkWakeupTrigger } from '../../../shared/work';
+import type { WorkGoal, WorkItem, WorkRule, WorkWakeupTrigger } from '../../../shared/work';
 import type { WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
 import { Dialog } from '../../shared/components/dialog';
@@ -307,7 +307,9 @@ function WorkProjectAutomation({ project, work, saving, setSaving, notify, repor
     if (callback && !callbackAvailable) return reportError('当前 Portal 版本暂不支持编排回执。');
     setSaving(true);
     try {
-      const rules: WorkProjectRules = { executor, ...(workerInstruction.trim() && { instruction: workerInstruction.trim() }), ...(reviewer ? { handoff: { executor: reviewer, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' } } : {}), portalCallback: reviewer === 'being' || callback };
+      const rules = { executor, instruction: workerInstruction.trim(),
+        handoff: reviewer ? { executor: reviewer, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' } : null,
+        portalCallback: reviewer === 'being' || callback };
       await work.workRequest(`projects/${project.id}`, 'PATCH', rules, 'subagent');
       await work.refresh();
       notify('已保存项目编排');
@@ -365,11 +367,12 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   const fields = edits ?? {
     executor: rule?.executor || (kind === 'handoff' ? inheritedReview?.executor || '' : item.executor),
     instruction: rule?.instruction ?? inheritedReview?.instruction ?? '',
+    requireHumanAcceptance: item.handoff?.requireHumanAcceptance,
     trigger: item.wakeup?.kind || 'children_done',
     dependency: item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '',
     at: date ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '',
   };
-  const { executor, instruction, trigger, dependency, at } = fields;
+  const { executor, instruction, trigger, dependency, at, requireHumanAcceptance } = fields;
   const update = (changes: Partial<typeof fields>) => {
     const next = { ...fields, ...changes };
     work.automationDrafts.set(draftKey, next);
@@ -385,7 +388,7 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
     setError('');
     setBusy(true);
     const fields = { executor, instruction: instruction.trim() || '按任务的必选标准核验实际交付。' };
-    const value = kind === 'handoff' ? fields : {
+    const value = kind === 'handoff' ? { ...fields, ...(executor !== 'being' && requireHumanAcceptance && { requireHumanAcceptance }) } : {
       ...fields, kind: trigger, ...(trigger === 'at' ? { at: Date.parse(at) } : trigger === 'task_done' ? { itemId: dependency } : {}),
     };
     try {
@@ -433,10 +436,14 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
           {choices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>
+      {kind === 'handoff' && executor && executor !== 'being' && <label>
+        <input type="checkbox" checked={!!requireHumanAcceptance} onChange={event => update({ requireHumanAcceptance: event.target.checked })} />
+        复核后由我验收
+      </label>}
       <label>本轮指令<textarea required={kind === 'wakeup' || (!!executor && executor !== 'being')} maxLength={1000} rows={3} value={instruction} onChange={event => update({ instruction: event.target.value })} /></label>
       {error && <p role="alert" className={styles.itemError}>{error}</p>}
       <div className={styles.itemActions}>
-        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || !item.projectId || (kind === 'wakeup' && !executor) || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>{kind === 'handoff' ? '保存自动审核' : '启用一次'}</button>
+        <button type="submit" className={styles.primaryButton} disabled={busy || !sceneId || (kind === 'wakeup' && !executor) || !executorAvailable || !!workflowActive || rule?.status === 'starting'}>{kind === 'handoff' ? '保存自动审核' : '启用一次'}</button>
         {(rule || inheritedReview) &&
           <button type="button" disabled={busy || !sceneId || !!workflowActive || rule?.status === 'starting'} onClick={() => void save(false)}>{rule ? '移除规则' : '跳过项目默认审核'}</button>}
       </div>

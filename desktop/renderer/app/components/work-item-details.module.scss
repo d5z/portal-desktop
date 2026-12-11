@@ -397,7 +397,10 @@
   border-inline-start: 1px solid var(--work-divider);
 
   > h3 {
-    margin: 0 0 10px;
+    margin: 0 0 8px;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+    font-weight: 600;
   }
 }
 
@@ -475,6 +478,24 @@
 [data-peek] .taskLayout {
   display: block;
   padding: 18px 16px 24px;
+}
+
+[data-peek] .documentHeader {
+  gap: 8px;
+}
+
+[data-peek] .documentProperties {
+  gap: 4px;
+
+  > button {
+    padding-inline: 6px;
+    border: 1px solid var(--work-divider);
+    border-radius: var(--radius-compact);
+  }
+
+  > button:hover {
+    background: var(--hover);
+  }
 }
 
 @container (max-width: 735px) {

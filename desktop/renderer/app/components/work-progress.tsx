@@ -15,8 +15,9 @@ export function WorkProgress({ completion, scope, size = 16, iconOnly }: {
   size?: 16 | 20;
   iconOnly?: boolean;
 }) {
-  const { total, completed, label: counts } = completion;
+  const { total, completed, denominator, label: counts } = completion;
   if (!total) return iconOnly ? null : <span className={styles.empty} data-work-progress={scope}>暂无可统计项</span>;
+  if (!denominator) return iconOnly ? null : <span className={styles.empty} data-work-progress={scope}>{counts}</span>;
   const { label, basis } = scopes[scope];
   const center = size / 2;
   return <WarmTooltip content={<span className={styles.tooltip}>
@@ -24,12 +25,12 @@ export function WorkProgress({ completion, scope, size = 16, iconOnly }: {
     <span>{basis}。</span>
   </span>} surfaceColor="var(--bg)" inkColor="var(--text)" arrow={false} gap={6} popDuration={0} popScale={1} popBlur={0}>
     <span className={styles.progress} data-work-progress={scope} role="progressbar"
-      aria-label={label} aria-valuemin={0} aria-valuenow={completed} aria-valuemax={total} aria-valuetext={counts} tabIndex={0}>
+      aria-label={label} aria-valuemin={0} aria-valuenow={completed} aria-valuemax={denominator} aria-valuetext={counts} tabIndex={0}>
       <svg className={styles.ring} width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none"
         transform="rotate(-90)" strokeWidth={size === 16 ? 1.5 : 2} aria-hidden="true">
         <circle className={styles.track} cx={center} cy={center} r={center - 2} />
         <circle className={styles.arc} cx={center} cy={center} r={center - 2} pathLength={1}
-          strokeLinecap="round" strokeDasharray="1 1" strokeDashoffset={1 - completed / total}
+          strokeLinecap="round" strokeDasharray="1 1" strokeDashoffset={1 - completed / denominator}
           visibility={completed ? undefined : 'hidden'} />
       </svg>
       {!iconOnly && <span>{counts}</span>}

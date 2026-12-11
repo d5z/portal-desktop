@@ -7,10 +7,10 @@ import { cleanContent } from '../../shared/lib/clean-content';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
-import { workCompletion, workStages, workVerdicts, type WorkStage, type WorkAttentionEntry, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkTaskDelivery } from '../../../shared/work';
+import { workCompletion, workProjectProgress, workStages, workVerdicts, type WorkStage, type WorkAttentionEntry, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkTaskDelivery } from '../../../shared/work';
 import type { SceneTask, WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
-import { goalStateLabel, goalWork, taskGoalLinks } from '../models/work-goal-view';
+import { goalStateLabel, goalWork } from '../models/work-goal-view';
 import { WorkProgress } from './work-progress';
 import { WorkCriteria, WorkCriteriaList } from './work-criteria';
 import { WorkViewSwitch } from './work-view-switch';
@@ -167,7 +167,7 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
       showChildren={showChildren} childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined} projectName={showProject ? projectNames.get(item.projectId) : undefined}
       parentTitle={titles.get(item.parentId)} run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')}
       attention={attentionById.get(item.id)} menu={taskMenu(item)} open={() => work.select(item.id)} reportError={toastError}>
-      {!showProject && taskGoalLinks(item).includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}
+      {!showProject && item.goalIds?.includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}
       {delivery && <GoalTaskDelivery delivery={delivery} onPlace={onPlace} openArtifact={openArtifact} />}
     </WorkTaskRow>;
   };
@@ -206,6 +206,9 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
               <div className={styles.goalActions}>
                 {!!viewDeliveries.length && <button type="button" onClick={() => deliveryHeading.current?.focus()}>查看交付</button>}
                 {!!goalProjects.length && <button type="button" onClick={openCanvas}>编排画布</button>}
+                <button type="button" aria-haspopup="dialog" onClick={() => work.createItem({ projectId: '', goalIds: [goal.id] })}>
+                  <WorkIcon name="add" width="14" height="14" />新建任务
+                </button>
                 <button type="button" aria-haspopup="dialog" onClick={() => addProject(goal.id)}>
                   <WorkIcon name="add" width="14" height="14" />新建项目
                 </button>
@@ -215,9 +218,9 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
           </div>
           {visibleProjects.length > 0 && <ul className={styles.goalRows}>
             {visibleProjects.map(({ project, items }) => {
-              const progress = workCompletion(project.items);
+              const progress = workProjectProgress(allItems, project.id);
               return <li key={project.id} className={styles.goalProjectRow}>
-                <button type="button" className={styles.goalRowTitle} {...projectMenu(project)} onClick={() => work.selectProject(project.id)}>
+                <button type="button" className={styles.goalRowTitle} {...projectMenu(project)} onClick={() => work.openProject(project.id)}>
                   <WorkIcon name="project" width="20" height="20" /><span>{project.name}</span>
                 </button>
                 {progress.total > 0 && <WorkProgress completion={progress} scope="project" />}
@@ -280,6 +283,7 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
   const visible = !!editor && work.panel === 'goals' && (!work.goalId || editor.id === work.goalId) && !work.importing;
   const creating = !editor?.id;
   const title = creating ? '新建目标' : '编辑目标';
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => {
@@ -294,7 +298,8 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editor || busy) return;
+    if (!editor || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError('');
     try {
@@ -303,6 +308,7 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };

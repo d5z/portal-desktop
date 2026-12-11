@@ -1,6 +1,9 @@
 import type { SceneTask, WorkSnapshot } from './types';
 import { workTitleFromMessage, type WorkItem, type WorkResult, type WorkStage } from './work';
 
+// Portal reserves this session name before Work receives the executor's task ID.
+export const workLaunchSession = /^work-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export const workSessionStages: Record<SceneTask['status'], WorkStage> = {
   queued: 'todo', running: 'in_progress', unknown: 'in_progress', done: 'done', cancelled: 'cancelled',
   failed: 'blocked', interrupted: 'blocked', budget_exhausted: 'blocked', timeout: 'blocked',
@@ -28,8 +31,7 @@ export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProje
     const native = includeNativeSessions && thread.id.startsWith('agent_');
     if ((!native && !thread.id.startsWith('sub_')) || thread.tasks.some(task => hidden.has(task.id))) continue;
     const root = thread.tasks.find(task => task.id === thread.id)!;
-    // Portal reserves work-<launch UUID> for the Work API, including launches awaiting a receipt.
-    if (!native && (!root.sceneId || /^work-[0-9a-f-]{36}$/i.test(root.session || ''))) continue;
+    if (!native && (!root.sceneId || workLaunchSession.test(root.session || ''))) continue;
     const latest = thread.tasks.at(-1)!;
     const description = root.userMessage || root.brief || '';
     directTasks.push({ id: root.id, title: workTitleFromMessage(description) || (native ? '未命名会话' : '子智能体任务'), description,

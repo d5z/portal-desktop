@@ -12,7 +12,7 @@ import { WorkCompletion, WorkStageMark } from './work-stage-mark';
 import styles from './work-task-row.module.scss';
 
 export type WorkTaskMenuAction = { label: string; icon: WorkIconName; run: () => void };
-export type WorkTaskMenu = (item: WorkItem, actions?: WorkTaskMenuAction[]) => WorkTaskMenuProps;
+export type WorkTaskMenu = (item: WorkItem, actions?: WorkTaskMenuAction[], preview?: () => void) => WorkTaskMenuProps;
 export type WorkTaskMenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
 
 export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map(value => ({
@@ -20,9 +20,10 @@ export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map(val
 }));
 const rowStageChoices = workStageChoices.filter(choice => choice.value !== 'done');
 
-export function WorkTaskRow({ item, work, menu, open, attention, run, showStage = true, display, columns, projectName, parentTitle, childProgress, showChildren, active, children, reportError, card, subtask, dragHandle, parentDrop, dropEdge, dragging, dropHandlers }: {
+export function WorkTaskRow({ item, work, menu, open, attention, run, showStage = true, display, columns, projectName, parentTitle, childProgress, showChildren, active, children, reportError, card, subtask, dragHandle, parentDrop, dropEdge, dragging, dropHandlers, selectionSlot, selecting, checked, onCheck, nested }: {
   item: WorkItem; work: WorkModel; menu: WorkTaskMenuProps; open: () => void;
   attention?: WorkAttentionEntry; run?: SceneTask; showStage?: boolean; display?: TaskDisplay;
+  selectionSlot?: boolean; selecting?: boolean; checked?: boolean; onCheck?: () => void; nested?: number;
   parentTitle?: string; projectName?: string; columns?: TaskPropertyColumns; children?: ReactNode; reportError: (error: unknown) => void;
   childProgress?: ReturnType<typeof workCompletion>; showChildren?: boolean; active?: boolean;
   card?: boolean; subtask?: boolean; dragHandle?: ReactNode; parentDrop?: ReactNode; dropEdge?: 'before' | 'after'; dragging?: boolean;
@@ -86,9 +87,9 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
   const priorityColumn = !!display && showTaskField(display, 'priority', false);
   const properties = <WorkTaskProperties compact item={item} work={work} display={display} columns={columns}
     projectName={projectName} parentTitle={parentTitle} layout={card ? undefined : 'row'} className={styles.properties}
-    leading={metadata} trailing={!card && showChildren && !!childProgress?.total &&
+    leading={metadata} trailing={!card && showChildren && !!childProgress?.denominator &&
       <span className={styles.childProgress} title={childProgress.label} aria-label={childProgress.label} role="img">
-        {childProgress.completed}/{childProgress.total}
+        {childProgress.completed}/{childProgress.denominator}
       </span>} />;
   const state = <span className={styles.state}>
     {canSetStage && !canComplete ? stagePicker : editable ? <WorkCompletion stage={item.stage} className={styles.completion}
@@ -101,10 +102,13 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
   </span>;
   return <li data-task-stage={item.stage} className={styles.entry} data-card={card || undefined} data-collection={!!columns || undefined}
     data-subtask={subtask || undefined} data-active={active || undefined}
-    data-col-priority={priorityColumn || undefined}
+    data-col-priority={priorityColumn || undefined} data-selection-slot={selectionSlot || undefined}
+    data-selecting={selecting || undefined} data-task-depth={nested || undefined}
     data-reorder={dropEdge} data-dragging={dragging || undefined} {...dropHandlers}>
     <div className={styles.row}>
       {dragHandle}
+      {selecting && <input className={styles.selection} type="checkbox" aria-label={`选择「${item.title}」`}
+        checked={!!checked} disabled={!onCheck} onChange={onCheck} />}
       {state}
       <button ref={titleButton} id={titleId} type="button" className={styles.title} data-work-item={item.id} aria-current={active || undefined}
         data-warm-tooltip={item.title} data-warm-tooltip-overflow=""

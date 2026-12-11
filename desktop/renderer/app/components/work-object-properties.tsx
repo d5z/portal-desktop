@@ -4,11 +4,12 @@ import { validTownIdentity } from '../../../shared/town-identity';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workPriorities, type WorkAssignee, type WorkGoal, type WorkItem } from '../../../shared/work';
 import { readWorkContacts, type WorkModel } from '../models/work';
-import { goalStateLabel, taskGoalLinks } from '../models/work-goal-view';
+import { goalStateLabel } from '../models/work-goal-view';
 import { canSetTaskParent, showTaskField, type TaskDisplay } from '../models/work-task-view';
 import { WorkChoiceList, type WorkChoice } from './work-picker';
 import { PropertyButtons, WorkDateProperty, WorkProperties, WorkPropertySelect, type PropertyActions, type WorkProperty } from './work-properties';
 import styles from './work-properties.module.scss';
+import { WorkPriorityMark } from './work-stage-mark';
 
 const priorities = Object.entries(workPriorities).map(([value, label]) => ({ value, label: value === 'none' ? '无优先级' : label }));
 const goalStates = Object.entries(goalStateLabel).map(([value, label]) => ({ value, label }));
@@ -27,9 +28,10 @@ function relationChoices(choices: WorkChoice[], icon: WorkIconName) {
 
 export type TaskPropertyColumns = { project: boolean; parent: boolean };
 
-export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, leading, trailing, className, layout }: {
+export function WorkTaskProperties({ item, work, display, compact = false, columns, projectName, parentTitle, leading, trailing, className, layout, editRequest }: {
   item: WorkItem; work: WorkModel; display?: TaskDisplay; compact?: boolean; projectName?: string; parentTitle?: string;
   columns?: TaskPropertyColumns; layout?: 'row' | 'facts'; leading?: ReactNode; trailing?: ReactNode; className?: string;
+  editRequest?: { field: 'goals' | 'assignee' };
 }) {
   const editable = item.id.startsWith('work_');
   const shown = (field: 'priority' | 'labels' | 'dueDate' | 'assignee') => !compact || !!(display && showTaskField(display, field, false));
@@ -40,7 +42,7 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
   const parent = parentTitle || (item.parentId ? items.find(row => row.id === item.parentId)?.title || '未同步父任务' : undefined);
   const fields: WorkProperty[] = [];
 
-  if (shown('priority')) fields.push({ id: 'priority', label: '优先级', icon: 'priority', popoverWidth: 168, value: item.priority === 'none' ? undefined : workPriorities[item.priority] + '优先级',
+  if (shown('priority')) fields.push({ id: 'priority', label: '优先级', icon: 'priority', marker: <WorkPriorityMark priority={item.priority} />, popoverWidth: 168, value: item.priority === 'none' ? undefined : workPriorities[item.priority] + '优先级',
     placeholder: layout === 'row' ? '设置优先级' : undefined,
     editor: actions => <WorkPropertySelect label="优先级" choices={priorities} value={item.priority} actions={actions}
       onSave={value => work.updateTaskFields(item, { priority: value as WorkItem['priority'] })} /> });
@@ -62,17 +64,20 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
           ...candidates.map(row => ({ value: row.id, label: row.title, detail: byId.get(row.parentId)?.title }))], 'task')}
         value={item.parentId} actions={actions} onSave={parentId => work.updateTaskFields(item, { parentId })} />;
     } });
-  if (!compact) {
-    const linked = work.goals.filter(goal => taskGoalLinks(item).includes(goal.id));
-    if (linked.length) fields.push({ id: 'goals', label: '支持目标', icon: 'goal',
-      value: linked[0].title, count: linked.length - 1, hint: linked.map(goal => goal.title).join('、') });
+  if (!compact && work.goals.length) {
+    const linked = work.goals.filter(goal => item.goalIds?.includes(goal.id));
+    fields.push({ id: 'goals', label: '支持目标', icon: 'goal',
+      value: linked[0]?.title, count: Math.max(0, linked.length - 1), hint: linked.map(goal => goal.title).join('、'),
+      editor: actions => <TaskGoalChoices work={work} itemId={item.id} actions={actions} /> });
   }
   if (shown('dueDate')) {
     const date = item.dueDate;
     const overdue = !!date && item.stage !== 'done' && item.stage !== 'cancelled'
       && new Date(date + 'T23:59:59.999').getTime() < Date.now();
     fields.push({ id: 'dueDate', label: dueDateLabel,
-      icon: 'priority', popoverWidth: 284, overdue,
+      icon: 'deadline', popoverWidth: 284, overdue,
+      marker: <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 14V3h8.5l-2 2.7 2 2.8H3.5" /></svg>,
       displayValue: layout === 'row' && date ? date.slice(5).replace('-', '/') : layout === 'facts' ? date : undefined,
       value: date ? (compact ? '' : dueDateLabel + ' ') + date + (overdue && !columns ? ' · 逾期' : '') : undefined,
       hint: overdue && columns ? date + ' · 逾期' : undefined,
@@ -86,7 +91,7 @@ export function WorkTaskProperties({ item, work, display, compact = false, colum
     editor: actions => <TaskAssigneeChoices item={item} work={work} actions={actions} /> });
 
   return <WorkProperties label="任务属性" className={className} fields={editable ? fields : fields.map(field => ({ ...field, editor: undefined }))}
-    compact={compact} layout={layout} leading={leading} trailing={trailing} />;
+    compact={compact} layout={layout} leading={leading} trailing={trailing} editRequest={editRequest} />;
 }
 
 function TaskLabelChoices({ item, work, actions }: { item: WorkItem; work: WorkModel; actions: PropertyActions }) {
@@ -138,6 +143,18 @@ function TaskAssigneeChoices({ item, work, actions }: { item: WorkItem; work: Wo
   </form>;
 }
 
+function TaskGoalChoices({ work, itemId, actions }: { work: WorkModel; itemId: string; actions: PropertyActions }) {
+  const current = work.snapshot?.items?.find(item => item.id === itemId)?.goalIds || [];
+  const options = relationChoices(work.goals.map(goal => ({
+    value: goal.id, label: goal.title, action: current.includes(goal.id) ? '解除关联' : '关联',
+  })), 'goal');
+  return <>
+    <WorkChoiceList label="支持目标" options={options} searchLabel="搜索目标" multiple selected={current}
+      busy={actions.busy} onSelect={goalId => actions.save(() => work.linkTaskGoal(itemId, goalId, !current.includes(goalId)), true)} />
+    <div className={styles.actions}><button type="button" disabled={actions.busy} onClick={actions.cancel}>完成</button></div>
+  </>;
+}
+
 export function WorkProjectProperties({ project, work, facts }: { project: WorkProject; work: WorkModel; facts?: boolean }) {
   const goal = work.goals.find(row => row.id === project.goalId);
   return <WorkProperties label="项目属性" layout={facts ? 'facts' : undefined} className={styles.objectStrip} fields={work.goals.length || project.goalId ? [{
@@ -147,11 +164,25 @@ export function WorkProjectProperties({ project, work, facts }: { project: WorkP
 
 export function WorkGoalProperties({ goal, work }: { goal: WorkGoal; work: WorkModel }) {
   const items = work.snapshot?.items || [];
-  const linked = items.filter(item => taskGoalLinks(item).includes(goal.id));
+  const linked = items.filter(item => item.goalIds?.includes(goal.id));
   return <WorkProperties label="目标属性" fields={[
     { id: 'status', label: '目标状态', icon: goal.status === 'done' ? 'check' : 'task', value: goalStateLabel[goal.status],
       editor: actions => <WorkPropertySelect label="目标状态" choices={goalStates} value={goal.status} actions={actions}
         onSave={status => work.saveGoal(goal.id, { status: status as WorkGoal['status'] }, goal.version)} /> },
-    ...(linked.length ? [{ id: 'tasks', label: '直接支持的任务', icon: 'task' as const, value: `直接关联 ${linked.length} 项` }] : []),
+    { id: 'tasks', label: '直接支持的任务', icon: 'task', value: linked.length ? `直接关联 ${linked.length} 项` : undefined,
+      editor: actions => <GoalTaskChoices goalId={goal.id} work={work} actions={actions} /> },
   ]} />;
+}
+
+function GoalTaskChoices({ goalId, work, actions }: { goalId: string; work: WorkModel; actions: PropertyActions }) {
+  const projects = new Map(work.projects.map(project => [project.id, project.name]));
+  const items = work.snapshot?.items || [];
+  const linked = items.filter(item => item.goalIds?.includes(goalId)).map(item => item.id);
+  const options = relationChoices(items.map(item => ({ value: item.id, label: item.title, detail: projects.get(item.projectId) || '无项目',
+    action: linked.includes(item.id) ? '解除关联' : '关联' })), 'task');
+  return <>
+    <WorkChoiceList label="直接支持的任务" options={options} searchLabel="搜索任务" multiple selected={linked} busy={actions.busy}
+      onSelect={itemId => actions.save(() => work.linkTaskGoal(itemId, goalId, !linked.includes(itemId)), true)} />
+    <div className={styles.actions}><button type="button" disabled={actions.busy} onClick={actions.cancel}>完成</button></div>
+  </>;
 }
