@@ -30,7 +30,7 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   await page.evaluate(() => window.workApp.closePlace());
   await page.locator('iframe.plugin-frame').waitFor({ state: 'detached' });
 
-  const source = '/work 准备事项接管验收';
+  const source = '/work /doc 准备事项接管验收';
   let item;
   bookModel.respond = async request => {
     const sourceRef = /事项消息标识 ([0-9a-f-]{36})/.exec(request)?.[1];

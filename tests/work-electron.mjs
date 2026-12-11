@@ -73,7 +73,7 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200, {'Content-Type':'text/event-stream'});
       res.end('event: content_block_delta\ndata: '+JSON.stringify({scene_id,delta:{text:reply}})+'\n\nevent: message_stop\ndata: '+JSON.stringify({scene_id})+'\n\n');
     } catch (error) {
-      if (chatCollaboration) console.error(error);
+      if (chatCollaboration || workTakeover) console.error(error);
       res.writeHead(500); res.end(error.message);
     }
     return;
@@ -165,7 +165,7 @@ const server=createServer(async(req,res)=>{
       res.end('original dispatch accepted, receipt timed out');
       return;
     }
-    if (workDefaultDirectory && input.brief.startsWith('Electron 独立任务')) {
+    if (workDefaultDirectory && input.brief.startsWith('任务：Electron 独立任务')) {
       const task={id:'sub_default_task',sceneId:input.scene_id,workdir:input.workdir,brief:input.brief,createdAt:Date.now(),status:'running'};
       tasks.push(task);details[task.id]={taskId:task.id,steps:[]};
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify({task_id:task.id,status:'running'}));return;
@@ -482,7 +482,10 @@ workTest: try {
     const chat = page.locator('#chat-view');
     if (await split.getAttribute('aria-expanded') === 'true') await split.click();
     await chat.waitFor({ state: 'hidden' });
-    if (await sidebarToggle.getAttribute('aria-expanded') !== 'true') await sidebarToggle.click();
+    await page.locator('[data-things-surface] > [data-compact="false"]').waitFor();
+    if (await sidebarToggle.getAttribute('aria-expanded') !== 'true') {
+      await page.getByRole('button', { name: '展开事项侧栏', exact: true }).click();
+    }
     await sidebar.getByRole('button', { name: '全部任务', exact: true }).click();
     await page.locator('#view-title').getByText('全部任务', { exact: true }).waitFor();
     const surfaces = () => page.evaluate(() => {
@@ -508,10 +511,10 @@ workTest: try {
       assert.equal(surface.borderRadius, '0px');
     }
     await captureFrame('things-transparent-sidebar-light');
+    await page.getByRole('button', { name: '收起事项侧栏', exact: true }).click();
+    await sidebar.waitFor({ state: 'hidden' });
     await split.click();
     await chat.waitFor();
-    if (await sidebarToggle.getAttribute('aria-expanded') === 'true') await sidebarToggle.click();
-    await sidebar.waitFor({ state: 'hidden' });
     await page.mouse.move(34, 820);
     for (const theme of ['light', 'dark']) {
       await page.evaluate(theme => window.workApp.setTheme(theme), theme);
@@ -528,6 +531,7 @@ workTest: try {
     const chatBounds = await chat.boundingBox();
     assert.equal(resize.x + resize.width / 2, chatBounds.x + chatBounds.width + 4);
     await page.setViewportSize({ width: 1024, height: 820 });
+    await page.locator('[data-things-surface] > [data-compact="true"]').waitFor();
     await sidebarToggle.click();
     await sidebar.waitFor();
     assert.notEqual((await surfaces()).navigation.backgroundColor, 'rgba(0, 0, 0, 0)', 'the compact overlay covers the underlying task text');
@@ -1296,9 +1300,10 @@ workTest: try {
     if (!await nativeNav.isVisible()) await page.getByRole('button',{name:'展开事项侧栏',exact:true}).click();
     const pendingEntry = nativeNav.getByRole('button',{name:'待你处理',exact:true});
     assert.equal(await pendingEntry.getAttribute('aria-description'),'1 项待处理');
-    const progress = nativeGoals.getByRole('listitem').filter({hasText:'社区资料整理'}).getByRole('progressbar');
-    const goalProgress = await progress.evaluate(node => [Number(node.getAttribute('aria-valuenow')), Number(node.getAttribute('aria-valuemax'))]);
-    assert.deepEqual(goalProgress,[1,2]);
+    const goalStatus = nativeGoals.getByRole('button',{name:'修改「社区资料整理」状态',exact:true});
+    const goalProgressLabel = '1 / 2 项已完成 · 1 项已取消';
+    assert.equal(await goalStatus.getAttribute('aria-description'),'未完成 · ' + goalProgressLabel);
+    assert.equal(await goalStatus.locator('circle[pathLength]').getAttribute('stroke-dashoffset'),'0.5');
     await openNativeView('全部任务');
     const nativeTasks = page.getByRole('region',{name:'任务列表',exact:true});
     const display = page.getByRole('dialog',{name:'显示设置',exact:true});
@@ -1321,7 +1326,7 @@ workTest: try {
     await nativeAttention.getByText('选择目录版式',{exact:true}).first().waitFor();
     const nativeAttentionIds = await nativeAttention.locator('[data-work-item]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workItem));
     await openNativeView('成果');
-    const nativeResult = page.getByRole('button',{name:/生成目录提纲/});
+    const nativeResult = page.getByRole('button',{name:'生成目录提纲',exact:true});
     await nativeResult.waitFor();
 
     const messages = [];
@@ -1341,8 +1346,8 @@ workTest: try {
     const entry = id => plugin.locator(`[data-entry="${id}"]`);
     await nav.locator('[data-page="attention"][aria-description="1 项待处理"]').waitFor();
     await entry(goal.id).locator('summary').click();
-    assert.deepEqual(await entry(goal.id).getByRole('progressbar').evaluate(node=>[node.value,node.max]),goalProgress);
-    await entry(goal.id).getByText('进行中 · 1 / 2 项已完成 · 1 项已取消', { exact: true }).waitFor();
+    assert.deepEqual(await entry(goal.id).getByRole('progressbar').evaluate(node=>[node.value,node.max]),[1,2]);
+    await entry(goal.id).getByText('进行中 · ' + goalProgressLabel, { exact: true }).waitFor();
     await callWork('update-goal',{goal_id:goal.id,title:'社区资料整理新版'});
     await entry(goal.id).getByText('社区资料整理新版',{exact:true}).waitFor();
     assert.equal(await entry(goal.id).locator('details').getAttribute('open'),'');

@@ -166,10 +166,11 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.equal(awakened.wakeup.status, 'started');
   assert.equal(awakened.runIds.length, 1);
   const actual = received.filter(row => row.path === '/api/subagent/tasks' && row.method === 'POST').map(row => JSON.parse(row.body));
-  assert.deepEqual(actual.map(row => row.brief.split('\n')[0]), [primaryTitle, primaryTitle, followerTitle]);
+  assert.deepEqual(actual.map(row => row.brief.split('\n')[0]), [primaryTitle, primaryTitle, followerTitle].map(title => '任务：' + title));
   assert(actual.every(row => row.workdir === projectDirectory && row.scene_id === 'scene-main'));
   assert(actual[1].brief.includes('增加紧急联系人'));
-  assert(actual[2].brief.includes('活动清单第二版') && actual[2].brief.includes(instruction));
+  const acceptedFile = (await currentTask(primary.id)).executions.find(run => run.resultId === secondRun).files[0];
+  assert(actual[2].brief.includes(acceptedFile.path) && actual[2].brief.includes(instruction));
   assert.deepEqual(Object.keys(actual[2]).sort(), ['brief', 'scene_id', 'workdir']);
 
   const followerRun = awakened.runIds[0];
@@ -182,8 +183,8 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.equal(await composer.count(), 0);
   assert(!network.some(row => row.url === runResource));
   const openConversation = async () => {
-    await page.getByRole('button', { name: '更多事项操作' }).click();
-    await page.getByRole('button', { name: '打开执行对话' }).click();
+    await page.getByRole('button', { name: '任务操作', exact: true }).click();
+    await page.getByRole('menuitem', { name: '打开执行对话', exact: true }).click();
   };
   await page.setViewportSize({ width: 390, height: 740 });
   await page.screenshot({ path: path.join(output, 'work-task-details-narrow.png'), animations: 'disabled' });
