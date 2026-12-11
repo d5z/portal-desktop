@@ -6,6 +6,7 @@ import type { AppModel } from '../models/app';
 const devConfirmations = new WeakMap<AppModel, Map<string, NonNullable<ChatConnectorCardState['toolBinding']>>>();
 
 const iconCatalogs = new WeakMap<AppModel, { scope: string; entries: Promise<ChatConnectorIconEntry[]> }>();
+const pendingCardReads = new WeakMap<AppModel, Map<string, Promise<unknown>>>();
 
 export async function chatConnectorIcons(app: AppModel): Promise<ChatConnectorIconEntry[]> {
   const home = app.api.home;
@@ -49,7 +50,16 @@ async function chatConnectorHome(app: AppModel, current: () => boolean) {
   if (!context.account || !current() || (homeChat
     ? context.account !== home.accountId || context.session !== home.sessionVersion
     : context.endpoint !== settings?.endpoint)) return null;
-  const get = <T>(path: string) => resources.request<T>(context, '/v1/me/' + path);
+  const reads = pendingCardReads.get(app) ?? new Map<string, Promise<unknown>>();
+  pendingCardReads.set(app, reads);
+  const get = <T>(path: string): Promise<T> => {
+    const key = JSON.stringify([context.account, context.session, context.endpoint, path]);
+    const pending = reads.get(key);
+    if (pending) return pending as Promise<T>;
+    const request = resources.request<T>(context, '/v1/me/' + path).finally(() => reads.delete(key));
+    reads.set(key, request);
+    return request;
+  };
   const heart = await get<HomeHeart>('heart');
   const matchingBeing = homeChat
     ? heart.configured && !heart.conflicted && !!home.chatBeingId
@@ -115,6 +125,11 @@ async function resolveChatConnectorAction(
   }
 
   const lookup = action.kind === 'dev_feishu_tool_lookup' ? action : undefined;
+  const staleCard = () => lookup ? null : {
+    name: action.kind === 'connector_tool_enablement' ? action.export : '工具权限',
+    description: '',
+    status: Date.parse(action.expires_at) <= Date.now() ? 'expired' as const : 'changed' as const,
+  };
   const confirmations = lookup ? devConfirmations.get(app) ?? new Map() : undefined;
   const confirmationKey = lookup ? JSON.stringify([context.account, context.session, context.endpoint, lookup.request_id]) : '';
   if (lookup && confirmations) {
@@ -129,7 +144,7 @@ async function resolveChatConnectorAction(
     get<HomeConnectorBeingAccess>(root + '/being-access'),
     get<HomeConnectorTool[]>(root + '/connector-tools'),
   ]);
-  if (installation.status !== 'ready' || installation.desired_state !== 'enabled' || !beingAccess.enabled) return null;
+  if (installation.status !== 'ready' || installation.desired_state !== 'enabled' || !beingAccess.enabled) return staleCard();
   const authorized = tools.filter(item => item.account_authorized);
   let tool: HomeConnectorTool | undefined;
   if (action.kind === 'connector_tool_enablement_ref') {
@@ -147,11 +162,11 @@ async function resolveChatConnectorAction(
       (!action.component_id || (item.component_id === action.component_id && item.connection_id === action.connection_id)));
     if (matches.length === 1 && matches[0].account_authorized && !matches[0].enabled) tool = matches[0];
   } else {
-    if (beingAccess.being_profile_id !== action.being_profile_id) return null;
+    if (beingAccess.being_profile_id !== action.being_profile_id) return staleCard();
     tool = authorized.find(item => item.component_id === action.component_id && item.connection_id === action.connection_id &&
       item.export === action.export && item.contract_digest === action.contract_digest);
   }
-  if (!tool) return null;
+  if (!tool) return staleCard();
   const releaseId = encodeURIComponent(installation.root_release_id);
   const [connector, listing] = await Promise.all([
     get<HomeConnectorDetail>('kit-releases/' + releaseId + '/connector'),
@@ -162,7 +177,7 @@ async function resolveChatConnectorAction(
   const catalogEntry = (await chatConnectorIcons(app).catch(() => [])).find(entry => entry.releaseId === installation.root_release_id);
   const iconURL = catalogEntry?.iconURL ?? (icon ? resolveHomeResource(icon).href : undefined);
   const account = connector.accounts.find(item => item.id === tool.connection_id);
-  if (!account?.usable || account.grant_revoked || !account.installation_ids.includes(action.installation_id)) return null;
+  if (!account?.usable || account.grant_revoked || !account.installation_ids.includes(action.installation_id)) return staleCard();
 
   if (lookup && confirmations) {
     if (!appInfo?.account_providers.includes('feishu') || account.auth_type !== 'oauth2' ||

@@ -164,11 +164,17 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
       if (request === sequence.current) {
         setResults(previous => {
           const next = new Map(previous);
-          for (const [key, { result, lookup }] of resolved) next.set(key, {
-            card: result ?? (result === undefined || !isConnection && !lookup ? previous.get(key)?.card : undefined),
-            failed: lookup ? result === undefined && !!previous.get(key)?.card
-              : result === undefined || (!isConnection && result === null),
-          });
+          for (const [key, { result, lookup }] of resolved) {
+            const prior = previous.get(key)?.card;
+            const stale = result && !result.toolBinding && (result.status === 'changed' || result.status === 'expired');
+            const saved = stale && !prior ? entries.find(entry => entry.key === key)?.savedRecord : undefined;
+            next.set(key, {
+              card: stale && (prior || saved) ? { description: '', ...(prior ?? saved), status: result.status, toolBinding: undefined }
+                : result ?? (result === undefined || !isConnection && !lookup ? prior : undefined),
+              failed: lookup ? result === undefined && !!prior
+                : result === undefined || (!isConnection && result === null),
+            });
+          }
           return next;
         });
         pending.current = false;
@@ -220,7 +226,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
       ready: isConnection ? '已连接。可在对话中说「继续」。' : isReauthorization ? '已重新授权。请核对原操作结果后再试。' : '工具已开启。',
       unavailable: '工具已开启，当前暂不可调用。',
       expired: isReauthorization ? '重新授权请求已过期，请在对话中重新发起。' : '开启请求已过期，请在对话中重新发起。',
-      changed: '工具配置已变化。请在对话中重新发起请求。',
+      changed: '当前工具或账号状态与开启请求不匹配，请在对话中重新发起。',
     }[card.status];
   };
   const meta = (card?: ChatConnectorCardState) => card && [card.appName, card.accountName].filter(Boolean).join(' · ') || undefined;
@@ -234,7 +240,8 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
     : mixedScopes ? '这些工具属于不同的应用安装或账号，请按账号分别发起开启请求。'
     : failed ? '部分权限暂时无法核验。'
     : allReady ? '权限已全部开启。'
-    : cards.some(item => ['expired', 'changed', 'unavailable'].includes(item.card?.status ?? ''))
+    : cards.some(item => item.card?.status === 'changed') ? '部分开启请求已失效，请在对话中重新发起。'
+    : cards.some(item => ['expired', 'unavailable'].includes(item.card?.status ?? ''))
       ? '部分权限暂不可用，请展开查看详情。'
       : available.some(item => item.card?.writes) ? '包含可修改第三方数据的权限' : undefined;
   const name = appName || (grouped ? '应用权限' : first.card?.name ?? first.fallback);
