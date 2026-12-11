@@ -107,9 +107,9 @@ const workCliGroups = {
   run: { description: '查看可用执行器，在任务上派发、续跑及读取运行日志。', actions: {
     executors: ['agents', '读取可用执行器、连接状态、执行权限和能力。派发前用它选择可用主执行器和备用执行器。'],
     start: ['run --input', '派发已有任务。任务已有要求会自动传入；补充 instruction 只写要做什么、交付什么、怎么验收。独立任务和无目录项目使用系统分配的工作目录。返回启动回执；超时或仅返回 starting 时用 run.status 核对。用相同 request_id 重试同一次派发。',
-      { input: { item_id: 'work_…', executor: 'codex', fallback_executor: 'internal', request_id: 'first-run' } }],
+      { input: { item_id: 'work_…', scene_id: '<当前场景 ID>', executor: 'codex', fallback_executor: 'internal', request_id: 'first-run' } }],
     parallel: ['run-parallel --input', '在父事项下并行派发已有的独立子任务，每项 instruction 只补充该项的工作、交付和验收要求。用 run.group 核对各项状态和交付；同一 request_id 和原参数可安全重试。',
-      { input: { item_id: 'work_parent', request_id: 'parallel-review', runs: [{ item_id: 'work_child_a', executor: 'codex' }, { item_id: 'work_child_b', executor: 'agv' }] } }],
+      { input: { item_id: 'work_parent', scene_id: '<当前场景 ID>', request_id: 'parallel-review', runs: [{ item_id: 'work_child_a', executor: 'codex' }, { item_id: 'work_child_b', executor: 'agv' }] } }],
     group: ['read-run-group --input', '读取一组并行派发的会话、交付和待处理问题。可用 wait_ms 短暂等待；只有各子任务完成才能汇总交付。',
       { input: { item_id: 'work_parent', request_id: 'parallel-review', wait_ms: '3000' } }],
     'resume-group': ['resume-run-group --input', '用原父事项和 request_id 继续尚未派发的子任务。'],
