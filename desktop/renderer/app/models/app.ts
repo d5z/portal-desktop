@@ -560,7 +560,7 @@ export class AppModel extends Store {
   };
   applySnapshot(next: Snapshot, reload = false) {
     const hasToken = !this.homeOnly && next.settings.hasToken;
-    if (this.homeOnly) next = { ...next, settings: { ...next.settings, endpoint: '', being: '' },
+    if (this.homeOnly) next = { ...next, settings: { ...next.settings, endpoint: '', being: '', hasToken },
       portal: { phase: 'stopped', message: '', logs: [] }, background: undefined, chatScene: undefined, chatSessions: [] };
     const homeScope = this.homeChatScope;
     this.work.configure(next.settings.endpoint);
@@ -958,14 +958,14 @@ export class AppModel extends Store {
   };
   async sharePortalLogs() {
     if (this.logsLoading) return;
-    if (!this.hasToken || !this.chatSource) {
+    const endpoint = this.snapshot?.settings.endpoint, source = this.chatSource;
+    if (!endpoint || !source || !this.hasToken) {
       this.toast("请先连接 Being，再一起看 Portal 日志。");
       return;
     }
     this.logsLoading = true;
     const request = this.logsRequest = crypto.randomUUID();
     this.changed();
-    const endpoint = this.snapshot.settings.endpoint, source = this.chatSource;
     const fromSettings = this.settingsRoute === "portal";
     try {
       const logs = await this.api.portalLogReference();
