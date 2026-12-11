@@ -202,7 +202,9 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   assert.equal((await read(child.id)).parentId, '');
   assert.equal((await read(child.id)).projectId, project.id);
   assert.equal((await read(leaf.id)).parentId, child.id);
-  const standalone = await request('items', 'POST', { title: '核对未归档的活动物料' });
+  await page.setViewportSize({ width: 720, height: 640 });
+  const standalone = await request('items', 'POST', { title: '核对未归档的活动物料',
+    description: Array.from({ length: 24 }, (_, i) => '活动物料交接记录 ' + (i + 1)).join('\n\n') });
   const nested = await request('items', 'POST', { title: '记录剩余物料', parentId: standalone.id });
   await refresh();
   await page.evaluate(() => window.workApp.work.selectProject('unassigned'));
@@ -211,6 +213,12 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await page.getByRole('menuitem', { name: '分配到项目', exact: true }).click();
   const picker = page.getByRole('dialog', { name: '所属项目', exact: true });
   await picker.getByRole('combobox', { name: '搜索项目' }).fill(project.name);
+  assert(await detail.getByRole('button', { name: '添加属性', exact: true }).evaluate(el => el.getBoundingClientRect().top >= innerHeight),
+    'Long task details put the project picker trigger below the viewport');
+  assert(await picker.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  }), 'The project picker must stay on screen when opened from the task menu');
   await picker.getByRole('option').filter({ hasText: project.name }).click();
   const [assigned] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/work/items/' + standalone.id) && response.request().method() === 'PATCH'),

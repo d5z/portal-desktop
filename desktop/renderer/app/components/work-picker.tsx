@@ -34,8 +34,10 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
     panel.style.setProperty('--work-popover-available', (bottom - anchorTop) + 'px');
     return;
   }
-  const above = rect.top - Math.max(0, bounds?.top ?? 0) - 14;
-  const below = Math.min(innerHeight, bounds?.bottom ?? innerHeight) - rect.bottom - 14;
+  const upperEdge = Math.min(rect.top - 6, bottom);
+  const lowerEdge = Math.max(rect.bottom + 6, top);
+  const above = upperEdge - top;
+  const below = bottom - lowerEdge;
   const opensAbove = below < above;
   panel.dataset.side = opensAbove ? 'top' : 'bottom';
   panel.style.setProperty('--work-popover-start', `${left}px`);
@@ -43,7 +45,7 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
   panel.style.setProperty('--work-popover-trigger-start', `${rect.left}px`);
   panel.style.setProperty('--work-popover-trigger-end', `${rect.right}px`);
   panel.style.setProperty('--work-popover-trigger-center', `${rect.left + rect.width / 2}px`);
-  panel.style.setProperty('--work-popover-edge', `${opensAbove ? innerHeight - rect.top + 6 : rect.bottom + 6}px`);
+  panel.style.setProperty('--work-popover-edge', `${opensAbove ? innerHeight - upperEdge : lowerEdge}px`);
   panel.style.setProperty('--work-popover-available', `${Math.max(0, opensAbove ? above : below)}px`);
 }
 
