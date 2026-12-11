@@ -79,14 +79,14 @@ export async function readSubagentConfig(directory: string, settings: Settings):
 }
 
 /** Desktop owns both modes; the engine reloads the selected model before each task. */
-export async function saveSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, defaultThinking?: DefaultThinking): Promise<string> {
-  return (await writeSubagentPreferences(directory, settings, custom, connection, request, false, defaultThinking)).configPath;
+export async function saveSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, defaultThinking?: DefaultThinking, freshConfig = false): Promise<string> {
+  return (await writeSubagentPreferences(directory, settings, custom, connection, request, false, defaultThinking, freshConfig)).configPath;
 }
 
-async function writeSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, onlyIfChanged = false, defaultThinking?: DefaultThinking) {
+async function writeSubagentPreferences(directory: string, settings: Settings, custom?: SubagentSetup, connection?: Connection, request: typeof fetch = fetch, onlyIfChanged = false, defaultThinking?: DefaultThinking, freshConfig = false) {
   const config = defaultConfigPath(directory, settings);
   let contents: string;
-  try { contents = await readFile(config, 'utf8'); }
+  try { contents = freshConfig ? portalConfig(settings) : await readFile(config, 'utf8'); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     contents = portalConfig(settings);

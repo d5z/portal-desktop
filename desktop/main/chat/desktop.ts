@@ -30,7 +30,7 @@ export async function createDesktopChat(options: {
   return {
     proxy, sessions: chatSessions, currentScene: currentPluginScene,
     registerSessions(handle: RegisterHandler, exclusive: Exclusive, notice: () => string | undefined, closePluginSessions: () => void) {
-      const snapshot = () => ({ settings: store.connectionAllowed ? store.settings : { ...store.settings, endpoint: '', being: '', hasToken: false },
+      const snapshot = () => ({ settings: store.snapshotSettings,
         portal: store.connectionAllowed ? portal.state : { phase: 'stopped' as const, message: '', logs: [] },
         background: store.connectionAllowed ? background.state : undefined,
         chatScene: store.connectionAllowed ? sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene) : undefined,

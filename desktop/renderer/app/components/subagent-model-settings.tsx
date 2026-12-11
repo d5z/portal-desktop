@@ -1,6 +1,6 @@
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkspaceDrawer } from '../../shared/components/workspace-drawer';
-import type { SettingsDetail } from '../../shared/components/settings-surface';
+import { SettingsItem, type SettingsDetail } from '../../shared/components/settings-surface';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import { ChatSettings } from '../../chat/components/settings';
@@ -100,7 +100,8 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
     }
   }, [busy, editing, target]);
 
-  const endpoint = app.snapshot?.settings.endpoint;
+  const canConfigureBeing = app.hasToken;
+  const endpoint = canConfigureBeing ? app.snapshot?.settings.endpoint : undefined;
   const beingModel = app.beingModel;
   const being = useMemo(() => {
     const state = new ChatState(beingModel);
@@ -113,7 +114,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         state.configStatus = '';
         state.changed();
         try {
-          if (!app.snapshot?.settings.hasToken) throw new Error('请先保存 Being 连接。');
+          if (!app.hasToken) throw new Error('当前连接无法配置 Being 模型。');
           const response = await beingModelRequest(endpoint, '/api/llm/config');
           const config = await readLlmResponse<LlmConfig>(response);
           if (!response.ok) throw new Error(config.error || '无法读取 Being 模型配置。');
@@ -131,7 +132,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
         ++revision;
         state.configLoading = false;
         try {
-          if (!app.snapshot?.settings.hasToken) throw new Error('请先保存 Being 连接。');
+          if (!app.hasToken) throw new Error('当前连接无法配置 Being 模型。');
           const response = await beingModelRequest(endpoint, '/api/llm/config', {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
           });
@@ -201,8 +202,18 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
           .map(([value, label]) => ({ value, label, disabled: busy, id: `${targetId}-${value}`, controls: `${targetId}-${value}-panel` }))}
         onChange={setTarget} />
       <div id={`${targetId}-Heart-panel`} role="tabpanel" aria-labelledby={`${targetId}-Heart`} hidden={target !== 'Heart'}>
-        <ChatSettings state={being.state} runtime={being.runtime} onDetailChange={target === 'Heart' ? onDetailChange : undefined}
-        open contentOnly target="Heart" staged={false} pending={false} close={close} onBusy={setBeingBusy} /></div>
+        {canConfigureBeing ? <ChatSettings state={being.state} runtime={being.runtime} onDetailChange={target === 'Heart' ? onDetailChange : undefined}
+        open contentOnly target="Heart" staged={false} pending={false} close={close} onBusy={setBeingBusy} /> :
+          <div className="settings-section-card">
+            <SettingsItem label="模型配置暂不可用"
+              description={app.beingConnected ? '当前连接可收发消息。更换模型需要 Being 的直连凭据。' : '连接 Being 后即可配置模型。'}>
+              {app.beingConnected && <button type="button" className="button" disabled={!!app.homeBusy}
+                onClick={() => void app.homeAction('retry-being')}>
+                {app.homeBusy === 'retry-being' ? '正在检查…' : '检查连接'}
+              </button>}
+            </SettingsItem>
+          </div>}
+      </div>
       <div id={`${targetId}-subagent-panel`} role="tabpanel" aria-labelledby={`${targetId}-subagent`} hidden={target !== 'subagent'}>
       <div className="settings-body llm-route-settings" aria-busy={applying}>
       {!editing ? <>

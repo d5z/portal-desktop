@@ -17,6 +17,10 @@ export class SettingsStore {
   get savedConnection() { return this.storedConnection; }
   get connection() { return this.connectionAllowed ? this.storedConnection : null; }
   set connection(value: Connection | null) { this.storedConnection = value; }
+  get snapshotSettings(): Settings {
+    const connection = this.connection;
+    return { ...this.settings, endpoint: connection?.endpoint ?? '', being: connection?.being ?? '', hasToken: !!connection };
+  }
   settings: Settings;
   constructor(private directory: string, private storage: SecretStorage, private binary: string) {
     this.settings = { endpoint: '', being: '', hasToken: false, workspace: path.join(os.homedir(), 'portal-desktop Workspace'),

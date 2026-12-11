@@ -85,7 +85,7 @@ export function useChatBridge(
   }, [app, frame, app.snapshot?.settings.endpoint, app.snapshot?.settings.portalConfigPath, app.snapshot?.portal.phase, app.snapshot?.portal.pid, app.chatSource, app.snapshot?.chatSessions?.map(scene => scene.scene_id).join('|')]);
   useEffect(() => {
     const sceneId = app.snapshot?.chatScene?.scene_id, endpoint = app.work.endpoint;
-    if (app.homeOnly || !app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
+    if (!app.hasToken || !app.chatSource || app.chatLoading || !sceneId || !endpoint) return;
     const revision = new URL(app.chatSource).searchParams.get('revision');
     let sequence = 0;
     const refresh = async () => {

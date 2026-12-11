@@ -523,7 +523,7 @@ export function BeingModelSettings({
                   ref={changeButton}
                   type="button"
                   className="llm-custom-link"
-                  disabled={disabled || (routeLoading && !routes.length)}
+                  disabled={disabled || (!routes.length && (routeLoading || !!routeError))}
                   onClick={showPicker}
                 >
                   更换
@@ -531,7 +531,7 @@ export function BeingModelSettings({
               </div>
               <h3 className="model-name">
                 {currentName ||
-                  (state.configLoading ? "正在读取模型…" : "尚未配置模型")}
+                  (state.configLoading ? "正在读取模型…" : state.configStatusClass === "error" ? "无法读取模型配置" : "尚未配置模型")}
               </h3>
               {activeModel && (
                 <div className="model-detail" title={activeModel}>

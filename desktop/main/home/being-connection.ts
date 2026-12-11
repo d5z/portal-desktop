@@ -46,13 +46,16 @@ export function installHomeBeingConnection(homeClient: HomeClient, home: HomeSer
       const same = active?.homeAccountId === account && active.endpoint === candidate.endpoint &&
         active.authMode === candidate.authMode && active.token === candidate.token && active.relaySecret === candidate.relaySecret;
       if (!same) {
-        if (store.savedConnection && (store.savedConnection.homeAccountId !== account ||
-          store.savedConnection.endpoint !== candidate.endpoint || !!active)) await clearConnection();
+        const previous = store.savedConnection;
+        const portalConfigPath = previous?.homeAccountId === account && previous?.endpoint === candidate.endpoint
+          ? store.settings.portalConfigPath : undefined;
+        if (previous && (previous.homeAccountId !== account ||
+          previous.endpoint !== candidate.endpoint || !!active)) await clearConnection();
         if (!current()) return;
         await verifyBeingConnection(candidate, options.fetch);
         if (!current()) return;
         store.directLoom = false;
-        await store.save({ ...store.settings, portalConfigPath: undefined }, true, candidate);
+        await store.save({ ...store.settings, portalConfigPath }, true, candidate);
         if (!current()) return;
         active = candidate;
         home.contextChanged();

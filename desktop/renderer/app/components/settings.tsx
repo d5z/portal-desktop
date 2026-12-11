@@ -407,9 +407,9 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           <section className="settings-group general-settings-group" aria-labelledby="settings-system-heading">
             <h3 id="settings-system-heading">系统</h3>
             <div className="settings-section-card">
-              <SettingsItem label="自主醒来" htmlFor="settings-sbs" description={app.sbsKnown ? "允许 Being 在没有新消息时主动思考与行动。" : "连接 Being 后同步开关状态。"}>
+              <SettingsItem label="自主醒来" htmlFor="settings-sbs" description={app.beingConnected && !app.hasToken ? "当前可以对话，自主醒来设置暂不可用。" : app.sbsKnown ? "允许 Being 在没有新消息时主动思考与行动。" : "连接 Being 后同步开关状态。"}>
                 <input id="settings-sbs" type="checkbox" role="switch" checked={app.sbsKnown && app.sbsEnabled}
-                  disabled={!app.snapshot?.settings.hasToken || !app.sbsKnown || app.chatLoading || busy} onChange={() => app.toggleSbs()} />
+                  disabled={!app.hasToken || !app.sbsKnown || app.chatLoading || busy} onChange={() => app.toggleSbs()} />
               </SettingsItem>
               <SettingsItem label="开机自启" htmlFor="client-startup-input" description={app.clientStartup && !app.clientStartup.supported ? app.clientStartup.message : undefined}>
                 <input id="client-startup-input" type="checkbox" role="switch" checked={Boolean(app.clientStartup?.enabled)}
