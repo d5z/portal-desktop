@@ -186,7 +186,7 @@ function serviceFixture() {
     computer = { ...computer, status: 'starting', desired_state: 'running' };
     return { computer, operation: { id: 'operation', status: 'pending' } };
   });
-  const client = { authenticated: true, authenticating: false, sessionVersion: 1, get pending() { return pending; },
+  const client = { authenticated: true, authenticating: false, sessionVersion: 1, desktopRelinkRequired: false, get pending() { return pending; },
     request, cancelRequests: vi.fn(), setPending: vi.fn(async value => { pending = value; }), cancelLogin: vi.fn() };
   const viewer = { open: vi.fn(), close: vi.fn() };
   const publish = vi.fn();
@@ -196,6 +196,26 @@ function serviceFixture() {
     mismatch: () => { heart = { ...heart, heart_being_id: 'other' }; } };
 }
 describe('Home operation and account lifecycle', () => {
+  it('restores a verified desktop link when Home omits a native binding', async () => {
+    const f = serviceFixture();
+    f.service.setAutomaticConnection(f.client.sessionVersion, 'legacy');
+    const state = await f.service.refresh();
+    expect(state.binding).toBe('matched');
+    expect(state.desktopAccess).toBe('linked');
+
+    f.mismatch();
+    const mismatched = await f.service.refresh();
+    expect(mismatched.binding).toBe('mismatch');
+    expect(mismatched.desktopAccess).toBe('home');
+  });
+  it('keeps desktop access restricted when Home requires relinking', async () => {
+    const f = serviceFixture();
+    f.client.desktopRelinkRequired = true;
+    f.service.setAutomaticConnection(f.client.sessionVersion, 'legacy');
+    const state = await f.service.refresh();
+    expect(state.binding).toBe('matched');
+    expect(state.desktopAccess).toBe('home');
+  });
   it('keeps a verified desktop link through viewer closure and revokes it when the Heart changes', async () => {
     const f = serviceFixture();
     f.viewer.close.mockImplementation(() => { f.service.update({ viewer: 'closed' }); });

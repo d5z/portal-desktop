@@ -36,14 +36,16 @@ export class HomeService {
     private directLoom = () => false) {}
   private get desktopAccess() {
     const automatic = this.automatic?.session === this.client.sessionVersion ? this.automatic : undefined;
-    if (this.client.authenticated && automatic?.usable && this.connection()?.homeAccountId === this.client.accountId) return 'linked' as const;
+    const connection = this.connection();
+    if (this.client.authenticated && automatic?.usable && connection?.homeAccountId === this.client.accountId) return 'linked' as const;
+    const requiresNativeBinding = this.client.desktopRelinkRequired || connection?.homeAccountId ||
+      (automatic && automatic.status !== 'legacy');
+    if (!requiresNativeBinding && this.client.authenticated && this.authorizedConnection?.session === this.client.sessionVersion &&
+        this.authorizedConnection?.link === connection?.link) return 'linked' as const;
     if (this.client.authenticated && automatic?.status === 'legacy' &&
         this.readyChat?.session === this.client.sessionVersion) return 'home' as const;
-    if (this.client.desktopRelinkRequired || this.connection()?.homeAccountId ||
-        (automatic && automatic.status !== 'legacy')) return 'locked' as const;
-    if (this.client.authenticated && this.authorizedConnection?.session === this.client.sessionVersion &&
-        this.authorizedConnection?.link === this.connection()?.link) return 'linked' as const;
-    if (this.connection() && this.directLoom() && (this.client.authenticated || !this.client.desktopLoginRequired)) return 'legacy' as const;
+    if (requiresNativeBinding) return 'locked' as const;
+    if (connection && this.directLoom() && (this.client.authenticated || !this.client.desktopLoginRequired)) return 'legacy' as const;
     if (this.client.authenticated && this.readyChat?.session === this.client.sessionVersion) return 'home' as const;
     return this.client.authenticated || this.client.desktopLoginRequired ? 'locked' as const : 'legacy' as const;
   }
