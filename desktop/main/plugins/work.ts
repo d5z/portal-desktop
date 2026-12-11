@@ -30,7 +30,7 @@ export const pluginWorkOperations: Record<string, Operation> = {
   'work.goals.update': { capability: 'work.write', method: 'PATCH', path: '/api/work/goals/:id', id: workGoalId, fields: [...goalFields, 'expectedVersion'] },
   'work.projects.linkGoal': { capability: 'work.write', method: 'PATCH', path: '/api/subagent/projects/:id', id: /^[A-Za-z0-9_-]{1,160}$/, fields: ['goalId', 'expectedGoalId'] },
   'work.items.create': { capability: 'work.write', method: 'POST', path: '/api/work/items', fields: [...taskFields, 'request_id'] },
-  'work.items.update': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id', id: workItemId, fields: [...taskFields, 'expectedVersion'] },
+  'work.items.update': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id', id: workItemId, fields: [...taskFields, 'expectedVersion', 'expectedProjectId'] },
   'work.items.linkGoal': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id/goals', id: workItemId, fields: ['goalId', 'add'] },
   'work.deliveries.accept': { capability: 'work.write', method: 'POST', path: '/api/work/items/:id/acceptance', id: workItemId, fields: ['resultId', 'expectedVersion', 'deliveryPlanVersion'] },
   'work.runs.start': { capability: 'work.execute', method: 'POST', path: '/api/work/items/:id/runs', id: workItemId, fields: ['request_id', 'executor', 'instruction'], scene: true },

@@ -95,6 +95,7 @@ export interface ActivityEntry {
   artifactPath?: string;
   workspaceFile?: import('../../../shared/connector-resources').ConnectorImportReceipt;
   connectorAction?: import('../../../shared/chat-connectors').ChatConnectorAction;
+  connectorActions?: import('../../../shared/chat-connectors').ChatConnectorAction[];
   workspaceError?: string;
   done?: boolean;
   error?: boolean;
@@ -193,6 +194,7 @@ export class ChatState extends Store {
   }
   workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null; unavailable?: boolean };
   visibleWorkCommand = '';
+  desktopThemeContext?: import('../../../shared/being-theme').BeingThemeProposal;
   workPluginActive = false;
   intelligentUIEnabled = readIntelligentUIPreference();
   permissionMode?: import('../../../shared/security').PermissionMode;
@@ -305,6 +307,7 @@ export interface ChatRuntime {
 export interface RuntimeOptions {
   connection?: { api: string; token: string; relaySecret?: string };
   onSceneActivity?(activity: Record<string, import("../../../shared/types").ChatSceneActivity>): void;
+  onHistoryRows?(rows: import('../services/history-cache').HistoryMessage[]): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
   onHomeConflict?(): void;

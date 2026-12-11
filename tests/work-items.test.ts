@@ -60,6 +60,16 @@ it('keeps the offline package and its assets across three delivery revisions', a
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it.each(['交付文件：', '## 交付物', '**Deliverables**:'])('archives filenames and links listed under %s', async heading => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-delivery-list-')));
+  try {
+    for (const name of ['report.md', 'data.csv', 'previous.txt']) await writeFile(path.join(root, name), name);
+    const summary = heading + '\n\n- [报告](report.md)\n- `data.csv`\n\n参考了旧文件 `previous.txt`。';
+    const files = await archiveWorkDeliveries(path.join(root, 'archive'), root, summary);
+    expect(files.map(file => file.name)).toEqual(['report.md', 'data.csv']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and preserves the goal revisions of both HTML deliveries', async executor => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-reconcile-')));
   const endpoint = 'fixture';
@@ -126,14 +136,14 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(project.goalId).toBeUndefined();
     const linked = JSON.parse(await network.context(`link-project ${JSON.stringify({ project_id: project.id, goal_id: goal.id })}`));
     expect(linked).toMatchObject({ id: project.id, goalId: goal.id });
-    const plan = { title: '会议议程', description: '', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
+    const plan = { title: '会议议程', description: '会议议程', executor, projectId: project.id, stage: 'todo', priority: 'none', labels: [], dueDate: '', parentId: '',
       goal: '离线浏览议程', specification: '带分类筛选', acceptanceCriteria: ['有空态'], goalIds: [supporting.id] };
     const item = await (await request('work/items', 'POST', plan)).json();
-    const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
+    const launch = await request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene', instruction: plan.specification });
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
     const launchedPrompt = executor === 'internal' ? JSON.parse(String(fetcher.mock.calls[0][1]?.body)).brief : nativeStart.mock.calls[0][1];
-    expect(launchedPrompt).toBe('会议议程\n\n任务目标：离线浏览议程\n\n规格：带分类筛选\n\n验收标准：\n- 有空态');
+    expect(launchedPrompt).toBe('任务：会议议程\n交付：离线浏览议程\n带分类筛选\n验收：有空态');
     const changedGoal = { ...goalFields, goal_id: goal.id, expectedVersion: 1, outcome: '增加无障碍筛选提示' };
     const invalidGoal = await request(`work/goals/${goal.id}`, 'PATCH', { ...changedGoal, acceptanceCriteria: ['首页可打开', '验'.repeat(134)] });
     expect(invalidGoal.status).toBe(400);
@@ -274,6 +284,13 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(await (await directLink(false)).json()).toMatchObject({ id: item.id, goalIds: [] });
     expect((await network.snapshot()).goalTaskDeliveries?.[item.id]).toBeUndefined();
     expect(await (await request(itemPath)).json()).toMatchObject({ executions: delivered.executions, acceptedResultId: v2.resultId });
+    const revised = await request(itemPath, 'PATCH', { specification: '搜索结果需支持键盘选择', expectedVersion: 2 });
+    expect(await revised.json()).toMatchObject({ stage: 'review', acceptedPlanVersion: 2 });
+    expect((await request(acceptance, 'POST', accept)).status).toBe(409);
+    expect((await request(acceptance, 'POST', { ...accept, expectedVersion: 3 })).status).toBe(409);
+    const confirmed = { ...accept, expectedVersion: 3, deliveryPlanVersion: 2 };
+    expect((await request(acceptance, 'POST', confirmed)).status).toBe(200);
+    expect(await (await request(itemPath)).json()).toMatchObject({ stage: 'done', acceptedPlanVersion: 3, executions: delivered.executions });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -359,11 +376,91 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it('restores review before dispatch when a saved acceptance predates the task requirements', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-stale-acceptance-'));
+  const endpoint = 'fixture';
+  const ledger = path.join(directory, 'work-projects', 'items');
+  const store = new WorkItems(ledger);
+  const fields: WorkItemFields = { title: '已验收的任务', stage: 'done', executor: '', projectId: '', parentId: '', priority: 'none', description: '', labels: [], dueDate: '' };
+  try {
+    const task = await store.create(endpoint, fields);
+    const next = await store.create(endpoint, { ...fields, title: '汇总交付', stage: 'todo' });
+    const firstPlan = task.planHistory![0];
+    const accepted = { from: 'review' as const, to: 'done' as const, at: firstPlan.at + 1 };
+    const changed = { ...firstPlan, version: 2, at: firstPlan.at + 2, specification: '追加离线要求' };
+    await store.update(endpoint, ({ items, results }) => {
+      const [prior, dependent] = items;
+      const run = { taskId: 'sub_accepted', executor: 'internal', status: 'done' as const, at: accepted.at, planVersion: 1, deliveryVersion: 1 };
+      results.push({ ...run, id: run.taskId, workItemId: prior.id, sceneId: 'scene', title: prior.title, summary: '首版交付', delivered: true });
+      Object.assign(prior, { specification: changed.specification, updatedAt: changed.at, planHistory: [firstPlan, changed],
+        acceptedResultId: run.taskId, acceptedPlanVersion: 1, acceptedDeliveryVersion: 1, stageHistory: [accepted] });
+      items.push({ ...prior, id: 'work_no_accepted_plan', acceptedPlanVersion: undefined },
+        { ...prior, id: 'work_no_plan_history', planHistory: undefined }, { ...prior, id: 'work_current', acceptedPlanVersion: 2 });
+      dependent.wakeup = { id: 'dependent', executor: 'internal', sceneId: 'scene', instruction: '汇总文件', status: 'armed', kind: 'task_done', itemId: prior.id };
+      prior.runIds = [run.taskId];
+      prior.executions = [{ ...run, resultId: run.taskId }];
+    });
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
+    network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: false });
+    await network.collectResults();
+    const items = (await network.snapshot()).items!;
+    const repaired = items.find(item => item.id === task.id)!;
+    expect(repaired).toMatchObject({ stage: 'review', acceptedResultId: 'sub_accepted', acceptedPlanVersion: 1, acceptedDeliveryVersion: 1,
+      planHistory: [firstPlan, changed], stageHistory: [accepted, { from: 'done', to: 'review', at: changed.at }] });
+    expect(items.find(item => item.id === next.id)?.wakeup?.status).toBe('armed');
+    expect(items.slice(2).map(item => item.stage)).toEqual(['done', 'done', 'done']);
+    await network.context('note ' + JSON.stringify({ item_id: task.id, value: '开始复核' }));
+    expect((await new WorkItems(ledger).read(endpoint)).items[0].stageHistory).toEqual(repaired.stageHistory);
+    const receipt = await network.context('accept ' + JSON.stringify({ item_id: task.id, resultId: 'sub_accepted', expectedVersion: 2, deliveryPlanVersion: 1 }));
+    expect(JSON.parse(receipt)).toMatchObject({ stage: 'done', resultId: 'sub_accepted', acceptedDeliveryVersion: 1 });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('links tasks directly to goals and reorders tasks in the same group without changing their stages', async () => {
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-goal-order-')));
+  const endpoint = 'fixture';
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, pid: 7, endpoint }));
+  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  const request = (route: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/work/' + route, {
+    method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const goal = await (await request('goals', 'POST', { title: '目标', outcome: '交付', acceptanceCriteria: ['可用'], status: 'active' })).json();
+    const fields = { title: '首项', description: '', stage: 'todo', executor: '', projectId: '', priority: 'high', labels: [], dueDate: '', parentId: '' };
+    const first = await (await request('items', 'POST', fields)).json();
+    const second = await (await request('items', 'POST', { ...fields, title: '次项', stage: 'in_progress' })).json();
+    const route = 'items/' + first.id + '/goals';
+    expect(network.matches('/api/work/' + route)).toBe(true);
+    for (const add of [true, true, false, true]) {
+      const response = await request(route, 'PATCH', { goalId: goal.id, add });
+      expect(response.status).toBe(200);
+      expect((await response.json()).goalIds).toEqual(add ? [goal.id] : []);
+    }
+    expect((await (await request('goals/' + goal.id)).json()).tasks.map((row: WorkItem) => row.id)).toEqual([first.id]);
+    const group = { field: 'priority', value: 'high' };
+    for (const edge of ['before', 'after']) {
+      const order = await request('items/order', 'POST', { id: first.id, [edge]: second.id, group });
+      expect(order.status).toBe(200);
+      const items = (await network.snapshot()).items!;
+      expect(items.map(item => item.id)).toEqual(edge === 'before' ? [first.id, second.id] : [second.id, first.id]);
+      expect(items.find(item => item.id === first.id)?.stage).toBe('todo');
+      expect(items.find(item => item.id === second.id)?.stage).toBe('in_progress');
+    }
+    expect((await request('items/order', 'POST', { id: first.id, before: second.id, group: { ...group, value: 'low' } })).status).toBe(409);
+    expect((await request('items/order', 'POST', { id: first.id, before: second.id, after: second.id })).status).toBe(400);
+    expect((await network.snapshot()).items!.map(item => item.id)).toEqual([second.id, first.id]);
+    expect((await request('goals/' + goal.id, 'DELETE')).status).toBe(200);
+    expect((await (await request('items/' + first.id)).json()).goalIds).toEqual([]);
+    expect((await request(route, 'PATCH', { goalId: goal.id, add: true })).status).toBe(404);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it('allows a fresh launch only after the original Portal admission is proven absent', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-missing-admission-')));
   const endpoint = 'fixture';
   const runtime = () => ({ directory, pid: 7, endpoint });
   const keys: string[] = [];
+  const prompts: string[] = [];
   let verified = false;
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const route = new URL(String(url)).pathname;
@@ -373,11 +470,16 @@ it('allows a fresh launch only after the original Portal admission is proven abs
       return Response.json({ status: verified ? 'not_accepted' : 'unconfirmed' });
     }
     keys.push(new Headers(init?.headers).get('X-Work-Launch')!);
+    prompts.push(JSON.parse(String(init?.body)).brief);
     return keys.length === 1 ? new Response('not connected', { status: 408 }) : Response.json({ task_id: 'sub_retried' });
   });
-  const network = new WorkNetwork(() => 'beings://desktop/', runtime, fetcher);
-  network.sceneIds = () => ['scene'];
-  network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+  const open = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', runtime, fetcher);
+    network.sceneIds = () => ['scene'];
+    network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
+    return network;
+  };
+  let network = open();
   const request = (route: string, method = 'GET', body?: object) => network.handle(new Request(`beings://desktop/api/${route}`, {
     method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
   }));
@@ -387,13 +489,17 @@ it('allows a fresh launch only after the original Portal admission is proven abs
     const project = await (await request('subagent/projects', 'POST', { directory })).json();
     const item = await (await request('work/items', 'POST', { title: '生成 HTML', description: '', stage: 'todo', executor: 'internal',
       projectId: project.id, priority: 'none', labels: [], dueDate: '', parentId: '' })).json();
-    const launch = () => request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene' });
+    const launch = () => request(`work/items/${item.id}/runs`, 'POST', { scene_id: 'scene', instruction: '保留现有文件，仅生成预览。' });
     expect((await launch()).status).toBe(408);
     expect(await (await launch()).json()).toMatchObject({ status: 'unconfirmed' });
     expect(keys).toHaveLength(1);
+    network = open();
     verified = true;
     expect(await (await request(`work/items/${item.id}/dispatch`)).json()).toMatchObject({ status: 'failed' });
-    expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried' });
+    const [blocker] = await (await request('work/blockers')).json();
+    expect((await request('work/blockers', 'POST', { id: blocker.id, action: 'retry' })).status).toBe(200);
+    expect(prompts[0]).toContain('保留现有文件，仅生成预览。');
+    expect(prompts[1]).toBe(prompts[0]);
     expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried', status: 'started' });
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
@@ -409,11 +515,16 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
   const goalRevision = { goalId: 'goal_fixture', version: 1 };
   try {
     const store = new WorkItems(path.join(directory, 'work-projects', 'items'));
-    const item = await store.create(endpoint, { title: 'Recover delivery', description: '', projectId: '', executor: 'internal',
-      stage: 'in_progress', priority: 'none', labels: [], dueDate: '', parentId: '', acceptanceCriteria: [] }, 'user', undefined, sceneId);
+    const fields: WorkItemFields = { title: 'Recover delivery', description: '', projectId: '', executor: 'internal',
+      stage: 'in_progress', priority: 'none', labels: [], dueDate: '', parentId: '', acceptanceCriteria: [] };
+    const item = await store.create(endpoint, fields, 'user', undefined, sceneId);
+    const parent = await store.create(endpoint, { ...fields, title: 'Release', stage: 'todo' });
     await store.update(endpoint, data => {
       const saved = data.items[0];
-      saved.runIds = [root];
+      saved.parentId = parent.id;
+      saved.launches = [{ id: 'batch', sceneId, status: 'started', taskId: root }];
+      data.items.find(row => row.id === parent.id)!.runGroups = [{ id: 'group', launchId: 'batch', sceneId, runs: [{ itemId: item.id }] }];
+      saved.runIds = ['sub_prior_session', root];
       saved.activeRun = { taskId: root };
       saved.runPlans = { [root]: 1 };
       saved.runGoals = { [root]: goalRevision };
@@ -429,6 +540,10 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
       return network;
     };
     let network = open();
+    const groupMember = async () => {
+      const response = await open().handle(new Request(`beings://desktop/api/work/items/${parent.id}/run-groups/group`, { headers: { 'X-Being-Endpoint': endpoint } }));
+      return (await response.json()).runs[0];
+    };
     const progress = async () => {
       const response = await network.handle(new Request('beings://desktop/api/work/progress', {
         headers: { 'X-Being-Endpoint': endpoint, 'X-Work-Scene': sceneId },
@@ -445,6 +560,16 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
     const next: SceneTask = { id: continued, parentTaskId: root, sceneId, status: running ? 'running' : 'done', createdAt: at + 2,
       endedAt: running ? undefined : at + 3 };
     tasks.push(next);
+    if (scenario !== 'previously collected') {
+      // Portal resumed the failed session before the next Work collection tick.
+      const request = (route: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/work/' + route, {
+        method, headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+      }));
+      const [issue] = await (await request('blockers')).json();
+      expect((await request('blockers', 'POST', { id: issue.id, action: 'retry', note: '重新执行' })).status).toBe(409);
+      expect((await request('items/' + item.id, 'PATCH', { stage: 'cancelled' })).status).toBe(409);
+      expect((await request('blockers', 'POST', { id: issue.id, action: 'abandon' })).status).toBe(409);
+    }
     if (scenario === 'previously collected') {
       const saved = new WorkItems(path.join(directory, 'work-projects', 'items'));
       await saved.update(endpoint, data => {
@@ -461,6 +586,7 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
       const resumed = await progress();
       expect(resumed).toMatchObject({ id: item.id, stage: 'in_progress', execution: { runId: continued + ':' } });
       expect(resumed).not.toHaveProperty('decision');
+      expect(await groupMember()).toMatchObject({ run_id: root, status: 'running' });
       next.status = 'done';
       next.endedAt = at + 3;
       await network.collectResults();
@@ -469,11 +595,20 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
     expect(review).toMatchObject({ id: item.id, stage: 'review', execution: { runId: continued + ':' },
       result: { id: continued, summary: 'Recovery delivered' } });
     expect(review).not.toHaveProperty('decision');
+    expect(await groupMember()).toMatchObject({ run_id: root, result_id: continued, status: 'done', delivery_version: 1 });
     const reloaded = await new WorkItems(path.join(directory, 'work-projects', 'items')).read(endpoint);
     expect(reloaded.items[0]).toMatchObject({
-      runIds: [root], activeRun: { taskId: continued },
+      runIds: ['sub_prior_session', root], activeRun: { taskId: continued }, runRoots: { [continued]: root },
       executions: [{ taskId: root, status: 'failed' }, { taskId: continued, status: 'done', planVersion: 1, goalRevision, deliveryVersion: 1 }],
     });
+    // Being can request a revision directly from Portal while reviewing that delivery.
+    const revision: SceneTask = { id: 'sub_revision', parentTaskId: continued, sceneId, status: 'running', createdAt: at + 4 };
+    tasks.push(revision);
+    await network.collectResults();
+    expect(await progress()).toMatchObject({ stage: 'in_progress', execution: { taskId: revision.id } });
+    Object.assign(revision, { status: 'timeout', endedAt: at + 5, error: '修订执行超时' });
+    await network.collectResults();
+    expect(await progress()).toMatchObject({ stage: 'blocked', result: { id: revision.id, status: 'timeout' }, decision: '修订执行超时' });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -531,8 +666,9 @@ it('reuses the original batch receipt after a child switches to its fallback exe
   network.sceneIds = () => ['scene'];
   network.readTasks = async () => ({ endpoint, tasks: [] });
   const start = vi.fn(async () => String(start.mock.calls.length));
-  const adapters: AgentAdapter[] = ['codex', 'agv'].map(id => ({
-    id, name: id, status: async () => ({ id, name: id, available: id === 'agv' }),
+  let backupReady = false;
+  const adapters: AgentAdapter[] = ['codex', 'deepseek', 'agv'].map(id => ({
+    id, name: id, status: async () => ({ id, name: id, available: id === 'agv' || (id === 'deepseek' && backupReady) }),
     list: async () => ({ projects: [], tasks: [] }), read: async id => ({ taskId: id, steps: [] }),
     start, send: async () => {}, cancel: async () => {}, close: () => {},
   }));
@@ -547,11 +683,20 @@ it('reuses the original batch receipt after a child switches to its fallback exe
       (await request('work/items', { title: executor, projectId: project.id, parentId: parent.id, executor })).json()));
     const resource = `work/items/${parent.id}/run-groups`;
     const input = { scene_id: 'scene', request_id: 'fallback-group', runs: [
-      { item_id: children[0].id, executor: 'codex', fallback_executor: 'agv' }, { item_id: children[1].id, executor: 'agv' },
+      { item_id: children[0].id, executor: 'codex', fallback_executor: 'deepseek' }, { item_id: children[1].id, executor: 'agv' },
     ] };
     expect((await request(resource, input)).status).toBe(202);
     await vi.waitFor(async () => {
       await network.collectResults();
+      const blocked = await (await request(resource + '/fallback-group')).json();
+      expect(blocked.runs).toMatchObject([{ status: 'failed', executor: 'deepseek' }, { status: 'running', executor: 'agv' }]);
+    });
+    const [blocker] = await (await request('work/blockers')).json();
+    expect(blocker).toMatchObject({ itemId: children[0].id, executor: 'deepseek' });
+    backupReady = true;
+    network.bridge.invalidate();
+    expect((await request('work/blockers', { id: blocker.id, action: 'retry' })).status).toBe(200);
+    await vi.waitFor(async () => {
       const response = await request(resource + '/fallback-group');
       expect((await response.json()).runs.every((row: { run_id?: string }) => row.run_id)).toBe(true);
     });
@@ -561,7 +706,7 @@ it('reuses the original batch receipt after a child switches to its fallback exe
     const saved = await replay.json();
     expect(saved.runs).toEqual(beforeReplay.runs);
     expect(saved.runs).toMatchObject([
-      { item_id: children[0].id, executor: 'agv', run_id: expect.stringMatching(/^agent_agv_/) },
+      { item_id: children[0].id, executor: 'deepseek', run_id: expect.stringMatching(/^agent_deepseek_/) },
       { item_id: children[1].id, executor: 'agv', run_id: expect.stringMatching(/^agent_agv_/) },
     ]);
     expect(saved.runs.every((run: { error?: string }) => run.error === undefined)).toBe(true);
@@ -606,11 +751,24 @@ it('reuses the original batch receipt after a child switches to its fallback exe
     });
     expect((await query('read-run-group', reopen())).runs[1]).toMatchObject({ run_id: taskId, status: 'unknown' });
     await recoveryLedger.update(endpoint, data => {
+      const failure = { ...interrupted, id: taskId + ':retry', status: 'failed' as const, at: 3, summary: 'Retry failed' };
+      data.results.push(failure);
+      data.items.find(row => row.id === children[1].id)!.executions!.push({
+        taskId, resultId: failure.id, executor: 'agv', status: 'failed', at: 3,
+      });
       data.pending = data.pending.filter(row => row.taskId !== taskId);
-      const result = { ...interrupted, id: taskId + ':two', status: 'done' as const, summary: 'File verified', at: 3, deliveryVersion: 1 };
+    });
+    expect((await query('read-run-group', reopen())).runs[1]).toMatchObject({ status: 'failed', error: 'Retry failed' });
+    await recoveryLedger.update(endpoint, data => {
+      data.pending.push({ taskId, sceneId: 'scene', submittedAt: 4, message: 'Retry after fixing the input' });
+    });
+    expect((await query('read-run-group', reopen())).runs[1]).toMatchObject({ run_id: taskId, status: 'running' });
+    await recoveryLedger.update(endpoint, data => {
+      data.pending = data.pending.filter(row => row.taskId !== taskId);
+      const result = { ...interrupted, id: taskId + ':two', status: 'done' as const, summary: 'File verified', at: 5, deliveryVersion: 1 };
       data.results.push(result);
       data.items.find(row => row.id === children[1].id)!.executions!.push({
-        taskId, resultId: result.id, executor: 'agv', status: 'done', at: 3, deliveryVersion: 1,
+        taskId, resultId: result.id, executor: 'agv', status: 'done', at: result.at, deliveryVersion: 1,
       });
     });
     expect((await query('read-run-group', reopen())).runs[1]).toMatchObject({ run_id: taskId, result_id: taskId + ':two', status: 'done', delivery_version: 1 });
@@ -1042,7 +1200,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     bridge.invalidate();
     await Promise.all([network.collectResults(), network.collectResults()]);
     expect(submitted.map(task => task.executor)).toEqual(['codex', 'deepseek']);
-    expect(submitted[1].brief).toContain('first result');
+    expect(submitted[1].brief).toContain(path.join(submitted[0].workdir!, 'release.zip'));
+    expect(submitted[1].brief).not.toContain('first result');
     await expect(command('automate', { item_id: primary.id, scene_id: 'scene', handoff: null })).rejects.toThrow('请等待本轮审核结束');
     verdicts.set(submitted[1].id, 'Reviewer evidence only');
     submitted[1].status = 'done';
@@ -1053,6 +1212,11 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await expect(command('update', { item_id: primary.id, stage: 'done' })).rejects.toThrow('请打开交付');
     const primaryDelivery = (await network.snapshot()).items!.find(item => item.id === primary.id)!.executions!.find(run => run.deliveryVersion)!;
     await command('accept', { item_id: primary.id, resultId: primaryDelivery.resultId, expectedVersion: primaryDelivery.planVersion || 1 });
+    await command('update', { item_id: primary.id, specification: 'Verify the offline release archive' });
+    await network.collectResults();
+    expect(submitted).toHaveLength(2);
+    expect((await network.snapshot()).items!.find(item => item.id === waiting.id)?.wakeup?.status).toBe('armed');
+    await command('accept', { item_id: primary.id, resultId: primaryDelivery.resultId, expectedVersion: 2, deliveryPlanVersion: 1 });
     await command('update', { ...fields, item_id: child.id, title: 'Child', parentId: parent.id, stage: 'done' });
     const restarted = connect();
     const time = vi.spyOn(Date, 'now').mockReturnValue(initialNow + 60_001);
@@ -1067,13 +1231,15 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(items.find(item => item.id === primary.id)?.handoff).toMatchObject({ status: 'started', runId: submitted[1].id });
     expect(items.find(item => item.id === draftStep.id)?.wakeup).toMatchObject({ status: 'paused', itemId: primary.id });
     expect(items.filter(item => item.wakeup?.status === 'started')).toHaveLength(3);
-    expect(submitted[2].brief).toContain(otherChild.id);
-    for (const child of extraChildren) expect(submitted[2].brief).toContain(child.id);
-    expect(submitted[3].brief).toContain(primary.id);
+    for (const child of [otherChild, ...extraChildren]) {
+      expect(submitted[2].brief).toContain('前置任务「' + child.title + '」已完成');
+      expect(submitted[2].brief).not.toContain(child.id);
+    }
+    expect(submitted[3].brief).toContain(primary.title);
     const archivedZip = items.find(item => item.id === primary.id)?.executions?.[0].files?.find(file => file.name === 'release.zip');
     expect(archivedZip).toBeDefined();
-    expect(submitted[3].brief).toContain(JSON.stringify(archivedZip!.path));
-    expect(submitted[3].brief).toContain('first result');
+    expect(submitted[3].brief).toContain(archivedZip!.path);
+    expect(submitted[3].brief).not.toContain('first result');
     expect(submitted[3].brief).not.toContain('Reviewer evidence only');
     const config = await restarted.handle(new Request(`beings://desktop/api/subagent/projects/${project.id}`, {
       method: 'PATCH', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
@@ -1185,14 +1351,16 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(workflowCallbacks.at(-1)).toMatchObject({status:'timeout', scene_id:'scene', workflow:{work_id:unsuccessful.id}});
     expect((await retry.snapshot()).items?.find(item => item.id === unsuccessful.id)?.stage).toBe('blocked');
 
-    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked']]) {
+    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked'], ['WORK_REVIEW_PASS', 'review']]) {
       const task = await reviewCommand('create', { ...fields, title: verdict, executor: 'internal' });
+      if (stage === 'review') await reviewCommand('automate', { item_id: task.id, scene_id: 'scene',
+        handoff: { executor: 'codex', instruction: '核实文件', requireHumanAcceptance: true } });
       await retry.context('run ' + JSON.stringify({ item_id: task.id }), undefined, 'scene');
       const work = submitted.at(-1)!;
       Object.assign(work, { status: 'done', endedAt: Date.now() });
       await retry.collectResults();
       const review = submitted.at(-1)!;
-      expect(review.brief).toContain('WORK_REVIEW_PASS ' + work.id);
+      expect(review.brief).toContain(stage === 'review' ? '保留待审核供用户验收' : 'WORK_REVIEW_PASS ' + work.id);
       verdicts.set(review.id, verdict + ' ' + work.id);
       review.status = 'done';
       bridge.invalidate();
@@ -1201,6 +1369,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       expect(result?.stage).toBe(stage);
       expect(result?.executions?.filter(run => run.deliveryVersion)).toHaveLength(1);
       if (stage === 'done') expect(result?.acceptedDeliveryVersion).toBe(1);
+      else if (stage === 'review') expect(result?.acceptedResultId).toBeUndefined();
       else {
         const request = (body?: object) => retry.handle(new Request('beings://desktop/api/work/blockers', {
           method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
@@ -1234,7 +1403,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await reviewCommand('run', { item_id: primary.id, request_id: 'new-executor' });
     const resumed = submitted.at(-1)!;
     expect(resumed).toMatchObject({ executor: 'deepseek', workdir: submitted[0].workdir });
-    for (const fact of [quote, 'Reviewer evidence only', '保留已有交付的样式', archivedZip!.source]) expect(resumed.brief).toContain(fact);
+    for (const fact of [quote, archivedZip!.source]) expect(resumed.brief).toContain(fact);
+    for (const history of ['Reviewer evidence only', '保留已有交付的样式']) expect(resumed.brief).not.toContain(history);
     expect(resumed.brief).not.toContain('仅限其他任务的记录');
     verdicts.set(resumed.id, 'Second worker delivery');
     resumed.status = 'done';
@@ -1245,6 +1415,39 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(secondReview.id).not.toBe(submitted[1].id);
     expect(secondReview.brief).toContain('Second worker delivery');
     expect((await retry.snapshot()).items?.find(item => item.id === primary.id)?.handoff?.runId).toBe(secondReview.id);
+    for (const via of ['Work', 'Portal']) {
+      const task = await reviewCommand('create', { ...fields, title: 'Recover reviewer via ' + via });
+      await reviewCommand('automate', { item_id: task.id, scene_id: 'scene', handoff: { executor: 'internal', instruction: 'Check output' } });
+      await reviewCommand('run', { item_id: task.id });
+      const worker = submitted.at(-1)!;
+      worker.status = 'done';
+      bridge.invalidate();
+      await retry.collectResults();
+      const review = submitted.at(-1)!;
+      expect(review.id).toMatch(/^sub_/);
+      Object.assign(review, { status: 'timeout', endedAt: Date.now(), error: 'Review timed out' });
+      await retry.collectResults();
+      if (via === 'Work') {
+        const blockers = await (await retry.handle(new Request('beings://desktop/api/work/blockers', { headers: { 'X-Being-Endpoint': endpoint } }))).json();
+        const issue = blockers.find((row: { itemId: string }) => row.itemId === task.id);
+        const response = await retry.handle(new Request('beings://desktop/api/work/blockers', {
+          method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: issue.id, action: 'retry', note: '继续审核' }),
+        }));
+        expect(response.status).toBe(200);
+      } else {
+        submitted.push({ id: 'sub_direct_review', parentTaskId: review.id, sceneId: 'scene', status: 'running', createdAt: Date.now() });
+      }
+      const resumed = submitted.at(-1)!;
+      expect(resumed.parentTaskId).toBe(review.id);
+      const count = submitted.length;
+      Object.assign(resumed, { status: 'done', endedAt: Date.now() });
+      await retry.collectResults();
+      const restored = (await retry.snapshot()).items!.find(row => row.id === task.id)!;
+      expect(restored).toMatchObject({ stage: 'review', activeRun: { taskId: resumed.id }, handoff: { runId: resumed.id } });
+      expect(restored.executions?.filter(run => run.deliveryVersion).map(run => run.taskId)).toEqual([worker.id]);
+      expect(submitted).toHaveLength(count);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1305,9 +1508,17 @@ it('queues budget and launch failures for the active Being, retries with a note,
     const reopened = new WorkNetwork(() => 'beings://desktop/', runtime);
     expect((await (await request('work/blockers', undefined, reopened)).json()).some((row: WorkItem) => row.title === site.title)).toBe(false);
     const restarted = new WorkNetwork(() => 'beings://desktop/', runtime);
+    restarted.readTasks = network.readTasks;
     expect(await (await request('work/blockers', undefined, restarted)).json()).toEqual(issues);
     expect((await request('work/blockers', { id: issues[0].id, action: 'abandon' }, restarted)).ok).toBe(true);
     expect((await (await request('work/items/' + item.id, undefined, restarted)).json()).stage).toBe('cancelled');
+    expect(await (await request('work/blockers', undefined, restarted)).json()).toEqual([]);
+    const failed = { id: 'sub_standalone', sceneId: 'scene', createdAt: Date.now(), endedAt: Date.now(), status: 'timeout' as const };
+    tasks.push(failed);
+    await restarted.collectResults();
+    expect(await (await request('work/blockers', undefined, restarted)).json()).toMatchObject([{ taskId: failed.id }]);
+    tasks.push({ id: 'sub_resume_standalone', parentTaskId: failed.id, sceneId: 'scene', createdAt: Date.now(), status: 'running' });
+    await restarted.collectResults();
     expect(await (await request('work/blockers', undefined, restarted)).json()).toEqual([]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -195,10 +195,10 @@
     editing = { kind, row };
     form.reset();
     const titles = { goal: '新建目标', item: '新建任务', 'goal-item': '新建任务', link: '关联项目',
-      'link-item': '关联已有任务', 'link-goal': '关联目标', dependency: '设置前置任务' };
+      'assign-project': '分配到项目', 'link-item': '关联已有任务', 'link-goal': '关联目标', dependency: '设置前置任务' };
     const fields = {
       goal: ['title', 'description', 'criteria'], item: ['title', 'description', 'criteria', 'project'], 'goal-item': ['title', 'description', 'criteria'],
-      link: ['project'], 'link-item': ['relation'], 'link-goal': ['relation'], dependency: ['dependency', 'instruction'],
+      link: ['project'], 'assign-project': ['project'], 'link-item': ['relation'], 'link-goal': ['relation'], dependency: ['dependency', 'instruction'],
     }[kind];
     editor.querySelector('#editor-title').textContent = titles[kind];
     editor.querySelector('#description-label').textContent = kind === 'goal' ? '预期结果' : '任务说明';
@@ -209,14 +209,15 @@
     for (const label of form.querySelectorAll('[data-field]')) {
       const field = label.dataset.field;
       label.hidden = !fields.includes(field);
-      form.elements.namedItem(field).required = !label.hidden && (['title','relation','dependency','instruction'].includes(field) || (field === 'project' && kind === 'link'));
+      form.elements.namedItem(field).required = !label.hidden && (['title','relation','dependency','instruction'].includes(field) || (field === 'project' && kind !== 'item'));
     }
     if (fields.includes('project')) {
       const projects = await grove.work.projects.list();
       const choices = kind === 'link' ? projects.filter(project => !project.goalId) : projects;
+      if (kind === 'assign-project' && !choices.length) throw new Error('请先创建项目。');
       if (kind === 'link' && !choices.length) throw new Error('当前没有可关联的未分配项目。');
       form.elements.project.replaceChildren(
-        ...(kind === 'item' ? [new Option('独立任务', '')] : []),
+        ...(kind === 'item' ? [new Option('独立任务', '')] : kind === 'assign-project' ? [new Option('选择目标项目', '')] : []),
         ...choices.map(project => new Option(project.name, project.id))
       );
     }
@@ -255,6 +256,7 @@
   function taskActions(item) {
     if (item.kind !== 'item') return;
     const actions = element('div', '', 'toolbar');
+    if (!item.projectId && !item.parentId) actions.append(action('分配到项目', () => openEditor('assign-project', item)));
     if (grove.work.items.linkGoal) actions.append(action('关联目标', () => openEditor('link-goal', item)));
     if (['backlog', 'todo', 'blocked'].includes(item.stage)) {
       actions.append(action('派发任务', async () => {
@@ -580,13 +582,17 @@
         const id = fields.get('relation');
         await grove.work.items.linkGoal(kind === 'link-item' ? id : row.id, { goalId: kind === 'link-item' ? row.id : id, add: true });
       }
+      if (kind === 'assign-project') {
+        const task = await grove.work.items.get(row.id);
+        await grove.work.items.update(row.id, { projectId: fields.get('project'), expectedProjectId: '', expectedVersion: task.planVersion });
+      }
       if (kind === 'link') await grove.work.projects.linkGoal(fields.get('project'), { goalId: row.id });
       if (kind === 'dependency') await grove.work.automation.setWakeup(row.id, {
         kind: 'task_done', itemId: fields.get('dependency'), executor: 'internal', instruction: fields.get('instruction'),
       });
       editor.close();
       return { goal: '目标已创建。', item: '任务已创建。', 'goal-item': '任务已创建。', link: '项目已关联。',
-        'link-item': '任务已关联。', 'link-goal': '目标已关联。', dependency: '已保存依赖，前置任务验收后将自动派发。' }[kind];
+        'assign-project': '任务已分配到项目。', 'link-item': '任务已关联。', 'link-goal': '目标已关联。', dependency: '已保存依赖，前置任务验收后将自动派发。' }[kind];
     });
   });
   form.addEventListener('keydown', event => {

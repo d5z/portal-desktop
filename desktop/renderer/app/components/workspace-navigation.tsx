@@ -127,18 +127,19 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
     try { localStorage.setItem("beings:navigation-order", JSON.stringify(next)); } catch { /* Keep session order. */ }
   });
   const { initial } = beingMonogram(name, beingId);
+  const showNavigation = !app.homeOnly || (app.homeState?.desktopAccess === 'home' && !!app.chatSource);
   return <nav className="workspace-rail" aria-label="主导航">
     {app.startup === 'ready' && <button type="button" className="rail-button rail-being"
       aria-label={name + ' · 返回主对话'} title="返回主对话" onClick={() => void app.returnToMainChat()}>
       <span className="rail-scene-avatar" aria-hidden="true">{initial}</span>
     </button>}
-    {!app.homeOnly && <DockTooltipGroup rail={railNavigation}>
+    {showNavigation && <DockTooltipGroup rail={railNavigation}>
       <div className="rail-navigation" ref={railNavigation} data-warm-tooltip-scope>
         <div className="rail-links" {...sort}>
           {orderedKeys.map(key => {
             if (key === "chat") return <RailButton key={key} navigationKey={key} id="rail-chat-trigger" tooltip={false} label="对话" keyBindings={chatKeys} active={app.view === "chat"} onClick={() => void app.returnToMainChat()}><NavigationIcon name="rail-chat" /></RailButton>;
             if (key === "work") return <RailButton key={key} navigationKey={key} id="rail-work-trigger" label="事项" active={app.view === "work"} onClick={() => app.openWork()}><NavigationIcon name="rail-work" /></RailButton>;
-            if (key === "search") return <RailButton key={key} navigationKey={key} id="toggle-chat-search" expanded={app.searchOpen} label="查找对话" keyBindings={searchKeys} shortcut={searchKeys[0] && shortcutLabel(searchKeys[0])} disabled={!app.snapshot?.settings.hasToken} onClick={() => app.openSearch()}><NavigationIcon name="rail-search" /></RailButton>;
+            if (key === "search") return <RailButton key={key} navigationKey={key} id="toggle-chat-search" expanded={app.searchOpen} label="查找对话" keyBindings={searchKeys} shortcut={searchKeys[0] && shortcutLabel(searchKeys[0])} disabled={!app.chatSource} onClick={() => app.openSearch()}><NavigationIcon name="rail-search" /></RailButton>;
             const entry = entries.find(entry => entry.key === key)!;
             return <RailButton key={key} navigationKey={key} label={entry.label} active={entry.active}
               plugin={entry.plugin} unread={entry.unread} onClick={entry.open}>{entry.plugin ? <PluginIcon icon={entry.icon} /> : <NavigationIcon name={entry.glyph} />}</RailButton>;
@@ -254,7 +255,6 @@ export function BeingInfo({ app }: { app: AppModel }) {
         <button className="being-action-row" onClick={() => app.openAppSettings()}><Icon name="lucide-layout-grid" /><span className="being-action-copy">应用设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button className="being-action-row being-model-entry" disabled={!connected} onClick={() => app.openModelSettings()}><Icon name="lucide-layers" /><span className="being-action-copy">模型设置</span><small title={model.current?.model}>{connected ? model.label || (model.current === undefined ? "正在读取模型…" : "查看与配置") : "连接后配置模型"}</small><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button ref={privacyEntry} className="being-action-row" onClick={() => setPrivacyOpen(true)}><Icon name="lucide-shield-check" /><span className="being-action-copy">隐私说明</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
-        <button className="being-action-row being-connect" onClick={() => app.showSettings()}><Icon name="lucide-sliders-horizontal" /><span className="being-action-copy">连接设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
       </div>
     </section>
     <section id="being-library-panel" role="tabpanel" tabIndex={0} aria-labelledby="being-library-tab" hidden={tab !== "library"}>

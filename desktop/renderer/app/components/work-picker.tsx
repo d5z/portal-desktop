@@ -34,8 +34,10 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
     panel.style.setProperty('--work-popover-available', (bottom - anchorTop) + 'px');
     return;
   }
-  const above = rect.top - Math.max(0, bounds?.top ?? 0) - 14;
-  const below = Math.min(innerHeight, bounds?.bottom ?? innerHeight) - rect.bottom - 14;
+  const upperEdge = Math.min(rect.top - 6, bottom);
+  const lowerEdge = Math.max(rect.bottom + 6, top);
+  const above = upperEdge - top;
+  const below = bottom - lowerEdge;
   const opensAbove = below < above;
   panel.dataset.side = opensAbove ? 'top' : 'bottom';
   panel.style.setProperty('--work-popover-start', `${left}px`);
@@ -43,7 +45,7 @@ function placeWorkPopover(panel: HTMLElement, anchor: HTMLElement) {
   panel.style.setProperty('--work-popover-trigger-start', `${rect.left}px`);
   panel.style.setProperty('--work-popover-trigger-end', `${rect.right}px`);
   panel.style.setProperty('--work-popover-trigger-center', `${rect.left + rect.width / 2}px`);
-  panel.style.setProperty('--work-popover-edge', `${opensAbove ? innerHeight - rect.top + 6 : rect.bottom + 6}px`);
+  panel.style.setProperty('--work-popover-edge', `${opensAbove ? innerHeight - upperEdge : lowerEdge}px`);
   panel.style.setProperty('--work-popover-available', `${Math.max(0, opensAbove ? above : below)}px`);
 }
 
@@ -108,7 +110,7 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
         const transitions = element.getAnimations();
         if (!transitions.length) onOpenChange?.(false);
         else void Promise.allSettled(transitions.map(transition => transition.finished)).then(() => {
-          if (!element.matches(':popover-open') && !element.getAnimations().length) onOpenChange?.(false);
+          if (panel.current === element && !element.matches(':popover-open') && !element.getAnimations().length) onOpenChange?.(false);
         });
       }
     }}>
@@ -242,7 +244,8 @@ export function WorkFieldPicker<Value extends string>({ label, value, options, o
 
   return <>
     <button ref={trigger} type="button" className={className} title={label + ' · ' + current} aria-label={label}
-      aria-haspopup="dialog" aria-expanded={open} data-value={value} popoverTarget={id} disabled={disabled} onClick={onClick}>
+      aria-haspopup="dialog" aria-expanded={open} aria-busy={busy || undefined} aria-disabled={busy || undefined}
+      data-value={value} popoverTarget={id} disabled={disabled} onClick={busy ? event => event.preventDefault() : onClick}>
       {children}<span>{current}</span>{!compact && <WorkIcon name="chevron-down" width="12" height="12" />}
     </button>
     <WorkPopover id={id} label={'选择' + label} width={width ?? 240} placement={placement} onOpenChange={visible => {

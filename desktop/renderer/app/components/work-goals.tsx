@@ -10,7 +10,7 @@ import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workCompletion, workProjectProgress, workStages, workVerdicts, type WorkStage, type WorkAttentionEntry, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkTaskDelivery } from '../../../shared/work';
 import type { SceneTask, WorkProject } from '../../../shared/types';
 import type { WorkModel } from '../models/work';
-import { goalStateLabel, goalWork, taskGoalLinks } from '../models/work-goal-view';
+import { goalStateLabel, goalWork } from '../models/work-goal-view';
 import { WorkProgress } from './work-progress';
 import { WorkCriteria, WorkCriteriaList } from './work-criteria';
 import { WorkViewSwitch } from './work-view-switch';
@@ -18,6 +18,7 @@ import { WorkTaskRow, type WorkTaskMenu } from './work-task-row';
 import { WorkGoalProperties } from './work-object-properties';
 import { WorkStageMark } from './work-stage-mark';
 import { WorkTaskGroups } from './work-task-board';
+import { WorkAutomation } from './work-automation';
 import { taskFilterOptions, taskGroups } from '../models/work-task-view';
 import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { WorkMaterialLink } from './work-artifacts';
@@ -91,11 +92,12 @@ function GoalTaskDelivery({ delivery, openArtifact, onPlace }: {
 
 type MenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
 
-export function WorkGoalDetail({ openSource, work, goal, projects, addProject, discuss, plan, openCanvas, delegate,
+export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addProject, discuss, plan, openCanvas, delegate,
   onPlace, openArtifact, toastError, projectMenu, taskMenu, rowRuns, attentionById }: {
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel;
   goal: WorkGoal;
+  sceneId: string;
   projects: Array<WorkProject & { items: WorkItem[] }>;
   addProject: (goalId: string) => void;
   discuss: (goal: WorkGoal, stage?: WorkStage) => void;
@@ -113,6 +115,8 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
   const goalProjects = projects.filter(project => project.goalId === goal.id);
   const allItems = work.snapshot?.items || [];
   const { tasks: goalTasks, directTasks, progress: completion } = goalWork(goal.id, work.projects, allItems);
+  const [taskId, setTaskId] = useState('');
+  const selectedTask = goalTasks.find(item => item.id === taskId) ?? goalTasks[0];
   const deliveries = work.snapshot?.goalTaskDeliveries;
   const splits = work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === goal.id));
   const list = work.taskLayout === 'list';
@@ -167,7 +171,7 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
       showChildren={showChildren} childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined} projectName={showProject ? projectNames.get(item.projectId) : undefined}
       parentTitle={titles.get(item.parentId)} run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')}
       attention={attentionById.get(item.id)} menu={taskMenu(item)} open={() => work.select(item.id)} reportError={toastError}>
-      {!showProject && taskGoalLinks(item).includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}
+      {!showProject && item.goalIds?.includes(goal.id) && <span className={detail.directLink}>同时直接支持此目标</span>}
       {delivery && <GoalTaskDelivery delivery={delivery} onPlace={onPlace} openArtifact={openArtifact} />}
     </WorkTaskRow>;
   };
@@ -193,6 +197,26 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
         </div>
       </section>
       <div className={detail.sections}>
+        <section className={detail.section} aria-label="目标编排">
+          <h3>目标编排</h3>
+          <div className={detail.body}>
+            <div className={styles.goalAttach}>
+              {selectedTask && <>
+                <select aria-label="编排任务" value={selectedTask.id} onChange={event => setTaskId(event.target.value)}>
+                  {goalTasks.map(item => <option key={item.id} value={item.id}>{item.title} · {workStages[item.stage]}</option>)}
+                </select>
+                <button type="button" onClick={() => work.select(selectedTask.id)}>查看任务</button>
+              </>}
+              <button type="button" aria-haspopup="dialog" onClick={() => work.createItem({ projectId: '', goalIds: [goal.id] })}>
+                新建任务
+              </button>
+            </div>
+            {selectedTask && <>
+              <WorkAutomation key={selectedTask.id + ':wakeup'} item={selectedTask} work={work} sceneId={sceneId} kind="wakeup" />
+              <WorkAutomation key={selectedTask.id + ':handoff'} item={selectedTask} work={work} sceneId={sceneId} kind="handoff" />
+            </>}
+          </div>
+        </section>
         <GoalSection work={work} title={directTasks.length ? '关联工作' : '项目进展'} defaultOpen
           summary={goalProjects.length + ' 个项目'} icon="project">
           <div className={detail.projectTools} role="group" aria-label="项目进展工具栏">
@@ -206,9 +230,6 @@ export function WorkGoalDetail({ openSource, work, goal, projects, addProject, d
               <div className={styles.goalActions}>
                 {!!viewDeliveries.length && <button type="button" onClick={() => deliveryHeading.current?.focus()}>查看交付</button>}
                 {!!goalProjects.length && <button type="button" onClick={openCanvas}>编排画布</button>}
-                <button type="button" aria-haspopup="dialog" onClick={() => work.createItem({ projectId: '', goalIds: [goal.id] })}>
-                  <WorkIcon name="add" width="14" height="14" />新建任务
-                </button>
                 <button type="button" aria-haspopup="dialog" onClick={() => addProject(goal.id)}>
                   <WorkIcon name="add" width="14" height="14" />新建项目
                 </button>
@@ -283,6 +304,7 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
   const visible = !!editor && work.panel === 'goals' && (!work.goalId || editor.id === work.goalId) && !work.importing;
   const creating = !editor?.id;
   const title = creating ? '新建目标' : '编辑目标';
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => {
@@ -297,7 +319,8 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editor || busy) return;
+    if (!editor || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError('');
     try {
@@ -306,6 +329,7 @@ export function WorkGoalEditor({ work }: { work: WorkModel }) {
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };

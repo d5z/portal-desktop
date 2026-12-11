@@ -160,6 +160,11 @@ try {
   const otherSceneLabel = otherSceneMessage.locator('.message-scene');
   assert.equal(await otherSceneLabel.textContent(), '小镇私信');
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const seq of [1, 2]) {
+    const currentSceneMessage = page.locator(`.message[data-history-seq="${seq}"]`);
+    await currentSceneMessage.locator('.message-bubble-body').hover();
+    assert.equal(await currentSceneMessage.locator('.message-scene').count(), 0);
+  }
   await page.mouse.move(0, 0);
   assert.equal(await otherSceneLabel.evaluate(label => getComputedStyle(label).opacity), '0');
   await otherSceneBubble.hover();

@@ -3,13 +3,15 @@ import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/sho
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppModel } from "../models/app";
 import { validPlaceTarget } from "../../shared/lib/navigation";
-import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from "../../../shared/types";
+import { isChatSceneActivityMap } from "../../../shared/types";
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
 import type { WorkGoal, WorkItem } from '../../../shared/work';
+import { readBeingThemeProposal } from '../../../shared/being-theme';
+import { activeDesktopTheme } from '../../../shared/desktop-theme';
 import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat-connectors';
-import { chatConnectorIcons, runChatConnectorAction } from '../services/chat-connectors';
+import { chatConnectorIcons, enableChatConnectorBatch, runChatConnectorAction } from '../services/chat-connectors';
 
 /** This is the only shell bridge into the separate, sandboxed Loom document. */
 export function useChatBridge(
@@ -163,6 +165,16 @@ export function useChatBridge(
       if (!message || typeof message !== "object") return;
       if (message.revision !== new URL(target.src).searchParams.get("revision"))
         return;
+      if (message.type === 'beings:apply-theme-proposal') {
+        const proposal = readBeingThemeProposal(message.proposal);
+        if (!proposal) return;
+        const { variant, surface, foreground, accent } = proposal;
+        const current = activeDesktopTheme(app.themePreferences, variant);
+        void app.changeDesktopTheme({
+          variant, theme: { ...current, surface, foreground, ink: foreground, accent }, activate: true,
+        }).then(applied => { if (applied) app.toast('主题已应用。'); });
+        return;
+      }
       if (message.type === 'beings:chat-connector-icons') {
         const source = target.src;
         const session = app.homeState?.sessionVersion;
@@ -176,9 +188,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:chat-connector' && typeof message.id === 'string' && message.id.length <= 64) {
-        const action = chatConnectorAction(message.action);
         const operation = message.operation;
-        if (!action || (operation !== 'read' && operation !== chatConnectorOperation(action))) return;
         const source = target.src;
         const sceneId = app.snapshot?.chatScene?.scene_id ?? '';
         const homeSession = app.homeState?.sessionVersion;
@@ -186,6 +196,23 @@ export function useChatBridge(
           app.homeState?.sessionVersion === homeSession &&
           (app.snapshot?.chatScene?.scene_id ?? '') === sceneId && sceneId === message.sceneId;
         if (!current()) return;
+        if (operation === 'enable-batch') {
+          if (!Array.isArray(message.items) || !message.items.length || message.items.length > 500) return;
+          const items = (message.items as { action?: unknown; binding?: unknown }[]).flatMap(item => {
+            const action = chatConnectorAction(item?.action);
+            const binding = chatConnectorAction(item?.binding);
+            if (!action || chatConnectorOperation(action) !== 'enable' || binding?.kind !== 'connector_tool_enablement') return [];
+            return [{ action, binding }];
+          });
+          if (items.length !== message.items.length) return;
+          void enableChatConnectorBatch(app, items, current).then(
+            batch => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, batch }); },
+            () => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, failed: true }); },
+          );
+          return;
+        }
+        const action = chatConnectorAction(message.action);
+        if (!action || operation === 'enable' || (operation !== 'read' && operation !== chatConnectorOperation(action))) return;
         void runChatConnectorAction(app, action, operation, current).then(
           card => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, card }); },
           () => { if (current()) app.post({ type: 'beings:chat-connector-result', id: message.id, revision: message.revision, failed: true }); },
@@ -291,6 +318,8 @@ export function useChatBridge(
       if (app.town.receiveContactDraft(message)) return;
       if (app.plugins.receiveDraft(message)) return;
       if (message.type === 'beings:scene-tasks-request') {
+        const sceneIds = app.chatSceneStatuses.unobservedSceneIds(app.snapshot?.chatSessions ?? []);
+        if (sceneIds.length) app.post({ type: 'beings:scene-history-status-request', sceneIds, revision: message.revision });
         void app.api.sceneTasks?.().then(snapshot => {
           if (snapshot.endpoint === app.snapshot?.settings.endpoint && frame.current === target && new URL(target.src).searchParams.get('revision') === message.revision)
             app.post({ type: 'beings:scene-tasks', ...snapshot, revision: message.revision });
@@ -320,12 +349,11 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:scene-activity") {
-        const activity = message.activity;
-        if (!activity || typeof activity !== "object" || Array.isArray(activity)) return;
-        const entries = Object.entries(activity);
-        if (entries.length > 500 || !entries.every(([id, status]) => id.length > 0 && id.length <= 256 &&
-          typeof status === "string" && Object.hasOwn(CHAT_SCENE_ACTIVITY_LABELS, status))) return;
-        app.setChatSceneActivity(Object.fromEntries(entries) as Record<string, ChatSceneActivity>);
+        if (isChatSceneActivityMap(message.activity)) app.setChatSceneActivity(message.activity);
+        return;
+      }
+      if (message.type === "beings:scene-history-status") {
+        if (isChatSceneActivityMap(message.activity)) app.restoreChatSceneActivity(message.activity);
         return;
       }
       if (message.type === 'beings:chat-copy' && typeof message.id === 'string' && message.id.length <= 64 &&

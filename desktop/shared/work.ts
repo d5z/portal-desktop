@@ -1,3 +1,5 @@
+export const workCommandHint = '用 portal_work 处理事项，具体操作按需查 help。自定义目标先明确成果和验收条件，按交付拆任务、选执行器。独立任务可并行，依赖前置验收。待确认时用 goal.plan 起草可编辑方案，创建后附目标链接。';
+export const workPageHint = '用户和你正并排查看事项。';
 export const workDispatchReply = '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。任务在后台执行，Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。';
 
 export const workStages = {
@@ -135,6 +137,8 @@ export interface WorkExecutionVersion {
   reviews?: WorkCriterionReview[];
 }
 
+export type WorkOrderGroup = { field: 'projectId' | 'stage' | 'priority' | 'dueDate'; value: string };
+
 export interface WorkItemFields extends WorkPlanFields {
   isolated?: boolean;
   title: string;
@@ -211,6 +215,8 @@ export interface WorkItem extends WorkItemFields {
   planHistory?: WorkPlanVersion[];
   runPlans?: Record<string, number>;
   runGoals?: Record<string, WorkGoalRevision>;
+  /** Internal follow-ups have their own task IDs within the original execution session. */
+  runRoots?: Record<string, string>;
   executions?: WorkExecutionVersion[];
   acceptedResultId?: string;
   acceptedPlanVersion?: number;
@@ -219,7 +225,7 @@ export interface WorkItem extends WorkItemFields {
   launches?: WorkLaunch[];
   runGroups?: WorkRunGroup[];
   activeRun?: { taskId: string; submittedAt?: number };
-  handoff?: WorkRule & { kind: 'review'; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
+  handoff?: WorkRule & { kind: 'review'; requireHumanAcceptance?: boolean; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
   projectHandoffDisabled?: boolean;
   workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
     callback?: { delivered: boolean; error?: string; retryAt?: number } };
@@ -291,7 +297,7 @@ export interface WorkLaunch {
   fallback?: { executor: string; instruction?: string; reason?: string };
   replaces?: string;
   recovery?: { key: string; executor: string; submittedAt: number; planVersion: number; goalRevision?: WorkGoalRevision; promptHash: string; nativeId?: string; portalAdmission?: string;
-    deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean; automatic?: 'handoff' | 'wakeup' };
+    instruction?: string; deferCallback?: boolean; workflowReview?: WorkRuleInput; workflowHandoff?: boolean; automatic?: 'handoff' | 'wakeup' };
 }
 
 export interface WorkRunGroup {

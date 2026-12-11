@@ -315,7 +315,7 @@ export const WarmTooltipGroup = forwardRef<WarmTooltipGroupHandle, WarmTooltipGr
       finishClose();
       return;
     }
-    const closeMs = closeDuration === undefined ? Math.round(c.popDuration * 0.8) : reduce ? 0 : closeDuration;
+    const closeMs = reduce ? 0 : closeDuration ?? Math.round(c.popDuration * 0.8);
     animate(presence, 0, { duration: closeMs / 1000, ease: EASE_OUT });
     st.current.closeTimer = setTimeout(finishClose, closeMs);
   };

@@ -96,6 +96,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
       {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>
         {sessions.length > 1 || canCreateScene
           ? <ChatHistoryPicker key={app.snapshot?.settings.endpoint} sessions={sessions} current={scene.scene_id}
+            activity={app.chatSceneStatuses.current}
             select={id => void app.run(() => app.changeChatSession('select', id))} remove={id => app.changeChatSession('delete', id)}
             onCreate={canCreateScene ? () => setCreatingScene(true) : undefined} />
           : <span>{scene.scene_meta.scene_label}</span>}
@@ -270,13 +271,10 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
               <button id="open-getting-started" onClick={() => { toggle(false, true); setGuideOpen(true); }}>
                 连接与使用指南
               </button>
-              <button
-                id="open-loom"
-                disabled={!hasToken}
-                onClick={() => void app.run(() => app.api.openLoom())}
-              >
-                打开原版 Loom
-              </button>
+              {app.homeState?.homeBound && app.homeState.beingConnection === 'unavailable' &&
+                <button disabled={!!app.homeBusy} onClick={() => void app.homeAction('retry-being')}>重试 Being 连接</button>}
+              {app.homeState?.homeBound && app.homeState.beingConnection === 'ready' && app.homeState.localPortalUnavailable &&
+                <span>此 Being 的本机 Portal 暂不可用</span>}
               <button
                 data-chat-action="being"
                 disabled={!hasToken}

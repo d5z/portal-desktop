@@ -40,7 +40,7 @@ import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { isWorkProjectId, placeFromURL, workDraftReference, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
 import { workProgressRows } from './models/work-progress';
-import { ScheduledMessage } from './components/scheduling';
+import { ScheduledMessage, WorkGoalPlanActions } from './components/scheduling';
 import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from './models/scheduling';
 import {
   Component,
@@ -90,6 +90,7 @@ import { composerWorkReferences } from "./services/composer-command-context";
 import { ChatIndex, JumpToLatest } from "./components/navigation";
 import type { ChatBridge } from "./services/bridge";
 import { useChatSession } from "./hooks/use-chat-session";
+import { BeingThemePreview, extractBeingThemePreview } from './components/being-theme-preview';
 import { ConnectorCard, ConnectorRecord, type CardEntry } from './components/connector-card';
 import { connectorCards } from './models/connector-cards';
 
@@ -296,8 +297,11 @@ export function ChatView({
   const inferredPushes = isMainChat && state.currentScene.sceneId
     ? inferredPushMessages(timelineItems, state.currentScene.sceneId) : undefined;
   const planReceipts = submittedPlanReceipts(timelineItems, state.mainSceneId || state.currentScene.sceneId);
-  const workContext = progress && currentWorkContext(progress, state.items, state.currentScene.sceneId);
-  const workRows = workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId);
+  const workRows = useMemo(() => workProgressRows(progress, state.sceneTasks, state.currentScene.sceneId),
+    [progress, state.sceneTasks, state.currentScene.sceneId]);
+  const workContext = progress?.records.length || progress?.targets.length || workRows.length
+    ? currentWorkContext(progress ?? { records: [], targets: [] }, state.items, state.currentScene.sceneId)
+    : undefined;
   const contextual = workContext && (workContext.record || workContext.stepIds?.length || workContext.id.startsWith('goal_'));
 
   const workUnavailable = workState?.unavailable || state.connection === 'offline' || state.connection === 'reconnecting';
@@ -361,7 +365,7 @@ export function ChatView({
     if (editingQueued && !queuedMessages.includes(editingQueued.item)) endQueueEdit(editingQueued.item);
   }, [editingQueued, queuedMessages, endQueueEdit]);
   const historyEndpoint = useMemo(() => new URLSearchParams(location.search).get('history_scope') || '', []);
-  const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, contextual ? workContext?.id : 'active']);
+  const workCardKey = JSON.stringify([historyEndpoint, state.currentScene.sceneId, contextual ? workContext?.id : 'activity']);
   const historyStorageScope = new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint || location.origin;
   const surfaceTimeline = useRef(new SurfaceTimeline());
   const surfaceScope = (sceneId?: string) => JSON.stringify([historyStorageScope, state.soul.being_id || state.name, sceneId || 'global']);
@@ -560,6 +564,7 @@ export function ChatView({
     const abort = new AbortController();
     let searchQuery = '';
     const publishSearch = (loading: boolean, error = '') => bridge.send({type:'beings:search-index', query:searchQuery, entries:searchEntries(search.rows,searchQuery), loading, error});
+    let historyReady: Promise<void>;
     bridge.start(runtime, {
       floatingComposer: floating.connect,
       floatingComposerPlacement: floating.setPlacement,
@@ -596,8 +601,8 @@ export function ChatView({
       },
       focus: () => composer.current?.focus(),
       scope: changeScope,
-    });
-    void runtime.start();
+    }, () => historyReady);
+    historyReady = runtime.start();
     if (parent === window) composer.current?.focus();
     else {
       bridge.send({ type: 'beings:chat-autofocus-request' });
@@ -771,8 +776,9 @@ export function ChatView({
           </div></ChatTooltipGroup>
         </div>
         <div id="input-row">
-          {!homeChat && !editingQueued && <ComposerAddMenu state={state} floating={inPopup}
-            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined} onUpload={() => chooser.current?.click()}
+          {!editingQueued && <ComposerAddMenu state={state} floating={inPopup}
+            onReturnFocus={inPopup ? () => editor.current?.focus() : undefined}
+            onUpload={homeChat ? undefined : () => chooser.current?.click()}
             onSelect={command => {
               if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' }, inPopup);
               if (inPopup) editor.current?.focus();
@@ -961,7 +967,7 @@ export function ChatView({
               : "包含未归入对话的历史消息"}
           </span>
         </div>}
-        {!homeChat && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
+        {!homeChat && workContext !== null && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
           contextId={workContext?.id || ''} messageId={workContext?.messageId} stepIds={workContext?.stepIds}
           record={workContext?.record} cardKey={workCardKey} progress={progress ?? { records: [], targets: [] }}
           activityRows={contextual ? [] : workRows} unavailable={workUnavailable}
@@ -1029,7 +1035,7 @@ export function ChatView({
                   cancelled={entries.every(entry => cancelledConnectorCards.has(entry.key))}
                   historySeq={replySeq} onRecord={runtime.rememberConnectorRecord}
                   continueDisabled={state.sendWillQueue || state.stopping}
-                  onContinue={key === 'tools' && turnId ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
+                  onContinue={key === 'tools' && turnId && !entries.some(entry => entry.action?.kind === 'dev_feishu_tool_lookup') ? () => continueConnectorTurn(turnId, item.sceneId) : undefined}
                   onCancel={() => setCancelledConnectorCards(previous => new Set([...previous, ...entries.map(entry => entry.key)]))} />)}
             </div>;
             const groupTime = timeGroups.get(item.id);
@@ -1064,10 +1070,12 @@ export function ChatView({
             const canWriteWorkPlan = globalBeingMessage ? isMainChat : inCurrentScene(item, state.currentScene);
             const showPushLabel = isMainChat && item.role === 'being' &&
               (item.proactive ?? (globalBeingMessage || inferredPushes?.has(item.id) === true));
+            const themePreview = !mobileWeb && location.protocol === 'beings:' && parent !== window &&
+              item.role === 'being' && !item.streaming ? extractBeingThemePreview(item.text) : undefined;
             const attachment = hasAttachmentMessage(item);
             const processing = attachment ? attachmentProcessing(item) : null;
             const notices = (item.sourceMessageIds || [item.id]).flatMap(id => bubbleNotices.get(id) || []);
-            let text = splitSchedulingHint(attachment ? originalMessageText(item) : item.text).text;
+            let text = splitSchedulingHint(attachment ? originalMessageText(item) : themePreview?.body ?? item.text).text;
             let mixedMedia = false;
             if (item.role === 'being') {
               if (text.includes('being.image-generation')) {
@@ -1135,7 +1143,8 @@ export function ChatView({
                   <CopyMessage appearance="chat" text={item.text} copy={bridge.copyText} />
                 </SystemStatusRow> : <>
                 <MessageHoverRow sent={item.role === 'user'} showPushLabel={showPushLabel}
-                  sceneLabel={state.historyScope === "all" && !globalBeingMessage ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
+                  sceneLabel={state.historyScope === "all" && !globalBeingMessage && !inCurrentScene(item, state.currentScene)
+                    ? sceneName(item, state.currentScene, state.sceneNames) : undefined}
                   bodyProps={hasExtraActions => ({ className: 'message-bubble-body', tabIndex: 0, role: 'group',
                     'aria-label': `${item.role === 'user' ? '你' : item.label}的消息`, 'aria-haspopup': 'menu',
                     'aria-keyshortcuts': shortcutAria(shortcuts.context.keys),
@@ -1168,7 +1177,7 @@ export function ChatView({
                       tone="error"
                       retry={{ label: '重新读取这条消息', run: () => void runtime.loadHistoryTarget(item.historySeq!, item.sceneId || '', true) }}
                     /> : attachment ? <AttachmentMessageContent message={item} processing={processing} /> : <ImageGenerationAnswer
-                      text={item.role === 'being' ? item.text : ''}
+                      text={item.role === 'being' ? themePreview?.body ?? item.text : ''}
                       streaming={item.streaming}
                       endpoint={historyEndpoint}
                       enabled={!mobileWeb}
@@ -1206,6 +1215,12 @@ export function ChatView({
                       streaming={item.streaming}
                       onPlace={!keywordNavigation ? undefined : openFromFlow}
                     />}</ImageGenerationAnswer>}
+                    {themePreview && (themePreview.proposal
+                      ? <BeingThemePreview proposal={themePreview.proposal}
+                        apply={() => bridge.send({ type: 'beings:apply-theme-proposal', proposal: themePreview.proposal })} />
+                      : <p role="status">这组配色格式无效或文字对比度不足，请让 Being 重新生成。</p>)}
+                    {item.role === 'being' && !item.streaming && keywordNavigation && !state.workPluginActive &&
+                      <WorkGoalPlanActions text={text} open={openPlace} />}
                     {cards}
                 </MessageHoverRow>
                 </>}

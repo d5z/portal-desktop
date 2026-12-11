@@ -8,7 +8,7 @@ import { HOME_CALLBACK, HOME_CLIENT, HOME_REQUIRED_SCOPE, HomeError, homeURL, ve
 interface Tokens { access: string; refresh: string; expires: number; subject: string; scopes?: string[] }
 export interface PendingOperation { kind: 'ensure' | 'stop' | 'recreate'; key: string; operation?: HomeOperation }
 interface Saved { version: 1; tokens: Tokens; pending?: PendingOperation }
-interface OAuthTokens { access_token: string; refresh_token?: string; expires_in?: number; token_type: string; id_token?: string; scope?: string }
+interface OAuthTokens { being_connection?: unknown; access_token: string; refresh_token?: string; expires_in?: number; token_type: string; id_token?: string; scope?: string }
 export class HomeSessionExpired extends HomeError {
   constructor(readonly session: number, status: number, code: string, response?: Response) {
     super(status, code, response);
@@ -18,7 +18,8 @@ export class HomeSessionExpired extends HomeError {
 export class HomeClient {
   private saved?: Saved;
   private generation = 0;
-  private refreshFlight?: Promise<void>;
+  private refreshFlight?: { generation: number; request: AbortController; promise: Promise<void> };
+  onBeingConnection?: (binding: unknown, session: number) => void;
   private writes: Promise<unknown> = Promise.resolve();
   private cancelAuth?: () => void;
   private requests = new Set<AbortController>();
@@ -98,27 +99,31 @@ export class HomeClient {
     return { access: response.access_token, refresh: response.refresh_token || previousRefresh,
       expires: Date.now() + response.expires_in! * 1000, subject, scopes: response.scope?.split(' ') || this.saved?.tokens.scopes || [] };
   }
+  refreshBeingConnection() { return this.refreshToken(); }
   private async refreshToken(observed?: string) {
     if (observed && this.saved?.tokens.access !== observed) return;
-    if (this.refreshFlight) return this.refreshFlight;
     const saved = this.saved, generation = this.generation;
+    if (this.refreshFlight?.generation === generation) return this.refreshFlight.promise;
     if (!saved) throw new HomeError(401, '');
+    const request = new AbortController();
     const flight = (async () => {
       try {
-        const result = await this.tokenRequest({ grant_type: 'refresh_token', refresh_token: saved.tokens.refresh });
+        const result = await this.tokenRequest({ grant_type: 'refresh_token', refresh_token: saved.tokens.refresh }, request.signal);
         if (generation !== this.generation) throw new HomeError(401, '');
         this.saved = { ...this.saved!, tokens: this.tokens(result, saved.tokens.subject, saved.tokens.refresh) };
         await this.persist();
+        if (generation === this.generation) this.onBeingConnection?.(result.being_connection, generation);
       } catch (error) {
         if (generation === this.generation && error instanceof HomeError && (error.code === 'invalid_grant' || error.status === 401)) {
           this.saved = undefined; this.generation++; await this.persist();
+          this.onBeingConnection?.(undefined, this.generation);
           throw new HomeSessionExpired(generation, error.status, error.code);
         }
         throw error;
       }
     })();
-    this.refreshFlight = flight;
-    try { await flight; } finally { if (this.refreshFlight === flight) this.refreshFlight = undefined; }
+    this.refreshFlight = { generation, request, promise: flight };
+    try { await flight; } finally { if (this.refreshFlight?.promise === flight) this.refreshFlight = undefined; }
   }
   async accessToken() {
     const generation = this.generation;
@@ -160,6 +165,8 @@ export class HomeClient {
   async login(changed: () => void) {
     if (this.cancelAuth) return;
     if (!this.storage.isEncryptionAvailable()) throw new Error('请先解锁系统密钥库，再连接 Being Home。');
+    this.refreshFlight?.request.abort();
+    this.cancelRequests();
     const generation = ++this.generation;
     const request = new AbortController();
     const state = randomBytes(32).toString('base64url'), nonce = randomBytes(32).toString('base64url');
@@ -206,7 +213,8 @@ export class HomeClient {
         await this.persist();
         await writeFile(this.file + '.desktop-login', this.desktopRelinkRequired ? 'relink' : 'required', { mode: 0o600 });
         this.desktopLoginRequired = true;
-      } catch (error) { this.saved = undefined; throw error; }
+      } catch (error) { if (generation === this.generation) this.saved = undefined; throw error; }
+      if (generation === this.generation) this.onBeingConnection?.(result.being_connection, generation);
     } catch (error) {
       if (request.signal.aborted) throw new Error('登录已取消。');
       throw error;
@@ -220,7 +228,7 @@ export class HomeClient {
     this.desktopRelinkRequired = false;
   }
   async logout() {
-    this.cancelLogin(); this.cancelRequests(); this.generation++;
+    this.cancelLogin(); this.refreshFlight?.request.abort(); this.cancelRequests(); this.generation++;
     const tokens = this.saved?.tokens; this.saved = undefined;
     this.desktopLoginRequired = true;
     this.desktopRelinkRequired = true;

@@ -1,0 +1,65 @@
+import { isHistoryQuestion } from '../../../shared/chat-history';
+import type { ChatSceneActivity } from '../../../shared/types';
+import { normalizeHistoryRows, type HistoryCache, type HistoryMessage } from './history-cache';
+
+// New questions and replies clear previous execution labels. Unrelated rows leave them alone.
+function historyStatus(row: HistoryMessage): 'stopped' | null | undefined {
+  if (row.proactive) return;
+  if (row.from === 'system' || row.type === 'marker') {
+    if (/^\[breath interrupted\b/i.test(row.content)) return 'stopped';
+    return;
+  }
+  if (isHistoryQuestion(row)) return null;
+  if ((row.role === 'being' || row.role === 'assistant') && row.from !== 'partial' && row.from !== 'act_talk' && row.content.trim()) return null;
+}
+
+export class SceneHistoryStatuses {
+  private latest = new Map<string, { seq: number; status: 'stopped' | null }>();
+  private published = '';
+
+  constructor(private sceneIds: Set<string>, private publish: (activity: Record<string, ChatSceneActivity>) => void) {}
+
+  observe(rows: HistoryMessage[]) {
+    for (const row of rows) {
+      const id = row.scene_id;
+      if (!id || !this.sceneIds.has(id) || row.seq < (this.latest.get(id)?.seq ?? 0)) continue;
+      const status = historyStatus(row);
+      if (status !== undefined) this.latest.set(id, { seq: row.seq, status });
+    }
+    const outcomes = Object.fromEntries([...this.latest].flatMap(([id, { status }]) => status ? [[id, status]] : []));
+    const signature = JSON.stringify(outcomes);
+    if (signature === this.published) return;
+    this.published = signature;
+    this.publish(outcomes);
+  }
+
+  async recover(cache: HistoryCache, request: (path: string, init: RequestInit) => Promise<Response>, signal: AbortSignal) {
+    const cached = (await Promise.all([...this.sceneIds].map(id => cache.readScene(id, 1, row => historyStatus(row) !== undefined)))).flat();
+    signal.throwIfAborted();
+    this.observe(cached);
+
+    const missing = new Set([...this.sceneIds].filter(id => !this.latest.has(id)));
+    if (!missing.size) return;
+    // Walk the existing history cursor once for scenes outside the startup window.
+    const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    const found = new Map<string, HistoryMessage>();
+    let cursor = 0;
+    while (true) {
+      const response = await request(`/api/history?limit=500&after=${cursor}`, { cache: 'no-store', signal: scanSignal });
+      if (!response.ok) { await response.body?.cancel(); return; }
+      const page = response.status === 204 ? [] : normalizeHistoryRows((await response.json()).messages);
+      scanSignal.throwIfAborted();
+      const next = page.at(-1)?.seq ?? cursor;
+      if (next <= cursor) break;
+      for (const row of page) {
+        if (row.seq > cursor && row.scene_id && missing.has(row.scene_id) && historyStatus(row) !== undefined)
+          found.set(row.scene_id, row);
+      }
+      cursor = next;
+    }
+    // Keep recovered records available offline without moving the transcript's sync cursor.
+    if (found.size) await cache.write([...found.values()], 0);
+    signal.throwIfAborted();
+    this.observe([...found.values()]);
+  }
+}

@@ -11,6 +11,20 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   const errors = [];
+  const reply = Promise.withResolvers();
+  let historyOffline = false;
+  const history = [
+    { seq: 1, role: 'system', type: 'marker', content: '[breath interrupted]', scene_id: 'web-archived' },
+    { seq: 2, role: 'assistant', content: '早期回复', scene_id: 'web-archived' },
+    { seq: 3, role: 'system', type: 'marker', content: '[breath interrupted]', scene_id: 'web-stopped' },
+    { seq: 4, role: 'user', content: '后续问题', scene_id: 'web-pending' },
+    { seq: 5, role: 'being', from: 'partial', content: '部分回复', scene_id: 'web-pending' },
+    { seq: 6, role: 'being', from: 'final', proactive: true, content: '主动推送', scene_id: 'web-pending' },
+    ...Array.from({length:100}, (_, index) => ({ seq: index + 7, role: 'user', content: '另一条对话', scene_id: 'other' })),
+    { seq: 107, role: 'user', content: '网页样式检查', scene_id: 'web-main', at: '2026-10-01T08:00:00Z' },
+    { seq: 108, role: 'being', content: '主题、布局与 **输入框** 都应正常。\n\n'.repeat(30) + '最后一段仍可见。', scene_id: 'web-main', at: '2026-10-01T08:00:01Z' },
+    { seq: 109, role: 'user', content: '升级前的网页对话', scene_id: 'web-old', at: '2026-10-01T08:05:00Z' },
+  ];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -18,20 +32,28 @@ try {
     if (url.pathname.endsWith('/web-config.json')) return route.fulfill({ json: { mode: 'static', apiBase: '' } });
     if (!url.pathname.startsWith('/fixture/')) return route.continue();
     if (url.pathname.endsWith('/stream/active')) return route.fulfill({ status: 204 });
-    if (url.pathname.endsWith('/chat/stream')) return route.fulfill({ contentType:'text/event-stream',
-      body: 'event: content_block_delta\ndata: {"scene_id":"web-old","delta":{"text":"收到续聊"}}\n\nevent: message_stop\ndata: {"scene_id":"web-old"}\n\n' });
-    if (url.pathname.endsWith('/history')) return route.fulfill({ json: { messages: [
-      { seq: 1, role: 'user', content: '网页样式检查', scene_id: 'web-main', at: '2026-10-01T08:00:00Z' },
-      { seq: 2, role: 'being', content: '主题、布局与 **输入框** 都应正常。\n\n'.repeat(30) + '最后一段仍可见。', scene_id: 'web-main', at: '2026-10-01T08:00:01Z' },
-      { seq: 3, role: 'user', content: '升级前的网页对话', scene_id: 'web-old', at: '2026-10-01T08:05:00Z' },
-    ] } });
+    if (url.pathname.endsWith('/chat/stream')) {
+      await reply.promise;
+      return route.fulfill({ contentType:'text/event-stream',
+        body: 'event: content_block_delta\ndata: {"scene_id":"web-old","delta":{"text":"收到续聊"}}\n\nevent: message_stop\ndata: {"scene_id":"web-old"}\n\n' });
+    }
+    if (url.pathname.endsWith('/history')) {
+      if (historyOffline) return route.fulfill({ status: 503, json: { error: 'history offline' } });
+      const after = url.searchParams.get('after');
+      const limit = Number(url.searchParams.get('limit') || 100);
+      return route.fulfill({ json: { messages: after === null ? history.slice(-limit) : history.filter(row => row.seq > Number(after)).slice(0, limit) } });
+    }
     return route.fulfill({ json: { being_name: '样式测试', model: 'fixture', sbs_enabled: false, presets: [] } });
   });
   await page.addInitScript(endpoint => {
-    const scenes = ['web-main','web-old'].map(id => ({scene_id:id,scene_meta:{scene_label:id,client:'town-web'}}));
+    const scenes = ['web-main','web-old','web-archived','web-stopped','web-pending'].map(id => ({scene_id:id,scene_meta:{scene_label:id,client:'town-web'}}));
     if (!localStorage.getItem('town-web:scenes:' + endpoint)) localStorage.setItem('town-web:scenes:' + endpoint, JSON.stringify({active:'web-old',scope:'all',scenes}));
     localStorage.setItem('town-web:connection', JSON.stringify({ endpoint, token: 'fixture', relaySecret: 'fixture' }));
   }, `${origin}/fixture`);
+  const backfillResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/api/history') && url.searchParams.get('after') === '0' && url.searchParams.get('limit') === '500';
+  });
   await page.goto(origin);
   const frame = page.frameLocator('iframe');
   try {
@@ -42,6 +64,13 @@ try {
   }
   const picker = page.getByRole('combobox', { name: '查看历史对话' });
   assert.equal(await picker.inputValue(),'web-main');
+  const backfill = await backfillResponse;
+  assert.equal(backfill.status(),200);
+  assert((await backfill.json()).messages.some(row => row.scene_id === 'web-archived' && row.content === '早期回复'));
+  await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
+  assert.equal(await picker.locator('option[value="web-archived"]').textContent(),'web-archived');
+  assert.equal(await picker.locator('option[value="web-pending"]').textContent(),'web-pending');
+  assert.equal(await picker.inputValue(),'web-main');
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
   await page.getByRole('button',{name:'搜索对话',exact:true}).click();
   await page.getByRole('textbox',{name:'搜索对话内容'}).fill('升级前');
@@ -51,9 +80,13 @@ try {
   const legacySend = page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname.endsWith('/chat/stream'));
   await frame.locator('#send-btn').click();
   assert.equal((await legacySend).postDataJSON().scene_id,'web-old');
+  await picker.getByRole('option',{name:'web-old · 思考中',exact:true}).waitFor({state:'attached'});
+  reply.resolve();
   await frame.locator('.message.being').getByText('收到续聊',{exact:true}).waitFor();
   await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'对话',exact:true}).click();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
+  await picker.getByRole('option',{name:'web-old',exact:true}).waitFor({state:'attached'});
+  assert.equal(await picker.inputValue(),'web-main');
   await mkdir('test-results', { recursive: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -78,8 +111,14 @@ try {
       await page.screenshot({ path: `test-results/web-styles-${width}-${theme}.png` });
     }
   }
+  historyOffline = true;
+  await page.reload();
+  await frame.getByText('网页样式检查',{exact:true}).waitFor();
+  await picker.getByRole('option',{name:'web-stopped · 已停止',exact:true}).waitFor({state:'attached'});
+  assert.equal(await picker.locator('option[value="web-old"]').textContent(),'web-old');
+  assert.equal(await picker.locator('option[value="web-archived"]').textContent(),'web-archived');
   assert.deepEqual(errors, []);
-  console.log('PASS: Web shell and chat share SCSS, retain theme switching, and fit desktop/mobile widths.');
+  console.log('PASS: Web keeps scene statuses across reload, shares SCSS, retains theme switching, and fits desktop/mobile widths.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.httpServer.close(resolve));

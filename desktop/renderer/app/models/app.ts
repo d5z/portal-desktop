@@ -17,6 +17,7 @@ import type {
   UpdateState,
 } from "../../../shared/types";
 import { Store, errorText } from "../../shared/models/store";
+import { ChatSceneStatuses } from '../../shared/models/chat-scene-statuses';
 import { renderedColorScheme, selectColorScheme, type ColorScheme } from '../../shared/color-scheme';
 import { activeDesktopTheme, type DesktopTheme, type ThemeChange, type ThemePreferences, type ThemeState, type ThemeVariant } from '../../../shared/desktop-theme';
 import { PluginsModel } from '../../plugins/model';
@@ -55,9 +56,11 @@ export class AppModel extends Store {
   }
   get homeOnly() { return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home'; }
   private updateHome(state: HomeState) {
+    if (this.homeState?.revision !== undefined && state.revision !== undefined && state.revision <= this.homeState.revision) return;
     if (this.homeState?.sessionVersion !== undefined && state.sessionVersion !== undefined &&
         state.sessionVersion < this.homeState.sessionVersion) return;
-    const identityChanged = state.accountId !== this.homeState?.accountId || state.desktopAccess !== this.homeState?.desktopAccess;
+    const identityChanged = state.accountId !== this.homeState?.accountId || state.desktopAccess !== this.homeState?.desktopAccess ||
+      state.sessionVersion !== this.homeState?.sessionVersion;
     this.homeState = state;
     if (identityChanged) {
       this.chatConnectorTarget = undefined;
@@ -68,7 +71,10 @@ export class AppModel extends Store {
       this.beingInfoOpen = false;
       this.closeClientSettings();
       this.applySnapshot(this.snapshot, true);
-      void this.api.snapshot().then(snapshot => this.applySnapshot(snapshot)).catch(this.toastError);
+      void this.api.snapshot().then(snapshot => {
+        if (this.homeState?.accountId === state.accountId && this.homeState?.sessionVersion === state.sessionVersion &&
+            this.homeState?.desktopAccess === state.desktopAccess) this.applySnapshot(snapshot);
+      }).catch(this.toastError);
     } else this.changed();
   }
   async homeAction(action: HomeAction) {
@@ -108,7 +114,7 @@ export class AppModel extends Store {
   openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
     if (alongsideChat) this.chatSplitOpen = true;
     else if (this.view !== 'work') this.chatSplitOpen = this.work.chatSplitPreference ?? true;
-    if (taskId || resultId) {
+    if (taskId || resultId || (alongsideChat && this.view !== 'work')) {
       this.workLocation = workLocation(taskId, resultId, alongsideChat);
       if (!this.plugins.workProvider) this.restoreWorkLocation();
     }
@@ -173,9 +179,11 @@ export class AppModel extends Store {
   chatSbsOrigin?: string;
   chatSbsPhase?: string;
   chatSbsSceneId?: string;
+  chatSceneStatuses = new ChatSceneStatuses();
   chatSceneActivity: Record<string, ChatSceneActivity> = {};
   private readSceneReplies = new Set<string>();
   setChatSceneActivity(activity: Record<string, ChatSceneActivity>) {
+    this.chatSceneStatuses.observe(activity);
     const endpoint = this.snapshot?.settings.endpoint;
     if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
     for (const id of this.readSceneReplies) if (activity[id] !== "done") this.readSceneReplies.delete(id);
@@ -183,6 +191,10 @@ export class AppModel extends Store {
     if (this.view === "chat" && current && activity[current] === "done") this.readSceneReplies.add(current);
     this.chatSceneActivity = Object.fromEntries(Object.entries(activity).filter(([id, status]) =>
       status !== "done" || !this.readSceneReplies.has(id)));
+    this.changed();
+  }
+  restoreChatSceneActivity(activity: Record<string, ChatSceneActivity>) {
+    this.chatSceneStatuses.recover(activity);
     this.changed();
   }
   connection = "";
@@ -225,7 +237,7 @@ export class AppModel extends Store {
   clientSettingsOpen = false;
   leaveClientSettingsForShortcut?: (action: () => void) => void;
   settingsRoute: SettingsRoute = "";
-  connectionSettingsSection: 'being' | 'portal' | 'subagent' = 'being';
+  connectionSettingsSection: 'portal' | 'subagent' = 'portal';
   settingsForwardRoute: SettingsRoute = "";
   diagnosticsOpen = false;
   searchOpen = false;
@@ -317,7 +329,7 @@ export class AppModel extends Store {
   }
   discardConnectionDraft() {
     this.formBaseline = undefined;
-    this.showSettings(true);
+    this.showSettings();
   }
   saving = false;
   formError = "";
@@ -326,9 +338,17 @@ export class AppModel extends Store {
   private permissionModeEdited = false;
   private defaultsRevision = 0;
   private initializeRevision = 0;
-  private defaultsTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   post: (data: unknown) => void = () => {};
+  defineThemeWithBeing() {
+    if (!this.chatSource || this.chatLoading) return;
+    const source = this.chatSource;
+    this.navigate('chat');
+    requestAnimationFrame(() => {
+      if (source === this.chatSource)
+        this.post({ type: 'beings:define-theme', revision: new URL(source).searchParams.get('revision') });
+    });
+  }
   async draftWorkMessage(text: string, originSceneId?: string) {
     const source = this.chatSource;
     const currentSceneId = this.snapshot?.chatScene?.scene_id;
@@ -464,7 +484,6 @@ export class AppModel extends Store {
       active = false;
       ++this.initializeRevision;
       ++this.defaultsRevision;
-      clearTimeout(this.defaultsTimer);
       clearTimeout(this.toastTimer);
       this.logsRequest = "";
       this.logsLoading = false;
@@ -558,6 +577,7 @@ export class AppModel extends Store {
     this.workspace.snapshot(next);
     if ((next.settings.hasToken || homeScope) && (!this.chatSource || reload)) {
       this.localHistory.clear();
+      this.chatSceneStatuses = new ChatSceneStatuses();
       this.chatSceneActivity = {};
       this.readSceneReplies.clear();
       this.sbsKnown = false;
@@ -577,6 +597,7 @@ export class AppModel extends Store {
     if (!next.settings.hasToken && !homeScope) {
       this.localHistory.clear();
       this.chatSbsOrigin = undefined; this.chatSbsPhase = undefined;
+      this.chatSceneStatuses = new ChatSceneStatuses();
       this.chatSceneActivity = {};
       this.readSceneReplies.clear();
       this.sbsKnown = false;
@@ -782,7 +803,7 @@ export class AppModel extends Store {
     }
   }
   openSearch() {
-    if (!this.snapshot?.settings.hasToken) return;
+    if (!this.chatSource) return;
     this.searchOpen = true;
     this.post({ type: "beings:search-request", query: this.searchOpen ? this.search : "" });
     this.changed();
@@ -800,14 +821,14 @@ export class AppModel extends Store {
     this.clientSettingsOpen = false;
     this.changed();
   }
-  openConnectionSettings(section: 'being' | 'portal' | 'subagent' = 'being') {
+  openConnectionSettings(section: 'portal' | 'subagent') {
     if (section === 'portal') {
       this.openPortalSettings(true);
       return;
     }
     this.connectionSettingsSection = section;
     this.beginSettingsRoute("connection");
-    this.showSettings(true);
+    this.showSettings();
   }
   openTownSettings() {
     this.beginSettingsRoute("town");
@@ -852,13 +873,12 @@ export class AppModel extends Store {
     if (configure) {
       this.connectionSettingsSection = 'portal';
       this.beginSettingsRoute("portal");
-      this.showSettings(true);
+      this.showSettings();
       return;
     }
     if (this.settingsRoute === "portal" && this.settingsOpen) {
       this.settingsOpen = false;
       ++this.defaultsRevision;
-      clearTimeout(this.defaultsTimer);
     }
     this.beginSettingsRoute("portal");
   }
@@ -880,7 +900,6 @@ export class AppModel extends Store {
     if (this.settingsOpen || route === "connection") {
       this.settingsOpen = false;
       ++this.defaultsRevision;
-      clearTimeout(this.defaultsTimer);
     }
     this.diagnosticsOpen = false;
     this.subagentSettingsOpen = false;
@@ -1078,9 +1097,8 @@ export class AppModel extends Store {
     } catch (error) { this.notificationsError = errorText(error); }
     finally { this.notificationsBusy = false; this.changed(); }
   }
-  showSettings(fromClientSettings = false) {
+  private showSettings() {
     if (!this.snapshot) return;
-    if (!fromClientSettings) { this.connectionSettingsSection = 'being'; this.beginSettingsRoute("connection"); }
     this.clientSettingsOpen = false;
     this.settingsOpen = true;
     if (this.hasConnectionDraft) {
@@ -1090,7 +1108,6 @@ export class AppModel extends Store {
     }
     const s = this.snapshot.settings;
     this.form = {
-      connectionLink: "",
       workspace: s.workspace,
       portalBinary: s.portalBinary,
       portalName: s.portalName,
@@ -1119,8 +1136,7 @@ export class AppModel extends Store {
     this.settingsRoute = "";
     this.settingsForwardRoute = "";
     ++this.defaultsRevision;
-    clearTimeout(this.defaultsTimer);
-    if (this.form) { this.form.connectionLink = ""; this.form.subagentSetup = undefined; }
+    if (this.form) { this.form.subagentSetup = undefined; }
     this.changed();
   }
   editForm<K extends keyof SaveSettings>(key: K, value: SaveSettings[K]) {
@@ -1128,21 +1144,13 @@ export class AppModel extends Store {
     this.form = { ...this.form, [key]: value };
     if (key === "portalName") this.nameEdited = true;
     if (key === "permissionMode") this.permissionModeEdited = true;
-    if (key === "connectionLink") {
-      ++this.defaultsRevision;
-      clearTimeout(this.defaultsTimer);
-      this.defaultsTimer = setTimeout(() => void this.fillDefaults(), 300);
-    }
     this.changed();
   }
   async fillDefaults() {
-    const revision = ++this.defaultsRevision,
-      link = this.form?.connectionLink;
-    if (!link && !this.snapshot?.settings.hasToken) return;
+    const revision = ++this.defaultsRevision;
+    if (!this.snapshot?.settings.hasToken) return;
     try {
-      const defaults = await this.api.connectionDefaults({
-        connectionLink: link,
-      });
+      const defaults = await this.api.connectionDefaults({});
       if (
         revision !== this.defaultsRevision ||
         !this.settingsOpen ||
@@ -1158,7 +1166,7 @@ export class AppModel extends Store {
         : "未发现同一 Being 的本机 Portal，可设置新名称。";
       this.changed();
     } catch {
-      /* Incomplete links are validated when saving. */
+      /* Keep the current Portal name if discovery fails. */
     }
   }
   async saveSettings() {
@@ -1177,10 +1185,10 @@ export class AppModel extends Store {
           throw new Error('subagent 开关未写入配置，请完全退出并重新打开客户端后重试。');
       }
       this.formBaseline = undefined;
-      if (this.form) { this.form.connectionLink = ""; this.form.subagentSetup = undefined; }
+      if (this.form) { this.form.subagentSetup = undefined; }
       if (this.settingsRoute === "connection" || this.settingsRoute === "portal") {
-        this.showSettings(true);
-        this.toast(`连接设置已保存，Portal ${portalStatus(next).label}。`);
+        this.showSettings();
+        this.toast(`设置已保存，Portal ${portalStatus(next).label}。`);
       } else {
         this.closeSettings();
         this.navigate("chat");

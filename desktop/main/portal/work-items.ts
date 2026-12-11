@@ -177,8 +177,14 @@ export class WorkItems {
     if (!data) {
       data = readFile(this.file(endpoint), 'utf8').then(text => {
         const saved = JSON.parse(text) as WorkData;
-        // Older clients stored an empty activeRun when retry returned a tool envelope.
         for (const item of saved.items) {
+          // Earlier clients kept an accepted task closed when its requirements changed.
+          const plan = item.planHistory?.at(-1);
+          if (item.stage === 'done' && plan && item.acceptedPlanVersion !== undefined && item.acceptedPlanVersion < plan.version) {
+            item.stage = 'review';
+            (item.stageHistory ??= []).push({ from: 'done', to: 'review', at: plan.at });
+          }
+          // Older clients stored an empty activeRun when retry returned a tool envelope.
           if (item.activeRun && !item.activeRun.taskId) {
             delete item.activeRun;
             if (item.runPlans) delete item.runPlans.undefined;

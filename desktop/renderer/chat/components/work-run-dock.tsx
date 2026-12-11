@@ -2,12 +2,13 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { animate } from 'motion/mini';
 import { agvExecutor } from '../../../shared/work-executor';
 import { workCompletion, workStages } from '../../../shared/work';
+import { workSessionStages } from '../../../shared/work-view';
 import type { WorkSceneProgress, WorkSplitView, WorkTaskOverview } from '../../../shared/work-split';
 import { WorkStageMark } from '../../shared/components/work-stage-mark';
 import { Icon } from '../../shared/icons/icon';
 import { markdownText } from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
-import type { WorkProgressRow } from '../models/work-progress';
+import { runLabels, type WorkProgressRow } from '../models/work-progress';
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = { blocked: 6, review: 5, in_progress: 4, todo: 3, backlog: 2, done: 1, cancelled: 0 } as const;
@@ -22,16 +23,18 @@ function openQuestion(task: WorkTaskOverview) {
 function taskRow(task: WorkTaskOverview) {
   const question = openQuestion(task);
   const goal = task.id.startsWith('goal_');
-  const failed = task.stage === 'blocked' &&
-    task.result && ['failed', 'timeout', 'budget_exhausted', 'interrupted'].includes(task.result.status);
+  const runStatus = task.stage === 'in_progress' && task.execution?.runId ? task.execution.status : undefined;
+  const outcome = task.stage === 'blocked' ? task.result?.status : runStatus;
+  const failed = outcome && workSessionStages[outcome] === 'blocked';
   const review = task.stage === 'review' && task.result?.status === 'done';
   const delivered = task.result?.status === 'done' && (task.stage === 'review' || task.stage === 'done');
-  const running = task.stage === 'in_progress' && !!task.execution?.runId && !['queued', 'unknown'].includes(task.execution.status || '');
+  const running = runStatus === 'running';
   const group: Group = question || task.decision || review || failed || task.stage === 'blocked' ? 'attention'
     : running ? 'active' : delivered || task.stage === 'done' ? 'results' : 'other';
-  const label = question ? '待你答复' : failed ? '执行失败' : goal ? (task.stage === 'done' ? '已结项' : '已创建')
-    : task.waitingFor ? '等待前置' : task.execution?.status === 'queued' ? '已排队' : task.stage === 'in_progress' && !running ? '运行未确认' : workStages[task.stage];
-  const summary = question?.prompt || task.decision || (failed && task.result?.summary) || task.waitingFor ||
+  const label = question ? '待你答复' : failed ? runLabels[outcome] : goal ? (task.stage === 'done' ? '已结项' : '已创建')
+    : task.waitingFor ? '等待前置' : runStatus && !running && runStatus !== 'unknown' ? runLabels[runStatus]
+    : task.stage === 'in_progress' && !running ? '运行未确认' : workStages[task.stage];
+  const summary = question?.prompt || task.decision || (failed && task.stage === 'blocked' && task.result?.summary) || task.waitingFor ||
     (task.stage === 'review' && !review ? '暂无可审核交付' : undefined);
   return { task, group, label, summary, question, failed, review, delivered, running, goal };
 }
@@ -43,7 +46,9 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
   contextId: string; messageId?: string; stepIds?: string[]; record?: WorkSplitView; cardKey: string; progress: WorkSceneProgress; open: (id: string) => void; intervene: (id: string) => void;
 }) {
   const storageKey = 'beings:closed-work-card:' + cardKey;
-  const [closed, setClosed] = useState(() => localStorage.getItem(storageKey) === '1');
+  const [dismissed, setDismissed] = useState(() => new Set(localStorage.getItem(storageKey)?.split('\n')));
+  const cardIds = activityRows.length ? activityRows.map(row => row.id) : [contextId];
+  const closed = dismissed.has('1') || cardIds.every(id => dismissed.has(id));
   const dock = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -174,7 +179,10 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
         {goal && <button className={styles.iconButton} type="button" aria-label="补充目标" title="补充目标"
           onClick={() => navigate(goal.id, intervene)}><Icon name="chat-external-link" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>}
         <button className={styles.iconButton} type="button" aria-label="隐藏本次进度" title="隐藏本次进度" onClick={() => {
-          panel.current?.hidePopover(); setClosed(true); localStorage.setItem(storageKey, '1');
+          panel.current?.hidePopover();
+          const hidden = new Set([...dismissed, ...cardIds]);
+          setDismissed(hidden);
+          localStorage.setItem(storageKey, [...hidden].join('\n'));
         }}><Icon name="chat-close" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" /></button>
       </header>
       {unavailable && <p className={styles.syncStatus} role="status">显示上次确认的进度 <button type="button" onClick={refresh}>重新核对</button></p>}

@@ -103,28 +103,11 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(parseComposerCommands(text).commands).toEqual(['work']);
   expect(matchingComposerCommands('项目').map(command => command.id)).toEqual(['work']);
   const request = withComposerCommandContext(text, false);
-  for (const executor of ['内置 Subagent（internal）', 'Codex（codex）', 'DeepSeek（deepseek）', 'Antigravity CLI（agv）']) expect(request).toContain(executor);
-  expect(request).toContain('@work agents');
-  expect(request).toContain('新任务默认待办，省略未指定的属性');
-  expect(request).toContain('已阻塞 blocked、已完成 done、已取消 cancelled');
-  expect(request).toContain('原始日志、校验码和长路径留在工具里');
-  expect(request).toContain('只在用户要求开工时派发');
-  expect(request).toContain('收到各项启动回执后立即结束本轮');
-  expect(request).toContain('收到 starting 就回复「正在启动」');
-  expect(request).toContain('@work status <work_id> 查原派发');
-  expect(request).toContain('沿用原任务和派发请求');
-  expect(request).toContain('task.get（或 @work <work_id>）读摘要');
-  expect(request).toContain('当前对话有哪些事待处理时用 task.attention');
-  expect(request).toContain('只查刚才回执里的任务');
-  expect(request).toContain('只把交付的 file 记录中的 path 作为本轮交付链接');
-  expect(request).toContain('用户确认结案后');
-  expect(request).toContain('@work accept');
-  expect(request).toContain('[任务标题](beings://work/<work_id>)');
-  for (const operation of ['@work create', '@work run', '@work add-project', '@work artifact', '@work update', '@work automate', '@work steer', '@work retry', 'children_done', 'task_done']) expect(request).toContain(operation);
+  expect(request).toBe(text + '\n\n[客户端斜杠功能上下文]\n用 portal_work 处理事项，具体操作按需查 help。自定义目标先明确成果和验收条件，按交付拆任务、选执行器。独立任务可并行，依赖前置验收。待确认时用 goal.plan 起草可编辑方案，创建后附目标链接。\n[/客户端斜杠功能上下文]');
   expect(withComposerCommandContext(request, false)).toBe(request);
   expect(stripClientMessageContext(request)).toBe(text);
   const scoped = withComposerCommandContext(text, false, undefined, undefined, 'desktop-work-scene');
-  expect(scoped).toContain('@work run {"item_id":"work_…","scene_id":"desktop-work-scene"');
+  expect(scoped).toBe(request);
   expect(stripClientMessageContext(scoped)).toBe(text);
 });
 
@@ -240,9 +223,7 @@ it.each(['a', 'b'])('keeps Work result guidance after a file-only reply in the o
     await runtime.send(question);
     await vi.advanceTimersByTimeAsync(20);
     expect(received).toHaveLength(1);
-    for (const command of ['task.get（或 @work <work_id>）读摘要', '@work artifact', '@work update', '状态用面板里的中文名称']) {
-      expect(received[0].includes(command)).toBe(replyScene === 'a');
-    }
+    expect(received[0].includes('用 portal_work 处理事项，具体操作按需查 help。')).toBe(replyScene === 'a');
     expect(stripClientMessageContext(received[0]).endsWith(question)).toBe(true);
     expect(state.items.some(item => item.kind === 'message' && item.role === 'user' && item.text === question)).toBe(true);
   } finally { runtime.dispose(); }

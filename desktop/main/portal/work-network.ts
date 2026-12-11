@@ -8,12 +8,12 @@ import { localFileReference, type LocalFileRevealResult } from '../../shared/loc
 import type { PermissionMode } from '../../shared/security';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workGoalTasks, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
-import { workFallbackInstructions, workPlanningInstructions, workReviewerInstructions, workSceneInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
+import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workGoalTasks, workPlanVersionHeader, workPlanVersionToken, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkOrderGroup, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workFallbackInstructions, workPlanningInstructions, workSceneInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
 import { linkedWorktreeCommonDir, prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, codexProjectAliases, directoryProject, namedWorkProject, prepareWorkProjectDirectory, resolveExecutionDirectory, workProjectName } from './work-projects';
 import { workExecutors, workSessionTransport, WorkSessionStartError } from '../../shared/work-executors';
-import { checkWorkFiles } from '../../shared/work-attachments';
+import { checkWorkFiles, subagentUploadPath } from '../../shared/work-attachments';
 import { workCommands } from './work-commands';
 import { WorkImports } from './work-imports';
 import { checkWorkDependencyCycle, managedNativeSessions, nativeSourceScenes, WorkItems, linkWorkChatSource, linkWorkSplit, workItemFields, workModelSelection, workPlanVersion, requireWorkGoals, type PendingWorkResult, type WorkData } from './work-items';
@@ -27,6 +27,17 @@ import { workCompletion, workGoalProgress, workProjectProgress, workSubtaskProgr
 import { workResultTitle, workTaskList, workThreads } from '../../shared/work-view';
 import { workReadDelivery, workReadExcerpt, workReadLog, workReadPage, workReadTask, workReadText } from './work-reads';
 import { workRunGroupId, workRunGroupRuns, workRunGroupSummary } from './work-run-groups';
+
+function workChildrenByParent(items: WorkItem[]) {
+  const childrenByParent = new Map<string, WorkItem[]>();
+  for (const item of items) {
+    if (!item.parentId) continue;
+    const children = childrenByParent.get(item.parentId);
+    if (children) children.push(item);
+    else childrenByParent.set(item.parentId, [item]);
+  }
+  return childrenByParent;
+}
 
 function recordedTaskStatus(task: SceneTask, results: WorkResult[]): SceneTask {
   if (task.status !== 'unknown') return task;
@@ -60,6 +71,22 @@ function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
   };
 }
 
+function workRunRoot(item: WorkItem, taskId?: string) {
+  return taskId && (item.runRoots?.[taskId] || taskId);
+}
+
+function isReviewRun(item: WorkItem, taskId: string) {
+  const root = workRunRoot(item, taskId);
+  return workRunRoot(item, item.handoff?.runId) === root || workRunRoot(item, item.workflow?.reviewTaskId) === root;
+}
+
+function setContinuedRun(item: WorkItem, active: NonNullable<WorkItem['activeRun']>) {
+  const root = workRunRoot(item, active.taskId);
+  if (item.handoff?.runId && workRunRoot(item, item.handoff.runId) === root) item.handoff.runId = active.taskId;
+  if (item.workflow?.reviewTaskId && workRunRoot(item, item.workflow.reviewTaskId) === root) item.workflow.reviewTaskId = active.taskId;
+  item.activeRun = active;
+}
+
 function recordWorkExecution(item: WorkItem, result: WorkResult) {
   const executions = item.executions ??= [];
   let run = executions.find(row => row.resultId === result.id);
@@ -70,8 +97,7 @@ function recordWorkExecution(item: WorkItem, result: WorkResult) {
     run.planVersion ??= result.planVersion;
     run.goalRevision ??= result.goalRevision;
   }
-  const workflowReview = item.handoff?.runId === result.taskId || item.workflow?.reviewTaskId === result.taskId;
-  if (result.status === 'done' && !workflowReview) {
+  if (result.status === 'done' && !isReviewRun(item, result.taskId)) {
     run.deliveryVersion ??= Math.max(0, ...executions.map(row => row.deliveryVersion || 0)) + 1;
     if (result.files?.length) run.files = result.files;
     result.deliveryVersion = run.deliveryVersion;
@@ -211,7 +237,8 @@ export class WorkNetwork {
     const status = switching ? 'starting' : launch?.status === 'starting' && active !== launch.id ? 'unconfirmed'
       : existing ? 'started' : launch?.status || 'not_started';
     return { work_id: item.id, request_id: launch?.id, status, stage: item.stage, task_id: switching ? undefined : taskId, error: launch?.error,
-      executor: launch?.recovery?.executor, fallback_executor: switching ? launch?.fallback?.executor : undefined };
+      executor: launch?.recovery?.executor ?? (launch?.replaces ? launches.find(row => row.id === launch.replaces)?.fallback?.executor : undefined),
+      fallback_executor: switching ? launch?.fallback?.executor : undefined };
   }
   constructor(private shellURL: () => string, private runtime: () => { directory: string; pid?: number; endpoint: string }, private fetcher: typeof fetch = fetch, private projectDirectory = path.join(runtime().directory, 'work-projects')) {
     this.imports = new WorkImports(path.join(projectDirectory, 'imports'),
@@ -262,7 +289,7 @@ export class WorkNetwork {
     await this.openNativeSession(launch);
     return { task_id: task.id };
   }
-  matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
+  matches(pathname: string) { return pathname === subagentUploadPath || pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
   async snapshot(): Promise<WorkSnapshot> {
     const snapshot = await this.readTasks();
     const [selection, data] = await Promise.all([this.imports.read(snapshot.endpoint), this.items.read(snapshot.endpoint)]);
@@ -369,7 +396,9 @@ export class WorkNetwork {
       if (recentArtifacts.size === 50) break;
     }
     const goalProjectIds = new Set(projects.filter(project => project.goalId).map(project => project.id));
-    const deliveredGoalTasks = items.filter(item => (item.stage === 'done' || item.stage === 'review') && (goalProjectIds.has(item.projectId) || item.goalIds?.length));
+    const knownGoals = new Set(data.goals?.map(goal => goal.id));
+    const deliveredGoalTasks = items.filter(item => (item.stage === 'done' || item.stage === 'review') &&
+      (goalProjectIds.has(item.projectId) || item.goalIds?.some(id => knownGoals.has(id))));
     const goalTaskDeliveries: NonNullable<WorkSnapshot['goalTaskDeliveries']> = {};
     if (deliveredGoalTasks.length) {
       const runs = new Map([...snapshot.tasks, ...tasks].map(task => [task.id, task]));
@@ -411,7 +440,8 @@ export class WorkNetwork {
       importedTaskIds,
       portalWorkflowCallbacks: workCapability?.workflowCallbacks === true,
       agents: [{ id: 'internal', name: '内置 Subagent', available: internalReady, canExecute: internalReady,
-        ...(internalReady ? { capabilities: { steer: workCapability?.steerAttachments !== false, ...(workCapability?.images === true ? { attachments: 'image' as const, steerAttachments: workCapability.steerAttachments === true } : {}) } } : {}) }, ...(external?.agents || [])], projects: projects.map(project => namedWorkProject(project, savedData.projectNames)),
+        ...(internalReady ? { capabilities: { steer: workCapability?.steerAttachments !== false, attachments: workCapability?.files === true ? 'file' as const : workCapability?.images === true ? 'image' as const : undefined,
+          steerAttachments: workCapability?.steerAttachments === true } } : {}) }, ...(external?.agents || [])], projects: projects.map(project => namedWorkProject(project, savedData.projectNames)),
       tasks: [...snapshot.tasks, ...tasks].map(task => ({ ...task, sceneId: task.sceneId || associated.get(task.id) || '',
         projectId: this.projects.isManagedDirectory(task.workdir || '') ? undefined
           : (task.projectId && resolvedProjectIds.get(task.projectId)) || (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined) })) };
@@ -435,7 +465,7 @@ export class WorkNetwork {
         worker.planVersion === (item.planHistory?.at(-1)?.version || 1)) {
       const project = (await this.projects.list(endpoint)).find(row => row.id === item.projectId);
       const goal = data.goals?.find(row => row.id === project?.goalId);
-      if (worker.goalRevision?.goalId === project?.goalId && worker.goalRevision?.version === goal?.version) {
+      if (!item.handoff.requireHumanAcceptance && worker.goalRevision?.goalId === project?.goalId && worker.goalRevision?.version === goal?.version) {
         const verdict = result.summary.trim().split('\n').at(-1)?.trim();
         if (verdict === 'WORK_REVIEW_PASS ' + worker.resultId && !worker.reviews?.some(check => check.verdict !== 'pass')) stage = 'done';
         if (verdict === 'WORK_REVIEW_REVISE ' + worker.resultId) stage = 'blocked';
@@ -525,10 +555,17 @@ export class WorkNetwork {
     // Portal can continue an internal run directly, without going through the Work route.
     const followups = internal.tasks.filter(task => task.parentTaskId && task.status !== 'unknown')
       .sort((a, b) => b.createdAt - a.createdAt);
+    const resumedParents = new Set(followups.map(task => task.parentTaskId));
+    const supersededBlocker = (row: WorkBlocker) => !row.itemId && !!row.taskId && resumedParents.has(row.taskId);
+    const continuationRoots = followups.flatMap(task => {
+      const root = rootTaskId(task.id, runs);
+      const owner = data.items.find(row => row.runIds.includes(root));
+      return owner && root !== task.id && owner.runRoots?.[task.id] !== root ? [{ ownerId: owner.id, taskId: task.id, root }] : [];
+    });
     const continuations = data.items.flatMap(item => {
-      if (item.stage !== 'blocked' && item.stage !== 'in_progress') return [];
+      if (item.stage !== 'blocked' && item.stage !== 'in_progress' && item.stage !== 'review') return [];
       const previous = item.activeRun?.taskId || item.runIds.at(-1);
-      if (!previous?.startsWith('sub_') || previous === item.handoff?.runId || previous === item.workflow?.reviewTaskId) return [];
+      if (!previous?.startsWith('sub_')) return [];
       const next = followups.find(task => task.id !== previous && rootTaskId(task.id, runs, previous) === previous);
       return next ? [{ item, previous, next }] : [];
     });
@@ -551,12 +588,16 @@ export class WorkNetwork {
           || projects.find(row => row.id === item?.projectId)?.directory;
         result.workdir = directory;
         if (!directory || (!item && !this.projects.ownsExecutionDirectory(endpoint, directory)) ||
-            item?.workflow?.reviewTaskId === result.taskId || item?.handoff?.runId === result.taskId) return;
+            (item && isReviewRun(item, root))) return;
         const files = await archiveWorkDeliveries(path.join(this.projectDirectory, 'deliveries'), directory, result.summary);
         if (files.length) result.files = files;
       }));
     }
-    if (results.length || finished.size || availabilityChanges.length || revisedErrors.length || continuations.length) await this.items.update(endpoint, async current => {
+    if (results.length || finished.size || availabilityChanges.length || revisedErrors.length || continuations.length || continuationRoots.length || data.blockers?.some(supersededBlocker)) await this.items.update(endpoint, async current => {
+      for (const { ownerId, taskId, root } of continuationRoots) {
+        const owner = current.items.find(row => row.id === ownerId);
+        if (owner) (owner.runRoots ??= {})[taskId] = root;
+      }
       for (const { old, reason } of revisedErrors) {
         const result = current.results.find(row => row.id === old.id && row.summary === old.summary);
         if (result) result.summary = reason;
@@ -583,7 +624,7 @@ export class WorkNetwork {
         const goalRevision = saved.runGoals?.[previous];
         if (planVersion !== undefined) (saved.runPlans ??= {})[next.id] = planVersion;
         if (goalRevision) (saved.runGoals ??= {})[next.id] = goalRevision;
-        saved.activeRun = { taskId: next.id };
+        setContinuedRun(saved, { taskId: next.id });
         resumed.add(saved.id);
       }
       const recorded = new Set(current.results.map(row => row.id));
@@ -600,6 +641,7 @@ export class WorkNetwork {
         current.results.push(result);
       }
       current.pending = current.pending.filter(row => !finished.has(row.taskId + ':' + row.submittedAt));
+      current.blockers = current.blockers?.filter(row => !supersededBlocker(row));
       for (const item of current.items) {
         const active = item.activeRun;
         if (active && resumed.has(item.id)) {
@@ -675,7 +717,7 @@ export class WorkNetwork {
         ...(item.workspace ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`] : []),
         `审核要求：${rule.instruction}`,
         `通过后登记产物，用 @work accept 提交 item_id、resultId:"${worker.id}" 和核对时的 expectedVersion；跨版本验收还须提供交付原要求版本 deliveryPlanVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
-        '不通过时记录逐项缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 @work note {item_id,value} 记下证据及结论；用 @work artifact {item_id,value} 登记已核验的项目文件。',
+        '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 @work artifact {item_id,value} 登记已核验的项目文件。',
       ].join('\n');
       return [{ reviewRuleId: rule.id, itemId: item.id, result: { ...worker, sceneId: rule.sceneId, title: item.title, summary,
         id: worker.executor === 'internal' ? worker.taskId + ':workflow' : worker.id + ':being-review' },
@@ -734,9 +776,10 @@ export class WorkNetwork {
       if (data.blockers) data.blockers = data.blockers.filter(row => !(item && row.itemId === item.id) && row.taskId !== root && row.taskId !== taskId);
       if (pending) data.pending.push({ ...pending, planVersion, goalRevision, sceneId: nativeSourceScenes(data).get(taskId) || pending.sceneId });
       if (!item) return;
+      if (taskId !== root) (item.runRoots ??= {})[taskId] = root;
       if (!pending && planVersion) (item.runPlans ??= {})[taskId] = planVersion;
       if (!pending && goalRevision) (item.runGoals ??= {})[taskId] = goalRevision;
-      item.activeRun = { taskId, submittedAt: pending?.submittedAt };
+      setContinuedRun(item, { taskId, submittedAt: pending?.submittedAt });
       const outcome = pending ? undefined : data.results.find(result => result.taskId === taskId);
       if (outcome) {
         outcome.planVersion ??= planVersion;
@@ -772,6 +815,18 @@ export class WorkNetwork {
       if (this.startingItems.has(endpoint + ':' + item.id) || ['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') ||
           (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) || this.awaitingResult(item, data))
         throw new AgentError(stage === 'cancelled' ? '派发或执行尚未结束，请先核对派发、停止运行并等待回执，再取消任务。' : '请先确认派发并等待执行结束、收集交付后再结案。', 409);
+    }
+    // Portal can continue a failed internal session before Work receives the new run.
+    const internalRoots = new Set(closing.flatMap(item => item.runIds.filter(id => id.startsWith('sub_'))));
+    if (internalRoots.size) {
+      const snapshot = await this.readTasks();
+      if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新打开事项。', 409);
+      const byId = new Map(snapshot.tasks.map(task => [task.id, task]));
+      const collected = new Set(data.results.map(result => result.id));
+      if (snapshot.tasks.some(task => (task.status === 'queued' || task.status === 'running' ||
+          (task.endedAt && task.endedAt >= data.since && this.resultStatus(task.status) && !collected.has(task.id))) &&
+          internalRoots.has(rootTaskId(task.id, byId))))
+        throw new AgentError('内置执行尚未结束或收集回执，请稍后再完成或取消任务。', 409);
     }
     const nativeIds = new Set(closing.flatMap(item => item.runIds.filter(id => id.startsWith('agent_'))));
     if (!nativeIds.size || !this.bridge) return;
@@ -845,7 +900,16 @@ export class WorkNetwork {
         throw new AgentError('请选择执行器并填写本轮指令。', 400);
       return { id: randomUUID(), executor: rule.executor, instruction: rule.instruction.trim(), sceneId, status: 'armed' } satisfies WorkRule;
     };
-    const handoff = body.handoff == null ? body.handoff : { ...validate(body.handoff, true), kind: 'review' as const };
+    let handoff: WorkItem['handoff'];
+    if (body.handoff != null) {
+      const rule = validate(body.handoff, true);
+      const { requireHumanAcceptance } = body.handoff as { requireHumanAcceptance?: unknown };
+      if (requireHumanAcceptance !== undefined && typeof requireHumanAcceptance !== 'boolean')
+        throw new AgentError('请选择是否保留人工验收。', 400);
+      if (requireHumanAcceptance && rule.executor === 'being')
+        throw new AgentError('人工验收前的复核请选择独立执行器。', 400);
+      handoff = { ...rule, kind: 'review', ...(requireHumanAcceptance && { requireHumanAcceptance }) };
+    }
     let wakeup: WorkItem['wakeup'];
     if (body.wakeup != null) {
       const trigger = body.wakeup as Partial<WorkWakeupTrigger> & { enabled?: boolean };
@@ -919,16 +983,19 @@ export class WorkNetwork {
           if (!this.sceneIds().includes(rule.sceneId)) failure = '来源对话已不可用，请从当前对话重新启用。';
           else {
             const dependency = item.wakeup?.kind === 'task_done' ? item.wakeup.itemId : '';
-            const related = key === 'handoff' ? [item] : state.items.filter(row => dependency ? row.id === dependency : row.parentId === item.id);
-            const context = JSON.stringify(related.map(row => {
+            const related = key === 'handoff' ? [item] : state.items.filter(row =>
+              dependency ? row.id === dependency : item.wakeup?.kind === 'children_done' && row.parentId === item.id);
+            const context = related.map(row => {
               const delivery = key === 'handoff'
-                ? row.executions?.filter(run => run.deliveryVersion).at(-1)
+                ? row.executions?.findLast(run => run.deliveryVersion)
                 : row.executions?.find(run => run.deliveryVersion !== undefined && run.deliveryVersion === row.acceptedDeliveryVersion);
-              const taskId = delivery?.taskId || row.activeRun?.taskId || row.runIds.at(-1);
-              const outcome = delivery ? state.results.find(result => result.id === delivery.resultId) : state.results.filter(result => result.taskId === taskId).at(-1);
-              return { work_id: row.id, workspace: row.workspace, title: row.title.slice(0, 100), stage: row.stage, task_id: outcome?.taskId || taskId,
-                delivery_version: delivery?.deliveryVersion, result: outcome?.summary.slice(key === 'handoff' ? -1400 : -300), files: (delivery?.files || outcome?.files)?.map(file => key === 'handoff' ? file.source : file.path) };
-            }));
+              const taskId = row.activeRun?.taskId || row.runIds.at(-1);
+              const outcome = delivery ? state.results.find(result => result.id === delivery.resultId) : state.results.findLast(result => result.taskId === taskId);
+              const files = (delivery?.files || outcome?.files)?.map(file => key === 'handoff' ? file.source : file.path);
+              const input = files?.length ? files.join('\n') : outcome?.summary.slice(key === 'handoff' ? -1400 : -300);
+              if (key === 'handoff') return input ? '待审核交付：\n' + input : '';
+              return '前置任务「' + row.title + '」' + (input ? '交付：\n' + input : workStages[row.stage]);
+            }).join('\n');
             try {
               const response = await this.startItem(endpoint, item.id, rule.sceneId, AbortSignal.timeout(30_000), {}, { key, rule, context });
               if (response.ok) continue;
@@ -974,11 +1041,15 @@ export class WorkNetwork {
     if (launch?.onPortalSend) await launch.onPortalSend(typeof capability.launchAdmission === 'string' && capability.launchAdmission || undefined);
     const current = this.runtime();
     if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid) return Response.json({ error: 'Portal 已切换，请重试。' }, { status: 409, headers });
-    const response = await this.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, {
-      method: 'POST', body: JSON.stringify(input), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${capability.token}`,
+    const binary = input instanceof ReadableStream;
+    const request: RequestInit & { duplex?: 'half' } = {
+      method: 'POST', body: binary ? input : JSON.stringify(input),
+      ...(binary && { duplex: 'half' as const }),
+      headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', Authorization: `Bearer ${capability.token}`,
         ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}) },
       signal, redirect: 'error',
-    });
+    };
+    const response = await this.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, request);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers: {
       ...headers, 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
     } });
@@ -1121,30 +1192,34 @@ export class WorkNetwork {
     }
     if (id === 'order' && request.method === 'POST') {
       const input = await request.json();
-      if (typeof input?.id !== 'string' || typeof input?.before !== 'string' || input.id === input.before ||
-        typeof input.stage !== 'string' || !Object.hasOwn(workStages, input.stage)) throw new AgentError('请选择有效的任务位置。', 400);
-      const scope = input.scope as { field?: string; value?: string; parentId?: string } | undefined;
-      if (scope !== undefined && (!scope || !['none', 'stage', 'projectId', 'priority', 'dueDate'].includes(scope.field || '') ||
+      const anchorId = input?.before ?? input?.after;
+      const stage: WorkStage | undefined = input?.stage;
+      const group: WorkOrderGroup | undefined = input?.group;
+      const scope = input?.scope as { field: 'none' | WorkOrderGroup['field']; value: string; parentId?: string } | undefined;
+      if (typeof input?.id !== 'string' || typeof anchorId !== 'string' || input.id === anchorId ||
+        (input.before !== undefined && input.after !== undefined) ||
+        (stage !== undefined ? typeof stage !== 'string' || !Object.hasOwn(workStages, stage) || input.after !== undefined : !anchorId) ||
+        (group !== undefined && (!group || !['projectId', 'stage', 'priority', 'dueDate'].includes(group.field) || typeof group.value !== 'string')))
+        throw new AgentError('请选择有效的任务位置。', 400);
+      if (scope !== undefined && (!scope || !stage || group !== undefined || !['none', 'stage', 'projectId', 'priority', 'dueDate'].includes(scope.field) ||
         typeof scope.value !== 'string' || (scope.parentId !== undefined && typeof scope.parentId !== 'string')))
         throw new AgentError('请选择有效的排序分组。', 400);
-      const matches = (row: WorkItem) => {
-        if (!scope) return row.stage === input.stage;
-        const field = scope.field as 'none' | 'stage' | 'projectId' | 'priority' | 'dueDate';
-        return (field === 'none' || row[field] === scope.value) && (scope.parentId === undefined || row.parentId === scope.parentId);
-      };
+      const inScope = (row: WorkItem) => !scope || ((scope.field === 'none' || row[scope.field] === scope.value) &&
+        (scope.parentId === undefined || row.parentId === scope.parentId));
       const updated = await this.items.update(endpoint, async current => {
         const item = current.items.find(row => row.id === input.id);
-        const before = current.items.find(row => row.id === input.before && matches(row));
-        if (scope && (!item || item.stage !== input.stage || !matches(item))) throw new AgentError('任务的原分组已变化，请重新排序。', 409);
-        if (!item || (input.before && !before)) throw new AgentError('任务或目标位置已变化。', 409);
-        await this.checkClose(endpoint, [item], input.stage, current);
-        current.items.splice(current.items.indexOf(item), 1);
-        if (!scope) {
-          if (item.stage !== input.stage) delete item.dispatch;
-          setWorkStage(item, input.stage);
+        const anchor = current.items.find(row => row.id === anchorId && (scope ? inScope(row) : stage === undefined || row.stage === stage));
+        if (!item || (scope && (item.stage !== stage || !inScope(item))) || (anchorId && !anchor) ||
+          (group && (item[group.field] !== group.value || anchor?.[group.field] !== group.value)))
+          throw new AgentError('任务或目标位置已变化，请重新选择落点。', 409);
+        if (!scope && stage !== undefined && stage !== item.stage) {
+          await this.checkClose(endpoint, [item], stage, current);
+          delete item.dispatch;
+          setWorkStage(item, stage);
         }
-        if (before) current.items.splice(current.items.indexOf(before), 0, item);
-        else current.items.push(item);
+        current.items.splice(current.items.indexOf(item), 1);
+        const index = anchor ? current.items.indexOf(anchor) + (input.after !== undefined ? 1 : 0) : current.items.length;
+        current.items.splice(index, 0, item);
         return item;
       });
       return Response.json(updated, { headers });
@@ -1280,9 +1355,13 @@ export class WorkNetwork {
         if (this.startingItems.has(endpoint + ':' + id)) throw new AgentError('工作正在启动，请稍后修改。', 409);
         if ((item.runIds.length || item.workspace) && fields.isolated !== undefined && !!item.isolated !== fields.isolated)
           throw new AgentError('已经开始执行的任务不能更换工作区。', 409);
-        if ((item.runIds.length || item.workspace) && fields.projectId !== item.projectId) throw new AgentError('已有运行记录的工作不能更改项目目录。', 409);
-        if (fields.projectId !== item.projectId && (item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused'))
-          throw new AgentError('请先移除待触发的自动规则，再更改项目目录。', 409);
+        const assigningProject = !item.projectId && !!fields.projectId;
+        if (!assigningProject && fields.projectId !== item.projectId) {
+          if (item.workspace || item.runIds.length) throw new AgentError('已有运行记录的工作不能更改项目目录。', 409);
+          if (item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused')
+            throw new AgentError('请先移除待触发的自动规则，再更改项目目录。', 409);
+          if (current.items.some(row => row.parentId === id)) throw new AgentError('请先移除或移动子任务。', 409);
+        }
         if (fields.parentId) {
           let ancestor: (typeof current.items)[number] | undefined = current.items.find(row => row.id === fields.parentId && row.projectId === fields.projectId);
           if (!ancestor) throw new AgentError('请选择同项目中的父任务。', 400);
@@ -1292,8 +1371,6 @@ export class WorkNetwork {
             ancestor = current.items.find(row => row.id === parentId);
           }
         }
-        if (fields.projectId !== item.projectId && current.items.some(row => row.parentId === id))
-          throw new AgentError('请先移除或移动子任务。', 409);
         if (item.executor !== fields.executor) delete item.modelSelection;
         const version = item.planHistory?.at(-1)?.version || 1;
         if (input.expectedVersion !== undefined && input.expectedVersion !== version)
@@ -1306,8 +1383,30 @@ export class WorkNetwork {
         const after = workPlanVersion({ ...item, ...fields }, version, at, source);
         if (JSON.stringify(before) !== JSON.stringify(after)) {
           (item.planHistory ??= [workPlanVersion(item, 1, item.createdAt, 'user')]).push({ ...after, version: version + 1 });
+          if (item.stage === 'done' && fields.stage === 'done' && (item.acceptedResultId || item.acceptedDeliveryVersion)) fields.stage = 'review';
         }
         await this.checkClose(endpoint, [item], fields.stage, current);
+        if (assigningProject) {
+          const family = new Map([[item.id, item]]);
+          const children = workChildrenByParent(current.items);
+          for (const member of family.values()) {
+            if (member.workspace) throw new AgentError('任务已有独立工作树，请先处理原工作区。', 409);
+            if (this.startingItems.has(endpoint + ':' + member.id) || this.awaitingResult(member, current) ||
+                ['starting', 'unconfirmed'].includes(member.launches?.at(-1)?.status || '') ||
+                (member.dispatch && !member.dispatch.error && member.dispatch.expiresAt > at))
+              throw new AgentError('请等待任务派发和执行回执后再分配项目。', 409);
+            for (const child of children.get(member.id) || []) family.set(child.id, child);
+          }
+          if (current.items.some(row => row.wakeup?.kind === 'task_done' &&
+              (row.wakeup.status === 'armed' || row.wakeup.status === 'paused') &&
+              family.has(row.id) !== family.has(row.wakeup.itemId)))
+            throw new AgentError('分配会使前置任务与依赖任务分属不同项目，请先调整唤醒规则。', 409);
+          for (const member of family.values()) {
+            member.projectId = fields.projectId;
+            member.updatedAt = at;
+            delete member.dispatch;
+          }
+        }
         if (item.stage !== fields.stage || item.projectId !== fields.projectId) delete item.dispatch;
         setWorkStage(item, fields.stage);
         const parentChanged = item.parentId !== fields.parentId;
@@ -1407,7 +1506,8 @@ export class WorkNetwork {
           throw new AgentError('交付结果已变化，请查看最新结果再验收。', 409);
         if ((owner.planHistory?.at(-1)?.version || 1) !== input.expectedVersion)
           throw new AgentError('任务要求已更新，请重新核对后验收。', 409);
-        if (owner.stage !== 'done' || owner.acceptedResultId !== latest.id) {
+        if (owner.stage !== 'done' || owner.acceptedResultId !== latest.id ||
+            (owner.acceptedPlanVersion ?? latest.planVersion ?? 1) !== input.expectedVersion) {
           if (owner.stage !== 'review') throw new AgentError('任务已离开待审核状态。', 409);
           const deliveryPlan = latest.planVersion ?? workReviewExecution(owner)?.planVersion ?? 1;
           if ((input.deliveryPlanVersion ?? input.expectedVersion) !== deliveryPlan)
@@ -1589,9 +1689,10 @@ export class WorkNetwork {
       throw new AgentError('任务已交给 Being，启动时请使用接管请求 ID。', 409);
     signal.throwIfAborted();
     this.startingItems.set(key, launchId);
-    let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces: selection?.replaces };
+    const replaces = selection?.replaces ?? saved?.replaces;
+    let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces };
     let submitted = false;
-    let selectedExecutor = automatic?.rule.executor || (selection?.replaces ? selection.executor : current.executor || selection?.executor) || '';
+    let selectedExecutor = automatic?.rule.executor || (replaces ? selection?.executor : current.executor || selection?.executor) || '';
     try {
       const snapshot = await this.snapshot();
       if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
@@ -1605,7 +1706,7 @@ export class WorkNetwork {
       const project = snapshot.projects.find(row => row.id === projectId);
       if (projectId && !project) throw new AgentError('任务所属项目当前不可用，请检查项目关联。', 409);
       const rules = project?.rules;
-      const executor = automatic?.rule.executor || (selection?.replaces ? selection.executor : current.executor || selection?.executor || rules?.executor)
+      const executor = selectedExecutor || rules?.executor
         || snapshot.agents?.find(agent => agent.available && agent.canExecute !== false)?.id;
       selectedExecutor = executor || '';
       if (!executor) throw new AgentError('当前没有可用的执行器。', 400);
@@ -1630,19 +1731,30 @@ export class WorkNetwork {
       const goal = snapshot.goals?.find(row => row.id === project?.goalId);
       const goalRevision = workGoalRevision(goal);
       const descriptionIncludesTitle = current.description === current.title || current.description.startsWith(current.title + '\n') || workTitleFromMessage(current.description) === current.title;
-      const requirements = workTaskRequirements(current);
-      let brief = [!descriptionIncludesTitle && current.title, current.description, requirements, rules?.instruction, selection?.instruction].filter(Boolean).join('\n\n');
-      const reviewTarget = automatic?.key === 'handoff' ? current.executions?.filter(run => run.deliveryVersion).at(-1) : undefined;
-      if (automatic) {
-        brief = [
-          current.title, automatic.key === 'wakeup' && rules?.instruction, automatic.rule.instruction,
-          '以下原始任务和触发记录仅作背景。请按本轮指令执行。',
-          current.description.slice(0, 1300),
-          requirements,
-          automatic.context,
-          reviewTarget && `本轮审核交付 v${reviewTarget.deliveryVersion}。逐项核实标准并给出证据。全部必选项通过时，最后单独一行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；缺少人工确认或证据不足时说明待确认项，保留待审核。`,
-        ].filter(Boolean).join('\n\n');
-      }
+      const reviewTarget = automatic?.key === 'handoff' ? current.executions?.findLast(run => run.deliveryVersion) : undefined;
+      const sections: string[] = [];
+      const seen = new Set<string>();
+      const add = (value: string | undefined, label = '') => {
+        const text = value?.trim();
+        if (text && !seen.has(text)) {
+          seen.add(text);
+          sections.push(label + text);
+        }
+      };
+      if (!descriptionIncludesTitle) add(current.title, '任务：');
+      add(automatic?.rule.instruction);
+      add(current.description, descriptionIncludesTitle ? '任务：' : '');
+      add(current.goal, '交付：');
+      add(current.specification, current.goal ? '' : '交付：');
+      add(current.confirmedExcerpt?.text);
+      if (automatic?.key !== 'handoff') add(rules?.instruction);
+      if (!automatic) add(selection?.instruction);
+      add(automatic?.context);
+      if (reviewTarget) add(current.handoff?.requireHumanAcceptance
+        ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
+        : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`);
+      if (current.acceptanceCriteria?.length) add(current.acceptanceCriteria.join('\n'), '验收：');
+      let brief = sections.join('\n');
       const previousDirectory = data.results.find(result => result.id === reviewTarget?.resultId)?.workdir
         || byId.get(reviewTarget?.taskId || previousRun || '')?.workdir;
       let workdir = reviewTarget && previousDirectory || project?.directory;
@@ -1656,32 +1768,18 @@ export class WorkNetwork {
       workdir ||= previousDirectory && this.projects.ownsExecutionDirectory(endpoint, previousDirectory)
         ? previousDirectory : await this.projects.allocateExecutionDirectory(endpoint, id);
       if (Buffer.byteLength(brief) > 16000) throw new AgentError('执行指令超过 16000 字节，请缩短后重新派发。', 400);
-      // Each new session reads this item's ledger. The current instructions take
-      // priority over optional history within the executor's UTF-8 input limit.
-      const previous = automatic ? undefined : current.executions?.at(-1);
-      const outcome = previous && data.results.find(row => row.id === previous.resultId);
-      const delivery = automatic ? undefined : current.executions?.filter(row => row.deliveryVersion).at(-1);
-      const references = [
-        ...(current.questions || []).filter(q => q.status === 'answered').map(q => `已确认：${q.prompt}\n用户答复：${q.answer}`),
-        ...(delivery?.reviews || []).map(check => `交付 v${delivery?.deliveryVersion} 第 ${check.index + 1} 项 · ${workVerdicts[check.verdict]}：${check.evidence}`),
-        outcome && `上轮执行（${outcome.executor}，${outcome.status}）：${outcome.summary.slice(-1200)}`,
-        ...(delivery?.files?.map(file => `交付 v${delivery.deliveryVersion} 文件：${file.source}`) || []),
-        ...current.notes.slice(-3).map(note => `任务备注：${note.text.slice(0, 800)}`),
-        ...current.artifacts.slice(-5).map(value => `已登记产物：${value}`),
+      const delivery = automatic ? undefined : current.executions?.findLast(run => run.deliveryVersion);
+      const inputs = [
+        ...(current.questions || []).filter(q => q.status === 'answered').map(q => `${q.prompt}：${q.answer}`),
+        ...(delivery?.reviews || []).filter(check => check.verdict !== 'pass').map(check => `待复核第 ${check.index + 1} 项：${check.evidence}`),
+        ...(delivery?.files?.map(file => file.source) || []),
+        ...current.artifacts.slice(-5),
       ];
-      let history = '';
-      const heading = '\n\n本任务的历史记录（供本轮参考）';
-      let remaining = 16000 - Buffer.byteLength(brief + heading);
-      for (const reference of references) {
-        if (!reference) continue;
-        const bytes = Buffer.byteLength('\n' + reference);
-        if (bytes > remaining) continue;
-        history += '\n' + reference;
-        remaining -= bytes;
+      for (const input of new Set(inputs)) {
+        if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= 16000) brief += '\n' + input;
       }
-      if (history) brief += heading + history;
       const recovery = { key: randomUUID(), executor, submittedAt: Date.now(), planVersion, goalRevision,
-        promptHash: createHash('sha256').update(brief).digest('hex'), workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
+        promptHash: createHash('sha256').update(brief).digest('hex'), instruction: selection?.instruction, workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
         workflowHandoff: workflowHandoff || undefined, automatic: automatic?.key };
       launch = { ...launch, recovery };
       await this.saveLaunch(endpoint, id, launch, undefined, automatic?.key);
@@ -1789,13 +1887,7 @@ export class WorkNetwork {
     const [data, projects] = await Promise.all([this.items.read(endpoint), this.projects.list(endpoint)]);
     const byProject = new Map(projects.map(row => [row.id, row]));
     const taskNames = new Map(data.items.map(row => [row.id, row.title]));
-    const childrenByParent = new Map<string, WorkItem[]>();
-    for (const item of data.items) {
-      if (!item.parentId) continue;
-      const children = childrenByParent.get(item.parentId);
-      if (children) children.push(item);
-      else childrenByParent.set(item.parentId, [item]);
-    }
+    const childrenByParent = workChildrenByParent(data.items);
     const records = workSplitViews(data.splits?.filter(record => record.sceneId === scene), data.items, data.goals);
     const linked = new Set(records.flatMap(record => record.targets.map(target => target.id)));
     const goalIds = new Set(data.goals?.filter(goal => goal.sourceSceneId === scene || linked.has(goal.id)).map(goal => goal.id));
@@ -1883,6 +1975,11 @@ export class WorkNetwork {
             executor: row.executor || undefined, instruction: [row.instruction, note.trim()].filter(Boolean).join('\n'),
           });
         } else {
+          if (row.taskId?.startsWith('sub_')) {
+            const ledger = await this.readTasks();
+            if (ledger.endpoint !== endpoint || ledger.tasks.some(task => task.parentTaskId === row.taskId))
+              throw new AgentError('执行状态已变化，请查看最新运行后再处理阻塞。', 409);
+          }
           const rework = data.results.filter(result => result.taskId === row.taskId).at(-1)?.status === 'done';
           const message = [rework ? '请根据审核意见返工：\n' + row.reason : note.trim() && '请重试上一轮任务。',
             note.trim() && '补充说明：' + note.trim()].filter(Boolean).join('\n\n');
@@ -1894,11 +1991,12 @@ export class WorkNetwork {
         }
         if (!response.ok) return response;
       }
-      await this.items.update(endpoint, current => {
+      await this.items.update(endpoint, async current => {
         if ((action !== 'retry' || row.rule) && !this.openBlockers(current).some(entry => entry.id === id))
           throw new AgentError('这次审批已失效。', 409);
         const owner = current.items.find(item => item.id === row.itemId);
         if (owner && action === 'abandon') {
+          await this.checkClose(endpoint, [owner], 'cancelled', current);
           setWorkStage(owner, 'cancelled');
           delete owner.dispatch;
           for (const rule of [owner.wakeup, owner.handoff]) if (rule?.status === 'armed') rule.status = 'paused';
@@ -1958,7 +2056,8 @@ export class WorkNetwork {
         if (saved && original && original.status !== 'started') {
           Object.assign(original, { status: 'failed', error: '已确认原派发未被执行器接收，可以重试。' });
           if (!automatic) queueBlocker(data, { itemId: saved.id, launchId: original.id, title: saved.title, executor: recovery.executor,
-            sceneId: original.sceneId, reason: original.error! });
+            sceneId: original.sceneId, reason: original.error!, instruction: recovery.instruction ??
+              data.blockers?.find(row => row.itemId === saved.id && row.launchId === original.id)?.instruction });
           if (saved.dispatch?.id === original.id) saved.dispatch.error = original.error;
         }
         return saved;
@@ -2303,7 +2402,7 @@ export class WorkNetwork {
       const workLink = { work_id: input.item_id, work_url: `beings://work/${input.item_id}`, next_step: workDispatchReply };
       if (response) {
         if (!response.ok) throw new Error(await response.text() || '事项操作失败，请核对对象 ID（' + response.status + '）。');
-        if (command === 'create') return JSON.stringify({ ...await response.json(), next_step: workReviewerInstructions });
+        if (command === 'create') return JSON.stringify({ ...await response.json(), next_step: '指定了审核方式时，先用 @work automate 保存，再开工。' });
         if (command === 'run') return JSON.stringify({ ...await response.json(), ...workLink });
         if (command === 'start') return JSON.stringify({ ...await response.json(), next_step: workDispatchReply });
         const text = await response.text();
@@ -2400,15 +2499,16 @@ export class WorkNetwork {
     ].join('\n');
     if (!id || id === 'projects') {
       const projects = snapshot.projects.map(project => ({ ...project, progress: workProjectProgress(snapshot.items || [], project.id) }));
-      return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ agents: snapshot.agents, projects, items: id ? undefined : snapshot.items,
+      return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ projectProgressScope: 'top_level_items', agents: snapshot.agents, projects, items: id ? undefined : snapshot.items,
         tasks: id ? undefined : snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage }));
     }
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));
       if (!project) throw new Error('项目不存在或不属于当前 Being。');
       const items = snapshot.items?.filter(item => item.projectId === project.id) || [];
-      return this.pagedContext(endpoint, id, JSON.stringify({ project, goal: snapshot.goals?.find(goal => goal.id === project.goalId), items,
-        progress: workProjectProgress(items, project.id), tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task), usage }));
+      return this.pagedContext(endpoint, id, JSON.stringify({ project, projectProgressScope: 'top_level_items',
+        progress: workProjectProgress(items, project.id), goal: snapshot.goals?.find(goal => goal.id === project.goalId), items,
+        tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task), usage }));
     }
     if (separator >= 0) throw new AgentError('未识别的事项命令「' + command + '」。请用 @work help 查看命令与参数。', 400);
     const item = snapshot.items?.find(row => row.id === id);
@@ -2515,6 +2615,14 @@ export class WorkNetwork {
     const agent = workAgentPath.exec(url.pathname);
     if ((!runtime.endpoint && !agent) || request.headers.get('X-Being-Endpoint') !== runtime.endpoint) return Response.json({ error: 'Being 连接已变化，请重新打开事项。' }, { status: 409, headers });
     try {
+      if (url.pathname === subagentUploadPath) {
+        if (request.method !== 'POST') return new Response(null, { status: 405, headers });
+        if (!this.sceneIds().includes(url.searchParams.get('scene_id') || ''))
+          throw new AgentError('请选择当前客户端对话。', 400);
+        if (request.headers.get('Content-Type') !== 'application/octet-stream' || !request.body)
+          throw new AgentError('附件必须使用二进制上传。', 415);
+        return await this.portalRequest(runtime, url.pathname + url.search, request.body, request.signal, headers);
+      }
       const view = url.searchParams.get('view');
       const overview = view === 'overview';
       if (view === 'summary' && request.method === 'GET' && ['/api/work/items', '/api/work/attention'].includes(url.pathname)) {
@@ -2839,7 +2947,7 @@ export class WorkNetwork {
       if (!id && request.method === 'GET') return Response.json(overview ? snapshot.tasks.map(pluginWorkSession) : snapshot, { headers });
       if (!id && request.method === 'POST') {
         const input = await request.json();
-        if (!input || typeof input.brief !== 'string' || !input.brief.trim() || input.brief.length > 16000 || typeof input.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id) || Object.keys(input).some(key => !['brief', 'workdir', 'scene_id', 'executor', 'modelSelection', 'attachments'].includes(key)))
+        if (!input || typeof input.brief !== 'string' || !input.brief.trim() || input.brief.length > 16000 || typeof input.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id) || Object.keys(input).some(key => !['brief', 'workdir', 'scene_id', 'executor', 'modelSelection', 'attachments', 'file_receipts'].includes(key)))
           throw new AgentError('请提供任务说明和当前客户端对话。', 400);
         if (input.workdir !== undefined && (typeof input.workdir !== 'string' || !path.isAbsolute(input.workdir)))
           throw new AgentError('请提供有效的工作目录绝对路径。', 400);
@@ -2850,7 +2958,7 @@ export class WorkNetwork {
         const managed = this.projects.isManagedDirectory(workdir);
         if (this.runtime().endpoint !== runtime.endpoint) throw new AgentError('Being 已切换，请重试。', 409);
         if (input.executor && input.executor !== 'internal') {
-          if (input.attachments !== undefined) return Response.json({ error: '请使用该执行器的原生接口发送附件。' }, { status: 400, headers });
+          if (input.attachments !== undefined || input.file_receipts !== undefined) return Response.json({ error: '请使用该执行器的原生接口发送附件。' }, { status: 400, headers });
           const submittedAt = Date.now();
           if (this.runtime().endpoint !== runtime.endpoint) throw new AgentError('Being 已切换，请重试。', 409);
           const receipt = await this.bridge!.start(input.executor, workdir, input.brief, modelSelection ?? undefined,
@@ -2903,7 +3011,7 @@ export class WorkNetwork {
         if (action === 'cancel') await this.bridge!.cancel(task);
         else {
           const input = await request.json();
-          if (input?.attachments !== undefined) throw new AgentError('请使用执行器原生附件接口或事项的选文件命令。', 400);
+          if (input?.attachments !== undefined || input?.file_receipts !== undefined) throw new AgentError('请使用执行器原生附件接口或事项的选文件命令。', 400);
           if (typeof input?.message !== 'string' || !input.message.trim() || input.message.length > 16000) return Response.json({ error: '请提供续聊内容。' }, { status: 400, headers });
           if (action === 'steer') {
             if (task.status !== 'running') throw new AgentError('这次运行已经结束，请改用续聊。', 409);

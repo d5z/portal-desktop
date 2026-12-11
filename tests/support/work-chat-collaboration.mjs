@@ -272,4 +272,60 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await waiting.locator('article[data-task-id="' + hidden.id + '"]').getByRole('button', { name: '答复问题' }).waitFor();
   assert(await more.isHidden());
   console.log('PASS 普通任务折叠、展开和收起，待处理项始终可见');
+  await progress.getByRole('button', { name: '隐藏本次进度' }).click();
+  await dock.waitFor({ state: 'hidden' });
+  await page.reload();
+  await input.waitFor();
+  await dock.waitFor({ state: 'hidden' });
+  const next = await callWork('create', { title: '核对新到的申请', stage: 'blocked' });
+  await toggle.click();
+  await entryFor(next).getByRole('button', { name: '在事项中打开「核对新到的申请」' }).waitFor();
+  console.log('PASS 隐藏已有任务后，新任务仍会显示进度');
+
+  const expiring = extra.find(task => task.id !== hidden.id);
+  const expiringRun = (await current(expiring)).activeRun.taskId;
+  await app.evaluate(() => globalThis.setWorkCollection(false));
+  const native = tasks.find(task => task.id === expiringRun);
+  native.status = 'timeout';
+  native.endedAt = Date.now();
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  const timedOut = waiting.locator('article[data-task-id="' + expiring.id + '"]').getByRole('status').filter({ hasText: '执行超时' });
+  await timedOut.waitFor();
+  assert.equal((await current(expiring)).stage, 'in_progress');
+  await Promise.all([
+    page.waitForResponse(async response => response.url().endsWith('/api/work/progress') &&
+      (await response.json()).targets.some(item => item.id === expiring.id && item.stage === 'blocked')),
+    app.evaluate(() => globalThis.setWorkCollection(true)),
+  ]);
+  await timedOut.waitFor();
+  assert.equal((await current(expiring)).stage, 'blocked');
+  console.log('PASS 执行超时在回收交付前已可见，归档后保留超时原因');
+
+  await toggle.click();
+  const archive = await page.evaluate(() => window.workApp.work.workRequest('projects', 'POST', { name: '社区活动归档' }, 'subagent'));
+  const parent = await callWork('create', { title: '整理项目材料' });
+  const child = await callWork('create', { title: '整理申请材料附件', parentId: parent.id, executor: 'internal' });
+  await callWork('run', { item_id: child.id });
+  await assert.rejects(callWork('update', { item_id: parent.id, projectId: archive.id, expectedProjectId: '' }), /等待任务派发和执行回执/);
+  assert.equal((await current(parent)).projectId, '');
+  assert.equal((await current(child)).projectId, '');
+  const before = await current(items[0]);
+  const runsBefore = nativeWrites().length;
+  await say('/work 把「整理返校物品清单」分配到项目「社区活动归档」。', async wire => {
+    assert.match(wire, /expectedProjectId/);
+    const { entries } = await callWork('cli task list --input', { scope: 'all' });
+    const target = entries.find(item => item.title === titles[0] && !item.project_id);
+    const { projects } = await callWork('cli project list');
+    const destination = projects.find(project => project.name === archive.name);
+    const result = await callWork('cli task update --input', { item_id: target.id, projectId: destination.id, expectedProjectId: '' });
+    assert.equal(result.id, before.id);
+    return '已将整理返校物品清单分配到社区活动归档。';
+  }, '已将整理返校物品清单分配到社区活动归档。');
+  const after = await current(items[0]);
+  assert.equal(after.projectId, archive.id);
+  assert.equal(after.stage, before.stage);
+  for (const field of ['id', 'chatSource', 'executions', 'questions', 'runIds']) assert.deepEqual(after[field], before[field]);
+  assert.equal(await readFile(after.executions.at(-1).files[0].path, 'utf8'), '# ' + titles[0]);
+  assert.equal(nativeWrites().length, runsBefore);
+  console.log('PASS 主对话将已有交付的独立任务分配到指定项目，保留原消息和文件');
 }

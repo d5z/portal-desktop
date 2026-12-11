@@ -37,6 +37,8 @@ it('only exposes bounded, scene-scoped task status and generic auth errors', () 
   expect(error).not.toContain('secret-key');
   const oversized = { ...task, error: '413 <html>Request Entity Too Large</html>' };
   expect(publicSceneTasks({tasks:[oversized]}, new Set(['a']))[0].error).toContain('过大的请求（HTTP 413）');
+  const unsupportedImage = { ...task, error: '400 This model does not support image inputs' };
+  expect(publicSceneTasks({tasks:[unsupportedImage]}, new Set(['a']))[0].error).toContain('请切换支持图片的模型');
   const provider = { ...task, error: '400 {"error":{"message":"unsupported response_format; api_key=secret-key"},"request":"private-prompt"}' };
   expect(publicSceneTasks({tasks:[provider]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 400）：unsupported response_format; api_key=[redacted]');
   expect(publicSceneTasks({tasks:[{...task,error:'502 <html>Bad Gateway</html>'}]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 502）：Bad Gateway');

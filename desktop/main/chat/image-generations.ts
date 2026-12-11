@@ -32,6 +32,7 @@ export async function handleImageGeneration(request: Request, connection: Connec
   // A generation ID is owner-checked by the gateway. A request key is only unique within its Being.
   if (match[1].startsWith('by-request/') && request.headers.get('X-Portal-Generation-Being') !== connection.being)
     return Response.json({error:'回执中的 Being 与当前连接不一致，无法按请求编号找回图片。'}, {status:409});
+  if (connection.authMode === 'relay_header') return Response.json({ error: '当前生图查询服务需要 Loom 鉴权。' }, { status: 409 });
   const gateway = origin(process.env.PORTAL_ATTACHMENT_GATEWAY_URL || 'https://beings.town');
   const heart = origin(process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || 'https://echo.beings.town');
   if (new URL(connection.endpoint).origin !== heart || heart !== 'https://echo.beings.town' && !process.env.PORTAL_ATTACHMENT_GATEWAY_URL)

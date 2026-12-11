@@ -22,6 +22,8 @@ import {
   type WebScenes,
 } from "./scenes";
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
+import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
+import { isChatSceneActivityMap } from '../desktop/shared/types';
 import {
   tabs,
   primaryTab,
@@ -79,6 +81,8 @@ export function WebApp({ installation }: { installation: InstallController }) {
   const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState("connecting");
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
+  const [sceneActivity, setSceneActivity] = useState<ChatSceneStatuses['current']>();
+  const sceneStatuses = useRef<ChatSceneStatuses>(null);
   const [sceneError, setSceneError] = useState("");
   const [chatSource, setChatSource] = useState("");
   const [chatPanel, setChatPanel] = useState<string | null>(null);
@@ -162,7 +166,10 @@ export function WebApp({ installation }: { installation: InstallController }) {
     setChatSource("");
     setRefreshId("");
     setSceneGroup(undefined);
+    setSceneActivity(undefined);
+    sceneStatuses.current = null;
     sceneRef.current = undefined;
+    revisionRef.current = "";
     setSceneError("");
     setChatPanel(null);
     setSceneSwitching(false);
@@ -170,6 +177,7 @@ export function WebApp({ installation }: { installation: InstallController }) {
     if (!connection) return;
     try {
       const group = loadScenes(connection.endpoint);
+      sceneStatuses.current = new ChatSceneStatuses();
       sceneRef.current = group;
       setSceneGroup(group);
       revisionRef.current = crypto.randomUUID();
@@ -294,6 +302,13 @@ export function WebApp({ installation }: { installation: InstallController }) {
         data.sceneId === sceneRef.current?.active
       )
         setSceneSwitching(false);
+      if ((data.type === "beings:scene-activity" || data.type === "beings:scene-history-status") && data.revision === revisionRef.current &&
+          sceneStatuses.current && sceneRef.current && isChatSceneActivityMap(data.activity)) {
+        const statuses = sceneStatuses.current;
+        if (data.type === "beings:scene-activity") statuses.observe(data.activity);
+        else statuses.recover(data.activity);
+        setSceneActivity(statuses.current);
+      }
       if (
         data.type === "beings:chat-panel" &&
         data.revision === revisionRef.current &&
@@ -302,7 +317,11 @@ export function WebApp({ installation }: { installation: InstallController }) {
       )
         setChatPanel(data.panel);
       if (data.type === "beings:scene-tasks-request") {
-        if (sceneRef.current) selectScene(sceneRef.current);
+        if (sceneRef.current) {
+          selectScene(sceneRef.current);
+          const sceneIds = sceneStatuses.current?.unobservedSceneIds(sceneRef.current.scenes);
+          if (sceneIds?.length) post({ type: 'beings:scene-history-status-request', sceneIds, revision: revisionRef.current });
+        }
         post({ type: "beings:appearance", theme: appearanceRef.current.theme });
         post({
           type: "beings:reading",
@@ -482,7 +501,8 @@ export function WebApp({ installation }: { installation: InstallController }) {
           aria-label="Being 对话"
         >
           {connection && sceneGroup && sceneGroup.scenes.length > 1 && <div className="web-scene-toolbar">
-            <ChatHistoryPicker sessions={sceneGroup.scenes} current={sceneGroup.active} select={openHistory} disabled={sceneSwitching} />
+            <ChatHistoryPicker sessions={sceneGroup.scenes} current={sceneGroup.active} activity={sceneActivity}
+              select={openHistory} disabled={sceneSwitching} />
           </div>}
           {sceneError && (
             <p className="form-error" role="alert">

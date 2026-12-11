@@ -18,10 +18,15 @@ export function matchesHomeHeart(connection: { endpoint: string; being: string }
 /** Credential-free native Home contract. Remote viewer URLs never cross IPC. */
 export interface HomeComputer { id: string; being_profile_id: string; status: string; desired_state: string; generation: number }
 export interface HomeOperation { id: string; computer_id: string; kind: string; status: string; target_generation: number; error_code: string | null }
-export type HomeAction = 'login' | 'cancel-login' | 'initialize' | 'bind' | 'wake' | 'stop' | 'recreate' | 'open' | 'close' | 'logout';
+export type HomeAction = 'login' | 'cancel-login' | 'initialize' | 'bind' | 'wake' | 'stop' | 'recreate' | 'open' | 'close' | 'logout' | 'retry-being' | 'manage-binding';
 export const HOME_CHAT_PATH = '/v1/me/heart/chat';
 export type HomeDesktopAccess = 'legacy' | 'locked' | 'linked' | 'home';
+export type HomeBeingConnectionState = 'checking' | 'ready' | 'not_bound' | 'unavailable' | 'legacy';
 export interface HomeState {
+  beingConnection?: HomeBeingConnectionState;
+  localPortalUnavailable?: boolean;
+  homeBound?: boolean;
+  revision?: number;
   desktopAccess?: HomeDesktopAccess;
   relinkRequired?: boolean;
   accountId?: string;
@@ -153,7 +158,7 @@ export interface HomeConnectorToolChange {
   component_id: string; connection_id: string; export: string; contract_digest: string;
   request_id: string; expected_revision: number; being_profile_id?: string; enabled: boolean; confirm_write: boolean;
 }
-export interface HomeConnectorEnableAll { tools: (Omit<HomeConnectorToolChange, 'being_profile_id' | 'enabled'> & { enabled: true })[] }
+export interface HomeConnectorEnableAll { tools: (Omit<HomeConnectorToolChange, 'enabled'> & { enabled: true })[] }
 export const CONNECTOR_NETWORK_METHODS = {
   'app-detail': 'GET', 'local-kit-bundle': 'GET',
   catalog: 'GET', 'legacy-catalog': 'GET', 'local-kit-history': 'GET', 'report-local-kit-history': 'POST', installations: 'GET', installation: 'GET', detail: 'GET',

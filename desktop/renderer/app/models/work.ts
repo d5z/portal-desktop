@@ -2,10 +2,10 @@ import { workAgentRequest, WorkSessionStartError, workSessionTransport } from '.
 import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
+import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 import { workThreads } from '../../../shared/work-view';
-import { defaultTaskView, readSavedTaskViews, type SavedTaskView, type TaskDisplay, type TaskViewState, type TaskGroup, type WorkTaskLayout } from './work-task-view';
+import { defaultTaskView, readSavedTaskViews, type SavedTaskView, type TaskDisplay, type TaskViewState, type WorkTaskLayout } from './work-task-view';
 
 export { workSessionStages, workTaskList, workThreads } from '../../../shared/work-view';
 
@@ -49,7 +49,7 @@ export type TaskTextField = 'title' | 'description';
 type TaskTextDraft = { value: string; original: string; version: number; editing: boolean };
 export type TaskRequirementsDraft = { version: number; goal: string; specification: string; acceptanceCriteria: string[] };
 export type TaskDetailSection = 'task-workflow' | 'task-activity' | 'task-versions';
-type WorkAutomationDraft = { executor: string; instruction: string; trigger: WorkWakeupTrigger['kind']; dependency: string; at: string };
+type WorkAutomationDraft = { requireHumanAcceptance?: boolean; executor: string; instruction: string; trigger: WorkWakeupTrigger['kind']; dependency: string; at: string };
 
 const emptyArtifactFilters = { query: '', task: '', project: '', session: '', extension: '', days: 0 };
 
@@ -608,10 +608,10 @@ export class WorkModel extends Store {
     this.attentionReturnItem = panel === 'attention' ? returnItem : '';
     this.finishNavigation();
   }
-  openPanel(panel: WorkModel['panel'], returnItem = '', remember = false) {
+  openPanel(panel: WorkModel['panel'], returnItem = '', remember = false, projectId = this.projectId) {
     if (remember) this.rememberView();
     else this.viewHistory = [];
-    this.showPanel(panel, panel === 'items' || panel === 'sessions' ? this.projectId : '', '', returnItem);
+    this.showPanel(panel, panel === 'items' || panel === 'sessions' ? projectId : '', '', returnItem);
   }
   back() {
     if (this.importing) { this.importing = false; this.changed(); return; }
@@ -645,21 +645,24 @@ export class WorkModel extends Store {
   }
   async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
-    const draftKey = this.itemEditor?.draftKey;
-    const originGoal = !id && this.itemEditor?.originGoal;
+    const editor = this.itemEditor;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
-      if (draftKey) this.storeItemDraft(draftKey);
-      this.itemEditor = undefined;
+      if (editor?.draftKey) this.storeItemDraft(editor.draftKey);
       await this.refresh();
-      if (originGoal && endpoint === this.endpoint) this.openGoals(originGoal);
+      if (endpoint === this.endpoint && this.itemEditor === editor) {
+        this.itemEditor = undefined;
+        if (!id && editor?.originGoal) this.openGoals(editor.originGoal);
+        else this.changed();
+      }
     }
     return item;
   }
   async updateTaskFields(item: WorkItem, fields: Partial<WorkItemFields>, expectedVersion = item.planHistory?.at(-1)?.version || 1) {
     if (fields.stage) return this.moveItems([item.id], fields.stage);
     const endpoint = this.endpoint;
-    await this.workRequest('items/' + item.id, 'PATCH', { ...fields, expectedVersion });
+    await this.workRequest('items/' + item.id, 'PATCH', { ...fields, expectedVersion,
+      ...(fields.projectId !== undefined && { expectedProjectId: item.projectId }) });
     if (endpoint === this.endpoint) await this.refresh();
   }
   async setTaskAssignee(item: WorkItem, assignee: WorkAssignee | null) {
@@ -739,15 +742,9 @@ export class WorkModel extends Store {
     await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();
   }
-  async reorderTask(item: WorkItem, anchor: WorkItem, edge: 'before' | 'after', group?: TaskGroup['order']) {
+  async reorderTask(item: WorkItem, anchor: WorkItem, edge: 'before' | 'after', group?: WorkOrderGroup) {
     const endpoint = this.endpoint;
-    const rows = this.snapshot?.items || [];
-    const inGroup = (row: WorkItem) => !group || row[group.field] === group.value;
-    const anchorIndex = rows.findIndex(row => row.id === anchor.id && inGroup(row));
-    if (anchorIndex < 0 || !inGroup(item)) throw new Error('目标位置已变化，请重新选择落点。');
-    const before = edge === 'before' ? anchor.id
-      : rows.slice(anchorIndex + 1).find(row => row.id !== item.id && inGroup(row))?.id || '';
-    await this.workRequest('items/order', 'POST', { id: item.id, before, stage: item.stage, scope: group ?? { field: 'none', value: '' } });
+    await this.workRequest('items/order', 'POST', { id: item.id, [edge]: anchor.id, group });
     if (endpoint === this.endpoint) await this.refresh();
   }
   startNew(projectId = this.project?.id) {

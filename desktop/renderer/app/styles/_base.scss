@@ -52,7 +52,7 @@ button {
     color 0.15s;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled):where(:not([aria-pressed='true'], [aria-selected='true'])) {
   background: var(--hover);
 }
 
