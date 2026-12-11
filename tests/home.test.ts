@@ -186,16 +186,45 @@ function serviceFixture() {
     computer = { ...computer, status: 'starting', desired_state: 'running' };
     return { computer, operation: { id: 'operation', status: 'pending' } };
   });
-  const client = { authenticated: true, authenticating: false, get pending() { return pending; },
+  const client = { authenticated: true, authenticating: false, sessionVersion: 1, get pending() { return pending; },
     request, cancelRequests: vi.fn(), setPending: vi.fn(async value => { pending = value; }), cancelLogin: vi.fn() };
   const viewer = { open: vi.fn(), close: vi.fn() };
   const publish = vi.fn();
   const service = new HomeService(client as unknown as HomeClient, viewer, () => connection, publish);
-  return { service, request, client, viewer, setComputer: (next: Partial<HomeComputer>) => { computer = { ...computer, ...next }; },
+  return { service, request, client, viewer, publish, setComputer: (next: Partial<HomeComputer>) => { computer = { ...computer, ...next }; },
     setConnection: () => { connection = parseConnection('https://other.example/other/?token=fixture'); },
     mismatch: () => { heart = { ...heart, heart_being_id: 'other' }; } };
 }
 describe('Home operation and account lifecycle', () => {
+  it('keeps a verified desktop link through viewer closure and revokes it when the Heart changes', async () => {
+    const f = serviceFixture();
+    f.viewer.close.mockImplementation(() => { f.service.update({ viewer: 'closed' }); });
+    await f.service.refresh();
+    expect(f.service.state.desktopAccess).toBe('linked');
+    f.publish.mockClear();
+
+    await f.service.refresh();
+    expect(f.publish.mock.calls.map(([state]) => state.desktopAccess)).toEqual(['linked', 'linked']);
+
+    f.publish.mockClear();
+    f.mismatch();
+    await f.service.refresh();
+    expect(f.publish.mock.calls.map(([state]) => state.desktopAccess)).toEqual(['home', 'home']);
+    expect(f.service.state.binding).toBe('mismatch');
+  });
+  it('revokes a linked desktop before querying the browser of a computer owned by another profile', async () => {
+    const f = serviceFixture();
+    await f.service.refresh();
+    expect(f.service.state.desktopAccess).toBe('linked');
+
+    f.setComputer({ status: 'running', being_profile_id: 'other-profile' });
+    f.request.mockClear();
+    const state = await f.service.refresh();
+    expect(state.error).toBe('云电脑与 Home 账号不匹配，请重新登录。');
+    expect(state.desktopAccess).toBe('locked');
+    expect(state.chatBeingId).toBeUndefined();
+    expect(f.request).not.toHaveBeenCalledWith('/v1/me/computer/browser');
+  });
   it('never wakes on read and preserves the idempotency key after an unknown result', async () => {
     const f = serviceFixture(); await f.service.refresh(); expect(f.request.mock.calls.some(([p]) => p.endsWith('/ensure'))).toBe(false);
     const original = f.request.getMockImplementation()!; let first = true;
