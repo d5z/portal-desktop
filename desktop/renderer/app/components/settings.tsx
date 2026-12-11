@@ -22,7 +22,6 @@ import { ConnectorSettings } from './connectors';
 import { WorkAgentSettings } from './work-agent-settings';
 import { AppearanceTheme } from './appearance-theme';
 import { ShortcutSettings } from './shortcut-settings';
-const showFloatingComposerSetting = false; //未充分测试，暂时隐藏
 const baseSettingsTabs = [
   { id: "portal", label: "Portal", group: "connection", icon: "settings-portal" as const },
   { id: "town", label: "Town", group: "connection", icon: "settings-town" as const },
@@ -419,7 +418,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {app.clientError && <p className="form-error" id="client-settings-error" role="alert">
                 {app.clientError}
               </p>}
-              {showFloatingComposerSetting && <SettingsItem label="桌面悬浮输入" htmlFor="floating-composer-input"
+              <SettingsItem label="桌面悬浮输入" htmlFor="floating-composer-input"
                 descriptionId="floating-composer-help" description={
                   !app.api.floatingComposer
                     ? '当前客户端未加载悬浮输入功能，请更新或重新启动桌面客户端。'
@@ -431,7 +430,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   checked={app.floatingComposerOpen}
                   disabled={!app.api.floatingComposer || (!app.floatingComposerOpen && (!app.chatSource || app.chatLoading))}
                   onChange={event => void app.setFloatingComposer(event.target.checked)} />
-              </SettingsItem>}
+              </SettingsItem>
               <button id="open-diagnostics" className="settings-page-link" onClick={() => app.openDiagnostics()}><span><strong>连接诊断</strong><small>检查本机服务与连接，导出诊断报告</small></span><Icon name="chevron-right-20" /></button>
             </div>
           </section>
