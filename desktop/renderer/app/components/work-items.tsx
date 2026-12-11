@@ -4,7 +4,7 @@ import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SceneTask } from '../../../shared/types';
-import { workNeedsAttention, workProjectProgress, workReviewExecution, workDependencyWait, workPriorities, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work';
+import { workBlockingQuestion, workNeedsAttention, workProjectProgress, workReviewExecution, workDependencyWait, workPriorities, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work';
 import { workActive, workSessionStages, workStatus, type WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { IconButton } from '../../shared/components/icon-button';
@@ -240,7 +240,8 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const latestDelivery = requestedDelivery || liveDelivery;
   const sentForReview = item?.handoff?.callback;
   const reviewReceipt = latestDelivery && sentForReview?.resultId === latestDelivery.resultId ? sentForReview : undefined;
-  const pendingReview = item?.stage === 'review' && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
+  const blockingQuestion = item && workBlockingQuestion(item);
+  const pendingReview = item?.stage === 'review' && !blockingQuestion && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
     executions.at(-1)?.status === 'done' ? latestDelivery : undefined;
   const acceptedDelivery = executions.findLast(run => run.status === 'done' && (item?.acceptedResultId
     ? run.resultId === item.acceptedResultId : run.deliveryVersion !== undefined && run.deliveryVersion === item?.acceptedDeliveryVersion));
@@ -264,8 +265,23 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const workerFailed = !!workerStatus && !['queued', 'running', 'unknown', 'done'].includes(workerStatus);
   const showCallback = !!(workerFailed || workflow?.callback || workflow?.reviewError || (reviewStatus && !['queued', 'running', 'unknown'].includes(reviewStatus)));
   const splits = item ? work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === item.id)) : undefined;
-  const latestResult = shownDelivery && work.resultEntries.find(result => result.id === shownDelivery.resultId);
-  const latestSummary = latestResult && cleanContent(latestResult.summary).trim();
+  const deliveryId = shownDelivery?.resultId;
+  const latestResult = deliveryId ? work.resultEntries.find(result => result.id === deliveryId) : undefined;
+  const missingResultId = viewingConversation || latestResult ? undefined : deliveryId;
+  const endpoint = work.endpoint;
+  const [archivedResult, setArchivedResult] = useState<{ endpoint: string; id: string; summary?: string; failed?: boolean }>();
+  useEffect(() => {
+    if (!endpoint || !missingResultId) return;
+    let active = true;
+    void work.workRequest<{ summary: string }>('results/' + encodeURIComponent(missingResultId)).then(({ summary }) => {
+      if (active) setArchivedResult({ endpoint, id: missingResultId, summary });
+    }, () => {
+      if (active) setArchivedResult({ endpoint, id: missingResultId, failed: true });
+    });
+    return () => { active = false; };
+  }, [endpoint, missingResultId, work]);
+  const archived = archivedResult?.endpoint === endpoint && archivedResult.id === missingResultId ? archivedResult : undefined;
+  const latestSummary = cleanContent((latestResult || archived)?.summary || '').trim();
   const resultLead = useMemo(() => {
     if (!latestSummary) return '';
     const first = markdownText(latestSummary.split(/\n\s*\n/, 1)[0]).trim();
@@ -412,14 +428,15 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
       {item.chatSource ? '查看原消息' : '打开来源对话'}
     </button>} />;
   const taskAttention = item && workNeedsAttention(item);
-  const openQuestions = item?.questions?.filter(question => question.status === 'open' && taskAttention) ?? [];
-  const otherQuestions = item?.questions?.filter(question => !openQuestions.includes(question)) ?? [];
+  const attentionQuestions = item?.questions?.filter(question =>
+    (question.status === 'open' && taskAttention) || (question === blockingQuestion && question.status === 'deferred')) ?? [];
+  const otherQuestions = item?.questions?.filter(question => !attentionQuestions.includes(question)) ?? [];
   const blocked = item && taskAttention && (item.stage === 'blocked' || item.reason !== undefined);
   const attentionReason = item && (item.reason || attentionById.get(item.id)?.reason);
   const automaticReview = item?.handoff && (
     item.handoff.status === 'armed' || item.handoff.status === 'starting' ||
     (item.handoff.executor === 'being' && reviewReceipt?.delivered));
-  const humanReview = taskAttention && item?.stage === 'review' && !automaticReview &&
+  const humanReview = taskAttention && item?.stage === 'review' && !blockingQuestion && !automaticReview &&
     liveDelivery?.status === 'done' && executions.at(-1)?.status === 'done';
   const taskMenu = detailTask && taskMenuProps(detailTask);
   const titleAction = !peek && taskMenu && <WorkIconButton icon="more" variant="secondary" label="任务操作"
@@ -429,9 +446,9 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
       await work.workRequest(`items/${item.id}/questions`, 'POST', { id: question.id, action, answer });
       await work.refresh();
     }} />;
-  const taskDecision = item && (openQuestions.length > 0 || blocked || humanReview) && <section className={detailStyles.taskDecision} aria-labelledby="task-attention-heading">
+  const taskDecision = item && (attentionQuestions.length > 0 || blocked || humanReview) && <section className={detailStyles.taskDecision} aria-labelledby="task-attention-heading">
     <h3 id="task-attention-heading">需要你处理</h3>
-    {openQuestions.map(renderQuestion)}
+    {attentionQuestions.map(renderQuestion)}
     {blocked && <div className={detailStyles.blocked}>
       <p><WorkIcon name="error" width="14" height="14" />{attentionReason || workStages.blocked}</p>
       {item.reason !== undefined && <WorkButton variant="secondary"
@@ -462,7 +479,10 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
       <WorkDeliveryRow current lead={resultLead} run={shownDelivery} accepted={shownDelivery === acceptedDelivery}
         pending={humanReview && pendingReview?.resultId === shownDelivery.resultId} review={shownDelivery.taskId === workflow?.reviewTaskId}
         open={deliveryThread && (() => work.select(shownDelivery.taskId, shownDelivery.resultId))}>
-        {latestSummary && latestSummary !== resultLead && <details className={`${styles.deliverySummary} ${detailStyles.fullResult}`} key={latestResult.id} {...work.disclosure('summary:' + latestResult.id)}>
+        {missingResultId && (!archived || archived.failed) && <p role="status" className={styles.hint}>
+          {archived?.failed ? '暂时无法读取结果摘要。' : '正在读取结果摘要…'}
+        </p>}
+        {latestSummary && latestSummary !== resultLead && <details className={`${styles.deliverySummary} ${detailStyles.fullResult}`} key={shownDelivery.resultId} {...work.disclosure('summary:' + shownDelivery.resultId)}>
           <summary className={styles.detailDisclosure}>完整结果<WorkIcon name="chevron-right" width="14" height="14" /></summary>
           <LocalFileAction.Provider value={undefined}>
             <ChatMessageMarkdown content={latestSummary} className={styles.resultBody} onPlace={onPlace} />

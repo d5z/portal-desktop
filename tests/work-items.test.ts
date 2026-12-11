@@ -946,6 +946,10 @@ it('keeps plans separate from runs, collects native results once and restores re
     const questions = `work/items/${plan.id}/questions`;
     const question = await (await request(questions, 'POST', { prompt: '选择导出格式', blocking: true })).json();
     expect(question.resume).toMatchObject({ taskId: receipt.task_id, sceneId: 'scene' });
+    const acceptance = { resultId: receipt.task_id + ':turn', expectedVersion: 1 };
+    const blockedAcceptance = await request(`work/items/${plan.id}/acceptance`, 'POST', acceptance);
+    expect(blockedAcceptance.status).toBe(409);
+    expect(await blockedAcceptance.json()).toEqual({ error: '请先答复当前执行的阻塞问题，再验收或完成任务。' });
     expect((await request(questions, 'POST', { id: question.id, action: 'answer', answer: '使用 HTML' })).status).toBe(200);
     await network.collectResults();
     expect(posted.at(-1)).toEqual({ item_id: plan.id, question_id: question.id, task_id: receipt.task_id, scene_id: 'scene' });

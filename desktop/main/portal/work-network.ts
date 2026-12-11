@@ -498,7 +498,8 @@ export class WorkNetwork {
       const goal = data.goals?.find(row => row.id === project?.goalId);
       if (!item.handoff.requireHumanAcceptance && worker.goalRevision?.goalId === project?.goalId && worker.goalRevision?.version === goal?.version) {
         const verdict = result.summary.trim().split('\n').at(-1)?.trim();
-        if (verdict === 'WORK_REVIEW_PASS ' + worker.resultId && !worker.reviews?.some(check => check.verdict !== 'pass')) stage = 'done';
+        if (verdict === 'WORK_REVIEW_PASS ' + worker.resultId && !workBlockingQuestion(item) &&
+            !worker.reviews?.some(check => check.verdict !== 'pass')) stage = 'done';
         if (verdict === 'WORK_REVIEW_REVISE ' + worker.resultId) stage = 'blocked';
       }
     }
@@ -876,6 +877,7 @@ export class WorkNetwork {
     const closing = items.filter(item => item.stage !== stage);
     for (const item of closing) {
       if (stage === 'done') {
+        if (workBlockingQuestion(item)) throw new AgentError('请先答复当前执行的阻塞问题，再验收或完成任务。', 409);
         const delivery = item.executions?.filter(run => run.deliveryVersion !== undefined).at(-1);
         if (delivery?.reviews?.some(row => row.verdict !== 'pass'))
           throw new AgentError('这版交付还有退回或未核实的验收项，请先复核。', 409);
