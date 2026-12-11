@@ -78,7 +78,7 @@ const workCliGroups = {
   } },
   project: { description: '查询可用项目，登记工作目录或关联目标。', actions: {
     list: ['projects', '列出当前 Being 的项目和已登记目录。需要访问特定目录时可在这里查询。'],
-    get: ['project <project_id>', '读取指定项目、目录、关联目标、任务及项目执行规则。'],
+    get: ['project <project_id>', '读取指定项目、目录、关联目标、任务及项目执行规则。项目 progress 按一级任务自身状态统计，items 含所有层级。'],
     add: ['add-project --input?', '登记已有目录、创建并登记目录，或建立无目录项目。不传目录也不传名称时会弹出目录选择窗口。自动化时传绝对路径；创建目录时传 create_directory:true，父目录须已存在。仅传名称可建立无目录项目。',
       { input: { name: '项目名称', directory: '<绝对路径>', create_directory: true } }],
     'attach-directory': ['attach-directory --input', '为已有的无目录项目绑定绝对路径。create_directory:true 可新建目录，客户端按当前电脑操作权限决定是否需要确认。'],

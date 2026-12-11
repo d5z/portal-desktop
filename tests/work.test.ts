@@ -731,7 +731,9 @@ it('shares hierarchy-aware progress across Goal, Project, subtask and scene read
 
     const projectProgress = async () => (await context('project ' + project.id)).progress;
     const readGoal = async (goalId: string) => context('goal ' + goalId);
-    expect(await projectProgress()).toMatchObject({ total: 1, completed: 0, denominator: 1 });
+    expect(await context('projects')).toHaveProperty('projectProgressScope', 'top_level_items');
+    expect(await context('project ' + project.id)).toMatchObject({ projectProgressScope: 'top_level_items',
+      progress: { total: 1, completed: 0, denominator: 1 } });
     expect((await context('project ' + empty.id)).progress).toMatchObject({ total: 0, denominator: 0, label: '暂无任务' });
     expect(await childProgress(parent.id)).toMatchObject({ total: 3, completed: 1, denominator: 2, cancelled: 1 });
     expect(await childProgress(a.id)).toMatchObject({ total: 1, completed: 1, denominator: 1 });

@@ -2469,15 +2469,16 @@ export class WorkNetwork {
     ].join('\n');
     if (!id || id === 'projects') {
       const projects = snapshot.projects.map(project => ({ ...project, progress: workProjectProgress(snapshot.items || [], project.id) }));
-      return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ agents: snapshot.agents, projects, items: id ? undefined : snapshot.items,
+      return this.pagedContext(endpoint, id || 'overview', JSON.stringify({ projectProgressScope: 'top_level_items', agents: snapshot.agents, projects, items: id ? undefined : snapshot.items,
         tasks: id ? undefined : snapshot.tasks.map(({ userMessage: _message, ...task }) => task), usage }));
     }
     if (id.startsWith('project ')) {
       const project = snapshot.projects.find(project => project.id === id.slice('project '.length));
       if (!project) throw new Error('项目不存在或不属于当前 Being。');
       const items = snapshot.items?.filter(item => item.projectId === project.id) || [];
-      return this.pagedContext(endpoint, id, JSON.stringify({ project, goal: snapshot.goals?.find(goal => goal.id === project.goalId), items,
-        progress: workProjectProgress(items, project.id), tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task), usage }));
+      return this.pagedContext(endpoint, id, JSON.stringify({ project, projectProgressScope: 'top_level_items',
+        progress: workProjectProgress(items, project.id), goal: snapshot.goals?.find(goal => goal.id === project.goalId), items,
+        tasks: snapshot.tasks.filter(task => task.projectId === project.id).map(({ userMessage: _message, ...task }) => task), usage }));
     }
     if (separator >= 0) throw new AgentError('未识别的事项命令「' + command + '」。请用 @work help 查看命令与参数。', 400);
     const item = snapshot.items?.find(row => row.id === id);
