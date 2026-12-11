@@ -58,7 +58,9 @@ try {
   const cert = await readFile(path.join(profile, 'cert.pem'), 'utf8');
   const computer = { id: 'computer', being_profile_id: 'p', generation: 1, status: 'running' };
   const api = {
-    '/v1/me': { being: { id: 'p' }, storage: { status: 'ready' }, computer_enabled: true },
+    // A restored Home session refreshes its OAuth token to look up the native binding.
+    '/native/oauth/token': { access_token: 'fixture', refresh_token: 'fixture', token_type: 'Bearer', expires_in: 3600 },
+    '/v1/me': { being: { id: 'p', being_id: 'test' }, storage: { status: 'ready' }, computer_enabled: true },
     '/v1/me/heart': { configured: true, heart_being_id: 'test', origin: 'http://127.0.0.1:1' },
     '/v1/me/computer': computer, '/v1/me/computer/browser': { ready: true },
     '/v1/me/computer/desktop-ticket': { ticket: 'fixture', connect_url: 'https://' + host + '/desktop/connect?ticket=fixture', expires_at: new Date(Date.now() + 120000).toISOString() },
@@ -101,6 +103,7 @@ try {
   }, { host, fingerprint: new X509Certificate(cert).fingerprint256 });
   const homeState = await page.evaluate(() => window.beings.home.refresh());
   assert.equal(homeState.binding, 'matched', homeState.error);
+  await page.waitForFunction(async () => (await window.beings.home.state()).desktopAccess === 'linked');
   await page.frameLocator('#chat-frame').locator('#input').waitFor({ state: 'attached' });
   // Exercise the shipped PdfPreview, worker and dynamically imported decoders.
   // A canvas can render successfully while PDF.js silently omits failed images,
