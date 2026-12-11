@@ -803,7 +803,7 @@ export class AppModel extends Store {
     }
   }
   openSearch() {
-    if (!this.snapshot?.settings.hasToken) return;
+    if (!this.chatSource) return;
     this.searchOpen = true;
     this.post({ type: "beings:search-request", query: this.searchOpen ? this.search : "" });
     this.changed();
