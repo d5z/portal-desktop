@@ -37,6 +37,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`帮我为 ${workDraftLink('目标', goal, { kind: 'plan' })} 编排`, [`@work goal ${goal}`, '可编辑的 work-plan', '复用已有任务']],
     [`帮我为 ${workDraftLink('报表', item, { kind: 'plan' })} 编排`, [`@work ${item}`, `parentId 固定为 ${item}`, '单项交付沿用该任务']],
     [`双击说明也加到 ${workDraftLink('目标', goal, { kind: 'continue' })}`, [`@work goal ${goal}`, '@work update-goal', 'expectedVersion']],
+    [`请解决 ${workDraftLink('报表', item, { kind: 'continue' })} 的阻塞并继续。`, [`@work ${item}`, 'run.retry', 'run.send', '操作后用 task.get 读回状态']],
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`@work goal ${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`@work project ${project}`, `projectId 固定为 ${project}`, '@work create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],
@@ -71,7 +72,7 @@ it('scopes Being interaction by task state without dispatching on review or prog
     ['backlog', ['目标、规格和可验证的验收标准', '等我确认后再修改']],
     ['in_progress', [`@work status ${item}`, '用 run.list 和对应的 run.history']],
     ['review', ['用 delivery.get', 'requirements', 'plan_version、goal_revision', '无法核验', '只做评估']],
-    ['blocked', [`@work status ${item}`, '用 run.list', '等我确认再重试']],
+    ['blocked', [`@work status ${item}`, '用 run.list', '等我确认再重试', '用户明确要求处理阻塞并继续执行时']],
     ['done', ['已验收交付 ID', '保持结案状态']],
     ['cancelled', ['用 run.list', '保持已取消状态']],
   ];
@@ -102,7 +103,7 @@ it('exposes Work and its client operations through slash commands without leakin
   expect(parseComposerCommands(text).commands).toEqual(['work']);
   expect(matchingComposerCommands('项目').map(command => command.id)).toEqual(['work']);
   const request = withComposerCommandContext(text, false);
-  for (const executor of ['内置 Subagent（internal）', 'Codex（codex）', 'DeepSeek（deepseek）']) expect(request).toContain(executor);
+  for (const executor of ['内置 Subagent（internal）', 'Codex（codex）', 'DeepSeek（deepseek）', 'Antigravity CLI（agv）']) expect(request).toContain(executor);
   expect(request).toContain('@work agents');
   expect(request).toContain('新任务默认待办，省略未指定的属性');
   expect(request).toContain('已阻塞 blocked、已完成 done、已取消 cancelled');
@@ -136,6 +137,21 @@ it('recognizes only explicit leading slash commands, including aliases and combi
     expect(parseComposerCommands(text).commands).toEqual([]);
     expect(withComposerCommandContext(text, false)).toBe(text);
   }
+});
+it('routes /scene to the Desktop scene capability while keeping the visible message intact', () => {
+  const text = '/scene 把项目讨论改名为交付讨论';
+  expect(parseComposerCommands(text).commands).toEqual(['scene']);
+  expect(matchingComposerCommands('对话').map(command => command.label)).toEqual(['对话']);
+  expect(parseComposerCommands('/对话 列出对话').commands).toEqual(['scene']);
+  expect(parseComposerCommands('/场景 列出对话').commands).toEqual(['scene']);
+  expect(matchingComposerCommands('对话场景').map(command => command.id)).toEqual(['scene']);
+  const request = withComposerCommandContext(text, false);
+  expect(request).toContain('capability="scene"');
+  for (const action of ['list', 'get', 'create', 'select', 'update', 'delete']) expect(request).toContain(`scene.${action}`);
+  expect(request).toContain('"activate":true');
+  expect(request).toContain('客户端主对话');
+  expect(stripClientMessageContext(request)).toBe(text);
+  expect(withComposerCommandContext(request, false)).toBe(request);
 });
 it('filters and inserts without losing a draft or duplicating a selected function', () => {
   expect(composerCommandQuery('/')).toBe('');

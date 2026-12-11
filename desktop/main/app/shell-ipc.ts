@@ -56,7 +56,6 @@ export function registerShellIpc(options: {
   handle('beings:quit', () => { setImmediate(() => app.quit()); });
   handle('beings:browser-state', () => getBrowser()?.state);
   handle('beings:browser-open', (url?: string) => getBrowser()?.open(url));
-  handle('beings:open-codex-thread', openCodexThread);
   handle('beings:chat-edit', (command: import('../../shared/types').ChatEditCommand) => {
     const widget = focusedFloatingComposer(getWindow());
     return widget ? editChat(widget, command, 'shell') : editChat(getWindow(), command);

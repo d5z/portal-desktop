@@ -1,5 +1,6 @@
 import { app, dialog, net, type BrowserWindow } from 'electron';
-import { access, readFile, rm } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import { removeFile as rm } from './file-operations';
 import path from 'node:path';
 import type { SaveSettings } from '../../shared/types';
 import { BackgroundPoll } from '../app/background-poll';
@@ -11,8 +12,9 @@ import { ChatProxy } from '../chat/proxy';
 import type { Connection } from '../chat/connection';
 import { verifyBeingConnection } from '../chat/ready';
 import { ClientInstall } from '../updates/client-install';
-import { loadRuntimeBundle, RuntimeRollbackError, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
-import { atomic, BackgroundPortal } from './background';
+import { loadRuntimeBundle, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
+import { PortalRuntimeError } from '../../shared/errors';
+import { atomic, BackgroundPortal, portalBinaryName } from './background';
 import { ExternalPortalObserver } from './external';
 import { OrphanPortalRecovery } from './orphan';
 import { readSubagentConfig, setSubagentEnabled, saveSubagentPreferences, syncSubagentModel } from './subagent-setup';
@@ -33,7 +35,13 @@ export async function createPortalController(options: {
   let recoveryBlocked = false;
   const clientInstall = new ClientInstall(directory, background);
   let installIntent = await clientInstall.read();
-  const finishClientInstall = async () => { await clientInstall.finish(); installIntent = null; };
+  const finishClientInstall = async () => {
+    await clientInstall.finish();
+    installIntent = null;
+    if (process.platform === 'darwin' && background.installedService) {
+      await background.pruneServices(background.installedService, null, store.settings);
+    }
+  };
   // Only a failed runtime rollback blocks mutations. A pending client install
   // can be superseded safely even when Portal startup or Being is unavailable.
   const recoverRuntime = async () => {
@@ -104,10 +112,7 @@ export async function createPortalController(options: {
     errorLog.info('portal-start', JSON.stringify({ endpoint: store.connection.endpoint, portalName: store.settings.portalName,
       mode: store.settings.backgroundEnabled ? 'background' : 'foreground', replacing, restart,
       binary: store.settings.portalBinary, configPath: store.settings.portalConfigPath }));
-    if (restart) {
-      await portal.stop();
-      if (background.state.enabled) await background.disable();
-    }
+    if (restart) await portal.stop();
     if (isPackagedClient()) await loadRuntimeBundle(process.resourcesPath);
     if (replacing) await portal.stop();
     await store.save(store.settings);
@@ -140,15 +145,7 @@ export async function createPortalController(options: {
     }
     if (store.settings.backgroundEnabled) {
       await portal.stop();
-      try {
-        if (subagentChanged && background.state.enabled) await background.disable();
-        await background.enable(store.settings, store.connection);
-        await new RuntimeUpdater(directory, background).waitReady(background.installedService!);
-      } catch (error) {
-        // A failed readiness check must not leave a retrying guardian behind.
-        await background.disable();
-        throw error;
-      }
+      await background.enable(store.settings, store.connection, restart || subagentChanged, installIntent?.services.map(item => item.service));
       await publishBackground();
     } else {
       if (background.state.enabled) await background.disable();
@@ -173,6 +170,7 @@ export async function createPortalController(options: {
     const previousDirectLoom = store.directLoom;
     let modelBackup: { path: string; contents: string | null } | undefined;
     let modelWritten = false, restartAttempted = false;
+    let resumeService: BackgroundPortal['installedService'] = null;
     try {
       // Stage the candidate in memory while model verification and Portal
       // takeover are still reversible. SettingsStore commits the connection
@@ -213,9 +211,14 @@ export async function createPortalController(options: {
         // Discovery may import an old configuration during takeover. The switches
         // explicitly saved in this operation must take precedence over that file.
         store.settings = { ...store.settings, allowExec: input.allowExec, kitsEnabled: input.kitsEnabled };
+        // The settings transaction owns the TOML. Keep the old job stopped
+        // until either the candidate is ready or the old TOML is back in place.
+        if (modelBackup && background.installedService && (await background.refresh()).enabled) {
+          resumeService = background.installedService;
+          await background.disable();
+        }
         if (input.subagentEnabled !== undefined) {
           await portal.stop();
-          if (background.state.enabled) await background.disable();
           const configPath = await setSubagentEnabled(directory, store.settings, input.subagentEnabled);
           await store.save({ ...store.settings, portalConfigPath: configPath });
         }
@@ -238,6 +241,10 @@ export async function createPortalController(options: {
       if (previousConnection) await store.save(previous, true, previousConnection);
       else { store.connection = null; store.settings = previous; }
       options.connectionChanged();
+      if (resumeService && background.installedService === resumeService) {
+        await background.load(resumeService);
+        await background.waitReady(resumeService);
+      }
       throw error;
     }
   };
@@ -345,11 +352,18 @@ export async function createPortalController(options: {
     }
   });
   async function restoreStartup(intent: 'manual' | 'automatic' = 'automatic') {
+    const updater = new RuntimeUpdater(directory, background);
+    let title = 'Portal 恢复检查未完成';
+    let stage = '读取安装与升级恢复记录';
+    let targetPortalVersion: string | undefined;
+    let fromClientVersion = installIntent?.from;
     try {
       // Local rollback must not depend on network availability or takeover holds.
       const recovered = await recoverRuntime();
+      fromClientVersion = installIntent?.from;
       if (!store.connection) {
         if (installIntent) {
+          stage = '清除安装交接记录';
           await finishClientInstall();
           runtimeUpdate = { phase: 'current', message: '客户端已安装；连接配置完成后使用客户端 Portal。' };
         }
@@ -357,7 +371,6 @@ export async function createPortalController(options: {
       }
       const connection = store.connection;
       if (connection.homeAccountId) return;
-      const updater = new RuntimeUpdater(directory, background);
       const resumeInstalledRuntime = async () => {
         if (!installIntent) return;
         await clientInstall.resume(installIntent, async () => {
@@ -366,15 +379,17 @@ export async function createPortalController(options: {
           // preserved engine, not that bundle, for a foreground-only client.
           const settings = service ? {
             ...store.settings,
-            portalBinary: path.join(service.root, process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal'),
+            portalBinary: path.join(service.root, portalBinaryName()),
             portalConfigPath: service.configPath
           } : store.settings;
-          await portal.start(settings, connection);
+          const runtime = service?.environment?.HEART_PORTAL_RUNTIME_DIR;
+          await portal.start(settings, connection, runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : undefined);
           await portal.waitReady();
         });
         installIntent = null;
       };
       if (recovered && background.installedService) {
+        stage = '恢复旧服务的启动方式';
         await resumeInstalledRuntime();
         await takeover.clearRuntimeFailure(connection);
         recoveryBlocked = false;
@@ -393,43 +408,71 @@ export async function createPortalController(options: {
         // Retain the install intent; it can be resumed or superseded offline.
         return;
       }
+      title = installIntent ? 'Portal 更新未完成' : '本地 Portal 启动未完成';
+      stage = '检查旧实例与服务接管记录';
       await takeover.run(connection, intent, async replacing => {
-        if (replacing) { await startClientPortal(true); if (installIntent) await finishClientInstall(); return; }
+        if (replacing) {
+          stage = '接管并启动本地 Portal';
+          await startClientPortal(true);
+          if (installIntent) { stage = '清除安装交接记录'; await finishClientInstall(); }
+          stage = '结束服务接管';
+          return;
+        }
         if (isPackagedClient()) {
+          stage = '校验客户端附带的 Portal';
           const { bundle, binary: bundledBinary } = await loadRuntimeBundle(process.resourcesPath);
+          targetPortalVersion = bundle.portalVersion;
           try { runtimeUpdate = await updater.sync(bundledBinary, bundle, store.settings, connection, installIntent); }
           catch (error) {
-            if (error instanceof RuntimeRollbackError) await resumeInstalledRuntime();
+            stage = updater.step || '同步客户端运行时';
+            if (installIntent || updater.switchingRuntime) title = 'Portal 更新未完成';
+            if (error instanceof PortalRuntimeError && error.reason === 'registration-restored' && installIntent) {
+              try { await resumeInstalledRuntime(); }
+              catch (resumeError) { throw new PortalRuntimeError('resume-failed', { cause: new AggregateError([error, resumeError]) }); }
+            }
             throw error;
           }
           if (runtimeUpdate.phase !== 'skipped') {
             if (runtimeUpdate.phase === 'current' || runtimeUpdate.phase === 'updated') {
               const service = background.installedService!;
+              stage = '保存 Portal 配置路径';
               await store.save({ ...store.settings, portalConfigPath: service.configPath, workspace: service.cwd || store.settings.workspace });
+              stage = '按配置启动本地 Portal';
               await startClientPortal(false);
-              if (installIntent) await finishClientInstall();
+              if (installIntent) { stage = '清除安装交接记录'; await finishClientInstall(); }
             }
+            stage = '发布服务状态并结束接管';
             await publishCurrentPortal();
             // The replacement follows the existing background/foreground preference.
             return;
           }
+          stage = '保存客户端引擎路径';
           await store.save({ ...store.settings, portalBinary: bundledBinary });
           runtimeUpdate = { phase: 'current', message: '已选择随客户端附带的 Portal，下次启动按原配置运行。', portalVersion: bundle.portalVersion };
         }
         // Opening the client starts its Portal. Login startup and keeping it
         // alive after the client exits are separate preferences.
+        stage = '按配置启动本地 Portal';
         await startClientPortal(false);
-        if (installIntent) await finishClientInstall();
+        if (installIntent) { stage = '清除安装交接记录'; await finishClientInstall(); }
+        stage = '结束服务接管';
       });
+      stage = '发布本地 Portal 状态';
       await publishCurrentPortal();
     } catch (error) {
       recoveryBlocked = await access(path.join(directory, 'runtime-update.json')).then(() => true, () => false);
-      const message = errorLog.report('portal-startup', error, 'Portal 启动未完成，请查看日志后重试。');
+      const message = errorLog.report('portal-startup', error, title + '，请查看日志后重试。', {
+        title, stage, intent, clientVersion: app.getVersion(), fromClientVersion, targetPortalVersion,
+        configuredBinary: store.settings.portalBinary, configuredWorkspace: store.settings.workspace,
+        configPath: store.settings.portalConfigPath,
+        service: background.installedService?.label, serviceRoot: background.installedService?.root,
+        lastPortalPhase: portal.state.phase, recoveryBlocked,
+      });
       runtimeUpdate = { phase: 'error', message };
       portal.state = { phase: 'error', message, logs: [] };
       portal.emit('state', portal.state);
       const window = getWindow();
-      if (!isQuitting() && window) void dialog.showMessageBox(window, { type: 'warning', title: 'Portal 更新未完成', message: runtimeUpdate.message, buttons: ['知道了'] });
+      if (!isQuitting() && window) void dialog.showMessageBox(window, { type: 'warning', title, message, buttons: ['知道了'] });
     }
   }
   const shutdown = async (target: string, handoff?: () => Promise<void>) => {

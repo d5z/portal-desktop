@@ -10,7 +10,7 @@ vi.mock('electron', async () => {
   const app = Object.assign(new EventEmitter(), {
     setName: vi.fn(), setAppUserModelId: vi.fn(), setAboutPanelOptions: vi.fn(), setPath: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
     getPath: (name: string) => { if (name === 'appData') throw new Error("Failed to get 'appData' path"); return fixture.directory; },
-    getAppPath: () => fixture.directory, getVersion: () => '0.1.6',
+    getAppPath: () => process.cwd(), getVersion: () => '0.1.6',
     requestSingleInstanceLock: () => true, quit: vi.fn(),
     whenReady: () => ({ then: (ready: () => Promise<void>) => (fixture.startup = Promise.resolve().then(ready)) }),
   });

@@ -47,6 +47,6 @@ export function loadScenes(
     new Set(group.scenes.map((scene) => scene.scene_id)).size !==
       group.scenes.length
   )
-    throw new Error("无法读取此 Being 的场景目录，请检查浏览器存储后重试。");
+    throw new Error("无法读取此 Being 的对话目录，请检查浏览器存储后重试。");
   return { ...group, active: group.scenes[0].scene_id, scope: "current" };
 }

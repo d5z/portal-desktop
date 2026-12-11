@@ -1,14 +1,14 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
-import { Icon } from '../../shared/icons/icon';
+import { WorkIcon } from '../../shared/icons/work-icon';
 import styles from './work.module.scss';
 
 export function WorkCriteria({ label, values }: { label: string; values: string[] }) {
   return <Collapsible.Root className={styles.criteria} defaultOpen>
     <Collapsible.Trigger type="button" className={styles.criteriaHeading}>
-      <Icon name="rail-work" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      {label}<small>{values.length}</small><Icon name="chat-chevron-right" width="14" height="14" />
+      <WorkIcon name="task" width="14" height="14" />
+      {label}<small>{values.length}</small><WorkIcon name="chevron-right" width="12" height="12" />
     </Collapsible.Trigger>
-    <Collapsible.Content className={styles.criteriaDisclosure}>
+    <Collapsible.Content>
       <WorkCriteriaList label={label} values={values} />
     </Collapsible.Content>
   </Collapsible.Root>;
@@ -30,11 +30,11 @@ export function WorkCriteriaList({ label, values }: { label: string; values: str
       <small className={styles.criterionId}>{numbered?.[1] ?? 'C' + (index + 1)}</small>
       <span className={styles.criterionTitle}>{title ?? preview}</span>
       {level && <small className={styles.criterionLevel}>{level}</small>}
-      {expandable && <Icon name="chat-chevron-right" width="14" height="14" />}
+      {expandable && <WorkIcon name="chevron-right" width="12" height="12" />}
     </>;
     return <li key={value + index}>{expandable ? <Collapsible.Root>
       <Collapsible.Trigger type="button" className={styles.criterionRow}>{summary}</Collapsible.Trigger>
-      <Collapsible.Content className={styles.criteriaDisclosure}>
+      <Collapsible.Content>
         <div className={styles.criterionBody}>{reviewer && <small>{reviewer}</small>}{longText && <p>{sentence ? sentence[2] : text}</p>}{description && <p>{description}</p>}
           {evidence && <p><b>通过条件</b> {evidence}</p>}</div>
       </Collapsible.Content>

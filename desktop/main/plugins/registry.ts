@@ -248,7 +248,7 @@ export class PluginRegistry {
       if (++session.calls > 120) throw new Error('插件请求过于频繁。');
       const plugin = await this.package(session.id);
       if (!plugin.enabled || !plugin.manifest.capabilities.includes(capabilityFor(method, value))) throw new Error('插件未获准使用此能力，请检查安装时声明的权限。');
-      if (session.key !== (this.services?.contextKey() || '')) { this.drop(token); throw new Error('Being、Town 或对话场景已切换，请重新打开插件。'); }
+      if (session.key !== (this.services?.contextKey() || '')) { this.drop(token); throw new Error('Being、Town 或对话已切换，请重新打开插件。'); }
       if (method === 'work.focus') {
         if (plugin.manifest.contributes.workView !== session.view) throw new Error('此页面不是事项入口。');
         return { stored: pluginWorkLocation(value) };
@@ -309,7 +309,7 @@ export class PluginRegistry {
     const { session, plugin } = authorized;
     const check = () => {
       if (this.sessions.get(token) !== session || session.controller.signal.aborted) throw new Error('插件会话已关闭。');
-      if (session.key !== (this.services?.contextKey() || '')) { this.drop(token); throw new Error('Being、Town 或对话场景已切换，请重新打开插件。'); }
+      if (session.key !== (this.services?.contextKey() || '')) { this.drop(token); throw new Error('Being、Town 或对话已切换，请重新打开插件。'); }
     };
     check();
     if (!this.services) throw new Error('此客户端没有提供插件服务。');

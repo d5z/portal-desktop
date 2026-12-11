@@ -40,3 +40,11 @@ export function redact(text: string, secrets: string[] = []): string {
   for (const secret of secrets.filter(Boolean).flatMap(value => [value, encodeURIComponent(value)]).sort((a, b) => b.length - a.length)) safe = safe.split(secret).join('[redacted]');
   return safe.replace(/((?:token|secret|api_key)=)[^\s&"']+/gi, '$1[redacted]');
 }
+
+/** Scrub credential fields in external log text before it is embedded in JSON or archived. */
+export function redactLog(text: string, secrets: string[]): string {
+  return redact(text, secrets)
+    .replace(/((?:authorization|x-relay-secret)\s*[":=]+\s*["']?)(?:bearer\s+)?[^\s,"'}]+/gi, '$1[redacted]')
+    .replace(/(["']?(?:token|secret|password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,"'}]+)/gi,
+      (_match, prefix: string, value: string) => prefix + (value.startsWith('"') ? '"[redacted]"' : value.startsWith("'") ? "'[redacted]'" : '[redacted]'));
+}

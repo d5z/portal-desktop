@@ -1,55 +1,70 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog } from '../../shared/components/dialog';
+import { WorkButton } from './work-button';
 import styles from './work.module.scss';
 
-export function WorkProjectEditor({ choose, create, close, directoryRequired = false }: {
-  choose: () => Promise<string | null | undefined>;
-  create: (input: { name: string; directory?: string }) => Promise<void>;
-  close: () => void;
-  directoryRequired?: boolean;
-}) {
-  const [name, setName] = useState('');
+type ProjectEditorProps = { close: () => void } & (
+  { choose: () => Promise<string | null | undefined>; create: (input: { name: string; directory?: string }) => Promise<void>; directoryRequired?: boolean }
+  | { initialName: string; rename: (name: string) => Promise<void> }
+);
+
+export function WorkProjectEditor(props: ProjectEditorProps) {
+  const { close } = props;
+  const creating = 'create' in props;
+  const directoryRequired = creating && props.directoryRequired;
+  const [name, setName] = useState(creating ? '' : props.initialName);
   const [directory, setDirectory] = useState('');
-  const [busy, setBusy] = useState(false);
+  const operationPending = useRef(false);
+  const [active, setActive] = useState<'directory' | 'create'>();
   const [error, setError] = useState('');
+  const busy = active !== undefined;
   const canCreate = !busy && !!name.trim() && (!directoryRequired || !!directory);
-  const perform = async (action: () => Promise<void>) => {
-    setBusy(true);
+  const perform = async (kind: 'directory' | 'create', action: () => Promise<void>) => {
+    if (operationPending.current) return;
+    operationPending.current = true;
+    setActive(kind);
     setError('');
     try { await action(); }
     catch (error) { setError((error as Error).message); }
-    finally { setBusy(false); }
+    finally {
+      operationPending.current = false;
+      setActive(undefined);
+    }
   };
-  return <Dialog open busy={busy} onClose={close} className={styles.itemDialog} aria-labelledby="work-project-editor-title">
-    <form className={`dialog-form ${styles.itemEditor}`} onSubmit={event => {
+  return <Dialog open busy={busy} onClose={close} className={`${styles.itemDialog} ${styles.standardDialog}`} aria-labelledby="work-project-editor-title">
+    <form className={`dialog-form ${styles.itemEditor}`} onKeyDown={event => {
+      if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+    }} onSubmit={event => {
       event.preventDefault();
-      if (canCreate) void perform(async () => {
-        await create({ name: name.trim(), ...(directory && { directory }) });
+      if (canCreate) void perform('create', async () => {
+        if (creating) await props.create({ name: name.trim(), ...(directory && { directory }) });
+        else await props.rename(name.trim());
         close();
       });
     }}>
-      <header className="dialog-heading"><h2 id="work-project-editor-title">新建项目</h2></header>
+      <header className="dialog-heading"><h2 id="work-project-editor-title">{creating ? '新建项目' : '重命名项目'}</h2></header>
       <div className={`dialog-body ${styles.itemEditorBody}`}>
-        <label>项目名称<input autoFocus required maxLength={200} value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
-        <fieldset className={styles.projectDirectoryField}>
+        <label>项目名称<input className={styles.textField} autoFocus required maxLength={200} value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
+        {creating && <fieldset className={styles.projectDirectoryField}>
           <legend>{directoryRequired ? '关联执行文件夹（必选）' : '关联文件夹（可选）'}</legend>
           {directory && <p>{directory}</p>}
           <div className={styles.itemActions}>
-            <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => void perform(async () => {
-              const selected = await choose();
+            <WorkButton icon="folder" variant="secondary" pending={active === 'directory'} disabled={busy} onClick={() => void perform('directory', async () => {
+              const selected = await props.choose();
               if (!selected) return;
               setDirectory(selected);
               setName(previous => previous.trim() ? previous : (selected.split(/[\\/]/).filter(Boolean).at(-1) || selected).slice(0, 200));
-            })}>{directory ? '更换文件夹' : '选择文件夹'}</button>
-            {directory && <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => setDirectory('')}>移除关联</button>}
+            })}>{directory ? '更换文件夹' : '选择文件夹'}</WorkButton>
+            {directory && <WorkButton disabled={busy} onClick={() => setDirectory('')}>移除关联</WorkButton>}
           </div>
-        </fieldset>
+        </fieldset>}
         {error && <p className={styles.itemError} role="alert">{error}</p>}
       </div>
       <footer className="dialog-footer">
         <div className={styles.itemActions}>
-          <button type="button" className={styles.secondaryButton} disabled={busy} onClick={close}>取消</button>
-          <button type="submit" className={styles.primaryButton} disabled={!canCreate}>创建项目</button>
+          <WorkButton variant="secondary" disabled={busy} onClick={close}>取消</WorkButton>
+          <WorkButton type="submit" variant="primary" icon="add" pending={active === 'create'} disabled={!canCreate}
+            disabledReason={!name.trim() ? '请输入项目名称' : directoryRequired && !directory ? '请选择执行文件夹' : undefined}>{creating ? '创建项目' : '保存名称'}</WorkButton>
         </div>
       </footer>
     </form>

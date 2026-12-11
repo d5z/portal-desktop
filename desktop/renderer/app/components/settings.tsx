@@ -287,7 +287,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         </div>
         <div id="settings-panel-models" role="tabpanel" aria-labelledby="settings-tab-models" hidden={activeTab !== 'models'}>
           {open && activeTab === 'models' && <>
-            <SubagentModelSettings app={app} embedded onBusyChange={setModelBusy} onDetailChange={setModelDetail} detailOpen={Boolean(modelDetail)} />
+            <SubagentModelSettings app={app} embedded onBusyChange={setModelBusy} onDetailChange={setModelDetail} />
           </>}
         </div>
         <div id="settings-panel-portal" role="tabpanel" aria-labelledby="settings-tab-portal" hidden={activeTab !== 'portal'}>
@@ -372,8 +372,8 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   <button type="submit" disabled={!validChatHistoryLimit(Number(historyLimit)) || Number(historyLimit) === app.chatHistoryLimit}>保存</button>
                 </SettingsItem>
               </form>
-              <SettingsItem label="启用场景创建" htmlFor="enable-scene-creation" descriptionId="scene-creation-help" description="在历史对话列表开头显示「新建场景」。">
-                <input id="enable-scene-creation" type="checkbox" role="switch" aria-label="启用场景创建"
+              <SettingsItem label="启用对话创建" htmlFor="enable-scene-creation" descriptionId="scene-creation-help" description="在历史对话列表开头显示「新建对话」。">
+                <input id="enable-scene-creation" type="checkbox" role="switch" aria-label="启用对话创建"
                   aria-describedby="scene-creation-help" checked={app.sceneCreationEnabled} onChange={event => app.setSceneCreationEnabled(event.target.checked)} />
               </SettingsItem>
             </div>

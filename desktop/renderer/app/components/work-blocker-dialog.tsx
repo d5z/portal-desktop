@@ -1,6 +1,7 @@
 import * as RadioGroup from '@radix-ui/react-radio-group';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkBlocker } from '../../../shared/work';
+import { agvExecutor } from '../../../shared/work-executor';
 import { useModel } from '../../shared/hooks/use-model';
 import { Dialog } from '../../shared/components/dialog';
 import type { AppModel } from '../models/app';
@@ -8,13 +9,19 @@ import styles from './permissions.module.scss';
 
 export function WorkBlockerDialog({ app }: { app: AppModel }) {
   const work = useModel(app.work);
-  const [request, setRequest] = useState<WorkBlocker>();
+  const [requests, setRequests] = useState<WorkBlocker[]>([]);
+  const dismissed = useRef(new Set<string>());
+  const request = requests.find(row => row.itemId && row.itemId === work.blockerItemId)
+    ?? requests.find(row => !dismissed.current.has(row.id));
   useEffect(() => {
     let revision = 0;
     const refresh = () => {
       const current = ++revision;
       void app.work.workRequest<WorkBlocker[]>('blockers').then(rows => {
-        if (current === revision) setRequest(rows[0]);
+        if (current !== revision) return;
+        const open = new Set(rows.map(row => row.id));
+        for (const id of dismissed.current) if (!open.has(id)) dismissed.current.delete(id);
+        setRequests(rows);
       }).catch(() => { /* Keep an outstanding decision available during a reconnect. */ });
     };
     const stop = app.api.onWorkBlockersChanged?.(refresh);
@@ -27,7 +34,11 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
     const close = () => { if (work.submissionIssue?.id === issue.id) { work.submissionIssue = undefined; work.changed(); } };
     return <Decision key={issue.id} app={app} request={{ ...issue, sceneId: '', checkOnly: !issue.retry }} submission={issue} close={close}/>;
   }
-  return request ? <Decision key={request.id} app={app} request={request} close={() => setRequest(current => current?.id === request.id ? undefined : current)}/> : null;
+  return request ? <Decision key={request.id} app={app} request={request} close={() => {
+    dismissed.current.add(request.id);
+    work.blockerItemId = '';
+    work.changed();
+  }}/> : null;
 }
 
 function Decision({ app, request, close, submission }: { app: AppModel; request: WorkBlocker; close: () => void; submission?: { retry?: () => Promise<void> } }) {
@@ -50,8 +61,8 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
       if (!submission && app.view === 'work') void app.work.refresh();
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
-  const executor = app.work.agents.find(row => row.id === request.executor)?.name || ({ internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek' } as Record<string, string>)[request.executor] || request.executor || '执行器';
-  return <Dialog open busy={busy} dismissOnBackdrop={false} className={styles.dialog} aria-labelledby="work-blocker-title" onClose={() => void answer('ignore')}>
+  const executor = app.work.agents.find(row => row.id === request.executor)?.name || ({ internal: '内置 Subagent', codex: 'Codex', deepseek: 'DeepSeek', [agvExecutor.id]: agvExecutor.name } as Record<string, string>)[request.executor] || request.executor || '执行器';
+  return <Dialog open busy={busy} dismissOnBackdrop={false} className={styles.dialog} aria-labelledby="work-blocker-title" onClose={request.itemId && !submission ? close : () => void answer('ignore')}>
     <header className={styles.header}><div><h2 id="work-blocker-title" ref={title} tabIndex={-1}>{request.title}</h2><p>{executor} · 任务执行受阻</p></div></header>
     <div className={styles.body}>
       <div className={styles.blockReason}><strong>受阻原因</strong><p>{request.reason}</p></div>
@@ -67,7 +78,8 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
       {error && <p className="form-error" role="alert">{error}</p>}
     </div>
     <footer className={styles.footer}><button className={styles.manage} disabled={busy} onClick={() => void answer('ignore')}>忽略</button>
+      {request.itemId && !submission && <button disabled={busy} onClick={close}>稍后处理</button>}
       {!request.checkOnly && !submission && !addingNote && <button disabled={busy} onClick={() => setAddingNote(true)}>添加备注</button>}
-      {request.checkOnly ? <button disabled={busy} onClick={() => { if (request.itemId || request.taskId) app.openWork(request.itemId || request.taskId); else app.navigate('work'); void answer('ignore'); }}>查看任务</button> : <button className="primary" disabled={!choice || busy} onClick={() => choice && void answer(choice)}>确定</button>}</footer>
+      {request.checkOnly ? <button disabled={busy} onClick={() => { if (request.itemId || request.taskId) app.openWork(request.itemId || request.taskId); else app.navigate('work'); if (request.itemId && !submission) close(); else void answer('ignore'); }}>查看任务</button> : <button className="primary" disabled={!choice || busy} onClick={() => choice && void answer(choice)}>确定</button>}</footer>
   </Dialog>;
 }

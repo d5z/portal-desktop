@@ -71,8 +71,9 @@ export function workReadTask(item: WorkItem, tasks: Map<string, SceneTask>, bloc
     : item.stage === 'review' && delivery ? { kind: 'review_delivery' as const, id: delivery.resultId }
     : pendingDelivery ? { kind: 'check_delivery' as const, id: runId } : null;
   return { id: item.id, title: workReadExcerpt(item.title, 120), goal: workReadExcerpt(item.goal || item.description, 180), stage: item.stage,
-    project_id: item.projectId, executor: item.executor || undefined, plan_version: item.planHistory?.at(-1)?.version || 1,
+    project_id: item.projectId, parent_id: item.parentId || undefined, goal_ids: item.goalIds || [], executor: item.executor || undefined, plan_version: item.planHistory?.at(-1)?.version || 1,
     updated_at: item.updatedAt, work_url: `beings://work/${item.id}`,
+    ...(item.runGroups?.length && { run_groups: item.runGroups.slice(-5).reverse().map(group => ({ request_id: group.id, count: group.runs.length })) }),
     latest_run: { id: runId, status: latestStatus, executor: session?.executor || recorded?.executor || item.executor || undefined,
       ...(recorded && !active && { result_id: recorded.resultId }) },
     delivery: delivery ? { status: delivery.resultId === item.acceptedResultId ? 'accepted' : 'available', id: delivery.resultId,

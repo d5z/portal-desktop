@@ -1,41 +1,44 @@
 import { workResultTitle } from '../../../shared/work-view';
 import { EmptyResults } from '../../shared/components/empty-results';
-import { useReducedMotion } from 'motion/react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { workReviewExecution, workTaskWait, workDependencyWait, workPriorities, workStages, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkPlanFields, type WorkResult, type WorkResultPage, type WorkStage } from '../../../shared/work';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { SceneTask } from '../../../shared/types';
+import { workProjectProgress, workReviewExecution, workDependencyWait, workPriorities, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView, type WorkResult, type WorkResultPage } from '../../../shared/work';
 import { workActive, workSessionStages, workStatus, type WorkModel } from '../models/work';
-import { Icon, type IconName } from '../../shared/icons/icon';
+import { WorkIcon } from '../../shared/icons/work-icon';
 import { IconButton } from '../../shared/components/icon-button';
+import { WorkButton, WorkIconButton } from './work-button';
 import { LocalFileAction, LocalFileDirectory } from '../../shared/components/local-file-link';
 import { ChatMessageMarkdown, markdownText } from '../../shared/components/markdown';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { cleanContent } from '../../shared/lib/clean-content';
-import { WorkAutomation, workRuleStatus } from './work-automation';
+import { WorkAutomation } from './work-automation';
 import { WorkExecutorMark } from './work-executor-mark';
 import { WorkModelPicker } from './work-model-picker';
-import { WorkCriteria } from './work-criteria';
-import { WorkDescription } from './work-description';
-import { WorkTaskRow } from './work-task-row';
-import { WorkStageMark } from './work-stage-mark';
+import { hasWorkRequirements } from '../models/work-requirements';
+import { WorkTaskRow, workStageChoices, type WorkTaskMenu } from './work-task-row';
+import { WorkSubtasks } from './work-subtasks';
+import { RequirementReading, WorkTaskRequirements } from './work-task-requirements';
+import { WorkTaskExecution } from './work-task-execution';
+import { WorkTaskActivity } from './work-task-activity';
+import { WorkProjectProperties, WorkTaskProperties } from './work-object-properties';
+import { WorkPriorityMark, WorkStageMark } from './work-stage-mark';
 import { WorkQuestionCard } from '../../shared/components/work-question';
 import { WorkDeliveryChecks } from './work-delivery-checks';
 import { WorkFileHistory } from './work-file-history';
 import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
-import { WorkTaskBoard } from './work-task-board';
+import { WorkProjectMaterials, WorkTaskMaterials } from './work-artifacts';
+import { WorkTaskGroups } from './work-task-board';
+import { WorkTaskToolbar } from './work-task-toolbar';
+import { WorkFieldPicker } from './work-picker';
+import { orderTaskView, taskFilterOptions, taskGroups, taskStageVisible, taskViewPresentation } from '../models/work-task-view';
+import { WorkProgress } from './work-progress';
+import { WorkTaskAdd, WorkTaskDocument } from './work-task-document';
 import styles from './work.module.scss';
 import detailStyles from './work-item-details.module.scss';
 
-const stageOptions = ([
-  ['计划与执行', ['backlog', 'todo', 'in_progress']],
-  ['需要判断', ['review', 'blocked']],
-  ['已结束', ['done', 'cancelled']],
-] as const).map(([label, stages]) => <optgroup key={label} label={label}>
-  {stages.map(stage => <option key={stage} value={stage}><WorkStageMark stage={stage} />{workStages[stage]}</option>)}
-</optgroup>);
-const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];
 const priorities = Object.keys(workPriorities) as WorkItemFields['priority'][];
 const date = (value: number) => new Date(value).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const arranging = (item: WorkItem) => item.launches?.at(-1)?.status === 'starting' || (!!item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now());
@@ -45,27 +48,11 @@ const dispatchStatus = (item: WorkItem) => item.launches?.at(-1)?.status === 'st
   ? arranging(item) ? item.dispatch.queued ? 'Being 正在安排' : '正在确认接管请求' : '接管请求已过期，可重新准备安排'
   : item.stage === 'in_progress' && !item.runIds.length ? '尚未启动运行' : '');
 
-type TaskMenuProps = Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
-
-function WorkPlanContent({ plan }: { plan: WorkPlanFields }) {
-  if (!plan.confirmedExcerpt && !plan.goal && !plan.specification && !plan.acceptanceCriteria?.length)
-    return <p className={styles.hint}>尚未填写规格和验收标准。</p>;
-  return <>
-    {plan.confirmedExcerpt && <blockquote className={styles.confirmedExcerpt}>
-      <strong>确认方案原文</strong>
-      <WorkDescription text={plan.confirmedExcerpt.text} label="查看完整方案摘录" />
-    </blockquote>}
-    {(plan.goal || plan.specification) && <dl className={styles.planContent}>
-      {plan.goal && <div><dt>任务目标</dt><dd>{plan.goal}</dd></div>}
-      {plan.specification && <div><dt>规格</dt><dd>{plan.specification.length > 220 ? <details className={styles.fullSpec}><summary>查看完整规格</summary>{plan.specification}</details> : plan.specification}</dd></div>}
-    </dl>}
-    {!!plan.acceptanceCriteria?.length && <WorkCriteria label="验收标准" values={plan.acceptanceCriteria} />}
-  </>;
-}
-
-function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecutionVersion; review: boolean; open?: () => void; lead?: string; children?: ReactNode }) {
+function WorkDeliveryRow({ run, review, accepted, pending, open, lead, children }: {
+  run: WorkExecutionVersion; review: boolean; accepted?: boolean; pending?: boolean; open?: () => void; lead?: string; children?: ReactNode;
+}) {
   const Files = (run.files?.length || 0) > 1 ? 'details' : 'div';
-  return <div className={styles.deliveryReceipt}>
+  return <div className={styles.deliveryReceipt} data-delivery-result={run.resultId} tabIndex={-1}>
     {lead && <p className={detailStyles.resultLead}>{lead}</p>}
     <div className={styles.deliveryHeading}>
       <WorkExecutorMark executor={run.executor} />
@@ -74,30 +61,79 @@ function WorkDeliveryRow({ run, review, open, lead, children }: { run: WorkExecu
         <span className={styles.deliveryMeta}>
           {run.goalRevision && <span>{`目标 v${run.goalRevision.version} · `}</span>}
           {run.planVersion && <span>{`要求 v${run.planVersion} · `}</span>}
-          {(run.deliveryVersion || review) && <span>{`${workStatus[run.status]} · `}</span>}
+          {run.deliveryVersion ? <span>{accepted ? '已采纳 · ' : pending ? '待审阅 · ' : '已交付 · '}</span>
+            : review && <span>{workStatus[run.status]} · </span>}
           <time>{date(run.at)}</time>
         </span>
       </div>
       {open && <IconButton className={styles.deliveryOpen} label="查看执行记录" onClick={open}>
-        <Icon name="chat-chevron-right" width="16" height="16" strokeWidth="1.5" />
+        <WorkIcon name="chevron-right" width="14" height="14" />
       </IconButton>}
     </div>
     {children}
     {!!run.files?.length && <Files>
       {Files === 'details' && <summary className={styles.detailDisclosure}>
-        <Icon name="chat-file" width="14" height="14" /><span>交付文件 <small>{run.files.length}</small></span><Icon name="chat-chevron-right" width="14" height="14" />
+        <WorkIcon name="file" width="14" height="14" /><span>交付文件 <small>{run.files.length}</small></span><WorkIcon name="chevron-right" width="14" height="14" />
       </summary>}
-      <ul className={styles.deliveryFiles}>{run.files.map(file => <li key={file.source} title={`SHA-256 ${file.sha256}`}>
+      <ul className={styles.deliveryFiles}>{run.files.map(file => <li key={file.source}>
         <WorkArtifactFile file={file} />
       </li>)}</ul>
     </Files>}
   </div>;
 }
 
-export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArtifact, copyDirectory, shareStatus, plan, openCanvas, beingAction, viewingConversation, draftRework, onPlace, sendResult, taskMenuProps, deleteTask, attachProjectDirectory }: {
+const groupRunStatus: Record<string, string> = { ...workStatus, unknown: '执行状态待核对', pending: '待恢复派发', starting: '正在派发', unconfirmed: '待确认派发', removed: '已移除' };
+
+function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem }) {
+  const groups = item.runGroups || [];
+  const [selected, setSelected] = useState('');
+  const [resuming, setResuming] = useState(false);
+  const groupId = groups.find(group => group.id === selected)?.id || groups.at(-1)?.id;
+  const snapshot = work.snapshot;
+  const [state, setState] = useState<{ groupId?: string; result?: WorkRunGroupView; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    if (groupId) void work.workRequest<WorkRunGroupView>(`items/${item.id}/run-groups/${groupId}`).then(result => {
+      if (current) setState({ groupId, result });
+    }, (error: Error) => { if (current) setState({ groupId, error: error.message }); });
+    return () => { current = false; };
+  }, [work, item.id, groupId, snapshot]);
+  const view = state?.groupId === groupId ? state?.result : undefined;
+  const error = state?.groupId === groupId ? state?.error : undefined;
+  return <section className={styles.itemPlan} aria-label="并行协作">
+    <header><h3 className={styles.detailSectionTitle}>并行协作</h3>
+      {view && <span>{view.attention ? '有任务待处理' : view.status === 'done' ? '执行已全部完成' : '执行中'}</span>}
+      {view?.runs.some(run => run.status === 'pending') && <button type="button" disabled={resuming} onClick={async () => {
+        setResuming(true);
+        try {
+          const group = groups.find(row => row.id === groupId)!;
+          await work.workRequest(`items/${item.id}/run-groups/${group.id}`, 'POST', { scene_id: group.sceneId });
+          await work.refresh();
+        } catch (failure) { setState({ groupId, result: view, error: (failure as Error).message }); }
+        finally { setResuming(false); }
+      }}>继续未派发任务</button>}
+      {groups.length > 1 && <select aria-label="并行派发记录" value={groupId} onChange={event => setSelected(event.target.value)}>
+        {groups.slice().reverse().map(group => <option key={group.id}>{group.id}</option>)}
+      </select>}
+    </header>
+    {error ? <p className={styles.itemError} role="alert">{error}</p> : !view
+      ? <p className={styles.hint} role="status">正在读取子任务执行记录…</p>
+      : view.runs.map(run => <div key={run.item_id} className={styles.resultRow}>
+        <button type="button" disabled={run.status === 'removed'} onClick={() => {
+          if (run.run_id && run.result_id) work.select(run.run_id, run.result_id);
+          else work.select(run.item_id);
+        }}>
+          <span className={styles.executorTitle}>{run.executor && <WorkExecutorMark executor={run.executor} />}{run.title || '已移除的子任务'}</span>
+        </button>
+        <span title={run.error || run.question?.prompt}>{groupRunStatus[run.status] || run.status}
+          {run.delivery_version !== undefined && ` · 交付 v${run.delivery_version}`}</span>
+      </div>)}
+  </section>;
+}
+
+export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, sceneId, openArtifact, copyDirectory, plan, openCanvas, beingAction, viewingConversation, draftRework, onPlace, sendResult, taskMenuProps, attachProjectDirectory, rowRuns, attentionById, reportError, toolbarHost, peek, onPeek, expandPeek, closePeek, inspector, editProperty }: {
   openSource: (scene: string, seq?: number) => void;
-  work: WorkModel; listedTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
-  shareStatus: (item: WorkItem) => void;
+  work: WorkModel; scopedTasks: WorkItem[]; matchingTasks: WorkItem[]; sceneId: string; copyDirectory: (directory: string) => void; openArtifact: (url: string) => void;
   plan: (item: WorkItem) => void;
   openCanvas: () => void;
   beingAction?: { label: string; open: () => Promise<void> };
@@ -105,94 +141,116 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   draftRework: (threadId: string, message: string) => void;
   onPlace: (target: PlaceTarget) => void;
   sendResult: (result: WorkResult, title: string) => Promise<unknown>;
-  taskMenuProps: (item: WorkItem) => TaskMenuProps;
-  deleteTask: (item: WorkItem) => void;
+  taskMenuProps: WorkTaskMenu;
+  rowRuns: ReadonlyMap<string, SceneTask>;
+  attentionById: ReadonlyMap<string, WorkAttentionEntry>;
+  reportError: (error: unknown) => void;
   attachProjectDirectory: (id: string) => void;
+  toolbarHost: HTMLDivElement | null;
+  peek: boolean; onPeek: (id: string) => void; expandPeek: () => void; closePeek: () => void;
+  inspector?: { open: boolean; toggle: () => void };
+  editProperty?: { itemId: string; field: 'goals' | 'assignee' };
 }) {
-  const reduceMotion = useReducedMotion();
   const items = work.snapshot?.items || [];
   const item = work.item;
+  const showList = work.panel === 'items' && (!work.itemId || peek);
   const editor = work.itemEditor;
   const editing = editor?.fields;
   const editedItem = editor?.id ? items.find(row => row.id === editor.id) : undefined;
   const workspaceLocked = !!(editedItem?.workspace || editedItem?.runIds.length);
   const editorOpen = !!editor;
   const creatingItem = !!editor && !editor.id;
-  const ExtraFields = creatingItem ? 'details' : 'div';
+  const editingExecution = !!editor?.id;
   const titleInput = useRef<HTMLInputElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
+  const executorInput = useRef<HTMLSelectElement>(null);
   useLayoutEffect(() => {
-    if (editorOpen) titleInput.current?.focus();
-  }, [editorOpen]);
+    if (editorOpen) (editingExecution ? executorInput : titleInput).current?.focus();
+  }, [editorOpen, editingExecution]);
   const panelRef = useRef<HTMLElement>(null);
-  const listOrigin = useRef<{ id: string; project: string; top: number } | undefined>(undefined);
-  const [created, setCreated] = useState<WorkItem>();
-  const query = work.query;
+  const peekTitle = useRef<HTMLDivElement>(null);
+  const listOrigin = useRef<{ id: string; project: string; groupId?: string } | undefined>(undefined);
+  const subtaskOrigins = useRef(new Map<string, string>());
+  const [created, setCreated] = useState<{ scope: string; item: WorkItem }>();
   const project = work.projectId;
+  const [selecting, setSelecting] = useState(false);
+  useEffect(() => { setSelecting(false); }, [project, work.activeSavedTaskView]);
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel || work.panel !== 'items') return;
     if (work.itemId) {
-      panel.scrollTop = 0;
+      if (peek) peekTitle.current?.focus({ preventScroll: true });
+      const returned = subtaskOrigins.current.get(work.itemId);
+      if (returned) {
+        subtaskOrigins.current.delete(work.itemId);
+        const row = panel.querySelector<HTMLButtonElement>(`[data-work-subtasks] [data-work-item="${CSS.escape(returned)}"]`);
+        const target = row?.offsetWidth ? row : panel.querySelector<HTMLButtonElement>('[data-work-subtask-toggle]');
+        target?.focus({ preventScroll: true });
+      }
       return;
     }
     const origin = listOrigin.current;
     listOrigin.current = undefined;
     if (origin?.project !== project) return;
-    panel.scrollTop = origin.top;
-    const row = panel.querySelector<HTMLButtonElement>(`[data-work-item="${CSS.escape(origin.id)}"]`);
+    const selector = `[data-work-item="${CSS.escape(origin.id)}"]`;
+    const group = origin.groupId === undefined ? panel : panel.querySelector(`[data-task-group="${CSS.escape(origin.groupId)}"]`);
+    const row = group?.querySelector<HTMLButtonElement>(selector) ?? panel.querySelector<HTMLButtonElement>(selector);
     const target = row?.closest('ul')?.hidden ? row.closest('section')?.querySelector<HTMLButtonElement>('h3 button') : row;
-    if (target && work.taskLayout === 'board') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     target?.focus({ preventScroll: true });
-  }, [work.panel, work.itemId, project]);
+  }, [work.panel, work.itemId, project, peek]);
+  const operationPending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [link, setLink] = useState('');
-  const [note, setNote] = useState('');
-  const [historyItemId, setHistoryItemId] = useState('');
   const [launchCheck, setLaunchCheck] = useState<{ itemId: string; text: string }>();
   const [launchChoice, setLaunchChoice] = useState<{ itemId: string; executor: string }>();
-  const editRule = (button: HTMLButtonElement, kind: 'handoff' | 'wakeup') => {
-    const form = button.closest('#work-item-details')?.querySelector<HTMLFormElement>(`form[data-work-rule="${kind}"]`);
-    if (!form) return;
-    for (let section = form.closest('details'); section; section = section.parentElement?.closest('details') ?? null) section.open = true;
-    form.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'instant' : 'smooth' });
-    form.querySelector('select')?.focus({ preventScroll: true });
-  };
 
   const closeEditor = () => {
     work.itemEditor = undefined;
     setError('');
-    work.changed();
+    if (editor?.originGoal) work.openGoals(editor.originGoal);
+    else work.changed();
   };
   const threads = work.threads;
-  const runs = item?.runIds.slice().reverse().map(id => ({ id, task: threads.find(thread => thread.id === id)?.tasks.at(-1) }));
-  const currentRun = runs?.find(row => row.task && workActive(row.task))?.task || runs?.[0]?.task;
+  const runs = item?.runIds.slice().reverse().map(id => {
+    const thread = threads.find(row => row.id === id);
+    const task = thread?.tasks.at(-1);
+    return { id, task, initial: thread?.tasks[0], directory: task?.workdir || thread?.tasks[0]?.workdir,
+      result: item.executions?.findLast(row => row.taskId === id || row.taskId === task?.id) };
+  }) || [];
+  const liveSession = runs?.find(row => row.task && (workActive(row.task) || row.task.status === 'unknown'));
+  const activeSession = liveSession || (item?.stage === 'in_progress' ? runs?.[0] : undefined);
+  const activeInputId = (item?.stage === 'in_progress' ? item.activeRun?.taskId : undefined) || liveSession?.id;
+  const activeInput = activeInputId ? { version: item?.runPlans?.[activeInputId] } : undefined;
   const workflow = item?.workflow;
   const executions = item?.executions || [];
-  const latestDelivery = workReviewExecution(item);
-  const canReviewDelivery = item?.stage === 'review' && latestDelivery?.status === 'done' && executions.at(-1)?.status === 'done';
+  const liveDelivery = workReviewExecution(item);
+  const requestedDelivery = executions.find(run => run.resultId === work.deliveryResultId);
+  const latestDelivery = requestedDelivery || liveDelivery;
+  const sentForReview = item?.handoff?.callback;
+  const reviewReceipt = latestDelivery && sentForReview?.resultId === latestDelivery.resultId ? sentForReview : undefined;
+  const pendingReview = item?.stage === 'review' && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
+    executions.at(-1)?.status === 'done' ? latestDelivery : undefined;
+  const deliveryLabel = latestDelivery?.status === 'done' || item?.acceptedDeliveryVersion ? '交付与验收' : '运行结果';
   const deliveryCriteria = item?.planHistory?.find(plan => plan.version === latestDelivery?.planVersion)?.acceptanceCriteria;
-  const acceptFromHeader = canReviewDelivery && !deliveryCriteria?.length;
+  const currentPlan = item?.planHistory?.at(-1);
+  const changedPlan = pendingReview && currentPlan && currentPlan.version !== (pendingReview.planVersion ?? 1) ? currentPlan : undefined;
+  const acceptWithoutCriteria = pendingReview && !deliveryCriteria?.length && !changedPlan;
   const deliveryThread = latestDelivery && threads.find(thread => thread.tasks.some(task => task.id === latestDelivery.taskId));
   const previousExecutions = executions.filter(run => run !== latestDelivery).reverse();
   const checkpoints = workflow && [
-    { id: workflow.workerTaskId, label: '执行', executor: item?.executor },
-    { id: workflow.reviewTaskId, label: '审核', executor: item?.handoff?.executor },
+    { id: workflow.workerTaskId, label: '执行' },
+    { id: workflow.reviewTaskId, label: '自动审核' },
   ].map(step => {
     const execution = executions.find(run => run.taskId === step.id);
     const task = runs?.find(run => run.id === step.id)?.task;
-    return { ...step, status: execution?.status || task?.status, executor: execution?.executor || task?.executor || step.executor,
+    return { ...step, status: execution?.status || task?.status, executor: execution?.executor || task?.executor,
       canOpen: !!task, resultId: execution?.resultId };
   });
   const workerStatus = checkpoints?.[0].status;
   const reviewStatus = checkpoints?.[1].status;
   const workerFailed = !!workerStatus && !['queued', 'running', 'unknown', 'done'].includes(workerStatus);
   const showCallback = !!(workerFailed || workflow?.callback || workflow?.reviewError || (reviewStatus && !['queued', 'running', 'unknown'].includes(reviewStatus)));
-  const showRequirements = !!(item?.confirmedExcerpt || item?.goal || item?.specification || item?.acceptanceCriteria?.length);
   const splits = item ? work.snapshot?.splits?.filter(record => record.targets.some(target => target.id === item.id)) : undefined;
-  const [earlierResults, setEarlierResults] = useState<WorkResultPage>();
-  const [expandedResult, setExpandedResult] = useState('');
+  const { earlierResults, expandedResult } = work;
   const resultPage = work.snapshot?.results;
   const resultItems = [...new Map([...(earlierResults?.entries || []), ...(resultPage?.entries || [])].map(row => [row.id, row])).values()];
   const latestResult = latestDelivery && resultItems.find(result => result.id === latestDelivery.resultId);
@@ -205,72 +263,79 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
   const moreResults = earlierResults ? earlierResults.next : resultPage?.next;
   const itemProject = item && work.projects.find(project => project.id === item.projectId);
   const directory = item?.workspace?.directory || itemProject?.directory;
-  const reviewer = item?.handoff?.executor || (!item?.projectHandoffDisabled && itemProject?.rules?.handoff?.executor);
   const wakeup = item?.wakeup;
   const dependency = wakeup?.kind === 'task_done' ? items.find(row => row.id === wakeup.itemId) : undefined;
-  const launchNotice = item && dispatchStatus(item);
+  const launchNotice = item && (dispatchStatus(item) || item.reason);
+  const awaitingDispatch = !!item && (arranging(item) || item.launches?.at(-1)?.status === 'unconfirmed');
+  const lastCheck = launchCheck?.itemId === item?.id ? launchCheck?.text : undefined;
   const editingGoal = work.goalForProject(editing?.projectId);
   const editingAgent = work.executorChoices.find(agent => agent.id === editing?.executor);
-  const assignedExecutor = item?.executor || item?.wakeup?.executor || itemProject?.rules?.executor;
+  const projectExecutor = itemProject?.rules?.executor;
+  const assignedExecutor = item?.executor || item?.wakeup?.executor || projectExecutor;
   const availableExecutors = work.executorChoices.filter(agent => agent.available && agent.canExecute !== false);
   const launchExecutor = assignedExecutor || availableExecutors.find(agent => launchChoice?.itemId === item?.id && agent.id === launchChoice?.executor)?.id || availableExecutors[0]?.id;
   const ready = work.canExecute(launchExecutor);
   const showDirectStart = item && (item.stage === 'todo' || item.stage === 'blocked' || (item.stage === 'in_progress' && !item.runIds.length));
-  const executor = showDirectStart ? assignedExecutor : currentRun?.executor || assignedExecutor;
   const waitingForDependency = showDirectStart && !item.runIds.length && workDependencyWait(item, items);
-  const canStart = showDirectStart && !waitingForDependency && !busy && !arranging(item) && item.launches?.at(-1)?.status !== 'unconfirmed' &&
-    sceneId && itemProject?.directory && !runs?.some(row => row.task && workActive(row.task));
-  const setupNotice = waitingForDependency || showDirectStart && (!itemProject ? '为任务选择项目后即可安排执行。'
-    : !itemProject.directory ? '关联文件夹后即可用执行器运行此任务。' : !ready
-    ? assignedExecutor ? '已指定的执行器当前不可用，可在任务设置中更换。' : '暂无可用执行器，请先连接执行器。' : '');
-  const timeline: { key: string; at: number; text: string; icon: IconName; result?: WorkResult }[] = item ? [
-    { key: 'created', at: item.createdAt, text: '创建任务', icon: 'chat-plus' as const },
-    ...(item.stageHistory || []).map((entry, idx) => ({ key: `stage-${idx}`, at: entry.at, text: `${workStages[entry.from]} → ${workStages[entry.to]}`, icon: 'lucide-refresh-cw' as const })),
-    ...item.notes.map((entry, idx) => ({ key: `note-${idx}`, at: entry.at, text: entry.text, icon: 'rail-chat' as const })),
-    ...resultItems.filter(result => item.runIds.includes(result.taskId) || runs?.some(run => threads.find(thread => thread.id === run.id)?.tasks.some(task => task.id === result.taskId)))
-      .map(result => ({ key: result.id, at: result.at, text: result.summary || workStatus[result.status], icon: 'chat-file' as const, result })),
-  ].sort((a, b) => b.at - a.at) : [];
+  const canStart = showDirectStart && !waitingForDependency && !busy && !awaitingDispatch && sceneId && (!item.isolated || itemProject?.directory) && !runs?.some(row => row.task && workActive(row.task));
+  const setupNotice = waitingForDependency || showDirectStart && (item.isolated && !itemProject?.directory ? '独立 Git 工作树需要项目文件夹。' : !ready
+    ? item.executor ? '任务指定的执行器当前不可用。'
+      : availableExecutors.length ? '当前执行器不可用，可另选本次执行器。' : '暂无可用执行器。' : '');
   const projects = new Map(work.projects.map(value => [value.id, value]));
+  const currentProject = projects.get(project);
+  const projectProgress = showList && currentProject ? workProjectProgress(items, project) : undefined;
+  const showInspector = showList && !!currentProject && inspector?.open && !peek;
+  const subtasks = item ? items.filter(row => row.parentId === item.id) : [];
+  const workflowDisclosure = work.disclosure('task-workflow');
   const defaultExecutor = editing && projects.get(editing.projectId)?.rules?.executor;
   const titles = new Map(items.map(row => [row.id, row.title]));
-  const search = query.trim().toLowerCase();
-  const filtering = !!(search || work.taskStage);
-  const rows = !item && work.panel === 'items' ? listedTasks.filter(row =>
-    (!project || (row.projectId || 'unassigned') === project) &&
-    (!work.taskStage || row.stage === work.taskStage) &&
-    [row.title, row.description, ...row.labels].some(value => value.toLowerCase().includes(search))
-  ) : [];
-  const sessionCount = rows.filter(row => row.id.startsWith('agent_')).length;
+  const { search, filters, display } = work.taskView;
+  const filtered = Object.keys(filters).length > 0;
+  const filtering = !!search.trim() || filtered;
+  const rows = showList
+    ? orderTaskView(matchingTasks.filter(row => !row.id.startsWith('work_') || taskStageVisible(row.stage, display)), display.sort, display.direction) : [];
+  const sessionCount = matchingTasks.filter(row => !row.id.startsWith('work_')).length;
+  const shownSessions = rows.filter(row => !row.id.startsWith('work_')).length;
+  const hiddenCount = matchingTasks.length - rows.length;
+  const { grouping, showEmptyGroups } = taskViewPresentation(display, project, filtering);
+  const filterOptions = taskFilterOptions(scopedTasks, work.projects, project, work.goals);
 
-  const byProject = new Map<string, WorkItem[]>();
-  for (const row of rows) {
-    const id = row.projectId || 'unassigned';
-    if (!byProject.has(id)) byProject.set(id, []);
-    byProject.get(id)!.push(row);
-  }
-  const projectLabel = (id: string) => projects.get(id)?.name || (id === 'unassigned' ? '未分配项目' : '未同步项目');
+  const projectLabel = project ? projects.get(project)?.name || (project === 'unassigned' ? '未分配项目' : '未同步项目') : '全部任务';
+  const groups = showList ? taskGroups(rows, grouping, work.projects, filterOptions, project, filters, display) : [];
+  const hasVisibleGroups = showEmptyGroups && grouping !== 'none' && groups.length > 0;
 
   async function perform(operation: () => Promise<unknown>) {
-    if (busy) return;
+    if (operationPending.current) return;
+    operationPending.current = true;
     setError('');
     setBusy(true);
     try { await operation(); }
     catch (failure) { setError((failure as Error).message); }
-    finally { setBusy(false); }
+    finally {
+      operationPending.current = false;
+      setBusy(false);
+    }
+  }
+  function checkDispatch(target: WorkItem) {
+    void perform(async () => {
+      const reply = await work.workRequest<{ status: string }>('items/' + target.id + '/dispatch');
+      setLaunchCheck({ itemId: target.id, text: reply.status === 'started' ? '已找到原执行会话。' : reply.status === 'starting' ? '原派发正在启动。'
+        : reply.status === 'failed' ? '已确认原派发未启动，可以重试。' : '暂未查到原执行会话。' });
+      await work.refresh();
+    });
   }
   const openItem = (row: WorkItem) => {
-    setNote('');
-    setLink('');
     setError('');
     work.select(row.id);
   };
-  const openFromList = (row: WorkItem) => {
-    listOrigin.current = { id: row.id, project, top: panelRef.current!.scrollTop };
-    openItem(row);
+  const openFromList = (row: WorkItem, groupId?: string) => {
+    listOrigin.current = { id: row.id, project, groupId };
+    if (row.id.startsWith('work_')) {
+      setError('');
+      onPeek(row.id);
+      work.select(row.id, '', !peek);
+    } else openItem(row);
   };
-  const listRow = (row: WorkItem) => <WorkTaskRow key={row.id} item={row} showStage={!project} parentTitle={titles.get(row.parentId)}
-    rules={projects.get(row.projectId)?.rules} notice={row.id.startsWith('agent_') ? '执行会话' : dispatchStatus(row) || workTaskWait(row, items)}
-    {...taskMenuProps(row)} onClick={() => openFromList(row)} />;
   const update = (fields: Partial<WorkItemFields>) => {
     work.itemEditor = { ...editor!, fields: { ...editing!, ...fields } };
     if (editor?.draftKey) work.storeItemDraft(editor.draftKey, work.itemEditor.fields);
@@ -296,22 +361,13 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
       const changes = original ? Object.fromEntries(Object.entries(editing).filter(([key, value]) =>
         value !== original[key as keyof WorkItemFields])) : editing;
       const saved = await work.saveItem(editor.id, changes, editor.expectedVersion);
-      if (!editor.id) setCreated(saved);
-    });
-  };
-  const add = (event: FormEvent, action: 'notes' | 'artifacts') => {
-    event.preventDefault();
-    void perform(async () => {
-      await work.workRequest(`items/${item!.id}/${action}`, 'POST', { value: action === 'notes' ? note : link });
-      if (action === 'notes') setNote('');
-      else setLink('');
-      await work.refresh();
+      if (!editor.id) setCreated({ scope: project, item: saved });
     });
   };
   const markResultRead = async ({ id, read }: WorkResult) => {
     if (!read) {
       await work.workRequest('results/read', 'POST', { id });
-      setEarlierResults(page => page && { ...page, entries: page.entries.map(entry => entry.id === id ? { ...entry, read: true } : entry) });
+      if (work.earlierResults) work.earlierResults = { ...work.earlierResults, entries: work.earlierResults.entries.map(entry => entry.id === id ? { ...entry, read: true } : entry) };
     }
   };
   const openResult = (result: WorkResult) => void perform(async () => {
@@ -319,17 +375,64 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
     work.select(result.taskId, result.id);
     await work.refresh();
   });
-  const acceptDelivery = canReviewDelivery && <button type="button" className={styles.primaryButton}
-    disabled={busy || latestDelivery.reviews?.some(check => check.verdict !== 'pass')}
-    onClick={() => void perform(() => work.acceptDelivery(item, latestDelivery.resultId))}>
-    验收{latestDelivery.deliveryVersion ? ' v' + latestDelivery.deliveryVersion : '这次交付'}
+  const acceptDelivery = item && pendingReview && <button type="button" className={styles.primaryButton}
+    disabled={busy || pendingReview.reviews?.some(check => check.verdict !== 'pass')}
+    onClick={() => void perform(() => work.acceptDelivery(item, pendingReview.resultId, changedPlan ? pendingReview.planVersion ?? 1 : undefined))}>
+    {changedPlan && `已按要求 v${changedPlan.version} 复核，`}验收{pendingReview.deliveryVersion ? ' v' + pendingReview.deliveryVersion : '这次交付'}
   </button>;
   if (viewingConversation) return null;
+  const executionFields = editing && <div className={styles.itemFields}>
+    <label>执行器<select ref={executorInput} aria-label="执行器" value={editing.executor && !editingAgent ? '__unavailable' : editing.executor}
+      onChange={event => update({ executor: event.target.value, modelSelection: null })}>
+      {editing.executor && !editingAgent && <option value="__unavailable" disabled>
+        {work.agents.find(agent => agent.id === editing.executor)?.name || editing.executor}（当前不可用）
+      </option>}
+      <option value="">{defaultExecutor ? `${work.agents.find(agent => agent.id === defaultExecutor)?.name || defaultExecutor}（项目默认）` : '由 Being 选择'}</option>
+      {work.executorChoices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
+    {editingAgent?.capabilities?.models && <label>模型
+      <WorkModelPicker key={editing.executor} endpoint={work.endpoint} executor={editing.executor} value={editing.modelSelection}
+        disabled={busy} onChange={modelSelection => update({ modelSelection })} />
+    </label>}
+    <label>工作区<select aria-label="工作区" value={editing.isolated ? 'isolated' : 'shared'} disabled={workspaceLocked}
+      onChange={event => update({ isolated: event.target.value === 'isolated' })}>
+      <option value="shared">共享项目目录</option><option value="isolated">独立 Git 工作树</option></select>
+      {editing.isolated && <small>从项目当前提交开始，执行和审核共用此分支。</small>}</label>
+  </div>;
+
+  const taskProperties = item && <WorkTaskProperties item={item} work={work} className={detailStyles.documentProperties} layout={peek ? undefined : 'facts'}
+            editRequest={!peek && item.id === editProperty?.itemId ? editProperty : undefined}
+            leading={<div className={detailStyles.taskStage}>
+              {!peek && <span>状态</span>}
+              <WorkFieldPicker label="任务状态" className={styles.itemStageControl} value={item.stage} options={workStageChoices}
+                disabled={busy} onChange={stage => work.moveItems([item.id], stage)}>
+                <WorkStageMark stage={item.stage} />
+              </WorkFieldPicker>
+            </div>}
+            trailing={(item.chatSource || item.sourceSceneId) && <button type="button" className={detailStyles.textAction}
+              onClick={() => openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)}>
+              <WorkIcon name="open" width="14" height="14" />
+              {item.chatSource ? '查看原消息' : '打开来源对话'}
+            </button>} />;
+  const taskDecision = item && (!!item.questions?.length || pendingReview || item.stage === 'blocked' || item.reason !== undefined) && <div className={detailStyles.taskDecision}>
+    {item.reason !== undefined && <div className={detailStyles.blocked}>
+      <p><WorkIcon name="error" width="14" height="14" />{item.reason}</p>
+      <button type="button" onClick={() => { work.blockerItemId = item.id; work.changed(); }}>处理阻塞</button>
+    </div>}
+    {pendingReview && <p><WorkIcon name="file" width="14" height="14" />待审核{pendingReview.deliveryVersion ? ' · 交付 v' + pendingReview.deliveryVersion : ''}</p>}
+    {item.stage === 'blocked' && item.reason === undefined && <p><WorkIcon name="error" width="14" height="14" />{attentionById.get(item.id)?.reason || workStages.blocked}</p>}
+    {item.questions?.map(question => <WorkQuestionCard key={question.id} question={question} drafts={work.answerDrafts} closed={item.stage === 'done' || item.stage === 'cancelled'} submit={async (action, answer) => {
+            await work.workRequest(`items/${item.id}/questions`, 'POST', { id: question.id, action, answer });
+            await work.refresh();
+          }} />)}
+  </div>;
   const content = <>
     {error && !editorOpen && <p role="alert" className={styles.itemError}>{error}</p>}
     {work.panel === 'results' ? <div className={styles.resultInbox}>
-      <header className={styles.collectionHeading}><h2>工作结果</h2></header>
-      {!resultItems.length && <p className={styles.hint}>暂无新的完成或失败结果。</p>}
+      <div className={styles.resultViewTabs} role="group" aria-label="成果视图">
+        <span aria-current="page">工作结果</span>
+        <button type="button" onClick={() => work.openPanel('artifacts', '', true)}>最近交付文件</button>
+      </div>
+      {!resultItems.length && <EmptyResults quiet title="暂无执行结果" description="执行完成或失败后，结果会显示在这里。" />}
       {[...resultItems].sort((a, b) => b.at - a.at).map(result => {
         const title = workResultTitle(result, items);
         const expanded = expandedResult === result.id;
@@ -338,7 +441,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
         return <article className={styles.inboxResult} key={result.id} data-expanded={expanded}>
           <button className={styles.resultTitle} type="button" data-unread={!result.read} title={title}
             aria-expanded={expanded} aria-controls={detailsId} onClick={() => {
-              setExpandedResult(expanded ? '' : result.id);
+              work.expandedResult = expanded ? '' : result.id; work.changed();
               if (!expanded && !result.read) void markResultRead(result).then(() => work.refresh()).catch(error => setError((error as Error).message));
             }}>
             <WorkExecutorMark executor={result.executor} />
@@ -349,15 +452,17 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
                 <time dateTime={new Date(result.at).toISOString()}>{date(result.at)}</time>
               </span>
             </span>
-            <Icon className={styles.resultChevron} name={expanded ? 'chat-chevron-down' : 'chat-chevron-right'} width="14" height="14" />
+            <WorkIcon className={styles.resultChevron} name={expanded ? 'chevron-down' : 'chevron-right'} width="14" height="14" />
           </button>
           <div id={detailsId} className={styles.resultPreview} hidden={!expanded}>
             {expanded && <>
               <div className={styles.resultActions}>
+                {result.workItemId && items.some(task => task.id === result.workItemId && task.executions?.some(run => run.resultId === result.id)) &&
+                  <button type="button" onClick={() => work.openDelivery(result.workItemId!, result.id)}>查看交付{result.deliveryVersion ? ' v' + result.deliveryVersion : ''}</button>}
                 <button type="button" disabled={busy} onClick={() => openResult(result)}>查看执行记录</button>
                 <button className={styles.primaryButton} type="button" disabled={busy} title="将结果填入 Being 对话，确认后发送"
                   onClick={() => void perform(() => sendResult(result, title))}>
-                  <Icon name="rail-chat" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" />与 Being 一起看
+                  <WorkIcon name="conversation" width="14" height="14" />与 Being 一起看
                 </button>
               </div>
               {summary ? <LocalFileDirectory.Provider value={work.snapshot?.tasks.find(task => task.id === result.taskId)?.workdir}>
@@ -369,178 +474,128 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
       })}
       {moreResults && <button className={styles.moreResults} type="button" disabled={busy} onClick={() => void perform(async () => {
         const page = await work.workRequest<WorkResultPage>('results?before=' + encodeURIComponent(moreResults));
-        setEarlierResults(previous => ({ ...page, entries: [...(previous?.entries || []), ...page.entries] }));
+        work.earlierResults = { ...page, entries: [...(work.earlierResults?.entries || []), ...page.entries] }; work.changed();
       })}>加载更早的结果</button>}
     </div> : <>
       {!item && <>
-        {created && <div className={styles.itemReceipt} role="status"><span>已创建「{created.title}」</span>
-          <button type="button" onClick={() => { openItem(created); setCreated(undefined); }}>查看任务</button>
-          <IconButton label="关闭创建提示" onClick={() => setCreated(undefined)}><Icon name="chat-close" width="14" height="14" /></IconButton>
-        </div>}
         {work.itemId && !item && !work.loading && <p role="alert" className={styles.itemError}>此任务不存在或属于其他 Being。</p>}
-        <header className={styles.taskListHeader}>
-          <div className={styles.taskListHeading}><h2>{project ? projectLabel(project) : '全部任务'}</h2>
-            <span>{rows.length - sessionCount} 项任务{sessionCount > 0 && ` · ${sessionCount} 个会话`}</span>
-          </div>
-          <div className={styles.taskListToolbar}>
-            <select aria-label="筛选项目" value={project} onChange={event => work.selectProject(event.target.value)}>
-              <button type="button"><span>{project ? projectLabel(project) : '全部项目'}</span></button>
-              <option value="">全部项目</option>
-              {[...new Set([...projects.keys(), ...listedTasks.map(row => row.projectId || 'unassigned')])].map(id =>
-                <option key={id} value={id}>{projectLabel(id)}</option>)}
-            </select>
-            <label className={styles.searchField}>
-              <Icon name="rail-search" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <input ref={searchInput} type="search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => { work.query = event.target.value; work.changed(); }} />
-            </label>
-            <select className={styles.taskStageFilter} aria-label="筛选任务状态" value={work.taskStage} onChange={event => {
-              work.taskStage = event.target.value as WorkModel['taskStage'];
-              work.changed();
-            }}>
-              <option value="">全部状态</option>
-              {taskListStages.map(stage => <option key={stage} value={stage}>{workStages[stage]}</option>)}
-            </select>
-          </div>
-        </header>
-        {work.taskLayout === 'board' && (rows.length > 0 || !filtering) ? <WorkTaskBoard key={project} rows={rows} allItems={items} projects={work.projects}
-          showProject={!project} stageFilter={work.taskStage || undefined} open={openFromList} menu={taskMenuProps} create={stage => work.createItem({ stage })}
-          move={(row, stage) => perform(() => work.moveItems([row.id], stage))} busy={busy} />
-          : rows.length ? <div className={styles.taskGroups} role="region" aria-label="任务列表">
-          {!project ? Array.from(byProject, ([id, group]) => {
-            const goal = work.goalForProject(id);
-            const name = projectLabel(id);
-            return <Collapsible.Root key={JSON.stringify([id, search, work.taskStage])} asChild defaultOpen={filtering || !work.collapsedTaskProjects.has(id)}
-              onOpenChange={open => {
-                if (filtering) return;
-                if (open) work.collapsedTaskProjects.delete(id);
-                else work.collapsedTaskProjects.add(id);
-              }}>
-              <section className={styles.projectTaskGroup} aria-label={name}>
-                <div className={styles.projectGroupHeading}>
-                  <h3><Collapsible.Trigger type="button" title={name}>
-                    <Icon name="chat-chevron-right" width="14" height="14" />
-                    <Icon name="lucide-folder" width="16" height="16" strokeWidth="1.5" />
-                    <span className={styles.projectIdentity}><strong>{name}</strong>
-                      {goal && <small title={goal.title}>{goal.title}</small>}
-                    </span>
-                    <small>{group.length} 项</small>
-                  </Collapsible.Trigger></h3>
-                  <IconButton label={'单独查看「' + name + '」的任务'} onClick={() => work.selectProject(id)}>
-                    <span>单独查看</span><Icon name="chat-chevron-right" width="13" height="13" />
-                  </IconButton>
-                </div>
-                <Collapsible.Content asChild><ul className={styles.taskList}>{group.map(listRow)}</ul></Collapsible.Content>
-              </section>
-            </Collapsible.Root>;
-          }) : taskListStages.map(stage => {
-            const group = rows.filter(row => row.stage === stage);
-            const expanded = filtering || (work.taskStageExpansion.get(stage) ??
-              (group.some(row => row.id.startsWith('agent_')) || (stage !== 'done' && stage !== 'cancelled')));
-            const groupId = 'work-task-group-' + stage;
-            return group.length > 0 && <section key={stage} aria-label={workStages[stage]}>
-              <h3><button type="button" aria-expanded={expanded} aria-controls={groupId} disabled={filtering} onClick={() => {
-                work.taskStageExpansion.set(stage, !expanded);
-                work.changed();
-              }}>
-                <WorkStageMark stage={stage} /><span>{workStages[stage]}</span><small>{group.length}</small>
-                <Icon name={expanded ? 'chat-chevron-down' : 'chat-chevron-right'} width="14" height="14" strokeWidth="1.5" />
-              </button></h3>
-              <ul className={styles.taskList} id={groupId} hidden={!expanded}>{group.map(listRow)}</ul>
-            </section>;
-          })}
-        </div> : (filtering ? <EmptyResults title="没有匹配的任务" description="可以调整搜索词或状态。"
-          action={{ label: work.taskStage ? '清除筛选' : '清除搜索', onClick: () => { work.query = ''; work.taskStage = ''; work.changed(); searchInput.current?.focus(); } }} />
-          : <EmptyResults title="暂无任务" description="可以让 Being 安排第一项工作。" />)}
       </>}
-      {item && <div key={item.id} id="work-item-details" className={styles.itemDetail} role="region" aria-label="任务详情">
-        <header className={styles.taskSummary} role="group" aria-label="任务操作">
-          <div className={styles.itemDetailHeader}>
-            <label className={styles.itemStageControl} data-stage={item.stage}>
-              <WorkStageMark stage={item.stage} />
-              <select className={styles.stageSelect} aria-label="任务状态" value={item.stage} disabled={busy} onChange={event => {
-                const stage = event.target.value as WorkStage;
-                void perform(() => work.moveItems([item.id], stage));
-              }}>{stageOptions}</select>
-            </label>
-            <div className={styles.itemHeaderActions}>
-              <IconButton className={styles.shareStatus} label="分享状态给其他 Being" onClick={() => shareStatus(item)}>
-                <Icon name="rail-mail" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" /><span>分享状态</span>
-              </IconButton>
-              <IconButton label="编辑任务" disabled={busy} onClick={() => {
-                setError(''); work.itemEditor = { id: item.id, fields: item, original: item, expectedVersion: item.planHistory?.at(-1)?.version || 1 }; work.changed();
-              }}><Icon name="chat-edit" width="16" height="16" strokeWidth="1.5" /></IconButton>
-              <IconButton label="删除任务" aria-haspopup="dialog" disabled={busy} onClick={() => deleteTask(item)}>
-                <Icon name="lucide-trash" width="16" height="16" />
-              </IconButton>
-            </div>
-          </div>
-          <div className={styles.itemDetailActions}>
-            {acceptFromHeader && acceptDelivery}
-            {beingAction && <button className={canReviewDelivery ? styles.secondaryButton : styles.primaryButton} type="button" disabled={busy} aria-label={beingAction.label}
-              title="加入 Being 对话草稿" onClick={() => void perform(beingAction.open)}>
-              <Icon name="chat-agent" width="15" height="15" strokeWidth="1.5" />
-              <span className={styles.beingActionLabel}>{beingAction.label}</span>
-              <span className={styles.beingActionCompact}>{beingAction.label.replace(/^让 /, '')}</span>
-            </button>}
-            {showDirectStart && !assignedExecutor && availableExecutors.length > 0 &&
-              <select aria-label="本次执行器" value={launchExecutor} disabled={!canStart} onChange={event => setLaunchChoice({ itemId: item.id, executor: event.target.value })}>
-                {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-              </select>}
-            {showDirectStart && <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => start(item))}>
-              <Icon name={item.runIds.length ? 'lucide-refresh-cw' : 'play-20'} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              {item.runIds.length ? '重新执行' : '开始执行'}
-            </button>}
-            {(item.chatSource || item.sourceSceneId) && <button type="button" className={styles.sourceAction} onClick={() => openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)}>
-              {item.chatSource ? '查看原消息' : '打开来源对话'}
-            </button>}
-          </div>
-        </header>
-        {currentRun && (workActive(currentRun) || !latestDelivery || (currentRun.error && !latestSummary)) && <p className={styles.itemRunNotice} aria-label="当前执行">
-          <WorkExecutorMark executor={currentRun.executor || item.executor || 'internal'} showName />
-          <span>{workStatus[currentRun.status]}</span>{currentRun.error && <span>{currentRun.error}</span>}
-        </p>}
-        {(launchNotice || setupNotice || launchCheck?.itemId === item.id) && <div className={styles.itemRunNotice}>
-          {(launchNotice || setupNotice) && <p role="status">{launchNotice || setupNotice}</p>}
-          {showDirectStart && itemProject && !itemProject.directory && <button type="button" onClick={() => attachProjectDirectory(itemProject.id)}>关联文件夹</button>}
-          {['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') && <button type="button" disabled={busy} onClick={() => void perform(async () => {
-            const reply = await work.workRequest<{ status: string }>(`items/${item.id}/dispatch`);
-            setLaunchCheck({ itemId: item.id, text: reply.status === 'started' ? '已找到原执行会话。' : reply.status === 'starting' ? '原派发正在启动。'
-              : reply.status === 'failed' ? '已确认原派发未启动，可以重试。' : '暂未查到原执行会话。' });
-            await work.refresh();
-          })}>查询原派发</button>}
-          {launchCheck?.itemId === item.id && <p role="status">{launchCheck.text}</p>}
-        </div>}
-        <div className={styles.itemDetailLayout}>
-          {directory && <div className={styles.itemWorkspace}>
-            <Icon name="lucide-folder" width="15" height="15" />
-            <span title={directory}>{directory}</span>
-            {item.workspace?.branch && <code>{item.workspace.branch}</code>}
-            <IconButton label="复制工作目录" onClick={() => copyDirectory(directory)}><Icon name="chat-copy" width="14" height="14" /></IconButton>
+      {showList && <div className={styles.taskCollection} data-work-scroll="page" data-work-under-peek={peek || undefined}>
+          <WorkTaskToolbar key={'toolbar:' + project} work={work} options={filterOptions} host={toolbarHost}
+            inspector={currentProject ? inspector : undefined}
+            selection={rows.length > shownSessions ? { active: selecting, toggle: () => setSelecting(!selecting) } : undefined}
+            scopeName={projectLabel} taskCount={matchingTasks.length - sessionCount}
+            sessionCount={sessionCount} shownTasks={rows.length - shownSessions} shownSessions={shownSessions} />
+          {created?.scope === project && <div className={styles.itemReceipt} role="status"><span>已创建「{created.item.title}」</span>
+            <button type="button" onClick={() => { openItem(created.item); setCreated(undefined); }}>查看任务</button>
+            <WorkIconButton icon="close" compact label="关闭创建提示" onClick={() => setCreated(undefined)} />
           </div>}
-          {(latestDelivery || workflow) && <section className={styles.itemPlan} aria-label="交付与验收">
-            <header><h3 className={styles.detailSectionTitle}>交付与验收</h3>{item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><Icon name="chat-check" width="13" height="13" strokeWidth="1.7" />{item.stage === 'done' ? '已验收' : '上次验收'} v{item.acceptedDeliveryVersion}</span>}</header>
+          {rows.length || hasVisibleGroups ? <WorkTaskGroups key={'groups:' + project} work={work} groups={groups} grouping={grouping} display={display}
+            busy={busy} showEmptyGroups={showEmptyGroups} filtering={filtering} projectContext={!!project}
+            open={openFromList} preview menu={taskMenuProps} create={defaults => work.createItem(defaults)}
+            selecting={selecting} exitSelection={() => setSelecting(false)}
+            reportError={reportError} rowRuns={rowRuns} attentionById={attentionById} />
+            : hiddenCount > 0 ? <EmptyResults quiet compact title="匹配任务已隐藏" description="当前显示设置隐藏了这些任务。"
+              action={{ label: '显示全部匹配任务', onClick: () => work.setTaskDisplay({ showDone: true, showCancelled: true }) }} />
+            : filtering ? <EmptyResults quiet compact title="没有匹配的任务"
+              action={!filtered ? { label: '清除搜索', onClick: () => work.setTaskView({ search: '' }) } : undefined} />
+              : <EmptyResults quiet title="暂无任务" />}
+          {currentProject && <WorkProjectMaterials key={'materials:' + currentProject.id} project={currentProject}
+            items={items.filter(row => row.projectId === currentProject.id)} work={work} openLink={openArtifact} directory={currentProject.directory} />}
+      </div>}
+      {showInspector && currentProject && <aside className={styles.projectInspector} aria-label="项目检视栏" data-work-scroll="inspector">
+        <header><h2>属性与进度</h2><WorkIconButton icon="close" compact label="关闭项目检视栏" onClick={inspector?.toggle} /></header>
+        <WorkProjectProperties project={currentProject} work={work} facts />
+        {projectProgress && <WorkProgress completion={projectProgress} scope="project" size={20} />}
+        <dl className={styles.projectDirectory}>
+          <dt>项目目录</dt><dd>{currentProject.directory
+            ? <button type="button" title={currentProject.directory} onClick={() => copyDirectory(currentProject.directory)}>{currentProject.directory}</button>
+            : <button type="button" onClick={() => attachProjectDirectory(currentProject.id)}>关联文件夹</button>}</dd>
+        </dl>
+      </aside>}
+      {item && <section key={item.id} id="work-item-details" className={styles.itemDetail} data-peek={peek || undefined}
+        data-work-scroll={peek ? 'peek' : undefined} role="region" aria-label="任务详情">
+        {peek && <div className={detailStyles.peekHead} ref={peekTitle} tabIndex={-1} aria-label={'任务预览 · ' + item.title}>
+          <span><WorkIcon name={itemProject ? 'project' : 'task'} width="14" height="14" />{itemProject?.name || '任务预览'}</span>
+          <WorkIconButton icon="expand" compact label="打开完整任务" onClick={expandPeek} />
+          <WorkIconButton icon="close" compact label="关闭任务预览" onClick={closePeek} />
+        </div>}
+        <div className={detailStyles.taskLayout}>
+          <div className={detailStyles.taskMain}>
+        <LocalFileDirectory.Provider value={directory}><WorkTaskDocument item={item} work={work} busy={busy} onPlace={onPlace}
+          complete={() => void perform(() => work.moveItems([item.id], 'done'))}
+          properties={peek ? taskProperties : undefined} decision={taskDecision}
+          actions={<div className={detailStyles.documentActions} role="group" aria-label="任务操作">
+            {['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') &&
+              <WorkButton icon="refresh" variant="secondary" disabled={busy} onClick={() => checkDispatch(item)}>查询原派发</WorkButton>}
+            {pendingReview && <WorkButton variant="secondary" onClick={event => {
+              const heading = event.currentTarget.closest('#work-item-details')?.querySelector<HTMLElement>('#task-delivery-heading');
+              heading?.scrollIntoView({ block: 'nearest' });
+              heading?.focus({ preventScroll: true });
+            }}>查看交付</WorkButton>}
+            {beingAction && <WorkButton icon="conversation" disabled={busy}
+              title="加入 Being 对话草稿" onClick={() => void perform(beingAction.open)}>
+              {beingAction.label}
+            </WorkButton>}
+            <WorkTaskAdd item={item} work={work} canAddRequirements={!hasWorkRequirements(item) && !work.taskRequirementsDrafts.has(item.id)}
+              addRequirements={() => work.editTaskRequirements(item)} />
+          </div>} /></LocalFileDirectory.Provider>
+        <div className={styles.itemDetailLayout}>
+          <WorkSubtasks item={item} tasks={subtasks} work={work} renderRow={child =>
+            <WorkTaskRow key={child.id} item={child} work={work} subtask open={() => {
+              subtaskOrigins.current.set(item.id, child.id);
+              openItem(child);
+            }} menu={taskMenuProps(child)} attention={attentionById.get(child.id)}
+              run={rowRuns.get(child.activeRun?.taskId || child.runIds.at(-1) || '')} reportError={reportError} />} />
+          <LocalFileDirectory.Provider value={directory}>
+            <WorkTaskRequirements item={item} work={work} input={activeInput} onPlace={onPlace} />
+          </LocalFileDirectory.Provider>
+          <LocalFileDirectory.Provider value={directory}>
+            <WorkTaskMaterials item={item} openLink={openArtifact} />
+          </LocalFileDirectory.Provider>
+          {splits?.map(record => <WorkSplit key={record.id} record={record}
+            open={id => id.startsWith('goal_') ? work.openGoals(id) : work.select(id)} />)}
+          {!!item.runGroups?.length && <WorkGroupRuns key={item.id} work={work} item={item} />}
+          {(latestDelivery || workflow) && <section className={`${styles.itemPlan} ${styles.deliverySection}`} aria-labelledby="task-delivery-heading">
+            <header>
+              <h3 className={styles.detailSectionTitle} id="task-delivery-heading" tabIndex={-1}>{deliveryLabel}</h3>
+              {requestedDelivery?.deliveryVersion && <span>交付 v{requestedDelivery.deliveryVersion}</span>}
+              {requestedDelivery && requestedDelivery !== liveDelivery && liveDelivery && <>
+                <small>历史版本 · 只读</small>
+                <WorkButton onClick={() => work.openDelivery(item.id, liveDelivery.resultId)}>查看最新交付</WorkButton>
+              </>}
+              {item.acceptedDeliveryVersion && <span className={styles.deliveryAccepted}><WorkIcon name="check" width="14" height="14" />{item.stage === 'done' ? '已验收' : '上次验收'} v{item.acceptedDeliveryVersion}</span>}
+              {acceptWithoutCriteria && acceptDelivery}
+            </header>
             {(workflow?.reviewError || workflow?.callback?.error || item.handoff?.callback?.error) && <p role="alert" className={styles.itemError}>{[workflow?.reviewError, workflow?.callback?.error, item.handoff?.callback?.error].filter(Boolean).join(' · ')}</p>}
             {latestDelivery && <div className={styles.latestDelivery}>
-              <WorkDeliveryRow lead={resultLead} run={latestDelivery} review={latestDelivery.taskId === workflow?.reviewTaskId}>
-                {latestSummary && latestSummary !== resultLead && <details className={`${styles.deliverySummary} ${detailStyles.fullResult}`} key={latestResult.id}>
+              <WorkDeliveryRow lead={resultLead} run={latestDelivery} accepted={!!item.acceptedDeliveryVersion && item.acceptedDeliveryVersion === latestDelivery.deliveryVersion}
+                pending={pendingReview?.resultId === latestDelivery.resultId} review={latestDelivery.taskId === workflow?.reviewTaskId}>
+                {latestSummary && latestSummary !== resultLead && <details className={`${styles.deliverySummary} ${detailStyles.fullResult}`} key={latestResult.id} {...work.disclosure('summary:' + latestResult.id)}>
                   <summary className={styles.detailDisclosure}>
-                    <Icon name="chat-file" width="14" height="14" strokeWidth="1.5" />
-                    <span>完整结果</span><Icon name="chat-chevron-right" width="14" height="14" />
+                    <WorkIcon name="file" width="14" height="14" />
+                    <span>完整结果</span><WorkIcon name="chevron-right" width="14" height="14" />
                   </summary>
                   <LocalFileAction.Provider value={undefined}>
                     <ChatMessageMarkdown content={latestSummary} className={styles.resultBody} onPlace={onPlace} />
                   </LocalFileAction.Provider>
                 </details>}
               </WorkDeliveryRow>
-              <WorkDeliveryChecks key={latestDelivery.resultId} item={item} run={latestDelivery} work={work} editable={item.stage === 'review'}
+              {changedPlan && <section aria-label="当前验收要求">
+                <h4>本次交付按要求 v{latestDelivery.planVersion ?? 1} 执行，请按当前要求 v{changedPlan.version} 复核</h4>
+                <strong>{changedPlan.title}</strong>
+                {changedPlan.description && <p className={styles.itemDescription}>{changedPlan.description}</p>}
+                <RequirementReading plan={changedPlan} description={changedPlan.description} onPlace={onPlace} />
+              </section>}
+              <WorkDeliveryChecks key={latestDelivery.resultId} item={item} run={latestDelivery} work={work} editable={!!pendingReview}
                 draftRework={deliveryThread?.tasks.at(-1)?.status === 'done' ? message => draftRework(deliveryThread.id, message) : undefined}>
-                {!acceptFromHeader && acceptDelivery}
+                {!acceptWithoutCriteria && acceptDelivery}
               </WorkDeliveryChecks>
             </div>}
-            {workflow && checkpoints && <details className={styles.executionHistory} key={workflow.workerTaskId}>
+            {workflow && checkpoints && <details className={styles.executionHistory} key={workflow.workerTaskId} {...work.disclosure('checkpoints:' + workflow.workerTaskId)}>
               <summary className={styles.detailDisclosure}>
-                <Icon name="settings-models" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <span>执行检查点</span><Icon name="chat-chevron-right" width="14" height="14" />
+                <WorkIcon name="run" width="14" height="14" />
+                <span>执行检查点</span><WorkIcon name="chevron-right" width="14" height="14" />
               </summary>
               <ol className={styles.runCheckpoints} role="list" aria-label="执行检查点">
                 {checkpoints.map(({ id, label, executor, status, canOpen, resultId }, index) => <li key={label}
@@ -549,7 +604,7 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
                   <div><strong>{label}</strong><small>{executor && <WorkExecutorMark executor={executor} showName />}</small></div>
                   <span>{index === 1 && workerFailed ? '已跳过' : index === 1 && workflow.reviewError ? '派发失败' : status || id ? workStatus[status ?? 'unknown'] : '等待派发'}</span>
                   {canOpen && id && <IconButton label={`查看${label}记录`} onClick={() => work.select(id, resultId)}>
-                    <Icon name="chat-chevron-right" width="14" height="14" strokeWidth="1.5" />
+                    <WorkIcon name="chevron-right" width="14" height="14" />
                   </IconButton>}
                 </li>)}
                 <li aria-current={showCallback && !workflow.callback?.delivered ? 'step' : undefined}>
@@ -557,249 +612,179 @@ export function WorkItemsPanel({ openSource, work, listedTasks, sceneId, openArt
                   <div><strong>Portal 回执</strong></div>
                   <span>{workflow.callback?.delivered ? '已送达' : workflow.callback?.retryAt ? '重试中' : workflow.callback?.error ? '送达失败' : '等待发送'}</span>
                 </li>
-                {item.stage === 'review' || item.stage === 'done' ? <li aria-current={item.stage === 'review' && workflow.callback?.delivered ? 'step' : undefined}>
+                {pendingReview || item.acceptedDeliveryVersion ? <li aria-current={pendingReview && workflow.callback?.delivered ? 'step' : undefined}>
                   <WorkStageMark stage={item.stage} />
-                  <div><strong>人工验收</strong></div>
-                  <span>{item.stage === 'done' ? '已结案' : '待确认'}</span>
+                  <div><strong>成果审阅</strong></div>
+                  <span>{pendingReview ? '待审阅' : '已验收'}</span>
                 </li> : null}
               </ol>
             </details>}
-            {!!previousExecutions.length && <details className={styles.executionHistory} key={item.id}>
+            {!!previousExecutions.length && <details className={styles.executionHistory} key={item.id} {...work.disclosure('previous-executions')}>
               <summary className={styles.detailDisclosure}>
-                <Icon name="chat-clock" width="14" height="14" strokeWidth="1.5" />
-                <span>其他执行记录 <small>{previousExecutions.length}</small></span>
-                <Icon name="chat-chevron-right" width="14" height="14" strokeWidth="1.5" />
+                <WorkIcon name="time" width="14" height="14" />
+                <span>往次运行结果 <small>{previousExecutions.length}</small></span>
+                <WorkIcon name="chevron-right" width="14" height="14" />
               </summary>
               <ol className={styles.deliveryHistory}>{previousExecutions.map(run => <li key={run.resultId}>
-                <WorkDeliveryRow run={run} review={run.taskId === workflow?.reviewTaskId}
+                <WorkDeliveryRow run={run} accepted={!!item.acceptedDeliveryVersion && item.acceptedDeliveryVersion === run.deliveryVersion} review={run.taskId === workflow?.reviewTaskId}
                   open={threads.some(thread => thread.id === run.taskId || thread.tasks.some(task => task.id === run.taskId))
                     ? () => work.select(run.taskId, run.resultId) : undefined} />
                 <WorkDeliveryChecks item={item} run={run} work={work} editable={false} />
               </li>)}</ol>
             </details>}
           </section>}
-          {item.questions?.map(question => <WorkQuestionCard key={question.id} question={question} closed={item.stage === 'done' || item.stage === 'cancelled'} submit={async (action, answer) => {
-            await work.workRequest(`items/${item.id}/questions`, 'POST', { id: question.id, action, answer });
-            await work.refresh();
-          }} />)}
+          <WorkTaskExecution sessions={runs} activeId={activeSession?.id} work={work} copyDirectory={copyDirectory}
+            showPreview={!latestSummary || !!liveSession} notice={lastCheck || launchNotice}
+            openDispatch={item.dispatch && (() => openSource(item.dispatch!.sceneId))}
+            reviewNotice={reviewReceipt && (reviewReceipt.delivered ? '交付已送给 Being 核验'
+              : reviewReceipt.error ? '核验请求送达失败' : '核验请求等待送达')} />
           <div className={styles.detailTools}>
-            {(item.description || showRequirements || (item.planHistory?.length || 0) > 1 || !!splits?.length) && <Collapsible.Root asChild>
-              <section className={styles.itemPlan} aria-label="任务总览">
+            {workflowDisclosure.open !== undefined && <Collapsible.Root asChild open={workflowDisclosure.open}
+              onOpenChange={open => work.setTaskDetailSection('task-workflow', open)}>
+              <section className={`${styles.itemPlan} ${styles.executionSettings}`} aria-label="高级执行设置" data-task-section="task-workflow">
                 <h3 className={styles.planHeading}><Collapsible.Trigger type="button">
-                  任务总览<small>要求 v{item.planHistory?.at(-1)?.version || 1}</small><Icon name="chat-chevron-right" width="14" height="14" />
+                  高级执行设置<WorkIcon className={detailStyles.trailingChevron} name="chevron-right" width="12" height="12" />
                 </Collapsible.Trigger></h3>
                 <Collapsible.Content>
-                  {item.description && <p className={styles.itemDescription}>{item.description}</p>}
-                  {showRequirements && <WorkPlanContent plan={item} />}
-                  {splits?.map(record => <WorkSplit key={record.id} record={record} open={id => id.startsWith('goal_') ? work.openGoals(id) : work.select(id)} />)}
-                  {(item.planHistory?.length || 0) > 1 && <details className={styles.planHistory}>
-                    <summary>要求版本记录</summary>
-                    {item.planHistory!.slice().reverse().map(version => <details key={version.version}>
-                      <summary>v{version.version} · {version.source === 'being' ? 'Being' : '用户'} · {date(version.at)}</summary>
-                      {version.title !== item.title && <strong>{version.title}</strong>}
-                      {version.description && version.description !== item.description && <p className={styles.itemDescription}>{version.description}</p>}
-                      <WorkPlanContent plan={version} />
-                    </details>)}
-                  </details>}
+                  <div className={detailStyles.executionActions}>
+                    <button type="button" disabled={busy} onClick={() => work.editItemExecution(item)}>
+                      <WorkIcon name="settings" width="14" height="14" />配置执行器与环境
+                    </button>
+                  </div>
+                  <dl className={`${styles.routeFacts} ${detailStyles.advancedFacts}`}>
+                    {item.executor && <div><dt>任务指定执行器</dt><dd><WorkExecutorMark executor={item.executor} showName /></dd></div>}
+                    {projectExecutor && <div><dt>项目默认执行器</dt><dd><WorkExecutorMark executor={projectExecutor} showName /></dd></div>}
+                    {item.modelSelection && <div><dt>任务指定模型</dt><dd>{item.modelSelection.model}</dd></div>}
+                    {itemProject && <div>
+                      <dt>项目默认目录</dt>
+                      <dd>{itemProject.directory || '未关联文件夹'}</dd>
+                      <dd className={styles.routeAction}>{itemProject.directory
+                        ? <button type="button" onClick={() => copyDirectory(itemProject.directory!)}>复制项目路径</button>
+                        : <button type="button" onClick={() => attachProjectDirectory(itemProject.id)}>关联文件夹</button>}</dd>
+                    </div>}
+                    {item.isolated && <div>
+                      <dt>任务工作树</dt>
+                      <dd><span className={styles.branchName} title={item.workspace?.directory}>{item.workspace?.branch || '首次执行时创建'}</span></dd>
+                      {item.workspace && <dd className={styles.routeAction}><button type="button" onClick={() => copyDirectory(item.workspace!.directory)}>复制工作树路径</button></dd>}
+                    </div>}
+                    {wakeup && <div>
+                      <dt>自动启动条件</dt>
+                      <dd>{dependency
+                        ? <button className={styles.dependencyLink} type="button" onClick={() => openItem(dependency)}>{dependency.title} · {workStages[dependency.stage]}</button>
+                        : wakeup.kind === 'at' ? date(wakeup.at) : wakeup.kind === 'children_done' ? '全部子任务完成' : '前置任务已移除'}
+                      </dd>
+                    </div>}
+                  </dl>
+                  {showDirectStart && <div className={detailStyles.executionActions}>
+                    {!assignedExecutor && availableExecutors.length > 0 && <label>
+                      本次执行器
+                      <select aria-label="本次执行器" value={launchExecutor} disabled={busy || awaitingDispatch || !!activeSession}
+                        onChange={event => setLaunchChoice({ itemId: item.id, executor: event.target.value })}>
+                        {launchExecutor && !ready && <option value={launchExecutor} disabled>{work.agents.find(agent => agent.id === launchExecutor)?.name || launchExecutor}（不可用）</option>}
+                        {availableExecutors.map(agent => <option key={agent.id} value={agent.id}>{agent.name}{agent.id === projectExecutor ? '（项目默认）' : ''}</option>)}
+                      </select>
+                    </label>}
+                    <button type="button" disabled={!canStart || !ready} onClick={() => void perform(() => start(item))}>
+                      <WorkIcon name={item.runIds.length ? 'refresh' : 'play'} width="14" height="14" />
+                      {item.runIds.length ? '直接重新执行' : '直接启动执行'}
+                    </button>
+                  </div>}
+                  {setupNotice && <p className={detailStyles.executionPreview} role="status">{setupNotice}</p>}
+                  <WorkAutomation key={item.id + ':handoff'} item={item} work={work} sceneId={sceneId} kind="handoff" />
+                  <WorkAutomation key={item.id + ':wakeup'} item={item} work={work} sceneId={sceneId} kind="wakeup" />
+                  <div className={styles.planActions} role="group" aria-label="编排操作">
+                    <button type="button" title="在主对话准备方案草稿，发送后请 Being 起草方案" onClick={() => plan(item)}><WorkIcon name="delegate" width="14" height="14" />起草办理方案</button>
+                    {itemProject && <button type="button" title="编辑办理步骤并准备对话草稿" onClick={openCanvas}><WorkIcon name="workflow" width="14" height="14" />编排画布</button>}
+                  </div>
                 </Collapsible.Content>
               </section>
             </Collapsible.Root>}
-            <Collapsible.Root asChild><section className={styles.itemPlan} aria-label="执行编排">
-              <h3 className={styles.planHeading}><Collapsible.Trigger type="button">
-                执行编排<Icon className={detailStyles.trailingChevron} name="chat-chevron-right" width="14" height="14" />
-              </Collapsible.Trigger></h3>
-              <Collapsible.Content>
-                <dl className={styles.routeFacts}>
-                  <div>
-                    <dt>{showDirectStart ? '本次执行' : currentRun ? '最近运行' : '执行'}</dt>
-                    <dd>{executor ? <WorkExecutorMark executor={executor} showName /> : '由 Being 选择'}
-                      {!showDirectStart && currentRun && <small>{workStatus[currentRun.status]}</small>}
-                    </dd>
-                  </div>
-                  {item.isolated && <div>
-                    <dt>工作树</dt>
-                    <dd><span className={styles.branchName} title={item.workspace?.directory}>{item.workspace?.branch || '首次执行时创建'}</span></dd>
-                    {item.workspace && <dd className={styles.routeAction}><button type="button" onClick={() => copyDirectory(item.workspace!.directory)}>复制目录</button></dd>}
-                  </div>}
-                  <div>
-                    <dt>审核</dt>
-                    <dd>{reviewer ? <WorkExecutorMark executor={reviewer} showName /> : '人工验收'}
-                      {reviewer === 'being' && item.stage === 'review' && <small>{item.handoff?.callback?.delivered && item.handoff.callback.resultId === latestDelivery?.resultId
-                        ? '已送审' : item.handoff?.callback?.error || '等待送审'}</small>}
-                    </dd>
-                    <dd className={styles.routeAction}><button type="button" onClick={e => editRule(e.currentTarget, 'handoff')}>设置审核</button></dd>
-                  </div>
-                  {wakeup && <div>
-                    <dt>触发条件</dt>
-                    <dd>{dependency
-                      ? <button className={styles.dependencyLink} type="button" onClick={() => openItem(dependency)}>{dependency.title} · {workStages[dependency.stage]}</button>
-                      : wakeup.kind === 'at' ? date(wakeup.at) : wakeup.kind === 'children_done' ? '全部子任务完成' : '前置任务已移除'}
-                      <small>{workRuleStatus[wakeup.status]}</small>
-                    </dd>
-                    {wakeup.status === 'paused' && <dd className={styles.routeAction}><button type="button" onClick={e => editRule(e.currentTarget, 'wakeup')}>设置自动接续</button></dd>}
-                  </div>}
-                </dl>
-                <div className={styles.planActions} role="group" aria-label="编排操作">
-                  <button type="button" onClick={() => plan(item)}><Icon name="chat-agent" width="14" height="14" strokeWidth="1.5" />让 Being 编排</button>
-                  {itemProject && <button type="button" onClick={openCanvas}><Icon name="composer-subagent" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />编排画布</button>}
-                </div>
-              </Collapsible.Content>
-            </section></Collapsible.Root>
-            {!!runs?.length && <details className={styles.executionHistory} key={item.id + ':runs'}>
-              <summary className={styles.detailDisclosure}>
-                <Icon name="chat-clock" width="14" height="14" strokeWidth="1.5" />
-                <span>执行记录 <small>{runs.length}</small></span>
-                <Icon name="chat-chevron-right" width="14" height="14" />
-              </summary>
-              {runs.map(({ id, task }) => <div className={styles.resultRow} key={id}>
-                <button type="button" disabled={!task} aria-current={work.selected?.id === id ? 'true' : undefined} onClick={() => work.select(id)}>
-                  {task ? <span className={styles.executorTitle}><WorkExecutorMark executor={task.executor || 'internal'} showName /> 查看运行</span> : '等待同步'}
-                </button>
-                {task && <span>{workStatus[task.status]} · {date(task.createdAt)}</span>}
-              </div>)}
-            </details>}
             <WorkFileHistory key={item.id} work={work} item={item} directory={item.workspace?.directory || itemProject?.directory} />
-            <details className={styles.addArtifact} key={item.id + ':artifacts'}>
-              <summary className={styles.detailDisclosure}>
-                <Icon name="chat-file" width="14" height="14" /><span>补充产物{item.artifacts.length > 0 && <small>{item.artifacts.length}</small>}</span><Icon name="chat-chevron-right" width="14" height="14" />
-              </summary>
-              {item.artifacts.map(url => <div className={styles.resultRow} key={url}>{url.startsWith('https://')
-                ? <button className={styles.inlineMark} type="button" onClick={() => openArtifact(url)}>
-                  <Icon name="chat-external-link" width="14" height="14" strokeWidth="1.5" />{url}
-                </button>
-                : <WorkArtifactFile file={{ path: url, name: url.split(/[\\/]/).at(-1) || url }} />}</div>)}
-              <form className={styles.inlineItemForm} onSubmit={event => add(event, 'artifacts')}>
-                <input aria-label="产物链接或路径" placeholder="链接或项目内文件路径" value={link} onChange={event => setLink(event.target.value)} required />
-                <button type="submit" disabled={busy}>添加产物</button>
-              </form>
-            </details>
-            <details className={styles.itemPlan} key={item.id + ':activity'}>
-              <summary className={styles.detailDisclosure}>
-                <Icon name="chat-clock" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <span>任务动态</span><Icon name="chat-chevron-right" width="14" height="14" />
-              </summary>
-              <ol className={styles.itemTimeline}>{(historyItemId === item.id ? timeline : timeline.slice(0, 4)).map(entry => <li key={entry.key}>
-                <span className={styles.timelineIcon}><Icon name={entry.icon} width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" /></span>
-                {entry.result ? <button type="button" onClick={() => openResult(entry.result!)}>{workStatus[entry.result.status]} · 查看执行结果</button> : <p>{entry.text}</p>}
-                <time>{date(entry.at)}</time>
-              </li>)}</ol>
-              {timeline.length > 4 && <button className={styles.factLink} type="button" aria-expanded={historyItemId === item.id}
-                onClick={() => setHistoryItemId(historyItemId === item.id ? '' : item.id)}>{historyItemId === item.id ? '收起较早动态' : `显示较早的 ${timeline.length - 4} 条动态`}</button>}
-              <form className={styles.inlineItemForm} onSubmit={event => add(event, 'notes')}>
-                <input aria-label="工作备注" placeholder="添加备注" value={note} onChange={event => setNote(event.target.value)} required />
-                <button type="submit" disabled={busy}>保存备注</button>
-              </form>
-            </details>
-            <details className={styles.itemProperties} aria-label="任务设置" key={item.id + ':settings'}>
-              <summary className={styles.detailDisclosure}>
-                <Icon name="lucide-sliders-horizontal" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <span>任务设置</span><Icon name="chat-chevron-right" width="14" height="14" />
-              </summary>
-              <section>
-                {(item.modelSelection || item.priority !== 'none' || item.dueDate || item.labels.length > 0) && <dl className={styles.itemFacts}>
-                  {item.modelSelection && <div><dt>模型</dt><dd>{item.modelSelection.model}</dd></div>}
-                  {item.priority !== 'none' && <div><dt>优先级</dt><dd>{workPriorities[item.priority]}</dd></div>}
-                  {item.dueDate && <div><dt>截止日期</dt><dd>{item.dueDate}</dd></div>}
-                  {item.labels.length > 0 && <div><dt>标签</dt><dd>{item.labels.join(' · ')}</dd></div>}
-                </dl>}
-                <button className={styles.factLink} type="button" onClick={() => work.createItem({ projectId: item.projectId, executor: item.executor, parentId: item.id })}>
-                  <Icon name="chat-plus" width="14" height="14" />添加子任务
-                </button>
-              </section>
-              <details className={styles.itemAutomation} key={item.id + ':automation'}>
-                <summary className={styles.detailDisclosure}>
-                  <Icon name="lucide-zap" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                  <span>自动化</span><Icon name="chat-chevron-right" width="14" height="14" />
-                </summary>
-                <WorkAutomation key={item.id + ':handoff'} item={item} work={work} sceneId={sceneId} kind="handoff" />
-                <WorkAutomation key={item.id + ':wakeup'} item={item} work={work} sceneId={sceneId} kind="wakeup" />
-              </details>
-            </details>
+            <WorkTaskActivity item={item} work={work} sessions={runs.flatMap(run => run.initial ? [run.initial] : [])} />
           </div>
         </div>
-      </div>}
+          </div>
+          {!peek && <aside className={detailStyles.taskProperties} aria-label="任务属性与来源">
+            <h3>属性</h3>
+            {taskProperties}
+          </aside>}
+        </div>
+      </section>}
       <Dialog open={editorOpen} busy={busy} onClose={closeEditor} data-ui-dialog-motion="none"
-        aria-labelledby="work-item-editor-title" className={styles.itemDialog}>
+        aria-labelledby="work-item-editor-title" className={creatingItem ? styles.itemDialog : `${styles.itemDialog} ${styles.standardDialog}`}>
         {editing && <form className={`dialog-form ${styles.itemEditor}`} onSubmit={save} data-create={creatingItem || undefined}>
           <header className="dialog-heading">
-            <h2 id="work-item-editor-title">{creatingItem ? '新建任务' : '编辑任务'}</h2>
-            {creatingItem && <IconButton label="取消" disabled={busy} onClick={() => {
+            <h2 id="work-item-editor-title">{creatingItem && <WorkIcon name="task" width="14" height="14" />}{creatingItem ? '新建任务' : '配置执行器与环境'}</h2>
+            {creatingItem && <WorkIconButton icon="close" label="关闭新建任务" nativeTooltip disabled={busy} onClick={() => {
               work.storeItemDraft(editor.draftKey!);
               closeEditor();
-            }}>
-              <Icon name="chat-close" width="16" height="16" />
-            </IconButton>}
+            }} />}
           </header>
           <div className={`dialog-body ${styles.itemEditorBody}`} role="region" aria-label="任务字段" inert={busy} tabIndex={creatingItem ? -1 : 0}>
-            <label className={styles.taskTitle}><span className={creatingItem ? styles.srOnly : undefined}>标题</span><input ref={titleInput} required maxLength={200} placeholder={creatingItem ? '任务标题' : undefined}
+            {editingExecution ? executionFields : <>
+            <label className={styles.taskTitle}><span className={styles.srOnly}>标题</span><input ref={titleInput} required maxLength={200} placeholder="任务标题"
               value={editing.title} onChange={event => update({ title: event.target.value })}
               onKeyDown={event => {
                 if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
               }} /></label>
-            <label className={styles.taskDescription}><span className={creatingItem ? styles.srOnly : undefined}>描述</span><textarea aria-label="描述" rows={creatingItem ? 1 : 3}
-              placeholder={creatingItem ? '添加说明…' : undefined}
+            <label className={styles.taskDescription}><span className={styles.srOnly}>描述</span><textarea aria-label="描述" rows={1}
+              placeholder="添加说明…"
               value={editing.description} onChange={event => update({ description: event.target.value })} /></label>
             {editingGoal && <p className={styles.editorGoal}>所属目标 · {editingGoal.title}</p>}
-            {creatingItem && editing.parentId && <p className={styles.editorGoal}>父任务 · {titles.get(editing.parentId)}</p>}
-            <div className={creatingItem ? styles.taskChips : styles.itemFields} role="group" aria-label="常用属性">
-              <label title="状态"><span>状态</span>{creatingItem && <WorkStageMark stage={editing.stage} />}
-                <select className={styles.stageSelect} aria-label="状态" value={editing.stage} onChange={event => update({ stage: event.target.value as WorkStage })}>
-                  {stageOptions}</select></label>
-              <label title="优先级"><span>优先级</span>
-                <select aria-label="优先级" value={editing.priority} onChange={event => update({ priority: event.target.value as WorkItemFields['priority'] })}>
-                  {priorities.map(priority => <option key={priority} value={priority}>{creatingItem
-                    ? priority === 'none' ? '优先级' : `${workPriorities[priority]}优先级` : workPriorities[priority]}</option>)}</select></label>
-              <label title={projects.get(editing.projectId)?.name || '项目'}><span>项目</span>
-                {creatingItem && <Icon name="lucide-folder" width="14" height="14" strokeWidth="1.6" />}
-                <select aria-label="项目" value={editing.projectId} disabled={workspaceLocked || !!editing.parentId}
-                  onChange={event => update({ projectId: event.target.value })}>
-                  <option value="">未分配项目</option>{work.projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-              <label title="执行器"><span>执行器</span>{creatingItem && <WorkExecutorMark executor={editing.executor || defaultExecutor || ''} />}
-                <select aria-label="执行器" value={editing.executor && !editingAgent ? '__unavailable' : editing.executor}
-                  onChange={event => update({ executor: event.target.value, modelSelection: null })}>
-                  {editing.executor && !editingAgent && <option value="__unavailable" disabled hidden>当前执行器不可用</option>}
-                  <option value="">{defaultExecutor
-                    ? `${work.executorChoices.find(agent => agent.id === defaultExecutor)?.name || defaultExecutor}（项目默认）` : '未分配执行器'}</option>
-                  {work.executorChoices.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
-              {editingAgent?.capabilities?.models && <label title="模型"><span>模型</span>
-                <WorkModelPicker key={editing.executor} endpoint={work.endpoint} executor={editing.executor} value={editing.modelSelection}
-                  disabled={busy} onChange={modelSelection => update({ modelSelection })} />
-              </label>}
+            {work.goals.filter(goal => editing.goalIds?.includes(goal.id)).map(goal =>
+              <p className={styles.editorGoal} key={goal.id}>直接关联目标 · {goal.title}</p>)}
+            {editing.parentId && <p className={styles.editorGoal}>父任务 · {titles.get(editing.parentId)}</p>}
+            <div className={styles.taskChips} role="group" aria-label="常用属性">
+              <WorkFieldPicker className={styles.taskChip} width={168} label="状态" value={editing.stage} options={workStageChoices}
+                onChange={stage => update({ stage })}><WorkStageMark stage={editing.stage} /></WorkFieldPicker>
+              <WorkFieldPicker className={styles.taskChip} label="项目" value={editing.projectId} disabled={!!editing.parentId} searchLabel="搜索项目"
+                options={[{ value: '', label: '未分配项目' }, ...work.projects.map(row => ({ value: row.id, label: row.name }))]}
+                onChange={projectId => update({ projectId })}><WorkIcon name="project" width="14" height="14" /></WorkFieldPicker>
+              <WorkFieldPicker className={styles.taskChip} width={168} label="优先级" value={editing.priority}
+                options={priorities.map(value => ({ value, label: value === 'none' ? '优先级' : `${workPriorities[value]}优先级` }))}
+                onChange={priority => update({ priority })}><WorkPriorityMark priority={editing.priority} /></WorkFieldPicker>
             </div>
-            <ExtraFields className={styles.taskExtraFields}>
-              {creatingItem && <summary>更多属性<Icon name="chat-chevron-down" width="14" height="14" /></summary>}
+            <details className={styles.taskExtraFields} open={editing.dueDate || editing.labels.some(Boolean) ? true : undefined}>
+              <summary>更多属性<WorkIcon name="chevron-down" width="14" height="14" /></summary>
               <div className={styles.itemFields}>
-                <label>工作区<select aria-label="工作区" value={editing.isolated ? 'isolated' : 'shared'} disabled={workspaceLocked}
-                  onChange={event => update({ isolated: event.target.value === 'isolated' })}>
-                  <option value="shared">共享项目目录</option><option value="isolated">独立 Git 工作树</option></select>
-                  {editing.isolated && <small>从项目当前提交开始，执行和审核共用此分支。</small>}</label>
                 <label>截止日期<input type="date" value={editing.dueDate} onChange={event => update({ dueDate: event.target.value })} /></label>
-                <label>父任务<select aria-label="父任务" value={editing.parentId} onChange={event => update({ parentId: event.target.value })}>
-                  <option value="">无</option>{items.filter(row => row.id !== editor?.id && row.projectId === editing.projectId).map(row => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>
+                <div className={styles.taskParentField}>父任务
+                  <WorkFieldPicker className={styles.taskChip} label="父任务" value={editing.parentId} searchLabel="搜索父任务"
+                    options={[{ value: '', label: '无' }, ...items.filter(row => row.projectId === editing.projectId).map(row => ({ value: row.id, label: row.title }))]}
+                    onChange={parentId => update({ parentId })} />
+                </div>
               </div>
-              <label>规格<textarea aria-label="规格" rows={3} value={editing.specification || ''} onChange={event => update({ specification: event.target.value })} /></label>
-              <label>验收标准<textarea aria-label="验收标准" rows={3} placeholder="每行一项" value={editing.acceptanceCriteria?.join('\n') || ''}
-                onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
-              <label>标签（逗号分隔）<input value={editing.labels.join(',')} onChange={event => update({ labels: event.target.value.split(/[,，]/) })} /></label>
-            </ExtraFields>
+              <details open={!!(editing.specification || editing.acceptanceCriteria?.some(Boolean)) || undefined}>
+                <summary>要求与验收条件</summary>
+                <label>要求正文<textarea className={styles.textField} aria-label="要求正文" rows={3} value={editing.specification || ''} onChange={event => update({ specification: event.target.value })} /></label>
+                <label>验收条件<textarea className={styles.textField} aria-label="验收条件" rows={3} placeholder="每行一项" value={editing.acceptanceCriteria?.join('\n') || ''}
+                  onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
+              </details>
+              <label>标签（逗号分隔）<input className={styles.textField} value={editing.labels.join(',')} onChange={event => update({ labels: event.target.value.split(/[,，]/) })} /></label>
+              {executionFields}
+            </details>
+            </>}
           </div>
           <footer className="dialog-footer">
             {error && <p role="alert" className={styles.itemError}>{error}</p>}
             <div className={styles.itemActions}>
-              {creatingItem
-                ? <button type="button" className={styles.keepTaskDraft} disabled={busy}
-                    title="保存在本机，下次可从同一入口继续填写" onClick={() => { setError(''); work.keepItemDraft(); }}>暂存草稿</button>
-                : <button type="button" className={styles.secondaryButton} onClick={closeEditor} disabled={busy}>取消</button>}
-              <button type="submit" className={styles.primaryButton} disabled={busy || !editing.title.trim()}>
-                {busy ? '正在保存…' : creatingItem ? '创建任务' : '保存修改'}
+              {creatingItem && <WorkButton className={styles.keepTaskDraft} disabled={busy}
+                title="保存在本机，下次可从同一入口继续填写" onClick={() => { setError(''); work.keepItemDraft(); }}>暂存草稿</WorkButton>}
+              <WorkButton variant="secondary" disabled={busy} onClick={() => {
+                if (creatingItem) work.storeItemDraft(editor.draftKey!);
+                closeEditor();
+              }}>取消</WorkButton>
+              <WorkButton type="submit" variant="primary" icon={creatingItem ? 'add' : 'edit'} pending={busy} disabled={!editing.title.trim()} disabledReason="请输入任务标题">
+                {creatingItem ? '创建任务' : '保存修改'}
                 {creatingItem && <kbd aria-hidden="true">↵</kbd>}
-              </button>
+              </WorkButton>
             </div>
           </footer>
         </form>}
       </Dialog>
     </>}
   </>;
-  return <section ref={panelRef} className={styles.itemsPanel} data-layout={work.panel === 'items' && !work.itemId ? work.taskLayout : undefined}
+  return <section ref={panelRef} data-work-scroll={showList ? undefined : 'page'} className={styles.itemsPanel}
+    data-layout={showList ? work.taskLayout : undefined} data-task-collection={showList || undefined}
     aria-label={work.panel === 'results' ? '工作结果' : '工作任务'} aria-busy={busy}>{content}</section>;
 }

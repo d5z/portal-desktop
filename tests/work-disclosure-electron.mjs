@@ -67,7 +67,7 @@ const target = { ...base(0), title, stage: 'review', goal: '验证桌面新包',
   ] };
 const items = [target, { ...base(1), stage: 'in_progress', runIds: [pendingDelivery] }, base(2),
   { ...base(3), stage: 'blocked', sourceSceneId: 'other-scene' }, ...Array.from({ length: 34 }, (_, index) => ({
-    ...base(index + 4), title: '长任务😀'.repeat(40), goal: '仅需一个问题的简短摘要'.repeat(30),
+    ...base(index + 4), parentId: target.id, title: '长任务😀'.repeat(40), goal: '仅需一个问题的简短摘要'.repeat(30),
     questions: [{ id: `question-${index}`, prompt: '请确认😀当前验收口径' + '内容说明'.repeat(100), status: 'open' }],
   }))];
 
@@ -148,6 +148,9 @@ try {
   assert.deepEqual(brief.latest_run, { id: successful, status: 'done', result_id: successful, executor: 'internal' });
   assert.deepEqual(brief.delivery, { status: 'available', id: successful, run_id: successful, version: 1, plan_version: 1 });
   assert.equal(brief.attention.kind, 'review_delivery');
+  const children = await readPages(targetURL, { view: 'summary', section: 'children' }, 'task.get', { item_id: target.id, section: 'children' });
+  assert.equal(brief.child_count, 34);
+  assert.deepEqual(children.map(row => row.id), items.filter(row => row.parentId === target.id).map(row => row.id));
   assert.doesNotMatch(JSON.stringify(brief), /完整备注|历史失败|验收中文|交付证据/);
   const alias = await call('portal_exec', { command: '@work ' + target.id });
   assert.deepEqual(JSON.parse(alias.result.content[0].text), brief);

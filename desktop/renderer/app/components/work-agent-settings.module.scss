@@ -24,7 +24,11 @@
 }
 
 .inspector h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--font-heading);
+  line-height: 28px;
   overflow-wrap: anywhere;
 }
 
@@ -91,6 +95,14 @@
   font-weight: 550;
 }
 
+.columnLabels {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px var(--space-md) var(--space-sm);
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
 .status {
   color: var(--secondary);
   font-size: var(--font-sm);
@@ -131,8 +143,71 @@
   overflow-wrap: anywhere;
 }
 
-.action {
-  justify-self: start;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.runtime {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--font-sm);
+
+  > div {
+    display: grid;
+    grid-template-columns: 6em minmax(0, 1fr);
+    gap: 8px;
+  }
+  dt {
+    color: var(--secondary);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.guide {
+  min-width: 0;
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--line);
+
+  > summary {
+    cursor: pointer;
+  }
+  > :not(summary) {
+    margin-block-start: var(--space-md);
+  }
+  a {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--text);
+  }
+}
+
+.command {
+  display: grid;
+  gap: 8px;
+  padding: var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+
+  code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text);
+  }
+  button {
+    justify-self: start;
+  }
 }
 
 @container (min-width: 560px) {

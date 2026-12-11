@@ -1,7 +1,7 @@
 import type { PluginWorkRequestGrant } from '../../shared/plugins';
 import { workGoalId, workItemId, workResultId, workSessionId } from '../../shared/work-location';
 
-const taskFields = ['title', 'description', 'projectId', 'executor', 'priority', 'labels', 'dueDate', 'parentId', 'goal', 'specification', 'acceptanceCriteria'];
+const taskFields = ['title', 'description', 'projectId', 'goalIds', 'executor', 'priority', 'labels', 'dueDate', 'parentId', 'goal', 'specification', 'acceptanceCriteria'];
 const goalFields = ['title', 'outcome', 'acceptanceCriteria', 'status'];
 type Operation = {
   capability: 'work.read' | 'work.write' | 'work.execute' | 'work.import';
@@ -26,12 +26,13 @@ export const pluginWorkOperations: Record<string, Operation> = {
   'work.sessions.get': { capability: 'work.read', method: 'GET', path: '/api/subagent/tasks/:id', id: workSessionId },
   'work.imports.list': { capability: 'work.import', method: 'GET', path: '/api/work/imports' },
   'work.imports.change': { capability: 'work.import', method: 'PATCH', path: '/api/work/imports', fields: ['add', 'remove'] },
-  'work.goals.create': { capability: 'work.write', method: 'POST', path: '/api/work/goals', fields: goalFields },
+  'work.goals.create': { capability: 'work.write', method: 'POST', path: '/api/work/goals', fields: [...goalFields, 'request_id'] },
   'work.goals.update': { capability: 'work.write', method: 'PATCH', path: '/api/work/goals/:id', id: workGoalId, fields: [...goalFields, 'expectedVersion'] },
   'work.projects.linkGoal': { capability: 'work.write', method: 'PATCH', path: '/api/subagent/projects/:id', id: /^[A-Za-z0-9_-]{1,160}$/, fields: ['goalId', 'expectedGoalId'] },
-  'work.items.create': { capability: 'work.write', method: 'POST', path: '/api/work/items', fields: taskFields },
+  'work.items.create': { capability: 'work.write', method: 'POST', path: '/api/work/items', fields: [...taskFields, 'request_id'] },
   'work.items.update': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id', id: workItemId, fields: [...taskFields, 'expectedVersion'] },
-  'work.deliveries.accept': { capability: 'work.write', method: 'POST', path: '/api/work/items/:id/acceptance', id: workItemId, fields: ['resultId', 'expectedVersion'] },
+  'work.items.linkGoal': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id/goals', id: workItemId, fields: ['goalId', 'add'] },
+  'work.deliveries.accept': { capability: 'work.write', method: 'POST', path: '/api/work/items/:id/acceptance', id: workItemId, fields: ['resultId', 'expectedVersion', 'deliveryPlanVersion'] },
   'work.runs.start': { capability: 'work.execute', method: 'POST', path: '/api/work/items/:id/runs', id: workItemId, fields: ['request_id', 'executor', 'instruction'], scene: true },
   'work.runs.status': { capability: 'work.read', method: 'GET', path: '/api/work/items/:id/dispatch', id: workItemId },
   'work.automation.setWakeup': { capability: 'work.execute', method: 'POST', path: '/api/work/items/:id/automation', id: workItemId, fields: ['wakeup'], scene: true },

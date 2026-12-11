@@ -15,6 +15,7 @@ import { UpdateProgress } from "./update-progress";
 import { PortalStatus, portalStatus, portalDisplayName } from '../../portal/status';
 import { GettingStarted } from './getting-started';
 import { SceneCreationForm } from './scene-creation-form';
+import { TOWN_ORIGIN } from '../../../shared/town-client';
 import styles from './topbar.module.scss';
 export function Topbar({ model }: { model: AppModel }) {
   const app = useModel(model);
@@ -235,8 +236,12 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                 <Icon name="menu-update" className="options-icon" /><span>{updateActivity?.phase === "ready" ? "安装更新"
                   : updateActivity ? updateActivity.phase === "installing" ? "正在安装…" : "正在下载更新…"
                   : checkingUpdate ? "正在检查更新…"
-                  : app.update?.phase === "available" ? "下载更新" : "手动检查更新"}</span>
+                  : app.update?.phase === "available" ? "下载更新" : "检查更新"}</span>
                 {app.update?.phase === "available" && <small>v{app.update.latestVersion}</small>}
+              </button>
+              <button type="button" id="open-changelog"
+                onClick={() => void app.run(() => app.api.openBrowser(`${TOWN_ORIGIN}/changelog?group=desktop`))}>
+                <Icon name="external-link" className="options-icon" /><span>查看更新日志</span>
               </button>
               <button
                 id="collect-logs"
@@ -250,12 +255,6 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
                   onClick={() => void app.homeAction('logout')}>
                   <Icon name="menu-sign-out" className="options-icon" /><span>退出登录</span>
                 </button>}
-              <button
-                id="quit-client"
-                onClick={() => void app.run(() => app.api.quit())}
-              >
-                <Icon name="menu-exit" className="options-icon" /><span>退出客户端</span>
-              </button>
               <span id="client-version" aria-label="当前客户端版本">
                 {app.update?.currentVersion ? `v${app.update.currentVersion}` : "正在读取版本…"}
               </span>

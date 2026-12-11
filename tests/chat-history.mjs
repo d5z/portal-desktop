@@ -144,14 +144,14 @@ try {
   assert.equal(initial.messages.some(m => m.scene_meta), false);
   // Switching views uses one all-scene cache/cursor and preserves the draft while rendering pages on demand.
   await open('&name=Willow&scene_id=loom-Willow&scene_label=Loom');
-  assert.equal(await page.getByRole('checkbox', { name: '显示全部场景上下文', exact: true }).isChecked(), false);
+  assert.equal(await page.getByRole('checkbox', { name: '显示全部对话上下文', exact: true }).isChecked(), false);
   await revealAll(67);
   assert.equal(await page.getByText('历史 3', { exact: true }).count(), 0);
   await page.locator('#input').fill('切换时保留草稿');
   await page.locator('#messages').evaluate(el => { el.scrollTop = 120; });
   await page.waitForFunction(() => document.querySelector('#messages').scrollTop === 120);
   const queryCount = queries.length;
-  await page.getByRole('checkbox', { name: '显示全部场景上下文', exact: true }).check();
+  await page.getByRole('checkbox', { name: '显示全部对话上下文', exact: true }).check();
   await revealAll(102);
   assert.equal(await page.getByText('历史 3', { exact: true }).count(), 1);
   assert.ok(await page.locator('.message-scene').getByText('town-mail', { exact: true }).count());
@@ -173,7 +173,7 @@ try {
   await otherSceneBubble.focus();
   await page.mouse.move(0, 0);
   assert.equal(await otherSceneLabel.evaluate(label => getComputedStyle(label).opacity), '1');
-  await page.getByRole('checkbox', { name: '显示全部场景上下文', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: '显示全部对话上下文', exact: true }).uncheck();
   await revealAll(67);
   assert.ok(queries.slice(queryCount).every(after => after === '102'), 'Scope refreshes retain the global history cursor');
   assert.equal((await cached()).messages.length, 102);

@@ -140,12 +140,12 @@ export class ChatProxy {
     catch { return new Response('Not found', { status: 404 }); }
     const isChatSend = request.method === 'POST' && new URL(request.url).pathname === '/api/chat/stream';
     if (isChatSend && !scene) {
-      return Response.json({ error: '客户端场景不可用，暂时无法发送消息。请检查启动提示并重启客户端。' }, { status: 409 });
+      return Response.json({ error: '客户端对话不可用，暂时无法发送消息。请检查启动提示并重启客户端。' }, { status: 409 });
     }
     const expectedScene = request.headers.get('X-Portal-Scene-Id');
     if (isChatSend && expectedScene && expectedScene !== scene?.scene_id) scene = this.resolveScene?.(expectedScene);
     if (isChatSend && expectedScene && expectedScene !== scene?.scene_id)
-      return Response.json({ error: '场景已切换，请在原场景中重试。' }, { status: 409 });
+      return Response.json({ error: '对话已切换，请在原对话中重试。' }, { status: 409 });
     const controller = new AbortController();
     this.requests.add(controller);
     const abort = () => controller.abort();

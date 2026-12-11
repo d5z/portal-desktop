@@ -5,7 +5,7 @@ import { SceneQueueStore } from "./scene-queue";
 import type { SavedSceneSend } from "./scene-queue";
 import { inCurrentScene, messageScene, stripSceneTransition, withSceneTransition, type HistoryScope, type MessageScene } from "../models/scenes";
 import type { ChatRuntime, ChatState, RuntimeOptions, Message } from "../models/chat";
-import { workLaunchSession } from '../models/scheduling';
+import { workLaunchSession } from '../../../shared/work-view';
 
 /** One Being coordinator; scene-local state is not a separate agent or breath. */
 export function createSceneRuntime(state: ChatState, options: RuntimeOptions, createRuntime: any): ChatRuntime {

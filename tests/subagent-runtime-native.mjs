@@ -7,14 +7,14 @@ import {WebSocketServer} from 'ws';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {constants} from 'node:fs';
-import {cp,mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {cp,mkdtemp,mkdir,readFile,realpath,writeFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parse,stringify} from 'smol-toml';
 import {build} from 'esbuild';
 import {createRequire} from 'node:module';
-const root=await mkdtemp(path.join(os.tmpdir(),'subagent-native-'));
+const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'subagent-native-')));
 const modelModule=path.join(root,'model-settings.cjs');
 await build({entryPoints:['desktop/main/portal/subagent-setup.ts'],bundle:true,platform:'node',format:'cjs',outfile:modelModule});
 const {saveSubagentPreferences,syncSubagentModel}=createRequire(import.meta.url)(modelModule);
@@ -25,6 +25,28 @@ await build({
  define:{PORTAL_DESKTOP_HOME_DEV:'true'},bundle:true,platform:'node',format:'cjs',outfile:webModule,
 });
 const {HomeClient,HomeWebTools}=createRequire(import.meta.url)(webModule);
+const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
+let workNetwork, openWorkNetwork;
+if (defaultWorkDirectoryOnly) {
+ const workModule=path.join(root,'work-network.cjs');
+ await build({stdin:{contents:`export { WorkNetwork } from './desktop/main/portal/work-network';
+ export { publicSceneTasks } from './desktop/main/portal/subagent-tasks';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:workModule});
+ const {WorkNetwork,publicSceneTasks}=createRequire(import.meta.url)(workModule);
+ openWorkNetwork=()=>{
+  const endpoint='fixture';
+  const scene='subagent-test-scene';
+  const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:root,endpoint,pid:child.pid}));
+  network.sceneIds=()=>[scene];
+  network.readTasks=async()=>({endpoint,subagentReady:true,tasks:publicSceneTasks(
+   JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8').catch(error=>{
+    if(error.code==='ENOENT')return '{"tasks":[]}';throw error;
+   })),new Set([scene]))});
+  network.readDetails=async(_endpoint,ids)=>Promise.all(ids.map(async taskId=>({
+   taskId,steps:[{kind:'message',output:await readFinal(taskId,12000)}],
+  })));
+  return network;
+ };
+}
 const workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
@@ -36,6 +58,7 @@ const sharedRuntime=path.join(root,'portal-runtimes',runtimeManifest.id);
 await mkdir(path.dirname(sharedRuntime),{recursive:true});
 await cp(sourceRuntime,sharedRuntime,{recursive:true,verbatimSymlinks:true,mode:constants.COPYFILE_FICLONE});
 let child,relay,seq=0,diagnostics='',generation=0,webToolsAvailable=false,denyWebExchange=false,inheritModel=true,permissionMode;
+let releaseWorkDirectory, workDirectoryGate;
 let exchangeGate, webCatalogReads=0, longReads=0, releaseLive, interruptedModelClosed=false;
 let releaseStressStream, approvalDisconnected=false;
 const capacityCases=['capacityAlpha','capacityBeta','capacityGamma'];
@@ -55,6 +78,10 @@ const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' i
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
 const steps={
+ workDirectoryA:[['portal_file_write',{path:'report.txt',content:'Independent work A'}]],
+ workDirectoryB:[['portal_file_write',{path:'report.txt',content:'Independent work B'}]],
+ workDirectoryProject:[['portal_file_write',{path:'report.txt',content:'Work in a project without a folder'}]],
+ workDirectoryRework:[['portal_file_write',{path:'revised.txt',content:'Revised in the original directory'}]],
  fileTools:[
   ['portal_file_write',{path:'sample.txt',content:sampleText}],
   ['portal_file_list',{}],
@@ -76,6 +103,7 @@ const steps={
  output:[['portal_exec',script(`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`)]],
  // An explicit CMD exit preserves the missing command's errorlevel (9009).
  commandFailure:[['portal_exec',{command:windows?'portal-test-missing-executable & exit /b':'portal-test-missing-executable'}]],
+ modelTool:[['portal_exec',script(`node -e ${quote('setTimeout(() => console.log("tool finished"), 2500)')}`,{timeout_secs:10})]],
  parallelA:[['portal_file_write',{path:'a.txt',content:'A'}]],
  parallelB:[['portal_file_write',{path:'b.txt',content:'B'}]],
  approvalPeer:[['portal_file_read',{path:'edit.txt'}]],
@@ -138,6 +166,11 @@ const server=createServer(async(req,res)=>{
  req.setEncoding('utf8');
  if(req.url==='/command'){
   assert.equal(req.headers.authorization,'Bearer test-approval');let t='';for await(const b of req)t+=b;const d=JSON.parse(t);res.setHeader('Content-Type','application/json');
+  if(defaultWorkDirectoryOnly && d.verb==='work'){
+   try { res.end(JSON.stringify({text:await workNetwork.context(d.args,undefined,d.sceneId)})); }
+   catch(error){res.end(JSON.stringify({error:error.message}));}
+   return;
+  }
   if(d.verb==='home-web'){
    assert.ok([null,'subagent-test-scene','isolated-scene'].includes(d.sceneId));
    const args=JSON.parse(d.args);webRequests.push(args);
@@ -158,6 +191,7 @@ const server=createServer(async(req,res)=>{
   const name=JSON.stringify(d.messages[promptIndex]?.content||'').match(/CASE:([A-Za-z]+)/)?.[1]||'unknown';
   const currentMessages=d.messages.slice(promptIndex+1);
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
+  if(name==='workDirectoryA' && workDirectoryGate) await workDirectoryGate;
   requests.push({case:name,mode:permissionMode,model:d.model,tools:d.tools?.map(t=>t.function.name),authorized:req.headers.authorization==='Bearer fixture-model-key'});
   if(name==='readImage' && currentMessages.some(message=>message.role==='tool')){
    assert.match(text,/original 2200x22, displayed at 2000x20/);
@@ -405,6 +439,18 @@ const server=createServer(async(req,res)=>{
   if(name==='webReadResume'&&index===1)assert.equal(JSON.parse(results[0].content).url,longUrl);
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   const chunk=(delta,finish=null)=>res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[{index:0,delta,finish_reason:finish}]})+'\n\n');
+  if(name==='modelIdle'){
+   chunk({role:'assistant',content:'Partial output before model stalled'});
+   const keepalive=setInterval(()=>res.write(': keepalive\n\n'),200);
+   res.once('close',()=>clearInterval(keepalive));
+   held.push(res);return;
+  }
+  if(name==='modelProgress'){
+   for(let i=0;i<4;i++){
+    chunk({role:'assistant',reasoning_content:`reasoning ${i}`});
+    await new Promise(resolve=>setTimeout(resolve,650));
+   }
+  }
   if(name==='live'&&livePrompts.length===1){
    chunk({role:'assistant',content:'Drafting the initial answer'});
    await new Promise(resolve=>{releaseLive=resolve;});
@@ -457,7 +503,7 @@ const server=createServer(async(req,res)=>{
    }
    chunk({},'stop');
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
-  else {chunk({role:'assistant',content:name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
+  else {chunk({role:'assistant',content:name.startsWith('workDirectory')?'[交付文件]('+(name==='workDirectoryRework'?'revised.txt':'report.txt')+')':name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
   res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
   res.end('data: [DONE]\n\n');return;
  }
@@ -505,6 +551,70 @@ async function readFinal(taskId,limit,callbackStatus){
   assert.ok(page.next_offset>offset);
   offset=page.next_offset;
  }
+}
+async function runDefaultWorkDirectoryCases() {
+ workNetwork=openWorkNetwork();
+ const scene_id='subagent-test-scene';
+ const post=async(resource,body)=>{
+  const response=await workNetwork.handle(new Request('beings://desktop/api/'+resource,{
+   method:'POST',headers:{'X-Being-Endpoint':'fixture','Content-Type':'application/json'},body:JSON.stringify(body),
+  }));
+  const text=await response.text();
+  assert(response.ok,text);
+  return JSON.parse(text);
+ };
+ const project=await post('subagent/projects',{name:'无目录项目'});
+ const [itemA,itemB,grouped]=await Promise.all([
+  post('work/items',{title:'CASE:workDirectoryA'}),post('work/items',{title:'CASE:workDirectoryB'}),
+  post('work/items',{title:'CASE:workDirectoryProject',projectId:project.id}),
+ ]);
+ const runA={item_id:itemA.id,scene_id,executor:'internal',request_id:'first'};
+ const dispatch=await post('work/items/'+itemA.id+'/dispatch',{scene_id,before:''});
+ workDirectoryGate=new Promise(resolve=>{releaseWorkDirectory=resolve;});
+ const [runAReceipt,runBReceipt,groupedReceipt]=await Promise.all([
+  workNetwork.context('run '+JSON.stringify({...runA,request_id:undefined,dispatch_id:dispatch.id}),undefined,scene_id).then(JSON.parse),
+  post('work/items/'+itemB.id+'/runs',{scene_id,executor:'internal',request_id:'first'}),
+  post('work/items/'+grouped.id+'/runs',{scene_id,executor:'internal',request_id:'first'}),
+ ]);
+ assert.match(runAReceipt.task_id,/^sub_/);
+ workNetwork=openWorkNetwork();
+ try {
+  const live=await workNetwork.snapshot();
+  assert.equal(live.tasks.find(task=>task.id===runAReceipt.task_id)?.status,'running');
+  assert.deepEqual(live.items.find(item=>item.id===itemA.id).runIds,[runAReceipt.task_id]);
+ } finally { releaseWorkDirectory(); }
+ const receipts=[runAReceipt,runBReceipt,groupedReceipt];
+ const results=await Promise.all(receipts.map(task=>finish(task)));
+ assert.deepEqual(results.map(task=>task.status),['done','done','done']);
+ await workNetwork.collectResults();
+ const snapshot=await workNetwork.snapshot();
+ const [first,second,third]=receipts.map(run=>snapshot.tasks.find(task=>task.id===run.task_id));
+ assert.notEqual(first.workdir,second.workdir);
+ assert.deepEqual(snapshot.projects,[project]);
+ assert.deepEqual(snapshot.items.map(item=>[item.id,item.runIds[0]]).sort(),
+  [[itemA.id,first.id],[itemB.id,second.id],[grouped.id,third.id]].sort());
+ for (const [task,content] of [[first,'Independent work A'],[second,'Independent work B'],[third,'Work in a project without a folder']]){
+  const result=snapshot.results.entries.find(entry=>entry.taskId===task.id);
+  assert.equal(result.files[0].source,path.join(task.workdir,'report.txt'));
+  const download=await workNetwork.handle(new Request('beings://desktop/api/work/results/'+result.id+'/files/0',{
+   headers:{'X-Being-Endpoint':'fixture'},
+  }));
+  assert.equal(download.status,200);
+  assert.equal(await readFile((await download.json()).path,'utf8'),content);
+  const copy=await post('work/items/'+result.workItemId+'/file-copy',{resultId:result.id,source:result.files[0].source});
+  assert.equal(path.dirname(copy.path),task.workdir);
+  assert.equal(await readFile(copy.path,'utf8'),content);
+ }
+ const follow=await post('subagent/tasks/'+first.id+'/messages',{message:'CASE:workDirectoryRework'});
+ assert.equal((await finish(follow)).status,'done');
+ assert.equal(await readFile(path.join(first.workdir,'revised.txt'),'utf8'),'Revised in the original directory');
+ const session=await post('subagent/tasks',{brief:'CASE:workDirectoryB',scene_id});
+ assert.equal((await finish(session)).status,'done');
+ const standalone=(await workNetwork.snapshot()).tasks.find(task=>task.id===session.task_id);
+ assert.notEqual(standalone.workdir,first.workdir);
+ assert.equal(standalone.projectId,undefined);
+ console.log('PASS work-default-directory (real Portal + Pi; local model fixture)');
+ report.cases.push({name:'work-default-directory',status:'done'});
 }
 async function runBudgetCases() {
  await run('auth','failed');
@@ -587,7 +697,9 @@ try{
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
- if (budgetOnly) {
+ if (defaultWorkDirectoryOnly) {
+ await runDefaultWorkDirectoryCases();
+ } else if (budgetOnly) {
  await runBudgetCases();
  } else {
  await writeFile(path.join(workspace,'wide.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAACJgAAAAWCAAAAACj0OsQAAAARklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACALwO9JgABY68n0AAAAABJRU5ErkJggg==','base64'));
@@ -981,6 +1093,24 @@ try{
  await start('read-only');await runWebCases();
  const legacyConfig=parse(await readFile(configFile,'utf8'));legacyConfig.subagent.inherit_model=false;await writeFile(configFile,stringify(legacyConfig));
  await start('full-access');await runWebCases();
+ }
+ const lifetimeConfig=parse(await readFile(configFile,'utf8'));
+ lifetimeConfig.subagent.model_idle_timeout_secs=2;
+ await writeFile(configFile,stringify(lifetimeConfig));
+ await start();
+ const idle=await call('portal_subagent_spawn',{brief:'CASE:modelIdle'});
+ assert.equal(idle.budget.timeout_secs,0);
+ const idleResult=await finish(idle,10000);
+ assert.equal(idleResult.status,'failed');
+ assert.match(idleResult.error,/model made no progress for 2 seconds/);
+ assert.match(idleResult.result_head,/Partial output before model stalled/);
+ assert.equal((await until(()=>callbacks.find(item=>item.task_id===idle.task_id))).result.status,'failed');
+ report.cases.push({name:'model-idle-ignores-keepalive',status:'failed'});console.log('PASS model idle ignores keepalive');
+ for(const name of ['modelProgress','modelTool']){
+  const task=await call('portal_subagent_spawn',{brief:`CASE:${name}`});
+  assert.equal(task.budget.timeout_secs,0);
+  assert.equal((await finish(task,10000)).result_head,`CASE_DONE:${name}`);
+  report.cases.push({name,status:'done'});console.log('PASS',name);
  }
  assert(requests.every(r=>r.authorized));assert(requests.every(r=>r.model!=='must-be-ignored'));
  assert(requests.every(r=>!r.tools?.includes('bash')),'All tasks must use Portal tools, including full access');

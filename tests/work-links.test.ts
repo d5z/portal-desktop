@@ -51,6 +51,8 @@ describe('Work conversation references', () => {
     expect(placeFromURL(`beings://work/${ids[1]}#result=${encodeURIComponent(resultId)}`))
       .toEqual({ view: 'work', id: ids[1], resultId });
     expect(placeFromURL(`beings://work/${ids[1]}#result=..%2Fother`)).toBeNull();
+    expect(placeFromURL(`beings://work/${id}#result=${encodeURIComponent(resultId)}`)).toEqual({ view: 'work', id, resultId });
+    expect(validPlaceTarget({ view: 'work', id, resultId: '../other' })).toBe(false);
   });
   it('opens a native Work goal from a Being conversation link', () => {
     const id = 'goal_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279';

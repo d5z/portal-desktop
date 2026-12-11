@@ -95,6 +95,7 @@ export interface ActivityEntry {
   artifactPath?: string;
   workspaceFile?: import('../../../shared/connector-resources').ConnectorImportReceipt;
   connectorAction?: import('../../../shared/chat-connectors').ChatConnectorAction;
+  connectorActions?: import('../../../shared/chat-connectors').ChatConnectorAction[];
   workspaceError?: string;
   done?: boolean;
   error?: boolean;
@@ -191,7 +192,7 @@ export class ChatState extends Store {
     const selected = this.uiSnapshotStore.record(scene, text, active);
     if (selected !== undefined) this.intelligentUISnapshots[scene] = selected;
   }
-  workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null };
+  workSplits?: { sceneId: string; progress: import('../../../shared/work-split').WorkSceneProgress | null; unavailable?: boolean };
   visibleWorkCommand = '';
   workPluginActive = false;
   intelligentUIEnabled = readIntelligentUIPreference();

@@ -1,11 +1,22 @@
-import { workExecutors, workPromptImages } from '../../../shared/work-executors';
+import { workAgentRequest, WorkSessionStartError, workSessionTransport } from '../../../shared/work-executors';
+import { townDisplayName, validTownIdentity } from '../../../shared/town-identity';
 import type { DesktopAPI, SceneTask, WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection, SubagentTaskDetail } from '../../../shared/types';
 import { Store } from '../../shared/models/store';
-import { workReviewExecution, WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkStage } from '../../../shared/work';
+import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkAssignee, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkOrderGroup, type WorkModelSelection, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work';
 import { checkWorkFiles } from '../../../shared/work-attachments';
 import { workThreads } from '../../../shared/work-view';
+import { defaultTaskView, readSavedTaskViews, type SavedTaskView, type TaskDisplay, type TaskViewState, type WorkTaskLayout } from './work-task-view';
 
 export { workSessionStages, workTaskList, workThreads } from '../../../shared/work-view';
+
+export async function readWorkContacts(signal: AbortSignal): Promise<WorkAssignee[]> {
+  const response = await fetch('beings://desktop/api/contacts', { signal });
+  if (!response.ok) throw new Error('无法读取通讯录。');
+  const { entries } = await response.json() as { entries?: { town_id?: unknown; display_name?: unknown; display?: unknown }[] };
+  if (!Array.isArray(entries)) throw new Error('通讯录格式错误。');
+  return entries.flatMap(({ town_id, display_name, display }) => validTownIdentity(town_id) && town_id.startsWith('t_')
+    ? [{ townId: town_id, display: townDisplayName(display_name || display, town_id) }] : []);
+}
 
 export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
 export const workActive = (task: SceneTask) => task.status === 'running' || task.status === 'queued';
@@ -28,13 +39,99 @@ export function workTurnRequest(request: string | undefined, item: WorkItem | un
   return boundary >= 0 && request.endsWith(workDeliveryInstruction) ? request.slice(0, boundary) : request;
 }
 
-export type WorkTaskLayout = 'list' | 'board';
+export type SessionRunTarget = { sessionId: string; taskId: string; turnId?: string };
+export type WorkAuxiliaryView = 'sessions' | 'results' | 'artifacts';
+export type { WorkTaskLayout } from './work-task-view';
+type WorkViewState = Pick<WorkModel, 'panel' | 'goalId' | 'projectId' | 'itemId' | 'selectedId' | 'resultTurnId' |
+  'query' | 'filter' | 'attentionStage' | 'creating' | 'itemEditor' | 'activeSavedTaskView' | 'deliveryResultId' | 'projectOverview' | 'sessionItemScope'>;
+export type WorkAncestor = { kind: 'goal' | 'project' | 'task'; id: string; title: string };
+export type TaskTextField = 'title' | 'description';
+type TaskTextDraft = { value: string; original: string; version: number; editing: boolean };
+export type TaskRequirementsDraft = { version: number; goal: string; specification: string; acceptanceCriteria: string[] };
+export type TaskDetailSection = 'task-workflow' | 'task-activity' | 'task-versions';
+type WorkAutomationDraft = { requireHumanAcceptance?: boolean; executor: string; instruction: string; trigger: WorkWakeupTrigger['kind']; dependency: string; at: string };
+
+const emptyArtifactFilters = { query: '', task: '', project: '', session: '', extension: '', days: 0 };
 
 export class WorkModel extends Store {
-  private taskLayouts = new Map<string, WorkTaskLayout>();
-  get taskLayout() { return this.taskLayouts.get(this.panel === 'goals' ? this.goalId : this.projectId) || 'list'; }
+  artifactFilters = emptyArtifactFilters;
+  private projectArtifactFilters = new Map<string, typeof emptyArtifactFilters>();
+  getArtifactFilters(projectId?: string) {
+    return projectId ? this.projectArtifactFilters.get(projectId) ?? emptyArtifactFilters : this.artifactFilters;
+  }
+  setArtifactFilters(changes?: Partial<typeof emptyArtifactFilters>, projectId?: string) {
+    const next = changes ? { ...this.getArtifactFilters(projectId), ...changes } : emptyArtifactFilters;
+    if (projectId) this.projectArtifactFilters.set(projectId, next);
+    else this.artifactFilters = next;
+    this.changed();
+  }
+  private taskViews = new Map<string, TaskViewState>();
+  savedTaskViews: SavedTaskView[] = [];
+  activeSavedTaskView = '';
+  pinnedViews: WorkAuxiliaryView[] = [];
+  private get pinnedViewsKey() { return 'beings:work-pinned-views:' + this.endpoint; }
+  togglePinnedView(view: WorkAuxiliaryView) {
+    const next = this.pinnedViews.includes(view) ? this.pinnedViews.filter(pin => pin !== view) : [...this.pinnedViews, view];
+    globalThis.localStorage?.setItem(this.pinnedViewsKey, JSON.stringify(next));
+    this.pinnedViews = next;
+    this.changed();
+  }
+  private get savedTaskViewsKey() { return 'beings:work-task-view-settings:' + this.endpoint; }
+  private get taskViewKey() {
+    return this.panel === 'goals' ? 'goal:' + this.goalId : JSON.stringify(['tasks', this.projectId, this.activeSavedTaskView]);
+  }
+  get savedTaskView() { return this.savedTaskViews.find(view => view.name === this.activeSavedTaskView); }
+  get taskView() { return this.taskViews.get(this.taskViewKey) || defaultTaskView; }
+  get taskLayout() { return this.taskView.display.layout; }
+  setTaskView(changes: Partial<TaskViewState>) {
+    this.taskViews.set(this.taskViewKey, { ...this.taskView, ...changes });
+    this.changed();
+  }
+  setTaskDisplay(changes: Partial<TaskDisplay>) {
+    this.setTaskView({ display: { ...this.taskView.display, ...changes } });
+  }
   setTaskLayout(layout: WorkTaskLayout) {
-    this.taskLayouts.set(this.panel === 'goals' ? this.goalId : this.projectId, layout);
+    this.setTaskDisplay({ layout });
+  }
+  openSavedTaskView(view: SavedTaskView) {
+    if (this.activeSavedTaskView === view.name && this.panel === 'items' && !this.itemId) return;
+    this.rememberView();
+    this.taskViews.set(JSON.stringify(['tasks', view.projectId, view.name]), view.settings);
+    this.showPanel('items', view.projectId, '', '', view.name);
+  }
+  restoreSavedTaskView() {
+    if (this.savedTaskView) this.setTaskView(this.savedTaskView.settings);
+  }
+  saveTaskView(name: string) {
+    const title = name.trim();
+    if (!title || title.length > 60) throw new Error('请输入 1–60 字的视图名称。');
+    if (title !== this.activeSavedTaskView && this.savedTaskViews.some(view => view.name === title))
+      throw new Error('已有同名视图，请换一个名称。');
+    const saved = { name: title, projectId: this.projectId, settings: this.taskView, pinned: this.savedTaskViews.find(row => row.name === title)?.pinned };
+    const next = [...this.savedTaskViews.filter(view => view.name !== title), saved];
+    globalThis.localStorage?.setItem(this.savedTaskViewsKey, JSON.stringify(next));
+    this.savedTaskViews = next;
+    this.activeSavedTaskView = title;
+    this.taskViews.set(this.taskViewKey, saved.settings);
+    this.changed();
+  }
+
+  manageSavedTaskView(name: string, action: 'pin' | 'rename' | 'remove', input = '') {
+    const saved = this.savedTaskViews.find(row => row.name === name);
+    if (!saved) return;
+    const title = input.trim();
+    if (action === 'rename' && (!title || title.length > 60 || this.savedTaskViews.some(row => row !== saved && row.name === title)))
+      throw new Error('请输入 1–60 字且未使用的视图名称。');
+    const next = action === 'remove' ? this.savedTaskViews.filter(row => row !== saved) : this.savedTaskViews.map(row =>
+      row !== saved ? row : action === 'pin' ? { ...saved, pinned: !saved.pinned } : { ...saved, name: title });
+    globalThis.localStorage?.setItem(this.savedTaskViewsKey, JSON.stringify(next));
+    this.savedTaskViews = next;
+    for (const view of this.viewHistory) if (view.activeSavedTaskView === name && action !== 'pin') view.activeSavedTaskView = title;
+    if (this.activeSavedTaskView === name && action !== 'pin') {
+      const current = this.taskView;
+      this.activeSavedTaskView = title;
+      this.taskViews.set(this.taskViewKey, current);
+    }
     this.changed();
   }
 
@@ -46,15 +143,33 @@ export class WorkModel extends Store {
   details: SubagentTaskDetail[] = [];
   selectedId = '';
   resultTurnId = '';
+  deliveryResultId = '';
+  projectOverview = false;
+  sessionItemScope = '';
+  chatSplitPreference?: boolean;
   panel: 'sessions' | 'items' | 'results' | 'goals' | 'artifacts' | 'attention' = 'goals';
   attentionStage: 'all' | 'questions' | 'review' | 'blocked' | 'deferred' = 'all';
   attentionReturnItem = '';
-  private overview: { panel: WorkModel['panel']; projectId: string } = { panel: 'goals', projectId: '' };
+  blockerItemId = '';
+  private viewHistory: WorkViewState[] = [];
+  private readonly viewDisclosures = new Map<string, boolean>();
+  readonly viewScroll = new Map<string, { top: number; left: number }>();
+  readonly historyTurns = new Map<string, number>();
+  readonly goalTaskStages = new Map<string, WorkStage>();
+  readonly taskTextDrafts = new Map<string, { note?: string; link?: string; title?: TaskTextDraft; description?: TaskTextDraft; subtask?: string }>();
+  readonly taskRequirementsDrafts = new Map<string, TaskRequirementsDraft>();
+  readonly answerDrafts = new Map<string, string>();
+  readonly reviewDrafts = new Map<string, WorkCriterionReview>();
+  readonly automationDrafts = new Map<string, WorkAutomationDraft>();
+  earlierResults?: WorkResultPage;
+  expandedResult = '';
   goalId = '';
+  goalList: { filter: 'active' | 'closed' | 'all'; query: string; sort: 'updated' | 'name'; group: boolean } =
+    { filter: 'active', query: '', sort: 'updated', group: false };
+  goalEditor?: { id: string; fields: WorkGoalFields; version?: number };
   itemId = '';
-  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number; draftKey?: string };
+  itemEditor?: { id: string; fields: WorkItemFields; original?: WorkItemFields; expectedVersion?: number; draftKey?: string; originGoal?: string };
   private manualTaskDrafts = new Map<string, WorkItemFields>();
-  taskStage: WorkStage | '' = '';
   filter = 'all';
   query = '';
   projectId = '';
@@ -71,8 +186,14 @@ export class WorkModel extends Store {
   syncError = '';
   submissionIssue?: { id: string; executor: string; title: string; reason: string; taskId?: string; retry?: () => Promise<void> };
   sidebarCollapsed = false;
-  readonly collapsedTaskProjects = new Set<string>();
-  readonly taskStageExpansion = new Map<WorkStage, boolean>();
+  private readonly taskGroupExpansion = new Map<string, boolean>();
+  taskGroupOpen(grouping: string, id: string, fallback: boolean) {
+    return this.taskGroupExpansion.get(JSON.stringify([this.taskViewKey, grouping, id])) ?? fallback;
+  }
+  setTaskGroupOpen(grouping: string, id: string, open: boolean) {
+    this.taskGroupExpansion.set(JSON.stringify([this.taskViewKey, grouping, id]), open);
+    this.changed();
+  }
   importing = false;
   importLoading = false;
   importSaving = false;
@@ -97,7 +218,7 @@ export class WorkModel extends Store {
     return this.executorChoices.some(agent => agent.id === this.executor) ? this.executor : '';
   }
   get currentAgent() { return this.agents.find(agent => agent.id === this.currentExecutor); }
-  get draftProjects() { return this.projects.filter(project => !project.goalId && project.directory); }
+  get draftProjects() { return this.projects.filter(project => !project.goalId); }
   get draftProject() { return this.draftProjects.find(project => project.id === this.newProjectId); }
   get attachmentMode() {
     const capabilities = this.currentAgent?.capabilities;
@@ -134,8 +255,7 @@ export class WorkModel extends Store {
   }
   async connectAgent(id: string) {
     try {
-      const response = await fetch(`beings://desktop/api/work/agents/${id}/connect`, { method: 'POST', headers: { 'X-Being-Endpoint': this.endpoint } });
-      if (!response.ok) throw new Error('连接安装失败，请查看 Network 响应。');
+      await workAgentRequest(this.endpoint, `/${id}/connect`, { method: 'POST' });
       this.connectionNotice = `连接插件已安装，请重启 ${this.agents.find(agent => agent.id === id)?.name || '执行器'}。`; await this.refresh();
     } catch (error) { this.error = (error as Error).message; this.changed(); }
   }
@@ -161,27 +281,114 @@ export class WorkModel extends Store {
     const id = this.selectedId;
     return id ? this.threads.find(thread => thread.id === id || thread.tasks.some(task => task.id === id)) : undefined;
   }
+  get viewKey() {
+    if (this.importing) return 'imports';
+    if (this.creating) return 'new-session';
+    if (this.selectedId) return JSON.stringify(['session', this.selected?.id || this.selectedId, this.resultTurnId]);
+    if (this.itemId) return 'task:' + this.itemId;
+    if (this.panel === 'goals') return JSON.stringify(['goals', this.goalId, this.taskLayout]);
+    if (this.panel === 'items') return JSON.stringify(['items', this.projectId, this.taskLayout, this.activeSavedTaskView, this.projectOverview]);
+    if (this.panel === 'sessions') return JSON.stringify(['sessions', this.projectId, this.sessionItemScope]);
+    if (this.panel === 'artifacts' && this.projectId) return JSON.stringify(['artifacts', this.projectId]);
+    return this.panel;
+  }
+  get canGoBack() {
+    return !!(this.viewHistory.length || this.importing || this.creating || this.itemId || this.selectedId || this.goalId && this.panel === 'goals');
+  }
+  get backToTask() {
+    const previous = this.viewHistory.at(-1);
+    if (!this.selectedId && this.sessionItemScope && previous?.itemId === this.sessionItemScope) return true;
+    return !!(this.selectedId && this.itemId && (!previous || previous.itemId === this.itemId && !previous.selectedId));
+  }
+  collapsible(section: string, defaultOpen = false) {
+    const key = this.viewKey + ':' + section;
+    return {
+      defaultOpen: this.viewDisclosures.get(key) ?? defaultOpen,
+      onOpenChange: (open: boolean) => { this.viewDisclosures.set(key, open); },
+    };
+  }
+  disclosure(section: string) {
+    const key = this.viewKey + ':' + section;
+    return {
+      open: this.viewDisclosures.get(key),
+      onToggle: (event: { currentTarget: HTMLDetailsElement }) => { this.viewDisclosures.set(key, event.currentTarget.open); },
+    };
+  }
+  setTaskDetailSection(section: TaskDetailSection, open = true) {
+    this.viewDisclosures.set(this.viewKey + ':' + section, open);
+    this.changed();
+  }
+  private rememberView() {
+    this.viewHistory.push({
+      panel: this.panel, goalId: this.goalId, projectId: this.projectId, itemId: this.itemId, selectedId: this.selectedId,
+      resultTurnId: this.resultTurnId, query: this.query, filter: this.filter,
+      deliveryResultId: this.deliveryResultId, projectOverview: this.projectOverview, sessionItemScope: this.sessionItemScope,
+      attentionStage: this.attentionStage, creating: this.creating, itemEditor: this.itemEditor, activeSavedTaskView: this.activeSavedTaskView,
+    });
+  }
+  private restoreView(view: WorkViewState, returnItem = '') {
+    Object.assign(this, view);
+    this.importing = false;
+    this.attentionReturnItem = view.panel === 'attention' ? returnItem : '';
+    this.finishNavigation();
+  }
+  private finishNavigation() {
+    this.details = this.selected?.tasks.flatMap(task => this.detailCache.get(task.id)?.detail || []) || [];
+    this.detailLoading = !!this.selected && this.details.length < this.selected.tasks.length;
+    this.error = '';
+    this.changed();
+    void this.loadDetails();
+  }
   configure(endpoint: string) {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.submissionIssue = undefined;
-    this.collapsedTaskProjects.clear();
-    this.taskStageExpansion.clear();
-    this.taskLayouts.clear();
+    this.viewHistory = [];
+    this.viewDisclosures.clear();
+    this.viewScroll.clear();
+    this.historyTurns.clear();
+    this.goalTaskStages.clear();
+    this.taskTextDrafts.clear();
+    this.taskRequirementsDrafts.clear();
+    this.answerDrafts.clear();
+    this.reviewDrafts.clear();
+    this.automationDrafts.clear();
+    this.earlierResults = undefined;
+    this.artifactFilters = emptyArtifactFilters;
+    this.projectArtifactFilters.clear();
+    this.expandedResult = '';
+    this.goalList = { filter: 'active', query: '', sort: 'updated', group: false };
+    this.goalEditor = undefined;
+    this.taskGroupExpansion.clear();
+    this.taskViews.clear();
+    this.activeSavedTaskView = '';
+    this.deliveryResultId = '';
+    this.projectOverview = false;
+    this.sessionItemScope = '';
+    this.chatSplitPreference = undefined;
+    this.stopTarget = undefined;
+    this.savedTaskViews = [];
+    this.pinnedViews = [];
+    try {
+      const legacy = JSON.parse(globalThis.localStorage?.getItem('beings:work-navigation:' + endpoint) || '{}');
+      const pins: unknown = JSON.parse(globalThis.localStorage?.getItem(this.pinnedViewsKey) || 'null') ?? legacy.pins;
+      if (Array.isArray(pins)) this.pinnedViews = pins.filter(pin => ['sessions', 'results', 'artifacts'].includes(pin));
+      const stored = globalThis.localStorage?.getItem(this.savedTaskViewsKey)
+        ?? globalThis.localStorage?.getItem('beings:work-views:' + endpoint);
+      this.savedTaskViews = readSavedTaskViews(stored ? JSON.parse(stored) : legacy.views);
+    } catch { /* Local preferences may be unavailable during startup. */ }
     this.manualTaskDrafts.clear();
     try {
       this.manualTaskDrafts = new Map(JSON.parse(globalThis.localStorage?.getItem('beings:work-drafts:' + endpoint) || '[]'));
     } catch { /* Local preferences may be unavailable during startup. */ }
-    this.taskStage = '';
     this.attentionStage = 'all';
-    this.attentionReturnItem = '';
+    this.attentionReturnItem = ''; this.blockerItemId = '';
     this.requestRevision++; this.selectionRevision++;
     this.pendingTask = undefined; this.syncError = '';
     this.detailCache.clear(); this.detailRequests.clear();
     this.importing = false; this.importLoading = false; this.importSaving = false; this.importError = ''; this.importCatalog = undefined;
     this.snapshot = undefined; this.details = []; this.selectedId = ''; this.drafts = {}; this.attachmentDrafts = {}; this.error = ''; this.sending = false;
     this.panel = 'goals'; this.itemId = ''; this.goalId = ''; this.itemEditor = undefined;
-    this.overview = { panel: 'goals', projectId: '' };
     this.filter = 'all'; this.query = ''; this.projectId = ''; this.loading = false; this.refreshingSession = false; this.detailLoading = false;
     this.creating = false; this.newProjectId = ''; this.newDraft = '';
     this.newModel = null;
@@ -194,9 +401,9 @@ export class WorkModel extends Store {
         ...(fresh ? { 'Cache-Control': 'no-cache' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!response.ok && resource === 'tasks' && body) {
+    if (!response.ok && resource === 'tasks') {
       const message = `事项请求失败（${response.status}）：${await workFailureReason(response)}`;
-      if ([401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
+      if (body && [401, 402, 403, 404, 429].includes(response.status)) throw new WorkSubmissionRejected(message);
       throw new Error(message);
     }
     if (!response.ok) throw new Error(resource === 'projects' ? `项目目录添加失败（${response.status}），请确认目录存在并可访问。` : `事项请求失败（${response.status}），请检查执行器连接或在 Network 查看详情。`);
@@ -210,6 +417,14 @@ export class WorkModel extends Store {
       if (endpoint === this.endpoint) this.importCatalog = catalog;
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importLoading = false; this.changed(); } }
+  }
+  async openNativeSession(taskId: string) {
+    const endpoint = this.endpoint;
+    const { openInWork, detail } = await this.workRequest<{ openInWork?: boolean; detail?: SubagentTaskDetail }>(`sessions/${encodeURIComponent(taskId)}/open`, 'POST');
+    if (!openInWork || endpoint !== this.endpoint) return;
+    const task = this.snapshot?.tasks.find(row => row.id === taskId);
+    if (task && detail) this.detailCache.set(taskId, { signature: JSON.stringify(task), detail });
+    this.select(taskId);
   }
   async saveImports(selection: WorkImportSelection) {
     const endpoint = this.endpoint;
@@ -235,18 +450,72 @@ export class WorkModel extends Store {
     } catch (error) { if (endpoint === this.endpoint) this.importError = (error as Error).message; }
     finally { if (endpoint === this.endpoint) { this.importSaving = false; this.changed(); } }
   }
-  selectProject(id: string) { this.taskStage = ''; this.projectId = id; this.filter = 'all'; this.query = ''; this.select(''); }
-  openGoals(id = '') {
-    this.projectId = ''; this.filter = 'all'; this.query = '';
-    this.goalId = id;
-    this.openPanel('goals');
+  selectProject(id: string, remember = true) {
+    if (id && this.panel === 'items' && this.projectId === id && !this.projectOverview && !this.itemId && !this.selectedId && !this.importing && !this.activeSavedTaskView) return;
+    if (remember && id && !this.importing) this.rememberView();
+    else if (remember && !id) this.viewHistory = [];
+    this.showPanel('items', id);
   }
-  async saveGoal(id: string, fields: WorkGoalFields, expectedVersion?: number) {
+  openProject(id: string) {
+    if (this.panel === 'items' && this.projectOverview && this.projectId === id && !this.itemId && !this.importing) return;
+    this.rememberView();
+    this.showPanel('items', id, '', '', '', true);
+  }
+  openProjectPanel(panel: 'sessions' | 'artifacts', projectId: string) {
+    if (this.panel === panel && this.projectId === projectId && !this.sessionItemScope && !this.itemId && !this.selectedId && !this.creating && !this.importing) return;
+    this.rememberView();
+    this.showPanel(panel, projectId);
+  }
+  openDelivery(itemId: string, resultId: string) {
+    if (this.itemId !== itemId || this.selectedId || this.deliveryResultId !== resultId) this.rememberView();
+    this.select(itemId, '', false);
+    this.deliveryResultId = resultId;
+    this.changed();
+  }
+  openTaskSessions(item: WorkItem) {
+    this.rememberView();
+    this.showPanel('sessions', item.projectId);
+    this.sessionItemScope = item.id;
+    this.changed();
+  }
+  openGoals(id = '') {
+    if (this.panel === 'goals' && this.goalId === id && !this.importing) return;
+    if (id && !this.importing) this.rememberView();
+    else if (!id) this.viewHistory = [];
+    this.showPanel('goals', '', id);
+  }
+  openAncestor({ kind, id }: WorkAncestor) {
+    for (let index = this.viewHistory.length - 1; index >= 0; index--) {
+      const view = this.viewHistory[index];
+      const matches = kind === 'goal' ? view.panel === 'goals' && view.goalId === id :
+        kind === 'project' ? view.panel === 'items' && !view.itemId && view.projectId === id :
+        view.itemId === id && !view.selectedId;
+      if (matches) {
+        this.viewHistory.length = index;
+        this.restoreView(view);
+        return;
+      }
+    }
+    if (kind === 'goal') this.showPanel('goals', '', id);
+    else if (kind === 'project') this.showPanel('items', id);
+    else this.select(id, '', false);
+  }
+  editGoal(goal: WorkGoal) {
+    this.goalEditor = { id: goal.id, version: goal.version, fields: {
+      title: goal.title, outcome: goal.outcome, acceptanceCriteria: goal.acceptanceCriteria, status: goal.status,
+    } };
+    this.changed();
+  }
+  createGoal() {
+    this.goalEditor = { id: '', fields: { title: '', outcome: '', acceptanceCriteria: [], status: 'active' } };
+    this.changed();
+  }
+  async saveGoal(id: string, fields: Partial<WorkGoalFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
-    const goal = await this.workRequest<WorkGoal>(id ? `goals/${id}` : 'goals', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
+    const goal = await this.workRequest<WorkGoal>(id ? 'goals/' + id : 'goals', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint !== this.endpoint) return;
     await this.refresh();
-    if (endpoint === this.endpoint && this.panel === 'goals') this.openGoals(goal.id);
+    if (!id && endpoint === this.endpoint && this.panel === 'goals' && !this.goalId) this.openGoals(goal.id);
   }
   async linkProject(projectId: string, goalId: string, expectedGoalId?: string) {
     const endpoint = this.endpoint;
@@ -281,7 +550,14 @@ export class WorkModel extends Store {
       const snapshot = await this.request<WorkSnapshot>('', undefined, 'tasks', undefined, { fresh: session });
       if (revision !== this.requestRevision || snapshot.endpoint !== this.endpoint) return;
       const previous = this.selected;
-      this.snapshot = snapshot; this.syncError = '';
+      this.snapshot = snapshot;
+      if (this.stopTarget) {
+        const target = this.stopTarget;
+        const run = snapshot.tasks?.find(row => row.id === target.taskId);
+        if (run && (!workActive(run) && run.status !== 'unknown' || target.turnId && run.latestTurnId && !run.latestTurnId.endsWith(':' + target.turnId)))
+          this.stopTarget = undefined;
+      }
+      this.syncError = '';
       if (snapshot.tasks.some(task => task.id === this.pendingTask?.id)) this.pendingTask = undefined;
       const current = this.selected;
       if (current && this.panel === 'sessions') {
@@ -302,10 +578,9 @@ export class WorkModel extends Store {
       if (revision === this.requestRevision || (session && endpoint === this.endpoint)) this.changed();
     }
   }
-  select(id: string, resultTurnId = '') {
+  select(id: string, resultTurnId = '', remember = true) {
     if (id.startsWith('goal_')) { this.openGoals(id); return; }
-    if (id && !this.itemId && !this.selectedId && !this.creating)
-      this.overview = { panel: this.panel, projectId: this.projectId };
+    if (id && remember && (id !== (this.selectedId || this.itemId) || resultTurnId !== this.resultTurnId)) this.rememberView();
     const isItemId = id.startsWith('work_');
     const thread = id && !isItemId ? this.threads.find(row => row.id === id || row.tasks.some(task => task.id === id)) : undefined;
     this.itemId = isItemId ? id : thread ? this.snapshot?.items?.find(item => item.runIds.includes(thread.id))?.id || '' : '';
@@ -313,26 +588,37 @@ export class WorkModel extends Store {
     this.itemEditor = undefined;
     this.importing = false; this.creating = false; this.selectedId = isItemId ? '' : id;
     this.resultTurnId = resultTurnId;
+    this.deliveryResultId = '';
+    this.projectOverview = false;
     if (thread && !this.itemId) this.projectId = thread.tasks[0].projectId || 'unassigned';
-    this.details = this.selected?.tasks.flatMap(task => this.detailCache.get(task.id)?.detail || []) || [];
-    this.detailLoading = !!this.selected && this.details.length < this.selected.tasks.length;
-    this.error = ''; this.changed(); void this.loadDetails();
+    this.finishNavigation();
   }
-  openPanel(panel: WorkModel['panel'], returnItem = '') {
-    if (panel === 'attention') {
-      this.projectId = ''; this.goalId = '';
-      this.attentionReturnItem = returnItem;
-    }
-    this.select('');
+  private showPanel(panel: WorkModel['panel'], projectId = '', goalId = '', returnItem = '', savedTaskView = '', projectOverview = false) {
     this.panel = panel;
-    this.changed();
+    this.projectId = projectId;
+    this.goalId = goalId;
+    this.activeSavedTaskView = savedTaskView;
+    this.projectOverview = projectOverview;
+    this.sessionItemScope = '';
+    this.deliveryResultId = '';
+    this.itemId = this.selectedId = this.resultTurnId = this.query = '';
+    this.filter = 'all';
+    this.itemEditor = undefined;
+    this.importing = this.creating = false;
+    this.attentionReturnItem = panel === 'attention' ? returnItem : '';
+    this.finishNavigation();
+  }
+  openPanel(panel: WorkModel['panel'], returnItem = '', remember = false, projectId = this.projectId) {
+    if (remember) this.rememberView();
+    else this.viewHistory = [];
+    this.showPanel(panel, panel === 'items' || panel === 'sessions' ? projectId : '', '', returnItem);
   }
   back() {
     if (this.importing) { this.importing = false; this.changed(); return; }
-    if (this.panel === 'goals') { this.openGoals(); return; }
-    if (this.selectedId && this.itemId) { this.select(this.itemId); return; }
-    this.projectId = this.overview.projectId;
-    this.openPanel(this.overview.panel, this.itemId);
+    const view = this.viewHistory.pop();
+    if (view) { this.restoreView(view, this.itemId || this.selectedId); return; }
+    if (this.selectedId && this.itemId) { this.select(this.itemId, '', false); return; }
+    this.showPanel(this.panel, this.panel === 'items' || this.panel === 'sessions' ? this.projectId : '');
   }
   async workRequest<T>(path: string, method = 'GET', body?: object, resource: 'work' | 'subagent' = 'work', sceneId?: string): Promise<T> {
     const response = await fetch(`beings://desktop/api/${resource}/${path}`, {
@@ -346,16 +632,52 @@ export class WorkModel extends Store {
     }
     return value;
   }
+  editItemExecution(item: WorkItem) {
+    this.itemEditor = { id: item.id, fields: item, original: item, expectedVersion: item.planHistory?.at(-1)?.version || 1 };
+    this.changed();
+  }
+  editTaskRequirements(item: WorkItem) {
+    if (!this.taskRequirementsDrafts.has(item.id)) this.taskRequirementsDrafts.set(item.id, {
+      version: item.planHistory?.at(-1)?.version || 1, goal: item.goal || '', specification: item.specification || '',
+      acceptanceCriteria: item.acceptanceCriteria || [],
+    });
+    this.changed();
+  }
   async saveItem(id: string, fields: Partial<WorkItemFields>, expectedVersion?: number) {
     const endpoint = this.endpoint;
-    const draftKey = this.itemEditor?.draftKey;
+    const editor = this.itemEditor;
     const item = await this.workRequest<WorkItem>(id ? 'items/' + id : 'items', id ? 'PATCH' : 'POST', { ...fields, expectedVersion });
     if (endpoint === this.endpoint) {
-      if (draftKey) this.storeItemDraft(draftKey);
-      this.itemEditor = undefined;
+      if (editor?.draftKey) this.storeItemDraft(editor.draftKey);
       await this.refresh();
+      if (endpoint === this.endpoint && this.itemEditor === editor) {
+        this.itemEditor = undefined;
+        if (!id && editor?.originGoal) this.openGoals(editor.originGoal);
+        else this.changed();
+      }
     }
     return item;
+  }
+  async updateTaskFields(item: WorkItem, fields: Partial<WorkItemFields>, expectedVersion = item.planHistory?.at(-1)?.version || 1) {
+    if (fields.stage) return this.moveItems([item.id], fields.stage);
+    const endpoint = this.endpoint;
+    await this.workRequest('items/' + item.id, 'PATCH', { ...fields, expectedVersion });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
+  async setTaskAssignee(item: WorkItem, assignee: WorkAssignee | null) {
+    const endpoint = this.endpoint;
+    await this.workRequest('items/' + item.id + '/assignee', 'PATCH', { assignee });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
+  async linkTaskGoal(itemId: string, goalId: string, add: boolean) {
+    const endpoint = this.endpoint;
+    await this.workRequest(`items/${itemId}/goals`, 'PATCH', { goalId, add });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
+  async renameProject(id: string, name: string) {
+    const endpoint = this.endpoint;
+    await this.workRequest('projects/' + id, 'PATCH', { name }, 'subagent');
+    if (endpoint === this.endpoint) await this.refresh();
   }
   async deleteEntry(kind: 'project' | 'goal' | 'item' | 'importedTask', id: string, removeRelated: boolean) {
     const endpoint = this.endpoint;
@@ -373,17 +695,21 @@ export class WorkModel extends Store {
     if (endpoint !== this.endpoint) return;
     if (kind === 'goal' && this.goalId === id && this.panel === 'goals') this.openGoals();
     if (kind === 'project') {
-      if (this.overview.projectId === id) this.overview.projectId = '';
+      for (const view of this.viewHistory) if (view.projectId === id) view.projectId = '';
       if (this.projectId === id || (removeRelated && this.item?.projectId === id)) this.selectProject('');
     }
     if (kind === 'item' && this.itemId === id) this.openPanel('items');
     await this.refresh();
   }
   createItem(defaults: Partial<WorkItemFields> = {}) {
-    if (this.panel !== 'items') this.openPanel('items');
+    const originGoal = this.panel === 'goals' ? this.goalId : '';
+    if (this.panel !== 'items') this.openPanel('items', '', !!originGoal);
     const executor = this.executorChoices.find(agent => agent.id === defaults.executor)?.id || '';
-    const draftKey = JSON.stringify([defaults.projectId ?? this.projectId, defaults.parentId || '', defaults.stage || '']);
-    this.itemEditor = { id: '', draftKey, fields: this.manualTaskDrafts.get(draftKey) ?? {
+    const context = [defaults.projectId ?? this.projectId, defaults.parentId || '', defaults.stage || ''];
+    const draftKey = JSON.stringify(defaults.priority || defaults.dueDate || defaults.labels?.length || defaults.goalIds?.length
+      ? [...context, { priority: defaults.priority, dueDate: defaults.dueDate, labels: defaults.labels, goalIds: defaults.goalIds }]
+      : context);
+    this.itemEditor = { id: '', draftKey, originGoal, fields: this.manualTaskDrafts.get(draftKey) ?? {
       title: '', description: '', projectId: this.project?.id || '', stage: 'todo',
       priority: 'none', labels: [], dueDate: '', parentId: '', ...defaults, executor,
     } };
@@ -400,66 +726,75 @@ export class WorkModel extends Store {
     if (!editor?.draftKey) return;
     this.storeItemDraft(editor.draftKey, editor.fields);
     this.itemEditor = undefined;
-    this.changed();
+    if (editor.originGoal) this.openGoals(editor.originGoal);
+    else this.changed();
   }
-  async acceptDelivery(item: WorkItem, resultId: string) {
+  async acceptDelivery(item: WorkItem, resultId: string, deliveryPlanVersion?: number) {
     const endpoint = this.endpoint;
     await this.workRequest(`items/${item.id}/acceptance`, 'POST', {
-      resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1,
+      resultId, expectedVersion: item.planHistory?.at(-1)?.version || 1, deliveryPlanVersion,
     });
     if (endpoint === this.endpoint) await this.refresh();
   }
   async moveItems(ids: string[], stage: WorkStage) {
-    const item = stage === 'done' && ids.length === 1 ? this.snapshot?.items?.find(row => row.id === ids[0]) : undefined;
-    const latest = workReviewExecution(item);
-    if (item?.stage === 'review' && latest) return this.acceptDelivery(item, latest.resultId);
     const endpoint = this.endpoint;
     await this.workRequest('items/batch', 'POST', { ids, stage });
     if (endpoint === this.endpoint) await this.refresh();
   }
+  async reorderTask(item: WorkItem, anchor: WorkItem, edge: 'before' | 'after', group?: WorkOrderGroup) {
+    const endpoint = this.endpoint;
+    await this.workRequest('items/order', 'POST', { id: item.id, [edge]: anchor.id, group });
+    if (endpoint === this.endpoint) await this.refresh();
+  }
   startNew(projectId = this.project?.id) {
-    this.overview = { panel: this.panel, projectId: this.projectId };
-    this.openPanel('sessions');
+    this.rememberView();
+    this.showPanel('sessions');
     this.creating = true;
     const projects = this.draftProjects;
-    this.selectDraftProject(projects.find(project => project.id === projectId)?.id || projects.find(project => project.id === this.newProjectId)?.id || projects[0]?.id || '');
+    this.selectDraftProject(projects.find(project => project.id === projectId)?.id || '');
   }
   selectDraftProject(projectId: string) {
     this.newProjectId = projectId;
     this.changed();
   }
-  async createTask(sceneId: string) {
+  async createTask(sceneId: string, prepareDirectory?: DesktopAPI['prepareWorkSessionDirectory']) {
     const project = this.draftProject;
     const draft = this.newDraft;
     const message = draft.trim();
     const files = this.draftAttachments;
     const attachmentKey = this.attachmentKey;
-    if (this.sending || !this.ready || !project?.directory || (!message && !files.length) || !sceneId) return;
+    if (this.sending || !this.ready || (!message && !files.length) || !sceneId) return;
     if (files.length && !this.attachmentMode) throw new Error('此会话暂时无法发送附件。');
     const executor = this.executor;
     const endpoint = this.endpoint;
     this.sending = true; this.error = ''; this.changed();
     try {
-      const external = workExecutors(endpoint, sceneId)[this.executor];
-      const receipt = external ? { task_id: `agent_${this.executor}_${await external.start(project.directory, draft.trim(), this.newModel ?? undefined, files)}` } : await this.request<{ task_id: string }>('', {
-        brief: draft.trim() || '请查看附图。', workdir: project.directory, scene_id: sceneId,
-        ...(this.executor !== 'internal' ? { executor: this.executor } : {}),
-        ...(files.length ? { attachments: await workPromptImages(files) } : {}),
-      });
+      const directory = project?.directory || await prepareDirectory?.(endpoint, sceneId, executor);
       if (endpoint !== this.endpoint) return;
-      if (external) this.pendingTask = { id: receipt.task_id, nativeId: receipt.task_id.slice(`agent_${this.executor}_`.length), executor: this.executor, projectId: project.id, workdir: project.directory, sceneId, brief: draft.trim() || files[0]?.name, userMessage: draft.trim(), status: 'queued', createdAt: Date.now() };
+      if (directory === undefined) throw new Error('无法为会话分配默认工作目录。');
+      const receipt = await workSessionTransport(executor, endpoint, sceneId).start(directory, message, this.newModel ?? undefined, files, !project?.directory);
+      if (endpoint !== this.endpoint) return;
+      if (executor !== 'internal') this.pendingTask = { id: receipt.task_id, nativeId: receipt.task_id.slice(`agent_${executor}_`.length), executor, projectId: project?.id, workdir: directory || undefined, sceneId, brief: message || files[0]?.name, userMessage: message, status: 'queued', createdAt: Date.now() };
       if (this.newDraft === draft) this.newDraft = '';
       if (this.attachmentDrafts[attachmentKey] === files) delete this.attachmentDrafts[attachmentKey];
       this.newModel = null;
-      this.creating = false; this.projectId = project.id; this.filter = 'all'; this.query = ''; this.selectedId = receipt.task_id;
+      this.creating = false; this.projectId = project?.id || 'unassigned'; this.filter = 'all'; this.query = ''; this.selectedId = receipt.task_id;
       await this.refresh();
     } catch (error) {
       if (endpoint === this.endpoint) {
-        this.submissionIssue = { id: crypto.randomUUID(), executor, title: draft.trim().split('\n')[0] || project.name, reason: (error as Error).message,
+        if (error instanceof WorkSessionStartError) {
+          const id = `agent_${executor}_${error.nativeId}`;
+          this.drafts[id] = this.newDraft;
+          this.attachmentDrafts[id] = files.slice();
+          await this.refresh();
+          if (endpoint === this.endpoint) this.select(id);
+          throw new Error('会话已创建，首轮发送未得到成功回执。草稿已保留，请核对执行记录。', { cause: error });
+        }
+        this.submissionIssue = { id: crypto.randomUUID(), executor, title: draft.trim().split('\n')[0] || project?.name || '独立执行会话', reason: (error as Error).message,
           retry: error instanceof WorkSubmissionRejected ? async () => {
-            if (!this.creating || this.draftProject?.id !== project.id || this.executor !== executor || this.newDraft !== draft || !this.ready)
+            if (!this.creating || this.draftProject?.id !== project?.id || this.executor !== executor || this.newDraft !== draft || !this.ready)
               throw new Error('任务草稿或执行器状态已变化，请返回事项检查。');
-            await this.createTask(sceneId);
+            await this.createTask(sceneId, prepareDirectory);
           } : undefined };
         throw error;
       }
@@ -515,7 +850,31 @@ export class WorkModel extends Store {
     }
     finally { if (revision === this.selectionRevision) { this.detailLoading = false; this.changed(); } }
   }
-  async send(cancel = false, sceneId?: string) {
+  get sessionRunTarget(): SessionRunTarget | undefined {
+    const selected = this.selected;
+    const task = selected?.tasks.at(-1);
+    if (!selected || !task || !workActive(task)) return;
+    const turnId = task.executor === 'codex' ? (task.activeTurnId || this.conversation.at(-1)?.task.id)?.split(':').at(-1) : undefined;
+    if (task.executor === 'codex' && task.status === 'running' && (!turnId || turnId === task.id)) return;
+    return { sessionId: selected.id, taskId: task.id, turnId };
+  }
+  get awaitingStop() { return this.selected && this.stopTarget?.sessionId === this.selected.id ? this.stopTarget : undefined; }
+  private stopTarget?: SessionRunTarget;
+  async stopSessionRun(target: SessionRunTarget, sceneId?: string) {
+    const current = this.sessionRunTarget;
+    if (!current || current.taskId !== target.taskId || current.sessionId !== target.sessionId || current.turnId !== target.turnId ||
+      this.sending || this.syncError || this.awaitingStop) throw new Error('运行状态已经变化，请核对当前会话。');
+    const endpoint = this.endpoint;
+    this.stopTarget = target;
+    try { await this.send(true, sceneId, target.turnId); }
+    catch (error) {
+      if (error instanceof WorkSubmissionRejected && endpoint === this.endpoint) this.stopTarget = undefined;
+      throw error;
+    } finally {
+      this.changed();
+    }
+  }
+  async send(cancel = false, sceneId?: string, turnId?: string) {
     const selected = this.selected;
     if (!selected || this.sending) return;
     const task = selected.tasks.at(-1)!;
@@ -528,23 +887,12 @@ export class WorkModel extends Store {
     const item = !cancel && !steering ? this.item : undefined;
     const goal = this.goalForProject(item?.projectId);
     const version = item ? workPlanVersionToken(item.planHistory?.at(-1)?.version || 1, goal) : undefined;
-    const message = draft || (files.length && !task.executor ? '请查看附图。' : '');
     const endpoint = this.endpoint;
     this.sending = true; this.error = ''; this.changed();
     try {
-      const external = task.executor && workExecutors(endpoint, task.sceneId || sceneId)[task.executor];
-      if (steering && external && files.length) {
-        const turnId = this.conversation.at(-1)?.task.id.split(':')[1];
-        await external.steer(task.nativeId!, message, files, turnId);
-      } else if (steering) await this.request(`/${task.id}/steer`, {
-        message, ...(files.length ? { attachments: await workPromptImages(files) } : {}),
+      await workSessionTransport(task.executor || 'internal', endpoint, task.sceneId || sceneId).send(task, draft, {
+        action: cancel ? 'cancel' : steering ? 'steer' : 'messages', files, planVersion: version, turnId: turnId ?? this.conversation.at(-1)?.task.id.split(':')[1],
       });
-      else if (external) {
-        if (cancel) await external.cancel(task.nativeId!, this.conversation.at(-1)?.task.id.split(':')[1]);
-        else await external.send(task.nativeId!, message, { planVersion: version, files });
-      } else await this.request(`/${task.id}/${cancel ? 'cancel' : 'messages'}`, cancel ? {} : {
-        message, ...(files.length ? { attachments: await workPromptImages(files) } : {}),
-      }, 'tasks', undefined, { planVersion: version });
       if (endpoint !== this.endpoint) return;
       if (!cancel && this.drafts[selected.id] === submittedDraft) this.drafts[selected.id] = '';
       if (!cancel && this.attachmentDrafts[selected.id] === files) delete this.attachmentDrafts[selected.id];

@@ -49,16 +49,20 @@
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
   border-radius: var(--radius-compact);
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  background: color-mix(in srgb, currentcolor 7%, transparent);
   vertical-align: middle;
 
-  & + & { margin-inline-start: var(--space-xs, 4px); }
+  & + & {
+    margin-inline-start: var(--space-xs, 4px);
+  }
+
   font: 600 var(--font-xs)/var(--lh-ui) var(--font-sans, sans-serif);
   white-space: nowrap;
 
-  .composer-menu-icon, svg {
+  .composer-menu-icon,
+  svg {
     display: block;
     inline-size: 13px;
     block-size: 13px;

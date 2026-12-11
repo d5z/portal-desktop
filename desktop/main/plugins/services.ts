@@ -113,7 +113,7 @@ export function createPluginServices(options: {
       return { view: target.view, id: target.id };
     }
     const being = options.being();
-    if (!being.connected || !being.sceneId) throw new Error('请先连接 Being 并选择对话场景。');
+    if (!being.connected || !being.sceneId) throw new Error('请先连接 Being 并选择对话。');
     if (method === 'being.tasks.list') {
       if (!options.tasks) throw new Error('任务服务不可用。');
       const endpoint = options.endpoint();

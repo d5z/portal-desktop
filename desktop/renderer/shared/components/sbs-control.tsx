@@ -65,10 +65,10 @@ export function SbsControl({known, enabled, origin, phase, showContent, allScene
         <span className={styles.dot} data-enabled={known && enabled} data-active={!!origin} aria-hidden="true" />
         <div><strong role="status">{status}</strong><small>{origin ? origin==='callback' ? '正在处理自主回调' : '正在处理自主活动' : '运行状态始终显示在对话顶部'}</small></div>
       </div>
-      <label className={styles.option}><span>显示 SBS 消息正文<small>仅影响当前场景，思考状态统一在顶部显示</small></span>
+      <label className={styles.option}><span>显示 SBS 消息正文<small>仅影响当前对话，思考状态统一在顶部显示</small></span>
         <input type="checkbox" role="switch" checked={allScenes || showContent} disabled={!visibilityReady || allScenes}
           onChange={event=>onVisibility(event.target.checked)} /></label>
-      {allScenes && <p className={styles.note}>全部场景包含 SBS 正文；切回当前场景后恢复此场景的显示设置。</p>}
+      {allScenes && <p className={styles.note}>全部对话包含 SBS 正文；切回当前对话后恢复此对话的显示设置。</p>}
       <label className={styles.option}><span>自主醒来<small>控制 SBS 是否主动开始任务</small></span>
         <input type="checkbox" role="switch" checked={enabled} disabled={!known} onChange={onToggle} /></label>
     </div>,document.body)}

@@ -45,7 +45,9 @@ body.floating-composer-window {
   align-items: flex-start;
 }
 
-#app.floating-composer [hidden] { display: none; }
+#app.floating-composer [hidden] {
+  display: none;
+}
 
 .floating-composer-dock {
   position: relative;
@@ -53,10 +55,13 @@ body.floating-composer-window {
   display: flex;
   align-items: flex-start;
   width: 88px;
+
   --floating-dock-collapsed: inset(0 calc(100% - 88px) 0 0);
   --floating-input-offset: -6px;
 
-  &[data-input-open] { width: 100%; }
+  &[data-input-open] {
+    width: 100%;
+  }
 
   &::before {
     position: absolute;
@@ -74,7 +79,9 @@ body.floating-composer-window {
     animation: floating-dock-reveal 150ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 
-  &:has(#input:focus-visible)::before { border-color: var(--chat-link); }
+  &:has(#input:focus-visible)::before {
+    border-color: var(--chat-link);
+  }
 
   &[data-input-closing]::before {
     animation: floating-dock-dismiss 110ms cubic-bezier(0.23, 1, 0.32, 1) both;
@@ -83,6 +90,7 @@ body.floating-composer-window {
 
 [data-floating-grow-left='true'] .floating-composer-dock {
   flex-direction: row-reverse;
+
   --floating-dock-collapsed: inset(0 0 0 calc(100% - 88px));
   --floating-input-offset: 6px;
 }
@@ -106,7 +114,9 @@ body.floating-composer-window {
   touch-action: none;
 }
 
-.floating-composer-header:active { cursor: grabbing; }
+.floating-composer-header:active {
+  cursor: grabbing;
+}
 
 .floating-composer-header button {
   display: grid;
@@ -119,14 +129,18 @@ body.floating-composer-window {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  transition: background-color 140ms ease, transform 140ms ease;
+  transition:
+    background-color 140ms ease,
+    transform 140ms ease;
 }
 
 .floating-composer-header button:hover {
   background: color-mix(in srgb, var(--chat-ink) 10%, transparent);
 }
 
-.floating-composer-header button:active { transform: scale(0.96); }
+.floating-composer-header button:active {
+  transform: scale(0.96);
+}
 
 .floating-composer-header button:focus-visible {
   outline: 2px solid var(--chat-link);
@@ -160,21 +174,35 @@ body.floating-composer-window {
 }
 
 @keyframes floating-composer-inline-dismiss {
-  to { opacity: 0; transform: translateX(var(--floating-input-offset)); }
+  to {
+    opacity: 0;
+    transform: translateX(var(--floating-input-offset));
+  }
 }
 
 @keyframes floating-composer-inline-reveal {
-  from { opacity: 0; transform: translateX(var(--floating-input-offset)); }
+  from {
+    opacity: 0;
+    transform: translateX(var(--floating-input-offset));
+  }
 }
 
 @keyframes floating-dock-reveal {
-  from { clip-path: var(--floating-dock-collapsed); }
-  to { clip-path: inset(0); }
+  from {
+    clip-path: var(--floating-dock-collapsed);
+  }
+  to {
+    clip-path: inset(0);
+  }
 }
 
 @keyframes floating-dock-dismiss {
-  from { clip-path: inset(0); }
-  to { clip-path: var(--floating-dock-collapsed); }
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    clip-path: var(--floating-dock-collapsed);
+  }
 }
 
 .floating-composer-activity:not([hidden]) {
@@ -186,13 +214,25 @@ body.floating-composer-window {
 }
 
 @keyframes floating-composer-dismiss {
-  from { opacity: 1; transform: none; }
-  to { opacity: 0; transform: translateY(var(--floating-composer-offset)); }
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--floating-composer-offset));
+  }
 }
 
 @keyframes floating-composer-reveal {
-  from { opacity: 0; transform: translateY(var(--floating-composer-offset)); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(var(--floating-composer-offset));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .floating-composer-activity {
@@ -216,7 +256,10 @@ body.floating-composer-window {
   align-items: center;
   gap: var(--space-sm);
 
-  strong { color: var(--chat-ink); margin-inline-end: auto; }
+  strong {
+    color: var(--chat-ink);
+    margin-inline-end: auto;
+  }
 }
 
 .floating-composer-status {
@@ -229,17 +272,27 @@ body.floating-composer-window {
   &[data-phase='completed'],
   &[data-phase='failed'] {
     padding: 2px 6px;
-    background: color-mix(in srgb, currentColor 12%, transparent);
+    background: color-mix(in srgb, currentcolor 12%, transparent);
   }
 
-  &[data-phase='running'] { color: var(--chat-link); }
-  &[data-phase='completed'] { color: var(--green); }
-  &[data-phase='failed'] { color: var(--error); }
-  &[data-phase='running'] > svg { animation: floating-composer-spin 850ms linear infinite; }
+  &[data-phase='running'] {
+    color: var(--chat-link);
+  }
+  &[data-phase='completed'] {
+    color: var(--green);
+  }
+  &[data-phase='failed'] {
+    color: var(--error);
+  }
+  &[data-phase='running'] > svg {
+    animation: floating-composer-spin 850ms linear infinite;
+  }
 }
 
 @keyframes floating-composer-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .floating-composer-activity-close {
@@ -253,7 +306,9 @@ body.floating-composer-window {
   color: var(--chat-secondary);
   cursor: pointer;
 
-  &:hover { background: color-mix(in srgb, var(--chat-ink) 10%, transparent); }
+  &:hover {
+    background: color-mix(in srgb, var(--chat-ink) 10%, transparent);
+  }
 }
 
 .floating-composer-step {
@@ -283,8 +338,13 @@ body.floating-composer-window {
     color: inherit;
     cursor: pointer;
 
-    &:hover:not(:disabled) { background: color-mix(in srgb, var(--chat-ink) 10%, transparent); }
-    &:disabled { opacity: var(--opacity-disabled); cursor: default; }
+    &:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--chat-ink) 10%, transparent);
+    }
+    &:disabled {
+      opacity: var(--opacity-disabled);
+      cursor: default;
+    }
   }
 }
 
@@ -300,15 +360,27 @@ body.floating-composer-window {
   font-size: var(--font-sm);
   line-height: 1.5;
 
-  &:focus-visible { outline: 1px solid var(--chat-link); outline-offset: -1px; }
-  &::-webkit-scrollbar { width: 6px; height: 6px; }
+  &:focus-visible {
+    outline: 1px solid var(--chat-link);
+    outline-offset: -1px;
+  }
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
   &::-webkit-scrollbar-thumb {
     border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--chat-ink) 32%, transparent);
   }
-  .floating-composer-step-text { white-space: pre-wrap; }
-  .reading-text > :first-child { margin-block-start: 0; }
-  .reading-text > :last-child { margin-block-end: 0; }
+  .floating-composer-step-text {
+    white-space: pre-wrap;
+  }
+  .reading-text > :first-child {
+    margin-block-start: 0;
+  }
+  .reading-text > :last-child {
+    margin-block-end: 0;
+  }
 }
 
 .floating-composer-notice {
@@ -381,8 +453,12 @@ body.floating-composer-window {
     scrollbar-width: thin;
     scrollbar-color: var(--chat-edge) transparent;
 
-    &[data-empty='true']::before { content: none; }
-    > p:only-child { margin: 0; }
+    &[data-empty='true']::before {
+      content: none;
+    }
+    > p:only-child {
+      margin: 0;
+    }
   }
 }
 
@@ -394,7 +470,9 @@ body.floating-composer-window {
   align-items: flex-end;
 }
 
-#app.floating-composer .composer-slash-menu { max-height: 190px; }
+#app.floating-composer .composer-slash-menu {
+  max-height: 190px;
+}
 
 [data-floating-grow-up='false'] #app.floating-composer .composer-slash-menu {
   top: calc(100% + 12px);
@@ -416,10 +494,16 @@ body.floating-composer-window {
     display 140ms allow-discrete,
     overlay 140ms allow-discrete;
 
-  &:not(:popover-open) { pointer-events: none; }
-  &:popover-open[data-floating-ready] { opacity: 1; }
+  &:not(:popover-open) {
+    pointer-events: none;
+  }
+  &:popover-open[data-floating-ready] {
+    opacity: 1;
+  }
   @starting-style {
-    &:popover-open[data-floating-ready] { opacity: 0; }
+    &:popover-open[data-floating-ready] {
+      opacity: 0;
+    }
   }
 }
 
@@ -437,9 +521,19 @@ body.floating-composer-window {
   .floating-composer-dock[data-input-open]::before,
   .floating-composer-input-section:not([hidden]),
   .floating-composer-activity:not([hidden]),
-  #app.floating-composer [data-closing]:not([hidden]) { animation: none; }
-  .floating-composer-header button { transition: none; }
-  .floating-composer-header button:active { transform: none; }
-  .floating-composer-status[data-phase='running'] > svg { animation: none; }
-  .floating-composer-window .composer-add-menu[popover] { transition: none; }
+  #app.floating-composer [data-closing]:not([hidden]) {
+    animation: none;
+  }
+  .floating-composer-header button {
+    transition: none;
+  }
+  .floating-composer-header button:active {
+    transform: none;
+  }
+  .floating-composer-status[data-phase='running'] > svg {
+    animation: none;
+  }
+  .floating-composer-window .composer-add-menu[popover] {
+    transition: none;
+  }
 }

@@ -182,7 +182,7 @@ export class DesktopLifecycle {
     const window = this.window = created.window;
     this.browser = created.browser;
     errorLog.info('client-window', '主窗口已创建');
-    window.webContents.on('console-message', (_event, level, message) => errorLog.info(`renderer-${level}`, message));
+    window.webContents.on('console-message', ({ level, message }) => errorLog.info(`renderer-${level}`, message));
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => { if (isMainFrame && !inPlace) closePluginSessions(); });
     window.webContents.on('render-process-gone', (_event, details) => {
       errorLog.report('renderer-gone', JSON.stringify(details)); closePluginSessions();

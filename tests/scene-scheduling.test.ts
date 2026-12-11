@@ -6,6 +6,24 @@ import { SceneTaskObserver, publicSceneTasks } from '../desktop/main/portal/suba
 import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from '../desktop/renderer/chat/models/scheduling';
 import { createSceneRuntime } from '../desktop/renderer/chat/services/scene-runtime';
 import { SceneQueueStore } from '../desktop/renderer/chat/services/scene-queue';
+import { workDraftLink } from '../desktop/renderer/shared/lib/navigation';
+import type { ChatItem } from '../desktop/renderer/chat/models/chat';
+import type { SceneTask } from '../desktop/shared/types';
+
+it('matches delayed Work execution by recorded request rather than timestamp or transport token', () => {
+  const origin = { kind: 'message', role: 'user', id: 'origin', sceneId: 'a', createdAt: 1,
+    text: workDraftLink('早先的任务', 'work_aaa11111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', { kind: 'run', value: 'original-request' }) } as const;
+  const unrelated = { ...origin, id: 'unrelated', createdAt: 10, text: '换个话题' };
+  const history = [origin, unrelated] as ChatItem[];
+  const run: SceneTask = { id: 'sub_a', sceneId: 'a', createdAt: 30, status: 'running', session: 'work-245f816b-d981-449a-abcb-8262aec7fa06' };
+  expect(withScheduling(history, [run], { sceneId: 'a' })).toEqual(history);
+  const rows = withScheduling(history, [run], { sceneId: 'a' }, { records: [], targets: [{
+    id: 'work_aaa11111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: '早先的任务', stage: 'in_progress', createdAt: 1,
+    launchReferences: [{ taskId: 'sub_a', requestId: 'original-request' }],
+  }] });
+  expect(rows[0]).toMatchObject({ id: 'origin', subagentReceipts: [run] });
+  expect(rows[1]).toBe(unrelated);
+});
 
 it('only exposes bounded, scene-scoped task status and generic auth errors', () => {
   const task = { task_id: 'task1', scene_id: 'a', status: 'failed', created_ms: 10, error: '401 secret-key', brief_head: 'private instructions' };
@@ -498,7 +516,7 @@ it('follows the new branches of a named goal before and after the dispatch recei
     timestamp: '', label: '', streaming: false, consecutive: false, text: '给「官网交付」补一轮改稿' } as const;
   const goal = { id: 'goal_d5', title: '官网交付', createdAt: 10, stage: 'in_progress' } as const;
   const first = { id: 'work_a', goalId: goal.id, title: '导览卡', createdAt: 110, stage: 'in_progress' } as const;
-  const second = { ...first, id: 'work_b', title: '案例卡', createdAt: 112 };
+  const second = { ...first, id: 'work_b', goalId: '', goalIds: [goal.id], title: '案例卡', createdAt: 112 };
   const progress = { records: [], targets: [goal, first, second, { ...first, id: 'work_old', createdAt: 20 },
     { ...first, id: 'work_unrelated', goalId: 'goal_other' }, { ...first, id: 'work_elsewhere', sourceSceneId: 'other' }] };
   const expected = { id: goal.id, messageId: request.id, stepIds: [first.id, second.id] };
@@ -507,10 +525,10 @@ it('follows the new branches of a named goal before and after the dispatch recei
   expect(currentWorkContext(progress, [{ ...request, createdAt: 120 }], 'main')).toBeUndefined();
 });
 
-it('tracks a directly created goal when its reply links just one of its tasks', () => {
+it.each([false, true])('tracks a directly created goal when its reply links just one of its tasks (direct task association: %s)', direct => {
   const source = { sceneId: 'main', seq: 3 };
   const goal = { id: 'goal_a', title: '旧书交换会', stage: 'in_progress', createdAt: 101, chatSource: source } as const;
-  const task = { ...goal, goalId: goal.id, id: 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279', title: '签到', createdAt: 102 };
+  const task = { ...goal, ...(direct ? { goalIds: [goal.id, 'goal_other'] } : { goalId: goal.id }), id: 'work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279', title: '签到', createdAt: 102 };
   const request = { kind: 'message', role: 'user', sceneId: source.sceneId, id: 'direct', createdAt: 100, historySeq: source.seq,
     timestamp: '', label: '', streaming: false, consecutive: false, text: '按这三项建吧。' } as const;
   const reply = { ...request, role: 'being', id: 'receipt', createdAt: 104, historySeq: 4, text: '请确认[签到](beings://work/' + task.id + ')的地点。' } as const;
