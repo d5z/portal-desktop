@@ -2684,23 +2684,19 @@
   .taskEssentials {
     display: grid;
     gap: 6px;
-    padding: 8px var(--task-section-inset);
-
-    &:focus-within {
-      border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
-    }
+    padding: 8px 6px;
   }
 
   .taskTitle input,
   .taskDescription textarea {
     width: 100%;
     border: 0;
-    padding: 6px 0;
+    padding: 6px;
+    border-radius: var(--work-control-radius);
     background: transparent;
 
     &:focus-visible {
-      box-shadow: 0 1px var(--work-focus);
-      outline: none;
+      outline-offset: -2px;
     }
     &::placeholder {
       color: var(--secondary);
