@@ -90,17 +90,24 @@ export class HomeService {
     const me = await this.client.request<HomeMe>('/v1/me'); this.current(generation); this.me = me;
     const heart = me.being ? await this.client.request<HomeHeart>('/v1/me/heart') : undefined; this.current(generation);
     const connection = this.connection();
-    this.authorizedConnection = undefined;
-    this.readyChat = undefined;
     const matched = matchesHomeHeart(connection, heart);
     let computer: HomeComputer | undefined;
     if (matched && me.computer_enabled && me.being) {
       try { computer = await this.client.request<HomeComputer>('/v1/me/computer'); }
       catch (error) { if (!(error instanceof HomeError && error.status === 404 && error.code === 'computer_not_initialized')) throw error; }
     }
+    this.current(generation);
+    if (computer && computer.being_profile_id !== me.being?.id) {
+      this.authorizedConnection = undefined;
+      this.readyChat = undefined;
+      throw new Error('云电脑与 Home 账号不匹配，请重新登录。');
+    }
     const browser = computer?.status === 'running' ? await this.client.request<{ ready: boolean }>('/v1/me/computer/browser') : undefined;
     this.current(generation);
-    if (computer && computer.being_profile_id !== me.being?.id) throw new Error('云电脑与 Home 账号不匹配，请重新登录。');
+    // Closing the viewer publishes Home state synchronously, including desktop access.
+    this.authorizedConnection = matched && connection ? { session: this.client.sessionVersion, link: connection.link } : undefined;
+    this.readyChat = heart?.configured && !heart.conflicted && me.being?.being_id
+      ? { session: this.client.sessionVersion, beingId: me.being.being_id } : undefined;
     if (!matched || computer?.status !== 'running' || (this.state.computer &&
         (computer.id !== this.state.computer.id || computer.generation !== this.state.computer.generation))) this.viewer.close();
     let pending = this.client.pending;
@@ -111,8 +118,6 @@ export class HomeService {
       if (['succeeded', 'failed'].includes(operation.status)) { await this.client.setPending(); pending = undefined; }
       else await this.client.setPending({ ...pending!, operation });
     }
-    if (matched && connection) this.authorizedConnection = { session: this.client.sessionVersion, link: connection.link };
-    if (heart?.configured && !heart.conflicted && me.being?.being_id) this.readyChat = { session: this.client.sessionVersion, beingId: me.being.being_id };
     return this.update({ username: me.username || undefined, beingName: me.being?.display_name,
       needsInitialization: !me.being, binding: !connection ? 'no-connection' : matched ? 'matched' : heart?.configured ? 'mismatch' : 'missing',
       enabled: me.computer_enabled, browserReady: browser?.ready === true, storageReady: me.storage?.status === 'ready', computer, operation,
