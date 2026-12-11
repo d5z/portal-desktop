@@ -3,7 +3,7 @@
 }
 .resultLead {
   max-width: 65ch;
-  margin: 0 0 var(--space-sm);
+  margin: 0;
   color: var(--text);
   font-family: var(--work-reading-font);
   font-size: var(--work-reading-size);
@@ -18,6 +18,7 @@
 .document {
   display: grid;
   min-inline-size: 0;
+  gap: var(--space-lg);
 }
 
 .documentHeader {
@@ -25,21 +26,29 @@
 
   display: grid;
   min-inline-size: 0;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: 8px;
 
-  > :is(.documentTitle, .documentEditor) {
-    grid-column: 2;
+  &:has(> .completion) {
+    grid-template-columns: 28px minmax(0, 1fr);
   }
 
-  > .documentProperties {
+  &:has(> .documentMenu) {
+    grid-template-columns: minmax(0, 1fr) auto;
+
+    &:has(> .completion) {
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+    }
+  }
+
+  > :is(.documentProperties, .sessionTaskProperties) {
     grid-column: 1 / -1;
   }
+}
 
-  + :is(.documentBody, .documentEditor, .textAction) {
-    margin-block-start: 16px;
-  }
+.documentMenu {
+  margin-block-start: 2px;
 }
 
 .documentHeader :is(.documentTitle, .documentEditor[data-field='title'] > textarea) {
@@ -54,7 +63,8 @@
 
   > button {
     display: flex;
-    inline-size: 100%;
+    inline-size: fit-content;
+    max-inline-size: 100%;
     min-block-size: 32px;
     align-items: flex-start;
     gap: var(--space-sm);
@@ -111,26 +121,68 @@
     color: var(--secondary);
   }
 
-  > button[aria-label='任务状态'] {
-    min-block-size: 28px;
-    padding-block: 2px;
-  }
-
   :is(span, time) {
     overflow-wrap: anywhere;
   }
 }
 
-.documentProperties .documentStage {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-inline-start: -6px;
-  color: var(--text);
+.documentHeader .documentProperties > [data-work-property='labels'] {
+  max-inline-size: 100%;
 }
 
-.documentActions {
-  margin-block-start: 12px;
+:global(#work-item-details) .documentStage {
+  --task-stage-ink: var(--secondary);
+  --task-stage-fill: var(--work-subtle-surface);
+
+  display: inline-flex;
+  box-sizing: border-box;
+  min-block-size: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--task-stage-ink) 20%, var(--bg));
+  border-radius: var(--work-control-radius);
+  background: var(--task-stage-fill);
+  color: var(--task-stage-ink);
+  font-weight: 600;
+  white-space: nowrap;
+
+  &[data-value='done'] {
+    --task-stage-ink: var(--green);
+  }
+  &[data-value='review'] {
+    --task-stage-ink: var(--work-running);
+  }
+  &[data-value='blocked'] {
+    --task-stage-ink: var(--error);
+  }
+  &[data-value='in_progress'] {
+    --task-stage-ink: var(--work-link);
+  }
+  &[data-value='done'],
+  &[data-value='review'],
+  &[data-value='blocked'],
+  &[data-value='in_progress'] {
+    --task-stage-fill: color-mix(in srgb, var(--task-stage-ink) 9%, var(--bg));
+  }
+  &:is(:hover, [aria-expanded='true']):enabled {
+    background: color-mix(in srgb, var(--task-stage-ink) 15%, var(--bg));
+  }
+  > svg:last-child {
+    color: currentcolor;
+  }
+}
+.sessionTaskProperties {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary);
+
+  > button {
+    margin-inline-start: auto;
+  }
 }
 
 .dispatchReceipt {
@@ -163,14 +215,35 @@
 }
 
 .document > .textAction,
-.readingActions {
+.documentBody > .textAction {
   margin-inline-start: -5px;
+}
+
+.document > :is(.documentBody, .documentEditor[data-field='description']) {
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--work-divider);
 }
 
 .documentBody {
   display: grid;
   min-inline-size: 0;
-  gap: 4px;
+  gap: var(--space-sm);
+}
+
+.documentBodyHeading {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.document .documentSectionTitle {
+  margin: 0;
+  font-size: var(--font-ui);
+  font-weight: 600;
+  line-height: 20px;
 }
 
 .documentText,
@@ -382,25 +455,16 @@
 
 .taskLayout {
   box-sizing: border-box;
-  inline-size: min(100%, calc(var(--work-reading-width) + 96px));
-  margin-inline: auto;
-  padding: 32px clamp(24px, round(down, 5cqi, 4px), 48px) 56px;
-}
-
-.taskMain {
+  inline-size: min(100%, var(--work-reading-width));
   min-inline-size: 0;
+  margin-inline: auto;
+  padding: 24px clamp(16px, round(down, 4cqi, 4px), 32px) 48px;
 }
 
 .descriptionReading[data-collapsed] {
   max-block-size: 200px;
   overflow: clip;
   mask-image: linear-gradient(#000 88%, transparent);
-}
-
-.readingActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
 }
 
 .taskHistory {
@@ -439,10 +503,13 @@
   display: grid;
   min-inline-size: 0;
   gap: 8px;
-  margin-block: 20px;
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--work-divider);
 
   > h3 {
     margin: 0;
+    font-size: var(--font-ui);
+    line-height: 20px;
   }
 
   p {
@@ -465,23 +532,25 @@
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-control-radius);
+  background: var(--work-subtle-surface);
 
   > p {
-    flex: 1;
+    flex: 1 1 140px;
     min-inline-size: 0;
   }
 }
 
 .peekHead {
-  position: sticky;
-  z-index: 2;
-  inset-block-start: 0;
   display: flex;
   min-height: 40px;
+  flex: none;
   align-items: center;
   gap: 4px;
-  padding-inline: 12px;
+  padding-inline: 16px;
   border-block-end: 1px solid var(--work-divider);
   background: var(--bg);
   color: var(--secondary);
@@ -500,7 +569,7 @@
 
     button {
       min-block-size: 28px;
-      padding: 4px;
+      padding: 4px 0;
       border: 0;
       background: transparent;
     }
@@ -521,22 +590,8 @@
   }
 }
 
-.peekHead .peekMenu {
-  display: grid;
-  inline-size: 28px;
-  min-block-size: 28px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
 [data-peek] .taskLayout {
   padding: 20px 16px 32px;
-}
-
-[data-peek] .documentHeader {
-  gap: 8px;
 }
 
 [data-peek] .documentProperties {

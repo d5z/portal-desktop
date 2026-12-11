@@ -227,12 +227,16 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     assert.equal(await tree.locator('[data-work-tree-item], [data-work-tree-project][aria-expanded]').count(), 0);
     await page.mouse.move(720, 450);
     await capture('unassigned-project-flat');
+    const detail = page.getByRole('region', { name: '任务详情', exact: true });
     await sessionRow.click();
+    await detail.getByRole('region', { name: '阻塞原因', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.workApp.work.selectedId), '');
+    await detail.getByRole('button', { name: '查看执行', exact: true }).click();
     await page.waitForFunction(() => window.workApp.work.selectedId === 'sub_failed');
-    await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+    await page.getByRole('button', { name: '返回任务详情', exact: true }).click();
+    await detail.getByRole('button', { name: '关闭任务预览', exact: true }).click();
     await taskRow.click();
     await page.waitForFunction(id => window.workApp.work.itemId === id, unassignedTask.id);
-    const detail = page.getByRole('region', { name: '任务详情', exact: true });
     await detail.getByRole('button', { name: '关闭任务预览', exact: true }).waitFor({ timeout: 3000 });
     assert.equal(await page.evaluate(() => window.workApp.work.projectId), 'unassigned');
     await detail.getByRole('button', { name: '关闭任务预览', exact: true }).click();

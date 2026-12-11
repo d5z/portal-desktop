@@ -8,7 +8,7 @@ import { showTaskField, type TaskDisplay } from '../models/work-task-view';
 import { WorkExecutorMark } from './work-executor-mark';
 import { WorkFieldPicker } from './work-picker';
 import { WorkTaskProperties, type TaskPropertyColumns } from './work-object-properties';
-import { WorkCompletion, WorkStageMark } from './work-stage-mark';
+import { WorkCompletion, WorkRunStatusIcon, WorkStageMark } from './work-stage-mark';
 import styles from './work-task-row.module.scss';
 
 export type WorkTaskMenuAction = { label: string; icon: WorkIconName; run: () => void };
@@ -45,8 +45,6 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
   const shownRun = showExecution && !duplicateRun && (!closed || !editable) ? currentRun : undefined;
   const assignedExecutor = showExecution && (!card || display?.fields.execution === true) && !closed && !shownRun && item.executor;
   const runLabel = shownRun && (editable ? '运行 · ' : '执行会话 · ') + workStatus[shownRun];
-  const runIcon = shownRun === 'queued' ? 'time' : shownRun === 'done' ? 'check'
-    : shownRun === 'unknown' ? 'info' : shownRun === 'cancelled' ? 'stop' : 'error';
   const canSetStage = editable && showStage && !closed && item.stage !== 'todo';
   const list = collection && !card;
   const stagePicker = canSetStage && <WorkFieldPicker compact width={180} label="任务阶段" className={styles.property}
@@ -81,8 +79,8 @@ export function WorkTaskRow({ item, work, menu, open, attention, run, showStage 
   const execution = (shownRun || assignedExecutor) && <>
     {shownRun && <span className={styles.run} role="img" data-run-status={shownRun} aria-label={runLabel || undefined} data-warm-tooltip={runLabel || undefined}>
       {shownRun === 'running' ? <StatusMark status="running" color="var(--work-running)" size={14} fillOpacity={0} />
-        : <WorkIcon name={runIcon} width="14" height="14" />}
-      <span>{workStatus[shownRun]}</span>
+        : <WorkRunStatusIcon status={shownRun} />}
+      <span>{editable && shownRun === 'done' ? '执行已完成' : workStatus[shownRun]}</span>
     </span>}
     {assignedExecutor && <span className={styles.run}><WorkExecutorMark executor={assignedExecutor} /></span>}
   </>;

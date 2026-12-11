@@ -1,4 +1,4 @@
-import { codexWorkSandbox, isUnsupportedCodexMethod } from './work-executor';
+import { agvExecutor, codexWorkSandbox, isUnsupportedCodexMethod } from './work-executor';
 import { workDirectoryKey, workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './work';
 import { checkWorkFiles, deepseekUploadPath, subagentUploadPath, workImageMime } from './work-attachments';
 import type { SceneTask } from './types';
@@ -205,6 +205,7 @@ export function workSessionTransport(executor: string, endpoint: string, sceneId
       if (native) return { task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files, managedWorkspace)}` };
       return submit('', { brief: message || (files.some(file => !workImageMime.test(file.type)) ? '请查看附件。' : '请查看附图。'),
         ...(directory && { workdir: directory }), scene_id: sceneId, ...(executor !== 'internal' && { executor }),
+        ...(executor === agvExecutor.id && modelSelection && { modelSelection }),
         ...(files.length && await prepareAttachments(files)) });
     },
     async send(task: SceneTask, message: string, options: { action: 'messages' | 'steer' | 'cancel'; files?: readonly File[]; planVersion?: string; turnId?: string }) {

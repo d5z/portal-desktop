@@ -11,7 +11,8 @@ import { browserAssets } from './support/browser-assets.mjs';
 import electronPath from 'electron';
 import { launchDesktop } from './support/electron-lifecycle.mjs';
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'town-work-ui-')));
-const sessionRuns = process.argv.includes('--session-runs');
+const workCallbackQuestions = process.argv.includes('--work-callback-questions');
+const sessionRuns = workCallbackQuestions || process.argv.includes('--session-runs');
 const workDefaultDirectory = process.argv.includes('--work-default-directory');
 const workProgressDock = process.argv.includes('--work-progress-dock');
 const chatCollaboration = workProgressDock || process.argv.includes('--work-chat-collaboration') || process.argv.includes('--work-chat-collaboration-plan');
@@ -92,7 +93,7 @@ const server=createServer(async(req,res)=>{
   if(req.url.startsWith('/fixture/details/')) {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(details[req.url.split('/').at(-1)]));return;}
   assert.equal(req.headers.authorization,'Bearer fixture-private-capability');
   const id=req.url.split('/')[4];
-  if(req.url==='/api/subagent/results') {
+  if(req.url==='/api/subagent/results' || workCallbackQuestions && req.url==='/api/work/questions/answered') {
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({delivered:true}));return;
   }
   if (req.url.startsWith('/api/subagent/dispatches/')) {
@@ -203,7 +204,7 @@ workTest: try {
     for (const name of ['loom.html','chat.js','chat.css','highlight.css']) await copyFile(path.join('desktop/generated',name),path.join(assets,name));
   }
   await writeFile(path.join(root,'.portal-ready.json'),JSON.stringify({pid:123,nonce:'work-fixture'}));
-  await writeFile(path.join(root,'.portal-work.json'),JSON.stringify({pid:123,nonce:'work-fixture',port,token:'fixture-private-capability',launchAdmission:'fixture-epoch',images:true,steerAttachments:true,workflowCallbacks:true}));
+  await writeFile(path.join(root,'.portal-work.json'),JSON.stringify({pid:123,nonce:'work-fixture',port,token:'fixture-private-capability',launchAdmission:'fixture-epoch',images:true,steerAttachments:true,workflowCallbacks:true,questionCallbacks:true}));
   await writeFile(path.join(assets,'index.html'),'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/work.css"><div id="root"></div><script type="module" src="/work.js"></script>');
   await rendererBuild({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client';
@@ -545,6 +546,81 @@ workTest: try {
     const { runWorkResults } = await import('./support/work-attention-delivery.mjs');
     await runWorkResults({ app, page, root });
     assert.deepEqual(errors, []);
+    break workTest;
+  }
+  if (workCallbackQuestions) {
+    const project = await callWork('add-project', { directory: projectDirectory });
+    const item = await callWork('create', { title: '准备可发布的目录', projectId: project.id, executor: 'internal' });
+    const { task_id: runId } = await callWork('run', { item_id: item.id });
+    const ordinary = await callWork('ask', { item_id: item.id, prompt: '记录可选建议' });
+    await callWork('answer', { item_id: item.id, id: ordinary.id, action: 'answer', answer: '可保留目录' });
+    const question = await callWork('ask', { item_id: item.id, prompt: '选择正式发布版式', options: ['列表', '网格'], blocking: true });
+    assert.equal(question.resume.taskId, runId);
+    const secondQuestion = await callWork('ask', { item_id: item.id, prompt: '确定分栏数量', blocking: true });
+    await callWork('answer', { item_id: item.id, id: secondQuestion.id, action: 'answer', answer: '两栏' });
+    await assert.rejects(() => callWork('send', { task_id: runId, message: '跳过决定继续' }), /阻塞问题/);
+
+    await page.evaluate(id => window.workApp.work.select(id), item.id);
+    const card = page.getByRole('region', { name: question.prompt, exact: true });
+    await card.getByText('阻塞问题 · 答复后通知 Being 继续原执行', { exact: true }).waitFor();
+    await card.getByRole('button', { name: '网格', exact: true }).click();
+    const answerUrl = `beings://desktop/api/work/items/${item.id}/questions`;
+    const answered = page.waitForResponse(response => response.url() === answerUrl && response.request().method() === 'POST');
+    await card.getByRole('button', { name: '提交答复', exact: true }).click();
+    const reply = await answered;
+    assert.equal(reply.status(), 200);
+    assert.match(reply.headers()['content-type'], /application\/json/);
+    assert.equal((await reply.json()).answer, '网格');
+    const history = page.getByRole('region', { name: '任务详情', exact: true }).locator('details[data-task-history]');
+    if (await history.getAttribute('open') === null) await history.locator(':scope > summary').click();
+    await card.getByText('等待通知 Being', { exact: true }).waitFor();
+    const notices = () => received.filter(row => row.path === '/api/work/questions/answered');
+    assert.equal(notices().length, 0);
+
+    const run = tasks.find(task => task.id === runId);
+    Object.assign(run, { status: 'done', endedAt: Date.now(), callback: 'pending' });
+    details[runId].steps.push({ kind: 'message', at: run.endedAt, output: '已整理目录，等待版式决定。' });
+    await card.getByText('已通知 Being', { exact: true }).waitFor();
+    assert.equal(notices().length, 2);
+    assert.deepEqual(notices().map(notice => JSON.parse(notice.body)).find(body => body.question_id === question.id),
+      { item_id: item.id, question_id: question.id, scene_id: 'scene-main', task_id: runId });
+
+    await page.evaluate(() => window.workApp.work.openPanel('results', '', true));
+    await page.locator('[data-result-id="' + runId + '"]').getByRole('button', { name: '任务：准备可发布的目录', exact: true }).click();
+    const result = page.getByRole('region', { name: '成果详情', exact: true });
+    await result.getByText('Portal 回执 · 待送达', { exact: true }).waitFor();
+    run.callback = 'sent';
+    await result.getByText('Portal 回执 · 已送达', { exact: true }).waitFor();
+    const pageResponse = await page.evaluate(async () => {
+      const response = await fetch('beings://desktop/api/work/results', { headers: { 'X-Being-Endpoint': 'fixture-being' } });
+      return { status: response.status, type: response.headers.get('content-type'), body: await response.json() };
+    });
+    assert.equal(pageResponse.status, 200);
+    assert.match(pageResponse.type, /application\/json/);
+    assert.equal(pageResponse.body.entries.find(row => row.id === runId).portalCallback, 'sent');
+    const pluginViews = await page.evaluate(async ({ runId, itemId }) => {
+      const headers = { 'X-Being-Endpoint': 'fixture-being' };
+      const read = async (path) => (await fetch('beings://desktop/api/work/' + path + '?view=overview', { headers })).json();
+      const [results, result, item] = await Promise.all([read('results'), read('results/' + runId), read('items/' + itemId)]);
+      return { listReceipt: results.entries.find(row => row.id === runId)?.portalCallback,
+        receipt: result.portalCallback, questions: item.questions };
+    }, { runId, itemId: item.id });
+    assert.equal(pluginViews.listReceipt, 'sent');
+    assert.equal(pluginViews.receipt, 'sent');
+    assert.deepEqual(pluginViews.questions.find(row => row.id === question.id), {
+      id: question.id, prompt: question.prompt, options: ['列表', '网格'], status: 'answered', answer: '网格', notification: 'sent',
+    });
+
+    // The callback tells Being to call run.send with the original session and question ID.
+    const resumed = { task_id: runId, question_id: question.id, scene_id: 'scene-main', message: '应用用户选择的版式。' };
+    const followUp = await callWork('send', resumed, null);
+    const continued = received.find(row => row.path === `/api/subagent/tasks/${runId}/messages`);
+    assert.deepEqual(JSON.parse(continued.body), { message: '用户对「选择正式发布版式」的答复：网格\n\n用户对「确定分栏数量」的答复：两栏\n\n应用用户选择的版式。' });
+    assert.equal(tasks.find(task => task.id === followUp.task_id).parentTaskId, runId);
+    await assert.rejects(() => callWork('send', resumed), /原执行会话已变化/);
+    assert.equal(notices().length, 2);
+    assert.deepEqual(errors, []);
+    console.log('PASS Portal 回执状态、阻塞问题答复的 Network 响应与原会话续跑');
     break workTest;
   }
   if (sessionRuns) {
@@ -1603,6 +1679,7 @@ workTest: try {
   await setTaskFilter('projectId','unassigned');
   const directRow=page.locator('[data-work-item="sub_failed"]');
   await directRow.click();
+  await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'查看执行',exact:true}).click();
   await page.waitForFunction(()=>window.workApp.work.selectedId==='sub_failed' && window.workApp.work.details.some(detail=>detail.taskId==='sub_failed'));
   await openAllTasks();
   await openSidebar();
@@ -1886,7 +1963,7 @@ workTest: try {
     return style.fontSize===style.getPropertyValue('--font-ui').trim();
   }));
   const sessionInfo=page.locator('summary').filter({hasText:/^会话信息$/});
-  const sessionDirectory=sessionInfo.locator('..').getByText('工作目录 · '+projectDirectory,{exact:true});
+  const sessionDirectory=sessionInfo.locator('..').getByText(projectDirectory,{exact:true});
   assert(await sessionInfo.evaluate(summary=>{
     const centers=[...summary.children].map(child=>{
       const bounds=child.getBoundingClientRect();return bounds.y+bounds.height/2;
@@ -3067,7 +3144,7 @@ workTest: try {
   assert.equal(await managedComposer.count(),0);
   await workPath.getByRole('button',{name:'社区开放日准备',exact:true}).waitFor();
   const taskActions=taskDetail.getByRole('group',{name:'任务操作',exact:true});
-  const deliveryArea=taskDetail.getByRole('region',{name:'交付与验收',exact:true});
+  const deliveryArea=taskDetail.getByRole('region',{name:'成果',exact:true});
   const taskProperties=taskDetail.getByRole('region',{name:'高级执行设置',exact:true});
   await deliveryArea.getByRole('button',{name:'agenda.html',exact:true}).waitFor();
   await deliveryArea.getByText('已交付可按分类筛选的开放日议程。',{exact:true}).filter({visible:true}).waitFor();
@@ -3081,7 +3158,7 @@ workTest: try {
   await page.screenshot({path:path.join(output,'task-result-summary.png')});
   await resultSummary.click();
   await taskDetail.getByRole('button',{name:'任务状态',exact:true}).waitFor();
-  assert((await taskActions.boundingBox()).y < (await deliveryArea.boundingBox()).y);
+  assert((await deliveryArea.boundingBox()).y < (await taskActions.boundingBox()).y);
   await page.screenshot({path:path.join(output,'goal-task-detail.png')});
   await moreAction('高级执行设置');
   const handoffToggle=taskProperties.locator('summary').filter({hasText:'自动审核'});
@@ -3098,7 +3175,7 @@ workTest: try {
   await workPath.getByRole('button',{name:'查看上级位置',exact:true}).click();
   await page.getByRole('dialog',{name:'上级位置'}).getByRole('button',{name:'Open-Day',exact:true}).waitFor();
   await page.keyboard.press('Escape');
-  assert((await taskActions.boundingBox()).y < (await deliveryArea.boundingBox()).y);
+  assert((await deliveryArea.boundingBox()).y < (await taskActions.boundingBox()).y);
   assert((await deliveryArea.boundingBox()).y < (await taskProperties.boundingBox()).y);
   assert(await taskDetail.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
   await page.screenshot({path:path.join(output,'goal-task-detail-narrow.png')});

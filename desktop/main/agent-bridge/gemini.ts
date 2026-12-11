@@ -1,12 +1,14 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
 import type { PermissionMode } from '../../shared/security';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/types';
 import type { WorkModelSelection } from '../../shared/work';
+import type { WorkModelGroup } from '../../shared/work-executors';
 import { agvExecutor } from '../../shared/work-executor';
 import { windowsExecutable } from '../portal/windows';
 import { requireExternalExecution } from './permissions';
@@ -23,7 +25,7 @@ type GeminiEvent = { timestamp: string } & (
   | { type: 'result'; status: string; error?: { message: string } }
 );
 type Cli = 'agy' | 'gemini';
-type Session = { cli?: Cli; geminiId?: string; turns: NonNullable<SubagentTaskDetail['turns']> };
+type Session = { cli?: Cli; geminiId?: string; model?: string; turns: NonNullable<SubagentTaskDetail['turns']> };
 type ActiveRun = { session?: Session; stop?: () => void; done?: Promise<void> };
 
 export class GeminiAdapter implements AgentAdapter {
@@ -64,11 +66,32 @@ export class GeminiAdapter implements AgentAdapter {
   }
 
   async status() {
-    const available = !!await this.command();
+    const command = await this.command();
+    const available = !!command;
     const canExecute = available && this.allowExec() && this.permissionMode() === 'full-access';
-    return { id: this.id, name: this.name, available, canExecute, capabilities: { steer: false, historyImport: false },
+    return { id: this.id, name: this.name, available, canExecute,
+      capabilities: { steer: false, historyImport: false, ...(command?.cli === 'agy' && { models: true }) },
       message: !available ? `请安装 ${this.name}（agy）或 Gemini CLI（gemini）。`
         : !this.allowExec() ? '客户端已关闭命令执行。' : canExecute ? undefined : `请在「完整访问」模式下运行 ${this.name}。` };
+  }
+
+  async models(signal: AbortSignal): Promise<WorkModelGroup[]> {
+    const command = await this.command('agy');
+    if (!command) throw new AgentError(`${this.name} 未安装，无法读取模型目录。`, 503);
+    const { stdout } = await promisify(execFile)(command.program, [...command.args, 'models'], {
+      env: this.environment(command.cli), timeout: 15000, windowsHide: true, signal,
+    }).catch(error => {
+      if (signal.aborted) throw error;
+      throw new AgentError(error.killed ? '读取 Antigravity CLI 模型目录超时。' : '无法读取 Antigravity CLI 模型目录，请检查 CLI 登录状态。',
+        error.killed ? 504 : 502);
+    });
+    const models = new Map<string, { id: string; name: string }>();
+    for (const line of stdout.split(/\r?\n/)) {
+      const [id, name] = line.split('\t').map(value => value.trim());
+      if (id && name) models.set(id, { id, name });
+    }
+    if (!models.size) throw new AgentError('Antigravity CLI 未返回可用模型，请检查 CLI 登录状态。');
+    return [{ id: '', name: this.name, models: [...models.values()] }];
   }
 
   async probe() {
@@ -155,9 +178,9 @@ export class GeminiAdapter implements AgentAdapter {
     return { kind: 'work' as const, detail: { taskId, steps: [], turns } };
   }
 
-  async start(directory: string, message: string, _modelSelection?: WorkModelSelection, onCreated?: (id: string) => Promise<void>) {
+  async start(directory: string, message: string, modelSelection?: WorkModelSelection, onCreated?: (id: string) => Promise<void>) {
     const id = randomUUID();
-    await this.submit(id, message, directory, undefined, onCreated);
+    await this.submit(id, message, directory, undefined, onCreated, modelSelection?.model);
     return id;
   }
 
@@ -165,18 +188,19 @@ export class GeminiAdapter implements AgentAdapter {
     return this.submit(id, message, undefined, replayTurnId);
   }
 
-  private async submit(id: string, message: string, directory?: string, replayTurnId?: string, onCreated?: (id: string) => Promise<void>) {
+  private async submit(id: string, message: string, directory?: string, replayTurnId?: string, onCreated?: (id: string) => Promise<void>, model?: string) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.active.has(id)) throw new AgentError(`此 ${this.name} 会话正在运行。`, 409);
     const active: ActiveRun = {};
     this.active.set(id, active);
     try {
-      const session: Session = directory ? { turns: [] } : await this.load(id);
+      const session: Session = directory ? { turns: [], model } : await this.load(id);
       const last = session.turns.at(-1)?.task;
       if (replayTurnId && last?.id !== replayTurnId) throw new AgentError('原运行已变化，请刷新后重试。', 409);
       const command = await this.command(session.geminiId ? session.cli ?? 'gemini' : undefined);
       if (!command) throw new AgentError('找不到此会话使用的 CLI。', 503);
       const { cli, program, args } = command;
+      if (session.model && cli !== 'agy') throw new AgentError('所选模型需要 Antigravity CLI（agy）。', 409);
       session.cli = cli;
       const workdir = directory ?? last!.workdir!;
       const turnId = randomUUID();
@@ -187,17 +211,22 @@ export class GeminiAdapter implements AgentAdapter {
       session.turns.push({ task, steps });
       active.session = session;
       if (directory) await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      await this.save(id, session);
-      await onCreated?.(id);
+      const recordRun = async () => {
+        await this.save(id, session);
+        await onCreated?.(id);
+      };
+      if (!session.model) await recordRun();
 
       const options = { program, args, cwd: workdir, env: this.environment(cli), existingId: session.geminiId,
         message, steps, onSession: async (nativeId: string) => {
-          if (session.geminiId === nativeId) return;
+          const changed = session.geminiId !== nativeId;
           session.geminiId = nativeId;
-          await this.save(id, session);
+          if (session.model) await recordRun();
+          else if (changed) await this.save(id, session);
         } };
-      const transport = cli === 'agy' ? startAntigravityTurn(options) : this.startGeminiTurn(options);
+      const transport = cli === 'agy' ? startAntigravityTurn({ ...options, model: session.model }) : this.startGeminiTurn(options);
       active.stop = transport.stop;
+      if (session.model && 'ready' in transport) await transport.ready;
       active.done = transport.done.then(async ({ status, error }) => {
         const finished = { task: { ...task, status, error, endedAt: Date.now() }, steps };
         const answer = steps.findLast(step => step.kind === 'message');

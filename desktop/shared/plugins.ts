@@ -19,7 +19,7 @@ export const PLUGIN_CAPABILITIES = {
   'workspace.read': '读取当前工作区页面和选择（资源内容仍按 Town 读取权限过滤）',
   'being.tasks.read': '读取当前 Being 对话中的任务状态和变更通知',
   'work.read': '读取当前 Being 的事项、目标、待判断和工作结果',
-  'work.write': '创建和编辑当前 Being 的目标与任务、关联已登记项目并验收交付',
+  'work.write': '创建和编辑当前 Being 的目标与任务、处理任务问题、关联已登记项目并验收交付',
   'work.execute': '在已登记项目中派发事项任务并设置依赖唤醒',
   'work.view': '启用时接管事项入口、对话命令和任务链接',
   'work.import': '查看并更改当前 Being 的外部会话同步范围',
@@ -36,7 +36,7 @@ export interface PluginHostContext { endpoint: string; sceneId: string; townGene
 
 export type PluginEvent = { token: string; type: 'being.delta'; data: { text: string } } | { token: string; type: 'subscription'; data: { id: number; event: PluginChangeEvent } };
 /** Public desktop plugin API v1; additive features use sdkVersion/minSdkVersion. */
-const sdkVersions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0', '1.8.0', '1.9.0'] as const;
+const sdkVersions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0', '1.8.0', '1.9.0', '1.10.0'] as const;
 export interface PluginManifest {
   schemaVersion: 1;
   apiVersion: 1;

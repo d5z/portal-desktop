@@ -832,7 +832,7 @@ it('keeps plans separate from runs, collects native results once and restores re
   const steer = vi.fn(async () => {});
   const send = vi.fn(async () => ({ turnId: 'followup' }));
   const network = new WorkNetwork(() => 'beings://desktop/', runtime, async (url, init) => {
-    expect(String(url)).toBe('http://127.0.0.1:4321/api/subagent/results');
+    expect(['http://127.0.0.1:4321/api/subagent/results', 'http://127.0.0.1:4321/api/work/questions/answered']).toContain(String(url));
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture');
     const payload = JSON.parse(String(init?.body));
     posted.push(payload);
@@ -863,7 +863,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     await writeFile(path.join(project, 'result.txt'), '验收结果');
     await writeFile(path.join(root, 'outside.txt'), 'outside');
     await writeFile(path.join(root, '.portal-ready.json'), JSON.stringify({ pid: 7, nonce: 'fixture' }));
-    await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture' }));
+    await writeFile(path.join(root, '.portal-work.json'), JSON.stringify({ pid: 7, nonce: 'fixture', port: 4321, token: 'fixture', questionCallbacks: true }));
     await new WorkItems(path.join(root, 'work-projects', 'items')).update(endpoint, data => {
       data.results.push({ id: 'agent_codex_bad:bad', taskId: 'agent_codex_bad', executor: 'codex', sceneId: '', title: '无效回执', summary: '', status: 'done', at: Date.now() });
     });
@@ -943,7 +943,19 @@ it('keeps plans separate from runs, collects native results once and restores re
       notes: [expect.objectContaining({ text: '只检查项目范围。' })] });
     const log = JSON.parse(await network.context('read-run-log ' + JSON.stringify({ task_id: receipt.task_id })));
     expect(log.entries.at(-1).text).toBe('完成验收');
-    expect((await request(`subagent/tasks/${receipt.task_id}/messages`, 'POST', { message: '补充说明' }, 'other-scene')).status).toBe(200);
+    const questions = `work/items/${plan.id}/questions`;
+    const question = await (await request(questions, 'POST', { prompt: '选择导出格式', blocking: true })).json();
+    expect(question.resume).toMatchObject({ taskId: receipt.task_id, sceneId: 'scene' });
+    expect((await request(questions, 'POST', { id: question.id, action: 'answer', answer: '使用 HTML' })).status).toBe(200);
+    await network.collectResults();
+    expect(posted.at(-1)).toEqual({ item_id: plan.id, question_id: question.id, task_id: receipt.task_id, scene_id: 'scene' });
+    const continuation = { message: '应用版式', question_id: question.id };
+    const continuationRequest = `subagent/tasks/${receipt.task_id}/messages`;
+    expect((await request(continuationRequest, 'POST', continuation, 'other-scene')).status).toBe(409);
+    expect((await request(continuationRequest, 'POST', continuation)).status).toBe(200);
+    const followupPrompt = '用户对「选择导出格式」的答复：使用 HTML\n\n应用版式';
+    expect(send).toHaveBeenLastCalledWith('fixture', followupPrompt, undefined);
+    expect((await request(continuationRequest, 'POST', continuation)).status).toBe(409);
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'scene'))[0]).toMatchObject({ stage: 'in_progress', result: null });
     nativeOnline = false;
@@ -964,7 +976,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     native[0].status = 'failed';
     details.get(native[0].id)!.turns!.push({
       task: { ...native[0], id: native[0].id + ':followup', error: '续聊失败' },
-      steps: [{ kind: 'started', at: Date.now(), input: '补充说明' }],
+      steps: [{ kind: 'started', at: Date.now(), input: followupPrompt }],
     });
     network.bridge.invalidate();
     await network.collectResults();
@@ -992,7 +1004,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     restarted.sceneIds = network.sceneIds;
     const persisted = await restarted.snapshot();
     expect(persisted.items?.map(row => row.stage)).toEqual(['done', 'cancelled']);
-    expect(persisted.results?.entries.find(row => row.id === receipt.task_id + ':turn')).toMatchObject({ read: true, delivered: true });
+    expect(persisted.results?.entries.find(row => row.id === receipt.task_id + ':turn')).toMatchObject({ read: true, portalCallback: 'sent' });
+    expect(persisted.results?.entries.find(row => row.id === 'agent_codex_bad:bad')?.portalCallback).toBe('failed');
     expect(JSON.parse(await restarted.context('run ' + JSON.stringify(run), undefined, 'scene'))).toMatchObject({ task_id: receipt.task_id, status: 'started' });
     const manual = await request('work/items', 'POST', { ...fields, title: '生成 HTML 草稿', stage: 'in_progress' });
     expect(manual.status).toBe(201);
@@ -1014,7 +1027,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(send).toHaveBeenCalledTimes(sendsBeforeRetry);
     latestTurn.task.status = 'failed';
     expect((await request(`subagent/tasks/${receipt.task_id}/retry`, 'POST', {})).status).toBe(201);
-    expect(send).toHaveBeenLastCalledWith('fixture', '补充说明', receipt.task_id + ':followup');
+    expect(send).toHaveBeenLastCalledWith('fixture', followupPrompt, receipt.task_id + ':followup');
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
     const task = { id: 'sub_html', sceneId: 'scene', status: 'done', createdAt: Date.now(), endedAt: Date.now() } as const;
     const readDetails = vi.fn().mockRejectedValueOnce(new Error('执行日志暂时不可用')).mockResolvedValue([

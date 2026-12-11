@@ -65,6 +65,7 @@ export interface PluginWorkResult {
   hasSource?: boolean;
   planVersion?: number;
   deliveryVersion?: number;
+  portalCallback?: 'pending' | 'sent' | 'failed' | 'suppressed' | 'unconfirmed' | 'retrying' | 'waiting_review';
   files?: { id: number; name: string; bytes: number }[];
 }
 
@@ -96,12 +97,22 @@ export interface PluginWorkTaskInput {
   acceptanceCriteria?: string[];
 }
 
+export interface PluginWorkQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  status: 'open' | 'deferred' | 'answered';
+  answer?: string;
+  notification?: 'pending' | 'sent' | 'failed' | 'retrying';
+}
+
 export interface PluginWorkTaskDetail extends PluginWorkTask {
   kind: 'item';
   subtaskProgress: PluginWorkProgress;
   planVersion: number;
   specification?: string;
   acceptanceCriteria?: string[];
+  questions?: PluginWorkQuestion[];
   delivery?: { resultId: string; deliveryVersion?: number; planVersion?: number };
   acceptedResultId?: string;
   acceptedDeliveryVersion?: number;
@@ -165,6 +176,9 @@ export interface PluginWorkAPI {
     create(input: PluginWorkTaskInput & { request_id?: string }): Promise<{ id: string; planVersion: number }>;
     update(id: string, changes: Partial<PluginWorkTaskInput> & { expectedVersion: number; expectedProjectId?: string }): Promise<{ id: string; planVersion: number }>;
     linkGoal(id: string, input: { goalId: string; add: boolean }): Promise<{ id: string; goalIds: string[] }>;
+    updateQuestion(itemId: string, input: { id: string; action: 'answer'; answer: string } | {
+      id: string; action: 'defer' | 'reopen';
+    }): Promise<PluginWorkQuestion>;
   };
   runs: {
     /** Keep requestId for the same submission and check status after a timeout. */

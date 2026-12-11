@@ -1,6 +1,7 @@
 import type { SceneTask, SubagentStep, SubagentTaskDetail, WorkProject } from '../../shared/types';
 import type { WorkModelSelection } from '../../shared/work';
 import type { WorkAgentDescriptor, WorkAgentRuntime } from '../../shared/work-executor';
+import type { WorkModelGroup } from '../../shared/work-executors';
 
 export type AgentDescriptor = WorkAgentDescriptor;
 export interface AgentSnapshot { projects: WorkProject[]; tasks: SceneTask[] }
@@ -20,6 +21,7 @@ export interface AgentAdapter {
   readonly id: string;
   readonly name: string;
   status(): Promise<AgentDescriptor>;
+  models?(signal: AbortSignal): Promise<WorkModelGroup[]>;
   probe?(): Promise<WorkAgentRuntime | void>;
   list(selectedIds?: Set<string>): Promise<AgentSnapshot>;
   read(id: string): Promise<SubagentTaskDetail>;

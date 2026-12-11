@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { WorkModelSelection } from '../../../shared/work';
-import { workExecutors, type WorkModelGroup } from '../../../shared/work-executors';
+import { workAgentRequest, workExecutors, type WorkModelGroup } from '../../../shared/work-executors';
+import { agvExecutor } from '../../../shared/work-executor';
 
 const optionKey = ({ provider, model }: WorkModelSelection) => JSON.stringify([provider || '', model]);
 
@@ -15,7 +16,11 @@ export function WorkModelPicker({ endpoint, executor, value, onChange, disabled 
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void workExecutors(endpoint)[executor].models(controller.signal).then(result => {
+    const { signal } = controller;
+    const models = executor === agvExecutor.id
+      ? workAgentRequest<WorkModelGroup[]>(endpoint, `/${agvExecutor.id}/models`, { signal })
+      : workExecutors(endpoint)[executor].models(signal);
+    void models.then(result => {
       if (!controller.signal.aborted) setGroups(result);
     }, () => {
       if (!controller.signal.aborted) setFailed(true);

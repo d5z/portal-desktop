@@ -4,6 +4,7 @@ import path from 'node:path';
 import { newWorkGoalFields, workPriorities, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work-split';
 import { workGoalId } from '../../shared/work-location';
+import { agvExecutor } from '../../shared/work-executor';
 import { AgentError } from '../agent-bridge/types';
 
 export interface PendingWorkResult {
@@ -60,7 +61,7 @@ export function workModelSelection(input: unknown, executor: string): WorkModelS
   const selection = input as Partial<WorkModelSelection>;
   if (typeof selection.model !== 'string' || !selection.model.trim() || selection.model.length > 256 ||
       (executor === 'deepseek' ? typeof selection.provider !== 'string' || !selection.provider.trim() || selection.provider.length > 256
-        : executor !== 'codex' || selection.provider !== undefined))
+        : (executor !== 'codex' && executor !== agvExecutor.id) || selection.provider !== undefined))
     throw new AgentError('请选择此执行器的有效模型。', 400);
   return { model: selection.model, ...(selection.provider !== undefined ? { provider: selection.provider } : {}) };
 }

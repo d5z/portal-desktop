@@ -470,6 +470,7 @@ export class WorkModel extends Store {
   get backToTask() {
     const previous = this.viewHistory.at(-1);
     if (!this.selectedId && this.sessionItemScope && previous?.itemId === this.sessionItemScope) return true;
+    if (this.selectedId && previous?.itemId && previous.itemId === this.selected?.id && !previous.selectedId) return true;
     return !!(this.selectedId && this.itemId && (!previous || previous.itemId === this.itemId && !previous.selectedId));
   }
   collapsible(section: string, defaultOpen = false) {
@@ -694,7 +695,7 @@ export class WorkModel extends Store {
     }
     if (kind === 'goal') this.showPanel('goals', '', id);
     else if (kind === 'project') this.showPanel('items', id);
-    else this.select(id, '', false);
+    else this.openTask(id, false);
   }
   editGoal(goal: WorkGoal) {
     this.goalEditor = { id: goal.id, version: goal.version, fields: {
@@ -774,11 +775,16 @@ export class WorkModel extends Store {
       if (revision === this.requestRevision || (session && endpoint === this.endpoint)) this.changed();
     }
   }
-  select(id: string, resultTurnId = '', remember = true) {
-    if (id && this.deferTaskViewNavigation(() => this.select(id, resultTurnId, remember))) return;
+  openTask(id: string, remember = true) {
+    this.select(id, '', remember, 'task');
+  }
+  select(id: string, resultTurnId = '', remember = true, destination?: 'task') {
+    if (id && this.deferTaskViewNavigation(() => this.select(id, resultTurnId, remember, destination))) return;
     if (id.startsWith('goal_')) { this.openGoals(id); return; }
-    if (id && remember && (id !== (this.selectedId || this.itemId) || resultTurnId !== this.resultTurnId)) this.rememberView();
-    const isItemId = id.startsWith('work_');
+    const isItemId = destination === 'task' || id.startsWith('work_');
+    const selectionChanged = isItemId ? this.itemId !== id || !!this.selectedId : this.selectedId !== id;
+    if (id && remember && (selectionChanged || resultTurnId !== this.resultTurnId))
+      this.rememberView();
     const thread = id && !isItemId ? this.threads.find(row => row.id === id || row.tasks.some(task => task.id === id)) : undefined;
     this.itemId = isItemId ? id : thread ? this.snapshot?.items?.find(item => item.runIds.includes(thread.id))?.id || '' : '';
     this.panel = !id || this.itemId ? 'items' : 'sessions';
@@ -1006,6 +1012,24 @@ export class WorkModel extends Store {
     }
   }
 
+  private requestRunDetail(taskId: string, signature: string, fresh: boolean) {
+    const requestKey = `${taskId}:${signature}:${fresh}`;
+    let request = this.detailRequests.get(requestKey);
+    if (!request) {
+      request = this.request<SubagentTaskDetail>(`/${taskId}`, undefined, 'tasks', undefined, { fresh });
+      this.detailRequests.set(requestKey, request);
+      void request.finally(() => { if (this.detailRequests.get(requestKey) === request) this.detailRequests.delete(requestKey); }).catch(() => {});
+    }
+    return request;
+  }
+  async readRunResult(task: SceneTask) {
+    const signature = JSON.stringify(task);
+    const cached = this.detailCache.get(task.id);
+    const detail = cached?.signature === signature ? cached.detail : await this.requestRunDetail(task.id, signature, false);
+    const steps = detail.turns?.at(-1)?.steps ?? detail.steps;
+    return steps.findLast(step => step.kind === 'message' && step.phase === 'final_answer')?.output
+      || steps.findLast(step => step.kind === 'message')?.output || '';
+  }
   async loadDetails(fresh = false) {
     const revision = ++this.selectionRevision;
     const selected = this.selected;
@@ -1017,14 +1041,7 @@ export class WorkModel extends Store {
         const signature = JSON.stringify(task);
         const cached = this.detailCache.get(task.id);
         if (!fresh && cached?.signature === signature && !workActive(task) && task.status !== 'unknown') return cached.detail;
-        const requestKey = `${task.id}:${signature}:${fresh}`;
-        let request = this.detailRequests.get(requestKey);
-        if (!request) {
-          request = this.request<SubagentTaskDetail>(`/${task.id}`, undefined, 'tasks', undefined, { fresh });
-          this.detailRequests.set(requestKey, request);
-          void request.finally(() => { if (this.detailRequests.get(requestKey) === request) this.detailRequests.delete(requestKey); }).catch(() => {});
-        }
-        let detail = await request;
+        let detail = await this.requestRunDetail(task.id, signature, fresh);
         if (endpoint === this.endpoint && revision === this.selectionRevision) {
           if (detail.turns && cached?.detail.turns) {
             const previous = new Map(cached.detail.turns.map(turn => [turn.task.id, turn]));

@@ -28,6 +28,10 @@ export function WorkQuestionCard({ question, closed, drafts, showPrompt = true, 
   };
   return <section className={styles.question} aria-label={question.prompt} data-inline={inline || undefined}>
     {showPrompt && <strong>{question.prompt}</strong>}
+    {question.resume && !closed && <small>{question.status !== 'answered' ? '阻塞问题 · 答复后通知 Being 继续原执行'
+      : question.resume.callback?.delivered ? '已通知 Being'
+        : question.resume.callback?.retryAt ? '等待重试通知 Being'
+          : question.resume.callback?.error || '等待通知 Being'}</small>}
     {question.status === 'answered' ? <p>已答复 · {question.answer}</p>
       : closed ? <small>任务已结束 · 未答复</small> : question.status === 'deferred' ? <div className={styles.actions}>{!inline && <small>已暂缓</small>}<button type="button" disabled={disabled} onClick={() => void save('reopen')}>继续处理</button></div>
       : <div className={styles.answer}>

@@ -58,12 +58,19 @@ export const newWorkGoalFields: WorkGoalFields = { title: '', outcome: '', accep
 
 export interface WorkChatSource { sceneId: string; seq: number }
 
+export interface WorkCallbackReceipt {
+  delivered: boolean;
+  error?: string;
+  retryAt?: number;
+}
+
 export interface WorkQuestion {
   id: string;
   prompt: string;
   options: string[];
   status: 'open' | 'deferred' | 'answered';
   answer?: string;
+  resume?: { sceneId: string; taskId: string; submittedAt?: number; callback?: WorkCallbackReceipt };
 }
 
 export const workVerdicts = { pass: '通过', fail: '退回', unverified: '未核实' } as const;
@@ -225,10 +232,10 @@ export interface WorkItem extends WorkItemFields {
   launches?: WorkLaunch[];
   runGroups?: WorkRunGroup[];
   activeRun?: { taskId: string; submittedAt?: number };
-  handoff?: WorkRule & { kind: 'review'; requireHumanAcceptance?: boolean; callback?: { resultId: string; delivered: boolean; retryAt?: number; error?: string } };
+  handoff?: WorkRule & { kind: 'review'; requireHumanAcceptance?: boolean; callback?: WorkCallbackReceipt & { resultId: string } };
   projectHandoffDisabled?: boolean;
   workflow?: { workerTaskId: string; sceneId: string; reviewTaskId?: string; reviewError?: string;
-    callback?: { delivered: boolean; error?: string; retryAt?: number } };
+    callback?: WorkCallbackReceipt };
   wakeup?: WorkRule & WorkWakeupTrigger;
 }
 
@@ -286,6 +293,14 @@ export function workTaskWait(item: WorkItem, items: WorkItem[]) {
     const delivery = item.executions?.filter(run => run.deliveryVersion).at(-1);
     if (delivery) return '待核对交付 v' + delivery.deliveryVersion;
   }
+}
+
+export function workQuestionMatchesRun(item: WorkItem, resume: NonNullable<WorkQuestion['resume']>) {
+  return (item.activeRun?.taskId || item.runIds.at(-1)) === resume.taskId && item.activeRun?.submittedAt === resume.submittedAt;
+}
+
+export function workBlockingQuestion(item: WorkItem) {
+  return item.questions?.find(question => question.resume && question.status !== 'answered' && workQuestionMatchesRun(item, question.resume));
 }
 
 export interface WorkLaunch {
@@ -388,6 +403,10 @@ export interface WorkResult {
   deferCallback?: boolean;
   executorFailure?: true;
   delivery?: { error: string; retryAt?: number };
+  /** Direct callback state reported by the built-in Subagent ledger. */
+  internalCallback?: import('./types').TaskCallbackState;
+  /** Callback status shown with the work result, independent of review and read state. */
+  portalCallback?: import('./types').TaskCallbackState | 'retrying' | 'waiting_review';
   workItemId?: string;
   planVersion?: number;
   goalRevision?: WorkGoalRevision;

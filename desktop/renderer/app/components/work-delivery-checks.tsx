@@ -3,6 +3,7 @@ import * as Collapsible from '@radix-ui/react-collapsible';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { workVerdicts, type WorkCriterionReview, type WorkExecutionVersion, type WorkItem } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
+import { WorkButton } from './work-button';
 import styles from './work.module.scss';
 
 export function WorkDeliveryChecks({ item, run, editable, work, draftRework, children }: {
@@ -33,7 +34,7 @@ export function WorkDeliveryChecks({ item, run, editable, work, draftRework, chi
         <ol>{criteria.map((criterion, index) => {
           const review = run.reviews?.find(row => row.index === index);
           return <li key={index} data-verdict={review?.verdict}><div className={styles.reviewCriterion}><span>{criterion}</span>{editable
-            ? <button type="button" disabled={busy} aria-expanded={draft?.index === index} onClick={() => { setError(''); setDraft(draft?.index === index ? undefined : review || { index, verdict: 'unverified', evidence: '' }); }}>{review ? workVerdicts[review.verdict] : '记录结论'}</button>
+            ? <WorkButton variant="secondary" disabled={busy} aria-expanded={draft?.index === index} onClick={() => { setError(''); setDraft(draft?.index === index ? undefined : review || { index, verdict: 'unverified', evidence: '' }); }}>{review ? workVerdicts[review.verdict] : '记录结论'}</WorkButton>
             : <small>{review ? workVerdicts[review.verdict] : '未记录'}</small>}</div>
             {draft?.index === index && editable ? <form onSubmit={async e => {
               e.preventDefault();

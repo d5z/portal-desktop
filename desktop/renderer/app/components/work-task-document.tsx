@@ -1,13 +1,19 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { workStages, type WorkItem } from '../../../shared/work';
+import type { SceneTask } from '../../../shared/types';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
-import type { TaskDetailSection, TaskTextField, WorkModel } from '../models/work';
+import { workStatus, type TaskDetailSection, type TaskTextField, type WorkModel } from '../models/work';
 import { WorkChoiceList, WorkPopover } from './work-picker';
 import { WorkMaterialEditor } from './work-artifacts';
-import { WorkCompletion } from './work-stage-mark';
+import { WorkCompletion, WorkStageMark } from './work-stage-mark';
 import { WorkButton } from './work-button';
+import { WorkExecutorMark } from './work-executor-mark';
+import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
+import { LocalFileDirectory } from '../../shared/components/local-file-link';
+import { cleanContent } from '../../shared/lib/clean-content';
+import { workResultRows } from './work-results';
 import styles from './work-item-details.module.scss';
 import workStyles from './work.module.scss';
 
@@ -29,23 +35,80 @@ export function canCompleteTask(item: WorkItem) {
     !item.questions?.some(question => question.status === 'open');
 }
 
-export function WorkTaskDocument({ item, work, onPlace, complete, busy, properties, decision, actions }: {
+export function WorkTaskDocument({ item, work, onPlace, complete, busy, titleAction, properties, decision, delivery, actions }: {
   item: WorkItem; work: WorkModel; onPlace: (target: PlaceTarget) => void; complete: () => void; busy: boolean;
-  properties?: ReactNode; decision?: ReactNode; actions?: ReactNode;
+  titleAction?: ReactNode; properties?: ReactNode; decision?: ReactNode; delivery?: ReactNode; actions?: ReactNode;
 }) {
   const canComplete = canCompleteTask(item);
   return <div className={styles.document}>
     <header className={styles.documentHeader}>
-      <WorkCompletion stage={item.stage} className={styles.completion}
-        label={canComplete ? '标记完成' : workStages[item.stage]}
-        action={canComplete ? { disabled: busy, onClick: complete } : undefined} />
+      {canComplete && <WorkCompletion stage={item.stage} className={styles.completion} label="标记完成"
+        action={{ disabled: busy, onClick: complete }} />}
       <TaskDocumentField item={item} work={work} field="title" busy={busy} />
+      {titleAction}
       {properties}
     </header>
     {decision}
-    <TaskDocumentField item={item} work={work} field="description" busy={busy} onPlace={onPlace} />
+    {delivery}
     {actions}
+    <TaskDocumentField item={item} work={work} field="description" busy={busy} onPlace={onPlace} />
   </div>;
+}
+
+export function WorkSessionTaskDocument({ item, run, work, titleAction, onPlace }: {
+  item: WorkItem; run: SceneTask; work: WorkModel; titleAction?: ReactNode; onPlace: (target: PlaceTarget) => void;
+}) {
+  const delivery = run.status === 'done' ? workResultRows(work, item.projectId || undefined).rows.find(row =>
+    row.taskId === run.id && (run.latestTurnId ? row.id === run.latestTurnId : row.id === run.id || row.at === run.endedAt)) : undefined;
+  const indexedSummary = cleanContent(delivery?.result?.summary || run.resultPreview || '').trim();
+  const readResult = run.status === 'done' && !indexedSummary && !delivery?.files.length;
+  const resultKey = JSON.stringify([run.id, run.latestTurnId, run.turns, run.endedAt]);
+  const [result, setResult] = useState<{ key: string; text?: string; failed?: boolean }>();
+  useEffect(() => {
+    if (!readResult || result?.key === resultKey) return;
+    let active = true;
+    void work.readRunResult(run).then(text => {
+      if (active) setResult({ key: resultKey, text: cleanContent(text).trim() });
+    }, () => {
+      if (active) setResult({ key: resultKey, failed: true });
+    });
+    return () => { active = false; };
+  }, [readResult, result?.key, resultKey, run, work]);
+  const summary = indexedSummary || (readResult && result?.key === resultKey ? result.text : '');
+  const resultLabel = delivery || run.status === 'done' ? '成果' : '进展';
+  const description = cleanContent(item.description).trim();
+  const directory = delivery?.result?.workdir || run.workdir || work.projects.find(project => project.id === item.projectId)?.directory;
+  return <LocalFileDirectory.Provider value={directory}>
+    <div className={styles.document}>
+      <header className={styles.documentHeader}>
+        <h2 className={styles.documentTitle}>{item.title}</h2>
+        {titleAction}
+        <div className={styles.sessionTaskProperties}>
+          <span className={styles.documentStage} data-value={item.stage}><WorkStageMark stage={item.stage} />{workStages[item.stage]}</span>
+          <WorkExecutorMark executor={run.executor || 'internal'} showName />
+          <WorkButton compact variant="secondary" icon="open" onClick={() => work.select(item.id)}>查看执行</WorkButton>
+        </div>
+      </header>
+      {item.stage === 'blocked' && <section className={styles.taskDecision} aria-label="阻塞原因">
+        <h3>阻塞原因</h3>
+        <div className={styles.blocked}><p><WorkIcon name="error" width="14" height="14" />{run.error || workStatus[run.status]}</p></div>
+      </section>}
+      {(readResult || summary || !!delivery?.files.length) && <section className={workStyles.itemPlan} aria-label={resultLabel}>
+        <header><h3>{resultLabel}</h3></header>
+        <div className={workStyles.latestDelivery}>
+          {!!delivery?.files.length && <ul className={workStyles.deliveryFiles}>{delivery.files.map(file => <li key={file.path}>
+            <WorkArtifactFile file={file} />
+          </li>)}</ul>}
+          {summary ? <ChatMessageMarkdown content={summary} className={styles.documentText} onPlace={onPlace} /> : readResult &&
+            <p className={workStyles.hint} role="status">{result?.key !== resultKey ? '正在读取成果…' : result.failed ? '暂时无法读取成果，可查看执行记录。' : '暂无可展示的成果'}</p>}
+        </div>
+      </section>}
+      {description && description !== item.title && <section className={styles.documentBody} aria-label="任务说明">
+        <h3 className={styles.documentSectionTitle}>任务说明</h3>
+        <ChatMessageMarkdown content={description} className={styles.documentText} onPlace={onPlace} />
+      </section>}
+    </div>
+  </LocalFileDirectory.Provider>;
 }
 
 function TaskDocumentField({ item, work, field, busy, onPlace }: {
@@ -124,6 +187,7 @@ function TaskDocumentField({ item, work, field, busy, onPlace }: {
   }
 
   if (editing && draft) return <form className={styles.documentEditor} data-field={field} onSubmit={save}>
+    {!title && <h3 className={styles.documentSectionTitle}>任务说明</h3>}
     <textarea ref={input} className={title ? workStyles.inlineTitleField : workStyles.textField} aria-label={label} data-task-text={field}
       rows={1} maxLength={title ? 200 : undefined} aria-invalid={!!error || undefined} aria-describedby={error ? errorId : undefined}
       aria-busy={saving || undefined}
@@ -161,17 +225,18 @@ function TaskDocumentField({ item, work, field, busy, onPlace }: {
   </h2>;
 
   return item.description ? <section className={styles.documentBody} aria-label="任务说明" data-task-text="description" tabIndex={-1}>
+    <header className={styles.documentBodyHeading}>
+      <h3 className={styles.documentSectionTitle}>任务说明</h3>
+      <button ref={trigger} type="button" className={styles.textAction} onClick={edit}>
+        <WorkIcon name="edit" width="14" height="14" />{draft ? '继续编辑说明' : '编辑说明'}
+      </button>
+    </header>
     <div ref={reading} id={errorId + '-reading'} className={styles.descriptionReading} data-collapsed={longDescription && !expanded || undefined}
       onFocusCapture={() => { if (longDescription && !expanded) showDescription(true); }}>
       <ChatMessageMarkdown className={styles.documentText} content={item.description} onPlace={onPlace} />
     </div>
-    <div className={styles.readingActions}>
-      {longDescription && <button type="button" className={styles.textAction} aria-controls={errorId + '-reading'} aria-expanded={expanded}
-        onClick={() => showDescription(!expanded)}>{expanded ? '收起说明' : '展开说明'}</button>}
-      <button ref={trigger} type="button" className={styles.textAction} onClick={edit}>
-        <WorkIcon name="edit" width="14" height="14" />{draft ? '继续编辑说明' : '编辑说明'}
-      </button>
-    </div>
+    {longDescription && <button type="button" className={styles.textAction} aria-controls={errorId + '-reading'} aria-expanded={expanded}
+      onClick={() => showDescription(!expanded)}>{expanded ? '收起说明' : '展开说明'}</button>}
   </section> : <button ref={trigger} className={styles.textAction} type="button" data-task-text="description" onClick={edit}>
     <WorkIcon name="add" width="14" height="14" />{draft ? '继续编辑说明' : '添加说明'}
   </button>;
@@ -194,7 +259,7 @@ export function WorkTaskAdd({ item, work, addRequirements, canAddRequirements }:
     trigger.current?.focus({ preventScroll: true });
   };
   return <>
-    <WorkButton ref={trigger} icon="add" popoverTarget={panelId}
+    <WorkButton ref={trigger} icon="add" variant="secondary" popoverTarget={panelId}
       aria-haspopup="dialog" aria-expanded={open}>
       添加
       <WorkIcon name="chevron-down" width="12" height="12" />

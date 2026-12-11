@@ -1,8 +1,8 @@
 import { Dialog } from '../../shared/components/dialog';
 import { WorkRelationSelect, workRelationTaskOptions } from './work-relation-select';
 import { useId, useRef, useState } from 'react';
-import type { WorkProject } from '../../../shared/types';
-import { workCompletion, workNeedsAttention } from '../../../shared/work';
+import type { SceneTask, WorkProject } from '../../../shared/types';
+import { workCompletion, workNeedsAttention, type WorkAttentionEntry } from '../../../shared/work';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { markdownText } from '../../shared/components/markdown';
 import { Icon } from '../../shared/icons/icon';
@@ -17,7 +17,7 @@ import { workResultRows } from './work-results';
 import base from './work.module.scss';
 import styles from './work-overview.module.scss';
 
-export function WorkProjectOverview({ project, work, attachDirectory, copyDirectory, showTasks, showResults, showResult, taskMenu, toastError }: {
+export function WorkProjectOverview({ project, work, attachDirectory, copyDirectory, showTasks, showResults, showResult, taskMenu, toastError, rowRuns, attentionById }: {
   project: WorkProject;
   work: WorkModel;
   attachDirectory: () => void;
@@ -27,6 +27,8 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
   showResult: (taskId: string, resultId: string) => void;
   taskMenu: WorkTaskMenu;
   toastError: (error: unknown) => void;
+  rowRuns: ReadonlyMap<string, SceneTask>;
+  attentionById: ReadonlyMap<string, WorkAttentionEntry>;
 }) {
   const [filter, selectFilter] = useState<WorkProgressFilter>();
   const settingsId = useId();
@@ -58,6 +60,7 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
     if (row.owner) resultOwners.add(row.owner.id);
     if (results.length === 3) break;
   }
+  const resourceTasks = tasks.filter(item => item.artifacts.length && !resultOwners.has(item.id)).slice(0, 4);
   const goal = work.goalForProject(project.id);
   const statusGroup = filter && workProgressGroups[filter];
   const completion = workCompletion(direct);
@@ -70,45 +73,47 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
   const directoryName = project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory;
   return <section className={`${base.itemsPanel} ${styles.projectPane}`} aria-label="项目概览" data-work-scroll="page">
     <div className={styles.projectOverview}>
-      <div className={styles.mainColumn}>
-        {!!completion.total && <section className={styles.overviewSection} aria-label="项目进度">
-          <h2>任务进度</h2>
+      <div className={styles.overviewSections}>
+        {!!completion.total && <section aria-label="项目进度">
           <WorkOverviewProgress progress={completion} filter={filter} select={selectFilter} label="直属任务进度" />
         </section>}
         {(!!current.length || filter) && <section className={styles.overviewSection} aria-label={statusGroup ? statusGroup.label + '任务' : '当前工作'}>
           <header><h2>{statusGroup ? statusGroup.label + '任务' : '当前工作'}</h2>
-            {filter ? <WorkButton compact onClick={() => selectFilter(undefined)}>清除进度筛选</WorkButton>
-              : <WorkButton compact onClick={showTasks}>查看任务</WorkButton>}
+            {filter ? <WorkButton compact variant="secondary" onClick={() => selectFilter(undefined)}>清除进度筛选</WorkButton>
+              : <WorkButton compact variant="secondary" onClick={showTasks}>查看任务</WorkButton>}
           </header>
           {!!current.length && <ul className={styles.overviewRows}>{current.map(item => <WorkTaskRow key={item.id} item={item} work={work}
+            run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')} attention={attentionById.get(item.id)}
             menu={taskMenu(item)} open={() => work.select(item.id)} reportError={toastError} />)}</ul>}
         </section>}
-        {(results.length > 0 || tasks.some(item => item.artifacts.length)) && <section className={styles.overviewSection} aria-label="资料与成果">
-          <header><h2>资料与成果</h2><WorkButton compact onClick={showResults}>查看成果</WorkButton></header>
+        {(results.length > 0 || resourceTasks.length > 0) && <section className={styles.overviewSection} aria-label="资料与成果">
+          <header><h2>资料与成果</h2><WorkButton compact variant="secondary" onClick={showResults}>查看成果</WorkButton></header>
           <ul className={styles.resourceRows}>
             {results.map(({ id, owner, root, taskId, result, title, files, canOpenDelivery }) => {
               const summary = !files.length && result && markdownText(cleanContent(result.summary).split(/\n\s*\n/, 1)[0]).trim();
               return <li key={id} className={styles.overviewResult}>
                 <div>
-                  <strong>{owner?.title || title}</strong>
-                  {canOpenDelivery && owner && <WorkButton compact onClick={() => work.openDelivery(owner.id, id)}>查看交付</WorkButton>}
-                  {!canOpenDelivery && root && <WorkButton compact onClick={() => showResult(taskId, id)}>查看来源</WorkButton>}
+                  <strong title={owner?.title || title}>{owner?.title || title}</strong>
+                  <div className={styles.resourceActions}>
+                    {!!owner?.artifacts.length && <WorkButton compact onClick={() => work.select(owner.id)}>打开来源任务</WorkButton>}
+                    {canOpenDelivery && owner && <WorkButton compact variant="secondary" onClick={() => work.openDelivery(owner.id, id)}>查看交付</WorkButton>}
+                    {!canOpenDelivery && root && <WorkButton compact variant="secondary" onClick={() => showResult(taskId, id)}>查看来源</WorkButton>}
+                  </div>
                 </div>
                 {summary && <p>{summary}</p>}
                 {files.slice(0, 2).map(file =>
                   <LocalFileLink key={file.path} path={file.path} listCard={{ name: file.name }} />)}
               </li>;
             })}
-            {tasks.filter(item => item.artifacts.length).slice(0, 4).map(item => <li key={item.id}>
-              <button type="button" title={item.title} onClick={() => work.select(item.id)}>
-                {item.title}
-              </button>
+            {resourceTasks.map(item => <li key={item.id} className={styles.overviewResult}>
+              <div><strong title={item.title}>{item.title}</strong>
+                <WorkButton compact variant="secondary" onClick={() => work.select(item.id)}>打开来源任务</WorkButton></div>
             </li>)}
           </ul>
         </section>}
         <div className={styles.projectSettings}>
           {hasSettings ? <details {...work.disclosure('project-settings')}>
-            <summary>项目设置 <Icon name="chat-chevron-right" width="12" height="12" /></summary>
+            <summary>项目设置 <Icon name="chat-chevron-right" width="14" height="14" /></summary>
             <div className={styles.settingsBody}>
               <dl>
                 {goal && <><dt>目标</dt><dd><WorkButton compact title={goal.title} onClick={() => work.openGoals(goal.id)}><span>{goal.title}</span></WorkButton></dd></>}
@@ -120,7 +125,7 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
               {rules?.instruction && <section className={styles.rule}><h3>项目规则</h3><p>{rules.instruction}</p></section>}
             </div>
           </details> : <h2>项目设置</h2>}
-          <WorkIconButton icon="more" compact label="项目设置操作" aria-haspopup="dialog" aria-expanded={settingsOpen} popoverTarget={settingsId} />
+          <WorkIconButton icon="more" compact variant="secondary" label="项目设置操作" aria-haspopup="dialog" aria-expanded={settingsOpen} popoverTarget={settingsId} />
           <WorkPopover id={settingsId} label="项目设置操作" className={base.displayMenu} width={192} align="end" initialFocus="button"
             onOpenChange={setSettingsOpen} onClick={event => {
               if ((event.target as Element).closest('button')) event.currentTarget.hidePopover();

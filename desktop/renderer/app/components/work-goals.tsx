@@ -181,15 +181,15 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
           <WorkIcon name={goal.status === 'done' ? 'check' : 'goal'} width="22" height="22" role="img" aria-hidden={false} aria-label={goalStateLabel[goal.status]} />
           <div className={styles.objectTitle}>
             <h2>{goal.title}</h2>
-            <WorkIconButton icon="edit" compact label="编辑目标" aria-haspopup="dialog" onClick={() => work.editGoal(goal)} />
-            <WorkIconButton icon="more" compact label="目标操作" {...goalMenu} onClick={goalMenu.onContextMenu} />
+            <WorkIconButton icon="edit" compact variant="secondary" label="编辑目标" aria-haspopup="dialog" onClick={() => work.editGoal(goal)} />
+            <WorkIconButton icon="more" compact variant="secondary" label="目标操作" {...goalMenu} onClick={goalMenu.onContextMenu} />
           </div>
           {goal.outcome && <section aria-label="预期结果"><p>{goal.outcome}</p></section>}
         </header>
       </section>
 
       <div className={detail.sections}>
-        <section className={detail.contentSection} aria-label="关联工作">
+        <section className={detail.linkedWork} aria-label="关联工作">
           <header className={detail.workHeader}>
             <h3>关联工作</h3>
             {completion.total > 0 && <div role="group" aria-label="任务进度">
@@ -197,7 +197,7 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
             </div>}
             <div className={detail.projectTools} aria-label="目标任务工具栏" role="group">
               {taskTools}
-              <WorkIconButton icon="add" compact label="添加关联工作" aria-haspopup="dialog" popoverTarget={addId} />
+              <WorkIconButton icon="add" compact variant="secondary" label="添加关联工作" aria-haspopup="dialog" popoverTarget={addId} />
             </div>
           </header>
           <WorkPopover id={addId} label={linking === 'task' ? '直接支持的任务' : '添加关联工作'} align="end" initialFocus="[role='listbox']" onOpenChange={open => {
@@ -239,51 +239,51 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
             }} />}
           </WorkPopover>
           {goal.status === 'done' && completion.remaining > 0 && <p className={detail.goalNotice}>目标已结项，仍有未完成任务</p>}
+          {!!attention.length && <GoalSection work={work} title="需要关注" icon="question" summary={attention.length + ' 项'}>
+            <ul className={styles.taskList}>{attention.map(item => renderTask(item, true))}</ul>
+          </GoalSection>}
+          {!!goalProjects.length && <section className={detail.contentSection} aria-label="关联项目">
+            <h3 className={detail.workSubheading}>项目</h3>
+            <ul className={detail.projectRows}>{goalProjects.map(project => {
+              const items = project.items.filter(item => !stage || item.stage === stage);
+              const progress = workProjectProgress(allItems, project.id);
+              const actions = projectMenu(project, [
+                { label: '让 Being 安排', icon: 'conversation', run: () => delegate(project) },
+              ]);
+              return <Collapsible.Root asChild key={project.id + ':' + (stage ?? '')}
+                {...work.collapsible('goal-project:' + project.id + ':' + (stage ?? ''), !!stage)}>
+                <li className={detail.projectRow}>
+                  <button type="button" className={detail.projectName} title={project.name} {...actions}
+                    aria-description={progress.total && !progress.denominator ? progress.label : undefined} onClick={() => work.selectProject(project.id)}>
+                    <WorkIcon name="project" width="16" height="16" /><span>{project.name}</span>
+                  </button>
+                  <WorkProgress completion={progress} scope="project" iconOnly />
+                  {list && !!items.length && <Collapsible.Trigger asChild>
+                    <WorkIconButton className={detail.projectToggle} icon="chevron-right" compact label={`展开 ${project.name} 的任务`} />
+                  </Collapsible.Trigger>}
+                  <WorkIconButton className={detail.projectMore} icon="more" compact label={`「${project.name}」的项目操作`}
+                    {...actions} onClick={actions.onContextMenu} />
+                  {list && <Collapsible.Content className={detail.projectTasks}>
+                    <ul className={styles.taskList} aria-label={`${project.name}的任务`}>{items.map(item => renderTask(item))}</ul>
+                  </Collapsible.Content>}
+                </li>
+              </Collapsible.Root>;
+            })}</ul>
+          </section>}
+          {list && (visibleDirect.length > 0 || (goalProjects.length === 0 && directTasks.length > 0)) && <section className={detail.contentSection} aria-label="直接支持的任务">
+            <h3 className={detail.workSubheading}>直接关联的任务</h3>
+            {!!visibleDirect.length && <ul className={styles.taskList}>{visibleDirect.map(item => renderTask(item, true))}</ul>}
+          </section>}
+          {!list && !!goalTasks.length && <section className={detail.contentSection} aria-label="关联任务看板">
+            <h3 className={detail.workSubheading}>任务看板</h3>
+            <WorkTaskGroups work={work} grouping="stage" display={boardDisplay}
+              groups={taskGroups(goalTasks.filter(item => !stage || item.stage === stage), 'stage', work.projects,
+                taskFilterOptions(goalTasks, work.projects, ''), '', stage ? { stage: [stage] } : {}, boardDisplay)}
+              showEmptyGroups filtering={!!stage} projectContext={false} busy={busy} open={row => work.select(row.id)}
+              menu={taskMenu} rowRuns={rowRuns} attentionById={attentionById} reportError={toastError} />
+          </section>}
+          {stage && !goalTasks.some(item => item.stage === stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
         </section>
-        {!!attention.length && <GoalSection work={work} title="需要关注" icon="question" summary={attention.length + ' 项'}>
-          <ul className={styles.taskList}>{attention.map(item => renderTask(item, true))}</ul>
-        </GoalSection>}
-        {!!goalProjects.length && <section className={detail.contentSection} aria-label="关联项目">
-          <h3 className={detail.workSubheading}>项目</h3>
-          <ul className={detail.projectRows}>{goalProjects.map(project => {
-            const items = project.items.filter(item => !stage || item.stage === stage);
-            const progress = workProjectProgress(allItems, project.id);
-            const actions = projectMenu(project, [
-              { label: '让 Being 安排', icon: 'conversation', run: () => delegate(project) },
-            ]);
-            return <Collapsible.Root asChild key={project.id + ':' + (stage ?? '')}
-              {...work.collapsible('goal-project:' + project.id + ':' + (stage ?? ''), !!stage)}>
-              <li className={detail.projectRow}>
-                <button type="button" className={detail.projectName} title={project.name} {...actions}
-                  aria-description={progress.total && !progress.denominator ? progress.label : undefined} onClick={() => work.selectProject(project.id)}>
-                  <WorkIcon name="project" width="16" height="16" /><span>{project.name}</span>
-                </button>
-                <WorkProgress completion={progress} scope="project" iconOnly />
-                {list && !!items.length && <Collapsible.Trigger asChild>
-                  <WorkIconButton className={detail.projectToggle} icon="chevron-right" compact label={`展开 ${project.name} 的任务`} />
-                </Collapsible.Trigger>}
-                <WorkIconButton className={detail.projectMore} icon="more" compact label={`「${project.name}」的项目操作`}
-                  {...actions} onClick={actions.onContextMenu} />
-                {list && <Collapsible.Content className={detail.projectTasks}>
-                  <ul className={styles.taskList} aria-label={`${project.name}的任务`}>{items.map(item => renderTask(item))}</ul>
-                </Collapsible.Content>}
-              </li>
-            </Collapsible.Root>;
-          })}</ul>
-        </section>}
-        {list && (visibleDirect.length > 0 || (goalProjects.length === 0 && directTasks.length > 0)) && <section className={detail.contentSection} aria-label="直接支持的任务">
-          <h3 className={detail.workSubheading}>直接关联的任务</h3>
-          {!!visibleDirect.length && <ul className={styles.taskList}>{visibleDirect.map(item => renderTask(item, true))}</ul>}
-        </section>}
-        {!list && !!goalTasks.length && <section className={detail.contentSection} aria-label="关联任务看板">
-          <h3 className={detail.workSubheading}>任务看板</h3>
-          <WorkTaskGroups work={work} grouping="stage" display={boardDisplay}
-            groups={taskGroups(goalTasks.filter(item => !stage || item.stage === stage), 'stage', work.projects,
-              taskFilterOptions(goalTasks, work.projects, ''), '', stage ? { stage: [stage] } : {}, boardDisplay)}
-            showEmptyGroups filtering={!!stage} projectContext={false} busy={busy} open={row => work.select(row.id)}
-            menu={taskMenu} rowRuns={rowRuns} attentionById={attentionById} reportError={toastError} />
-        </section>}
-        {stage && !goalTasks.some(item => item.stage === stage) && <p role="status" className={styles.hint}>当前没有「{workStages[stage]}」的任务。</p>}
         {!!goal.acceptanceCriteria.length && <section className={detail.contentSection} aria-label="验收条件">
           <h3>验收条件</h3>
           <WorkCriteriaList label="验收条件" values={goal.acceptanceCriteria} />
@@ -302,20 +302,20 @@ export function WorkGoalDetail({ openSource, work, goal, sceneId, projects, addP
         </section>}
         <GoalSection work={work} title="历史与高级操作" icon="time">
           <div className={detail.actions}>
-            <WorkButton icon="workflow" onClick={() => plan(goal)}>让 Being 编排</WorkButton>
-            {!!goalProjects.length && <WorkButton onClick={openCanvas}>编排画布</WorkButton>}
-            <WorkButton icon="conversation" onClick={() => discuss(goal, stage)}>与 Being 一起看</WorkButton>
-            {(goal.chatSource || goal.sourceSceneId) && <WorkButton onClick={() => openSource(goal.chatSource?.sceneId || goal.sourceSceneId!, goal.chatSource?.seq)}>
+            <WorkButton compact variant="secondary" icon="workflow" onClick={() => plan(goal)}>让 Being 编排</WorkButton>
+            {!!goalProjects.length && <WorkButton compact variant="secondary" onClick={openCanvas}>编排画布</WorkButton>}
+            <WorkButton compact variant="secondary" icon="conversation" onClick={() => discuss(goal, stage)}>与 Being 一起看</WorkButton>
+            {(goal.chatSource || goal.sourceSceneId) && <WorkButton compact variant="secondary" onClick={() => openSource(goal.chatSource?.sceneId || goal.sourceSceneId!, goal.chatSource?.seq)}>
               {goal.chatSource ? '查看原消息' : '打开来源对话'}
             </WorkButton>}
           </div>
           {selectedTask && <section className={detail.historyRecord} aria-label="目标编排">
             <h4>目标编排</h4>
-            <div className={styles.goalAttach}>
+            <div className={detail.historyControls}>
               <select aria-label="编排任务" value={selectedTask.id} onChange={event => setTaskId(event.target.value)}>
                 {goalTasks.map(item => <option key={item.id} value={item.id}>{item.title} · {workStages[item.stage]}</option>)}
               </select>
-              <WorkButton compact onClick={() => work.select(selectedTask.id)}>查看任务</WorkButton>
+              <WorkButton compact variant="secondary" onClick={() => work.select(selectedTask.id)}>查看任务</WorkButton>
             </div>
             <WorkAutomation key={selectedTask.id + ':wakeup'} item={selectedTask} work={work} sceneId={sceneId} kind="wakeup" />
             <WorkAutomation key={selectedTask.id + ':handoff'} item={selectedTask} work={work} sceneId={sceneId} kind="handoff" />

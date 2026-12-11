@@ -86,7 +86,7 @@ export const PLUGIN_SDK = String.raw`
     message.error ? item.reject(new Error(message.error)) : item.resolve(message.value);
   });
   Object.defineProperty(window, 'grove', { value: Object.freeze({
-    apiVersion: 1, sdkVersion: '1.9.0', view, command, slot,
+    apiVersion: 1, sdkVersion: '1.10.0', view, command, slot,
     loadData: () => request('storage.load'),
     saveData: value => request('storage.save', value),
     updateData: value => request('storage.patch', value),
@@ -115,7 +115,8 @@ export const PLUGIN_SDK = String.raw`
         get: id => workRequest('work.items.get', { id }),
         create: body => workRequest('work.items.create', { body }),
         update: (id, body) => workRequest('work.items.update', { id, body }),
-        linkGoal: (id, body) => workRequest('work.items.linkGoal', { id, body })
+        linkGoal: (id, body) => workRequest('work.items.linkGoal', { id, body }),
+        updateQuestion: (id, body) => workRequest('work.items.updateQuestion', { id, body })
       }),
       runs: Object.freeze({
         start: (id, { requestId, executor, instruction }) => workRequest('work.runs.start', { id, body: { request_id: requestId, executor, instruction } }),

@@ -1,45 +1,41 @@
 .projectPane {
-  padding-block-start: var(--space-lg);
+  padding: 16px var(--work-project-gutter) 24px;
 }
 
 .projectOverview {
-  max-width: var(--work-reading-width);
+  max-width: var(--work-project-width);
   margin-inline: auto;
 }
 
-.mainColumn {
+.overviewSections {
+  display: grid;
   min-width: 0;
+  gap: 12px;
 }
 
-.overviewSection {
-  padding-block-end: var(--space-lg);
-
-  & + & {
-    border-top: 1px solid var(--work-divider);
-    padding-block-start: var(--space-md);
-  }
+:is(.overviewSection, .progress, .projectSettings) {
+  min-width: 0;
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-panel-radius);
+  background: var(--bg);
 }
 
 .overviewSection > header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-md);
+  padding: 7px 12px;
+  border-block-end: 1px solid var(--work-divider);
 
-  button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding-inline: 8px;
-    min-height: 28px;
-    color: var(--secondary);
+  &:only-child {
+    border-block-end: 0;
   }
 }
 
-.projectPane .overviewSection > h2,
+.projectPane .progress h2,
 .projectPane .overviewSection > header > h2 {
-  margin-block-end: var(--space-sm);
   font-size: var(--font-md);
   font-weight: 600;
 }
@@ -47,21 +43,33 @@
 .progress {
   display: grid;
   gap: var(--space-sm);
+  padding: 10px 12px;
   color: var(--secondary);
   font-size: var(--font-sm);
-}
 
-.progressTrack {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 8px;
+  }
+
+  h2 {
+    color: var(--text);
+  }
+
+  small {
+    font-variant-numeric: tabular-nums;
+  }
 
   progress {
-    flex: 1;
-    min-width: 20px;
-    max-width: 340px;
-    height: 4px;
+    display: block;
+    width: 100%;
+    height: 6px;
+    overflow: hidden;
     border: 0;
+    border-radius: 6px;
     appearance: none;
   }
 
@@ -71,39 +79,19 @@
   progress::-webkit-progress-value {
     background: var(--green);
   }
-  small {
-    flex: none;
-  }
 }
 
 .progressActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--space-sm);
+  gap: 4px var(--space-sm);
 
   button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 28px;
-    padding-inline: 4px;
-    color: var(--secondary);
-    font-size: var(--font-sm);
     font-variant-numeric: tabular-nums;
 
-    span {
-      color: var(--text);
-      font-weight: 600;
-    }
     &[aria-pressed='true'] {
+      border-color: var(--accent);
       background: var(--selected);
-      color: var(--text);
-    }
-    &:hover:not(:disabled) {
-      background: var(--hover);
-    }
-    &:active:not(:disabled) {
-      background: var(--pressed);
     }
   }
 }
@@ -111,7 +99,7 @@
 .overviewRows,
 .resourceRows {
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
 
   > li + li {
@@ -119,59 +107,29 @@
   }
 }
 
-.overviewRows > li > button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  min-height: 36px;
-  padding: 4px 8px;
-  text-align: start;
-
-  > span:first-child {
-    flex: none;
-  }
-  > span:nth-child(2) {
-    min-width: 0;
-    flex: 1;
-  }
-  > span:last-child {
-    flex: none;
-    color: var(--secondary);
-  }
-  strong {
-    display: block;
-    overflow: hidden;
-    font-weight: 500;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-}
-
 .projectSettings {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 4px;
-  padding-block-start: 12px;
-  border-block-start: 1px solid var(--work-divider);
+  position: relative;
+
+  > button {
+    position: absolute;
+    inset-block-start: 7px;
+    inset-inline-end: 12px;
+  }
 
   > h2 {
     margin: 0;
-    padding: 6px 8px;
-    font-size: var(--font-sm);
+    padding: 6px 44px 6px 12px;
     font-weight: 600;
   }
 
   summary {
     display: flex;
-    min-height: 32px;
+    min-height: 38px;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding-inline: 8px;
-    border-radius: var(--radius-compact);
+    padding-inline: 12px 44px;
+    border-radius: var(--work-panel-radius);
     font-weight: 600;
     list-style: none;
     cursor: pointer;
@@ -185,13 +143,20 @@
     }
   }
 
-  > details[open] > summary svg {
-    transform: rotate(90deg);
+  > details[open] > summary {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    background: var(--work-canvas);
+
+    > svg {
+      transform: rotate(90deg);
+    }
   }
 }
 
 .settingsBody {
-  padding: 4px 8px 0;
+  padding: 0 12px 8px;
+  border-block-start: 1px solid var(--work-divider);
 
   dl {
     display: grid;
@@ -231,72 +196,42 @@
   overflow-wrap: anywhere;
 }
 
-.resourceRows > li {
-  display: flex;
-  gap: var(--space-sm);
-  align-items: baseline;
-  justify-content: space-between;
-  min-width: 0;
-  padding-block: var(--space-xs);
-
-  > button {
-    min-width: 0;
-    color: var(--secondary);
-    text-align: start;
-    overflow-wrap: anywhere;
-  }
-  > span:first-child {
-    min-width: 0;
-    flex: 1;
-  }
-
-  > time {
-    flex-shrink: 0;
-    font-size: var(--font-caption);
-    color: var(--secondary);
-  }
-}
-
-.relationChoice {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-
-  input,
-  select {
-    min-width: 0;
-    width: 100%;
-  }
-}
-
 .resourceRows > .overviewResult {
   display: grid;
-  align-items: stretch;
-  justify-content: stretch;
-  gap: 4px;
+  min-width: 0;
+  gap: 2px;
+  padding-block: 6px;
 
-  > div {
+  > div:first-child {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     min-width: 0;
+    padding-inline: 8px;
   }
 
-  strong,
-  p {
+  strong {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   p {
-    margin: 0;
+    margin: 0 8px;
     color: var(--secondary);
     font-size: var(--font-sm);
   }
+}
+.resourceActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 
-  > span {
-    min-width: 0;
+  &:empty {
+    display: none;
   }
 }

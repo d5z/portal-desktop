@@ -21,6 +21,10 @@
     &:has(.unavailable) {
       min-height: 48px;
       align-content: center;
+
+      > .icon {
+        grid-row: 1 / span 2;
+      }
     }
 
     > span[aria-hidden='true'] {
@@ -52,7 +56,6 @@
 
 .icon {
   display: grid;
-  grid-row: 1 / span 2;
   place-items: center;
   color: var(--secondary, var(--text-dim));
 }

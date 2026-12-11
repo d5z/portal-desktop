@@ -414,7 +414,9 @@ export function WorkAutomation({ item, work, sceneId, kind }: {
   const locked = busy || !sceneId || !!workflowActive || rule?.status === 'starting';
   const cannotSave = locked || (kind === 'wakeup' && !executor) || !executorAvailable;
   return <details className={styles.automationRule} {...work.disclosure('automation:' + kind)}>
-    <summary>{title}<span>{rule ? workRuleStatus[rule.status] : inheritedReview ? '使用项目默认' : '未启用'}</span></summary>
+    <summary><strong>{title}</strong><span>{rule ? workRuleStatus[rule.status] : inheritedReview ? '使用项目默认' : '未启用'}</span>
+      <WorkIcon name="chevron-right" width="14" height="14" />
+    </summary>
     {rule?.error && <p role="status" className={styles.itemError}>{rule.error}</p>}
     {rule?.runId && <button type="button" onClick={() => work.select(rule.runId!)}>打开本次运行</button>}
     <form onSubmit={submit} aria-label={title} data-work-rule={kind}>

@@ -247,14 +247,22 @@ describe('SDK 1.2 workspace, contributions, events and tasks', () => {
   it('binds Work writes to their method, resource, exact payload and operation capability', async () => {
     const body = { title: 'Goal', outcome: '', acceptanceCriteria: [], status: 'active' };
     const id = 'work_' + 'a'.repeat(36);
+    const answer = { id: 'question-id', action: 'answer', answer: '网格' };
     const readonly = await registry(fixture().services, ['work.read']);
     await expect(readonly.host.call(readonly.session.token, 'work.goals.create', { body })).rejects.toThrow('未获准');
     await expect(readonly.host.call(readonly.session.token, 'work.items.linkGoal', { id, body: { goalId: 'goal_' + 'b'.repeat(36), add: true } })).rejects.toThrow('未获准');
+    await expect(readonly.host.call(readonly.session.token, 'work.items.updateQuestion', { id, body: answer })).rejects.toThrow('未获准');
     const read = await readonly.host.call(readonly.session.token, 'work.items.get', { id }) as PluginWorkRequestGrant;
     expect(await readonly.host.authorizeWorkRequest(new Request(read.url, {
       method: 'DELETE', headers: { [pluginWorkAccessHeader]: read.access },
     }))).toBeUndefined();
     const writer = await registry(fixture().services, ['work.write']);
+    await expect(writer.host.call(writer.session.token, 'work.items.updateQuestion', { id, body: { action: 'answer', answer: '网格' } })).rejects.toThrow('字段无效');
+    const question = await writer.host.call(writer.session.token, 'work.items.updateQuestion', { id, body: answer }) as PluginWorkRequestGrant;
+    expect(question).toMatchObject({ url: `beings://desktop/api/work/items/${id}/questions?view=overview`, method: 'POST', body: JSON.stringify(answer) });
+    expect((await writer.host.authorizeWorkRequest(new Request(question.url, {
+      method: 'POST', body: question.body, headers: { [pluginWorkAccessHeader]: question.access },
+    })))?.body).toBe(JSON.stringify(answer));
     await expect(writer.host.call(writer.session.token, 'work.runs.start', { id, body: { request_id: 'once' } })).rejects.toThrow('未获准');
     for (const method of ['work.goals.delete', 'work.projects.delete', 'work.items.delete'])
       await expect(writer.host.call(writer.session.token, method, { id })).rejects.toThrow('尚未开放');

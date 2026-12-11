@@ -25,11 +25,19 @@ it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replay
   try {
     await writeFile(cli, `#!/usr/bin/env node
 const { createInterface } = require('node:readline');
+if (process.argv[2] === 'models') {
+  console.log('gemini-example-high\\tGemini Example (High)');
+  process.exit(0);
+}
 if (process.argv[2] !== 'acp') process.exit(42);
 const nativeId = '12345678-1234-1234-1234-123456789abc';
 const emit = message => console.log(JSON.stringify({jsonrpc:'2.0',...message}));
 let resumed = false;
 let running;
+const config = [
+  { id: 'model', category: 'model', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'gemini-example' }] },
+  { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'low', options: [{ value: 'low' }, { value: 'high' }] },
+];
 createInterface({input:process.stdin}).on('line', line => {
   const {id,method,params} = JSON.parse(line);
   const reply = result => emit({id,result});
@@ -37,7 +45,14 @@ createInterface({input:process.stdin}).on('line', line => {
   if (method === 'session/new' || method === 'session/resume') {
     resumed = method === 'session/resume';
     if (resumed && params.sessionId !== nativeId) process.exit(43);
-    return reply(resumed ? {} : {sessionId:nativeId});
+    return reply({...(resumed ? {} : {sessionId:nativeId}), configOptions: config,
+      models: {availableModels: [{modelId: 'gemini-example-high'}]}});
+  }
+  if (method === 'session/set_config_option') {
+    const option = config.find(row => row.id === params.configId);
+    if (params.sessionId !== nativeId || !option?.options.some(choice => choice.value === params.value)) process.exit(46);
+    option.currentValue = params.value;
+    return reply({configOptions: config});
   }
   if (method === 'session/load') {
     if (params.sessionId !== nativeId || params.cwd !== process.cwd()) process.exit(45);
@@ -47,6 +62,7 @@ createInterface({input:process.stdin}).on('line', line => {
   }
   if (method === 'session/prompt') {
     if (params.sessionId !== nativeId || params.prompt[0].type !== 'text') process.exit(44);
+    if (config[0].currentValue !== 'gemini-example' || config[1].currentValue !== 'high') process.exit(47);
     if (params.prompt[0].text === 'hold') { running = id; return; }
     const update = update => emit({method:'session/update',params:{sessionId:nativeId,update}});
     update({sessionUpdate:'tool_call',toolCallId:'tool-1',title:'read'});
@@ -59,8 +75,12 @@ createInterface({input:process.stdin}).on('line', line => {
     emit({id:running,result:{stopReason:'cancelled'}});
 });
 `, { mode: 0o700 });
+    const catalog = await request('work/agents/agv/models');
+    expect(catalog.status).toBe(200);
+    expect(await catalog.json()).toMatchObject([{ models: [{ id: 'gemini-example-high', name: 'Gemini Example (High)' }] }]);
     const project = await (await request('subagent/projects', { directory })).json();
-    const item = await (await request('work/items', { title: 'ACP task', projectId: project.id, executor: 'agv' })).json();
+    const item = await (await request('work/items', { title: 'ACP task', projectId: project.id, executor: 'agv',
+      modelSelection: { model: 'gemini-example-high' } })).json();
     const launch = await request(`work/items/${item.id}/runs`, { scene_id: 'scene' });
     expect(launch.status, await launch.clone().text()).toBe(201);
     const { task_id } = await launch.json();

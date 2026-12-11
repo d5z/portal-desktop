@@ -15,6 +15,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   const openList = () => page.evaluate(() => window.workApp.work.selectProject(''));
   const back = () => page.getByRole('button', { name: '返回上一页', exact: true }).click();
   const detail = page.getByRole('region', { name: '任务详情', exact: true });
+  const taskScroll = detail.locator('[data-work-scroll="task-document"]');
   const task = id => page.locator('[data-work-item="' + id + '"]');
   const heading = title => detail.getByRole('heading', { name: title, exact: true });
   const more = page.getByRole('button', { name: '任务操作', exact: true });
@@ -268,9 +269,9 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await expandDescription.click();
   await detail.getByText('活动与历史', { exact: true }).waitFor();
   // Preview and full detail use the same document scroll and editable draft.
-  await detail.evaluate(element => { element.scrollTop = 170; });
+  await taskScroll.evaluate(element => { element.scrollTop = 170; });
   await detail.getByRole('button', { name: '打开完整任务', exact: true }).click();
-  assert(Math.abs(await detail.evaluate(element => element.scrollTop) - 170) <= 48);
+  assert(Math.abs(await taskScroll.evaluate(element => element.scrollTop) - 170) <= 48);
   await detail.getByRole('button', { name: '编辑说明', exact: true }).click();
   await description.fill(handoffDescription + '\n\n补充一段尚未保存的交接说明。');
   await page.getByRole('button', { name: '返回任务预览', exact: true }).click();
@@ -280,14 +281,14 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await page.evaluate(() => window.workApp.setTheme('dark'));
   await page.locator('html[data-theme="dark"]').waitFor({ state: 'attached' });
   await page.setViewportSize({ width: 960, height: 780 });
-  await detail.evaluate(element => { element.scrollTop = 0; });
+  await taskScroll.evaluate(element => { element.scrollTop = 0; });
   await page.mouse.move(760, 70);
   await capture('05-task-detail-narrow-dark');
-  assert(await detail.evaluate(element => element.scrollWidth <= element.clientWidth));
+  assert(await taskScroll.evaluate(element => element.scrollWidth <= element.clientWidth));
   await page.evaluate(() => window.workApp.setTheme('light'));
   await page.setViewportSize({ width: 1440, height: 900 });
   await detail.getByRole('button', { name: '打开完整任务', exact: true }).click();
-  await detail.evaluate(element => { element.scrollTop = 0; });
+  await taskScroll.evaluate(element => { element.scrollTop = 0; });
   assert.deepEqual(await detail.locator('[data-task-content]').evaluateAll(regions => regions.map(region => region.dataset.taskContent)), ['progress', 'requirements']);
   await capture('06-subtasks-and-requirements');
   const children = detail.getByRole('region', { name: '子任务', exact: true });
@@ -340,7 +341,7 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   await page.waitForFunction(id => !window.workApp.work.item?.goalIds?.includes(id), otherGoal.id);
   await page.keyboard.press('Escape');
   assert.equal((await read(parent.id)).projectId, project.id);
-  await detail.evaluate(element => { element.scrollTop = 0; });
+  await taskScroll.evaluate(element => { element.scrollTop = 0; });
   await capture('07-multiple-subtasks');
 
   await more.click();

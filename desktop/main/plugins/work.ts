@@ -32,6 +32,7 @@ export const pluginWorkOperations: Record<string, Operation> = {
   'work.items.create': { capability: 'work.write', method: 'POST', path: '/api/work/items', fields: [...taskFields, 'request_id'] },
   'work.items.update': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id', id: workItemId, fields: [...taskFields, 'expectedVersion', 'expectedProjectId'] },
   'work.items.linkGoal': { capability: 'work.write', method: 'PATCH', path: '/api/work/items/:id/goals', id: workItemId, fields: ['goalId', 'add'] },
+  'work.items.updateQuestion': { capability: 'work.write', method: 'POST', path: '/api/work/items/:id/questions', id: workItemId, fields: ['id', 'action', 'answer'] },
   'work.deliveries.accept': { capability: 'work.write', method: 'POST', path: '/api/work/items/:id/acceptance', id: workItemId, fields: ['resultId', 'expectedVersion', 'deliveryPlanVersion'] },
   'work.runs.start': { capability: 'work.execute', method: 'POST', path: '/api/work/items/:id/runs', id: workItemId, fields: ['request_id', 'executor', 'instruction'], scene: true },
   'work.runs.status': { capability: 'work.read', method: 'GET', path: '/api/work/items/:id/dispatch', id: workItemId },
@@ -69,6 +70,7 @@ export function pluginWorkRequest(method: string, input: unknown, sceneId?: stri
   const body = value?.body;
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !operation.fields?.includes(key)) ||
     (method === 'work.projects.linkGoal' && typeof body.goalId !== 'string') ||
+    (method === 'work.items.updateQuestion' && typeof body.id !== 'string') ||
     ((method === 'work.items.update' || method === 'work.goals.update') && !Object.hasOwn(body, 'expectedVersion')) ||
     (method === 'work.runs.start' && typeof body.request_id !== 'string') ||
     (method === 'work.automation.setWakeup' && body.wakeup !== null &&

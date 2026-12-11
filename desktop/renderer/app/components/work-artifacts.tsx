@@ -95,7 +95,6 @@ export function WorkProjectMaterials({ project, items, work, openLink, openTask,
     .map(run => ({ owner, run, pending: owner.stage === 'review' && owner.executions?.at(-1)?.status === 'done' && workReviewExecution(owner)?.resultId === run.resultId })))
     .sort((left, right) => right.run.at - left.run.at);
   if (!references.length && !deliveries.length) return null;
-  const sessionIds = new Set(work.threads.flatMap(thread => thread.tasks.map(task => task.id)));
 
   return <LocalFileDirectory.Provider value={directory}><section className={material.project} aria-label="项目资料与成果">
     <details open={open} onToggle={event => {
@@ -106,7 +105,7 @@ export function WorkProjectMaterials({ project, items, work, openLink, openTask,
         <WorkIcon name="file" width="14" height="14" />项目资料与成果<WorkIcon name="chevron-right" width="14" height="14" />
       </summary>
       <div className={material.projectBody}>
-        {!!references.length && <div>
+        {!!references.length && <section aria-label="任务资料">
           <h3 className={material.sectionLabel}>任务资料</h3>
           <ul className={material.list}>{references.map(({ owner, value }) => <li key={JSON.stringify([owner.id, value])} className={material.row}>
             <WorkMaterialLink value={value} openLink={openLink} />
@@ -115,23 +114,25 @@ export function WorkProjectMaterials({ project, items, work, openLink, openTask,
               <span>{owner.title}</span><WorkIcon name="move" width="14" height="14" />
             </button>
           </li>)}</ul>
-        </div>}
-        {!!deliveries.length && <div>
+        </section>}
+        {!!deliveries.length && <section aria-label="交付成果">
           <h3 className={material.sectionLabel}>交付成果</h3>
           <ul className={material.list}>{deliveries.map(({ owner, run, pending }) => <li className={material.delivery} key={run.resultId}>
             <div className={material.projectSummary}>
               <button className={material.source} type="button" title={owner.title}
                 aria-label={`查看 ${owner.title} v${run.deliveryVersion}`}
-                onClick={() => pending || !sessionIds.has(run.taskId) ? work.select(owner.id) : work.select(run.taskId, run.resultId)}>
+                onClick={() => work.openDelivery(owner.id, run.resultId)}>
                 <span>{owner.title}</span>
               </button>
               <span className={material.meta}><span>v{run.deliveryVersion}</span><time dateTime={new Date(run.at).toISOString()}>{deliveryTime.format(run.at)}</time>
-                {(owner.acceptedResultId ? owner.acceptedResultId === run.resultId : owner.acceptedDeliveryVersion === run.deliveryVersion) ? <span>已采纳</span> : pending ? <span>待审阅</span> : null}
+                {(owner.acceptedResultId ? owner.acceptedResultId === run.resultId : owner.acceptedDeliveryVersion === run.deliveryVersion)
+                  ? <span className={material.deliveryState} data-accepted>已采纳</span>
+                  : pending ? <span className={material.deliveryState}>待审阅</span> : null}
               </span>
             </div>
             {!!run.files?.length && <div className={material.deliveryFiles}>{run.files.map(file => <WorkArtifactFile key={file.path} file={file} />)}</div>}
           </li>)}</ul>
-        </div>}
+        </section>}
       </div>
     </details>
   </section></LocalFileDirectory.Provider>;

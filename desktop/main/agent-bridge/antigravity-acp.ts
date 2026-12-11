@@ -7,6 +7,43 @@ type Update =
   | { sessionUpdate: 'tool_call' | 'tool_call_update'; toolCallId: string; title?: string; rawInput?: unknown; rawOutput?: unknown;
     status?: 'pending' | 'in_progress' | 'completed' | 'failed'; content?: unknown[] };
 
+type ConfigChoice = { value: string; name: string };
+type ConfigOption = {
+  id: string; category?: string; type: string; currentValue: string;
+  options?: Array<ConfigChoice | { options: ConfigChoice[] }>;
+};
+type SessionOptions = { configOptions?: ConfigOption[] };
+type OpenedSession = SessionOptions & {
+  sessionId?: string;
+  models?: { availableModels: { modelId: string }[] };
+};
+
+function supportsValue(option: ConfigOption | undefined, value: string) {
+  return option?.options?.some(choice => 'options' in choice
+    ? choice.options.some(entry => entry.value === value) : choice.value === value);
+}
+
+async function applyAntigravityModel(rpc: JsonRpcProcess, sessionId: string, opened: OpenedSession, selected: string) {
+  let config = opened.configOptions;
+  const optionFor = (category: string) => config?.find(option =>
+    option.type === 'select' && (option.category === category || option.id === category));
+  const setOption = async (category: string, value: string) => {
+    const option = optionFor(category);
+    if (!option || !supportsValue(option, value)) throw new AgentError(`Antigravity CLI 当前会话不支持此选项：${value}。`, 409);
+    if (option.currentValue === value) return;
+    const confirmed = await rpc.request<SessionOptions>('session/set_config_option', { sessionId, configId: option.id, value });
+    if (confirmed.configOptions?.find(entry => entry.id === option.id)?.currentValue !== value)
+      throw new AgentError(`Antigravity CLI 未确认所选选项：${value}。`);
+    config = confirmed.configOptions;
+  };
+  // The CLI lists some models as model-and-effort IDs while ACP exposes two separate options.
+  const variant = !supportsValue(optionFor('model'), selected) &&
+    opened.models?.availableModels.some(model => model.modelId === selected)
+    ? /^(.+)-(none|low|medium|high|xhigh|max)$/.exec(selected) : null;
+  await setOption('model', variant?.[1] ?? selected);
+  if (variant) await setOption('thought_level', variant[2]);
+}
+
 function appendUpdate(steps: SubagentStep[], update: Update) {
   const at = Date.now();
   switch (update.sessionUpdate) {
@@ -66,8 +103,8 @@ export async function loadAntigravityHistory(program: string, args: string[], cw
   } finally { rpc.close(); }
 }
 
-export function startAntigravityTurn(options: AgentCliTurn) {
-  const { program, args, cwd, env, existingId, message, onSession, steps } = options;
+export function startAntigravityTurn(options: AgentCliTurn & { model?: string }) {
+  const { program, args, cwd, env, existingId, message, onSession, steps, model } = options;
   const rpc = new JsonRpcProcess();
   let sessionId: string | undefined;
   let cancelled = false;
@@ -84,16 +121,22 @@ export function startAntigravityTurn(options: AgentCliTurn) {
     appendUpdate(steps, update);
   };
   rpc.start(program, [...args, 'acp', '--dangerously-skip-permissions'], env, cwd);
+  const ready = (async () => {
+    const initialized = await rpc.request<{ protocolVersion: number }>('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    if (initialized.protocolVersion !== 1) throw new AgentError('Antigravity CLI 返回了不支持的 ACP 版本。');
+    const opened = await rpc.request<OpenedSession>(existingId ? 'session/resume' : 'session/new', {
+      cwd, mcpServers: [], ...(existingId && { sessionId: existingId }),
+    });
+    sessionId = opened.sessionId ?? existingId;
+    if (!sessionId || (existingId && sessionId !== existingId)) throw new AgentError('Antigravity CLI 未恢复到原会话。');
+    if (model) await applyAntigravityModel(rpc, sessionId, opened, model);
+    if (cancelled) throw new AgentError('Antigravity CLI 本轮启动已取消。', 409);
+    await onSession(sessionId);
+    return sessionId;
+  })();
   const done = (async (): Promise<{ status: SceneTask['status']; error?: string }> => {
     try {
-      const initialized = await rpc.request<{ protocolVersion: number }>('initialize', { protocolVersion: 1, clientCapabilities: {} });
-      if (initialized.protocolVersion !== 1) throw new AgentError('Antigravity CLI 返回了不支持的 ACP 版本。');
-      const opened = await rpc.request<{ sessionId?: string }>(existingId ? 'session/resume' : 'session/new', {
-        cwd, mcpServers: [], ...(existingId && { sessionId: existingId }),
-      });
-      sessionId = opened.sessionId ?? existingId;
-      if (!sessionId || (existingId && sessionId !== existingId)) throw new AgentError('Antigravity CLI 未恢复到原会话。');
-      await onSession(sessionId);
+      const sessionId = await ready;
       if (cancelled) return { status: 'cancelled' };
       const { stopReason } = await rpc.request<{ stopReason: string }>('session/prompt', {
         sessionId, prompt: [{ type: 'text', text: message }],
@@ -110,7 +153,7 @@ export function startAntigravityTurn(options: AgentCliTurn) {
     }
   })();
   return {
-    done,
+    ready, done,
     stop() {
       if (cancelled) return;
       cancelled = true;

@@ -165,6 +165,7 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
       choices: [...[...options].map(([value, label]) => ({ value, label })),
         ...(value && !options.has(value) ? [{ value, label: '来源已移除' }] : [])],
     }));
+  const clearFilters = () => { clearSearchResult(); work.setArtifactFilters(undefined, scopeProjectId); };
   const selectFilter = (key: ResultFilterKey, value: string) => {
     clearSearchResult();
     work.setArtifactFilters(key === 'days' ? { days: Number(value) } : { [key]: value }, scopeProjectId);
@@ -261,7 +262,7 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
     <WorkFilterMenu menu={filterMenu} label="筛选成果" fields={filters}
       matchLabel={`${listRows.length + visibleMaterials.length} 条匹配`}
       canClear={filtered} select={selectFilter} clearField={key => selectFilter(key, '')}
-      clearAll={() => { clearSearchResult(); work.setArtifactFilters(undefined, scopeProjectId); }} />
+      clearAll={clearFilters} />
   </div>;
 
   const empty = !listRows.length && !visibleMaterials.length;
@@ -275,14 +276,17 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
   }}>
     {host ? createPortal(tools, host) : tools}
     <div className={styles.resultLayout} data-result-preview={selected ? true : undefined}>
-      <div className={styles.resultScroll} ref={listScroll} data-work-scroll="page" tabIndex={-1}>
-        <LocalFileAction.Provider value={previewLocal ? previewListFile : undefined}><div className={styles.resultInbox}>
-          {empty && <EmptyResults quiet title={filtered ? '没有匹配的成果' : '暂无成果'} />}
+      <div className={styles.resultScroll} ref={listScroll} data-project-page={!!scopeProjectId || undefined} data-work-scroll="page" tabIndex={-1}>
+        <LocalFileAction.Provider value={previewLocal ? previewListFile : undefined}><div className={styles.resultInbox} data-empty={empty || undefined}>
+          {empty && <EmptyResults compact icon={<WorkIcon name="file" />}
+            title={filtered ? '没有匹配的成果' : scopeProjectId && next ? '已加载的成果中没有此项目的记录' : '暂无成果'} />}
           <div className={grid ? `${library.fileGrid} ${styles.resultGrid}` : undefined} data-layout={layout}>
           {listRows.map(entry => {
             const { row, file, first } = entry;
             const { id, at, title, owner, projectName } = row;
-            const provenance = (!scopeProjectId && projectName) || owner?.title;
+            const source = (!scopeProjectId && projectName) || owner?.title;
+            const provenance = !file && row.deliveryVersion
+              ? [deliveryName(row), source].filter(Boolean).join(' · ') : source;
             const actions = resultMenu(row);
             return <article className={styles.inboxResult} key={JSON.stringify([id, file?.path])} data-result-id={id}
               data-selected={selected?.id === id || undefined} ref={entry === searchAnchor ? targetRow : undefined}>
@@ -304,7 +308,6 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
             </article>;
           })}
           </div>
-          {next && <WorkButton className={styles.moreResults} disabled={loading} onClick={() => void loadEarlier()}>加载更早的成果</WorkButton>}
           {!!visibleMaterials.length && <section className={styles.resultMaterials} aria-label="任务资料">
             <h3>任务资料</h3>
             <ul className={styles.resultFileIndex}>{visibleMaterials.map(({ owner, value, directory }) => {
@@ -319,6 +322,12 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
               </li>;
             })}</ul>
           </section>}
+          {(next || empty && filtered) && <div className={styles.resultFooter}>
+            {empty && filtered && <WorkButton compact variant="secondary" onClick={clearFilters}>清除筛选</WorkButton>}
+            {next && <WorkButton compact variant="secondary" pending={loading || undefined} onClick={() => void loadEarlier()}>
+              {loading ? '正在加载…' : '加载更早的成果'}
+            </WorkButton>}
+          </div>}
         </div></LocalFileAction.Provider>
       </div>
       {selected && <section className={styles.resultDetail} id={detailId} aria-label="成果详情">
@@ -333,6 +342,10 @@ export function WorkResultsPanel({ work, scopeProjectId, host, searchResult, cle
             <div className={styles.resultDetailMeta}>
               {dateLabel(selected.at)}
               {selected.deliveryVersion && <span>{deliveryName(selected)}</span>}
+              {selected.result?.portalCallback && <span>Portal 回执 · {{
+                pending: '待送达', sent: '已送达', failed: '发送失败', suppressed: '未发送',
+                unconfirmed: '未确认', retrying: '待重试', waiting_review: '等待审核',
+              }[selected.result.portalCallback]}</span>}
               {detailProject && <span>{detailProject}</span>}
             </div>
             {fullResult && !placeholderSummary.test(markdownText(fullResult).trim()) &&

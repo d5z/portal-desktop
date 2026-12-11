@@ -1,12 +1,12 @@
 .list {
-  --task-list-row-height: 40px;
+  --task-list-row-height: 36px;
 
   display: grid;
   inline-size: 100%;
   min-inline-size: 0;
   box-sizing: border-box;
-  gap: 4px;
-  padding: 4px 8px 8px;
+  gap: 8px;
+  padding: 8px 0 0;
 
   &:focus {
     outline: none;
@@ -26,10 +26,9 @@
   .heading {
     min-block-size: 32px;
     gap: 4px;
-    padding-inline: 8px;
-    border: 0;
-    border-radius: var(--radius-compact);
-    background: var(--work-subtle-surface);
+    padding-inline: 0 8px;
+    border-block-end-color: var(--work-divider);
+    background: var(--bg);
 
     h3 {
       align-items: center;
@@ -80,7 +79,7 @@
   &[data-task-collection] .heading {
     h3 {
       display: grid;
-      grid-template-columns: 22px 24px minmax(0, max-content) auto;
+      grid-template-columns: 28px 26px minmax(0, max-content) auto;
       justify-content: start;
       gap: 0;
 
@@ -89,7 +88,7 @@
       }
       > button {
         grid-column: 1;
-        inline-size: 18px;
+        inline-size: 24px;
       }
       > svg {
         grid-column: 2;
@@ -113,16 +112,13 @@
 
   @container work-group-heading scroll-state(stuck: top) {
     .heading {
-      background: var(--work-canvas);
-      box-shadow: inset 0 -1px var(--work-divider);
+      box-shadow: 0 2px 4px -3px var(--line);
     }
   }
 }
 
-@container (max-width: 475px) {
-  .list {
-    padding-inline: 4px;
-  }
+.list:not([data-task-collection]) {
+  padding-inline: 8px;
 }
 
 .canvas {

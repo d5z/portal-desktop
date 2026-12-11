@@ -122,12 +122,14 @@
 }
 
 .judgment {
-  min-block-size: 24px;
+  --task-signal: var(--work-running);
+
+  min-block-size: 22px;
   box-sizing: border-box;
-  padding-inline: 8px;
-  border: 1px solid var(--work-divider);
-  border-radius: 999px;
-  color: var(--work-running);
+  padding-inline: 6px;
+  border-radius: var(--radius-compact);
+  background: color-mix(in srgb, var(--task-signal) 10%, transparent);
+  color: var(--task-signal);
 
   &::before {
     inline-size: 6px;
@@ -139,7 +141,18 @@
   }
 
   &[data-signal='blocked'] {
-    color: var(--error);
+    --task-signal: var(--error);
+  }
+}
+
+.run[data-run-status] {
+  min-block-size: 22px;
+  padding-inline: 6px;
+  border-radius: var(--radius-compact);
+  background: var(--work-subtle-surface);
+
+  > :first-child {
+    flex: none;
   }
 }
 
@@ -297,15 +310,6 @@
     > [data-work-property='dueDate'] > svg {
       inline-size: 12px;
       block-size: 12px;
-    }
-    > .judgment {
-      min-block-size: 22px;
-    }
-  }
-
-  @container (max-width: 680px) {
-    .properties[data-layout='row'] .judgment > span {
-      display: none;
     }
   }
 }
