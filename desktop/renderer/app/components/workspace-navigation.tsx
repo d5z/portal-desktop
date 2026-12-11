@@ -88,7 +88,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
   const chatKeys = shortcutKeys('chat', bindings), searchKeys = shortcutKeys('search', bindings);
   const town = useModel(app.town), plugins = useModel(app.plugins);
   const beingId = (app.snapshot?.settings.being || "").trim();
-  const name = town.displayName?.trim() || beingId || "Being";
+  const name = app.homeState?.beingName || town.displayName?.trim() || beingId || "Being";
   const [pins, setPins] = useState(readPinnedNavigation);
   const [order, setOrder] = useState<string[]>(() => {
     try { const saved = JSON.parse(localStorage.getItem("beings:navigation-order") || "null");
@@ -195,7 +195,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
   const beingId = (app.snapshot?.settings.being || "").trim();
   const name = town.displayName?.trim() || beingId || "Being";
   const { initial, palette } = beingMonogram(name, beingId);
-  const status = !app.snapshot?.settings.hasToken ? "未连接" : ({online:"已连接",connecting:"连接中",reconnecting:"重连中",offline:"已离线",degraded:"连接不稳定"}[app.connection] || "正在确认连接");
+  const status = !app.beingConnected ? "未连接" : ({online:"已连接",connecting:"连接中",reconnecting:"重连中",offline:"已离线",degraded:"连接不稳定"}[app.connection] || "正在确认连接");
   const hidden = !app.beingInfoOpen || app.view !== "chat" || (app.subagentSettingsOpen && !app.settingsRoute);
   const browserAvailable = app.view === "chat" && !(app.subagentSettingsOpen && !app.settingsRoute);
   const endpoint = app.snapshot?.settings.endpoint;
@@ -208,7 +208,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
   }, [tab, hidden, privacyOpen, modelKey]);
   const libraryActive = !hidden && !privacyOpen && tab === 'library';
   const model = useModel(app.beingModel);
-  const connected = Boolean(app.snapshot?.settings.hasToken);
+  const connected = app.hasToken;
   useEffect(() => {
     if (hidden || !connected) return;
     app.refreshBeingModel();
@@ -245,7 +245,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
       <h3>当前状态</h3>
       <dl className="being-details">
         <div><dt><Icon name="lucide-message-circle" />当前对话</dt><dd>{app.snapshot?.chatScene?.scene_meta.scene_label ?? "—"}</dd></div>
-        <div><dt><Icon name="lucide-sun" />自主醒来</dt><dd><button className="being-wake-switch" type="button" role="switch" aria-label="自主醒来" aria-checked={app.sbsKnown && app.sbsEnabled} disabled={!app.snapshot?.settings.hasToken || !app.sbsKnown || app.chatLoading} onClick={() => app.toggleSbs()}>
+        <div><dt><Icon name="lucide-sun" />自主醒来</dt><dd><button className="being-wake-switch" type="button" role="switch" aria-label="自主醒来" aria-checked={app.sbsKnown && app.sbsEnabled} disabled={!app.hasToken || !app.sbsKnown || app.chatLoading} onClick={() => app.toggleSbs()}>
           <span>{app.sbsKnown ? app.sbsEnabled ? "已开启" : "已关闭" : "待同步"}</span><span className="being-wake-track" aria-hidden="true" />
         </button></dd></div>
       </dl>
@@ -253,7 +253,7 @@ export function BeingInfo({ app }: { app: AppModel }) {
       <div className="being-config-actions" {...menuGlide}>
         <span className="glide-select__pill" aria-hidden="true" />
         <button className="being-action-row" onClick={() => app.openAppSettings()}><Icon name="lucide-layout-grid" /><span className="being-action-copy">应用设置</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
-        <button className="being-action-row being-model-entry" disabled={!connected} onClick={() => app.openModelSettings()}><Icon name="lucide-layers" /><span className="being-action-copy">模型设置</span><small title={model.current?.model}>{connected ? model.label || (model.current === undefined ? "正在读取模型…" : "查看与配置") : "连接后配置模型"}</small><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
+        <button className="being-action-row being-model-entry" disabled={!app.beingConnected} onClick={() => app.openModelSettings()}><Icon name="lucide-layers" /><span className="being-action-copy">模型设置</span><small title={model.current?.model}>{connected ? model.label || (model.current === undefined ? "正在读取模型…" : "查看与配置") : app.beingConnected ? "模型配置暂不可用" : "连接后配置模型"}</small><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
         <button ref={privacyEntry} className="being-action-row" onClick={() => setPrivacyOpen(true)}><Icon name="lucide-shield-check" /><span className="being-action-copy">隐私说明</span><Icon className="being-action-chevron" name="chat-chevron-right" /></button>
       </div>
     </section>

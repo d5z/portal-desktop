@@ -18,7 +18,7 @@ import { atomic, BackgroundPortal, portalBinaryName } from './background';
 import { ExternalPortalObserver } from './external';
 import { OrphanPortalRecovery } from './orphan';
 import { readSubagentConfig, setSubagentEnabled, saveSubagentPreferences, syncSubagentModel } from './subagent-setup';
-import { PortalSupervisor } from './supervisor';
+import { portalConfig, PortalSupervisor } from './supervisor';
 import { PortalTakeover } from './takeover';
 import { WindowsForcePortal } from './windows-force';
 /** Owns Portal startup, takeover, recovery and install shutdown as one state machine. */
@@ -165,9 +165,11 @@ export async function createPortalController(options: {
     const previous = targets.find(item => item.service?.name);
     return { portalName: previous?.service?.name || store.settings.portalName, source: previous?.root };
   };
+  const homeConfigPath = path.join(directory, 'desktop-portal.toml');
   const save = async (input: SaveSettings, modelRequest: typeof fetch = net.fetch.bind(net) as typeof fetch) => {
     const previous = { ...store.settings }; const previousConnection = store.savedConnection;
     const previousDirectLoom = store.directLoom;
+    const previousPortalRunning = portal.managing;
     let modelBackup: { path: string; contents: string | null } | undefined;
     let modelWritten = false, restartAttempted = false;
     let resumeService: BackgroundPortal['installedService'] = null;
@@ -181,30 +183,41 @@ export async function createPortalController(options: {
         credentialChanged: previousConnection?.token !== store.connection!.token,
         backgroundEnabled: store.settings.backgroundEnabled, portalName: store.settings.portalName }));
       await verifyConnection();
-      if (store.connection?.homeAccountId) {
-        if (input.subagentSetup || input.subagentInherit !== undefined || input.subagentEnabled !== undefined)
-          throw new Error('此 Home 连接暂不支持配置本机默认模型。');
-        await store.save(input);
-        if (store.connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(store.connection.token)) {
-          restartAttempted = true;
-          await startHomeConnection(store.connection, true);
-        }
-        return;
-      }
-      if (input.connectionLink?.trim()) store.directLoom = true;
+      const connection = store.connection!;
+      const home = !!connection.homeAccountId;
+      const changesModel = !!input.subagentSetup || input.subagentInherit === true || input.subagentEnabled !== undefined;
+      const freshHomeConfig = home && previous.portalConfigPath !== homeConfigPath;
+      const homeCanStart = connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(connection.token);
+      if (home && changesModel && !homeCanStart)
+        throw new Error('当前 Being 鉴权方式无法启动本机 Portal，暂不能应用 subagent 配置。');
+      if (!home && input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
-      if (input.subagentSetup || input.subagentInherit === true || input.subagentEnabled !== undefined) {
-        const file = store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
+      if (changesModel) {
+        const file = home ? homeConfigPath : store.settings.portalConfigPath || homeConfigPath;
         const contents = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
           throw error;
         });
         modelBackup = { path: file, contents };
+        if (home) store.settings = { ...store.settings, portalConfigPath: homeConfigPath };
       }
       if (input.subagentSetup || input.subagentInherit === true) {
-        const configPath = await saveSubagentPreferences(directory, store.settings, input.subagentSetup, store.connection!, modelRequest, input.subagentDefaultThinking);
+        const configPath = await saveSubagentPreferences(directory, store.settings, input.subagentSetup, store.connection!, modelRequest, input.subagentDefaultThinking, freshHomeConfig);
         modelWritten = true;
         await store.save({ ...store.settings, portalConfigPath: configPath }, false);
+      }
+      if (home) {
+        if (input.subagentEnabled !== undefined) {
+          if (freshHomeConfig && !modelWritten) await atomic(homeConfigPath, portalConfig(store.settings));
+          modelWritten = true;
+          await setSubagentEnabled(directory, store.settings, input.subagentEnabled);
+        }
+        if (homeCanStart) {
+          restartAttempted = true;
+          await startHomeConnection(connection, true, changesModel);
+        }
+        await store.save(store.settings, true, connection);
+        return;
       }
       await takeover.run(store.connection!, 'manual', async replacing => {
         restartAttempted = true;
@@ -241,6 +254,10 @@ export async function createPortalController(options: {
       if (previousConnection) await store.save(previous, true, previousConnection);
       else { store.connection = null; store.settings = previous; }
       options.connectionChanged();
+      if (restartAttempted && modelBackup && previousPortalRunning && previousConnection?.homeAccountId) {
+        await launchHomePortal(previousConnection, modelBackup.contents !== null).catch(restoreError =>
+          errorLog.report('subagent-model-rollback', restoreError));
+      }
       if (resumeService && background.installedService === resumeService) {
         await background.load(resumeService);
         await background.waitReady(resumeService);
@@ -248,16 +265,30 @@ export async function createPortalController(options: {
       throw error;
     }
   };
-  const launchHomePortal = async (connection: Connection) => {
+  const launchHomePortal = async (connection: Connection, preparedModel = false) => {
     if (connection.authMode !== 'loom_token' || !/^[a-zA-Z0-9._~-]+$/.test(connection.token))
       throw new Error('当前 Portal 引擎不支持此 Being 的鉴权方式。');
     if (background.state.enabled) await background.disable();
-    await portal.start({ ...store.settings, portalConfigPath: undefined }, connection);
+    const settings = { ...store.settings, portalConfigPath: homeConfigPath };
+    if (!preparedModel) {
+      // Only reuse settings saved for this Home connection. The default file
+      // may otherwise belong to a previously connected account.
+      if (store.settings.portalConfigPath !== homeConfigPath)
+        await atomic(homeConfigPath, portalConfig(settings));
+      try {
+        const config = await readSubagentConfig(directory, settings);
+        if (config.enabled) await syncSubagentModel(directory, settings, connection, net.fetch.bind(net) as typeof fetch);
+      } catch (error) {
+        await setSubagentEnabled(directory, settings, false);
+        errorLog.report('subagent-model-sync', error);
+      }
+    }
+    await portal.start(settings, connection);
     await portal.waitReady();
   };
-  const startHomeConnection = async (connection: Connection, restart = false) => {
+  const startHomeConnection = async (connection: Connection, restart = false, preparedModel = false) => {
     if (restart) await portal.stop();
-    const started = await takeover.run(connection, restart ? 'manual' : 'automatic', () => launchHomePortal(connection));
+    const started = await takeover.run(connection, restart ? 'manual' : 'automatic', () => launchHomePortal(connection, preparedModel));
     await publishCurrentPortal();
     if (!started) throw new Error('Portal 启动已暂停，请在本机设置中重试。');
   };

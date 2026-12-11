@@ -3,10 +3,10 @@ import styles from './sbs-control.module.scss';
 import {createPortal} from 'react-dom';
 import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 
-export function SbsControl({known, enabled, origin, phase, showContent, allScenes, visibilityReady = true, onVisibility, onToggle, name}: {
+export function SbsControl({known, enabled, origin, phase, showContent, allScenes, visibilityReady = true, unavailable = false, onVisibility, onToggle, name}: {
   name?:string;
   known:boolean; enabled:boolean; origin?:string; phase?:string; showContent:boolean; allScenes:boolean;
-  visibilityReady?:boolean; onVisibility:(show:boolean)=>void; onToggle:()=>void;
+  visibilityReady?:boolean; unavailable?:boolean; onVisibility:(show:boolean)=>void; onToggle:()=>void;
 }) {
   const trigger=useRef<HTMLButtonElement>(null), panel=useRef<HTMLDivElement>(null), id=useId();
   const [open,setOpen]=useState(false), [position,setPosition]=useState({top:0,left:0});
@@ -14,7 +14,7 @@ export function SbsControl({known, enabled, origin, phase, showContent, allScene
   const idle=known && !origin;
   const status=origin ? phase==='working' ? '正在执行工具' : phase==='replying' ? '正在整理回复'
     : phase==='thinking' ? '正在思考' : '正在执行回调'
-    : !known ? 'SBS 状态同步中' : enabled ? 'SBS 待命中' : 'SBS 已关闭';
+    : unavailable ? '自主醒来设置暂不可用' : !known ? 'SBS 状态同步中' : enabled ? 'SBS 待命中' : 'SBS 已关闭';
   const close=()=>{setOpen(false);trigger.current?.focus();};
   useLayoutEffect(()=>{
     if(!open)return;

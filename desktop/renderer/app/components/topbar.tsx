@@ -80,7 +80,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
       window.removeEventListener("blur", blur);
     };
   }, []);
-  const hasToken = Boolean(app.snapshot?.settings.hasToken);
+  const hasToken = app.hasToken;
+  const beingName = app.homeState?.beingName || town.displayName || app.snapshot?.settings.being || "Being";
   const scene = hasToken && !app.subagentSettingsOpen ? app.snapshot?.chatScene : undefined;
   const sessions = app.snapshot?.chatSessions ?? [];
   const canCreateScene = app.canCreateChatScene;
@@ -103,7 +104,8 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
         {canCreateScene && creatingScene && <SceneCreationForm create={name => app.changeChatSession('create', name)} close={() => setCreatingScene(false)} />}
       </div> : <div aria-hidden="true" />}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
-        {!hasToken && app.homeState?.chatBeingId ? <span>{app.homeState.beingName || "Being"}</span> : <SbsControl name={town.displayName || app.snapshot?.settings.being || "Being"} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
+        {app.beingConnected && !hasToken ? <span id="conversation-name">{beingName}</span> :
+          <SbsControl name={beingName} known={hasToken && app.sbsKnown && !app.chatLoading} enabled={app.sbsEnabled}
           origin={app.chatSbsOrigin} phase={app.chatSbsPhase} showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
           visibilityReady={hasToken && !app.chatLoading && !!app.chatSbsSceneId && app.chatSbsSceneId===app.snapshot?.chatScene?.scene_id}
           onVisibility={show=>app.changeChatSbsVisibility(show)} onToggle={()=>app.toggleSbs()} />}
@@ -121,7 +123,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
         >
           <Icon name="refresh" />
         </IconButton>
-        {!app.homeOnly && app.view === "chat" && !app.subagentSettingsOpen && <IconButton
+        {app.beingConnected && app.view === "chat" && !app.subagentSettingsOpen && <IconButton
           id="toggle-being-info" className="topbar-icon-button" label="资料"
           aria-controls="being-info" aria-expanded={app.beingInfoOpen} onClick={app.toggleBeingInfo}>
           <Icon name="person" />

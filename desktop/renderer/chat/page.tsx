@@ -779,6 +779,7 @@ export function ChatView({
           {!editingQueued && <ComposerAddMenu state={state} floating={inPopup}
             onReturnFocus={inPopup ? () => editor.current?.focus() : undefined}
             onUpload={homeChat ? undefined : () => chooser.current?.click()}
+            uploadUnavailable={homeChat ? '当前连接暂不支持上传附件' : undefined}
             onSelect={command => {
               if (command === 'work' && location.protocol === 'beings:') openPlace({ view: 'work' }, inPopup);
               if (inPopup) editor.current?.focus();
@@ -915,9 +916,9 @@ export function ChatView({
       </div>
       <div id="app" ref={chatApp} inert={(nativeTouch && panel === 'model') || (showIntelligentUI && narrow)}>
         <header id="header">
-          {!homeChat && <SbsControl known={state.sbsKnown} enabled={state.sbsEnabled} origin={state.sbsStreamingOrigin} phase={state.sbsActivityPhase}
+          <SbsControl unavailable={homeChat} known={state.sbsKnown} enabled={state.sbsEnabled} origin={state.sbsStreamingOrigin} phase={state.sbsActivityPhase}
             showContent={state.showSbsMessages} allScenes={state.historyScope==='all'}
-            onVisibility={show=>state.setShowSbsMessages(show)} onToggle={()=>void runtime.toggleSbs()} />}
+            onVisibility={show=>state.setShowSbsMessages(show)} onToggle={()=>void runtime.toggleSbs()} />
           <button
             id="being-name"
             type="button"
@@ -948,7 +949,6 @@ export function ChatView({
             id="settings-btn"
             className="btn-icon"
             type="button"
-            hidden={homeChat}
             onClick={() => parent !== window && location.protocol === "beings:" ? bridge.send({ type: "beings:model-settings" }) : setPanel("model")}
             aria-label="模型设置"
           >
@@ -967,7 +967,7 @@ export function ChatView({
               : "包含未归入对话的历史消息"}
           </span>
         </div>}
-        {!homeChat && workContext !== null && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
+        {workContext !== null && (workContext || workRows.length > 0) && <WorkRunDock key={workCardKey}
           contextId={workContext?.id || ''} messageId={workContext?.messageId} stepIds={workContext?.stepIds}
           record={workContext?.record} cardKey={workCardKey} progress={progress ?? { records: [], targets: [] }}
           activityRows={contextual ? [] : workRows} unavailable={workUnavailable}

@@ -55,6 +55,9 @@ export class AppModel extends Store {
     return `home:${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
   }
   get homeOnly() { return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home'; }
+  // Home chat can be connected while the account has no direct Being credential.
+  get hasToken() { return !this.homeOnly && this.snapshot?.settings.hasToken === true; }
+  get beingConnected() { return this.hasToken || !!this.homeChatScope; }
   private updateHome(state: HomeState) {
     if (this.homeState?.revision !== undefined && state.revision !== undefined && state.revision <= this.homeState.revision) return;
     if (this.homeState?.sessionVersion !== undefined && state.sessionVersion !== undefined &&
@@ -89,14 +92,14 @@ export class AppModel extends Store {
 
   private beingModelScope = { key: '', state: new BeingModel() };
   get beingModel() {
-    const { endpoint, being, hasToken } = this.snapshot?.settings ?? {};
-    const key = hasToken ? JSON.stringify([endpoint, being]) : '';
+    const { endpoint, being } = this.snapshot?.settings ?? {};
+    const key = this.hasToken ? JSON.stringify([endpoint, being]) : '';
     if (key !== this.beingModelScope.key) this.beingModelScope = { key, state: new BeingModel() };
     return this.beingModelScope.state;
   }
   refreshBeingModel = () => {
     const settings = this.snapshot?.settings;
-    if (settings?.hasToken) {
+    if (settings && this.hasToken) {
       void this.beingModel.refresh((path, init) => beingModelRequest(settings.endpoint, path, init));
     }
   };
@@ -250,7 +253,7 @@ export class AppModel extends Store {
   showReasoning = false;
   sceneCreationEnabled = false;
   get canCreateChatScene(): boolean {
-    return this.sceneCreationEnabled && Boolean(this.snapshot?.settings.hasToken && this.snapshot.chatSessions?.length);
+    return this.sceneCreationEnabled && Boolean(this.hasToken && this.snapshot?.chatSessions?.length);
   }
   chatHistoryLimit = DEFAULT_CHAT_HISTORY_LIMIT;
   update?: UpdateState;
@@ -549,7 +552,8 @@ export class AppModel extends Store {
     this.changed();
   };
   applySnapshot(next: Snapshot, reload = false) {
-    if (this.homeOnly) next = { ...next, settings: { ...next.settings, endpoint: '', being: '', hasToken: false },
+    const hasToken = !this.homeOnly && next.settings.hasToken;
+    if (this.homeOnly) next = { ...next, settings: { ...next.settings, endpoint: '', being: '' },
       portal: { phase: 'stopped', message: '', logs: [] }, background: undefined, chatScene: undefined, chatSessions: [] };
     const homeScope = this.homeChatScope;
     this.work.configure(next.settings.endpoint);
@@ -558,7 +562,7 @@ export class AppModel extends Store {
       this.snapshot?.settings.being === next.settings.being);
     const sameChat = sameBeing && this.snapshot?.chatScene?.scene_id === next.chatScene?.scene_id;
     if (!sameChat || reload) this.subagentTaskIds = [];
-    if (reload || !next.settings.hasToken || (this.snapshot && next.settings.endpoint !== this.snapshot.settings.endpoint)) {
+    if (reload || !hasToken || (this.snapshot && next.settings.endpoint !== this.snapshot.settings.endpoint)) {
       this.logsRequest = "";
       this.logsLoading = false;
     }
@@ -575,7 +579,7 @@ export class AppModel extends Store {
       this.formBaseline = { ...this.formBaseline, permissionMode };
     }
     this.workspace.snapshot(next);
-    if ((next.settings.hasToken || homeScope) && (!this.chatSource || reload)) {
+    if ((hasToken || homeScope) && (!this.chatSource || reload)) {
       this.localHistory.clear();
       this.chatSceneStatuses = new ChatSceneStatuses();
       this.chatSceneActivity = {};
@@ -586,7 +590,7 @@ export class AppModel extends Store {
       this.chatHistoryScopeKnown = false;
       this.connection = "connecting";
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
-      if (homeScope && !next.settings.hasToken) {
+      if (homeScope && !hasToken) {
         this.chatSource = `beings://chat/?name=${encodeURIComponent(this.homeState?.beingName || 'Being')}&history_scope=${encodeURIComponent(homeScope)}&history_limit=${this.chatHistoryLimit}&home_session=${this.homeState?.sessionVersion}&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       } else {
         if (this.homeState?.desktopAccess === 'linked' && this.homeState.accountId)
@@ -594,7 +598,7 @@ export class AppModel extends Store {
         if (next.chatScene) this.chatSource += `&main_scene_id=${encodeURIComponent(next.chatSessions?.[0]?.scene_id || next.chatScene.scene_id)}&scene_id=${encodeURIComponent(next.chatScene.scene_id)}&scene_label=${encodeURIComponent(next.chatScene.scene_meta.scene_label)}`;
       }
     }
-    if (!next.settings.hasToken && !homeScope) {
+    if (!hasToken && !homeScope) {
       this.localHistory.clear();
       this.chatSbsOrigin = undefined; this.chatSbsPhase = undefined;
       this.chatSceneStatuses = new ChatSceneStatuses();
@@ -624,7 +628,7 @@ export class AppModel extends Store {
     this.changed();
   }
   toggleSbs() {
-    if (!this.snapshot?.settings.hasToken || !this.sbsKnown || this.chatLoading)
+    if (!this.hasToken || !this.sbsKnown || this.chatLoading)
       return;
     this.sbsKnown = false;
     this.post({ type: "beings:sbs-toggle" });
@@ -946,7 +950,7 @@ export class AppModel extends Store {
   };
   async sharePortalLogs() {
     if (this.logsLoading) return;
-    if (!this.snapshot?.settings.hasToken || !this.chatSource) {
+    if (!this.hasToken || !this.chatSource) {
       this.toast("请先连接 Being，再一起看 Portal 日志。");
       return;
     }
@@ -1148,7 +1152,7 @@ export class AppModel extends Store {
   }
   async fillDefaults() {
     const revision = ++this.defaultsRevision;
-    if (!this.snapshot?.settings.hasToken) return;
+    if (!this.hasToken) return;
     try {
       const defaults = await this.api.connectionDefaults({});
       if (
