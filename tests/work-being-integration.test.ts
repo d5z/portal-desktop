@@ -130,6 +130,9 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(taskHelp.actions.find((row: { operation: string }) => row.operation === 'task.delete')).toMatchObject({
       operation: 'task.delete', description: expect.any(String), command: 'heart-portal work task delete --input {JSON}', requiredId: 'item_id', approval: '删除任务',
     });
+    const deliveryHelp = JSON.parse((await command('cli delivery --help')).text!);
+    expect(deliveryHelp.actions).toContainEqual(expect.objectContaining({ operation: 'delivery.review-criterion', requiredId: 'item_id',
+      toolExample: { operation: 'delivery.review-criterion', input: expect.objectContaining({ index: 0, verdict: 'pass' }) } }));
     expect((await command('cli task list && other-command')).error).toContain('请通过 --input');
     expect((await command('cli task create')).error).toContain('--input');
     expect(JSON.parse((await command('cli project add')).text!)).toEqual({ cancelled: true });
@@ -149,7 +152,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     const models = [{ model: 'codex-fixture' }, { provider: 'deepseek-account', model: 'deepseek-fixture' }];
     const planned = await Promise.all(models.map(async (modelSelection, index) => {
       const fields = { title: ['生成欢迎页', '生成说明页'][index], description: '生成带分类筛选、计数与空态的自包含 HTML 页面。',
-        executor: ['codex', 'deepseek'][index], modelSelection, parentId: parent.id };
+        executor: ['codex', 'deepseek'][index], modelSelection, parentId: parent.id, ...(index === 0 && { acceptanceCriteria: ['筛选可用'] }) };
       const payload = JSON.stringify(fields);
       return JSON.parse((await command(index ? `create ${JSON.stringify(payload)}` : `cli task create --input ${payload}`)).text!);
     }));
@@ -207,7 +210,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(starts).toHaveLength(2);
     expect(starts.find(start => start.executor === 'codex')?.directory).toBe(directories[1]);
     expect(starts.find(start => start.executor === 'deepseek')?.directory).toBe(directories[1]);
-    expect(starts.find(start => start.executor === 'codex')?.message).toBe('生成欢迎页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。');
+    expect(starts.find(start => start.executor === 'codex')?.message).toBe('生成欢迎页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n\n验收标准：\n- 筛选可用');
     expect(starts.find(start => start.executor === 'deepseek')?.message).toBe(`生成说明页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n\n${extraInstruction}`);
     expect(['codex', 'deepseek'].map(executor => starts.find(start => start.executor === executor)?.modelSelection)).toEqual(models);
     // A delayed batch can refer to children the user has already closed on the board.
@@ -234,6 +237,16 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect((await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Premature continuation' })}`)).error).toContain('请等待上一轮结束');
     tasks.find(task => task.id === ids[0])!.status = 'done'; network.bridge.invalidate();
     await network.collectResults();
+    const [delivery] = JSON.parse((await command('cli delivery for-task ' + planned[0].id)).text!).entries;
+    const check = { item_id: planned[0].id, resultId: delivery.id, planVersion: delivery.plan_version, index: 0, verdict: 'fail', evidence: '筛选后结果数量未变' };
+    const record = (input: typeof check) => command('cli delivery review-criterion --input ' + JSON.stringify(input));
+    expect((await record({ ...check, planVersion: check.planVersion + 1 })).error).toContain('交付或任务状态已变化');
+    expect(JSON.parse((await record(check)).text!)).toEqual({ index: 0, verdict: 'fail', evidence: check.evidence });
+    expect((await command('cli delivery accept --input ' + JSON.stringify({ item_id: planned[0].id, resultId: delivery.id, expectedVersion: check.planVersion }))).error).toContain('请先复核');
+    const pass = { index: 0, verdict: 'pass', evidence: '复核后显示匹配的两条记录' };
+    expect(JSON.parse((await record({ ...check, ...pass })).text!)).toEqual(pass);
+    expect(JSON.parse((await command('cli task detail ' + planned[0].id)).text!))
+      .toMatchObject({ stage: 'review', executions: [{ resultId: delivery.id, reviews: [pass] }] });
     await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Actual follow-up from Being' })}`);
     await command(`cancel ${JSON.stringify({ task_id: ids[1] })}`);
     await network.collectResults();
@@ -299,11 +312,25 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(changes.map(change => change.error)).toEqual([undefined, undefined]);
     expect(JSON.parse((await command('project ' + fitnessProject.id)).text!).project.rules).toEqual({ executor: 'codex', instruction: '保存具体要求' });
     expect(JSON.parse((await rules({ instruction: '' })).text!).rules).toEqual({ executor: 'codex' });
+    await command('update ' + JSON.stringify({ item_id: closed[0].id, stage: 'todo' }));
+    const dependency = { kind: 'task_done', itemId: closed[1].id, executor: 'codex', instruction: 'Wait for approval' };
+    const setDependency = (wakeup: typeof dependency | null) => command('automate ' + JSON.stringify({ item_id: closed[0].id, wakeup }));
+    expect((await setDependency(dependency)).error).toBeUndefined();
+    const closedGroup = async () => JSON.parse((await command('cli run group --input ' + JSON.stringify({
+      item_id: parent.id, request_id: closedBatch.request_id,
+    }))).text!);
+    await parallel(closedBatch);
+    await vi.waitFor(async () => expect((await closedGroup()).runs[0].error).toContain('验收完成'));
+    expect((await setDependency(null)).error).toBeUndefined();
+    await Promise.all([parallel(closedBatch), parallel(closedBatch)]);
+    await vi.waitFor(async () => expect((await closedGroup()).runs).toMatchObject([
+      { status: 'running', run_id: expect.stringMatching(/^agent_codex_/) }, { status: 'failed', error: '子任务已结束。' },
+    ]));
     const beforeSwitch = page;
     endpoint = 'other-being';
     expect((await command(ids[0])).error).toContain('不存在');
     expect((await command(`context ${JSON.stringify({ snapshot: beforeSwitch.snapshot, offset: 0 })}`)).error).toContain('已过期');
-    expect(starts).toHaveLength(2);
+    expect(starts).toHaveLength(3);
   } finally { releaseStarts(); await server.close(); network.bridge.close(); await rm(root, { recursive: true, force: true }); }
 });
 

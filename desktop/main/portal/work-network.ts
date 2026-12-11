@@ -71,6 +71,22 @@ function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
   };
 }
 
+function workRunRoot(item: WorkItem, taskId?: string) {
+  return taskId && (item.runRoots?.[taskId] || taskId);
+}
+
+function isReviewRun(item: WorkItem, taskId: string) {
+  const root = workRunRoot(item, taskId);
+  return workRunRoot(item, item.handoff?.runId) === root || workRunRoot(item, item.workflow?.reviewTaskId) === root;
+}
+
+function setContinuedRun(item: WorkItem, active: NonNullable<WorkItem['activeRun']>) {
+  const root = workRunRoot(item, active.taskId);
+  if (item.handoff?.runId && workRunRoot(item, item.handoff.runId) === root) item.handoff.runId = active.taskId;
+  if (item.workflow?.reviewTaskId && workRunRoot(item, item.workflow.reviewTaskId) === root) item.workflow.reviewTaskId = active.taskId;
+  item.activeRun = active;
+}
+
 function recordWorkExecution(item: WorkItem, result: WorkResult) {
   const executions = item.executions ??= [];
   let run = executions.find(row => row.resultId === result.id);
@@ -81,8 +97,7 @@ function recordWorkExecution(item: WorkItem, result: WorkResult) {
     run.planVersion ??= result.planVersion;
     run.goalRevision ??= result.goalRevision;
   }
-  const workflowReview = item.handoff?.runId === result.taskId || item.workflow?.reviewTaskId === result.taskId;
-  if (result.status === 'done' && !workflowReview) {
+  if (result.status === 'done' && !isReviewRun(item, result.taskId)) {
     run.deliveryVersion ??= Math.max(0, ...executions.map(row => row.deliveryVersion || 0)) + 1;
     if (result.files?.length) run.files = result.files;
     result.deliveryVersion = run.deliveryVersion;
@@ -222,7 +237,8 @@ export class WorkNetwork {
     const status = switching ? 'starting' : launch?.status === 'starting' && active !== launch.id ? 'unconfirmed'
       : existing ? 'started' : launch?.status || 'not_started';
     return { work_id: item.id, request_id: launch?.id, status, stage: item.stage, task_id: switching ? undefined : taskId, error: launch?.error,
-      executor: launch?.recovery?.executor, fallback_executor: switching ? launch?.fallback?.executor : undefined };
+      executor: launch?.recovery?.executor ?? (launch?.replaces ? launches.find(row => row.id === launch.replaces)?.fallback?.executor : undefined),
+      fallback_executor: switching ? launch?.fallback?.executor : undefined };
   }
   constructor(private shellURL: () => string, private runtime: () => { directory: string; pid?: number; endpoint: string }, private fetcher: typeof fetch = fetch, private projectDirectory = path.join(runtime().directory, 'work-projects')) {
     this.imports = new WorkImports(path.join(projectDirectory, 'imports'),
@@ -538,6 +554,8 @@ export class WorkNetwork {
     // Portal can continue an internal run directly, without going through the Work route.
     const followups = internal.tasks.filter(task => task.parentTaskId && task.status !== 'unknown')
       .sort((a, b) => b.createdAt - a.createdAt);
+    const resumedParents = new Set(followups.map(task => task.parentTaskId));
+    const supersededBlocker = (row: WorkBlocker) => !row.itemId && !!row.taskId && resumedParents.has(row.taskId);
     const continuationRoots = followups.flatMap(task => {
       const root = rootTaskId(task.id, runs);
       const owner = data.items.find(row => row.runIds.includes(root));
@@ -546,7 +564,7 @@ export class WorkNetwork {
     const continuations = data.items.flatMap(item => {
       if (item.stage !== 'blocked' && item.stage !== 'in_progress' && item.stage !== 'review') return [];
       const previous = item.activeRun?.taskId || item.runIds.at(-1);
-      if (!previous?.startsWith('sub_') || previous === item.handoff?.runId || previous === item.workflow?.reviewTaskId) return [];
+      if (!previous?.startsWith('sub_')) return [];
       const next = followups.find(task => task.id !== previous && rootTaskId(task.id, runs, previous) === previous);
       return next ? [{ item, previous, next }] : [];
     });
@@ -569,12 +587,12 @@ export class WorkNetwork {
           || projects.find(row => row.id === item?.projectId)?.directory;
         result.workdir = directory;
         if (!directory || (!item && !this.projects.ownsExecutionDirectory(endpoint, directory)) ||
-            item?.workflow?.reviewTaskId === result.taskId || item?.handoff?.runId === result.taskId) return;
+            (item && isReviewRun(item, root))) return;
         const files = await archiveWorkDeliveries(path.join(this.projectDirectory, 'deliveries'), directory, result.summary);
         if (files.length) result.files = files;
       }));
     }
-    if (results.length || finished.size || availabilityChanges.length || revisedErrors.length || continuations.length || continuationRoots.length) await this.items.update(endpoint, async current => {
+    if (results.length || finished.size || availabilityChanges.length || revisedErrors.length || continuations.length || continuationRoots.length || data.blockers?.some(supersededBlocker)) await this.items.update(endpoint, async current => {
       for (const { ownerId, taskId, root } of continuationRoots) {
         const owner = current.items.find(row => row.id === ownerId);
         if (owner) (owner.runRoots ??= {})[taskId] = root;
@@ -605,7 +623,7 @@ export class WorkNetwork {
         const goalRevision = saved.runGoals?.[previous];
         if (planVersion !== undefined) (saved.runPlans ??= {})[next.id] = planVersion;
         if (goalRevision) (saved.runGoals ??= {})[next.id] = goalRevision;
-        saved.activeRun = { taskId: next.id };
+        setContinuedRun(saved, { taskId: next.id });
         resumed.add(saved.id);
       }
       const recorded = new Set(current.results.map(row => row.id));
@@ -622,6 +640,7 @@ export class WorkNetwork {
         current.results.push(result);
       }
       current.pending = current.pending.filter(row => !finished.has(row.taskId + ':' + row.submittedAt));
+      current.blockers = current.blockers?.filter(row => !supersededBlocker(row));
       for (const item of current.items) {
         const active = item.activeRun;
         if (active && resumed.has(item.id)) {
@@ -697,7 +716,7 @@ export class WorkNetwork {
         ...(item.workspace ? [`本次交付位于 ${item.workspace.branch}，请在 ${item.workspace.directory} 验收。`] : []),
         `审核要求：${rule.instruction}`,
         `通过后登记产物，用 @work accept 提交 item_id、resultId:"${worker.id}" 和核对时的 expectedVersion；跨版本验收还须提供交付原要求版本 deliveryPlanVersion。读回任务，再检查所属目标的其他任务和整体验收条件，条件齐全时完成目标。`,
-        '不通过时记录逐项缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 @work note {item_id,value} 记下证据及结论；用 @work artifact {item_id,value} 登记已核验的项目文件。',
+        '有分项核对结果时，在整体验收前用 portal_work 的 delivery.review-criterion 将每项结论和依据写入本版交付。不通过时记录缺陷并退回；遇到必须由人确认的要求则保留待审核，说明需要决定的事项。用 @work artifact {item_id,value} 登记已核验的项目文件。',
       ].join('\n');
       return [{ reviewRuleId: rule.id, itemId: item.id, result: { ...worker, sceneId: rule.sceneId, title: item.title, summary,
         id: worker.executor === 'internal' ? worker.taskId + ':workflow' : worker.id + ':being-review' },
@@ -759,7 +778,7 @@ export class WorkNetwork {
       if (taskId !== root) (item.runRoots ??= {})[taskId] = root;
       if (!pending && planVersion) (item.runPlans ??= {})[taskId] = planVersion;
       if (!pending && goalRevision) (item.runGoals ??= {})[taskId] = goalRevision;
-      item.activeRun = { taskId, submittedAt: pending?.submittedAt };
+      setContinuedRun(item, { taskId, submittedAt: pending?.submittedAt });
       const outcome = pending ? undefined : data.results.find(result => result.taskId === taskId);
       if (outcome) {
         outcome.planVersion ??= planVersion;
@@ -1356,6 +1375,7 @@ export class WorkNetwork {
         const after = workPlanVersion({ ...item, ...fields }, version, at, source);
         if (JSON.stringify(before) !== JSON.stringify(after)) {
           (item.planHistory ??= [workPlanVersion(item, 1, item.createdAt, 'user')]).push({ ...after, version: version + 1 });
+          if (item.stage === 'done' && fields.stage === 'done' && (item.acceptedResultId || item.acceptedDeliveryVersion)) fields.stage = 'review';
         }
         await this.checkClose(endpoint, [item], fields.stage, current);
         if (assigningProject) {
@@ -1478,7 +1498,8 @@ export class WorkNetwork {
           throw new AgentError('交付结果已变化，请查看最新结果再验收。', 409);
         if ((owner.planHistory?.at(-1)?.version || 1) !== input.expectedVersion)
           throw new AgentError('任务要求已更新，请重新核对后验收。', 409);
-        if (owner.stage !== 'done' || owner.acceptedResultId !== latest.id) {
+        if (owner.stage !== 'done' || owner.acceptedResultId !== latest.id ||
+            (owner.acceptedPlanVersion ?? latest.planVersion ?? 1) !== input.expectedVersion) {
           if (owner.stage !== 'review') throw new AgentError('任务已离开待审核状态。', 409);
           const deliveryPlan = latest.planVersion ?? workReviewExecution(owner)?.planVersion ?? 1;
           if ((input.deliveryPlanVersion ?? input.expectedVersion) !== deliveryPlan)
@@ -1660,9 +1681,10 @@ export class WorkNetwork {
       throw new AgentError('任务已交给 Being，启动时请使用接管请求 ID。', 409);
     signal.throwIfAborted();
     this.startingItems.set(key, launchId);
-    let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces: selection?.replaces };
+    const replaces = selection?.replaces ?? saved?.replaces;
+    let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces };
     let submitted = false;
-    let selectedExecutor = automatic?.rule.executor || (selection?.replaces ? selection.executor : current.executor || selection?.executor) || '';
+    let selectedExecutor = automatic?.rule.executor || (replaces ? selection?.executor : current.executor || selection?.executor) || '';
     try {
       const snapshot = await this.snapshot();
       if (snapshot.endpoint !== endpoint || this.runtime().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
@@ -1676,7 +1698,7 @@ export class WorkNetwork {
       const project = snapshot.projects.find(row => row.id === projectId);
       if (projectId && !project) throw new AgentError('任务所属项目当前不可用，请检查项目关联。', 409);
       const rules = project?.rules;
-      const executor = automatic?.rule.executor || (selection?.replaces ? selection.executor : current.executor || selection?.executor || rules?.executor)
+      const executor = selectedExecutor || rules?.executor
         || snapshot.agents?.find(agent => agent.available && agent.canExecute !== false)?.id;
       selectedExecutor = executor || '';
       if (!executor) throw new AgentError('当前没有可用的执行器。', 400);
@@ -1950,6 +1972,11 @@ export class WorkNetwork {
             executor: row.executor || undefined, instruction: [row.instruction, note.trim()].filter(Boolean).join('\n'),
           });
         } else {
+          if (row.taskId?.startsWith('sub_')) {
+            const ledger = await this.readTasks();
+            if (ledger.endpoint !== endpoint || ledger.tasks.some(task => task.parentTaskId === row.taskId))
+              throw new AgentError('执行状态已变化，请查看最新运行后再处理阻塞。', 409);
+          }
           const rework = data.results.filter(result => result.taskId === row.taskId).at(-1)?.status === 'done';
           const message = [rework ? '请根据审核意见返工：\n' + row.reason : note.trim() && '请重试上一轮任务。',
             note.trim() && '补充说明：' + note.trim()].filter(Boolean).join('\n\n');
