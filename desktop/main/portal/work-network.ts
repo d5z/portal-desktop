@@ -13,7 +13,7 @@ import { workFallbackInstructions, workPlanningInstructions, workSceneInstructio
 import { linkedWorktreeCommonDir, prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, codexProjectAliases, directoryProject, namedWorkProject, prepareWorkProjectDirectory, resolveExecutionDirectory, workProjectName } from './work-projects';
 import { workExecutors, workSessionTransport, WorkSessionStartError } from '../../shared/work-executors';
-import { checkWorkFiles } from '../../shared/work-attachments';
+import { checkWorkFiles, subagentUploadPath } from '../../shared/work-attachments';
 import { workCommands } from './work-commands';
 import { WorkImports } from './work-imports';
 import { checkWorkDependencyCycle, managedNativeSessions, nativeSourceScenes, WorkItems, linkWorkChatSource, linkWorkSplit, workItemFields, workModelSelection, workPlanVersion, requireWorkGoals, type PendingWorkResult, type WorkData } from './work-items';
@@ -289,7 +289,7 @@ export class WorkNetwork {
     await this.openNativeSession(launch);
     return { task_id: task.id };
   }
-  matches(pathname: string) { return pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
+  matches(pathname: string) { return pathname === subagentUploadPath || pathname === '/api/work/attention' || pathname === '/api/work/progress' || pathname === '/api/work/blockers' || pathname === '/api/work/imports' || workAgentPath.test(pathname) || workSessionPath.test(pathname) || workGoalPath.test(pathname) || workProjectPath.test(pathname) || workResultPath.test(pathname) || /^\/api\/work\/(?:items(?:\/(?:batch|order)|\/work_[0-9a-f-]+(?:\/(?:run-groups(?:\/[a-zA-Z0-9-]{1,80})?|dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/.test(pathname) || /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/.test(pathname); }
   async snapshot(): Promise<WorkSnapshot> {
     const snapshot = await this.readTasks();
     const [selection, data] = await Promise.all([this.imports.read(snapshot.endpoint), this.items.read(snapshot.endpoint)]);
@@ -440,7 +440,8 @@ export class WorkNetwork {
       importedTaskIds,
       portalWorkflowCallbacks: workCapability?.workflowCallbacks === true,
       agents: [{ id: 'internal', name: '内置 Subagent', available: internalReady, canExecute: internalReady,
-        ...(internalReady ? { capabilities: { steer: workCapability?.steerAttachments !== false, ...(workCapability?.images === true ? { attachments: 'image' as const, steerAttachments: workCapability.steerAttachments === true } : {}) } } : {}) }, ...(external?.agents || [])], projects: projects.map(project => namedWorkProject(project, savedData.projectNames)),
+        ...(internalReady ? { capabilities: { steer: workCapability?.steerAttachments !== false, attachments: workCapability?.files === true ? 'file' as const : workCapability?.images === true ? 'image' as const : undefined,
+          steerAttachments: workCapability?.steerAttachments === true } } : {}) }, ...(external?.agents || [])], projects: projects.map(project => namedWorkProject(project, savedData.projectNames)),
       tasks: [...snapshot.tasks, ...tasks].map(task => ({ ...task, sceneId: task.sceneId || associated.get(task.id) || '',
         projectId: this.projects.isManagedDirectory(task.workdir || '') ? undefined
           : (task.projectId && resolvedProjectIds.get(task.projectId)) || (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined) })) };
@@ -1040,11 +1041,15 @@ export class WorkNetwork {
     if (launch?.onPortalSend) await launch.onPortalSend(typeof capability.launchAdmission === 'string' && capability.launchAdmission || undefined);
     const current = this.runtime();
     if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid) return Response.json({ error: 'Portal 已切换，请重试。' }, { status: 409, headers });
-    const response = await this.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, {
-      method: 'POST', body: JSON.stringify(input), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${capability.token}`,
+    const binary = input instanceof ReadableStream;
+    const request: RequestInit & { duplex?: 'half' } = {
+      method: 'POST', body: binary ? input : JSON.stringify(input),
+      ...(binary && { duplex: 'half' as const }),
+      headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', Authorization: `Bearer ${capability.token}`,
         ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}) },
       signal, redirect: 'error',
-    });
+    };
+    const response = await this.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, request);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers: {
       ...headers, 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
     } });
@@ -2610,6 +2615,14 @@ export class WorkNetwork {
     const agent = workAgentPath.exec(url.pathname);
     if ((!runtime.endpoint && !agent) || request.headers.get('X-Being-Endpoint') !== runtime.endpoint) return Response.json({ error: 'Being 连接已变化，请重新打开事项。' }, { status: 409, headers });
     try {
+      if (url.pathname === subagentUploadPath) {
+        if (request.method !== 'POST') return new Response(null, { status: 405, headers });
+        if (!this.sceneIds().includes(url.searchParams.get('scene_id') || ''))
+          throw new AgentError('请选择当前客户端对话。', 400);
+        if (request.headers.get('Content-Type') !== 'application/octet-stream' || !request.body)
+          throw new AgentError('附件必须使用二进制上传。', 415);
+        return await this.portalRequest(runtime, url.pathname + url.search, request.body, request.signal, headers);
+      }
       const view = url.searchParams.get('view');
       const overview = view === 'overview';
       if (view === 'summary' && request.method === 'GET' && ['/api/work/items', '/api/work/attention'].includes(url.pathname)) {
@@ -2934,7 +2947,7 @@ export class WorkNetwork {
       if (!id && request.method === 'GET') return Response.json(overview ? snapshot.tasks.map(pluginWorkSession) : snapshot, { headers });
       if (!id && request.method === 'POST') {
         const input = await request.json();
-        if (!input || typeof input.brief !== 'string' || !input.brief.trim() || input.brief.length > 16000 || typeof input.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id) || Object.keys(input).some(key => !['brief', 'workdir', 'scene_id', 'executor', 'modelSelection', 'attachments'].includes(key)))
+        if (!input || typeof input.brief !== 'string' || !input.brief.trim() || input.brief.length > 16000 || typeof input.scene_id !== 'string' || !this.sceneIds().includes(input.scene_id) || Object.keys(input).some(key => !['brief', 'workdir', 'scene_id', 'executor', 'modelSelection', 'attachments', 'file_receipts'].includes(key)))
           throw new AgentError('请提供任务说明和当前客户端对话。', 400);
         if (input.workdir !== undefined && (typeof input.workdir !== 'string' || !path.isAbsolute(input.workdir)))
           throw new AgentError('请提供有效的工作目录绝对路径。', 400);
@@ -2945,7 +2958,7 @@ export class WorkNetwork {
         const managed = this.projects.isManagedDirectory(workdir);
         if (this.runtime().endpoint !== runtime.endpoint) throw new AgentError('Being 已切换，请重试。', 409);
         if (input.executor && input.executor !== 'internal') {
-          if (input.attachments !== undefined) return Response.json({ error: '请使用该执行器的原生接口发送附件。' }, { status: 400, headers });
+          if (input.attachments !== undefined || input.file_receipts !== undefined) return Response.json({ error: '请使用该执行器的原生接口发送附件。' }, { status: 400, headers });
           const submittedAt = Date.now();
           if (this.runtime().endpoint !== runtime.endpoint) throw new AgentError('Being 已切换，请重试。', 409);
           const receipt = await this.bridge!.start(input.executor, workdir, input.brief, modelSelection ?? undefined,
@@ -2998,7 +3011,7 @@ export class WorkNetwork {
         if (action === 'cancel') await this.bridge!.cancel(task);
         else {
           const input = await request.json();
-          if (input?.attachments !== undefined) throw new AgentError('请使用执行器原生附件接口或事项的选文件命令。', 400);
+          if (input?.attachments !== undefined || input?.file_receipts !== undefined) throw new AgentError('请使用执行器原生附件接口或事项的选文件命令。', 400);
           if (typeof input?.message !== 'string' || !input.message.trim() || input.message.length > 16000) return Response.json({ error: '请提供续聊内容。' }, { status: 400, headers });
           if (action === 'steer') {
             if (task.status !== 'running') throw new AgentError('这次运行已经结束，请改用续聊。', 409);

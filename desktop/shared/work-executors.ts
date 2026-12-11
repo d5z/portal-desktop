@@ -1,6 +1,6 @@
 import { codexWorkSandbox, isUnsupportedCodexMethod } from './work-executor';
 import { workDirectoryKey, workFailureReason, WorkSubmissionRejected, workPlanVersionHeader, type WorkModelSelection } from './work';
-import { deepseekUploadPath, workImageMime } from './work-attachments';
+import { checkWorkFiles, deepseekUploadPath, subagentUploadPath, workImageMime } from './work-attachments';
 import type { SceneTask } from './types';
 
 export type WorkModelGroup = { id: string; name: string; models: { id: string; name: string }[] };
@@ -166,10 +166,31 @@ export function workExecutors(endpoint: string, sceneId?: string, transport: typ
 export function workSessionTransport(executor: string, endpoint: string, sceneId?: string, transport: typeof fetch = fetch, dataURL = attachmentDataURL) {
   const transports = workExecutors(endpoint, sceneId, transport, dataURL);
   const native = Object.hasOwn(transports, executor) ? transports[executor] : undefined;
+  const headers = { 'X-Being-Endpoint': endpoint, ...(sceneId ? { 'X-Work-Scene': sceneId } : {}) };
+  const prepareAttachments = async (files: readonly File[]) => {
+    const images = files.filter(file => workImageMime.test(file.type));
+    checkWorkFiles('image', images);
+    const attachments = await workPromptImages(images, dataURL);
+    const fileReceipts: string[] = [];
+    for (const file of files) {
+      if (workImageMime.test(file.type)) continue;
+      const query = new URLSearchParams({ filename: file.name, scene_id: sceneId ?? '' });
+      const response = await transport(`beings://desktop${subagentUploadPath}?${query}`, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body: file,
+      });
+      if (!response.ok) throw new WorkSubmissionRejected(`附件 ${file.name} 上传失败（${response.status}）：${await workFailureReason(response)}`);
+      const { receipt_id } = await response.json();
+      fileReceipts.push(receipt_id);
+    }
+    return {
+      ...(attachments.length && { attachments }),
+      ...(fileReceipts.length && { file_receipts: fileReceipts }),
+    };
+  };
   const submit = async (resource: string, body: object, planVersion?: string): Promise<{ task_id: string }> => {
     const response = await transport(`beings://desktop/api/subagent/tasks${resource}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint,
-        ...(sceneId ? { 'X-Work-Scene': sceneId } : {}), ...(planVersion ? { [workPlanVersionHeader]: planVersion } : {}) },
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json',
+        ...(planVersion ? { [workPlanVersionHeader]: planVersion } : {}) },
       body: JSON.stringify(body),
     });
     if (!response.ok) {
@@ -182,8 +203,9 @@ export function workSessionTransport(executor: string, endpoint: string, sceneId
   return {
     async start(directory: string, message: string, modelSelection?: WorkModelSelection, files: readonly File[] = [], managedWorkspace = false) {
       if (native) return { task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files, managedWorkspace)}` };
-      return submit('', { brief: message || '请查看附图。', ...(directory && { workdir: directory }), scene_id: sceneId,
-        ...(executor !== 'internal' && { executor }), ...(files.length && { attachments: await workPromptImages(files, dataURL) }) });
+      return submit('', { brief: message || (files.some(file => !workImageMime.test(file.type)) ? '请查看附件。' : '请查看附图。'),
+        ...(directory && { workdir: directory }), scene_id: sceneId, ...(executor !== 'internal' && { executor }),
+        ...(files.length && await prepareAttachments(files)) });
     },
     async send(task: SceneTask, message: string, options: { action: 'messages' | 'steer' | 'cancel'; files?: readonly File[]; planVersion?: string; turnId?: string }) {
       const { action, files = [], planVersion, turnId } = options;
@@ -192,7 +214,8 @@ export function workSessionTransport(executor: string, endpoint: string, sceneId
         else if (action === 'steer') await native.steer(task.nativeId!, message, files, turnId);
         else await native.send(task.nativeId!, message, { files, planVersion });
       } else return submit(`/${task.id}/${action}`, action === 'cancel' ? {} : {
-        message: message || '请查看附图。', ...(files.length && { attachments: await workPromptImages(files, dataURL) }),
+        message: message || (files.some(file => !workImageMime.test(file.type)) ? '请查看附件。' : '请查看附图。'),
+        ...(files.length && await prepareAttachments(files)),
       }, planVersion);
       return { task_id: task.id };
     },

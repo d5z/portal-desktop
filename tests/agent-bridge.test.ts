@@ -12,7 +12,7 @@ import { JsonRpcError, JsonRpcProcess } from '../desktop/main/agent-bridge/json-
 import { ApprovalDialogs } from '../desktop/main/chat/approval-dialogs';
 import { DeepSeekAdapter, deepseekDetail } from '../desktop/main/agent-bridge/deepseek';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
-import { workExecutors } from '../desktop/shared/work-executors';
+import { workExecutors, workSessionTransport } from '../desktop/shared/work-executors';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
     start: vi.fn(async () => 'native-1'), send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), read: vi.fn(async () => ({ taskId: `agent_${id}_native-1`, steps: [] })), close: vi.fn() };
@@ -374,6 +374,25 @@ it('reads the DeepSeek catalog and selects the model before submitting the first
     expect(calls[5].body.payload.args.request).toMatchObject({ sessionId: 's', mode: 'queue', content: [{ type: 'text', text: '创建一个 HTML 页面' }] });
     expect(JSON.stringify(calls)).not.toContain('scene_id');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('uploads an internal Subagent file before submitting its receipt with the prompt', async () => {
+  const video = new File(['video fixture'], 'review clip.mp4', { type: 'video/mp4' });
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ receipt_id: 'receipt' }))
+    .mockResolvedValueOnce(Response.json({ task_id: 'sub_started' }));
+  const session = workSessionTransport('internal', 'being', 'scene-a', transport);
+  expect(await session.start('/project', 'Review the clip', undefined, [video])).toEqual({ task_id: 'sub_started' });
+  const [[upload, uploadInit], [start, startInit]] = transport.mock.calls;
+  expect(upload).toBe('beings://desktop/api/subagent/attachments?filename=review+clip.mp4&scene_id=scene-a');
+  expect(uploadInit).toMatchObject({
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Being-Endpoint': 'being' },
+  });
+  expect(uploadInit?.body).toBe(video);
+  expect(start).toBe('beings://desktop/api/subagent/tasks');
+  expect(JSON.parse(String(startInit?.body))).toEqual({
+    brief: 'Review the clip', workdir: '/project', scene_id: 'scene-a', file_receipts: ['receipt'],
+  });
 });
 
 it('requests native user approval and a workspace sandbox on both resume and turn start', async () => {
