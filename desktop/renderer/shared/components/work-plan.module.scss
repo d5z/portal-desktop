@@ -2,7 +2,7 @@
   display: grid;
   min-width: 0;
   gap: 8px;
-  padding: 16px 16px;
+  padding: 16px;
   border: 1px solid var(--border, var(--line));
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -124,7 +124,7 @@
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    padding: 8px 8px;
+    padding: 8px;
     border: 1px solid var(--border, var(--line));
     border-radius: var(--radius-compact);
     background: var(--bg);
@@ -284,7 +284,7 @@
   width: 100%;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px;
+  padding: 8px;
   border-radius: var(--radius-sm);
   text-align: start;
   small {

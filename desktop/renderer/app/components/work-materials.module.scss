@@ -70,7 +70,7 @@
   max-inline-size: 100%;
   align-items: center;
   gap: 4px;
-  padding: 4px 4px;
+  padding: 4px;
   border-color: transparent;
   background: transparent;
   color: var(--text);
@@ -167,8 +167,12 @@
   .row {
     padding-inline-end: 8px;
 
-    &:hover { background: var(--hover); }
-    &:has(button:active) { background: var(--pressed); }
+    &:hover {
+      background: var(--hover);
+    }
+    &:has(button:active) {
+      background: var(--pressed);
+    }
 
     :is(.link, .sourceTask, div > button[data-local-file]):is(:hover, :active) {
       background: transparent;
@@ -182,7 +186,9 @@
     &:is(:hover, :focus-visible) {
       color: var(--text);
 
-      > span { text-decoration: underline; }
+      > span {
+        text-decoration: underline;
+      }
     }
   }
 }

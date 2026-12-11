@@ -330,7 +330,9 @@
   align-items: center;
   border-radius: var(--radius-compact);
 
-  &[data-active] { background: var(--navigation-hover); }
+  &[data-active] {
+    background: var(--navigation-hover);
+  }
 
   > button:last-child {
     opacity: 0;
@@ -360,7 +362,9 @@
   color: inherit;
   text-align: start;
 
-  > svg { flex: none; }
+  > svg {
+    flex: none;
+  }
 
   > span {
     overflow: hidden;
@@ -373,7 +377,9 @@
   }
 }
 
-.saveConditions { margin-inline-start: auto; }
+.saveConditions {
+  margin-inline-start: auto;
+}
 
 .savedConditions {
   display: grid;
@@ -383,7 +389,9 @@
   color: var(--secondary);
   font-size: var(--font-xs);
 
-  > span { overflow-wrap: anywhere; }
+  > span {
+    overflow-wrap: anywhere;
+  }
 }
 
 .viewEditor {
@@ -399,8 +407,12 @@
     background: transparent;
     color: var(--text);
 
-    &:hover { background: var(--hover); }
-    &::placeholder { font-size: inherit; }
+    &:hover {
+      background: var(--hover);
+    }
+    &::placeholder {
+      font-size: inherit;
+    }
   }
 }
 
@@ -417,7 +429,10 @@
     font-weight: 600;
   }
 
-  > div { display: flex; gap: 8px; }
+  > div {
+    display: flex;
+    gap: 8px;
+  }
 }
 
 .viewEditor .viewScope {
@@ -446,7 +461,9 @@
   padding: 4px 8px;
   border-block: 1px solid var(--work-divider);
 
-  .bar { justify-content: flex-start; }
+  .bar {
+    justify-content: flex-start;
+  }
 }
 
 .viewError {

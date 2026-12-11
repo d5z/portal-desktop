@@ -196,7 +196,9 @@
     color: var(--text-dim);
   }
 
-  &[data-phase='attention'] { min-height: 44px; }
+  &[data-phase='attention'] {
+    min-height: 44px;
+  }
 
   > .task {
     display: grid;
@@ -253,7 +255,7 @@
   font-size: var(--font-xs);
 
   > button {
-    padding: 4px 4px;
+    padding: 4px;
     white-space: nowrap;
 
     &:hover {

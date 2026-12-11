@@ -151,7 +151,9 @@
     justify-content: space-between;
     gap: 8px 12px;
 
-    > small { color: var(--secondary); }
+    > small {
+      color: var(--secondary);
+    }
   }
 
   :is(h4, h5, h6) {
@@ -286,7 +288,7 @@
 .resultFiles {
   --work-file-inset: 6px;
 
-  padding: 8px 8px 8px;
+  padding: 8px;
 
   > strong {
     display: block;
@@ -370,7 +372,6 @@
     text-decoration: none;
   }
 }
-
 
 .optionalRequirements {
   > summary {

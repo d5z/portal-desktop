@@ -39,6 +39,7 @@
   --segment-padding: var(--space-xs) var(--space-sm);
   --work-inset: clamp(16px, round(down, 2.4vw, 4px), 32px);
   --work-collection-gutter: var(--space-xl);
+
   // Linear desktop header, subheader, and sidebar link heights.
   --work-header-height: 44px;
   --work-control-height: 28px;
@@ -771,7 +772,9 @@
   border-block-end: 1px solid var(--work-divider);
   background: var(--work-canvas);
 
-  &:not(:has(button)) { display: none; }
+  &:not(:has(button)) {
+    display: none;
+  }
 }
 .contentTabs {
   min-inline-size: 0;
@@ -784,7 +787,9 @@
   min-inline-size: 0;
   align-items: center;
 
-  &:empty { display: none; }
+  &:empty {
+    display: none;
+  }
 }
 .contentTools {
   flex: none;
@@ -793,7 +798,9 @@
 }
 
 @container work-content (max-width: 480px) {
-  .contentToolbar { padding-inline: var(--space-sm); }
+  .contentToolbar {
+    padding-inline: var(--space-sm);
+  }
 }
 .overview {
   display: flex;
@@ -1085,7 +1092,7 @@
   &:is(textarea) {
     min-height: 48px;
     max-height: 52vh;
-    padding: 12px 12px;
+    padding: 12px;
     line-height: 24px;
     resize: vertical;
     field-sizing: content;
@@ -1114,7 +1121,7 @@
 }
 .work .showMore {
   margin-inline-start: 8px;
-  padding: 8px 8px;
+  padding: 8px;
   color: var(--secondary);
   text-align: left;
 }
@@ -1201,7 +1208,7 @@
     cursor: pointer;
   }
   button {
-    padding: 8px 8px;
+    padding: 8px;
     color: var(--secondary);
     font-size: var(--font-xs);
   }
@@ -1373,7 +1380,7 @@
   gap: 8px;
   width: 100%;
   min-height: 44px;
-  padding: 8px 8px;
+  padding: 8px;
   border-radius: var(--radius-compact);
   text-align: start;
 
@@ -1654,7 +1661,7 @@
   min-height: 40px;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px;
+  padding: 8px;
   font-size: var(--font-xs);
 
   svg {
@@ -1921,7 +1928,7 @@
 }
 .composerActions button {
   min-height: 32px;
-  padding: 8px 8px;
+  padding: 8px;
   font-size: var(--font-xs);
   white-space: nowrap;
 }
@@ -2983,7 +2990,7 @@
     align-items: center;
     gap: var(--space-sm);
     margin-inline: -8px;
-    padding: 8px 8px;
+    padding: 8px;
     border: 0;
     border-radius: var(--radius-compact);
     background: transparent;
@@ -3014,7 +3021,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 4px 4px;
+  padding: 4px;
   border-radius: var(--radius-compact);
   color: var(--secondary);
   font-size: var(--font-xs);
@@ -3286,7 +3293,7 @@ details[open] > .detailDisclosure > svg:last-child {
     align-items: center;
     justify-content: space-between;
     gap: 4px 12px;
-    padding: 8px 8px;
+    padding: 8px;
     border: 0;
     text-align: start;
     overflow-wrap: anywhere;
@@ -3401,7 +3408,7 @@ details[open] > .detailDisclosure > svg:last-child {
   min-width: 0;
   flex: none;
   overflow: auto;
-  padding: 16px 16px;
+  padding: 16px;
   border-inline-start: 1px solid var(--work-divider);
   background: var(--bg);
 
@@ -3607,8 +3614,11 @@ details[open] > .detailDisclosure > svg:last-child {
     [data-slot='file-card-open'] {
       gap: 8px;
 
-      > :first-child { width: 16px; }
+      > :first-child {
+        width: 16px;
+      }
 
+      /* stylelint-disable-next-line selector-class-pattern -- Shared global component selector. */
       :global(.attachment-filename) {
         display: block;
         text-overflow: ellipsis;
@@ -3632,7 +3642,9 @@ details[open] > .detailDisclosure > svg:last-child {
   font-weight: 550;
   text-align: start;
 
-  > svg { color: var(--secondary); }
+  > svg {
+    color: var(--secondary);
+  }
   > span {
     min-width: 0;
     overflow: hidden;
@@ -3676,7 +3688,9 @@ details[open] > .detailDisclosure > svg:last-child {
   opacity: 1;
 }
 @media (hover: none) {
-  .resultsPanel .resultMore { opacity: 1; }
+  .resultsPanel .resultMore {
+    opacity: 1;
+  }
 }
 .resultFileIndex {
   display: grid;
@@ -3700,7 +3714,9 @@ details[open] > .detailDisclosure > svg:last-child {
       flex: 1;
     }
 
-    &:hover { background: var(--work-subtle-surface); }
+    &:hover {
+      background: var(--work-subtle-surface);
+    }
   }
 }
 .resultDetail {
@@ -3726,11 +3742,15 @@ details[open] > .detailDisclosure > svg:last-child {
       font-size: var(--font-sm);
       font-weight: 550;
 
-      &:focus { outline: none; }
+      &:focus {
+        outline: none;
+      }
     }
   }
 }
-.resultsPanel .backToResults { display: none; }
+.resultsPanel .backToResults {
+  display: none;
+}
 .resultDetailScroll {
   flex: 1;
   padding: 20px var(--work-collection-gutter) 24px;
@@ -3756,7 +3776,9 @@ details[open] > .detailDisclosure > svg:last-child {
     margin: 0;
     padding: 0 0 4px;
 
-    &:is(:hover, :focus-within) { background: var(--work-subtle-surface); }
+    &:is(:hover, :focus-within) {
+      background: var(--work-subtle-surface);
+    }
   }
 
   .resultHead {
@@ -3778,7 +3800,9 @@ details[open] > .detailDisclosure > svg:last-child {
     padding: calc(var(--library-art-row) + 12px) 4px 4px;
     text-align: center;
 
-    > :first-child { display: none; }
+    > :first-child {
+      display: none;
+    }
   }
 
   .resultOrigin {
@@ -3795,8 +3819,12 @@ details[open] > .detailDisclosure > svg:last-child {
     z-index: 2;
   }
 
-  .resultReview { inset-inline-start: 4px; }
-  .resultMore { inset-inline-end: 4px; }
+  .resultReview {
+    inset-inline-start: 4px;
+  }
+  .resultMore {
+    inset-inline-end: 4px;
+  }
 }
 .resultTileArt {
   position: absolute;
@@ -3821,13 +3849,17 @@ details[open] > .detailDisclosure > svg:last-child {
   gap: 8px;
   margin-block-start: 20px;
 }
-.resultsPanel .moreResults { margin-block-start: 12px; }
+.resultsPanel .moreResults {
+  margin-block-start: 12px;
+}
 
 @container work-results (width < 760px) {
   .resultLayout[data-result-preview] {
     grid-template-columns: minmax(0, 1fr);
 
-    .resultScroll { visibility: hidden; }
+    .resultScroll {
+      visibility: hidden;
+    }
     .resultDetail {
       position: absolute;
       inset: 0;
@@ -3835,9 +3867,16 @@ details[open] > .detailDisclosure > svg:last-child {
     }
   }
 
-  .resultScroll { padding-inline: 8px; }
-  .resultDetail .closeResult { display: none; }
-  .resultDetail .backToResults { display: inline-flex; order: -1; }
+  .resultScroll {
+    padding-inline: 8px;
+  }
+  .resultDetail .closeResult {
+    display: none;
+  }
+  .resultDetail .backToResults {
+    display: inline-flex;
+    order: -1;
+  }
 }
 
 .resultBody {
@@ -4036,7 +4075,7 @@ details[open] > .detailDisclosure > svg:last-child {
   grid-template-columns: 30px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  padding: 8px 8px;
+  padding: 8px;
   border: 1px solid var(--work-divider);
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -4537,7 +4576,7 @@ button.orchestrationLabel {
   min-width: 0;
   align-items: center;
   gap: 4px;
-  padding: 8px 8px;
+  padding: 8px;
   color: var(--secondary);
   font-size: var(--font-sm);
 }
@@ -4579,7 +4618,7 @@ button.orchestrationLabel {
 .versionMenu {
   > span {
     display: block;
-    padding: 8px 8px;
+    padding: 8px;
     color: var(--secondary);
   }
 }
@@ -4730,8 +4769,12 @@ button.orchestrationLabel {
       pointer-events: none;
     }
 
-    &[data-sidebar-drop='before']::after { inset-block-start: -1px; }
-    &[data-sidebar-drop='after']::after { inset-block-end: -1px; }
+    &[data-sidebar-drop='before']::after {
+      inset-block-start: -1px;
+    }
+    &[data-sidebar-drop='after']::after {
+      inset-block-end: -1px;
+    }
   }
 
   > .projectMore {
@@ -4763,7 +4806,11 @@ button.orchestrationLabel {
     }
 
     &:is(:hover, :focus-within, :has(> .projectMore[aria-expanded='true'])) > .sidebarItem > span {
-      mask-image: linear-gradient(var(--work-nav-fade-direction, to right), #000 calc(100% - 32px), transparent calc(100% - 24px));
+      mask-image: linear-gradient(
+        var(--work-nav-fade-direction, to right),
+        #000 calc(100% - 32px),
+        transparent calc(100% - 24px)
+      );
     }
   }
 }

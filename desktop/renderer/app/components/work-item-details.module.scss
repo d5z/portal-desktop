@@ -27,7 +27,7 @@
   min-inline-size: 0;
   grid-template-columns: 24px minmax(0, 1fr);
   align-items: start;
-  gap: 12px 12px;
+  gap: 12px;
 
   > :is(.documentTitle, .documentEditor) {
     grid-column: 2;
@@ -149,7 +149,7 @@
   align-items: center;
   justify-self: start;
   gap: 4px;
-  padding: 4px 4px;
+  padding: 4px;
   border-color: transparent;
   background: transparent;
   color: var(--secondary);
@@ -500,7 +500,7 @@
 
     button {
       min-block-size: 28px;
-      padding: 4px 4px;
+      padding: 4px;
       border: 0;
       background: transparent;
     }

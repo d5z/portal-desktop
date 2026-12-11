@@ -20,7 +20,9 @@
   font-weight: 600;
   line-height: 20px;
 
-  > svg { color: var(--secondary); }
+  > svg {
+    color: var(--secondary);
+  }
 }
 
 .action,
@@ -30,7 +32,7 @@
   min-inline-size: 0;
   align-items: center;
   gap: 8px;
-  padding: 4px 4px;
+  padding: 4px;
   border-color: transparent;
   background: transparent;
   text-align: start;

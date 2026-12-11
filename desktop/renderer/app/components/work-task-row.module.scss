@@ -42,7 +42,9 @@
   > button.title {
     padding-inline-end: 8px;
 
-    &:is(:hover, :active) { background: transparent; }
+    &:is(:hover, :active) {
+      background: transparent;
+    }
   }
 
   button:is(.property, .more):hover {
@@ -213,7 +215,9 @@
 }
 
 .entry[data-task-collection]:not([data-card]) {
-  &[data-col-priority] { --task-priority: 24px; }
+  &[data-col-priority] {
+    --task-priority: 24px;
+  }
 
   .row {
     grid-template-columns: 28px var(--task-priority, 0) 26px minmax(52px, 1fr) fit-content(60%);
@@ -221,8 +225,12 @@
     padding-inline: 0 8px;
     border-radius: var(--radius-compact);
 
-    &:focus-within { background: var(--hover); }
-    &:has(.title:active) { background: var(--pressed); }
+    &:focus-within {
+      background: var(--hover);
+    }
+    &:has(.title:active) {
+      background: var(--pressed);
+    }
   }
 
   .state {
@@ -244,7 +252,9 @@
       font-size: 13.5px;
       font-weight: 480;
 
-      &:is(:hover, :active) { background: transparent; }
+      &:is(:hover, :active) {
+        background: transparent;
+      }
     }
 
     > :is(.more, .property) {
@@ -258,34 +268,61 @@
       place-items: center;
       opacity: 0;
 
-      > span { display: none; }
+      > span {
+        display: none;
+      }
 
-      .row:is(:hover, :focus-within) & { opacity: 1; }
+      .row:is(:hover, :focus-within) & {
+        opacity: 1;
+      }
     }
   }
 
-  .selection { margin-inline-start: 3px; }
+  .selection {
+    margin-inline-start: 3px;
+  }
 
   .properties[data-layout='row'] > [data-work-row-metadata] {
     gap: 6px;
 
-    > [data-work-property='projectId'] { max-inline-size: 144px; }
-    > [data-work-property='labels'] { max-inline-size: 196px; }
-    > [data-work-property='labels'] > span > span { max-inline-size: 96px; }
-    > [data-work-property='dueDate'] > svg { inline-size: 12px; block-size: 12px; }
-    > .judgment { min-block-size: 22px; }
+    > [data-work-property='projectId'] {
+      max-inline-size: 144px;
+    }
+    > [data-work-property='labels'] {
+      max-inline-size: 196px;
+    }
+    > [data-work-property='labels'] > span > span {
+      max-inline-size: 96px;
+    }
+    > [data-work-property='dueDate'] > svg {
+      inline-size: 12px;
+      block-size: 12px;
+    }
+    > .judgment {
+      min-block-size: 22px;
+    }
   }
 
   @container (max-width: 680px) {
-    .properties[data-layout='row'] .judgment > span { display: none; }
+    .properties[data-layout='row'] .judgment > span {
+      display: none;
+    }
   }
 }
 
-.entry[data-task-collection]:not([data-card]):is([data-task-stage='done'], [data-task-stage='cancelled']) .titleCell > .title {
+.entry[data-task-collection]:not([data-card]):is(
+    [data-task-stage='done'],
+    [data-task-stage='cancelled']
+  )
+  .titleCell
+  > .title {
   font-weight: 460;
 }
 
-.entry[data-task-collection] .row:is(:hover, :focus-within) .properties[data-layout='row'] > [data-empty] {
+.entry[data-task-collection]
+  .row:is(:hover, :focus-within)
+  .properties[data-layout='row']
+  > [data-empty] {
   opacity: 0.55;
 }
 
@@ -293,7 +330,7 @@
   .row {
     min-block-size: 36px;
     gap: 4px;
-    padding: 8px 8px;
+    padding: 8px;
   }
 
   .cardDetails {
@@ -303,22 +340,38 @@
 }
 
 .entry[data-task-collection][data-stage-grouped][data-card] {
-  .row { grid-template-columns: minmax(0, 1fr) 22px 22px; }
-  .title { grid-column: 1; }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 22px 22px;
+  }
+  .title {
+    grid-column: 1;
+  }
   .state {
     grid-area: 1 / 2;
     opacity: 0;
 
-    .row:is(:hover, :focus-within) & { opacity: 1; }
+    .row:is(:hover, :focus-within) & {
+      opacity: 1;
+    }
   }
 
-  .more { grid-column: 3; }
+  .more {
+    grid-column: 3;
+  }
 
   &[data-selection-slot] {
-    .row { grid-template-columns: 14px minmax(0, 1fr) 22px 22px; }
-    .title { grid-column: 2; }
-    .state { grid-column: 3; }
-    .more { grid-column: 4; }
+    .row {
+      grid-template-columns: 14px minmax(0, 1fr) 22px 22px;
+    }
+    .title {
+      grid-column: 2;
+    }
+    .state {
+      grid-column: 3;
+    }
+    .more {
+      grid-column: 4;
+    }
   }
 }
 
@@ -338,7 +391,6 @@
   .entry:not([data-card]) :is(.run[data-run-status], .judgment) > span:last-child {
     display: none;
   }
-
 }
 
 @media (hover: none) {

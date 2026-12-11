@@ -8,7 +8,9 @@
   gap: 4px;
   padding: 4px 8px 8px;
 
-  &:focus { outline: none; }
+  &:focus {
+    outline: none;
+  }
 
   > .group {
     min-inline-size: 0;
@@ -82,11 +84,24 @@
       justify-content: start;
       gap: 0;
 
-      > * { grid-row: 1; }
-      > button { grid-column: 1; inline-size: 18px; }
-      > svg { grid-column: 2; justify-self: start; }
-      > .groupName { grid-column: 3; }
-      > small { grid-column: 4; margin-inline-start: 8px; }
+      > * {
+        grid-row: 1;
+      }
+      > button {
+        grid-column: 1;
+        inline-size: 18px;
+      }
+      > svg {
+        grid-column: 2;
+        justify-self: start;
+      }
+      > .groupName {
+        grid-column: 3;
+      }
+      > small {
+        grid-column: 4;
+        margin-inline-start: 8px;
+      }
     }
   }
 
@@ -105,7 +120,9 @@
 }
 
 @container (max-width: 475px) {
-  .list { padding-inline: 4px; }
+  .list {
+    padding-inline: 4px;
+  }
 }
 
 .canvas {
