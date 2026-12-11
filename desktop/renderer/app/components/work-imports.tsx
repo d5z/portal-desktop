@@ -4,13 +4,13 @@ import type { WorkModel } from '../models/work';
 import type { WorkImportCatalog } from '../../../shared/types';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from './work-button';
-import { WorkSearchField } from './work-search-field';
 import styles from './work.module.scss';
 
-export function WorkImports({ work, catalog, onSynced }: { work: WorkModel; catalog: WorkImportCatalog; onSynced: (message: string) => void }) {
+export function WorkImports({ work, catalog, query, clearQuery, onSynced }: {
+  work: WorkModel; catalog: WorkImportCatalog; query: string; clearQuery: () => void; onSynced: (message: string) => void;
+}) {
   const [projectIds, setProjectIds] = useState(() => new Set(catalog.projectIds));
   const [taskIds, setTaskIds] = useState(() => new Set(catalog.taskIds));
-  const [query, setQuery] = useState('');
   const [source, setSource] = useState('all');
   const [expanded, setExpanded] = useState<Record<string, number>>({});
   const groups = useMemo(() => {
@@ -45,9 +45,6 @@ export function WorkImports({ work, catalog, onSynced }: { work: WorkModel; cata
       <header className={styles.importHeading}><h2>导入项目和会话</h2><WorkButton variant="secondary" disabled={work.importSaving} onClick={() => { work.importing = false; work.changed(); }}>取消</WorkButton></header>
       <p className={styles.importHelp}>选择额外同步的历史会话。事项创建的会话会自动保留。</p>
       <div className={styles.importToolbar}>
-        <WorkSearchField clear={query ? () => setQuery('') : undefined} clearLabel="清除导入搜索">
-          <input autoFocus type="search" aria-label="搜索导入项目和会话" placeholder="搜索项目、目录或会话" value={query} onChange={event => setQuery(event.target.value)} />
-        </WorkSearchField>
         <select aria-label="导入来源" value={source} onChange={event => setSource(event.target.value)}><option value="all">全部来源</option>{catalog.agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select>
       </div>
       <div className={styles.importGroups}>
@@ -62,7 +59,7 @@ export function WorkImports({ work, catalog, onSynced }: { work: WorkModel; cata
         </div>
         {!groups.length && !work.importLoading && !work.importError && (query.trim() || source !== 'all'
           ? <EmptyResults icon={<WorkIcon name="search" width="24" height="24" />} title="没有匹配的项目或会话" description="换个关键词，或查看全部来源。"
-            action={{ label: '清除筛选', onClick: () => { setQuery(''); setSource('all'); } }} />
+            action={{ label: '清除筛选', onClick: () => { clearQuery(); setSource('all'); } }} />
           : <EmptyResults icon={<WorkIcon name="download" width="24" height="24" />} title="暂无可导入内容" description="连接 Codex 或 DeepSeek 后，刷新同步清单。"
             action={{ label: '刷新清单', onClick: () => void work.openImports() }} />)}
         {groups.map(group => {

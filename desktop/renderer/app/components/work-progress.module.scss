@@ -10,7 +10,7 @@
   display: inline-flex;
   min-height: 20px;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--text);
   border-radius: var(--radius-compact);
 
@@ -23,7 +23,7 @@
   flex: none;
 }
 .track {
-  stroke: color-mix(in srgb, var(--text) 12%, var(--work-canvas));
+  stroke: var(--work-progress-track, color-mix(in srgb, var(--text) 12%, var(--work-canvas)));
 }
 .arc {
   stroke: currentcolor;

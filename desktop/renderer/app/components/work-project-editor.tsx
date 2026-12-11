@@ -40,10 +40,10 @@ export function WorkProjectEditor(props: ProjectEditorProps) {
       <div className={`dialog-body ${styles.itemEditorBody}`}>
         <label>项目名称<input className={styles.textField} autoFocus required maxLength={200} value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
         {creating && <fieldset className={styles.projectDirectoryField}>
-          <legend>{directoryRequired ? '关联执行文件夹（必选）' : '关联文件夹（可选）'}</legend>
+          {directoryRequired && <legend>关联执行文件夹（必选）</legend>}
           {directory && <p>{directory}</p>}
           <div className={styles.itemActions}>
-            <WorkButton icon="folder" variant="secondary" pending={active === 'directory'} disabled={busy} onClick={() => void perform('directory', async () => {
+            <WorkButton icon="folder" variant={directoryRequired ? 'secondary' : 'ghost'} pending={active === 'directory'} disabled={busy} onClick={() => void perform('directory', async () => {
               const selected = await props.choose();
               if (!selected) return;
               setDirectory(selected);

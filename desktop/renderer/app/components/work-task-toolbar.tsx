@@ -1,24 +1,22 @@
 import { createPortal } from 'react-dom';
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useId, useState, type ComponentProps } from 'react';
 import { IconButton } from '../../shared/components/icon-button';
-import { Icon } from '../../shared/icons/icon';
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import type { WorkModel } from '../models/work';
 import {
-  changeTaskFilter, sameTaskView, showTaskField, taskDisplayLabels, taskFilterLabels, taskGroupLabels, taskSortLabels, taskViewPresentation,
-  type TaskDisplay, type TaskDisplayField, type TaskFilterField, type TaskFilterOptions,
+  changeTaskFilter, showTaskField, taskDisplayLabels, taskFilterLabels, taskGroupLabels, taskProjectOptions, taskSortLabels, taskViewPresentation,
+  type SavedTaskView, type TaskDisplay, type TaskDisplayField, type TaskFilterField, type TaskFilterOptions,
 } from '../models/work-task-view';
-import { WorkChoiceList, WorkFieldPicker, WorkPopover } from './work-picker';
+import { WorkMenuSetting, WorkPopover } from './work-picker';
+import { WorkFilterButton, WorkFilterMenu, useWorkFilterMenu } from './work-filter-menu';
 import { workStageChoices } from './work-task-row';
 import { WorkViewSwitch } from './work-view-switch';
 import styles from './work-task-toolbar.module.scss';
 import { WorkButton, WorkIconButton } from './work-button';
-import { WorkSearchField } from './work-search-field';
-import workStyles from './work.module.scss';
 
 const filterFields = Object.keys(taskFilterLabels) as TaskFilterField[];
 const filterIcons: Record<TaskFilterField, WorkIconName> = {
-  projectId: 'project', goal: 'goal', stage: 'task', lifecycle: 'time', priority: 'priority', labels: 'tag', assignee: 'person', dueDate: 'deadline',
+  projectId: 'project', goal: 'goal', stage: 'task', lifecycle: 'time', priority: 'priority', labels: 'tag', dueDate: 'deadline',
 };
 const displayFields = Object.keys(taskDisplayLabels) as TaskDisplayField[];
 const displayOptions = {
@@ -28,293 +26,218 @@ const displayOptions = {
 } as const;
 const groupChoices = Object.entries(taskGroupLabels).map(([value, label]) => ({ value, label }));
 const orderChoices = Object.entries(taskSortLabels).map(([value, label]) => ({ value, label }));
-const orderDirections = [{ value: 'asc', label: '升序' }, { value: 'desc', label: '降序' }] as const;
-type DisplaySetting = 'group' | 'sort' | 'direction';
-const displayChoiceWidth = 180;
 
-export function WorkTaskToolbar({ work, options, taskCount, sessionCount, shownTasks, shownSessions, scopeName, host, inspector, selection }: {
-  work: WorkModel; options: TaskFilterOptions; taskCount: number; sessionCount: number; shownTasks: number; shownSessions: number; scopeName: string;
-  selection?: { active: boolean; toggle: () => void };
-  host?: HTMLDivElement | null; inspector?: { open: boolean; toggle: () => void };
+export function WorkTaskViewsMenu({ views, active, openView, newView, saveView, viewMenu }: {
+  views: SavedTaskView[];
+  active?: string;
+  openView: (view: SavedTaskView) => void;
+  newView: () => void;
+  saveView?: () => void;
+  viewMenu: (view: SavedTaskView) => Pick<ComponentProps<'button'>, 'onContextMenu' | 'onKeyDown' | 'aria-haspopup' | 'aria-keyshortcuts'>;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const close = () => document.getElementById(id)?.hidePopover();
+  return <>
+    <WorkIconButton icon="views" compact label="视图" aria-haspopup="dialog" aria-expanded={open} popoverTarget={id} />
+    <WorkPopover id={id} label="视图" width={286} align="end" className={styles.savedViewsMenu}
+      onOpenChange={setOpen} initialFocus="button">
+      <div className={styles.savedViewEntries}>
+        {views.map(view => {
+          const menu = viewMenu(view);
+          return <div key={view.id} className={styles.savedViewEntry} data-active={active === view.id || undefined}>
+            <button type="button" title={view.name} className={styles.savedViewOption} {...menu} onClick={() => { close(); openView(view); }}>
+              <WorkIcon name={view.settings.display.layout === 'board' ? 'board' : 'list'} width="14" height="14" />
+              <span>{view.name}</span>
+            </button>
+            <WorkIconButton icon="more" compact label={`${view.name} 的视图操作`} {...menu} onClick={menu.onContextMenu} />
+          </div>;
+        })}
+      </div>
+      <footer className={styles.savedViewActions}>
+        <button type="button" className={styles.savedViewOption} onClick={() => { close(); newView(); }}>
+          <WorkIcon name="add" width="14" height="14" />新建视图
+        </button>
+        {saveView && <button type="button" className={styles.savedViewOption} onClick={() => { close(); saveView(); }}>
+          <WorkIcon name="list" width="14" height="14" />保存当前视图
+        </button>}
+      </footer>
+    </WorkPopover>
+  </>;
+}
+
+export function WorkTaskViewEditor({ work }: { work: WorkModel }) {
+  const draft = work.taskViewDraft;
+  if (!draft) return null;
+  const { name, description, projectId } = draft.definition;
+  const projects = taskProjectOptions(work.projects);
+  return <form className={styles.viewEditor} aria-label={draft.viewId ? '编辑视图' : '新建视图'}
+    onSubmit={event => { event.preventDefault(); work.saveTaskViewDraft(); }}
+    onKeyDown={event => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}>
+    <div className={styles.viewEditorHeading}>
+      <input type="text" autoFocus aria-label="视图名称" placeholder="视图名称" required maxLength={60} value={name}
+        onChange={event => work.updateTaskViewDraft({ name: event.target.value })} />
+      <div>
+        <WorkButton compact onClick={() => work.cancelTaskViewDraft()}>取消</WorkButton>
+        <WorkButton compact type="submit" variant="primary" disabled={!name.trim()}>{draft.viewId ? '保存更改' : '创建视图'}</WorkButton>
+      </div>
+    </div>
+    <input type="text" aria-label="描述（可选）" placeholder="添加描述…" value={description} maxLength={1000}
+      onChange={event => work.updateTaskViewDraft({ description: event.target.value })} />
+    <label className={styles.viewScope}>任务范围
+      <select aria-label="任务范围" value={projectId} onChange={event => work.setTaskViewScope(event.target.value)}>
+        <option value="">全部任务</option>
+        <option value="unassigned">未分配项目</option>
+        {projectId && projectId !== 'unassigned' && !projects.some(project => project.value === projectId) &&
+          <option value={projectId}>未同步项目</option>}
+        {projects.map(project => <option key={project.value} value={project.value}>
+          {project.label}{project.detail ? ' · ' + project.detail : ''}
+        </option>)}
+      </select>
+    </label>
+    {work.taskViewError && <p className={styles.viewError} role="alert">{work.taskViewError}</p>}
+  </form>;
+}
+
+export function WorkTaskToolbar({ work, options, host }: {
+  work: WorkModel; options: TaskFilterOptions; host?: HTMLDivElement | null;
 }) {
   const { search, filters } = work.taskView;
+  const base = work.savedTaskSettings;
+  const editing = !!work.taskViewDraft;
+  const [saveError, setSaveError] = useState('');
   const id = useId();
-  const filterId = id + '-filter';
-  const filterValuesId = id + '-filter-values';
+  const filterMenu = useWorkFilterMenu<TaskFilterField>();
   const displayId = id + '-display';
-  const savedId = id + '-saved';
-  const searchInput = useRef<HTMLInputElement>(null);
-  const searchToggle = useRef<HTMLButtonElement>(null);
-  const filterTrigger = useRef<HTMLButtonElement>(null);
-  const [searchOpen, setSearchOpen] = useState<boolean>();
-  const searchExpanded = searchOpen ?? !!search;
-  const [filterOpen, setFilterOpen] = useState(false);
+  const saveId = id + '-save';
   const [displayOpen, setDisplayOpen] = useState(false);
-  const [savedOpen, setSavedOpen] = useState(false);
-  const [field, setField] = useState<TaskFilterField>();
   const fields = filterFields.filter(key => options[key].length || filters[key]?.length);
   const conditions = fields.flatMap(key => (filters[key] || []).map(value => {
     const option = options[key].find(row => row.value === value);
     return { key, value, label: option?.label ?? (value || '未设置'), detail: option?.detail };
   }));
-  const count = [`${taskCount} 项任务`, sessionCount > 0 && `${sessionCount} 个会话`].filter(Boolean).join(' · ');
-  const hidden = shownTasks !== taskCount || shownSessions !== sessionCount;
-  const shown = [`${shownTasks} 项任务`, sessionCount > 0 && `${shownSessions} 个会话`].filter(Boolean).join(' · ');
-  const filtering = !!search.trim() || conditions.length > 0;
-  useLayoutEffect(() => { if (searchOpen) searchInput.current?.focus({ preventScroll: true }); }, [searchOpen]);
+  const savedConditions = filterFields.flatMap(key => (base?.filters[key] || []).map(value => ({
+    key, value, label: options[key].find(option => option.value === value)?.label ?? (value || '未设置'),
+  })));
+  const filtering = !!search.trim() || !!base?.search || conditions.length > 0 || savedConditions.length > 0;
+  const saveActions = !editing && (conditions.length > 0 || !!base && work.hasTaskViewChanges);
+  const doSave = (mode: 'create' | 'update') => {
+    document.getElementById(saveId)?.hidePopover();
+    setSaveError('');
+    if (mode === 'create') work.startTaskView('current');
+    else {
+      try { work.saveCurrentTaskView(); }
+      catch (error) { setSaveError((error as Error).message); }
+    }
+  };
 
-  const saveFilters = (key: TaskFilterField, value: string, remove: boolean) =>
+  const saveFilters = (key: TaskFilterField, value: string, remove: boolean) => {
+    setSaveError('');
     work.setTaskView({ filters: changeTaskFilter(filters, key, remove ? value : undefined, remove ? undefined : value) });
-  const current = field && (filters[field] || []);
-  const choices = field ? [...options[field], ...(current || []).filter(value => !options[field].some(option => option.value === value))
-    .map(value => ({ value, label: value || '未设置', detail: '当前范围无此候选项' }))] : [];
-  const clearFilters = () => work.setTaskView({ filters: {} });
-  useLayoutEffect(() => {
-    if (!filterOpen || !field) return;
-    const menu = document.getElementById(filterId);
-    const valueMenu = document.getElementById(filterValuesId) as (HTMLElement & { showPopover(options: { source?: HTMLElement }): void }) | null;
-    const row = menu?.querySelector<HTMLElement>('[role="listbox"][aria-label="筛选字段"] [data-value="' + field + '"]');
-    if (menu && valueMenu && !valueMenu.matches(':popover-open')) valueMenu.showPopover({ source: row ?? menu });
-  }, [filterOpen, field, filterId, filterValuesId]);
+  };
+  const clearFilters = () => { setSaveError(''); work.setTaskView({ filters: {} }); };
   const clearField = (key: TaskFilterField) => {
+    setSaveError('');
     const next = { ...filters };
     delete next[key];
     work.setTaskView({ filters: next });
   };
 
   const bar = <div className={styles.bar} role="group" aria-label="任务视图工具栏">
-      <div className={styles.summary}>
-        <output className={styles.count} aria-live="polite" title={scopeName + ' · ' + (hidden ? '显示 ' + shown + ' / ' : '') + (filtering ? '匹配 ' : '共 ') + count}>
-          {hidden ? shown : (filtering ? '匹配 ' : '') + count}
-          {hidden && <small> / {count}</small>}
-        </output>
-        <WorkButton icon="list" aria-label="保存的视图" className={`${styles.control} ${styles.savedTrigger}`}
-          aria-haspopup="dialog" aria-expanded={savedOpen} popoverTarget={savedId}
-          title={work.activeSavedTaskView || '视图'}>
-          <span>{work.activeSavedTaskView || '视图'}</span><WorkIcon name="chevron-down" width="11" height="11" />
-        </WorkButton>
-      </div>
-      <WorkSearchField id={id + '-search'} className={styles.search} data-open={searchExpanded}
-        clear={search ? () => { setSearchOpen(true); work.setTaskView({ search: '' }); } : undefined} clearLabel="清除任务搜索"
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key !== 'Escape' || !searchExpanded || !searchToggle.current?.getClientRects().length) return;
-          event.preventDefault();
-          setSearchOpen(false);
-          searchToggle.current.focus();
-        }}>
-        <input ref={searchInput} type="search" aria-label="搜索任务" placeholder="搜索任务" value={search}
-          onChange={event => work.setTaskView({ search: event.target.value })} />
-      </WorkSearchField>
-      <div className={styles.viewControls}>
-        <WorkIconButton ref={searchToggle} icon="search" label="展开任务搜索" className={`${styles.control} ${styles.searchToggle}`}
-          data-active={!!search || undefined} aria-expanded={searchExpanded} aria-controls={id + '-search'}
-          onClick={() => setSearchOpen(!searchExpanded)} />
-        <WorkButton ref={filterTrigger} icon="filter" aria-label="筛选" className={styles.control} aria-haspopup="dialog"
-          aria-expanded={filterOpen} data-active={!!conditions.length || undefined}
-          popoverTarget={filterId} onClick={() => setField(undefined)}>
-          <span>筛选</span>{conditions.length > 0 && <small>{conditions.length}</small>}
-        </WorkButton>
-        <WorkButton icon="settings" aria-label="显示" className={styles.control} aria-haspopup="dialog" aria-expanded={displayOpen} popoverTarget={displayId}>
-          <span>显示</span>
-        </WorkButton>
-        {inspector && <WorkIconButton icon="panel-left" label="项目检视栏" aria-expanded={inspector.open}
-          className={styles.control} data-active={inspector.open || undefined} onClick={inspector.toggle} />}
-      </div>
-      <WorkButton icon="add" variant="primary" aria-label="手动新建任务" className={styles.control} aria-haspopup="dialog" onClick={() => work.createItem()}>
-        <span>新建任务</span>
-      </WorkButton>
-    </div>;
+    <WorkFilterButton menu={filterMenu} label="筛选" count={conditions.length + savedConditions.length + Number(!!base?.search)} className={styles.control} />
+    <WorkIconButton icon="display" label="显示" compact className={styles.control} aria-haspopup="dialog"
+      aria-expanded={displayOpen} popoverTarget={displayId} />
+  </div>;
 
   return <>
-    {host ? createPortal(bar, host) : bar}
-    {conditions.length > 0 && <div className={styles.conditions} aria-label="已生效的筛选" role="group">
+    {host && !editing ? createPortal(bar, host) : editing ? <div className={styles.draftToolbar}>{bar}</div> : bar}
+    {(conditions.length > 0 || saveActions || search.trim()) && <div className={styles.conditions} aria-label="已生效的筛选" role="group">
+      {search.trim() && <div className={styles.condition}>
+        <span className={styles.conditionValue}>关键词 <strong>{search.trim()}</strong></span>
+        <IconButton className={styles.removeCondition} label="清除关键词" onClick={() => work.setTaskView({ search: '' })}>
+          <WorkIcon name="close" width="12" height="12" />
+        </IconButton>
+      </div>}
       {conditions.map(({ key, value, label, detail }) => {
         const accessibleValue = label + (detail ? ' · ' + detail : '');
         return <div key={JSON.stringify([key, value])} className={styles.condition}>
-          <button type="button" className={styles.conditionValue} aria-haspopup="dialog" popoverTarget={filterId}
+          <button type="button" className={styles.conditionValue} aria-haspopup="dialog" popoverTarget={filterMenu.id}
             popoverTargetAction="show" title={taskFilterLabels[key] + ' · ' + accessibleValue}
-            aria-label={`修改${taskFilterLabels[key]}筛选「${accessibleValue}」`} onClick={() => setField(key)}>
-            <span>{taskFilterLabels[key]}</span><strong>{label}</strong>{detail && <small>{detail}</small>}
+            aria-label={`修改${taskFilterLabels[key]}筛选「${accessibleValue}」`} onClick={() => filterMenu.setActiveField({ key, focus: true })}>
+            <span>{taskFilterLabels[key]}</span><strong>{label}</strong>
           </button>
           <IconButton className={styles.removeCondition} label={`移除${taskFilterLabels[key]}筛选「${accessibleValue}」`}
-            onClick={() => { saveFilters(key, value, true); filterTrigger.current?.focus({ preventScroll: true }); }}>
+            onClick={() => { saveFilters(key, value, true); filterMenu.trigger.current?.focus({ preventScroll: true }); }}>
             <WorkIcon name="close" width="12" height="12" />
           </IconButton>
         </div>;
       })}
-      <button type="button" className={styles.clear} onClick={() => { clearFilters(); filterTrigger.current?.focus({ preventScroll: true }); }}>清除筛选</button>
+      {!!conditions.length && <button type="button" className={styles.clear} onClick={() => {
+        clearFilters(); filterMenu.trigger.current?.focus({ preventScroll: true });
+      }}>{base ? '清除临时筛选' : '清除筛选'}</button>}
+      {saveActions && <WorkButton compact className={styles.saveConditions} aria-haspopup="dialog" popoverTarget={saveId}>保存视图</WorkButton>}
     </div>}
-    <WorkPopover id={filterId} label="筛选任务" align="end" width={248} className={styles.filterMenu}
-      onOpenChange={open => {
-        setFilterOpen(open);
-        if (!open) setField(undefined);
-      }} fallbackFocus={() => filterTrigger.current}>
-      {filterOpen && <>
-        <header className={styles.menuHeading}><strong>筛选</strong>{!!conditions.length && <small>{conditions.length} 个条件</small>}</header>
-        <WorkChoiceList label="筛选字段" searchLabel="搜索筛选字段" drillDown selected={field ? [field] : []}
-          options={fields.map(key => {
-            const selected = conditions.filter(condition => condition.key === key);
-            return { value: key, label: taskFilterLabels[key], detail: selected.length > 1 ? selected.length + ' 项' : selected[0]?.label,
-              icon: <WorkIcon name={filterIcons[key]} width="14" height="14" /> };
-          })} onSelect={setField} />
-        <footer className={styles.filterFooter}>
-          <small>{taskCount + sessionCount} 项匹配</small>
-          <button type="button" className={styles.popoverButton} disabled={!conditions.length} onClick={clearFilters}>清除筛选</button>
-        </footer>
-        {field && <WorkPopover key={field} id={filterValuesId} label={taskFilterLabels[field] + '条件'} width={236}
-          placement="side" className={styles.filterMenu} initialFocus='input, [role="listbox"]'
-          fallbackFocus={() => document.getElementById(filterId)?.querySelector<HTMLElement>('[aria-label="搜索筛选字段"]') ?? null}
-          onOpenChange={open => { if (!open) setField(selected => selected === field ? undefined : selected); }}>
-          <header className={styles.menuHeading}><strong>{taskFilterLabels[field]}</strong><small>{(current || []).length} 已选</small></header>
-          <WorkChoiceList label={taskFilterLabels[field]} selected={current || []} multiple
-            options={field === 'stage' ? choices.map(choice => ({ ...choice, icon: workStageChoices.find(stage => stage.value === choice.value)?.icon })) : choices}
-            searchLabel={field === 'projectId' || field === 'labels' || field === 'assignee' || choices.length > 8 ? '搜索' + taskFilterLabels[field] : undefined}
-            onSelect={value => saveFilters(field, value, filters[field]?.includes(value) ?? false)} />
-          <footer className={styles.filterFooter}>
-            <button type="button" className={styles.popoverButton} disabled={!current || current.length === 0} onClick={() => clearField(field)}>清除</button>
-          </footer>
-        </WorkPopover>}
-      </>}
-    </WorkPopover>
-    <WorkPopover id={displayId} label="显示设置" align="end" width={284} className={styles.displayMenu}
+    {saveError && <p className={styles.viewError} role="alert">{saveError}</p>}
+    {saveActions && <WorkPopover id={saveId} label="保存视图" width={192} align="end" initialFocus="button" className={styles.savedViewsMenu}>
+      {base && <button type="button" className={styles.savedViewOption} onClick={() => doSave('update')}>保存到当前视图</button>}
+      <button type="button" className={styles.savedViewOption} onClick={() => doSave('create')}>创建新视图</button>
+    </WorkPopover>}
+    <WorkFilterMenu menu={filterMenu} label="筛选任务" canClear={conditions.length > 0} saved={(base?.search || savedConditions.length) ? <div className={styles.savedConditions}>
+      <strong>已保存条件</strong>
+      {base?.search && <span>关键词 · {base.search}</span>}
+      {savedConditions.map(({ key, value, label }) => <span key={JSON.stringify([key, value])}>{taskFilterLabels[key]} · {label}</span>)}
+    </div> : undefined} clearAll={clearFilters} clearField={clearField}
+      select={(key, value) => saveFilters(key, value, filters[key]?.includes(value) ?? false)}
+      fields={fields.map(key => {
+        const selected = filters[key] || [];
+        const choices = [...options[key], ...selected.filter(value => !options[key].some(option => option.value === value))
+          .map(value => ({ value, label: value || '未设置', detail: '当前范围无此候选项' }))];
+        return { key, label: taskFilterLabels[key], icon: filterIcons[key], selected, multiple: true,
+          choices: key === 'stage' ? choices.map(choice => ({ ...choice, icon: workStageChoices.find(stage => stage.value === choice.value)?.icon })) : choices };
+      })} />
+    <WorkPopover id={displayId} label="显示设置" align="end" className={styles.displayMenu}
       onOpenChange={setDisplayOpen} initialFocus='[role="radio"][aria-checked="true"]'>
       <TaskDisplayMenu work={work} filtering={filtering} />
-      {selection && <WorkButton onClick={() => {
-        selection.toggle();
-        document.getElementById(displayId)?.hidePopover();
-      }}>{selection.active ? '退出多选' : '选择任务'}</WorkButton>}
-    </WorkPopover>
-    <WorkPopover id={savedId} label="保存的视图" width={276} className={styles.savedMenu} onOpenChange={setSavedOpen}>
-      {savedOpen && <TaskSavedViews work={work} dismiss={() => document.getElementById(savedId)?.hidePopover()} />}
     </WorkPopover>
   </>;
 }
 
 function TaskDisplayMenu({ work, filtering }: { work: WorkModel; filtering: boolean }) {
   const { display } = work.taskView;
-  const { grouping, showEmptyGroups } = taskViewPresentation(display, work.projectId, filtering);
-  const hasProjectContext = !!work.projectId || grouping === 'project';
+  const { grouping, showEmptyGroups } = taskViewPresentation(display, work.taskScopeId, filtering);
+  const hasProjectContext = !!work.taskScopeId || grouping === 'project' || (work.taskView.filters.projectId?.length === 1 || work.savedTaskSettings?.filters.projectId?.length === 1);
   const manual = display.sort === 'manual';
-  const settings = {
-    group: { label: '分组依据', value: display.group, options: groupChoices, disabled: false,
-      change: (value: string) => work.setTaskDisplay({ group: value as TaskDisplay['group'] }) },
-    sort: { label: '排序依据', value: display.sort, options: orderChoices, disabled: false,
-      change: (value: string) => work.setTaskDisplay({ sort: value as TaskDisplay['sort'] }) },
-    direction: { label: '排序方向', value: display.direction ?? (display.sort === 'updated' ? 'desc' : 'asc'), options: orderDirections, disabled: manual,
-      change: (value: string) => work.setTaskDisplay({ direction: value as TaskDisplay['direction'] }) },
-  };
+  const direction = display.direction ?? (display.sort === 'updated' ? 'desc' : 'asc');
+  const directionLabel = direction === 'asc' ? '升序' : '降序';
   return <>
-    <header className={styles.menuHeading}><strong>显示设置</strong></header>
     <WorkViewSwitch value={display.layout} onChange={value => work.setTaskLayout(value)} />
     <div className={styles.displaySection}>
-      <h4>组织方式</h4>
-      {(Object.keys(settings) as DisplaySetting[]).map(key => {
-        const { label, value, options, disabled, change } = settings[key];
-        return <div key={key} className={styles.setting} data-display-setting={key}><span>{label}</span>
-          <WorkFieldPicker label={label} value={value} options={options} disabled={disabled} width={displayChoiceWidth} onChange={change} placement="side" />
-        </div>;
-      })}
+      <WorkMenuSetting label="分组依据" value={display.group} options={groupChoices}
+        onChange={group => work.setTaskDisplay({ group: group as TaskDisplay['group'] })} />
+      <WorkMenuSetting label="排序依据" value={display.sort} options={orderChoices}
+        onChange={sort => work.setTaskDisplay({ sort: sort as TaskDisplay['sort'] })}>
+        {!manual && <WorkIconButton compact icon="up" className={styles.sortDirection} label={`排序方向：${directionLabel}`}
+          data-direction={direction} onClick={() => work.setTaskDisplay({ direction: direction === 'asc' ? 'desc' : 'asc' })} />}
+      </WorkMenuSetting>
     </div>
-    <fieldset className={styles.displayOptions}><legend>可见范围</legend>
-      {(Object.keys(displayOptions) as (keyof typeof displayOptions)[]).map(key => <label className={styles.switch} key={key}>
-        {displayOptions[key]}
-        <input type="checkbox" checked={key === 'showEmptyGroups' ? showEmptyGroups : display[key] !== false}
-          disabled={key === 'showEmptyGroups' && grouping === 'none'}
-          onChange={event => work.setTaskDisplay({ [key]: event.target.checked })} />
-      </label>)}
-      <label className={styles.switch}>按父子项排列<input type="checkbox" checked={!!display.nested}
-        onChange={event => work.setTaskDisplay({ nested: event.target.checked })} /></label>
-    </fieldset>
     <fieldset className={styles.displayOptions}><legend>显示属性</legend>
       <div className={styles.attributeChips}>{displayFields.map(field => {
         const visible = showTaskField(display, field, hasProjectContext);
         return <button type="button" key={field} aria-pressed={visible}
           onClick={() => work.setTaskDisplay({ fields: { ...display.fields, [field]: !visible } })}>
-          <WorkIcon name={visible ? 'check' : 'add'} width="11" height="11" />{taskDisplayLabels[field]}
+          <WorkIcon name={visible ? 'check' : 'add'} width="12" height="12" />{taskDisplayLabels[field]}
         </button>;
       })}</div>
     </fieldset>
+    <fieldset className={styles.displayOptions}><legend>可见范围</legend>
+      {(Object.keys(displayOptions) as (keyof typeof displayOptions)[]).map(key => <label className={styles.switch} key={key}>
+        {displayOptions[key]}
+        <input type="checkbox" role="switch" checked={key === 'showEmptyGroups' ? showEmptyGroups : display[key] !== false}
+          disabled={key === 'showEmptyGroups' && grouping === 'none'}
+          onChange={event => work.setTaskDisplay({ [key]: event.target.checked })} />
+      </label>)}
+      <label className={styles.switch}>按父子项排列<input type="checkbox" role="switch" checked={!!display.nested}
+        onChange={event => work.setTaskDisplay({ nested: event.target.checked })} /></label>
+    </fieldset>
   </>;
-}
-
-function TaskSavedViews({ work, dismiss }: { work: WorkModel; dismiss: () => void }) {
-  const active = work.savedTaskView;
-  const [managedName, setManagedName] = useState('');
-  const saved = work.savedTaskViews.find(view => view.name === managedName) || active;
-  const dirty = !!active && saved === active && !sameTaskView(work.taskView, active.settings);
-  const [naming, setNaming] = useState<'new' | 'rename'>();
-  const [name, setName] = useState('');
-  const [error, setError] = useState('');
-  const save = (name: string) => {
-    try {
-      if (naming === 'rename' && saved) {
-        work.manageSavedTaskView(saved.name, 'rename', name);
-        setManagedName(name.trim());
-      } else {
-        work.saveTaskView(name);
-        setManagedName('');
-      }
-      setNaming(undefined);
-      setName('');
-      setError('');
-    } catch (failure) {
-      setError((failure as Error).message);
-    }
-  };
-
-  const submit = (event: FormEvent) => { event.preventDefault(); save(name); };
-  return <section className={styles.savedViews} aria-label="保存视图">
-    <header className={styles.menuHeading}><strong>保存的视图</strong></header>
-    {!work.savedTaskViews.length && <p className={styles.savedEmpty}>暂无保存的视图</p>}
-    <ul className={styles.savedList}>
-      {work.savedTaskViews.map(view => <li key={view.name} data-managed={saved === view || undefined}>
-        <button type="button" aria-current={active === view ? 'true' : undefined} onClick={() => {
-          work.openSavedTaskView(view);
-          dismiss();
-        }}>
-          <WorkIcon name="list" width="14" height="14" />
-          <span><strong>{view.name}</strong><small>{view.settings.display.layout === 'board' ? '看板' : '列表'}</small></span>
-          {view.pinned && <Icon name="rail-pin" width="12" height="12" aria-hidden="true" />}
-          {active === view && <WorkIcon name="check" width="12" height="12" />}
-        </button>
-        <WorkIconButton icon="chevron-right" compact label={`管理 ${view.name}`} aria-expanded={saved === view} onClick={() => {
-          setManagedName(view.name);
-          setNaming(undefined);
-          setError('');
-        }} />
-      </li>)}
-    </ul>
-    {saved && <div className={styles.savedStatus}>
-      <span role="status">{dirty ? '有未保存修改' : saved === active ? '已保存' : saved.name}</span>
-      <button type="button" className={styles.popoverButton} onClick={() => { setName(saved.name); setNaming('rename'); }}>重命名视图</button>
-      <button type="button" className={styles.popoverButton}
-        onClick={() => work.manageSavedTaskView(saved.name, 'pin')}>{saved.pinned ? '取消固定视图' : '固定视图'}</button>
-      <button type="button" className={styles.popoverButton} data-danger onClick={() => {
-        work.manageSavedTaskView(saved.name, 'remove');
-        setManagedName('');
-        setNaming(undefined);
-      }}>删除视图</button>
-      {dirty && <>
-        <button type="button" className={styles.popoverButton} onClick={() => work.restoreSavedTaskView()}>还原</button>
-        <button type="button" className={styles.popoverButton} onClick={() => save(saved.name)}>保存更改</button>
-      </>}
-    </div>}
-    {naming ? <form className={styles.saveViewForm} onSubmit={submit}>
-      <input className={workStyles.textField} autoFocus aria-label="视图名称" placeholder="视图名称" value={name} maxLength={60}
-        onChange={event => setName(event.target.value)} onKeyDown={event => {
-          if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-        }} />
-      <button type="submit" aria-label="保存视图" className={styles.popoverButton} disabled={!name.trim()}>保存</button>
-      <WorkIconButton icon="close" compact label="取消保存视图" onClick={() => { setNaming(undefined); setError(''); }} />
-    </form> : <div className={styles.savedFooter}>
-      <button type="button" className={styles.popoverButton} onClick={() => { setName(''); setNaming('new'); }}>
-        <WorkIcon name="add" width="13" height="13" />{active ? '保存为新视图' : '保存当前视图'}
-      </button>
-      {active && <button type="button" className={styles.popoverButton} onClick={() => {
-        work.selectProject(work.projectId);
-        dismiss();
-      }}>切回临时视图</button>}
-    </div>}
-    {error && <p role="alert" className={styles.saveError}>{error}</p>}
-  </section>;
 }

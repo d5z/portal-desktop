@@ -264,7 +264,7 @@ function WorkPlace({ app }: { app: AppModel }) {
         else if (panel === 'goals') app.focusWork({ page: 'goals', id: goalId || undefined });
         else if (panel === 'items') app.focusWork({ page: 'items', id: itemId || (isWorkProjectId(projectId) ? projectId : undefined) });
         else if (panel === 'sessions') app.focusWork({ page: 'sessions', id: selectedId || undefined });
-        else app.focusWork({ page: panel === 'artifacts' ? 'results' : panel });
+        else app.focusWork({ page: panel, id: panel === 'results' && isWorkProjectId(projectId) ? projectId : undefined });
       }
     }
     previousPlugin.current = viewingPlugin;

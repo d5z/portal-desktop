@@ -106,6 +106,7 @@ export class AppModel extends Store {
   readonly work = new WorkModel();
   workLocation: PluginWorkLocation = { page: 'goals' };
   openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
+    if ((taskId || resultId) && this.view === 'work' && this.work.deferTaskViewNavigation(() => this.openWork(taskId, alongsideChat, resultId))) return;
     if (alongsideChat) this.chatSplitOpen = true;
     else if (this.view !== 'work') this.chatSplitOpen = this.work.chatSplitPreference ?? true;
     if (taskId || resultId) {
@@ -125,12 +126,17 @@ export class AppModel extends Store {
   restoreWorkLocation = () => {
     this.work.configure(this.snapshot?.settings.endpoint || "");
     const { page, id, taskId } = this.workLocation;
+    if (this.work.taskViewDraft && page === 'goals' && !id) {
+      if (this.view === 'work') void this.work.refresh();
+      return;
+    }
     if (page === 'goals') this.work.openGoals(id);
     else if (page === 'imports') void this.work.openImports();
     else if (page === 'results' && taskId) {
       if (id && workItemId.test(taskId)) this.work.openDelivery(taskId, id);
       else this.work.select(taskId, id);
     }
+    else if (page === 'results' && id && isWorkProjectId(id)) this.work.openProjectPanel('results', id);
     else if (id && (page === 'items' || page === 'sessions')) {
       this.work.projectId = ''; this.work.filter = 'all'; this.work.query = '';
       if (isWorkProjectId(id)) this.work.openProject(id);
@@ -514,6 +520,7 @@ export class AppModel extends Store {
     }
   };
   navigate = (view: string, id?: string) => {
+    if (this.view === 'work' && view !== 'work' && view !== 'chat' && this.work.deferTaskViewNavigation(() => this.navigate(view, id))) return;
     // Chat links and settings entries use the same Portal surface.
     if (view === 'portal') { this.openPortalSettings(); return; }
     if (view === 'plugin-library') { view = 'kits'; this.town.groveKind = 'plugin'; this.town.pluginKind = 'town'; }
@@ -911,6 +918,7 @@ export class AppModel extends Store {
     this.changed();
   };
   closePlace = () => {
+    if (this.view === 'work' && this.work.deferTaskViewNavigation(this.closePlace)) return;
     this.settingsRoute = "";
     this.settingsForwardRoute = "";
     this.view = 'chat';

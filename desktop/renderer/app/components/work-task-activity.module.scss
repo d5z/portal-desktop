@@ -12,21 +12,25 @@
 }
 
 .header h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   font-size: var(--font-ui);
   font-weight: 600;
   line-height: 20px;
+
+  > svg { color: var(--secondary); }
 }
 
-.toggle,
 .action,
 .eventLink {
   display: inline-flex;
-  min-block-size: 27px;
+  min-block-size: 28px;
   min-inline-size: 0;
   align-items: center;
-  gap: 6px;
-  padding: 3px 5px;
+  gap: 8px;
+  padding: 4px 4px;
   border-color: transparent;
   background: transparent;
   text-align: start;
@@ -40,19 +44,6 @@
   }
 }
 
-.toggle {
-  padding-inline-start: 0;
-  font-weight: 600;
-
-  > svg {
-    color: var(--secondary);
-  }
-
-  &[aria-expanded='true'] > svg:last-child {
-    transform: rotate(90deg);
-  }
-}
-
 .action {
   color: var(--secondary);
   font-size: var(--font-sm);
@@ -63,7 +54,7 @@
 }
 
 .day {
-  padding-block: 7px 3px;
+  padding-block: 8px 4px;
 
   h4 {
     margin: 0 0 2px;
@@ -91,12 +82,12 @@
   line-height: 20px;
 
   > svg {
-    margin-block-start: 7px;
+    margin-block-start: 8px;
     color: var(--secondary);
   }
 
   time {
-    padding-block-start: 7px;
+    padding-block-start: 8px;
     color: var(--secondary);
     font-size: var(--font-xs);
     font-variant-numeric: tabular-nums;
@@ -111,8 +102,8 @@
   min-inline-size: 0;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 6px;
-  padding-block: 6px;
+  gap: 0 8px;
+  padding-block: 8px;
 
   p {
     margin: 0;
@@ -136,13 +127,13 @@
 
 .composer {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   padding-block: 4px 8px;
 }
 
 .actions {
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
 
 .visuallyHidden {

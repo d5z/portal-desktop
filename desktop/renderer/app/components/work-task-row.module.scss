@@ -41,6 +41,8 @@
 
   > button.title {
     padding-inline-end: 8px;
+
+    &:is(:hover, :active) { background: transparent; }
   }
 
   button:is(.property, .more):hover {
@@ -118,9 +120,9 @@
 }
 
 .judgment {
-  min-block-size: 22px;
+  min-block-size: 24px;
   box-sizing: border-box;
-  padding-inline: 6px;
+  padding-inline: 8px;
   border: 1px solid var(--work-divider);
   border-radius: 999px;
   color: var(--work-running);
@@ -164,7 +166,7 @@
     min-inline-size: 0;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
 
     &:empty {
       display: none;
@@ -210,12 +212,122 @@
   font-variant-numeric: tabular-nums;
 }
 
+.entry[data-task-collection]:not([data-card]) {
+  &[data-col-priority] { --task-priority: 24px; }
+
+  .row {
+    grid-template-columns: 28px var(--task-priority, 0) 26px minmax(52px, 1fr) fit-content(60%);
+    min-block-size: var(--task-list-row-height);
+    padding-inline: 0 8px;
+    border-radius: var(--radius-compact);
+
+    &:focus-within { background: var(--hover); }
+    &:has(.title:active) { background: var(--pressed); }
+  }
+
+  .state {
+    inline-size: 18px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .titleCell {
+    display: flex;
+    min-inline-size: 0;
+    grid-column: 4;
+    grid-row: 1;
+    align-items: center;
+    gap: 4px;
+    padding-inline-end: 8px;
+
+    > button.title {
+      flex: 1;
+      font-size: 13.5px;
+      font-weight: 480;
+
+      &:is(:hover, :active) { background: transparent; }
+    }
+
+    > :is(.more, .property) {
+      flex: none;
+      color: var(--secondary);
+    }
+
+    > .property {
+      display: grid;
+      inline-size: 20px;
+      place-items: center;
+      opacity: 0;
+
+      > span { display: none; }
+
+      .row:is(:hover, :focus-within) & { opacity: 1; }
+    }
+  }
+
+  .selection { margin-inline-start: 3px; }
+
+  .properties[data-layout='row'] > [data-work-row-metadata] {
+    gap: 6px;
+
+    > [data-work-property='projectId'] { max-inline-size: 144px; }
+    > [data-work-property='labels'] { max-inline-size: 196px; }
+    > [data-work-property='labels'] > span > span { max-inline-size: 96px; }
+    > [data-work-property='dueDate'] > svg { inline-size: 12px; block-size: 12px; }
+    > .judgment { min-block-size: 22px; }
+  }
+
+  @container (max-width: 680px) {
+    .properties[data-layout='row'] .judgment > span { display: none; }
+  }
+}
+
+.entry[data-task-collection]:not([data-card]):is([data-task-stage='done'], [data-task-stage='cancelled']) .titleCell > .title {
+  font-weight: 460;
+}
+
+.entry[data-task-collection] .row:is(:hover, :focus-within) .properties[data-layout='row'] > [data-empty] {
+  opacity: 0.55;
+}
+
+.entry[data-task-collection][data-card] {
+  .row {
+    min-block-size: 36px;
+    gap: 4px;
+    padding: 8px 8px;
+  }
+
+  .cardDetails {
+    margin-block-start: 2px;
+    padding-inline: 2px;
+  }
+}
+
+.entry[data-task-collection][data-stage-grouped][data-card] {
+  .row { grid-template-columns: minmax(0, 1fr) 22px 22px; }
+  .title { grid-column: 1; }
+  .state {
+    grid-area: 1 / 2;
+    opacity: 0;
+
+    .row:is(:hover, :focus-within) & { opacity: 1; }
+  }
+
+  .more { grid-column: 3; }
+
+  &[data-selection-slot] {
+    .row { grid-template-columns: 14px minmax(0, 1fr) 22px 22px; }
+    .title { grid-column: 2; }
+    .state { grid-column: 3; }
+    .more { grid-column: 4; }
+  }
+}
+
 .entry[data-col-priority] {
   --task-priority: 16px;
 }
 
 .entry[data-selection-slot] {
-  --task-selection: 20px;
+  --task-selection: var(--task-list-gutter, 20px);
 }
 
 @container (max-width: 475px) {
@@ -226,6 +338,7 @@
   .entry:not([data-card]) :is(.run[data-run-status], .judgment) > span:last-child {
     display: none;
   }
+
 }
 
 @media (hover: none) {
@@ -286,7 +399,7 @@
 
     .row {
       display: grid;
-      min-block-size: 54px;
+      min-block-size: 56px;
       block-size: auto;
       grid-template-columns: 18px minmax(0, 1fr) 22px;
       align-items: start;
@@ -345,7 +458,7 @@
       grid-column: 1 / -1;
       grid-row: 2;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
 
       &:empty {
         display: none;
@@ -355,7 +468,7 @@
     .properties {
       max-inline-size: 100%;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 8px;
     }
   }
 }
@@ -368,7 +481,7 @@
   margin: 0;
 }
 
-.entry[data-card][data-selecting] {
+.entry[data-card]:is([data-selecting], [data-task-collection][data-selection-slot]) {
   .row {
     grid-template-columns: 14px 18px minmax(0, 1fr) 22px;
   }

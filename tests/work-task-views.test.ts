@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { defaultTaskView, orderTaskView, taskGroups, matchTaskView, taskFilterOptions, taskStageVisible, type TaskDisplay, type TaskFilters } from '../desktop/renderer/app/models/work-task-view';
+import { combineTaskFilters, defaultTaskView, orderTaskView, taskGroups, matchTaskView, readSavedTaskViews, showTaskField, taskFilterOptions, taskStageVisible, type TaskDisplay, type TaskFilters } from '../desktop/renderer/app/models/work-task-view';
 import type { WorkItem } from '../desktop/shared/work';
 
 const row = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
@@ -16,6 +16,45 @@ const groups = (rows: WorkItem[], display: TaskDisplay, grouping: 'none' | 'proj
     taskFilterOptions(rows, projects, scope), scope, {}, display);
 const ids = (rows: readonly WorkItem[]) => rows.map(task => task.id);
 
+it('uses quiet defaults for new views while retaining existing view settings', () => {
+  const current = defaultTaskView.display;
+  expect((['execution', 'priority', 'labels'] as const).every(field => !showTaskField(current, field, false))).toBe(true);
+  expect(showTaskField(current, 'dueDate', false)).toBe(true);
+  expect(showTaskField(current, 'project', false)).toBe(true);
+  expect(showTaskField(current, 'project', true)).toBe(false);
+  const old = { search: '', filters: {}, display: { ...current, fields: { labels: true, dueDate: false } } };
+  const [saved] = readSavedTaskViews([{ name: '旧视图', projectId: 'p', settings: old }]);
+  expect(saved.settings).toEqual(old);
+  expect(showTaskField(saved.settings.display, 'execution', true)).toBe(true);
+  expect(showTaskField(saved.settings.display, 'dueDate', true)).toBe(false);
+});
+
+it('drops retired assignee filters and columns from both saved view formats', () => {
+  const old = { search: '', filters: { assignee: ['t_one'], stage: ['todo'] },
+    display: { ...defaultTaskView.display, fields: { assignee: true, dueDate: true } } };
+  const legacy = { name: '旧版待办', projectId: '', search: '', filters: old.filters, display: { properties: ['assignee', 'dueDate'] } };
+  const views = readSavedTaskViews([{ name: '活动待办', projectId: 'p', settings: old }, legacy]);
+  for (const { settings } of views) {
+    expect(settings.filters).toEqual({ stage: ['todo'] });
+    expect(settings.display.fields).not.toHaveProperty('assignee');
+    expect(showTaskField(settings.display, 'dueDate', false)).toBe(true);
+    expect(ids(matchTaskView([row('a'), row('b', { assignee: { townId: 't_two' } }), row('c', { stage: 'done' })], settings))).toEqual(['a','b']);
+  }
+});
+
+it('preserves visible legacy views and explicitly unpinned views without changing their settings', () => {
+  const settings = { ...defaultTaskView, search: '交付', filters: { stage: ['review'] } };
+  expect(readSavedTaskViews([
+    { name: '旧版视图', projectId: 'p', settings },
+    { name: '取消固定', projectId: 'p', settings, pinned: false },
+    { name: '固定', projectId: '', settings, pinned: true },
+  ])).toEqual([
+    { id: 'legacy:旧版视图', name: '旧版视图', description: '', projectId: 'p', settings, pinned: true },
+    { id: 'legacy:取消固定', name: '取消固定', description: '', projectId: 'p', settings, pinned: false },
+    { id: 'legacy:固定', name: '固定', description: '', projectId: '', settings, pinned: true },
+  ]);
+});
+
 it('combines field filters, explicit empty values, search and project scope without duplicating tasks', () => {
   const rows = [
     row('a', { title: '生活计划', labels: ['活动'], stage: 'backlog', goalIds: ['g'] }),
@@ -24,8 +63,7 @@ it('combines field filters, explicit empty values, search and project scope with
     row('d', { title: '生活计划', projectId: 'p', stage: 'done', assignee: { townId: 't_one' } }),
   ];
   expect(ids(matchWorkTasks(rows, projects, '', ' 生活计划 ', { goal: ['g'], stage: ['todo', 'backlog'], labels: ['活动', '备选'] }))).toEqual(['a','b']);
-  expect(ids(matchWorkTasks(rows, projects, 'unassigned', '', { projectId: [''], labels: [''], assignee: [''] }))).toEqual(['c']);
-  expect(ids(matchWorkTasks(rows, projects, '', '', { assignee: ['t_one', 'internal'] }))).toEqual(['d']);
+  expect(ids(matchWorkTasks(rows, projects, 'unassigned', '', { projectId: [''], labels: [''] }))).toEqual(['c']);
   expect(ids(matchWorkTasks(rows, projects, 'p', '', { goal: ['other'] }))).toEqual(['b']);
   expect(matchWorkTasks(rows, projects, 'p', '', { projectId: [''] })).toEqual([]);
 });
@@ -66,4 +104,24 @@ it('keeps unmatched parents out of results and changes visible rows without muta
   expect(ids(partial.rows)).toEqual(['child','grandchild']);
   expect([...partial.depths!.values()]).toEqual([0, 1]);
   expect(ids(rows)).toEqual(['grandchild','cancelled','child','parent']);
+});
+
+it('only saves an exact intersection of saved and temporary conditions', () => {
+  expect(combineTaskFilters({ stage: ['todo', 'blocked'], labels: ['x', 'y'] },
+    { stage: ['blocked', 'done'], labels: ['y'], priority: ['high'] })).toEqual({
+    stage: ['blocked'], labels: ['y'], priority: ['high'],
+  });
+  expect(combineTaskFilters({ stage: ['todo'] }, { stage: ['blocked'] })).toBeUndefined();
+  expect(combineTaskFilters({ labels: ['x', 'y'] }, { labels: ['y', 'z'] })).toBeUndefined();
+  expect(combineTaskFilters({ goal: ['g1'] }, { goal: ['g2'] })).toBeUndefined();
+  expect(combineTaskFilters({ dueDate: ['@today'] }, { dueDate: ['2026-12-11'] })).toBeUndefined();
+  expect(combineTaskFilters({ dueDate: ['2026-12-10', '2026-12-11'] },
+    { dueDate: ['2026-12-11', '2026-12-12'] })).toEqual({ dueDate: ['2026-12-11'] });
+});
+
+it('shows explicitly requested archived tasks using either filter layer', () => {
+  expect(taskStageVisible('done', defaultTaskView.display)).toBe(false);
+  expect(taskStageVisible('done', defaultTaskView.display, { lifecycle: ['done'] })).toBe(true);
+  expect(taskStageVisible('cancelled', defaultTaskView.display, {}, { stage: ['cancelled'] })).toBe(true);
+  expect(taskStageVisible('cancelled', defaultTaskView.display, { lifecycle: ['done'] })).toBe(false);
 });

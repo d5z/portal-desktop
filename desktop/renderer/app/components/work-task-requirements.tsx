@@ -16,24 +16,28 @@ export function WorkTaskRequirements({ item, work, input, onPlace }: {
   const history = item.planHistory || [];
   const version = history.at(-1)?.version || 1;
   const hasRequirements = hasWorkRequirements(item);
-  if (!hasRequirements && !draft && history.length < 2) return null;
-  return <div className={styles.stack}>
-    {(hasRequirements || draft) && <section className={styles.section} aria-label="任务要求">
-      <header className={styles.heading}>
-        <h3 data-current-requirements tabIndex={-1}>{draft ? (hasRequirements ? '编辑要求' : '添加要求') : '现行要求'}{hasRequirements && <small>v{version}</small>}</h3>
-        {!draft && <button className={styles.textButton} type="button" onClick={() => work.editTaskRequirements(item)}>
-          <WorkIcon name="edit" width="14" height="14" />编辑要求
-        </button>}
-      </header>
-      {input && <p className={styles.context}>
-        {input.version ? `本次执行输入 v${input.version}` : '本次执行的输入版本未记录'}
-        {draft && '。保存会更新现行要求，已提交的执行输入保留。'}
-      </p>}
-      {draft ? <RequirementEditor item={item} work={work} draft={draft} />
-        : <RequirementReading plan={item} description={item.description} onPlace={onPlace} />}
-    </section>}
-    {history.length > 1 && <RequirementHistory item={item} history={history} work={work} onPlace={onPlace} />}
-  </div>;
+  if (!hasRequirements && !draft) return null;
+  return <section className={styles.section} aria-label="任务要求" data-task-content="requirements">
+    <header className={styles.heading}>
+      <h3 data-current-requirements tabIndex={-1}>{draft ? (hasRequirements ? '编辑要求' : '添加要求') : '现行要求'}{hasRequirements && <small>v{version}</small>}</h3>
+      {!draft && <button className={styles.textButton} type="button" onClick={() => work.editTaskRequirements(item)}>
+        <WorkIcon name="edit" width="14" height="14" />编辑要求
+      </button>}
+    </header>
+    {input && <p className={styles.context}>
+      {input.version ? `本次执行输入 v${input.version}` : '本次执行的输入版本未记录'}
+      {draft && '。保存会更新现行要求，已提交的执行输入保留。'}
+    </p>}
+    {draft ? <RequirementEditor item={item} work={work} draft={draft} />
+      : <RequirementReading plan={item} description={item.description} onPlace={onPlace} />}
+  </section>;
+}
+
+export function WorkTaskRequirementHistory({ item, onPlace }: {
+  item: WorkItem; onPlace: (target: PlaceTarget) => void;
+}) {
+  const history = item.planHistory || [];
+  return history.length > 1 ? <RequirementHistory key={item.id} item={item} history={history} onPlace={onPlace} /> : null;
 }
 
 export function RequirementReading({ plan, description, onPlace }: {
@@ -123,13 +127,13 @@ function RequirementEditor({ item, work, draft }: {
   </form>;
 }
 
-function RequirementHistory({ item, history, work, onPlace }: {
-  item: WorkItem; history: readonly WorkPlanVersion[]; work: WorkModel; onPlace: (target: PlaceTarget) => void;
+function RequirementHistory({ item, history, onPlace }: {
+  item: WorkItem; history: readonly WorkPlanVersion[]; onPlace: (target: PlaceTarget) => void;
 }) {
   const [selected, setSelected] = useState<number>();
   const current = history.at(-1)!;
-  return <details className={styles.history} data-task-section="task-versions" {...work.disclosure('task-versions')}>
-    <summary>版本记录 <small>{history.length}</small></summary>
+  return <section className={styles.history} aria-label="要求版本记录">
+    <h4>要求版本记录</h4>
     <ol>
       {history.slice().reverse().map(version => <li key={version.version}>
         {version === current ? <div className={styles.version} data-requirement-version={version.version} tabIndex={-1}>
@@ -146,7 +150,7 @@ function RequirementHistory({ item, history, work, onPlace }: {
         </section>}
       </li>)}
     </ol>
-  </details>;
+  </section>;
 }
 
 function VersionMeta({ version }: { version: WorkPlanVersion }) {

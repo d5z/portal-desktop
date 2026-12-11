@@ -1,8 +1,8 @@
 .plan {
   display: grid;
   min-width: 0;
-  gap: 6px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 16px 16px;
   border: 1px solid var(--border, var(--line));
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -29,7 +29,7 @@
     font: inherit;
   }
   button {
-    padding: 5px 9px;
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--radius-compact);
     background: transparent;
@@ -53,9 +53,9 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 5px 10px;
+    gap: 4px 12px;
     border-top: 1px solid var(--border, var(--line));
-    padding: 10px 16px;
+    padding: 12px 16px;
   }
   footer label.check,
   .planBody label.check {
@@ -67,7 +67,7 @@
   footer button:last-child {
     background: var(--text);
     color: var(--bg);
-    padding: 6px 12px;
+    padding: 8px 12px;
   }
 }
 .rowDialog {
@@ -95,7 +95,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 16px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border, var(--line));
   font-size: var(--font-md);
   button {
@@ -124,7 +124,7 @@
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    padding: 7px 9px;
+    padding: 8px 8px;
     border: 1px solid var(--border, var(--line));
     border-radius: var(--radius-compact);
     background: var(--bg);
@@ -146,7 +146,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }
   h3 {
     margin-right: auto;
@@ -173,7 +173,7 @@
   nav {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     padding: 2px;
     border-radius: var(--radius-sm);
     background: var(--bg-soft, var(--surface));
@@ -182,9 +182,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 4px;
     min-width: 36px;
-    padding: 3px 7px;
+    padding: 4px 8px;
     color: var(--text-muted, var(--secondary));
     font-size: var(--font-xs);
     font-weight: 550;
@@ -196,7 +196,7 @@
   }
 }
 .questionBody {
-  padding-top: 5px;
+  padding-top: 4px;
   h4 {
     margin: 0;
     font-size: var(--font-md);
@@ -225,17 +225,17 @@
 }
 .plan .options {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   margin-top: 12px;
   button,
   label {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     min-height: 36px;
     min-width: 0;
     box-sizing: border-box;
-    padding: 6px 11px;
+    padding: 8px 12px;
     border: 1px solid var(--border, var(--line));
     border-radius: var(--radius-sm);
     text-align: start;
@@ -284,7 +284,7 @@
   width: 100%;
   align-items: center;
   gap: 8px;
-  padding: 8px 6px;
+  padding: 8px 8px;
   border-radius: var(--radius-sm);
   text-align: start;
   small {
@@ -304,7 +304,7 @@
   button {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     font-size: var(--font-sm);
   }
 }
@@ -320,7 +320,7 @@
   }
   button {
     display: flex;
-    gap: 6px;
+    gap: 8px;
     align-items: baseline;
     background: var(--bg-soft);
     font-size: var(--font-sm);
@@ -369,7 +369,7 @@
   > li > small {
     align-self: start;
     min-inline-size: 24px;
-    padding-block: 3px;
+    padding-block: 4px;
     line-height: 22px;
   }
   > li + li {
@@ -382,7 +382,7 @@
     align-items: flex-start;
     gap: 8px;
     min-height: 28px;
-    padding: 3px 0;
+    padding: 4px 0;
     line-height: 22px;
     text-align: left;
   }
@@ -414,7 +414,7 @@
   border-block: 1px solid var(--border, var(--line));
   border-radius: 0;
   padding: 12px 0;
-  gap: 10px;
+  gap: 12px;
   background: transparent;
   font-size: 13px;
   line-height: 20px;
@@ -435,7 +435,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 4px 10px;
+    gap: 4px 12px;
     .questionBody,
     .questionNext,
     .answerList {
@@ -459,7 +459,7 @@
   .planBody > details,
   .planBody > label.reviewSetting {
     border-block-start: 1px solid var(--border, var(--line));
-    padding-block-start: 6px;
+    padding-block-start: 8px;
   }
 
   .questionBody h4 {
@@ -484,7 +484,7 @@
     margin-block-start: 4px;
     padding: 0;
     border: 0;
-    gap: 6px;
+    gap: 8px;
 
     > label,
     > small {
@@ -493,20 +493,20 @@
     }
 
     > button {
-      min-height: 30px;
+      min-height: 32px;
       padding-block: 0;
       border-radius: 6px;
     }
   }
   .planRows {
     display: grid;
-    gap: 2px;
+    gap: 4px;
 
     > li {
       flex-wrap: wrap;
       align-items: center;
       min-height: 32px;
-      gap: 2px;
+      gap: 4px;
       padding-inline: 8px;
       border: 0;
       border-radius: 6px;
@@ -519,8 +519,8 @@
 
     > li > button {
       min-height: 32px;
-      gap: 6px;
-      padding: 3px 0;
+      gap: 8px;
+      padding: 4px 0;
       font-size: 14px;
       line-height: 20px;
     }
@@ -536,10 +536,10 @@
     padding-inline: 0;
     padding-block-end: 0;
     summary {
-      padding-block: 3px;
+      padding-block: 4px;
     }
     summary small {
-      margin-left: 5px;
+      margin-left: 4px;
     }
   }
 }
@@ -551,7 +551,7 @@
   strong {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     margin-inline-end: auto;
     font-size: var(--font-body);
     font-weight: 600;
@@ -587,7 +587,7 @@
 }
 .skeletonSteps {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   padding-block-start: 16px;
   border-top: 1px solid var(--border);
   span {
@@ -625,13 +625,13 @@
 .overviewTitle {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 .goalPlanHeader {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 14px;
+  gap: 8px 16px;
 
   > div {
     min-width: 0;
@@ -646,7 +646,7 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     min-height: 28px;
     font-size: var(--font-xs);
   }
@@ -654,7 +654,7 @@
 .goalPlanMeta {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-height: 20px;
   color: var(--text-muted, var(--secondary));
   font-size: var(--font-xs);
@@ -663,7 +663,7 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
 
   .goalSummary {
     display: -webkit-box;
@@ -728,7 +728,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
   select {
     width: auto;
     max-width: 100%;
@@ -754,8 +754,8 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  margin-block: 3px 8px;
-  padding: 10px;
+  margin-block: 4px 8px;
+  padding: 12px;
   border-inline-start: 2px solid var(--border);
   background: var(--bg-soft);
   .planBody {
@@ -793,8 +793,8 @@
     display: grid;
     grid-template-rows: auto 1fr auto;
     align-items: start;
-    gap: 5px;
-    padding: 10px 12px 8px;
+    gap: 4px;
+    padding: 12px 12px 8px;
     border: 1px solid var(--border, var(--line));
     border-radius: var(--radius-sm);
     background: var(--bg);
@@ -802,7 +802,7 @@
   }
   small {
     justify-self: start;
-    padding: 1px 5px;
+    padding: 1px 4px;
     border-radius: var(--radius-xs);
     color: var(--secondary);
     background: var(--surface);
@@ -833,14 +833,14 @@
 }
 .confirmedPlan {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   padding-bottom: 8px;
   overflow-wrap: anywhere;
 }
 .sentReceipt {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   color: var(--text-muted, var(--secondary));
   font-size: var(--font-sm);
 }
@@ -852,7 +852,7 @@
   header {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     font-size: var(--font-xs);
   }
   header > span {
@@ -862,7 +862,7 @@
     flex: none;
     min-height: 28px;
     margin-inline-start: auto;
-    padding: 3px 8px;
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--radius-compact);
     background: transparent;
@@ -889,14 +889,14 @@
     white-space: pre-wrap;
   }
   details {
-    margin-block-start: 6px;
+    margin-block-start: 8px;
     font-size: var(--font-sm);
   }
   &[data-work-confirmation] header > span {
     color: var(--text-muted, var(--secondary));
   }
   > .liveTasks {
-    margin-block-start: 6px;
+    margin-block-start: 8px;
 
     button,
     button > svg:not([data-work-stage-mark]),
@@ -921,7 +921,7 @@
     font-weight: 600;
   }
   dd {
-    margin-block-start: 3px;
+    margin-block-start: 4px;
   }
 }
 .linkedPlanSummary {
@@ -933,7 +933,7 @@
   min-width: 0;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 8px;
+  gap: 4px 8px;
 
   > small {
     color: var(--text-muted, var(--secondary));
@@ -989,7 +989,7 @@
   text-align: left;
 
   > li[data-related] {
-    margin-inline-start: 10px;
+    margin-inline-start: 12px;
     padding-inline-start: 8px;
     border-inline-start: 1px solid var(--border, var(--line));
   }
@@ -999,8 +999,8 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    min-height: 30px;
-    padding: 4px 6px;
+    min-height: 32px;
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--radius-compact);
     background: none;
@@ -1030,7 +1030,7 @@
     font-size: var(--font-xs);
   }
   ol {
-    padding-left: 18px;
+    padding-left: 20px;
     font-size: var(--font-xs);
   }
   details {
@@ -1083,7 +1083,7 @@
   flex: none;
   grid-template-columns: minmax(0, 1fr) 28px;
   align-items: start;
-  gap: 6px;
+  gap: 8px;
 
   > button {
     display: grid;
@@ -1097,7 +1097,7 @@
 .previewIdentity {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: 8px;
 
   h2 {
     margin: 0;
@@ -1111,7 +1111,7 @@
 .previewMeta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 12px;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 18px;
@@ -1142,7 +1142,7 @@
 .previewReview {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: 8px;
 }
 
 .previewDetails {
@@ -1153,7 +1153,7 @@
     cursor: pointer;
   }
   > :not(summary) {
-    margin: 6px 0 0;
+    margin: 8px 0 0;
   }
   > p {
     white-space: pre-wrap;
@@ -1220,7 +1220,7 @@
   border-top: 1px solid var(--border);
   label {
     display: grid;
-    gap: 6px;
+    gap: 8px;
     font-size: var(--font-sm);
     font-weight: 600;
   }
@@ -1245,7 +1245,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 16px;
 
   [role='alert'] {
@@ -1256,8 +1256,8 @@
 }
 
 .previewButton {
-  min-height: 30px;
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 0 12px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -1296,7 +1296,7 @@
 
 .confirmation[data-linked] {
   overflow: clip;
-  padding: 9px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--border, var(--line));
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -1307,10 +1307,10 @@
 }
 
 .goalResultHeader {
-  padding: 9px 12px 10px;
+  padding: 8px 12px 12px;
 
   > p {
-    margin: 4px 0 0 30px;
+    margin: 4px 0 0 32px;
     color: var(--secondary);
     font-size: var(--font-sm);
   }
@@ -1360,7 +1360,7 @@
 .goalResultBody {
   display: grid;
   gap: 4px;
-  padding: 4px 8px 6px;
+  padding: 4px 8px 8px;
   border-block-start: 1px solid var(--border, var(--line));
 
   .confirmedProject {
@@ -1371,8 +1371,8 @@
       display: grid;
       grid-template-columns: auto auto minmax(0, 1fr) auto;
       align-items: center;
-      column-gap: 7px;
-      padding: 5px 7px;
+      column-gap: 8px;
+      padding: 4px 8px;
       border-radius: var(--radius-compact);
       background: var(--bg-soft, var(--hover));
       color: var(--text);
@@ -1394,17 +1394,17 @@
     }
 
     > ul {
-      margin: 4px 0 4px 22px;
-      padding-inline-start: 6px;
+      margin: 4px 0 4px 24px;
+      padding-inline-start: 8px;
       border-inline-start: 1px solid var(--border, var(--line));
     }
   }
 
   .confirmedDirect {
-    margin-inline-start: 10px;
+    margin-inline-start: 12px;
 
     > h4 {
-      margin: 5px 0 3px 6px;
+      margin: 4px 0 4px 8px;
       color: var(--secondary);
       font-size: var(--font-xs);
       font-weight: 550;
@@ -1412,7 +1412,7 @@
   }
 
   .state[data-signal] {
-    padding-inline: 5px;
+    padding-inline: 4px;
     border: 1px solid var(--border, var(--line));
     border-radius: var(--radius-pill);
     color: var(--yellow, var(--secondary));

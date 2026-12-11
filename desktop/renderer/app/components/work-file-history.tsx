@@ -34,7 +34,7 @@ export function WorkFileHistory({ work, item, directory }: { work: WorkModel; it
     setOpen(event.currentTarget.open);
   }}>
     <summary className={styles.detailDisclosure}>
-      <WorkIcon name="project" width="14" height="14" />
+      <WorkIcon name="layers" width="14" height="14" />
       <span>文件版本 <small>{files.size} 个文件</small></span><WorkIcon name="chevron-right" width="14" height="14" />
     </summary>
     {open && <ul className={styles.reviewFiles} aria-label="交付文件">{[...files].map(([source, versions]) => {

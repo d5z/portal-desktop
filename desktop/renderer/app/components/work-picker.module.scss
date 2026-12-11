@@ -17,7 +17,7 @@
   max-height: min(var(--work-popover-height, 360px), calc(100dvh - 16px));
   overflow: auto;
   margin: 0;
-  padding: var(--work-popover-padding, 5px);
+  padding: var(--work-popover-padding, var(--space-xs));
   color: var(--text);
   user-select: auto;
   overscroll-behavior: contain;
@@ -64,7 +64,8 @@
   }
 
   &[data-side='left'],
-  &[data-side='right'] {
+  &[data-side='right'],
+  &[data-side='stacked'] {
     left: var(--work-popover-side-start);
 
     --work-popover-origin-x: 0%;
@@ -72,6 +73,18 @@
 
   &[data-side='left'] {
     --work-popover-origin-x: 100%;
+  }
+
+  &[data-side='stacked'] {
+    width: var(--work-popover-parent-width);
+  }
+
+  &:has(.popover[data-side='stacked']:popover-open) {
+    visibility: hidden;
+  }
+
+  &[data-side='stacked']:popover-open {
+    visibility: visible;
   }
 
   &:popover-open:has(> form > .choices) {
@@ -95,9 +108,30 @@
   }
 }
 
+.surface > .submenuBack {
+  display: none;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+
+  &:hover:enabled {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+.surface[data-side='stacked'] > .submenuBack {
+  display: inline-flex;
+}
+
 .submenuHeading {
   display: block;
-  padding: 5px 7px;
+  padding: 4px 8px;
   color: var(--secondary);
   font-size: var(--font-xs);
   font-weight: 550;
@@ -106,46 +140,7 @@
 .choices {
   display: grid;
   min-width: 0;
-  gap: 6px;
-}
-
-.search {
-  display: flex;
-  min-width: 0;
-  min-height: 30px;
-  box-sizing: border-box;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding-inline: 8px;
-  border: 1px solid var(--work-divider);
-  border-radius: var(--radius-compact);
-  background: var(--work-subtle-surface);
-  color: var(--secondary);
-
-  > svg {
-    flex: none;
-  }
-
-  > input[type='search'] {
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    outline: none;
-    background: transparent;
-  }
-
-  &:focus-within {
-    border-color: var(--work-focus);
-    outline: 2px solid var(--work-focus);
-    color: var(--text);
-  }
-  > input[type='search']:focus-visible {
-    outline: none;
-  }
+  gap: 8px;
 }
 
 .list {
@@ -157,7 +152,7 @@
   min-height: 0;
   max-height: var(--work-choice-max-height, min(248px, 43dvh));
   align-content: start;
-  row-gap: 1px;
+  row-gap: 0;
   overflow: auto;
   padding: 0;
   outline: none;
@@ -175,7 +170,7 @@
 .option {
   display: grid;
   min-width: 0;
-  min-height: 30px;
+  min-height: 32px;
   box-sizing: border-box;
   grid-template-columns: minmax(0, 1fr) minmax(var(--work-choice-tail-track), auto);
   align-items: center;
@@ -273,7 +268,7 @@
   display: var(--work-choice-text-display, grid);
   min-width: 0;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 
   > strong,
   > small {
@@ -307,4 +302,46 @@
 .error {
   color: var(--error);
   overflow-wrap: anywhere;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.settingTrigger {
+  display: flex;
+  min-width: 0;
+  min-height: 28px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--font-sm);
+  line-height: 20px;
+  text-align: start;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--hover);
+  }
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > .settingLabel {
+    flex: 1;
+  }
+
+  > :not(.settingLabel) {
+    color: var(--secondary);
+  }
 }

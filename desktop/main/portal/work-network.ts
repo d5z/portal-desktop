@@ -24,7 +24,7 @@ import { JsonRpcError } from '../agent-bridge/json-rpc';
 import type { PluginWorkAttention, PluginWorkGoal, PluginWorkImports, PluginWorkProject, PluginWorkResult, PluginWorkResultPage, PluginWorkSession, PluginWorkTask, PluginWorkTaskDetail } from '../../../plugins/sdk';
 import { pluginWorkAccessHeader } from '../../shared/plugins';
 import { workCompletion, workGoalProgress, workProjectProgress, workSubtaskProgress } from '../../shared/work';
-import { workResultTitle, workTaskList, workThreads } from '../../shared/work-view';
+import { compareWorkResults, isRecentWorkArtifact, workResultTitle, workTaskList, workThreads } from '../../shared/work-view';
 import { workReadDelivery, workReadExcerpt, workReadLog, workReadPage, workReadTask, workReadText } from './work-reads';
 import { workRunGroupId, workRunGroupRuns, workRunGroupSummary } from './work-run-groups';
 
@@ -186,7 +186,7 @@ export class WorkNetwork {
     return JSON.stringify({ task_id: saved.taskId, snapshot, format: 'json', offset, totalCharacters: saved.text.length, content, next: nextOffset < saved.text.length ? `@work context ${JSON.stringify({ snapshot, offset: nextOffset })}` : null, note: '按 offset 顺序拼接 content 得到完整 JSON；继续读取 next，直到 next 为 null。快照保留 10 分钟。' });
   }
   private resultPage(results: WorkResult[], before?: string | null): WorkResultPage {
-    const ordered = [...results].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+    const ordered = [...results].sort(compareWorkResults);
     const offset = before ? ordered.findIndex(row => row.id === before) + 1 : 0;
     const entries = ordered.slice(offset, offset + 50);
     return { entries, next: offset + entries.length < ordered.length ? entries.at(-1)!.id : '',
@@ -357,11 +357,11 @@ export class WorkNetwork {
     const runtime = this.runtime();
     const workCapability = snapshot.endpoint === runtime.endpoint ? await this.portalCapability(runtime).catch(() => undefined) : undefined;
     const recentArtifacts = new Map<string, WorkRecentArtifact>();
-    const deliveries = data.results.filter(result => result.files?.length).sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+    const deliveries = data.results.filter(result => result.files?.length).sort(compareWorkResults);
     for (const result of deliveries) {
       for (const file of result.files || []) {
         // Keep the recent list for finished deliverables. The run still holds every archived file.
-        if (!/\.(?:html?|md|markdown|txt|rtf|pdf|docx?|odt|pptx?|odp|xlsx?|ods|csv|tsv|png|jpe?g|gif|webp|avif|svg|mp4|mov|webm|mp3|wav|m4a)$/i.test(file.name) || recentArtifacts.has(file.path)) continue;
+        if (!isRecentWorkArtifact(file.name) || recentArtifacts.has(file.path)) continue;
         recentArtifacts.set(file.path, { file: { path: file.path, name: file.name }, resultId: result.id, taskId: result.taskId, workItemId: result.workItemId,
           title: result.title.split('\n', 1)[0], at: result.at, deliveryVersion: result.deliveryVersion });
         if (recentArtifacts.size === 50) break;

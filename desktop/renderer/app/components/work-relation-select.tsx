@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { WorkItem } from '../../../shared/work';
 import type { WorkModel } from '../models/work';
+import { WorkSearchField } from './work-search-field';
 import styles from './work-overview.module.scss';
 
 export type WorkRelationCandidate = { id: string; title: string; context?: string; disabled?: boolean };
@@ -24,8 +25,10 @@ export function WorkRelationSelect({ candidates, kind, value, change, disabled }
   const shown = candidates.filter(option => option.id === value ||
     [option.title, option.context, option.id].some(text => text?.toLocaleLowerCase().includes(needle)));
   return <div className={styles.relationChoice}>
-    <input type="search" aria-label={'搜索' + kind} placeholder={'搜索' + kind} value={search}
-      disabled={disabled} onChange={event => setSearch(event.target.value)} />
+    <WorkSearchField clear={search && !disabled ? () => setSearch('') : undefined} clearLabel={'清除' + kind + '搜索'}>
+      <input type="search" aria-label={'搜索' + kind} placeholder={'搜索' + kind} value={search}
+        disabled={disabled} onChange={event => setSearch(event.target.value)} />
+    </WorkSearchField>
     <select aria-label={kind.startsWith('已有') ? kind : '选择' + kind} value={value} disabled={disabled} onChange={event => change(event.target.value)}>
       <option value="">{shown.length ? '选择' + kind : '无匹配' + kind}</option>
       {shown.map(option => {

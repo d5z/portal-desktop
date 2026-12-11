@@ -7,7 +7,7 @@ export type WorkTaskLayout = 'list' | 'board';
 export const taskListStages: WorkStage[] = ['review', 'blocked', 'in_progress', 'todo', 'backlog', 'done', 'cancelled'];
 
 export const taskFilterLabels = {
-  projectId: '项目', goal: '目标', stage: '阶段', lifecycle: '生命周期', priority: '优先级', labels: '标签', assignee: '负责人', dueDate: '截止日',
+  projectId: '项目', goal: '目标', stage: '阶段', lifecycle: '生命周期', priority: '优先级', labels: '标签', dueDate: '截止日',
 } as const;
 export type TaskFilterField = keyof typeof taskFilterLabels;
 export type TaskFilters = Partial<Record<TaskFilterField, string[]>>;
@@ -30,7 +30,7 @@ export type TaskGroup = {
   stage?: WorkStage;
 };
 export const taskSortLabels = { manual: '手动顺序', updated: '最近更新', created: '创建时间', title: '任务名称', priority: '优先级', dueDate: '截止日' } as const;
-export const taskDisplayLabels = { project: '项目', execution: '执行信息', priority: '优先级', dueDate: '截止日', assignee: '负责人', labels: '标签' } as const;
+export const taskDisplayLabels = { project: '项目', execution: '执行信息', priority: '优先级', dueDate: '截止日', labels: '标签' } as const;
 export type TaskDisplayField = keyof typeof taskDisplayLabels;
 export interface TaskDisplay {
   layout: WorkTaskLayout;
@@ -50,50 +50,90 @@ export interface TaskViewState {
   display: TaskDisplay;
 }
 
-export interface SavedTaskView {
+export interface TaskViewDefinition {
   name: string;
+  description: string;
   projectId: string;
   settings: TaskViewState;
-  pinned?: boolean;
 }
 
+export interface SavedTaskView extends TaskViewDefinition {
+  id: string;
+  pinned: boolean;
+}
+
+const legacyDisplay: TaskDisplay = { layout: 'list', group: 'auto', sort: 'manual', showDone: false, showCancelled: false, fields: {} };
+export const defaultGoalTaskView: TaskViewState = { search: '', filters: {}, display: legacyDisplay };
 export const defaultTaskView: TaskViewState = {
-  search: '', filters: {}, display: { layout: 'list', group: 'auto', sort: 'manual', showDone: false, showCancelled: false, fields: {} },
+  search: '', filters: {}, display: { ...legacyDisplay, fields: { dueDate: true, execution: false } },
 };
+
+export function readTaskViewSettings(settings: TaskViewState): TaskViewState {
+  const { assignee: _assigneeFilter, ...filters } = settings.filters as TaskFilters & { assignee?: string[] };
+  const { assignee: _assigneeField, ...fields } = settings.display.fields as TaskDisplay['fields'] & { assignee?: boolean };
+  return { ...settings, filters, display: { ...settings.display, fields } };
+}
 
 export function readSavedTaskViews(value: unknown): SavedTaskView[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap<SavedTaskView>(view => {
     if (typeof view?.name !== 'string' || typeof view.projectId !== 'string') return [];
-    if (view.settings) return [{ name: view.name, projectId: view.projectId, settings: view.settings, pinned: view.pinned === true }];
+    // Views saved before pinning was required appeared in the sidebar by default.
+    const definition = {
+      id: typeof view.id === 'string' && view.id ? view.id : 'legacy:' + view.name,
+      name: view.name, description: typeof view.description === 'string' ? view.description : '',
+      projectId: view.projectId, pinned: view.pinned !== false,
+    };
+    if (view.settings) return [{ ...definition, settings: readTaskViewSettings(view.settings) }];
     if (view.display && typeof view.search === 'string') {
       const fields = Object.fromEntries((Object.keys(taskDisplayLabels) as TaskDisplayField[])
-        .map(field => [field, view.display.properties?.includes(field) ?? showTaskField(defaultTaskView.display, field, !!view.projectId)]));
+        .map(field => [field, view.display.properties?.includes(field) ?? showTaskField(legacyDisplay, field, !!view.projectId)]));
       const order = { updatedAt: 'updated', createdAt: 'created' } as Record<string, string>;
       const sort = order[view.display.order] ?? view.display.order;
       const group = view.display.group === 'projectId' ? 'project' : view.display.group;
       const filters = { ...view.filters, ...(view.filters?.projectId && { projectId: view.filters.projectId.map((id: string) => id || 'unassigned') }) };
-      return [{ name: view.name, projectId: view.projectId, pinned: view.pinned !== false, settings: {
-        search: view.search, filters, display: { ...defaultTaskView.display, fields,
+      return [{ ...definition, settings: readTaskViewSettings({
+        search: view.search, filters, display: { ...legacyDisplay, fields,
           layout: view.layout === 'board' ? 'board' : 'list',
           group: Object.hasOwn(taskGroupLabels, group) ? group : 'auto',
-          sort: Object.hasOwn(taskSortLabels, sort) ? sort : 'manual',
+          sort: Object.hasOwn(taskSortLabels, sort) ? sort as TaskDisplay['sort'] : 'manual',
           direction: view.display.direction === 'desc' ? 'desc' : 'asc', nested: view.display.nested !== false,
           showEmptyGroups: typeof view.display.showEmpty === 'boolean' ? view.display.showEmpty : undefined,
           showDone: view.display.showDone !== false, showCancelled: view.display.showCancelled !== false,
         },
-      } }];
+      }) }];
     }
     // Older clients stored one value per field and a separate project scope.
     const filters: TaskFilters = {};
     if (view.stage && Object.hasOwn(workStages, view.stage)) filters.stage = [view.stage];
     if (view.priority && Object.hasOwn(workPriorities, view.priority)) filters.priority = [view.priority];
     return [{
-      name: view.name, projectId: view.projectId,
+      ...definition,
       settings: { search: typeof view.query === 'string' ? view.query : '', filters,
-        display: { ...defaultTaskView.display, showDone: true, showCancelled: true, layout: view.layout === 'board' ? 'board' : 'list' } },
+        display: { ...legacyDisplay, showDone: true, showCancelled: true, layout: view.layout === 'board' ? 'board' : 'list' } },
     }];
   });
+}
+
+export function sameTaskViewDefinition(a: TaskViewDefinition, b: TaskViewDefinition) {
+  return a.name === b.name && a.description === b.description && a.projectId === b.projectId && sameTaskView(a.settings, b.settings);
+}
+
+// Values within one field are OR conditions. Only merge when a single set expresses their intersection.
+export function combineTaskFilters(saved: TaskFilters, temporary: TaskFilters): TaskFilters | undefined {
+  const combined = { ...saved };
+  for (const key of Object.keys(taskFilterLabels) as TaskFilterField[]) {
+    const extra = temporary[key];
+    if (!extra?.length) continue;
+    const original = saved[key];
+    if (!original?.length || extra.every(value => original.includes(value))) { combined[key] = extra; continue; }
+    if (original.every(value => extra.includes(value))) continue;
+    if (key === 'labels' || key === 'goal' || key === 'dueDate' && [...original, ...extra].some(value => value.startsWith('@'))) return;
+    const overlap = original.filter(value => extra.includes(value));
+    if (!overlap.length) return;
+    combined[key] = overlap;
+  }
+  return combined;
 }
 
 export function sameTaskView(current: TaskViewState, saved: TaskViewState) {
@@ -137,7 +177,6 @@ export function taskFilterOptions(rows: readonly WorkItem[], projects: readonly 
   const knownProjects = new Set(projects.map(project => project.id));
   const unknownProjects = [...new Set(rows.map(taskProjectId))].filter(id => id !== 'unassigned' && !knownProjects.has(id));
   const labels = [...new Set(rows.flatMap(row => row.labels))].sort((a, b) => a.localeCompare(b));
-  const assignees = new Map(rows.flatMap(row => row.assignee ? [[row.assignee.townId, row.assignee.display || row.assignee.townId] as const] : []));
   const dates = [...new Set(rows.map(row => row.dueDate).filter(Boolean))].sort();
   return {
     goal: [{ value: '', label: '无目标' }, ...distinguish(goals.map(goal => ({ value: goal.id, label: goal.title, detail: goal.id.slice(-6) })))],
@@ -147,8 +186,6 @@ export function taskFilterOptions(rows: readonly WorkItem[], projects: readonly 
     lifecycle: Object.entries(lifecycleLabels).map(([value, label]) => ({ value, label })),
     priority: priorityOrder.map(value => ({ value, label: workPriorities[value] })),
     labels: [{ value: '', label: '无标签' }, ...labels.map(value => ({ value, label: value }))],
-    assignee: [{ value: '', label: '无负责人' },
-      ...distinguish([...assignees].map(([value, label]) => ({ value, label, detail: value })))],
     dueDate: [{ value: '', label: '无截止日' }, { value: '@today', label: '今天截止' }, { value: '@overdue', label: '已逾期' }, { value: '@future', label: '未来截止' }, ...dates.map(value => ({ value, label: value }))],
   };
 }
@@ -172,12 +209,13 @@ export function matchTaskView(rows: readonly WorkItem[], { search, filters }: Ta
     includes(filters.projectId, taskProjectId(row)) && matchesGoal(row) &&
     taskStageMatches(row.stage, filters) &&
     includes(filters.priority, row.priority) &&
-    includes(filters.assignee, row.assignee?.townId || '') &&
     matchesDate(row) &&
     (!filters.labels?.length || filters.labels.some(label => label ? row.labels.includes(label) : !row.labels.length)));
 }
 
-export function taskStageVisible(stage: WorkStage, display: TaskDisplay) {
+export function taskStageVisible(stage: WorkStage, display: TaskDisplay, filters?: TaskFilters, savedFilters?: TaskFilters) {
+  const explicitlyIncluded = (condition?: TaskFilters) => condition?.stage?.includes(stage) || condition?.lifecycle?.includes(stage);
+  if (explicitlyIncluded(filters) || explicitlyIncluded(savedFilters)) return true;
   return (stage !== 'done' || display.showDone !== false) && (stage !== 'cancelled' || display.showCancelled !== false);
 }
 
@@ -225,7 +263,7 @@ export function taskGroups(rows: WorkItem[], grouping: TaskGrouping, projects: r
     }
   }
   if (grouping === 'stage') return taskListStages.filter(stage => taskStageMatches(stage, filters) &&
-      (byValue.has(stage) || taskStageVisible(stage, display)))
+      (byValue.has(stage) || taskStageVisible(stage, display, filters)))
     .map(stage => ({ id: stage, title: workStages[stage], stage, ...taskNesting(byValue.get(stage) ?? [], display.nested),
       order: { field: 'stage', value: stage }, create: canStartInStage(stage) ? { stage } : undefined }));
   if (grouping === 'project') {

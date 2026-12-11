@@ -246,7 +246,7 @@ function OrchestrationFlow({ executor, choices, executorAvailable, reviewer, rev
 }
 
 export function WorkOrchestration({ work, target, initialProjectId, close, notify, reportError, prepare }: {
-  prepare: (message: string, project: WorkProject) => Promise<void>;
+  prepare: (message: string, project?: WorkProject) => Promise<void>;
   work: WorkModel; target?: WorkItem | WorkGoal; initialProjectId: string; close: () => void;
   notify: (message: string) => void; reportError: (error: unknown) => void;
 }) {
@@ -261,25 +261,24 @@ export function WorkOrchestration({ work, target, initialProjectId, close, notif
       <header className="dialog-heading"><h2 id="work-orchestration-title">任务编排</h2></header>
       <div className={`dialog-body ${styles.itemEditorBody}`}>
         {target && <strong className={styles.canvasTarget}>{target.title}</strong>}
-        {project ? <>
-          <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
+        {project && <label>项目<select aria-label="项目" value={project.id} disabled={saving} onChange={event => setProjectId(event.target.value)}>
             {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select></label>
-          {!target && <SegmentedTabs choice className={styles.viewSwitch} label="编排模式" value={custom ? 'custom' : 'rules'}
-            options={[{ value: 'rules', label: <span>项目规则</span> }, { value: 'custom', label: <span>自定义任务</span> }]}
-            onChange={value => setCustom(value === 'custom')} />}
-          <div hidden={!custom}><WorkPlan key={project.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
+          </select></label>}
+        {project && !target && <SegmentedTabs choice label="编排模式" value={custom ? 'custom' : 'rules'}
+          options={[{ value: 'rules', label: <span>项目规则</span> }, { value: 'custom', label: <span>自定义任务</span> }]}
+          onChange={value => setCustom(value === 'custom')} />}
+        {project || item ? <div hidden={!custom}><WorkPlan key={project?.id || item?.id} manual available={work.executorChoices.filter(agent => agent.available && agent.canExecute !== false).map(agent => agent.id)}
             plan={{ kind: target && !item ? 'goal' : 'task', title: target?.title || '',
               summary: target && 'outcome' in target ? target.outcome : '', criteria: target?.acceptanceCriteria, questions: [],
               steps: item ? [{ title: item.title, instruction: item.specification || item.description, executor: item.executor, after: 0 }] : [] }}
             scope={target && (() => workDraftLink(target.title, target.id, { kind: 'plan' }))}
             prepare={message => prepare(message, project).then(close)} /></div>
-          {!target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
-            notify={notify} reportError={reportError} /></div>}
-        </> : <p className={styles.hint}>{item ? '请先在任务属性中选择所属项目。' : target ? '请先在这个目标下添加或关联项目。' : '创建项目后，就可以配置任务编排。'}</p>}
+          : <p className={styles.hint}>{target ? '请先在这个目标下添加或关联项目。' : '创建项目后，就可以配置任务编排。'}</p>}
+        {project && !target && <div hidden={custom}><WorkProjectAutomation key={project.id} project={project} work={work} saving={saving} setSaving={setSaving}
+          notify={notify} reportError={reportError} /></div>}
       </div>
       <footer className={`dialog-footer ${styles.orchestrationFooter}`}>
-        <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project ? '关闭' : '返回事项'}</button>
+        <button type="button" className={styles.secondaryButton} disabled={saving} onClick={close}>{project || item ? '关闭' : '返回事项'}</button>
         {project && !custom && <button type="submit" form="work-orchestration-form" className={styles.primaryButton} disabled={saving}>{saving ? '保存中…' : '保存编排'}</button>}
       </footer>
     </div>

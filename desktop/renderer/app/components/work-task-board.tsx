@@ -6,7 +6,7 @@ import type { WorkModel } from '../models/work';
 import { canSetTaskParent, showTaskField, taskGroupChange,
   type TaskDisplay, type TaskGroup, type TaskGrouping } from '../models/work-task-view';
 import { WorkChoiceList, WorkPopover } from './work-picker';
-import { WorkStageMark } from './work-stage-mark';
+import { WorkPriorityMark, WorkStageMark } from './work-stage-mark';
 import { WorkParentMove } from './work-subtasks';
 import { WorkTaskRow, type WorkTaskMenu, type WorkTaskMenuAction } from './work-task-row';
 import { WorkIconButton } from './work-button';
@@ -18,12 +18,12 @@ type Change = { value: string; label: string; detail?: string; fields: Partial<W
 type Selection = { item: WorkItem; label: string; choices: Change[] };
 type ParentMove = { item: WorkItem; parentId: string; parentTitle?: string };
 
-export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, preview, menu, create, reportError,
+export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroups, filtering, projectContext, busy, open, menu, reportError, collection,
   rowRuns, attentionById, selecting, exitSelection }: {
   work: WorkModel; groups: TaskGroup[]; grouping: TaskGrouping; display: TaskDisplay; showEmptyGroups: boolean;
-  filtering: boolean; projectContext: boolean; busy?: boolean; open: (item: WorkItem, groupId?: string) => void; preview?: boolean; menu: WorkTaskMenu;
-  selecting?: boolean; exitSelection?: () => void;
-  create?: (defaults: Partial<WorkItemFields>) => void; reportError: (error: unknown) => void;
+  filtering: boolean; projectContext: boolean; busy?: boolean; open: (item: WorkItem, groupId?: string) => void; menu: WorkTaskMenu;
+  selecting?: boolean; exitSelection?: () => void; collection?: boolean;
+  reportError: (error: unknown) => void;
   rowRuns: ReadonlyMap<string, SceneTask>; attentionById: ReadonlyMap<string, WorkAttentionEntry>;
 }) {
   const baseId = useId();
@@ -61,11 +61,13 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
     if (siblings) siblings.push(item);
     else children.set(item.parentId, [item]);
   }
-  const showChildren = !board && visible.some(group => group.rows.some(item => children.has(item.id)));
+  const showChildren = (collection || !board) && visible.some(group => group.rows.some(item => children.has(item.id)));
   const byProject = new Map(work.projects.map(project => [project.id, project.name]));
-  const projectField = showTaskField(display, 'project', projectContext || grouping === 'project');
+  const groupedField = grouping === 'priority' || grouping === 'dueDate' || grouping === 'project' ? grouping : undefined;
+  const rowDisplay = collection && board && groupedField ? { ...display, fields: { ...display.fields, [groupedField]: false } } : display;
+  const projectField = showTaskField(rowDisplay, 'project', projectContext || grouping === 'project' || (!!collection && work.taskView.filters.projectId?.length === 1));
   const columns = board ? undefined : { project: projectField,
-    parent: visible.some(group => group.rows.some(item => Boolean(item.parentId))) };
+    parent: !collection && visible.some(group => group.rows.some(item => Boolean(item.parentId))) };
   const disabled = busy || saving || failure?.needsRead;
   const matching = new Set(visible.flatMap(group => group.rows.filter(row => byId.has(row.id)).map(row => row.id)));
   const selectedTaskIds = [...checked].filter(id => matching.has(id));
@@ -155,17 +157,9 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
     showMove(document.activeElement);
   }
 
-  function taskActions(item: WorkItem, group: TaskGroup, index: number) {
+  function taskActions(item: WorkItem) {
     const actions: WorkTaskMenuAction[] = [];
     if (disabled || !byId.has(item.id)) return actions;
-    if (manual) {
-      const before = group.rows.slice(0, index).findLast(other => byId.has(other.id));
-      const after = group.rows.slice(index + 1).find(other => byId.has(other.id));
-      if (before) actions.push({ label: '上移', icon: 'up', run: () =>
-        void persist(() => work.reorderTask(item, before, 'before', group.order)).then(() => focusTask(item.id)) });
-      if (after) actions.push({ label: '下移', icon: 'chevron-down', run: () =>
-        void persist(() => work.reorderTask(item, after, 'after', group.order)).then(() => focusTask(item.id)) });
-    }
     const choices = groups.flatMap(next => {
       const fields = taskGroupChange(item, next, items);
       return fields ? [{ value: next.id, label: groupAction(next), detail: next.project?.directory || undefined, fields }] : [];
@@ -175,7 +169,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
       actions.push({ label: label + '…', icon: 'move', run: () => startSelection(item, label, choices) });
     }
     const parents = items.filter(parent => canSetTaskParent(item, parent, byId));
-    if (parents.length || item.parentId) actions.push({ label: '为此任务设置父任务…', icon: 'project', run: () => {
+    if (parents.length || item.parentId) actions.push({ label: '为此任务设置父任务…', icon: 'layers', run: () => {
       const choices: Change[] = [
         ...(item.parentId ? [{ value: '', label: '解除父级', fields: { parentId: '' } }] : []),
         ...parents.map(parent => ({ value: parent.id, label: parent.title,
@@ -221,6 +215,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
       }}>重新读取</button>}
     </div>}
     <div ref={viewport} className={board ? styles.canvas : styles.list} data-work-board={board ? '' : undefined}
+      data-task-collection={collection || undefined}
       data-work-scroll={board ? 'board' : undefined} aria-busy={saving || undefined} role="region" aria-label={board ? '任务看板' : '任务列表'} tabIndex={board ? 0 : -1}
       onKeyDown={event => { if (event.key === 'Escape' && dragging) endDrag(); }}
       onDragOverCapture={event => {
@@ -264,22 +259,23 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
           }}
           onDrop={event => { if (dragging && fieldChange) place(event, () => work.updateTaskFields(dragging.item, fieldChange)); }}>
           {grouped && <TaskGroupHeader group={group} grouping={grouping} canCollapse={canCollapse} expanded={expanded} controls={rowListId} toggle={toggle}
-            open={group.project && (!projectContext || work.projectId !== group.project.id) ? () => work.selectProject(group.project!.id) : undefined}
-            create={create && group.create && (group.stage || grouping === 'project') ? () => create(group.create!) : undefined} board={board} />}
+            open={group.project && (!projectContext || work.projectId !== group.project.id) ? () => work.selectProject(group.project!.id) : undefined} />}
           {groupTargeted && <span className={styles.groupFeedback} aria-hidden="true">{groupAction(group)}</span>}
           <ul id={rowListId} className={styles.entries} hidden={!expanded} data-work-scroll={board ? `board:${group.id}` : undefined}>
-            {group.rows.map((item, index) => {
+            {group.rows.map(item => {
               const editable = byId.has(item.id);
               const canReorder = manual && dragging && dragging.group === group.id && dragging.item.id !== item.id && editable && !disabled;
               const parentZone = dragging && !disabled && editable && item.id !== dragging.item.id && item.projectId === dragging.item.projectId;
               const canParent = parentZone && canSetTaskParent(dragging.item, item, byId);
               const edge = canReorder && target?.id === item.id && (target.kind === 'before' || target.kind === 'after') ? target.kind : undefined;
-              const actions = taskActions(item, group, index);
-              const startDrag = editable && !disabled && !selecting && actions.length > 0;
+              const actions = taskActions(item);
+              const startDrag = editable && !disabled && !selecting &&
+                (actions.length > 0 || manual && group.rows.some(other => other.id !== item.id && byId.has(other.id)));
               const projectName = projectField && item.projectId ? byProject.get(item.projectId) || '未同步项目' : undefined;
               const openRow = () => open(item, grouped ? group.id : undefined);
-              return <WorkTaskRow key={item.id} item={item} work={work} card={board} columns={columns} dragging={dragging?.item.id === item.id}
-                showStage={grouping !== 'stage'} display={display} projectName={projectName}
+              return <WorkTaskRow key={item.id} item={item} work={work} card={board} collection={collection} columns={columns} dragging={dragging?.item.id === item.id}
+                showStage={grouping !== 'stage' || (!!collection && !board)} display={rowDisplay} projectName={projectName}
+                groupedLabel={collection && board && grouping === 'labels' ? group.id : undefined}
                 active={work.itemId === item.id} showChildren={showChildren} nested={group.depths?.get(item.id)}
                 selectionSlot={!!exitSelection} selecting={selecting} checked={checked.has(item.id)} onCheck={editable ? () => setChecked(previous => {
                   const next = new Set(previous);
@@ -288,9 +284,9 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
                   return next;
                 }) : undefined}
                 childProgress={children.has(item.id) ? workCompletion(children.get(item.id)!) : undefined}
-                parentTitle={byId.get(item.parentId)?.title}
+                parentTitle={collection ? undefined : byId.get(item.parentId)?.title}
                 run={rowRuns.get(item.activeRun?.taskId || item.runIds.at(-1) || '')} attention={attentionById.get(item.id)}
-                menu={menu(item, actions, preview && editable ? openRow : undefined)} open={openRow} reportError={reportError}
+                menu={menu(item, actions)} open={openRow} reportError={reportError}
                 dragHandle={startDrag && <span draggable className={styles.grip} title={dragLabel}
                   data-task-drag-handle="" onDragStart={event => {
                     event.dataTransfer.effectAllowed = 'move';
@@ -330,7 +326,7 @@ export function WorkTaskGroups({ work, groups, grouping, display, showEmptyGroup
                     endDrag();
                     showMove(source);
                   }}>
-                  <WorkIcon name="project" width="14" height="14" /><span>{canParent ? '移为此任务的子任务' : '无法设为子任务'}</span>
+                  <WorkIcon name="layers" width="14" height="14" /><span>{canParent ? '移为此任务的子任务' : '无法设为子任务'}</span>
                 </span>} />;
             })}
           </ul>
@@ -383,20 +379,22 @@ function groupAction(group: TaskGroup) {
   return '改为「' + group.title + '」';
 }
 
-function TaskGroupHeader({ group, grouping, canCollapse, expanded, controls, toggle, open, create, board }: {
+function TaskGroupHeader({ group, grouping, canCollapse, expanded, controls, toggle, open }: {
   group: TaskGroup; grouping: TaskGrouping; canCollapse: boolean; expanded: boolean; controls: string; toggle: () => void;
-  open?: () => void; create?: () => void; board: boolean;
+  open?: () => void;
 }) {
   const sessions = group.rows.filter(item => !item.id.startsWith('work_')).length;
   const count = [`${group.rows.length - sessions} 项任务`, sessions > 0 && `${sessions} 个会话`].filter(Boolean).join(' · ');
   const nameId = controls + '-name';
   const countId = controls + '-count';
   const labelledBy = nameId + ' ' + countId;
-  const icon = group.project ? 'project' : group.id
-    ? grouping === 'labels' ? 'tag' : grouping === 'priority' && group.id !== 'none' ? 'priority' : grouping === 'dueDate' ? 'deadline' : undefined
-    : undefined;
+  const icon = grouping === 'project' ? group.id === 'unassigned' ? 'list' : group.project ? 'project' : undefined
+    : !group.id ? undefined
+    : grouping === 'labels' ? 'tag' : grouping === 'dueDate' ? 'deadline' : undefined;
   const label = <>
     {group.stage && <WorkStageMark stage={group.stage} />}
+    {grouping === 'priority' && group.order?.field === 'priority' &&
+      <WorkPriorityMark priority={group.order.value as WorkItem['priority']} />}
     {icon && <WorkIcon name={icon} width="16" height="16" />}
     <span id={nameId} className={styles.groupName} title={group.title}>{group.title}</span>
     <small id={countId} title={'当前匹配 · ' + count}>{group.rows.length}</small>
@@ -409,8 +407,8 @@ function TaskGroupHeader({ group, grouping, canCollapse, expanded, controls, tog
         </button>
         {label}
       </> : <span className={styles.headingLabel}>{label}</span>}</h3>
-      {open && <WorkIconButton className={styles.groupAction} compact icon="open" label={`进入项目「${group.title}」`} onClick={open} />}
-      {create && <WorkIconButton className={styles.groupAction} compact icon="add" label={`在「${group.title}」${board ? '列' : '组'}新建任务`} aria-haspopup="dialog" onClick={create} />}
+      {open && <WorkIconButton className={`${styles.groupAction} ${styles.openProject}`} compact icon="move"
+        label={`进入项目「${group.title}」`} onClick={open} />}
     </div>
   </header>;
 }

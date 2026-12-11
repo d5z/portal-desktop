@@ -117,3 +117,30 @@
 .open:focus-visible {
   outline-offset: -3px;
 }
+
+.file[data-layout='list'] {
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+
+  &:has(> .open:not(:disabled)):hover {
+    background: var(--hover, var(--hover-overlay));
+  }
+
+  &:has(> .open:not(:disabled)):active {
+    background: var(--pressed, var(--hover-overlay));
+  }
+
+  .open {
+    min-height: 32px;
+    gap: 9px;
+    padding: 4px 8px;
+  }
+
+  .details strong {
+    font-size: var(--font-sm);
+    font-weight: 500;
+  }
+}

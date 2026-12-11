@@ -8,6 +8,7 @@ import { _electron as electron } from 'playwright';
 import { waitForChatReady } from './support/desktop.mjs';
 
 const budgetReview = process.argv.includes('--budget-review');
+const dockSpacing = process.argv.includes('--work-dock-spacing');
 const nativeReport = budgetReview
   ? JSON.parse(await readFile('test-results/subagent/native-results.json', 'utf8'))
   : null;
@@ -204,6 +205,64 @@ review: try {
   const chat = page.frameLocator('iframe');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
+  if (dockSpacing) {
+    const scene = await page.evaluate(async () => (await window.beings.snapshot()).chatScene.scene_id);
+    await application.evaluate(async (_, { scene, directory }) => {
+      const { work } = globalThis.fixture;
+      const call = async (name, fields) => JSON.parse(await work.context(name + ' ' + JSON.stringify(fields), undefined, scene));
+      const { project } = await call('add-project', { directory });
+      const running = await call('create', { title: '整理本周用户研究', projectId: project.id, executor: 'internal' });
+      await call('run', { item_id: running.id });
+      const attention = await call('create', {
+        title: '确认移动端产品设计方案与下周发布范围并补齐各项验收要求',
+        projectId: project.id,
+      });
+      await call('ask', { item_id: attention.id, prompt: '首版先验证哪个页面？', options: ['首页', '详情页'] });
+    }, { scene, directory });
+    const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
+    const toggle = dock.getByRole('button', { name: '任务进度，1 项需要你' });
+    const detail = dock.getByRole('dialog', { name: '任务进度详情' });
+    await toggle.click();
+    await detail.getByText('首版先验证哪个页面？').waitFor();
+    const inspectRows = () => detail.evaluate(panel => {
+      const bounds = element => element.getBoundingClientRect();
+      const rows = Array.from(panel.querySelectorAll('article[data-phase]'), row => {
+        const mark = row.querySelector('[aria-hidden]');
+        const title = row.querySelector('button');
+        return {
+          height: bounds(row).height,
+          markInset: bounds(mark).left - bounds(row).left,
+          titleGap: bounds(title).left - bounds(mark).right,
+        };
+      });
+      return { header: bounds(panel.querySelector('header')).height, trigger: bounds(panel.previousElementSibling).height, rows };
+    });
+    const spacing = {
+      header: 36, trigger: 28, rows: [
+        { height: 44, markInset: 8, titleGap: 8 },
+        { height: 36, markInset: 8, titleGap: 8 },
+      ],
+    };
+    assert.deepEqual(await inspectRows(), spacing);
+    await mkdir('test-results/work', { recursive: true });
+    await page.screenshot({ path: 'test-results/work/chat-progress-linear-spacing-window.png', animations: 'disabled' });
+    await detail.screenshot({ path: 'test-results/work/chat-progress-linear-spacing.png', animations: 'disabled' });
+    await detail.getByRole('button', { name: '关闭浮窗' }).click();
+    await detail.waitFor({ state: 'hidden' });
+    await page.locator('#chat-frame').evaluate(frame => { frame.style.width = '320px'; });
+    await toggle.click();
+    assert.deepEqual(await inspectRows(), spacing);
+    assert(await detail.evaluate(panel => {
+      const popup = panel.getBoundingClientRect();
+      const rowTitle = panel.querySelector('[data-phase="attention"] button > span');
+      return popup.left >= 0 && popup.right <= innerWidth && panel.scrollWidth <= panel.clientWidth &&
+        rowTitle.scrollWidth > rowTitle.clientWidth;
+    }));
+    await detail.screenshot({ path: 'test-results/work/chat-progress-linear-spacing-narrow.png', animations: 'disabled' });
+    assert.deepEqual(errors, []);
+    console.log('PASS chat task dock measured spacing, close/reopen, button alignment and narrow title truncation');
+    break review;
+  }
   if (budgetReview) {
     await chat.getByRole('textbox',{name:'消息输入框'}).fill('子智能体预算本地回归');
     await chat.getByRole('button',{name:'发送消息'}).click();
@@ -507,7 +566,7 @@ review: try {
   const dock=chat.getByRole('complementary',{name:'正在跟进的任务'});
   const toggle=dock.getByRole('button',{name:/^任务进度，/});
   const detail=dock.getByRole('dialog',{name:'任务进度详情'});
-  await dock.getByRole('button',{name:'任务进度，D5 官网可预览，2 项待办'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，2 项待办'}).waitFor();
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   assert(await detail.isHidden());
   assert(await dock.evaluate(el=>el.getBoundingClientRect().bottom <= document.querySelector('#messages').getBoundingClientRect().top+1));
@@ -543,7 +602,7 @@ review: try {
     const {work,splitTask}=globalThis.fixture;
     await work.context('update '+JSON.stringify({...splitTask,item_id:splitTask.id,stage:'blocked'}),undefined,scene);
   },original);
-  await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项已阻塞'}).click();
+  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
   await dock.getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
   await dock.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
   const ids=await application.evaluate(()=>({split:globalThis.fixture.splitTask.id,home:globalThis.fixture.homeTask.id}));
@@ -562,8 +621,7 @@ review: try {
   await mkdir('test-results/work',{recursive:true});
   await split.screenshot({path:'test-results/work/d5-chat-live-split.png'});
   await toggle.click();
-  await dock.locator('summary[aria-label="状态记录 · 检查布局"]').click();
-  await dock.getByText('待办 → 已阻塞',{exact:false}).waitFor();
+  await detail.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
   await detail.screenshot({path:'test-results/work/d5-chat-activity.png'});
   await compose.fill('保留我的下一条草稿');
   const layoutLink=receipt.locator('[data-work-task]').filter({hasText:'检查布局'});
@@ -574,7 +632,7 @@ review: try {
     return JSON.parse(await work.context('ask '+JSON.stringify({item_id:homeTask.id,
       prompt:'首页先展示哪个案例？',options:['滨江剧院','山谷图书馆']}),undefined,scene));
   },original);
-  const questionToggle = dock.getByRole('button',{name:'任务进度，D5 官网可预览，待你答复'});
+  const questionToggle = dock.getByRole('button',{name:'任务进度，2 项需要你'});
   await questionToggle.click();
   await detail.getByText(question.prompt,{exact:true}).waitFor();
   await detail.getByRole('button',{name:'答复问题'}).click();
@@ -606,6 +664,7 @@ review: try {
   await questionPreview.getByRole('button',{name:'关闭任务小窗'}).click();
   assert.equal(await compose.innerText(),'保留我的下一条草稿');
   await toggle.click();
+  await detail.locator('summary[aria-label="更多操作"]').click();
   await dock.getByRole('button',{name:'补充目标'}).click();
   const goalPreview=chat.getByRole('dialog',{name:'目标小窗'});
   await goalPreview.getByLabel('给 Being 的补充').waitFor();
@@ -689,7 +748,7 @@ review: try {
     return response.json();
   },checkId);
   assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
-  await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项待审核'}).click();
+  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
   await dock.getByRole('status').filter({hasText:'待审核'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
   await dock.getByRole('button',{name:'审核交付'}).click();
@@ -697,9 +756,9 @@ review: try {
   await peek.getByRole('button',{name:'验收通过',exact:true}).click();
   assert((await accept).postDataJSON().message.includes('resultId:"layout:result"'));
   await peek.waitFor({state:'hidden'});
-  await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项待办'}).click();
-  await detail.getByRole('progressbar',{name:'1 / 2 项已完成'}).waitFor();
-  await detail.getByRole('region',{name:'已有结果'}).getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项待办'}).click();
+  await detail.getByText('1/2 已完成',{exact:true}).waitFor();
+  await detail.getByRole('region',{name:'任务',exact:true}).getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
   await toggle.click();
   await layoutLink.click();
   await peek.getByRole('button',{name:'在事项中打开'}).click();
@@ -722,13 +781,13 @@ review: try {
     if(run.task_id!=='sub_dock_0') throw Error(JSON.stringify(run));
     return homeTask.id;
   },original);
-  await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项进行中'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项进行中'}).waitFor();
   assert.match(await dock.evaluate(()=>window.dockFlight || ''),/translate\(.+px, .+px\) scale\(0\.7\)/);
   await dock.screenshot({path:'test-results/work/d5-chat-run-dock.png'});
   await page.screenshot({path:'test-results/work/d5-chat-run-context.png'});
   await toggle.click();
   await detail.getByRole('status').filter({hasText:'进行中'}).waitFor();
-  await detail.getByText(/1 \/ 2 项已完成/).waitFor();
+  await detail.getByText('1/2 已完成',{exact:true}).waitFor();
   await page.emulateMedia({reducedMotion:'reduce'});
   await application.evaluate(async (_,{scene,otherDirectory})=>{
     const {work}=globalThis.fixture;
@@ -736,7 +795,7 @@ review: try {
     const extra=JSON.parse(await work.context('create '+JSON.stringify({title:'验证官网导航',executor:'internal',projectId:project.id}),undefined,scene));
     await work.context('run '+JSON.stringify({item_id:extra.id}),undefined,scene);
   },{scene:original,otherDirectory:directory});
-  await dock.getByRole('button',{name:'D5 官网可预览',exact:true}).waitFor();
+  await detail.getByText('任务进展',{exact:true}).waitFor();
   await dock.getByRole('button',{name:'在事项中打开「制作首页」'}).waitFor();
   assert.equal(await dock.getByRole('button',{name:/切换任务/}).count(),0);
   assert.equal(await dock.evaluate(()=>window.dockFlights),1);
@@ -744,13 +803,13 @@ review: try {
     const {work,homeTask}=globalThis.fixture;
     return JSON.parse(await work.context('create '+JSON.stringify({title:'补写交付说明',projectId:homeTask.projectId})));
   });
-  await detail.getByRole('progressbar',{name:'1 / 3 项已完成'}).waitFor();
+  await detail.getByText('1/3 已完成',{exact:true}).waitFor();
   await dock.getByRole('button',{name:/补写交付说明/}).waitFor();
   assert.equal(await dock.getByRole('button',{name:/验证官网导航/}).count(),0);
   await application.evaluate(async (_,item)=>{
     await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'blocked'}));
   },extraTask);
-  await dock.getByRole('button',{name:'任务进度，D5 官网可预览，1 项已阻塞'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).waitFor();
   await detail.getByRole('region',{name:'需要你处理'}).getByRole('button',{name:'在事项中打开「补写交付说明」'}).waitFor();
   await application.evaluate(async (_,scene)=>{
     const {work,homeTask}=globalThis.fixture;
@@ -768,11 +827,12 @@ review: try {
     const item=JSON.parse(await work.context('create '+JSON.stringify(fields),undefined,scene));
     await work.context('update '+JSON.stringify({...homeTask,...fields,item_id:item.id,stage:'cancelled'}),undefined,scene);
   },original);
-  await detail.getByRole('progressbar',{name:'1 / 4 项已完成 · 1 项已取消'}).waitFor();
+  await detail.getByText('1/4 已完成',{exact:true}).waitFor();
   await dock.getByRole('button',{name:'在事项中打开「制作首页」'}).click();
   await page.waitForFunction(id=>window.fixtureApp.work.itemId===id && window.fixtureApp.view==='work',homeId);
   await toggle.click();
-  await dock.getByRole('button',{name:'隐藏本次进度'}).click();
+  await detail.locator('summary[aria-label="更多操作"]').click();
+  await detail.getByRole('button',{name:'隐藏本次进度',exact:true}).click();
   await dock.waitFor({state:'hidden'});
   await page.evaluate(()=>window.fixtureApp.closePlace());
   await Promise.all([
@@ -827,7 +887,7 @@ review: try {
   assert(!interviewRequest.split('[客户端斜杠功能上下文]')[0].includes('【纳入的任务】'));
   assert.match(interviewRequest,/引文可追溯（必选，人工确认）/);
   await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'访谈摘要'}).waitFor();
-  await dock.getByRole('button',{name:'任务进度，访谈摘要，待办'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项待办'}).waitFor();
   assert(await interview.getByRole('status').filter({hasText:'已发给 Being'}).isVisible());
   await compose.fill('/work 给 D5 官网做首页预览');
   await chat.locator('#send-btn').click();
@@ -838,7 +898,7 @@ review: try {
   await quick.getByRole('button',{name:'创建任务',exact:true}).click();
   assert.match((await direct).postDataJSON().message,/页面范围[\s\S]*已跳过/);
   await chat.getByRole('region',{name:'任务确认记录'}).getByRole('heading',{name:'D5 首页预览'}).waitFor();
-  await dock.getByRole('button',{name:'任务进度，D5 首页预览，待办'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项待办'}).waitFor();
   const singleTargets=await application.evaluate(async (_,scene)=>JSON.parse(await globalThis.fixture.work.context('progress',undefined,scene)).records.find(r=>r.title==='D5 首页预览').targets,original);
   assert.equal(singleTargets.length,1);
   assert.match(singleTargets[0].id,/^work_/);

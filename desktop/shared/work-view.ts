@@ -43,3 +43,11 @@ export function workTaskList(snapshot: Pick<WorkSnapshot, 'items' | 'hiddenProje
 export function workResultTitle(result: Pick<WorkResult, 'title' | 'taskId'>, items: readonly Pick<WorkItem, 'title' | 'runIds'>[]) {
   return items.find(item => item.runIds.includes(result.taskId))?.title || result.title.split('\n')[0];
 }
+
+export function compareWorkResults(a: Pick<WorkResult, 'at' | 'id'>, b: Pick<WorkResult, 'at' | 'id'>) {
+  return b.at - a.at || a.id.localeCompare(b.id);
+}
+
+export function isRecentWorkArtifact(name: string) {
+  return /\.(?:html?|md|markdown|txt|rtf|pdf|docx?|odt|pptx?|odp|xlsx?|ods|csv|tsv|png|jpe?g|gif|webp|avif|svg|mp4|mov|webm|mp3|wav|m4a)$/i.test(name);
+}

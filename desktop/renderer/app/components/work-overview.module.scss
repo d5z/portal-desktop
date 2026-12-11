@@ -1,49 +1,9 @@
-.viewTabs {
-  display: flex;
-  flex: none;
-  align-items: stretch;
-  gap: var(--space-md);
-  min-width: 0;
-  padding-inline: var(--space-lg);
-  border-bottom: 1px solid var(--work-divider);
-  background: var(--work-canvas);
-
-  button {
-    min-height: 35px;
-    padding: 0 var(--space-sm);
-    border: 0;
-    border-bottom: 2px solid transparent;
-    color: var(--secondary);
-    background: transparent;
-    font-size: var(--font-sm);
-  }
-
-  button[aria-current='page'] {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-    font-weight: 600;
-  }
-
-  button:hover {
-    background: var(--hover);
-  }
-  button:active {
-    background: var(--pressed);
-  }
-  button:focus-visible {
-    outline-offset: -2px;
-  }
-}
-
 .projectPane {
   padding-block-start: var(--space-lg);
 }
 
 .projectOverview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 28%);
-  gap: clamp(20px, 4cqi, 54px);
-  max-width: 1050px;
+  max-width: var(--work-reading-width);
   margin-inline: auto;
 }
 
@@ -71,13 +31,13 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding-inline: 6px;
+    padding-inline: 8px;
     min-height: 28px;
     color: var(--secondary);
   }
 }
 
-.projectPane :is(.overviewSection, .properties) > h2,
+.projectPane .overviewSection > h2,
 .projectPane .overviewSection > header > h2 {
   margin-block-end: var(--space-sm);
   font-size: var(--font-md);
@@ -124,9 +84,9 @@
   button {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     min-height: 28px;
-    padding-inline: 5px;
+    padding-inline: 4px;
     color: var(--secondary);
     font-size: var(--font-sm);
     font-variant-numeric: tabular-nums;
@@ -164,8 +124,8 @@
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  min-height: 35px;
-  padding: 4px 6px;
+  min-height: 36px;
+  padding: 4px 8px;
   text-align: start;
 
   > span:first-child {
@@ -188,54 +148,72 @@
   }
 }
 
-.properties {
+.projectSettings {
   min-width: 0;
-  padding-inline-start: var(--space-md);
-  border-inline-start: 1px solid var(--work-divider);
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--work-divider);
+
+  summary {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline: 8px;
+    border-radius: var(--radius-compact);
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+
+  &[open] summary svg {
+    transform: rotate(90deg);
+  }
+}
+
+.settingsBody {
+  padding: 4px 8px 0;
 
   dl {
     display: grid;
-    grid-template-columns: minmax(48px, auto) minmax(0, 1fr);
-    gap: var(--space-sm);
-    margin: var(--space-sm) 0;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 16px;
+    margin: 8px 0;
     font-size: var(--font-sm);
   }
 
-  dt,
-  h3 {
+  dl:empty {
+    display: none;
+  }
+
+  dt {
     color: var(--secondary);
   }
+
   dd {
     margin: 0;
     overflow-wrap: anywhere;
   }
-  dd button {
-    text-align: start;
-    padding: 0;
-  }
 }
 
-.properties .rule p {
+.rule p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.note {
-  margin: 0;
-  color: var(--secondary);
-  font-size: var(--font-sm);
-}
-
-.properties .sessionLink {
+.settingActions {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 4px;
-  color: var(--secondary);
-  font-size: var(--font-sm);
-  small {
-    white-space: nowrap;
-  }
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .resourceRows > li {
@@ -252,16 +230,15 @@
     text-align: start;
     overflow-wrap: anywhere;
   }
+  > span:first-child {
+    min-width: 0;
+    flex: 1;
+  }
+
   > time {
     flex-shrink: 0;
     font-size: var(--font-caption);
     color: var(--secondary);
-  }
-}
-
-@container (max-width: 720px) {
-  .projectOverview {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -276,6 +253,36 @@
     width: 100%;
   }
 }
-.favorites {
-  padding-block: 8px;
+
+
+.resourceRows > .overviewResult {
+  display: grid;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 4px;
+
+  > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  strong,
+  p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  p {
+    margin: 0;
+    color: var(--secondary);
+    font-size: var(--font-sm);
+  }
+
+  > span {
+    min-width: 0;
+  }
 }

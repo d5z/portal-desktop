@@ -3,9 +3,7 @@
 }
 .resultLead {
   max-width: 65ch;
-  margin: 0 0 4px;
-  padding-bottom: var(--space-md);
-  border-bottom: 1px solid var(--work-divider);
+  margin: 0 0 var(--space-sm);
   color: var(--text);
   font-family: var(--work-reading-font);
   font-size: var(--work-reading-size);
@@ -29,7 +27,7 @@
   min-inline-size: 0;
   grid-template-columns: 24px minmax(0, 1fr);
   align-items: start;
-  gap: 12px 10px;
+  gap: 12px 12px;
 
   > :is(.documentTitle, .documentEditor) {
     grid-column: 2;
@@ -45,9 +43,9 @@
 }
 
 .documentHeader :is(.documentTitle, .documentEditor[data-field='title'] > textarea) {
-  font-size: calc(var(--font-ui) + 9px);
+  font-size: var(--font-xl);
   font-weight: 600;
-  line-height: 30px;
+  line-height: 32px;
   overflow-wrap: anywhere;
 }
 
@@ -76,7 +74,7 @@
 
   svg {
     flex: none;
-    margin-block-start: 9px;
+    margin-block-start: 8px;
     color: var(--secondary);
     opacity: 0;
   }
@@ -99,32 +97,36 @@
   min-inline-size: 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 9px;
+  gap: 4px 8px;
   color: var(--secondary);
   font-size: var(--font-sm);
 }
 
 .documentProperties {
   > button {
-    min-block-size: 26px;
-    padding: 3px 6px;
+    min-block-size: 28px;
+    padding: 4px 8px;
     border-color: transparent;
     background: transparent;
     color: var(--secondary);
   }
 
-  > button:first-child {
-    padding-inline-start: 0;
-  }
-
   > button[aria-label='任务状态'] {
-    min-block-size: 26px;
+    min-block-size: 28px;
     padding-block: 2px;
   }
 
   :is(span, time) {
     overflow-wrap: anywhere;
   }
+}
+
+.documentProperties .documentStage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: -6px;
+  color: var(--text);
 }
 
 .documentActions {
@@ -135,19 +137,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 8px;
+  gap: 4px 8px;
   color: var(--secondary);
   font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
 
-:is(.document, .executionSessionHead, .dispatchReceipt, .sessionDirectory) .textAction {
+:global(#work-item-details) .textAction {
   display: inline-flex;
   min-block-size: 28px;
   align-items: center;
   justify-self: start;
-  gap: 5px;
-  padding: 3px 5px;
+  gap: 4px;
+  padding: 4px 4px;
   border-color: transparent;
   background: transparent;
   color: var(--secondary);
@@ -161,7 +163,7 @@
 }
 
 .document > .textAction,
-.documentBody > .textAction {
+.readingActions {
   margin-inline-start: -5px;
 }
 
@@ -223,7 +225,7 @@
 .documentEditor {
   display: grid;
   min-inline-size: 0;
-  gap: 6px;
+  gap: 8px;
 
   &[data-field='title'] > textarea {
     inline-size: calc(100% - var(--work-title-action-space));
@@ -247,7 +249,7 @@
   min-inline-size: 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 
   button {
     font-size: var(--font-sm);
@@ -267,7 +269,7 @@
     min-inline-size: 0;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 6px;
+    gap: 4px 8px;
     color: var(--secondary);
     font-size: var(--font-xs);
     line-height: 18px;
@@ -276,7 +278,7 @@
   select {
     min-inline-size: 0;
     max-inline-size: 100%;
-    min-height: 30px;
+    min-height: 32px;
     font-size: var(--font-sm);
     line-height: 20px;
   }
@@ -284,9 +286,9 @@
 
 .executionActions > button {
   display: inline-flex;
-  min-height: 30px;
+  min-height: 32px;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 @container (max-width: 355px) {
@@ -307,7 +309,7 @@
   gap: 8px;
 
   > svg {
-    margin-block-start: 3px;
+    margin-block-start: 4px;
     align-self: start;
   }
 
@@ -334,12 +336,12 @@
   }
 
   button.textAction {
-    min-block-size: 26px;
+    min-block-size: 28px;
   }
 }
 
 .executionPreview {
-  margin: 5px 0 0;
+  margin: 4px 0 0;
   color: var(--secondary);
   font-size: var(--font-sm);
   line-height: 20px;
@@ -353,7 +355,7 @@
 
   summary {
     inline-size: fit-content;
-    min-block-size: 26px;
+    min-block-size: 28px;
     align-content: center;
     cursor: pointer;
   }
@@ -379,46 +381,57 @@
 }
 
 .taskLayout {
-  display: grid;
-  min-inline-size: 0;
-  grid-template-columns: minmax(0, 720px) 264px;
-  align-items: start;
-  justify-content: center;
-  column-gap: clamp(18px, 4cqi, 48px);
+  box-sizing: border-box;
+  inline-size: min(100%, calc(var(--work-reading-width) + 96px));
+  margin-inline: auto;
+  padding: 32px clamp(24px, round(down, 5cqi, 4px), 48px) 56px;
 }
 
 .taskMain {
   min-inline-size: 0;
 }
 
-.taskProperties {
-  min-inline-size: 0;
-  padding: 0 0 12px 16px;
-  border-inline-start: 1px solid var(--work-divider);
-
-  > h3 {
-    margin: 0 0 8px;
-    color: var(--secondary);
-    font-size: var(--font-sm);
-    font-weight: 600;
-  }
+.descriptionReading[data-collapsed] {
+  max-block-size: 200px;
+  overflow: clip;
+  mask-image: linear-gradient(#000 88%, transparent);
 }
 
-.taskProperties .taskStage {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(64px, 36%) minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  color: var(--secondary);
-  font-size: var(--font-xs);
+.readingActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
 
-  > :is(button, [popover]) {
-    grid-column: 2;
+.taskHistory {
+  min-inline-size: 0;
+
+  > summary {
+    display: flex;
+    min-block-size: 36px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: var(--font-ui);
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    svg {
+      color: var(--secondary);
+    }
   }
 
-  > button {
-    justify-self: start;
+  &[open] > summary > svg {
+    transform: rotate(90deg);
   }
 }
 
@@ -426,15 +439,19 @@
   display: grid;
   min-inline-size: 0;
   gap: 8px;
-  margin-block: 16px 12px;
+  margin-block: 20px;
+
+  > h3 {
+    margin: 0;
+  }
 
   p {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     margin: 0;
     color: var(--secondary);
-    font-size: var(--font-xs);
+    font-size: var(--font-sm);
     overflow-wrap: anywhere;
 
     > svg {
@@ -447,7 +464,13 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  justify-content: space-between;
+  gap: 4px 12px;
+
+  > p {
+    flex: 1;
+    min-inline-size: 0;
+  }
 }
 
 .peekHead {
@@ -464,20 +487,52 @@
   color: var(--secondary);
   font-size: var(--font-xs);
 
-  > span {
+  > nav,
+  > nav button {
     display: flex;
-    min-width: 0;
-    flex: 1;
+    min-inline-size: 0;
     align-items: center;
-    gap: 6px;
-    overflow: hidden;
-    white-space: nowrap;
+    gap: 4px;
+  }
+
+  > nav {
+    flex: 1;
+
+    button {
+      min-block-size: 28px;
+      padding: 4px 4px;
+      border: 0;
+      background: transparent;
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    svg {
+      flex: none;
+    }
+  }
+
+  > button {
+    flex: none;
   }
 }
 
+.peekHead .peekMenu {
+  display: grid;
+  inline-size: 28px;
+  min-block-size: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 [data-peek] .taskLayout {
-  display: block;
-  padding: 18px 16px 24px;
+  padding: 20px 16px 32px;
 }
 
 [data-peek] .documentHeader {
@@ -486,27 +541,4 @@
 
 [data-peek] .documentProperties {
   gap: 4px;
-
-  > button {
-    padding-inline: 6px;
-    border: 1px solid var(--work-divider);
-    border-radius: var(--radius-compact);
-  }
-
-  > button:hover {
-    background: var(--hover);
-  }
-}
-
-@container (max-width: 735px) {
-  .taskLayout {
-    grid-template-columns: minmax(0, 720px);
-    gap: 20px;
-  }
-
-  .taskProperties {
-    padding: 16px 0 0;
-    border-inline: none;
-    border-block-start: 1px solid var(--work-divider);
-  }
 }

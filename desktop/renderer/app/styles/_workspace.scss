@@ -442,6 +442,35 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   overflow: clip;
 }
 
+.workspace-content:has(> #place-panel > [data-things-surface]) {
+  --panel-radius: var(--radius-lg);
+  --panel-border: var(--workspace-panel-border);
+  --things-pane-edge: 1px;
+  --things-pane-border: var(--things-pane-edge) solid var(--panel-border);
+
+  > #chat-view {
+    --resize-gap: calc(var(--panel-gap) + 2 * var(--things-pane-edge));
+
+    border: var(--things-pane-border);
+    outline: none;
+
+    > #chat-frame {
+      border-radius: calc(var(--panel-radius) - var(--things-pane-edge));
+    }
+
+    > .topbar {
+      border-top-left-radius: calc(var(--panel-radius) - var(--things-pane-edge));
+      border-top-right-radius: calc(var(--panel-radius) - var(--things-pane-edge));
+    }
+  }
+
+  > #place-panel {
+    outline: none;
+    border-radius: 0;
+    background: transparent;
+  }
+}
+
 .workspace-content > #chat-view {
   background: var(--workspace-panel);
   position: relative;

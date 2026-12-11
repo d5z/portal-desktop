@@ -37,8 +37,8 @@
   min-height: 36px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--control);
@@ -154,7 +154,7 @@
 
 .runtime {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   font-size: var(--font-sm);
 
@@ -185,7 +185,7 @@
   }
   a {
     display: inline-flex;
-    gap: 6px;
+    gap: 8px;
     align-items: center;
     color: var(--text);
   }

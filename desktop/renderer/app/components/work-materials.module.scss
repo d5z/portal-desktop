@@ -6,7 +6,7 @@
 .projectToggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   font-size: var(--font-ui);
   line-height: 20px;
@@ -24,7 +24,7 @@
 
 .list {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
@@ -36,7 +36,7 @@
   display: flex;
   min-inline-size: 0;
   align-items: center;
-  gap: 6px 12px;
+  gap: 8px 12px;
 }
 
 .row {
@@ -63,15 +63,14 @@
 }
 
 .source,
-.add,
 .back {
   display: inline-flex;
   min-block-size: 28px;
   min-inline-size: 0;
   max-inline-size: 100%;
   align-items: center;
-  gap: 5px;
-  padding: 3px 5px;
+  gap: 4px;
+  padding: 4px 4px;
   border-color: transparent;
   background: transparent;
   color: var(--text);
@@ -150,7 +149,7 @@
 .meta {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 2px 7px;
+  gap: 4px 8px;
   line-height: 18px;
 }
 
@@ -164,6 +163,28 @@
 .project {
   min-inline-size: 0;
   padding-block: 4px;
+
+  .row {
+    padding-inline-end: 8px;
+
+    &:hover { background: var(--hover); }
+    &:has(button:active) { background: var(--pressed); }
+
+    :is(.link, .sourceTask, div > button[data-local-file]):is(:hover, :active) {
+      background: transparent;
+    }
+  }
+
+  .sourceTask {
+    max-inline-size: 44%;
+    min-block-size: 32px;
+
+    &:is(:hover, :focus-visible) {
+      color: var(--text);
+
+      > span { text-decoration: underline; }
+    }
+  }
 }
 
 .projectHead,
@@ -189,7 +210,7 @@
 .projectBody {
   display: grid;
   gap: 12px;
-  padding-block: 6px 10px;
+  padding-block: 8px 12px;
 }
 
 .sectionLabel {
@@ -198,18 +219,18 @@
 
 .delivery {
   display: grid;
-  gap: 3px;
-  padding-block: 3px 6px;
+  gap: 4px;
+  padding-block: 4px 8px;
 }
 
 .deliveryFiles {
   display: grid;
-  gap: 2px;
-  margin-inline-start: 5px;
+  gap: 4px;
+  margin-inline-start: 4px;
 }
 
 .target {
-  margin: 5px 7px;
+  margin: 4px 8px;
   color: var(--secondary);
   font-size: var(--font-xs);
   overflow-wrap: anywhere;
@@ -218,18 +239,18 @@
 .form {
   display: grid;
   gap: 8px;
-  padding: 4px 6px 6px;
+  padding: 4px 8px 8px;
 
   label {
     display: grid;
-    gap: 5px;
+    gap: 4px;
     font-size: var(--font-sm);
   }
 
   input {
     inline-size: 100%;
     min-inline-size: 0;
-    padding: 5px 7px;
+    padding: 4px 8px;
     box-sizing: border-box;
   }
 
@@ -247,5 +268,5 @@
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 }

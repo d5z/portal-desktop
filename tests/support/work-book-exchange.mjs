@@ -87,10 +87,14 @@ export async function runBookExchange({
     const sidebar = page.getByRole('navigation', { name: '事项视图', exact: true });
     if (!await sidebar.isVisible()) await page.getByRole('button', { name: '展开事项侧栏', exact: true }).click();
     await sidebar.getByRole('button', { name: '目标', exact: true }).click();
-    await board.getByRole('combobox', { name: '筛选目标状态', exact: true }).selectOption('all');
+    await page.getByRole('group', { name: '目标视图工具栏', exact: true }).getByRole('button', { name: '筛选目标状态', exact: true }).click();
+    await page.getByRole('listbox', { name: '筛选目标状态', exact: true }).getByRole('option', { name: '全部状态', exact: true }).click();
     await board.getByRole('region', { name: '目标列表' }).getByRole('button', { name: goal.title, exact: true }).click();
     await board.getByRole('heading', { name: goal.title, exact: true }).waitFor();
-    await board.getByRole('heading', { name: /^项目进展/ }).waitFor();
+    const related = board.getByRole('region', { name: '关联项目', exact: true });
+    const expand = related.getByRole('button', { name: /^展开 / }).first();
+    await expand.waitFor();
+    if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
   };
   const events = [];
   const checkpoint = async (message, states) => {
@@ -133,15 +137,22 @@ export async function runBookExchange({
   assert.deepEqual(goal.chatSource, {sceneId:'scene-main',seq:3});
   assert.deepEqual(sign.chatSource,goal.chatSource);
   const dock = chat.getByRole('complementary', { name:'正在跟进的任务' });
-  const toggle = dock.getByRole('button', { name:'任务进度，' + goal.title + '，待你答复' });
+  const toggle = dock.getByRole('button', { name:'任务进度，1 项需要你' });
   await toggle.click();
   const progressPanel = dock.getByRole('dialog', { name:'任务进度详情' });
-  const completion = progressPanel.getByRole('progressbar', { name:'0 / 4 项已完成', exact:true });
-  assert.deepEqual(await completion.evaluate(bar => [bar.value, bar.max]), [0, 4]);
+  await progressPanel.getByText('0/4 已完成', { exact:true }).waitFor();
   for (const item of [sign, book, poster, handoff])
     await progressPanel.getByRole('button', {name:'在事项中打开「' + item.title + '」', exact:true}).waitFor();
   await progressPanel.screenshot({path:path.join(folder,'聊天四项任务进度.png')});
+  await progressPanel.locator('summary[aria-label="更多操作"]').click();
+  await progressPanel.getByRole('button', {name:'补充目标', exact:true}).click();
+  const goalPreview = chat.getByRole('dialog', {name:'目标小窗', exact:true});
+  await goalPreview.getByLabel('给 Being 的补充').waitFor();
+  await goalPreview.getByRole('button', {name:'关闭目标小窗'}).click();
   await toggle.click();
+  await progressPanel.getByRole('button', {name:'在 Things 中打开'}).click();
+  await page.waitForFunction(id => window.workApp.workLocation.page === 'goals' && window.workApp.workLocation.id === id, goal.id);
+  await board.getByRole('button', { name: '历史与高级操作', exact: true }).click();
   await board.getByRole('button',{name:'查看原消息'}).click();
   await chat.locator('.index-target[data-history-seq="3"]').waitFor();
   await chat.locator('[data-work-task="'+sign.id+'"]').last().click();
@@ -168,6 +179,23 @@ export async function runBookExchange({
     return '签到已恢复，海报已取消。';
   });
   await checkpoint(transcript.at(-1).message, ['in_progress', 'in_progress', 'cancelled', 'todo']);
+  const concurrentQuestion = await callWork('ask', { item_id: book.id, prompt: '现场指南需要标注无障碍入口吗？', options: ['需要'] });
+  await page.evaluate(id => {
+    const work = window.workApp.work;
+    work.select(id);
+    return work.refresh();
+  }, book.id);
+  const runningDetail = page.getByRole('region', { name: '任务详情', exact: true });
+  const runningQuestion = runningDetail.getByRole('region', { name: '需要你处理', exact: true })
+    .getByRole('region', { name: '现场指南需要标注无障碍入口吗？', exact: true });
+  await runningQuestion.getByRole('button', { name: '需要', exact: true }).click();
+  await runningDetail.getByRole('region', { name: '进展', exact: true }).getByRole('button', { name: '查看执行', exact: true }).waitFor();
+  await page.screenshot({ path: path.join(folder, '任务详情-执行中待答复.png'), animations: 'disabled' });
+  await runningQuestion.getByRole('button', { name: '提交答复', exact: true }).click();
+  await runningQuestion.waitFor({ state: 'hidden' });
+  assert.equal((await current(book)).questions.find(question => question.id === concurrentQuestion.id).answer, '需要');
+  assert.equal((await current(book)).stage, 'in_progress');
+  await showGoal();
   const sheet =
     '# 旧书交换会签到\n\n周六 10:00–16:00，在社区中心一楼入口办理。\n\n1. 向志愿者出示要交换的旧书。\n2. 登记本次带书数量，领取换书签。\n3. 按现场指南前往换书区。\n';
   const checkinFile = path.join(projectDirectory, '签到说明.md');
@@ -183,6 +211,48 @@ export async function runBookExchange({
     return '首版已交付，请核对签到和换书地点。';
   });
   await checkpoint('先看看第一版。', ['review', 'review', 'cancelled', 'todo']);
+  if (verifyDeliveryLink) {
+    const prompts = ['指南需要附上场馆电话吗？', '要给儿童区加上单独的指引吗？'];
+    for (const prompt of prompts) await callWork('ask', { item_id: book.id, prompt });
+    await page.evaluate(() => window.workApp.work.openPanel('attention'));
+    const inbox = page.getByRole('region', { name: '待我处理的任务', exact: true });
+    const entry = inbox.locator('[data-work-item="' + book.id + '"]');
+    const detail = inbox.getByRole('region', { name: '待处理详情', exact: true });
+    const review = detail.getByRole('region', { name: '待审核', exact: true });
+    await entry.click();
+    assert.equal(await entry.count(), 1);
+    await entry.getByText('待答复', { exact: true }).waitFor();
+    await entry.getByText('待审核', { exact: true }).waitFor();
+    await review.getByText('交付 v1', { exact: true }).waitFor();
+    const answer = prompt => detail.getByRole('region', { name: prompt, exact: true });
+    await answer(prompts[0]).getByRole('textbox').waitFor();
+    await answer(prompts[1]).getByRole('textbox').waitFor();
+    const split = page.locator('#toggle-split-chat');
+    if (await split.getAttribute('aria-expanded') === 'true') await split.click();
+    await page.screenshot({ path: path.join(folder, '收件箱-多问题与审核.png'), animations: 'disabled' });
+    await inbox.getByRole('radio', { name: '待审核', exact: true }).click();
+    await entry.click();
+    await review.getByRole('button', { name: '查看交付', exact: true }).click();
+    const delivery = page.getByRole('region', { name: '任务详情', exact: true }).getByRole('region', { name: '成果', exact: true });
+    await delivery.getByText('交付 v1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+    await entry.waitFor();
+    assert.equal(await entry.getAttribute('aria-current'), 'true');
+    await answer(prompts[0]).getByRole('textbox').fill('请附上场馆电话。');
+    await answer(prompts[0]).getByRole('button', { name: '提交答复' }).click();
+    await answer(prompts[0]).waitFor({ state: 'hidden' });
+    assert.equal(await entry.getAttribute('aria-current'), 'true');
+    const nextAnswer = answer(prompts[1]).getByRole('textbox');
+    assert(await nextAnswer.evaluate(input => document.activeElement === input));
+    await nextAnswer.fill('请补充儿童区指引。');
+    await answer(prompts[1]).getByRole('button', { name: '提交答复' }).click();
+    await answer(prompts[1]).waitFor({ state: 'hidden' });
+    assert.equal(await entry.getAttribute('aria-current'), 'true');
+    await review.getByRole('button', { name: '查看交付', exact: true }).waitFor();
+    if (await split.getAttribute('aria-expanded') !== 'true') await split.click();
+    await showGoal();
+    console.log('PASS 同一事项并列展示多条问题及待审核，逐项处理保持选中与焦点');
+  }
   const signed = (await current(sign)).executions.at(-1);
   assert.equal(signed.executor, 'codex');
   assert.equal((await current(book)).executions.at(-1).executor, 'internal');
@@ -218,8 +288,10 @@ export async function runBookExchange({
   const reviewDetail = page.getByRole('region',{name:'任务详情',exact:true});
   const checks = reviewDetail.getByRole('region',{name:'分项验收',exact:true});
   const checksToggle = checks.getByRole('button',{name:/^分项验收/});
-  assert.equal(await checksToggle.getAttribute('aria-expanded'),'false');
-  await checksToggle.click();
+  assert.equal(await checksToggle.getAttribute('aria-expanded'),'true');
+  await reviewDetail.getByRole('region', {name:'需要你处理', exact:true}).getByRole('button', {name:'查看交付', exact:true}).waitFor();
+  await reviewDetail.getByRole('region', {name:'成果', exact:true}).locator('[data-current-delivery] ul li').first().waitFor();
+  await page.screenshot({path:path.join(folder,'任务详情-待审核.png'), animations:'disabled'});
   const offlineCheck=checks.getByRole('listitem').filter({hasText:'断网也能打开'});
   const locationCheck=checks.getByRole('listitem').filter({hasText:'时间和地点在手机首屏'});
   await offlineCheck.getByRole('button',{name:'记录结论'}).click();
@@ -230,20 +302,20 @@ export async function runBookExchange({
   await locationCheck.getByRole('button',{name:'记录结论'}).click();
   await checks.getByLabel('核对结论').selectOption('fail');
   await checks.getByLabel('核对依据').fill('390px 手机首屏地点仍是一楼，需要改为二楼阅览室。');
-  const panel = page.getByRole('region', {name:'工作任务', exact:true});
+  const panel = reviewDetail;
   const form = checks.locator('form');
   await page.setViewportSize({width:1840, height:1000});
   const title = await page.locator('#view-title').textContent();
   assert.equal(title, book.title);
   const requirements = reviewDetail.getByRole('region', {name:'任务要求', exact:true});
   await requirements.getByRole('region', {name:'验收条件', exact:true}).getByText('断网也能打开', {exact:true}).waitFor();
-  await page.getByRole('button', {name:'更多事项操作', exact:true}).click();
-  await page.getByRole('dialog', {name:'更多事项操作', exact:true}).getByRole('button', {name:'高级执行设置', exact:true}).click();
-  const routing = reviewDetail.getByRole('region', {name:'高级执行设置', exact:true});
-  const routingToggle = routing.getByRole('button', {name:'高级执行设置', exact:true});
+  await page.getByRole('button', {name:'任务操作', exact:true}).click();
+  await page.getByRole('menu', {name:'任务操作', exact:true}).getByRole('menuitem', {name:'高级执行设置', exact:true}).click();
+  const routing = reviewDetail.getByRole('region', {name:'执行设置与编排', exact:true});
+  const routingToggle = routing.getByRole('button', {name:'执行设置与编排', exact:true});
   assert.equal(await routingToggle.getAttribute('aria-expanded'),'true');
   await routing.getByRole('button', {name:'配置执行器与环境', exact:true}).waitFor();
-  const headings = await Promise.all(['交付与验收', '现行要求', '高级执行设置'].map(name =>
+  const headings = await Promise.all(['成果', '现行要求', '执行设置与编排'].map(name =>
     reviewDetail.getByRole('heading', { name: new RegExp('^' + name) }).boundingBox()));
   assert(headings.every(box => box && Math.abs(box.x - headings[0].x) <= 10));
   await routingToggle.click();
@@ -280,8 +352,8 @@ export async function runBookExchange({
   });
   const composer = page.getByRole('textbox', {name: '继续与子智能体对话', exact: true});
   assert.equal(await composer.count(), 0);
-  await page.getByRole('button', {name: '更多事项操作', exact: true}).click();
-  await page.getByRole('button', {name: '打开执行对话', exact: true}).click();
+  await page.getByRole('button', {name: '任务操作', exact: true}).click();
+  await page.getByRole('menu', {name: '任务操作', exact: true}).getByRole('menuitem', {name: '打开执行对话', exact: true}).click();
   const note = '请保留一楼签到的说明。';
   await composer.fill(note);
   const backToTask = page.getByRole('button', {name: '返回任务详情', exact: true});
@@ -358,13 +430,16 @@ export async function runBookExchange({
     await progressPanel.locator('[data-task-id="' + book.id + '"]').getByRole('button', { name: '审核交付' }).click();
     const peek = chat.getByRole('dialog', { name: '任务小窗' });
     await peek.getByRole('button', { name: '打开交付与验收' }).click();
-    await reviewDetail.getByRole('region', { name: '交付与验收' }).locator('strong').filter({ hasText: /^交付 v2$/ }).waitFor();
+    await reviewDetail.getByRole('region', { name: '成果', exact: true }).locator('strong').filter({ hasText: /^交付 v2$/ }).waitFor();
     assert.equal(await page.evaluate(() => window.workApp.work.deliveryResultId), after.executions.at(-1).resultId);
     await page.screenshot({ path: path.join(folder, '聊天进入第二版验收.png'), animations: 'disabled' });
     console.log('PASS 主对话预览打开同一个 v2 交付记录');
   } else {
     await guideInReview.locator('[data-work-item="' + book.id + '"]').click();
   }
+  const activityHistory = reviewDetail.locator('details[data-task-history]');
+  assert.equal(await activityHistory.getAttribute('open'), null);
+  await activityHistory.locator(':scope > summary').click();
   const history = reviewDetail.locator('details:has(> summary:has-text("往次运行结果"))');
   await history.locator('summary').first().click();
   const prior = history.getByRole('region', {name:'分项验收', exact:true});
@@ -372,8 +447,8 @@ export async function runBookExchange({
   await prior.getByText('390px 手机首屏地点仍是一楼，需要改为二楼阅览室。').waitFor();
   assert.equal(await prior.getByRole('button').count(), 1, '历史验收只能展开查看');
   await history.locator('summary').first().click();
-  assert.equal(await checksToggle.getAttribute('aria-expanded'),'false');
-  await checksToggle.click();
+  await activityHistory.locator(':scope > summary').click();
+  assert.equal(await checksToggle.getAttribute('aria-expanded'),'true');
   await locationCheck.getByRole('button',{name:'记录结论'}).click();
   await checks.getByLabel('核对结论').selectOption('pass');
   await checks.getByLabel('核对依据').fill('已在 390px 手机首屏核对二楼阅览室。');
@@ -393,6 +468,30 @@ export async function runBookExchange({
   Object.assign(failed, { status: 'failed', error: '缺少交接地点', endedAt: Date.now() });
   await checkpoint('交接清单执行遇到阻塞。', ['done', 'done', 'cancelled', 'blocked']);
   await cardStage('blocked').waitFor();
+  await page.evaluate(id => window.workApp.work.select(id), handoff.id);
+  await reviewDetail.getByRole('region', { name: '需要你处理', exact: true }).getByText('缺少交接地点', { exact: true }).waitFor();
+  assert.equal(await reviewDetail.getByRole('region', { name: '成果', exact: true }).count(), 0);
+  await page.screenshot({ path: path.join(folder, '任务详情-执行阻塞.png'), animations: 'disabled' });
+  if (verifyDeliveryLink) {
+    const prompt = '交接点能安排在楼梯旁吗？';
+    const blockedQuestion = await callWork('ask', { item_id: handoff.id, prompt });
+    await page.evaluate(() => window.workApp.work.openPanel('attention'));
+    const inbox = page.getByRole('region', { name: '待我处理的任务', exact: true });
+    await inbox.getByRole('radio', { name: '已阻塞', exact: true }).click();
+    const entry = inbox.locator('[data-work-item="' + handoff.id + '"]');
+    await entry.click();
+    await entry.getByText('缺少交接地点', { exact: true }).waitFor();
+    const detail = inbox.getByRole('region', { name: '待处理详情', exact: true });
+    const blocked = detail.getByRole('region', { name: '已阻塞', exact: true });
+    await blocked.getByText('缺少交接地点', { exact: true }).waitFor();
+    await detail.getByRole('region', { name: prompt, exact: true }).getByRole('textbox').waitFor();
+    await page.screenshot({ path: path.join(folder, '收件箱-阻塞与待答复.png'), animations: 'disabled' });
+    await blocked.getByRole('button', { name: '处理阻塞', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.workApp.work.blockerItemId), handoff.id);
+    await page.evaluate(() => { window.workApp.work.blockerItemId = ''; });
+    await callWork('answer', { item_id: handoff.id, id: blockedQuestion.id, action: 'answer', answer: '请改在一楼入口。' });
+  }
+  await showGoal();
   const retryId = 'sub_book_handoff_retry';
   await say('在一楼入口交接，请恢复清单任务。', async () => {
     tasks.push({ ...failed, id: retryId, parentTaskId: failed.id, status: 'running', createdAt: Date.now(), endedAt: undefined, error: undefined });
@@ -413,8 +512,11 @@ export async function runBookExchange({
   const priorHandoff = await current(handoff);
   const historicalQuestion = await callWork('ask', { item_id: handoff.id, prompt: '是否还有备注？' });
   assert((await callWork('attention')).some(row => row.id === handoff.id));
-  const layout = board.getByRole('radiogroup', { name: '任务展示方式' });
-  await layout.getByRole('radio', { name: '看板' }).click();
+  const setGoalTaskLayout = async name => {
+    await board.getByRole('button', { name: '显示目标任务', exact: true }).click();
+    await board.getByRole('dialog', { name: '显示目标任务', exact: true }).getByRole('radio', { name, exact: true }).click();
+  };
+  await setGoalTaskLayout('看板');
   const taskBoard = board.getByRole('region', { name: '任务看板' });
   const rejectDrop = async board => {
     const handle = board.locator('[data-board-lane="review"] li').filter({
@@ -439,7 +541,7 @@ export async function runBookExchange({
     } finally { await transfer.dispose(); }
   };
   await rejectDrop(taskBoard);
-  await layout.getByRole('radio', { name: '列表' }).click();
+  await setGoalTaskLayout('列表');
   await page.evaluate(id => {
     const work = window.workApp.work;
     work.selectProject(id);
@@ -452,7 +554,9 @@ export async function runBookExchange({
   await page.screenshot({ path: path.join(folder, '拖到完成被拦截.png'), animations: 'disabled' });
   await collection.locator('[data-work-item="' + handoff.id + '"]').click();
   await reviewDetail.getByRole('button', { name: '验收 v1', exact: true }).click();
-  await reviewDetail.getByText('已验收 v1', {exact:true}).waitFor();
+  await reviewDetail.locator('[data-current-delivery]').getByText('已验收', { exact: true }).waitFor();
+  await reviewDetail.locator('[data-current-delivery]').getByText('交付 v1', { exact: true }).waitFor();
+  assert.equal(await reviewDetail.getByRole('region', { name: '需要你处理', exact: true }).count(), 0);
   const closedHandoff = await current(handoff);
   assert.equal(closedHandoff.questions.find(row => row.id === historicalQuestion.id).status, 'open');
   assert.deepEqual(closedHandoff.runIds, handoffRuns);
@@ -472,9 +576,10 @@ export async function runBookExchange({
   await showGoal();
   await checkpoint('交接也验收了，结项。', ['done', 'done', 'cancelled', 'done']);
   const goalOverview = board.getByRole('region', { name: '目标总览' });
-  await goalOverview.getByText('已完成', { exact: true }).waitFor();
-  assert.equal(await goalOverview.getByRole('progressbar').getAttribute('aria-valuetext'), '3 / 3 项已完成 · 1 项已取消');
-  assert.deepEqual(await goalOverview.getByRole('progressbar').evaluate(node => [
+  await goalOverview.getByRole('img', { name: '已完成', exact: true }).waitFor();
+  const goalProgress = board.getByRole('group', { name: '任务进度', exact: true }).getByRole('progressbar');
+  assert.equal(await goalProgress.getAttribute('aria-valuetext'), '3 / 3 项已完成 · 1 项已取消');
+  assert.deepEqual(await goalProgress.evaluate(node => [
     Number(node.getAttribute('aria-valuenow')), Number(node.getAttribute('aria-valuemax')),
   ]), [3, 3]);
   const closed = await callWork('goal ' + goal.id);
@@ -489,6 +594,19 @@ export async function runBookExchange({
     [sign.title]: 1, [book.title]: 2, [poster.title]: null, [handoff.title]: 1,
   });
   assert.equal((await current(poster)).executions?.length ?? 0, 0);
+  await board.getByRole('region', { name: '关联项目', exact: true }).getByRole('button', { name: closed.projects[0].name, exact: true }).click();
+  const projectTabs = page.getByRole('tablist', { name: '项目视图', exact: true });
+  await projectTabs.getByRole('tab', { name: '任务', exact: true, selected: true }).waitFor();
+  await projectTabs.getByRole('tab', { name: '概览', exact: true }).click();
+  const projectOverview = page.getByRole('region', { name: '项目概览', exact: true });
+  const overviewResults = projectOverview.getByRole('region', { name: '资料与成果', exact: true });
+  const handoffResult = overviewResults.getByRole('listitem').filter({ hasText: '志愿者交接清单.md' });
+  await handoffResult.getByText('志愿者交接清单.md', { exact: true }).waitFor();
+  assert.equal(await overviewResults.getByText('现场指南.html', { exact: true }).count(), 1);
+  assert.equal(await projectOverview.getByRole('region', { name: '当前工作', exact: true }).count(), 0);
+  await page.screenshot({ path: path.join(folder, 'project-overview-results.png'), animations: 'disabled' });
+  await handoffResult.getByRole('button', { name: '查看交付', exact: true }).click();
+  await reviewDetail.locator('[data-current-delivery]').getByText('已验收', { exact: true }).waitFor();
   await copyFile(v2, path.join(folder, '现场指南.html'));
   await copyFile(signArchive, path.join(folder, '签到说明.md'));
   await copyFile(handoffFile, path.join(folder, '志愿者交接清单.md'));

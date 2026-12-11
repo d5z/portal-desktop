@@ -16,17 +16,19 @@
   }
 }
 
-.subtasks :is(.add, .toggle) {
+.subtasks .toggle {
   display: inline-flex;
   min-block-size: 28px;
   min-inline-size: 28px;
   align-items: center;
   justify-content: flex-start;
-  gap: 5px;
-  padding: 0 4px;
+  gap: 4px;
+  padding: 0;
+  padding-inline-end: 4px;
   border-color: transparent;
   background: transparent;
-  color: var(--secondary);
+  color: var(--text);
+  font: inherit;
 
   &:is(:hover, :focus-visible) {
     background: var(--hover);
@@ -38,35 +40,8 @@
   }
 }
 
-.subtasks .add[aria-expanded='true'] {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.subtasks .toggle {
-  padding-inline-start: 0;
-  color: var(--text);
-  font: inherit;
-}
-
-.subtasks > .add {
-  min-block-size: 30px;
-  gap: 8px;
-  padding-inline: 0;
-  border: 0;
-}
-
-.heading .add {
-  width: 26px;
-  min-block-size: 26px;
-  min-inline-size: 26px;
-  justify-content: center;
-  margin-inline-start: auto;
-  padding: 0;
-}
-
 .list {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 
@@ -76,38 +51,12 @@
 }
 
 .subtasks[data-nested] .list {
-  padding-inline-start: 14px;
-}
-
-.subtasks .create {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 5px;
-  > input {
-    block-size: 30px;
-    padding-inline-start: 21px;
-    border-radius: var(--radius-compact);
-  }
-
-  button {
-    min-block-size: 28px;
-    padding-inline: 8px;
-  }
-
-  > p {
-    grid-column: 1 / -1;
-    margin-block-start: 1px;
-  }
-}
-
-.list + .create {
-  margin-block-start: 6px;
+  padding-inline-start: 16px;
 }
 
 .scope,
 .error {
-  margin: 4px 6px;
+  margin: 4px 8px;
   color: var(--secondary);
   font-size: var(--font-xs);
   line-height: 1.5;
@@ -124,8 +73,8 @@
   dl {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 6px 10px;
-    margin: 4px 4px 10px;
+    gap: 8px 12px;
+    margin: 4px 4px 12px;
     font-size: var(--font-sm);
     line-height: 1.5;
   }
@@ -143,7 +92,7 @@
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 
   button {
     min-block-size: 28px;

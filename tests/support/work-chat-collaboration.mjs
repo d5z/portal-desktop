@@ -2,6 +2,162 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+export async function runWorkProgressDock({ page }) {
+  await page.setViewportSize({ width: 1040, height: 760 });
+  const frame = page.locator('#chat-frame');
+  const chat = page.frameLocator('#chat-frame');
+  const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
+  const toggle = dock.getByRole('button', { name: /^任务进度，/ });
+  const panel = dock.getByRole('dialog', { name: '任务进度详情' });
+  const close = panel.getByRole('button', { name: '关闭浮窗', exact: true });
+  const attention = panel.getByRole('region', { name: '需要你处理', exact: true });
+  const ordinary = panel.getByRole('region', { name: '任务', exact: true });
+  const output = path.resolve('test-results/work-run-dock');
+  await mkdir(output, { recursive: true });
+  const shot = name => page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
+  const summary = name => dock.getByRole('button', { name: '任务进度，' + name, exact: true }).waitFor();
+  const ids = section => section.locator('article[data-task-id]').evaluateAll(rows => rows.map(row => row.dataset.taskId));
+  const at = Date.now();
+  const task = (id, title, stage, props) => ({ id: 'work_dock_' + id, title, stage, createdAt: at, ...props });
+  const delivery = { id: 'result_dock', at, status: 'done', summary: '已交付', files: [] };
+  const done = task('done', '竞品研究', 'done', { result: delivery });
+  const todo = task('todo', '更新需求文档', 'todo', { dispatch: 'pending' });
+  const running = task('running', '整理用户研究', 'in_progress',
+    { execution: { runId: 'run_dock', taskId: 'sub_dock_linked', status: 'running', reviewing: false } });
+  const question = task('question', '确认用户访谈范围', 'todo',
+    { questions: [{ id: 'question_dock', prompt: '这轮也邀请新用户吗？', options: ['邀请', '下次再邀请'], status: 'open' }] });
+  const review = task('review', '确认产品设计方案', 'review', { result: delivery });
+  const blocked = task('blocked', '确认归档权限', 'blocked', { decision: '等待项目负责人开通权限' });
+  const failed = task('failed', '整理访谈录音', 'in_progress', {
+    execution: { runId: 'run_dock_failed', status: 'failed', reviewing: false },
+    result: { ...delivery, status: 'failed', summary: '暂时无法读取访谈录音' },
+  });
+  const cancelled = task('cancelled', '备用访谈方案', 'cancelled', { result: delivery });
+  const session = { id: 'sub_dock_independent', sceneId: 'scene-main', brief: '检查访谈附件', status: 'running', createdAt: at };
+  const linked = { ...session, id: running.execution.taskId, brief: '整理用户研究的执行记录' };
+  const publish = async (targets, tasks = [], records = []) => {
+    await frame.evaluate((iframe, { tasks, progress }) => {
+      const url = new URL(iframe.src);
+      const revision = url.searchParams.get('revision');
+      iframe.contentWindow.postMessage({ type: 'beings:work-splits', revision, sceneId: 'scene-main', progress }, 'beings://chat');
+      iframe.contentWindow.postMessage({ type: 'beings:scene-tasks', revision, endpoint: url.searchParams.get('history_scope'), subagentReady: true, tasks }, 'beings://chat');
+    }, { tasks, progress: { records, targets } });
+    await chat.locator('#messages').evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+
+  await chat.locator('#input').waitFor();
+  await page.evaluate(() => window.workApp.closePlace());
+  await dock.waitFor({ state: 'hidden' });
+  await publish([todo]);
+  await summary('1 项待办');
+  await shot('01-single-collapsed');
+  await toggle.click();
+  await ordinary.getByText(todo.title, { exact: true }).waitFor();
+  assert.equal(await attention.count(), 0);
+  assert.equal(await panel.getByText(/已完成/).count(), 0);
+  assert.equal(await panel.getByRole('progressbar').count(), 0);
+  await close.click();
+  await panel.waitFor({ state: 'hidden' });
+  assert(await toggle.evaluate(el => el === document.activeElement));
+  await toggle.click();
+  await ordinary.getByText(todo.title, { exact: true }).waitFor();
+
+  const parallel = [running, ...['核对访谈提纲', '整理竞争产品资料'].map((title, index) =>
+    task('running_' + index, title, 'in_progress', { execution: { runId: 'run_dock_' + index, status: 'running', reviewing: false } }))];
+  await publish([todo, ...parallel, done]);
+  await summary('3 项进行中');
+  assert.deepEqual(await ids(ordinary), [...parallel, todo, done].map(item => item.id));
+  await panel.getByText('1/5 已完成', { exact: true }).waitFor();
+
+  await publish([done, todo, question, review, blocked, failed, cancelled, running], [session, linked]);
+  await summary('4 项需要你');
+  await attention.getByRole('heading', { name: '需要你 · 4' }).waitFor();
+  assert.deepEqual(await ids(attention), [question, review, blocked, failed].map(item => item.id));
+  assert.deepEqual(await ids(ordinary), [running, todo, done, cancelled].map(item => item.id));
+  for (const label of ['待答复', '待审核', '已阻塞', '执行失败', question.questions[0].prompt, blocked.decision, failed.result.summary])
+    await attention.getByText(label, { exact: true }).waitFor();
+  for (const label of ['答复问题', '审核交付'])
+    await attention.getByRole('button', { name: label, exact: true }).waitFor();
+  await ordinary.getByRole('button', { name: '查看交付', exact: true }).waitFor();
+  await ordinary.getByText('已取消', { exact: true }).waitFor();
+  await ordinary.getByRole('button', { name: session.brief, exact: true }).waitFor();
+  assert.equal(await panel.getByText(linked.brief, { exact: true }).count(), 0);
+  await panel.getByText('1/7 已完成', { exact: true }).waitFor();
+  await panel.getByRole('button', { name: '在 Things 中打开' }).waitFor();
+  await shot('02-attention-light');
+
+  async function setTheme(theme) {
+    await page.evaluate(value => window.workApp.setTheme(value), theme);
+    await chat.locator('html[data-theme="' + theme + '"]').waitFor({ state: 'attached' });
+  }
+  await setTheme('dark');
+  await shot('03-attention-dark');
+  await setTheme('light');
+  const otherDone = task('done_notes', '会议纪要', 'done', { result: delivery });
+  await publish([done, running, question, otherDone, todo]);
+  await panel.getByText('2/5 已完成', { exact: true }).waitFor();
+  await panel.screenshot({ path: path.join(output, '06-progress-detail.png'), animations: 'disabled' });
+  await close.click();
+
+  const longTitle = '对话中的执行会话标题应在一行内显示，并保留右侧执行状态。'.repeat(6);
+  const longSession = { ...session, brief: longTitle };
+  await publish([], [longSession]);
+  await summary('会话进行中');
+  await toggle.click();
+  const sessionButton = ordinary.getByRole('button', { name: longTitle, exact: true });
+  await sessionButton.waitFor();
+  assert.equal(await sessionButton.getAttribute('title'), longTitle);
+  assert.equal(await panel.getByText(/已完成/).count(), 0);
+  assert.equal(await panel.locator('article[data-session] svg').count(), 1);
+  await sessionButton.click();
+  await page.waitForFunction(id => window.workApp.workLocation.page === 'sessions' && window.workApp.workLocation.id === id, session.id);
+  await page.evaluate(() => window.workApp.closePlace());
+  await publish([done], [{ ...session, status: 'unknown' }]);
+  await summary('1 项已完成');
+  await publish([done, cancelled], [{ ...session, status: 'failed' }]);
+  await dock.waitFor({ state: 'hidden' });
+
+  const many = Array.from({ length: 18 }, (_, index) => task('long_' + index, '任务 ' + (index + 1) + ' · ' + longTitle, 'todo', { dispatch: 'pending' }));
+  await publish(many);
+  await summary('18 项待办');
+  const originalWidth = await frame.evaluate(el => el.style.width);
+  await frame.evaluate(el => { el.style.width = '320px'; });
+  await toggle.click();
+  await panel.getByText('0/18 已完成', { exact: true }).waitFor();
+  assert(await panel.evaluate(el => {
+    const { left, right, height } = el.getBoundingClientRect();
+    const scroll = el.querySelector('section').parentElement;
+    const title = el.querySelector('article button span');
+    return innerWidth === 320 && left >= 0 && right <= innerWidth && height <= 385 &&
+      scroll.scrollHeight > scroll.clientHeight && title.scrollWidth > title.clientWidth && title.clientHeight <= 18;
+  }));
+  await shot('04-narrow-long-list');
+  const last = ordinary.getByRole('button', { name: '在事项中打开「' + many.at(-1).title + '」', exact: true });
+  await last.scrollIntoViewIfNeeded();
+  assert(await last.evaluate(button => button.closest('section').parentElement.scrollTop > 0));
+  await frame.evaluate((el, width) => { el.style.width = width; }, originalWidth);
+  await panel.locator('summary[aria-label="更多操作"]').click();
+  await panel.getByRole('button', { name: '继续讨论', exact: true }).waitFor();
+  await panel.getByRole('button', { name: '隐藏本次进度', exact: true }).click();
+  await dock.waitFor({ state: 'hidden' });
+  await page.reload();
+  await chat.locator('#input').waitFor();
+  await publish(many);
+  assert.equal(await dock.count(), 0);
+  await publish([todo]);
+  await summary('1 项待办');
+
+  const round = { id: 'progress-dock-round', at, title: '本轮验收', body: '', targets: [review] };
+  await publish([review], [], [round]);
+  await summary('1 项需要你');
+  await toggle.click();
+  await panel.getByRole('button', { name: '审核交付', exact: true }).waitFor();
+  await publish([{ ...review, stage: 'done' }], [], [round]);
+  await dock.waitFor({ state: 'hidden' });
+  await shot('05-finished');
+  console.log('PASS Electron dock summaries, attention, ordering, completion, sessions, light/dark, narrow overflow, close, hide and recovery');
+}
+
 export async function runWorkChatCollaboration({ app, page, bookModel, callWork, tasks, details, received }) {
   const folder = path.resolve('test-results/chat-collaboration');
   await mkdir(folder, { recursive: true });
@@ -136,6 +292,7 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await progress.waitFor({ state: 'hidden' });
   assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
   await toggle.click();
+  await progress.locator('summary[aria-label="更多操作"]').click();
   await progress.getByRole('button', { name: '继续讨论', exact: true }).click();
   await progress.waitFor({ state: 'hidden' });
   assert.equal(await input.locator('[data-work-mention]').count(), 1);
@@ -255,21 +412,14 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   }
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await toggle.click();
-  const others = progress.getByRole('region', { name: '其他任务' });
-  const more = others.getByRole('button', { name: '其余 1 项任务' });
-  await more.waitFor();
-  assert.equal(await others.locator('article').count(), 3);
-  await shot('12-dock-collapsed');
-  await more.click();
+  const others = progress.getByRole('region', { name: '任务', exact: true });
+  const finalItem = extra.at(-1);
+  await others.locator('article[data-task-id="' + finalItem.id + '"]').waitFor();
   assert.equal(await others.locator('article').count(), 4);
-  await shot('13-dock-expanded');
-  await others.getByRole('button', { name: '收起', exact: true }).click();
+  await shot('12-dock-running-list');
+  await callWork('ask', { item_id: finalItem.id, prompt: '需要原始版本还是修订版？' });
+  await waiting.locator('article[data-task-id="' + finalItem.id + '"]').getByRole('button', { name: '答复问题' }).waitFor();
   assert.equal(await others.locator('article').count(), 3);
-  const visible = await others.locator('article').evaluateAll(rows => rows.map(row => row.dataset.taskId));
-  const hidden = extra.find(task => !visible.includes(task.id));
-  assert(hidden);
-  await callWork('ask', { item_id: hidden.id, prompt: '需要原始版本还是修订版？' });
-  await waiting.locator('article[data-task-id="' + hidden.id + '"]').getByRole('button', { name: '答复问题' }).waitFor();
-  assert(await more.isHidden());
-  console.log('PASS 普通任务折叠、展开和收起，待处理项始终可见');
+  assert(await waiting.evaluate(section => section.nextElementSibling?.getAttribute('aria-label') === '任务'));
+  console.log('PASS 运行任务保留在同一列表，新增待答复置于列表顶部');
 }

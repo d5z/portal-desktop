@@ -1,4 +1,3 @@
-import * as Collapsible from '@radix-ui/react-collapsible';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { SceneTask } from '../../../shared/types';
 import { workStages, type WorkItem } from '../../../shared/work';
@@ -92,7 +91,6 @@ export function WorkTaskActivity({ item, sessions, work }: { item: WorkItem; ses
   const [page, setPage] = useState(1);
   const note = work.taskTextDrafts.get(item.id)?.note ?? '';
   const events = taskActivity(item, sessions, work);
-  const open = work.disclosure('task-activity').open ?? events.length > 1;
   const groups = new Map<number, ActivityEvent[]>();
   for (const event of events.slice(0, page * pageSize)) {
     const key = dayKey(event.at);
@@ -168,50 +166,44 @@ export function WorkTaskActivity({ item, sessions, work }: { item: WorkItem; ses
     });
   }
 
-  return <Collapsible.Root asChild open={open} onOpenChange={value => work.setTaskDetailSection('task-activity', value)}>
-    <section className={styles.activity} aria-labelledby="task-activity-heading">
-      <header className={styles.header}>
-        <h3 id="task-activity-heading">{events.length ? <Collapsible.Trigger className={styles.toggle} type="button">
-          <WorkIcon name="time" width="14" height="14" /><span>任务动态</span><WorkIcon name="chevron-right" width="12" height="12" />
-        </Collapsible.Trigger> : '任务动态'}</h3>
-        {!editing && <button ref={trigger} type="button" className={styles.action} onClick={() => {
-          work.setTaskDetailSection('task-activity');
-          setEditing(true);
-        }}><WorkIcon name="add" width="14" height="14" />{note ? '继续编辑备注' : '添加备注'}</button>}
-      </header>
-      {editing && <form className={styles.composer} aria-label="添加备注" onSubmit={event => void save(event)}>
-        <textarea ref={input} className={workStyles.textField} aria-label="工作备注" placeholder="写下与这项任务有关的备注…" rows={2} maxLength={8000}
-          aria-invalid={!!error || undefined} aria-describedby={error ? errorId : undefined}
-          value={note} readOnly={saving} onChange={event => updateDraft(event.target.value)} onKeyDown={event => {
-            if (saving || event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              close();
-            }
-          }} />
-        {error && <p className={workStyles.textFieldError} id={errorId} role="alert">{error}</p>}
-        <div className={styles.actions}>
-          <button type="button" className={styles.action} disabled={saving} onClick={close}>取消</button>
-          <button type="submit" disabled={saving || !note.trim()}>{saving ? '正在保存…' : '保存备注'}</button>
-        </div>
-      </form>}
-      {events.length > 0 && <Collapsible.Content>
-        {[...groups].map(([day, entries]) => <div className={styles.day} key={day}>
-          <h4>{(new Date(day).getFullYear() === new Date().getFullYear() ? dayFormat : yearDayFormat).format(day)}</h4>
-          <ol>{entries.map((entry, index) => <li key={entry.key} className={styles.row}>
-            <WorkIcon name={entry.icon} width="18" height="18" />
-            <div className={styles.content}>
-              {entry.actor && <span className={styles.actor}>{entry.actor}</span>}
-              {entry.source ? <button type="button" className={styles.eventLink} onClick={() => openSource(entry.source!)}>{entry.text}</button>
-                : <p>{entry.text}</p>}
-            </div>
-            <time className={index > 0 && Math.floor(entries[index - 1].at / 60000) === Math.floor(entry.at / 60000) ? styles.visuallyHidden : undefined}
-              dateTime={new Date(entry.at).toISOString()}>{timeFormat.format(entry.at)}</time>
-          </li>)}</ol>
-        </div>)}
-        {events.length > page * pageSize && <button className={styles.action} type="button" onClick={() => setPage(value => value + 1)}>显示更早的动态</button>}
-      </Collapsible.Content>}
-    </section>
-  </Collapsible.Root>;
+  return <section className={styles.activity} aria-labelledby="task-activity-heading">
+    <header className={styles.header}>
+      <h3 id="task-activity-heading"><WorkIcon name="time" width="14" height="14" />任务动态</h3>
+      {!editing && <button ref={trigger} type="button" className={styles.action} onClick={() => setEditing(true)}>
+        <WorkIcon name="add" width="14" height="14" />{note ? '继续编辑备注' : '添加备注'}</button>}
+    </header>
+    {editing && <form className={styles.composer} aria-label="添加备注" onSubmit={event => void save(event)}>
+      <textarea ref={input} className={workStyles.textField} aria-label="工作备注" placeholder="写下与这项任务有关的备注…" rows={2} maxLength={8000}
+        aria-invalid={!!error || undefined} aria-describedby={error ? errorId : undefined}
+        value={note} readOnly={saving} onChange={event => updateDraft(event.target.value)} onKeyDown={event => {
+          if (saving || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+        }} />
+      {error && <p className={workStyles.textFieldError} id={errorId} role="alert">{error}</p>}
+      <div className={styles.actions}>
+        <button type="button" className={styles.action} disabled={saving} onClick={close}>取消</button>
+        <button type="submit" disabled={saving || !note.trim()}>{saving ? '正在保存…' : '保存备注'}</button>
+      </div>
+    </form>}
+    {events.length > 0 && <div>
+      {[...groups].map(([day, entries]) => <div className={styles.day} key={day}>
+        <h4>{(new Date(day).getFullYear() === new Date().getFullYear() ? dayFormat : yearDayFormat).format(day)}</h4>
+        <ol>{entries.map((entry, index) => <li key={entry.key} className={styles.row}>
+          <WorkIcon name={entry.icon} width="18" height="18" />
+          <div className={styles.content}>
+            {entry.actor && <span className={styles.actor}>{entry.actor}</span>}
+            {entry.source ? <button type="button" className={styles.eventLink} onClick={() => openSource(entry.source!)}>{entry.text}</button>
+              : <p>{entry.text}</p>}
+          </div>
+          <time className={index > 0 && Math.floor(entries[index - 1].at / 60000) === Math.floor(entry.at / 60000) ? styles.visuallyHidden : undefined}
+            dateTime={new Date(entry.at).toISOString()}>{timeFormat.format(entry.at)}</time>
+        </li>)}</ol>
+      </div>)}
+      {events.length > page * pageSize && <button className={styles.action} type="button" onClick={() => setPage(value => value + 1)}>显示更早的动态</button>}
+    </div>}
+  </section>;
 }

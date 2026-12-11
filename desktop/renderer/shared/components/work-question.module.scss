@@ -17,7 +17,7 @@
   label {
     display: grid;
     min-width: 0;
-    gap: 6px;
+    gap: 8px;
   }
 
   .options,
@@ -25,7 +25,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   .options {
@@ -33,19 +33,19 @@
   }
 
   .actions {
-    margin-block-start: 6px;
+    margin-block-start: 8px;
 
     button {
-      min-block-size: 30px;
+      min-block-size: 32px;
     }
   }
 
   input {
     width: 100%;
     min-width: 0;
-    min-height: 34px;
+    min-height: 36px;
     box-sizing: border-box;
-    padding: 6px 9px;
+    padding: 8px 8px;
     border: 1px solid var(--border);
     border-radius: var(--radius-compact);
     background: var(--bg);
@@ -66,10 +66,10 @@
     display: inline-grid;
     grid-template-columns: 14px minmax(0, 1fr);
     max-width: 100%;
-    min-block-size: 34px;
+    min-block-size: 36px;
     align-items: start;
-    gap: 6px;
-    padding: 8px 10px;
+    gap: 8px;
+    padding: 8px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: transparent;
@@ -81,7 +81,7 @@
 
     > span {
       display: flex;
-      padding-block-start: 3px;
+      padding-block-start: 4px;
     }
 
     &:hover:enabled {
@@ -109,5 +109,31 @@
     color: var(--error);
     font-size: var(--font-xs);
     line-height: 18px;
+  }
+}
+
+.question[data-inline] {
+  gap: 8px;
+  padding: 0;
+  border: 0;
+
+  .option {
+    min-block-size: 28px;
+    padding-block: 4px;
+  }
+
+  .actions {
+    margin-block-start: 4px;
+  }
+
+  .answer .actions button:not(.submitAnswer) {
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary);
+
+    &:hover:enabled {
+      background: var(--hover);
+      color: var(--text);
+    }
   }
 }

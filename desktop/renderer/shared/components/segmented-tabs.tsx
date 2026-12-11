@@ -12,7 +12,7 @@ interface Segment<Value extends string | number> {
 }
 
 export function SegmentedTabs<Value extends string | number>({
-  id, className, label, value, options, onChange, choice = false, hidden,
+  id, className, label, value, options, onChange, onReselect, choice = false, hidden,
 }: {
   id?: string;
   className?: string;
@@ -20,6 +20,7 @@ export function SegmentedTabs<Value extends string | number>({
   value: NoInfer<Value>;
   options: readonly Segment<Value>[];
   onChange: (value: Value) => void;
+  onReselect?: (value: Value) => void;
   choice?: boolean;
   hidden?: boolean;
 }) {
@@ -34,7 +35,7 @@ export function SegmentedTabs<Value extends string | number>({
         aria-label={option.ariaLabel} title={option.title} aria-controls={option.controls}
         aria-selected={choice ? undefined : selected} aria-checked={choice ? selected : undefined}
         disabled={option.disabled} tabIndex={option === tabbable ? 0 : -1}
-        onClick={() => { if (!selected) onChange(option.value); }}>
+        onClick={() => { if (selected) onReselect?.(option.value); else onChange(option.value); }}>
         {option.label}
       </button>;
     })}

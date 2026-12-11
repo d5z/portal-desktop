@@ -24,7 +24,7 @@ export function WorkDeliveryChecks({ item, run, editable, work, draftRework, chi
   const canRework = editable && returned.length > 0 && !!draftRework;
   const section = (editable ? 'review:' : 'review-history:') + run.resultId;
   return <section className={styles.deliveryChecks} aria-label="分项验收">
-    <Collapsible.Root asChild {...work.collapsible(section)}><div>
+    <Collapsible.Root asChild {...work.collapsible(section, editable)}><div>
       <h4 className={styles.planHeading}><Collapsible.Trigger type="button">
         分项验收<small>交付 v{run.deliveryVersion} · {run.reviews?.length || 0} / {criteria.length} 已记录</small><WorkIcon name="chevron-right" width="12" height="12" />
       </Collapsible.Trigger></h4>

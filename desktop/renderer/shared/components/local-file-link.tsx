@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { FileCard } from './file-card';
+import { FileCard, type FileCardMenu } from './file-card';
 import { localFileReference } from '../../../shared/local-file';
 import { checkLocalFile } from '../services/local-file-availability';
 import { localFileUnavailableMessage, readLocalFileAvailability, type LocalFileAvailability } from '../services/local-file-check';
@@ -8,8 +8,9 @@ import { postFilePreview } from '../services/file-preview-bridge';
 export const LocalFileAction = createContext<((path: string) => void) | undefined>(undefined);
 export const LocalFileDirectory = createContext<string | undefined>(undefined);
 
-export function LocalFileLink({ path: reference, children, card = false, inlineCode = false, showIndicator = true, indicator = showIndicator ? ' ↗' : undefined, unavailable }: {
-  path: string; children: ReactNode; card?: boolean; inlineCode?: boolean; showIndicator?: boolean; indicator?: ReactNode; unavailable?: (reason: string) => ReactNode;
+export function LocalFileLink({ path: reference, children, card = false, listCard, inlineCode = false, showIndicator = true, indicator = showIndicator ? ' ↗' : undefined, unavailable }: {
+  path: string; children?: ReactNode; card?: boolean; listCard?: { name: string; menu?: FileCardMenu };
+  inlineCode?: boolean; showIndicator?: boolean; indicator?: ReactNode; unavailable?: (reason: string) => ReactNode;
 }) {
   const preview = useContext(LocalFileAction);
   const directory = useContext(LocalFileDirectory);
@@ -38,14 +39,7 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
     return () => { active = false; version.current++;window.removeEventListener('focus', verify);window.removeEventListener('message', invalidate); };
   }, [path, preview, check]);
   const name = path.split(/[\\/]/).pop() || path;
-  if (!preview || availability.path !== path || availability.ready !== true) {
-    const value = inlineCode ? children : card ? name : children;
-    const reason = !inlineCode && preview && availability.path === path && availability.ready !== null ? localFileUnavailableMessage(availability.ready) : '';
-    if (reason) return <button type="button" onPointerEnter={() => setCheck(value => value + 1)}
-      className="chat-local-file-link" data-local-file={unavailable ? path : undefined} title={reason} aria-label={`查看文件问题：${name}`}
-      onClick={() => preview?.(path)}>{value}{unavailable?.(reason)}</button>;
-    return <span onPointerEnter={() => setCheck(value => value + 1)}>{value}</span>;
-  }
+  const reason = !inlineCode && preview && availability.path === path && availability.ready !== null && availability.ready !== true ? localFileUnavailableMessage(availability.ready) : '';
   const open = async () => {
     if(opening.current?.path===path)return;
     const operation={path};opening.current=operation;
@@ -54,9 +48,19 @@ export function LocalFileLink({ path: reference, children, card = false, inlineC
       const ready = await checkLocalFile(path, true);
       if(ticket!==version.current)return;
       setAvailability({ path, ready });
-      preview(path);
+      preview?.(path);
     } finally { if(opening.current===operation)opening.current=null; }
   };
+  if (listCard) return <FileCard path={path} name={listCard.name} localPath={path} layout="list" menu={listCard.menu}
+    title={reason || `在客户端预览：${path}`} disabled={!preview}
+    openLabel={reason ? `查看文件问题：${listCard.name}` : undefined} onOpen={() => void open()} />;
+  if (!preview || availability.path !== path || availability.ready !== true) {
+    const value = inlineCode ? children : card ? name : children;
+    if (reason) return <button type="button" onPointerEnter={() => setCheck(value => value + 1)}
+      className="chat-local-file-link" data-local-file={unavailable ? path : undefined} title={reason} aria-label={`查看文件问题：${name}`}
+      onClick={() => preview?.(path)}>{value}{unavailable?.(reason)}</button>;
+    return <span onPointerEnter={() => setCheck(value => value + 1)}>{value}</span>;
+  }
   if (card) return <FileCard path={path} name={name} localPath={path} className="chat-local-file-card"
     title={`在客户端预览：${path}`} onOpen={() => void open()} />;
   return <button type="button" className="chat-local-file-link" data-local-file={path}

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { WorkItem } from '../../../shared/work';
+import { workStages, type WorkItem } from '../../../shared/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
@@ -17,6 +17,8 @@ export function revealWorkTaskSection(work: WorkModel, section: TaskDetailSectio
   requestAnimationFrame(() => {
     if (work.viewKey !== view) return;
     const region = document.querySelector<HTMLElement>(`#work-item-details [data-task-section="${section}"]`);
+    const history = region?.closest<HTMLDetailsElement>('[data-task-history]');
+    if (history) history.open = true;
     region?.scrollIntoView({ block: 'nearest' });
     region?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   });
@@ -35,7 +37,7 @@ export function WorkTaskDocument({ item, work, onPlace, complete, busy, properti
   return <div className={styles.document}>
     <header className={styles.documentHeader}>
       <WorkCompletion stage={item.stage} className={styles.completion}
-        label={item.stage === 'done' ? '已完成' : item.stage === 'cancelled' ? '已取消' : canComplete ? '标记完成' : '未完成'}
+        label={canComplete ? '标记完成' : workStages[item.stage]}
         action={canComplete ? { disabled: busy, onClick: complete } : undefined} />
       <TaskDocumentField item={item} work={work} field="title" busy={busy} />
       {properties}
@@ -55,10 +57,27 @@ function TaskDocumentField({ item, work, field, busy, onPlace }: {
   const draft = work.taskTextDrafts.get(item.id)?.[field];
   const editing = !!draft?.editing;
   const input = useRef<HTMLTextAreaElement>(null);
+  const reading = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const focusOnClose = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [longDescription, setLongDescription] = useState(false);
+  const descriptionDisclosure = work.collapsible('task-description');
+  const [expanded, setExpanded] = useState(descriptionDisclosure.defaultOpen);
+  useLayoutEffect(() => {
+    const content = reading.current?.firstElementChild;
+    if (!content) return;
+    const measure = () => setLongDescription(content.getBoundingClientRect().height > 200);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [title, editing, item.description]);
+  function showDescription(open: boolean) {
+    setExpanded(open);
+    descriptionDisclosure.onOpenChange(open);
+  }
 
   function setDraft(next: typeof draft) {
     work.taskTextDrafts.set(item.id, { ...work.taskTextDrafts.get(item.id), [field]: next });
@@ -142,10 +161,17 @@ function TaskDocumentField({ item, work, field, busy, onPlace }: {
   </h2>;
 
   return item.description ? <section className={styles.documentBody} aria-label="任务说明" data-task-text="description" tabIndex={-1}>
-    <ChatMessageMarkdown className={styles.documentText} content={item.description} onPlace={onPlace} />
-    <button ref={trigger} type="button" className={styles.textAction} onClick={edit}>
-      <WorkIcon name="edit" width="14" height="14" />{draft ? '继续编辑说明' : '编辑说明'}
-    </button>
+    <div ref={reading} id={errorId + '-reading'} className={styles.descriptionReading} data-collapsed={longDescription && !expanded || undefined}
+      onFocusCapture={() => { if (longDescription && !expanded) showDescription(true); }}>
+      <ChatMessageMarkdown className={styles.documentText} content={item.description} onPlace={onPlace} />
+    </div>
+    <div className={styles.readingActions}>
+      {longDescription && <button type="button" className={styles.textAction} aria-controls={errorId + '-reading'} aria-expanded={expanded}
+        onClick={() => showDescription(!expanded)}>{expanded ? '收起说明' : '展开说明'}</button>}
+      <button ref={trigger} type="button" className={styles.textAction} onClick={edit}>
+        <WorkIcon name="edit" width="14" height="14" />{draft ? '继续编辑说明' : '编辑说明'}
+      </button>
+    </div>
   </section> : <button ref={trigger} className={styles.textAction} type="button" data-task-text="description" onClick={edit}>
     <WorkIcon name="add" width="14" height="14" />{draft ? '继续编辑说明' : '添加说明'}
   </button>;
@@ -178,7 +204,8 @@ export function WorkTaskAdd({ item, work, addRequirements, canAddRequirements }:
       if (!visible) setAddingMaterials(false);
     }}>
       {open && (addingMaterials ? <WorkMaterialEditor item={item} work={work} close={close} back={() => setAddingMaterials(false)} /> :
-        <WorkChoiceList label="添加到任务" options={canAddRequirements ? addOptions : addOptions.filter(option => option.value !== 'requirements')} onSelect={choice => {
+        <WorkChoiceList label="添加到任务" options={addOptions.filter(option =>
+          option.value === 'materials' || canAddRequirements)} onSelect={choice => {
           if (choice === 'materials') setAddingMaterials(true);
           else {
             close();

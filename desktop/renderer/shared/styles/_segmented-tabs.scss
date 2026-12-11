@@ -11,9 +11,9 @@
   box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid transparent;
+  gap: var(--segments-gap, 2px);
+  padding: var(--segments-inset, 3px);
+  border: var(--segments-border, 1px solid transparent);
   border-radius: var(--radius-md);
   background: var(--segment-track);
   overflow-x: auto;
@@ -25,9 +25,9 @@
   flex: 1 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--segment-content-gap, 5px);
   min-height: 28px;
-  padding: 4px 10px;
+  padding: var(--segment-padding, 4px 10px);
   border: 0;
   border-radius: var(--radius-compact);
   background: transparent;

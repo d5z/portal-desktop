@@ -29,6 +29,11 @@ const glyphs = {
     <path d="m21 21-4.34-4.34" />
     <circle cx="11" cy="11" r="8" />
   </>) },
+  'work-filter': { viewBox: '0 0 24 24', content: <path d="M4 6h16M7 12h10M10 18h4" /> },
+  'work-display': { viewBox: '0 0 24 24', content: <>
+    <path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h3m4 0h9" />
+    <circle cx="12" cy="6" r="2" /><circle cx="16" cy="12" r="2" /><circle cx="9" cy="18" r="2" />
+  </> },
   'lucide-refresh-cw': { viewBox: '0 0 24 24', content: (<>
     <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
     <path d="M21 3v5h-5" />

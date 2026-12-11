@@ -27,6 +27,10 @@ export interface WorkProperty {
 
 const relationFields = new Set(['projectId', 'parentId', 'goals', 'goalId', 'tasks']);
 const rowEndFields = new Set(['projectId', 'dueDate']);
+const tagColors = new Map([
+  ['生活', '#78a18b'], ['采购', '#c5a26c'], ['摄影', '#8d86b7'], ['产品', '#8b92bd'], ['研发', '#729ab7'],
+  ['测试', '#b69b72'], ['设计', '#b18aa6'], ['旅行', '#719d98'], ['文档', '#9697a6'],
+]);
 
 export function WorkProperties({ fields, label, className, compact = false, leading, trailing, layout, editRequest }: {
   fields: readonly WorkProperty[]; label: string; className?: string; compact?: boolean;
@@ -82,7 +86,7 @@ export function WorkProperties({ fields, label, className, compact = false, lead
     const title = field.value ? field.label + ' · ' + (field.hint || field.value) : field.label;
     const content = field.labels?.length && compact
       ? <><span className={styles.tags}>{field.labels.slice(0, 2).map((label, index) =>
-        <span key={index}>{label}</span>)}</span>{field.labels.length > 2 && <small>+{field.labels.length - 2}</small>}</>
+        <span key={index}><i aria-hidden="true" style={{ backgroundColor: tagColors.get(label) }} />{label}</span>)}</span>{field.labels.length > 2 && <small>+{field.labels.length - 2}</small>}</>
       : <>{field.marker ?? <PropertyIcon name={field.icon} />}<span>{field.displayValue || field.value || field.placeholder}</span>{!!field.count && <small>+{field.count}</small>}</>;
     const control = field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
       data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title}

@@ -19,14 +19,14 @@ export function WorkOverviewProgress({ progress, filter, select, label }: {
   return <div className={styles.progress} role="group" aria-label={label}>
     {progress.denominator > 0 ? <div className={styles.progressTrack}>
       <progress aria-label="已完成任务" title={progress.label} value={progress.completed} max={progress.denominator} />
-      <small title={progress.label}>{progress.denominator} 项计入进度</small>
+      <small title={progress.label}>{progress.completed} / {progress.denominator} 项已完成</small>
     </div> : <small>{progress.total ? '无可统计的任务' : '暂无任务'}</small>}
     {progress.total > 0 && <div className={styles.progressActions}>
       {(Object.keys(workProgressGroups) as WorkProgressFilter[]).map(key => {
         const { label, stage } = workProgressGroups[key];
         const count = key === 'done' ? progress.completed : key === 'remaining' ? progress.remaining : progress.cancelled;
-        return (count > 0 || key !== 'cancelled') && <button key={key} type="button" aria-pressed={filter === key}
-          aria-label={`查看${label}任务，${count} 项`} disabled={!count} onClick={() => select(filter === key ? undefined : key)}>
+        return count > 0 && <button key={key} type="button" aria-pressed={filter === key}
+          aria-label={`查看${label}任务，${count} 项`} onClick={() => select(filter === key ? undefined : key)}>
           <WorkStageMark stage={stage} />{label} <span>{count}</span>
         </button>;
       })}

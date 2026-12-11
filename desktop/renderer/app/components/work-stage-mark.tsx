@@ -17,13 +17,16 @@ export function WorkRunStatusIcon({ status }: { status: SceneTask['status'] }) {
   </svg>;
 }
 
-const priorityBars = { none: 0, low: 1, medium: 2, high: 3, urgent: 3 } as const;
+const priorityBars = { low: 1, medium: 2, high: 3 } as const;
 
-export function WorkPriorityMark({ priority }: { priority: WorkItem['priority'] }) {
-  const active = priorityBars[priority];
-  return <span className={styles.priorityMark} data-urgent={priority === 'urgent' || undefined} aria-hidden="true">
-    {[4, 7, 10].map((height, index) => <i key={height} data-on={index < active || undefined} style={{ height }} />)}
-  </span>;
+export function WorkPriorityMark({ priority, muted }: { priority: WorkItem['priority']; muted?: boolean }) {
+  return <svg className={styles.priorityMark} data-work-priority={priority} data-muted={muted || undefined}
+    width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    {priority === 'urgent' ? <path fillRule="evenodd" d="M3 1h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Zm4 3h2l-.25 5h-1.5L7 4Zm1 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+      : priority === 'none' ? [1.5, 6.5, 11.5].map(x => <rect key={x} x={x} y="7.25" width="3" height="1.5" rx="0.5" />)
+        : [6, 9, 12].map((height, index) => <rect key={height} x={1.5 + index * 5} y={14 - height} width="3"
+          height={height} rx="1" fillOpacity={index < priorityBars[priority] ? 1 : 0.4} />)}
+  </svg>;
 }
 
 export function WorkCompletion({ stage, label, hint, className, action }: {
