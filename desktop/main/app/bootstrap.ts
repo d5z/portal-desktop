@@ -243,6 +243,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     workNetwork.bridge = agentBridge;
     app.once('will-quit', () => agentBridge.close());
     workNetwork.sceneIds = () => chatSessions?.list(store.connection?.endpoint).map(scene => scene.scene_id) || [];
+    workNetwork.chatSending = () => proxy.sending;
     let homeChat: HomeChat | undefined;
     registerLocalProtocol(assets, proxy, plugins, attachmentDownloads, localFiles, dshPlugins, connectorNetwork, subagentNetwork, shellURL, workNetwork, town, () => exclusive(desktopPlugins.installOfficialWork), () => homeChat);
     configureLocalSession(shellURL, () => notifications.state.supported && notifications.state.preferences.enabled);

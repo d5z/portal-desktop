@@ -34,6 +34,17 @@ it.each(['交付文件：', '已新建 '])('uses the %s delivery paragraph inste
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it('archives a workdir file when the entire reply is its absolute path', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work delivery path ')));
+  try {
+    const output = path.join(root, 'delivery.txt');
+    await writeFile(output, 'Confirmed delivery');
+    const [file] = await archiveWorkDeliveries(path.join(root, 'archive'), root, output);
+    expect(file).toMatchObject({ name: 'delivery.txt', source: output });
+    expect(await readFile(file!.path, 'utf8')).toBe('Confirmed delivery');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it('keeps the offline package and its assets across three delivery revisions', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-offline-')));
   const names = ['showcase.zip', 'styles.css', 'filter.js'];
@@ -946,10 +957,11 @@ it('keeps plans separate from runs, collects native results once and restores re
     const questions = `work/items/${plan.id}/questions`;
     const question = await (await request(questions, 'POST', { prompt: '选择导出格式', blocking: true })).json();
     expect(question.resume).toMatchObject({ taskId: receipt.task_id, sceneId: 'scene' });
+    expect(await (await request(`work/items/${plan.id}`)).json()).toMatchObject({ stage: 'blocked' });
     const acceptance = { resultId: receipt.task_id + ':turn', expectedVersion: 1 };
     const blockedAcceptance = await request(`work/items/${plan.id}/acceptance`, 'POST', acceptance);
     expect(blockedAcceptance.status).toBe(409);
-    expect(await blockedAcceptance.json()).toEqual({ error: '请先答复当前执行的阻塞问题，再验收或完成任务。' });
+    expect(await blockedAcceptance.json()).toEqual({ error: '任务已离开待审核状态。' });
     expect((await request(questions, 'POST', { id: question.id, action: 'answer', answer: '使用 HTML' })).status).toBe(200);
     await network.collectResults();
     expect(posted.at(-1)).toEqual({ item_id: plan.id, question_id: question.id, task_id: receipt.task_id, scene_id: 'scene' });

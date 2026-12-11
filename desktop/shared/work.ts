@@ -299,8 +299,12 @@ export function workQuestionMatchesRun(item: WorkItem, resume: NonNullable<WorkQ
   return (item.activeRun?.taskId || item.runIds.at(-1)) === resume.taskId && item.activeRun?.submittedAt === resume.submittedAt;
 }
 
+export function workRunQuestions(item: WorkItem) {
+  return item.questions?.filter(question => question.resume && workQuestionMatchesRun(item, question.resume)) ?? [];
+}
+
 export function workBlockingQuestion(item: WorkItem) {
-  return item.questions?.find(question => question.resume && question.status !== 'answered' && workQuestionMatchesRun(item, question.resume));
+  return workRunQuestions(item).find(question => question.status !== 'answered');
 }
 
 export interface WorkLaunch {

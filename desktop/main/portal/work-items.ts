@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { newWorkGoalFields, workPriorities, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
+import { newWorkGoalFields, workPriorities, workRunQuestions, workStages, type WorkBlocker, type WorkGoal, type WorkGoalFields, type WorkGoalRevision, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkPlanVersion, type WorkResult } from '../../shared/work';
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work-split';
 import { workGoalId } from '../../shared/work-location';
 import { agvExecutor } from '../../shared/work-executor';
@@ -190,6 +190,10 @@ export class WorkItems {
             delete item.activeRun;
             if (item.runPlans) delete item.runPlans.undefined;
             if (item.runGoals) delete item.runGoals.undefined;
+          }
+          if (item.stage === 'review' && workRunQuestions(item).length) {
+            item.stage = 'blocked';
+            (item.stageHistory ??= []).push({ from: 'review', to: 'blocked', at: item.updatedAt });
           }
         }
         for (const row of [...saved.items, ...(saved.goals || [])]) {

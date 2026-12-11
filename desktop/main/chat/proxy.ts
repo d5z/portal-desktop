@@ -42,12 +42,14 @@ export class ChatProxy {
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   onAttachmentUploaded?: (token:string, endpoint:string, id:string, checksum:string) => Promise<void>;
   private requests = new Set<AbortController>();
+  private chatSends = new Set<AbortController>();
   private lastWorkSource?: { endpoint: string; reference: string; source: { sceneId: string; seq: number } };
   private noticeSequence = 0;
   private portalRevision = 0;
   private acceptedNotice?: { key: string; sequence: number };
   constructor(private getConnection: () => Connection | null, private fetchUpstream: typeof fetch, private scene?: ChatScene | (() => ChatScene | undefined), private resolveScene?: (id: string) => ChatScene | undefined, private notifyScenePortal = false) {}
-  abortAll() { for (const controller of this.requests) controller.abort(); this.requests.clear(); }
+  get sending() { return this.chatSends.size > 0; }
+  abortAll() { for (const controller of this.requests) controller.abort(); this.requests.clear(); this.chatSends.clear(); }
   portalStateChanged() { this.portalRevision++; }
   async workChatSource(endpoint: string, sceneId: string, reference: string, signal: AbortSignal) {
     const connection = this.getConnection();
@@ -149,10 +151,15 @@ export class ChatProxy {
       return Response.json({ error: '对话已切换，请在原对话中重试。' }, { status: 409 });
     const controller = new AbortController();
     this.requests.add(controller);
+    if (isChatSend) this.chatSends.add(controller);
     const abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     if (request.signal.aborted) abort();
-    const cleanup = () => { this.requests.delete(controller); request.signal.removeEventListener('abort', abort); };
+    const cleanup = () => {
+      this.requests.delete(controller);
+      this.chatSends.delete(controller);
+      request.signal.removeEventListener('abort', abort);
+    };
     // Header timeout only. Long-running chat streams must remain open.
     const timeout = setTimeout(abort, 30_000);
     let notice: { key: string; sequence: number } | undefined;

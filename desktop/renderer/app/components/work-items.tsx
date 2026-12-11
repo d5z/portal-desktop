@@ -4,7 +4,7 @@ import { WorkSplit } from '../../shared/components/work-split';
 import { Dialog } from '../../shared/components/dialog';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SceneTask } from '../../../shared/types';
-import { workBlockingQuestion, workNeedsAttention, workProjectProgress, workReviewExecution, workDependencyWait, workPriorities, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work';
+import { workNeedsAttention, workProjectProgress, workReviewExecution, workDependencyWait, workPriorities, workRunQuestions, workStages, type WorkAttentionEntry, type WorkExecutionVersion, type WorkItem, type WorkItemFields, type WorkRunGroupView } from '../../../shared/work';
 import { workActive, workSessionStages, workStatus, type WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { IconButton } from '../../shared/components/icon-button';
@@ -240,8 +240,8 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   const latestDelivery = requestedDelivery || liveDelivery;
   const sentForReview = item?.handoff?.callback;
   const reviewReceipt = latestDelivery && sentForReview?.resultId === latestDelivery.resultId ? sentForReview : undefined;
-  const blockingQuestion = item && workBlockingQuestion(item);
-  const pendingReview = item?.stage === 'review' && !blockingQuestion && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
+  const runQuestions = item ? workRunQuestions(item) : [];
+  const pendingReview = item?.stage === 'review' && !runQuestions.length && latestDelivery === liveDelivery && latestDelivery?.status === 'done' &&
     executions.at(-1)?.status === 'done' ? latestDelivery : undefined;
   const acceptedDelivery = executions.findLast(run => run.status === 'done' && (item?.acceptedResultId
     ? run.resultId === item.acceptedResultId : run.deliveryVersion !== undefined && run.deliveryVersion === item?.acceptedDeliveryVersion));
@@ -429,14 +429,14 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
     </button>} />;
   const taskAttention = item && workNeedsAttention(item);
   const attentionQuestions = item?.questions?.filter(question =>
-    (question.status === 'open' && taskAttention) || (question === blockingQuestion && question.status === 'deferred')) ?? [];
+    (question.status === 'open' && taskAttention) || (item.stage === 'blocked' && runQuestions.includes(question))) ?? [];
   const otherQuestions = item?.questions?.filter(question => !attentionQuestions.includes(question)) ?? [];
-  const blocked = item && taskAttention && (item.stage === 'blocked' || item.reason !== undefined);
+  const blocked = item && taskAttention && (item.reason !== undefined || item.stage === 'blocked' && !runQuestions.length);
   const attentionReason = item && (item.reason || attentionById.get(item.id)?.reason);
   const automaticReview = item?.handoff && (
     item.handoff.status === 'armed' || item.handoff.status === 'starting' ||
     (item.handoff.executor === 'being' && reviewReceipt?.delivered));
-  const humanReview = taskAttention && item?.stage === 'review' && !blockingQuestion && !automaticReview &&
+  const humanReview = taskAttention && item?.stage === 'review' && !runQuestions.length && !automaticReview &&
     liveDelivery?.status === 'done' && executions.at(-1)?.status === 'done';
   const taskMenu = detailTask && taskMenuProps(detailTask);
   const titleAction = !peek && taskMenu && <WorkIconButton icon="more" variant="secondary" label="任务操作"

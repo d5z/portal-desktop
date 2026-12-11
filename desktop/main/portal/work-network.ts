@@ -8,7 +8,7 @@ import { localFileReference, type LocalFileRevealResult } from '../../shared/loc
 import type { PermissionMode } from '../../shared/security';
 import type { WorkAgentConnection } from '../../shared/work-executor';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town-identity';
-import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workBlockingQuestion, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workGoalTasks, workPlanVersionHeader, workPlanVersionToken, workQuestionMatchesRun, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkOrderGroup, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
+import { workReviewExecution, workVerdicts, type WorkQuestion, type WorkChatSource, workAttentionItems, workBlockingQuestion, workDirectoryKey, workStatusSummary, workDependencyWait, workFailureReason, workDispatchReply, workGoalRevision, workGoalTasks, workPlanVersionHeader, workPlanVersionToken, workQuestionMatchesRun, workRunQuestions, workStages, workTaskRequirements, workTitleFromMessage, type WorkBlocker, type WorkGoal, type WorkGoalRevision, type WorkItem, type WorkOrderGroup, type WorkLaunch, type WorkProjectRules, type WorkRecentArtifact, type WorkResult, type WorkResultPage, type WorkRule, type WorkStage, type WorkWakeupTrigger } from '../../shared/work';
 import { workFallbackInstructions, workPlanningInstructions, workSceneInstructions, workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../shared/work-split';
 import { linkedWorktreeCommonDir, prepareTaskWorktree } from './work-worktree';
 import { WorkProjects, codexProjectAliases, directoryProject, namedWorkProject, prepareWorkProjectDirectory, resolveExecutionDirectory, workProjectName } from './work-projects';
@@ -202,6 +202,7 @@ export class WorkNetwork {
   confirmCommand!: (title: string, detail: string, signal: AbortSignal, livePermissionMode: boolean) => Promise<boolean>;
   chooseProject!: () => Promise<string | null>;
   sceneIds: () => string[] = () => [];
+  chatSending: () => boolean = () => false;
   private projects: WorkProjects;
   private imports: WorkImports;
   private items: WorkItems;
@@ -491,6 +492,7 @@ export class WorkNetwork {
   }
   private async applyRunOutcome(endpoint: string, data: WorkData, result?: WorkResult, item?: WorkItem) {
     let stage = stageForResult(result);
+    const waitingForContinuation = stage === 'review' && !!item && workRunQuestions(item).length > 0;
     const worker = item?.executions?.filter(run => run.deliveryVersion).at(-1);
     if (result?.status === 'done' && item?.handoff?.runId === result.taskId && worker &&
         worker.planVersion === (item.planHistory?.at(-1)?.version || 1)) {
@@ -498,7 +500,7 @@ export class WorkNetwork {
       const goal = data.goals?.find(row => row.id === project?.goalId);
       if (!item.handoff.requireHumanAcceptance && worker.goalRevision?.goalId === project?.goalId && worker.goalRevision?.version === goal?.version) {
         const verdict = result.summary.trim().split('\n').at(-1)?.trim();
-        if (verdict === 'WORK_REVIEW_PASS ' + worker.resultId && !workBlockingQuestion(item) &&
+        if (verdict === 'WORK_REVIEW_PASS ' + worker.resultId && !waitingForContinuation &&
             !worker.reviews?.some(check => check.verdict !== 'pass')) stage = 'done';
         if (verdict === 'WORK_REVIEW_REVISE ' + worker.resultId) stage = 'blocked';
       }
@@ -509,7 +511,7 @@ export class WorkNetwork {
         item.handoff.status = 'armed';
         delete item.handoff.runId;
       }
-      setWorkStage(item, stage, stage === 'done' ? worker : undefined);
+      setWorkStage(item, waitingForContinuation ? 'blocked' : stage, stage === 'done' ? worker : undefined);
     }
     if (data.blockers) data.blockers = data.blockers.filter(row => !(item && row.itemId === item.id) && !(result && row.taskId === result.taskId));
     if (result && stage === 'blocked') {
@@ -710,7 +712,7 @@ export class WorkNetwork {
       if (item.stage === 'cancelled' || item.stage === 'done' || this.startingItems.has(endpoint + ':' + item.id)) continue;
       const launch = item.launches?.at(-1);
       if (!launch?.fallback?.reason) continue;
-      if (item.questions?.some(question => question.resume && workQuestionMatchesRun(item, question.resume))) continue;
+      if (workRunQuestions(item).length) continue;
       const requestId = 'fallback-' + createHash('sha256').update(launch.id).digest('hex').slice(0, 32);
       // A changed item may have started or been cancelled since this snapshot.
       await this.startItem(endpoint, item.id, launch.sceneId, AbortSignal.timeout(30_000), {}, undefined, {
@@ -721,7 +723,9 @@ export class WorkNetwork {
     if (!runtime.pid) return;
     const currentState = await this.items.read(endpoint);
     const { items, results } = currentState;
-    const questionAnswers = items.flatMap(item => (item.questions || []).flatMap(question => {
+    // Heart accepts the webhook while a human turn is still streaming, but
+    // may not wake Being for that event until the active turn has finished.
+    const questionAnswers = this.chatSending() ? [] : items.flatMap(item => (item.questions || []).flatMap(question => {
       const resume = question.resume;
       if (!resume || question.status !== 'answered' || resume.callback?.delivered ||
           (resume.callback?.error && (!resume.callback.retryAt || resume.callback.retryAt > Date.now()))) return [];
@@ -760,7 +764,7 @@ export class WorkNetwork {
     const beingReviews = items.flatMap(item => {
       const rule = item.handoff;
       if (rule?.executor !== 'being' || !['armed', 'started'].includes(rule.status)) return [];
-      if (item.questions?.some(question => question.resume && workQuestionMatchesRun(item, question.resume))) return [];
+      if (workRunQuestions(item).length) return [];
       const run = item.executions?.at(-1);
       if (!run || run.status === 'cancelled') return [];
       if (run.status === 'done' ? item.stage !== 'review' || !run.deliveryVersion : item.stage !== 'blocked') return [];
@@ -877,7 +881,8 @@ export class WorkNetwork {
     const closing = items.filter(item => item.stage !== stage);
     for (const item of closing) {
       if (stage === 'done') {
-        if (workBlockingQuestion(item)) throw new AgentError('请先答复当前执行的阻塞问题，再验收或完成任务。', 409);
+        if (workRunQuestions(item).length)
+          throw new AgentError('请等阻塞问题处理完、原会话续跑完成后再验收或完成任务。', 409);
         const delivery = item.executions?.filter(run => run.deliveryVersion !== undefined).at(-1);
         if (delivery?.reviews?.some(row => row.verdict !== 'pass'))
           throw new AgentError('这版交付还有退回或未核实的验收项，请先复核。', 409);
@@ -940,7 +945,7 @@ export class WorkNetwork {
     try {
       const [projects, data] = await Promise.all([this.projects.list(endpoint), this.items.read(endpoint)]);
       const project = projects.find(row => row.id === owner.projectId);
-      const answers = question && owner.questions?.filter(row => row.status === 'answered' && row.resume && workQuestionMatchesRun(owner, row.resume))
+      const answers = question && workRunQuestions(owner).filter(row => row.status === 'answered')
         .map(row => `用户对「${row.prompt}」的答复：${row.answer}`).join('\n\n');
       return await submit(owner, data.goals?.find(goal => goal.id === project?.goalId), answers);
     }
@@ -1060,7 +1065,7 @@ export class WorkNetwork {
     const waiting = new Set(this.openBlockers(state).map(row => row.itemId));
     for (const item of state.items) {
       if (waiting.has(item.id) || this.startingItems.has(endpoint + ':' + item.id) ||
-          item.questions?.some(question => question.resume && workQuestionMatchesRun(item, question.resume))) continue;
+          workRunQuestions(item).length) continue;
       for (const key of ['handoff', 'wakeup'] as const) {
         const rule = item[key];
         if (!rule || (key === 'handoff' && rule.executor === 'being') || (rule.status !== 'starting' && (rule.status !== 'armed' || !this.eligibleRule(item, state.items, state.results, key)))) continue;
@@ -1556,6 +1561,7 @@ export class WorkNetwork {
               throw new AgentError('请在原派发对话中为已有执行会话登记阻塞问题。', 409);
             if (this.startingItems.has(endpoint + ':' + id)) throw new AgentError('执行正在启动，请稍后登记阻塞问题。', 409);
             question.resume = { taskId, sceneId, submittedAt: owner.activeRun?.submittedAt };
+            if (owner.stage === 'review') setWorkStage(owner, 'blocked');
           }
           (owner.questions ??= []).push(question);
           owner.updatedAt = Date.now();

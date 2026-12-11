@@ -10,7 +10,8 @@ import { directoryProject } from './work-projects';
 
 export async function archiveWorkDeliveries(directory: string, projectDirectory: string, summary: string) {
   const links = new Set<string>();
-  const paths = new Set<string>();
+  const plainPath = summary.trim();
+  const paths = new Set(path.isAbsolute(plainPath) ? [plainPath] : []);
   const declared = new Set<string>();
   const recordDeclared = (entry: Token) => {
     if (entry.type === 'codespan') declared.add(entry.text);
