@@ -1,11 +1,29 @@
-import { afterEach, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { BackgroundPortal, launchAgent, unixRunner, windowsRunner, type Command } from '../desktop/main/portal/background';
+import { BackgroundPortal, command, launchAgent, unixRunner, windowsPowerShellScript, windowsRunner, type Command } from '../desktop/main/portal/background';
 import { parseConnection } from '../desktop/main/chat/connection';
 import type { Settings } from '../desktop/shared/types';
 const dirs: string[] = [];
+// The command fixture models launchd state without starting a process.
+beforeEach(() => {
+  vi.spyOn(BackgroundPortal.prototype, 'waitReady').mockImplementation(async function (this: BackgroundPortal, candidate) {
+    await this.refresh(candidate);
+  });
+});
+afterEach(() => { vi.restoreAllMocks(); });
+it.skipIf(process.platform !== 'win32')('retains native PowerShell failure identifiers and the affected path', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'portal-command-error-')); dirs.push(root);
+  const file = path.join(root, 'missing-file');
+  const script = windowsPowerShellScript(`Get-Item -LiteralPath '${file.replaceAll("'", "''")}'`);
+  const error = await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+    Buffer.from(script, 'utf16le').toString('base64')]).catch(failure => failure);
+  expect(error).toMatchObject({ exitCode: 1, path: expect.stringMatching(/powershell\.exe$/i) });
+  expect(error.message).toContain('command=Get-Item errorId=PathNotFound');
+  expect(error.message).toMatch(/hresult=0x[\da-f]{8}/i);
+  expect(error.message).toContain(file);
+});
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'beings-background-')); dirs.push(root);
@@ -109,6 +127,54 @@ it.skipIf(process.platform === 'win32')('restores the previous service and confi
   expect(f.service.state).toMatchObject({ enabled: true, running: true });
   expect((await stat(path.join(metadata.root, 'heart-portal'))).isFile()).toBe(true);
 });
+it.skipIf(process.platform === 'win32').each([true, false])('restores a legacy registration after candidate readiness fails (enabled=%s)', async enabled => {
+  const f = await fixture();
+  await f.service.enable(f.settings, f.connection);
+  const previous = { ...f.service.installedService! };
+  delete previous.binary;
+  // Reproduce the old script too: clearing the manifest alone leaves a modern runner.
+  const oldEngine = path.join(previous.root, 'heart-portal');
+  const runner = path.join(previous.root, 'run.sh');
+  const oldScript = `#!/bin/sh\nexport PORTAL_CONNECT_LINK="$(cat '${path.join(previous.root, 'connection.url')}')"\nexec '${oldEngine}' --config '${previous.configPath}'\n`;
+  await writeFile(runner, oldScript);
+  await f.service.setService(previous);
+  if (!enabled) await f.service.disable();
+  const manifest = path.join(f.root, 'profile', 'portal-service.json');
+  const plist = await readFile(previous.file);
+  vi.mocked(f.service.waitReady).mockImplementationOnce(async candidate => {
+    expect(candidate.root).not.toBe(previous.root);
+    expect(f.service.installedService).toEqual(previous);
+    expect(JSON.parse(await readFile(manifest, 'utf8'))).toEqual(previous);
+    throw new Error('runner activation failed');
+  });
+  await expect(f.service.enable(f.settings, f.connection, true)).rejects.toThrow('runner activation failed');
+  expect(f.service.installedService).toEqual(previous);
+  expect(JSON.parse(await readFile(manifest, 'utf8'))).toEqual(previous);
+  expect(await readFile(previous.file)).toEqual(plist);
+  if (enabled) {
+    const script = await readFile(runner, 'utf8');
+    expect(script).toContain(`exec '${f.service.macExecutable}' --config '${previous.configPath}'`);
+    expect(script).not.toContain(`exec '${oldEngine}'`);
+  }
+  expect(await f.service.refresh()).toMatchObject({ enabled, running: enabled });
+});
+it.skipIf(process.platform === 'win32')('keeps the macOS executable path across configuration changes and migrates a saved UUID runner', async () => {
+  const f = await fixture();
+  await f.service.enable(f.settings, f.connection);
+  const first = { ...f.service.installedService! };
+  expect(first.binary).toBe(path.join(f.service.runtimeDirectory, 'heart-portal'));
+  await f.service.enable({ ...f.settings, portalName: 'changed' }, f.connection);
+  const second = { ...f.service.installedService! };
+  expect(second.root).not.toBe(first.root);
+  expect(second.binary).toBe(first.binary);
+  expect(await readFile(path.join(second.root, 'run.sh'), 'utf8')).toContain(`exec '${first.binary}'`);
+  // Pre-fix records have no stable binary field and must not take the reuse path.
+  delete second.binary;
+  await f.service.setService(second);
+  await f.service.enable({ ...f.settings, portalName: 'changed' }, f.connection);
+  expect(f.service.installedService!.root).not.toBe(second.root);
+  expect(f.service.installedService!.binary).toBe(first.binary);
+});
 it.skipIf(process.platform === 'win32')('renders connection progress without exposing credentials and does not claim a stopped process is connected', async () => {
   const f = await fixture(); await f.service.enable(f.settings, f.connection);
   const metadata = JSON.parse(await readFile(path.join(f.root, 'profile/portal-service.json'), 'utf8'));
@@ -149,7 +215,7 @@ it.skipIf(process.platform === 'win32')('does not adopt an existing service even
 it('quotes filesystem paths and keeps launch registrations and wrappers free of credentials', async () => {
   const f = await fixture(); const weird = `/tmp/中文 a'b $HOME & <x>`;
   expect(launchAgent('safe-label', weird)).toContain('&amp; &lt;x&gt;');
-  const script = unixRunner(weird, weird, { ...f.settings, workspace: weird });
+  const script = unixRunner(weird, weird, { ...f.settings, workspace: weird }, path.join(weird, 'active-heart-portal'));
   expect(script).toContain("a'\\''b $HOME"); expect(script).toContain('exec ');
   const win = windowsRunner('C:\\a b', 'C:\\a b\\portal.toml', f.settings);
   expect(win).toContain('ConvertTo-SecureString'); expect(win).toContain('CreateNoWindow = $true');
@@ -274,14 +340,16 @@ it('replaces a stale or missing background engine at the same source path before
   await f.service.enable(settings, f.connection);
   expect(f.service.installedService!.root).not.toBe(updated);
   expect(await readFile(path.join(f.service.installedService!.root, 'heart-portal'), 'utf8')).toBe('new-engine');
-});
+  expect(f.service.installedService!.rollback?.root).toBe(original);
+  expect(await readFile(path.join(original, 'heart-portal'), 'utf8')).toBe('old-engine');
+}, 30_000);
 
 it('refreshes a service when only its bundled interpreters change and reuses the shared runtime', async () => {
   const f = await fixture();
   const source = path.join(f.root, 'portal-runtime');
   await mkdir(path.join(source, 'python'), { recursive: true });
   await mkdir(path.join(source, 'node'), { recursive: true });
-  for (const id of ['a'.repeat(64), 'b'.repeat(64)]) {
+  for (const id of ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)]) {
     await writeFile(path.join(source, 'runtime.json'), JSON.stringify({ schema: 1, id, python: { version: '3', path: 'python/interpreter' }, node: { version: '24', path: 'node/interpreter' } }));
     await writeFile(path.join(source, 'interpreter'), id);
     await writeFile(path.join(source, 'python/interpreter'), id, { mode: 0o755 });
@@ -297,4 +365,10 @@ it('refreshes a service when only its bundled interpreters change and reuses the
     await f.service.enable(f.settings, f.connection);
     expect(f.service.installedService!.root).toBe(current);
   }
+  const runtimes = path.join(f.root, 'profile', 'portal-runtimes');
+  expect((await readdir(runtimes)).sort()).toEqual(['b'.repeat(64), 'c'.repeat(64)]);
+  const current = f.service.installedService!;
+  expect(current.rollback?.runtimeId).toBe('b'.repeat(64));
+  expect(await readFile(path.join(current.rollback!.environment!.HEART_PORTAL_RUNTIME_DIR, 'python/interpreter'), 'utf8')).toBe('b'.repeat(64));
+  expect((await readdir(f.service.runtimeDirectory, { withFileTypes: true })).filter(entry => entry.isDirectory())).toHaveLength(2);
 });

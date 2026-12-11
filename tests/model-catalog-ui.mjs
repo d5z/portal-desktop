@@ -218,6 +218,7 @@ else {
       .getByLabel("API 密钥", { exact: true })
       .fill("custom-fixture-key");
     await page.getByRole("tab", { name: "subagent", exact: true }).click();
+    await page.getByRole("region", { name: "当前 subagent 模型" }).getByRole("button", { name: "更换" }).click();
     await page
       .getByLabel("模型来源", { exact: true })
       .waitFor();

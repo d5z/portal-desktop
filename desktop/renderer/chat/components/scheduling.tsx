@@ -7,10 +7,10 @@ import { splitSchedulingHint } from '../models/scheduling';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { readWorkPlan, WorkPlan, WorkPlanLoading } from '../../shared/components/work-plan';
 import { WorkConfirmation } from '../../shared/components/work-split';
-import { submittedWorkSplits, type SubmittedWorkSplit } from '../../../shared/work-split';
+import { submittedWorkSplits, type SubmittedWorkSplit, type WorkSceneProgress } from '../../../shared/work-split';
 import { CommandMessageMarkdown } from './command-message';
 
-export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan, workPlanReadOnlyMessage, planReceipts }: UIActions & { planReceipts?: SubmittedWorkSplit[]; sendWorkPlan?: (text: string) => Promise<void>; workPlanReadOnlyMessage?: string; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
+export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = false, commandLabels = false, storageKey, onContinue, onSnapshot, onEdit, messageId, workScope, sendWorkPlan, workPlanReadOnlyMessage, planReceipts, planProgress }: UIActions & { planProgress?: WorkSceneProgress; planReceipts?: SubmittedWorkSplit[]; sendWorkPlan?: (text: string) => Promise<void>; workPlanReadOnlyMessage?: string; workScope?: () => string; text: string; streaming: boolean; messageId?: string; intelligentUI?: boolean; commandLabels?: boolean; onPlace?: ComponentProps<typeof ChatMessageMarkdown>['onPlace'] }) {
   const content = splitSchedulingHint(text);
   if (intelligentUI && content.text.includes('```work-plan')) {
     const blocks = marked.lexer(content.text);
@@ -35,7 +35,11 @@ export function ScheduledMessage({ text, streaming, onPlace, intelligentUI = fal
   }
   if (commandLabels && text.trimStart().startsWith('/work 我已确认')) {
     const splits = submittedWorkSplits(text);
-    if (splits.length) return <>{splits.map((split, index) => <WorkConfirmation key={index} split={split} />)}</>;
+    if (splits.length) return <>{splits.map((split, index) => {
+      const record = planProgress?.records.find(row => row.title === split.title && row.body === split.body && row.scope === split.scope);
+      return <WorkConfirmation key={index} split={split} record={record} overviews={record ? planProgress?.targets : undefined}
+        open={onPlace && (id => onPlace({ view: 'work', id }))} />;
+    })}</>;
   }
   if (intelligentUI) return <IntelligentAnswer messageId={messageId} text={content.text} streaming={streaming} onPlace={onPlace} storageKey={storageKey} onContinue={onContinue} onSnapshot={onSnapshot} onEdit={onEdit} />;
   if (commandLabels) return <CommandMessageMarkdown content={content.text} className="content" onPlace={onPlace} />;
@@ -49,7 +53,7 @@ export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: str
   const completed = tasks.filter(t => t.status === 'done').length;
   const unknown = tasks.filter(t => t.status === 'unknown').length;
   const summary = [active && `${active} 项进行中`, failed && `${failed} 项未完成`, unknown && `${unknown} 项状态待确认`, completed && `${completed}/${tasks.length} 项完成`].filter(Boolean).join(' · ') || '等待状态同步';
-  return <section className="scene-scheduling scene-task-list" aria-label="场景调度">
+  return <section className="scene-scheduling scene-task-list" aria-label="对话调度">
     <header className="scene-task-header">
       <h4><span className={active ? 'scene-task-spinner' : ''} aria-hidden="true" />后台任务</h4>
       <span className={`scene-task-summary${failed ? ' has-failures' : ''}`} role="status">
@@ -57,7 +61,7 @@ export function SceneScheduling({ tasks, hint }: { tasks: SceneTask[]; hint: str
       </span>
     </header>
     {hint && <pre>{hint}</pre>}
-    {tasks.length > 0 && <p className="scene-task-note">任务在后台独立执行，结果会回到对应场景。</p>}
+    {tasks.length > 0 && <p className="scene-task-note">任务在后台独立执行，结果会回到对应对话。</p>}
     <ul>{[...tasks].reverse().slice(0, 30).map(task => <li key={task.id} data-status={task.status}>
       <div className="scene-task-row">
         <span className="scene-task-status">{labels[task.status]}</span>

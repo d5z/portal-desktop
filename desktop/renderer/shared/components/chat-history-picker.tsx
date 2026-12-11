@@ -29,7 +29,7 @@ export function ChatHistoryPicker({ sessions, current, select, remove, onCreate,
     }}>
     <option value={main.scene_id}>{main.scene_meta.scene_label}</option>
     {(history.length > 0 || onCreate) && <optgroup label="历史对话">
-      {onCreate && <option value="">新建场景</option>}
+      {onCreate && <option value="">新建对话</option>}
       {history.map(scene =>
         <option key={scene.scene_id} value={scene.scene_id}>{scene.scene_meta.scene_label}</option>)}
     </optgroup>}
@@ -53,7 +53,7 @@ export function ChatHistoryPicker({ sessions, current, select, remove, onCreate,
       }}>
       <span id={`${titleId}-current`} className={styles.name}>{selected.scene_meta.scene_label}</span><Icon name="chevron-down-20" width="16" height="16" />
     </button>
-    <div ref={popup} id={popupId} popover="auto" role="group" aria-label="场景对话" title="" className={styles.popup}
+    <div ref={popup} id={popupId} popover="auto" role="group" aria-label="对话列表" title="" className={styles.popup}
       {...dropdownMenuPopover} onToggle={event => setOpen(event.newState === 'open')} onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -75,22 +75,22 @@ export function ChatHistoryPicker({ sessions, current, select, remove, onCreate,
       {(history.length > 0 || onCreate) && <div role="group" aria-label="历史对话" className={styles.history}>
         {history.length > 0 && <div className={styles.heading}>历史对话</div>}
         {onCreate && <button type="button" className={`${styles.choice} ${styles.create}`} aria-haspopup="dialog"
-          onClick={() => { dismiss(); onCreate(); }}><Icon name="chat-plus" width="16" height="16" />新建场景</button>}
+          onClick={() => { dismiss(); onCreate(); }}><Icon name="chat-plus" width="16" height="16" />新建对话</button>}
         {history.map(scene => <div key={scene.scene_id} className={styles.row}>
           <button type="button" className={styles.choice} data-scene-id={scene.scene_id} aria-current={scene.scene_id === current || undefined}
             title={scene.scene_meta.scene_label} onClick={() => choose(scene.scene_id)}>
             <span className={styles.name}>{scene.scene_meta.scene_label}</span>
             {scene.scene_id === current && <Icon name="check-16" width="16" height="16" />}
           </button>
-          <IconButton className={styles.remove} label={`删除场景：${scene.scene_meta.scene_label}`} title="删除场景" aria-haspopup="dialog"
+          <IconButton className={styles.remove} label={`删除对话：${scene.scene_meta.scene_label}`} title="删除对话" aria-haspopup="dialog"
             onClick={() => { dismiss(); setError(''); setDeleting(scene); }}><Icon name="lucide-trash" width="16" height="16" /></IconButton>
         </div>)}
       </div>}
     </div>
     {deleting && <Dialog open busy={busy} className={`utility-dialog ${styles.confirmation}`}
       aria-labelledby={titleId} aria-describedby={`${titleId}-description`} onClose={() => setDeleting(undefined)}>
-      <h2 id={titleId}>删除场景？</h2>
-      <p id={`${titleId}-description`}>将从本机历史对话列表移除「{deleting.scene_meta.scene_label}」。消息仍可在全部场景历史中查看。</p>
+      <h2 id={titleId}>删除对话？</h2>
+      <p id={`${titleId}-description`}>将从本机历史对话列表移除「{deleting.scene_meta.scene_label}」。消息仍可在全部对话的历史记录中查看。</p>
       {error && <p role="alert">{error}</p>}
       <footer>
         <button autoFocus type="button" disabled={busy} onClick={() => setDeleting(undefined)}>取消</button>

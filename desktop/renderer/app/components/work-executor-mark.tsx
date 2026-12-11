@@ -1,20 +1,24 @@
 import { Icon } from '../../shared/icons/icon';
+import { agvExecutor } from '../../../shared/work-executor';
 import codexLight from '../assets/work-executors/codex-light.png';
 import codexDark from '../assets/work-executors/codex-dark.png';
 import deepseek from '../assets/work-executors/deepseek.svg';
+import gemini from '../assets/work-executors/gemini.png';
 import styles from './work.module.scss';
 
 // Codex artwork comes from the ChatGPT desktop app's Codex icon resources.
 // DeepSeek artwork is ICON.svg from DeepSeek's official brand assets.
+// Gemini artwork is the sparkle icon from gemini.google.com.
 const brands = new Map<string, { name: string; image: string; darkImage?: string }>([
   ['codex', { name: 'Codex', image: codexLight, darkImage: codexDark }],
   ['deepseek', { name: 'DeepSeek', image: deepseek }],
+  [agvExecutor.id, { name: agvExecutor.name, image: gemini }],
 ]);
 
 export function WorkExecutorMark({ executor, showName = false }: { executor: string; showName?: boolean }) {
   const brand = brands.get(executor);
   const name = brand?.name || (executor === 'being' ? 'Being' : executor === 'internal' ? '内置 Subagent' : executor || '未分配执行器');
-  return <span className={styles.executorMark} data-executor={executor || undefined}
+  return <span className={styles.executorMark} data-executor={executor || undefined} translate="no"
     role={showName ? undefined : 'img'} aria-label={showName ? undefined : name} title={name}>
     {brand ? <>
       <img src={brand.image} className={brand.darkImage ? styles.executorLight : undefined} alt="" width="16" height="16" />

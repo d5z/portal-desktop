@@ -32,7 +32,7 @@ it.skipIf(process.platform !== 'win32')('opens the native app-server from a Wind
     await writeFile(binary, 'native app-server fixture');
     for (const codex of [new CodexAdapter(), new CodexAdapter([shim])]) {
       await codex.probe();
-      expect(start).toHaveBeenLastCalledWith(binary, ['app-server']);
+      expect(start.mock.lastCall?.slice(0, 2)).toEqual([binary, ['app-server']]);
       codex.close();
     }
   } finally {
@@ -67,7 +67,7 @@ it('diagnoses local connections independently and persists read-only execution p
   const codex = new CodexAdapter([process.execPath]);
   const deepseek = adapter('deepseek');
   const probe = vi.fn(async () => { throw new Error('private transport details'); });
-  codex.probe = async () => {};
+  codex.probe = async () => ({ name: 'Codex App Server', version: '1.2.3', loginCommand: "'/fixture/codex' 'login'" });
   codex.permissionMode = () => 'full-access';
   deepseek.probe = probe;
   const bridge = new AgentBridge([codex, deepseek], file);
@@ -82,7 +82,9 @@ it('diagnoses local connections independently and persists read-only execution p
     const response = await request();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject([
-      { id: 'internal', diagnostic: 'unavailable' }, { id: 'codex', available: true, enabled: true }, { id: 'deepseek', diagnostic: 'error' },
+      { id: 'internal', diagnostic: 'unavailable' },
+      { id: 'codex', available: true, enabled: true, runtime: { version: '1.2.3', loginCommand: "'/fixture/codex' 'login'" } },
+      { id: 'deepseek', diagnostic: 'error' },
     ]);
     expect(probe).toHaveBeenCalledTimes(1);
     expect((await request('/codex', 'PATCH', { enabled: false }, 'https://foreign.test')).status).toBe(403);
@@ -98,6 +100,37 @@ it('diagnoses local connections independently and persists read-only execution p
     expect(reopened.executionEnabled('deepseek')).toBe(true);
     expect((await request()).headers.get('Content-Type')).toMatch(/^application\/json/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+it('installs only a registered executor from the trusted settings route and refreshes availability', async () => {
+  const agv = adapter('agv');
+  let available = false;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  agv.status = async () => ({ id: agv.id, name: agv.name, available });
+  const install = vi.fn(async () => { await gate; available = true; })
+    .mockRejectedValueOnce(new AgentError('发布服务暂时不可用。', 503, 'Release unavailable', 'text/plain'));
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: '/unused', endpoint: '' }));
+  network.readTasks = async () => ({ endpoint: '', tasks: [] });
+  network.bridge = new AgentBridge([agv], undefined, { agv: install });
+  const request = (resource = '', method = 'GET', origin = 'beings://desktop') => network.handle(new Request(`beings://desktop/api/work/agents${resource}`, {
+    method, headers: { Origin: origin, 'X-Being-Endpoint': '' },
+  }));
+  expect((await request('/agv/install', 'POST', 'https://foreign.test')).status).toBe(403);
+  expect((await request('/missing/install', 'POST')).status).toBe(400);
+  const rejected = await request('/agv/install', 'POST');
+  expect(rejected.status).toBe(503);
+  expect(rejected.headers.get('Content-Type')).toBe('text/plain');
+  expect(await rejected.text()).toBe('Release unavailable');
+  const initial = await (await request()).json();
+  expect(initial[1]).toMatchObject({ available: false, canInstall: true, installing: false });
+  const installs = [request('/agv/install', 'POST'), request('/agv/install', 'POST')];
+  const during = await (await request()).json();
+  expect(during[1]).toMatchObject({ available: false, installing: true });
+  release();
+  expect((await Promise.all(installs)).map(response => response.status)).toEqual([201, 201]);
+  expect(install).toHaveBeenCalledTimes(2);
+  expect((await (await request()).json())[1]).toMatchObject({ available: true, canInstall: false, installing: false });
+  expect((await request('/agv/install', 'POST')).status).toBe(409);
 });
 it('merges the same project directory while preserving the local registration', () => {
   const p = { id: 'local', name: 'A', directory: '/A', createdAt: 1 };
@@ -139,6 +172,7 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
   codex.permissionMode = () => 'full-access';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
   network.bridge = new AgentBridge([codex]);
+  network.readTasks = async () => ({ endpoint: 'being', tasks: [] });
   const failed: { url: string; response: Response }[] = [];
   const fetcher: typeof fetch = async (url, init) => {
     const request = new Request(url, init);
@@ -147,6 +181,9 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
     return response;
   };
   try {
+    expect((await network.handle(new Request('beings://desktop/api/subagent/projects', {
+      method: 'POST', headers: { 'X-Being-Endpoint': 'being' }, body: JSON.stringify({ directory: cwd }),
+    }))).status).toBe(201);
     const renderer = workExecutors('being', undefined, fetcher).codex;
     if (variant === 'invalid-params') {
       await expect(codex.list()).rejects.toMatchObject({ code: -32600 });
@@ -178,7 +215,6 @@ it.each(['legacy', 'modern', 'no-create', 'invalid-params'])('starts and lists C
     if (variant === 'legacy') expect(request.mock.calls.some(([method]) => method === 'project/create')).toBe(false);
     const expected = variant === 'legacy' ? [
       ['beings://codex/project/list', -32600, 'Invalid request: unknown variant `project/list`, expected `thread/list`'],
-      ['beings://codex/thread/backgroundTerminals/clean', -32600, 'Invalid request: unknown variant `thread/backgroundTerminals/clean`, expected `turn/interrupt`'],
     ] : variant === 'no-create' ? [['beings://codex/project/create', -32601, 'Method not found']] : [];
     expect(await Promise.all(failed.map(async ({ url, response }) => {
       expect(response.status).toBe(502);
@@ -217,6 +253,82 @@ it('keeps Computer Use completion metadata out of the Codex transcript', () => {
   expect(result.turns?.[0].steps[0].input).toBe(marker);
   expect(result.turns?.[0].steps[2].output).toBe(example);
 });
+it('confirms a detached Codex turn only after acquiring its thread, without starting a new turn', async () => {
+  const codex = new CodexAdapter([process.execPath]);
+  let loaded = false;
+  let busy = true;
+  const turn = { id: 'old', status: 'interrupted', startedAt: 1, completedAt: null, items: [] };
+  const thread = () => ({ thread: { id: 'owned', status: { type: loaded ? 'idle' : 'notLoaded' }, turns: [turn] } });
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(() => {});
+  const connect = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('private server'));
+  const notify = vi.spyOn(JsonRpcProcess.prototype, 'notify').mockImplementation(() => {});
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async method => {
+    if (method === 'thread/read') return thread() as never;
+    if (method === 'thread/resume') {
+      if (busy) throw new Error('already has an active writer');
+      loaded = true;
+      return thread() as never;
+    }
+    if (method === 'thread/turns/list') return { data: [turn], nextCursor: null } as never;
+    if (method === 'thread/unsubscribe') loaded = false;
+    return {} as never;
+  });
+  try {
+    await expect(codex.reconcileDetached('owned')).rejects.toThrow('active writer');
+    busy = false;
+    expect((await codex.reconcileDetached('owned'))?.turns?.[0].task.status).toBe('interrupted');
+    expect(loaded).toBe(false);
+    expect(request.mock.calls.filter(([method]) => method === 'thread/unsubscribe')).toHaveLength(1);
+    expect(request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
+  } finally {
+    codex.close(); request.mockRestore(); notify.mockRestore(); connect.mockRestore(); start.mockRestore();
+  }
+});
+
+it('keeps an acknowledged Codex turn running while native history catches up', async () => {
+  const adapter = new CodexAdapter([process.execPath]);
+  adapter.permissionMode = () => 'full-access';
+  const thread = { id: 'owned', cwd: '/fixture', turns: [], createdAt: 1, updatedAt: 1, status: { type: 'idle' } };
+  const turn = { id: 'new', status: 'inProgress', startedAt: 1, completedAt: null, items: [] };
+  let history: 'unavailable' | 'live' | 'interrupted' | 'failed' = 'unavailable';
+  let rpc!: JsonRpcProcess;
+  const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) { rpc = this; });
+  const connect = vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(new Error('private server'));
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async (method, params) => {
+    switch (method) {
+      case 'thread/start': return { thread } as never;
+      case 'thread/read':
+        if ((params as { includeTurns?: boolean }).includeTurns) {
+          if (history === 'unavailable') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
+          return { thread: { ...thread, turns: [{ ...turn, id: 'previous', status: 'completed', completedAt: 1 }, turn] } } as never;
+        }
+        return { thread } as never;
+      case 'project/list': return { data: [], nextCursor: null } as never;
+      case 'thread/list': return { data: [thread], nextCursor: null } as never;
+      case 'turn/start': return { turn } as never;
+      case 'thread/turns/list':
+        if (history === 'unavailable' || history === 'live') throw new JsonRpcError({ code: -32601, message: 'list_turns is not supported yet' });
+        return { data: [{ ...turn, status: history, completedAt: history === 'failed' ? 2 : null }], nextCursor: null } as never;
+      default: return {} as never;
+    }
+  });
+  try {
+    await adapter.start(thread.cwd, 'fixture', undefined, undefined, true);
+    const expected = 'agent_codex_owned:new';
+    const list = async () => (await adapter.list(new Set([thread.id]))).tasks[0];
+    expect(await list()).toMatchObject({ status: 'running', activeTurnId: expected, latestTurnId: expected });
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task).toMatchObject({ id: expected, status: 'running' });
+    history = 'live';
+    expect((await adapter.read(thread.id)).turns?.map(row => row.task.status)).toEqual(['done', 'running']);
+    history = 'interrupted';
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task.status).toBe('running');
+    history = 'failed';
+    rpc.notification('turn/completed', { threadId: thread.id, turn: { ...turn, status: 'failed' } });
+    expect(await list()).toMatchObject({ status: 'failed', latestTurnId: expected });
+    expect((await adapter.read(thread.id)).turns?.at(-1)?.task.status).toBe('failed');
+  } finally { adapter.close(); request.mockRestore(); connect.mockRestore(); start.mockRestore(); }
+});
+
 it('does not report a detached Codex turn as interrupted without a recorded end', () => {
   const thread = { id: 'native', name: null, preview: '', cwd: '/a', projectId: null, createdAt: 1, updatedAt: 2,
     status: { type: 'notLoaded' }, turns: [
@@ -273,7 +385,7 @@ it('requests native user approval and a workspace sandbox on both resume and tur
     expect(calls[1].url).toBe('beings://codex/turn/start');
   } finally { vi.unstubAllGlobals(); }
 });
-it('cleans the stopped Codex session terminals before interrupt releases the thread, from both entry points', async () => {
+it('interrupts only the selected renderer turn and preserves the existing adapter cancellation contract', async () => {
   const calls: { url: string; body: any }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({}); }));
   const start = vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) {
@@ -287,7 +399,6 @@ it('cleans the stopped Codex session terminals before interrupt releases the thr
   try {
     await workExecutors('being').codex.cancel('native', 'turn');
     expect(calls).toEqual([
-      { url: 'beings://codex/thread/backgroundTerminals/clean', body: { threadId: 'native' } },
       { url: 'beings://codex/turn/interrupt', body: { threadId: 'native', turnId: 'turn' } },
     ]);
     await adapter.native(new Request('beings://codex/turn/start', { method: 'POST', body: JSON.stringify({

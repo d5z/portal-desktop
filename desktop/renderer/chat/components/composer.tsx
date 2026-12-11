@@ -1,19 +1,23 @@
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { RichComposer, type RichComposerProps } from '../../shared/components/rich-composer';
 import { useModel } from '../../shared/hooks/use-model';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import { ComposerExamples } from './composer-examples';
-import { composerEditorExtensions } from './composer-command-extension';
+import { composerEditorExtensions, type WorkReferencePresentation } from './composer-command-extension';
 import type { ChatState } from '../models/chat';
 import { canUseComposerCommand, composerCommandQuery, insertComposerCommand, matchingComposerCommands, type ComposerCommandId } from '../models/composer-commands';
 import { workDraftLink } from '../../shared/lib/navigation';
 
 /** Keep keystrokes out of the history render path; send always reads the live draft. */
-export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWorkTitles, syncDraft = false, ...props }: Omit<RichComposerProps, 'value' | 'onChange'> & {
+export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWorkTitles, workReference, syncDraft = false, ...props }: Omit<RichComposerProps, 'value' | 'onChange'> & {
   state: ChatState; syncDraft?: boolean; onExamples?: () => void; queueEdit?: { text: string; onChange: (text: string) => void };
   loadWorkTitles?: (refresh: boolean) => Promise<Record<string, string>>;
+  workReference?: WorkReferencePresentation;
 }) {
   useModel(state);
+  const presentWorkReference = useRef(workReference);
+  presentWorkReference.current = workReference;
+  const extensions = useMemo(() => composerEditorExtensions(href => presentWorkReference.current?.(href)), []);
   const [, redraw] = useReducer((version: number) => version + 1, 0);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -111,7 +115,7 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
       </button>{command.id === 'ui' && onExamples && <ComposerExamples onSelect={() => select('example')} option={{ id: `${id}-${index + 1}`, selected: active === index + 1, onHover: () => setSelected(index + 1) }}/>}</div>;
       })}
     </div>}
-    <RichComposer {...props} editorExtensions={composerEditorExtensions} aria-controls={open ? id : undefined} aria-autocomplete="list" aria-activedescendant={open ? `${id}-${active}` : undefined}
+    <RichComposer {...props} editorExtensions={extensions} aria-controls={open ? id : undefined} aria-autocomplete="list" aria-activedescendant={open ? `${id}-${active}` : undefined}
       value={queueEdit?.text ?? state.draft} onCompositionStart={event => { setComposing(true); props.onCompositionStart?.(event); }}
       onCompositionEnd={event => { setComposing(false); compositionEndedAt.current = Date.now(); props.onCompositionEnd?.(event); }}
       onKeyDown={event => {

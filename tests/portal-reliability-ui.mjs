@@ -31,13 +31,14 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   window.decisions=[];
   window.blockExecution=()=>{pending=[
     {id:'budget',executor:'codex',title:'D5 渲染器官网',reason:'Budget exceeded'},
-    {id:'environment',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
+    {id:'environment',itemId:'work_fixture',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
     {id:'pending',executor:'internal',title:'等待执行回执',reason:'尚未收到执行器回执。',checkOnly:true}
   ];changed();};
   app.work.workRequest=async (path,method,body)=>{
     if(method==='POST'){ window.decisions.push(body);pending=pending.filter(row=>row.id!==body.id);changed(); }
     return pending;
   };
+  window.reviewDeferred=()=>{app.work.blockerItemId='work_fixture';app.work.changed();};
   window.permissionMode=()=>app.snapshot.settings.permissionMode;
   function Permissions(){useModel(app);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app}/></>;}
   const run={kind:'run',id:'failure',start:1,end:1000,status:'done',outcome:'done',label:'执行记录',entries:[{type:'tool',id:'timeout',name:'portal_exec',done:true,error:true,result:'命令运行超过 30 秒，进程已终止。',nextAction:'查看已保留的输出；长任务使用 background=true。',resultDetail:'started\\nCommand timed out after 30s',durationMs:30000}]};
@@ -101,14 +102,17 @@ try {
   const nextBlocker=page.getByRole('dialog',{name:'检查构建产物'});
   await nextBlocker.getByText('工作目录不存在').waitFor();
   assert.equal(await nextBlocker.getByRole('button',{name:'确定'}).isDisabled(),true);
-  await nextBlocker.getByRole('button',{name:'忽略'}).click();
+  await nextBlocker.getByRole('button',{name:'稍后处理'}).click();
   await nextBlocker.waitFor({state:'hidden'});
   const pending=page.getByRole('dialog',{name:'等待执行回执'});
   await pending.getByRole('button',{name:'查看任务'}).waitFor();
   assert.equal(await pending.getByRole('radio').count(),0);
   await pending.screenshot({path:'output/playwright/work-blocker-check-only.png'});
   await pending.getByRole('button',{name:'忽略'}).click();
-  assert.deepEqual(await page.evaluate(()=>window.decisions),[{id:'budget',action:'retry',note:'恢复额度后重试'},{id:'environment',action:'ignore',note:''},{id:'pending',action:'ignore',note:''}]);
+  await page.evaluate(()=>window.reviewDeferred());
+  await nextBlocker.getByText('工作目录不存在').waitFor();
+  await nextBlocker.getByRole('button',{name:'忽略'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.decisions),[{id:'budget',action:'retry',note:'恢复额度后重试'},{id:'pending',action:'ignore',note:''},{id:'environment',action:'ignore',note:''}]);
   await page.setViewportSize({width:1200,height:800});
   await page.locator('.run-activity > summary').click();
   await page.locator('.run-entry > summary').click();

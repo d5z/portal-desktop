@@ -9,6 +9,7 @@ vi.mock('node:fs/promises', () => ({
   access: vi.fn(), cp: vi.fn(), mkdir: vi.fn(), readFile: vi.fn(),
   rename: vi.fn(), rm: vi.fn(), stat: vi.fn(),
 }));
+vi.mock('../desktop/main/portal/file-operations', () => ({ removeFile: fs.rm, renameFile: fs.rename }));
 
 const platform = process.platform;
 const id = 'a'.repeat(64);

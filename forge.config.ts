@@ -17,6 +17,7 @@ const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-p
 const macFloatingWindow = path.resolve('resources/macos-floating-window.node');
 const extraResource = [binary, path.resolve('resources/portal-runtime'), path.resolve('resources/HEART-PORTAL-LICENSE'), path.resolve('resources/branding'), path.resolve('resources/runtime-bundle.json'), path.resolve('node_modules/npm'), path.resolve('resources/node-bin'), path.resolve('plugins/work-example')];
 if (process.platform === 'darwin') extraResource.push(macFloatingWindow);
+if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
 const rendererName = 'main_window';
 const macLocalTest = process.env.PORTAL_DESKTOP_MAC_LOCAL_TEST === '1';
 const macIdentity = macLocalTest ? '-' : signing.identity;

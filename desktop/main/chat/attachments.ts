@@ -46,7 +46,7 @@ export async function handleAttachment(request: Request, connection: Connection,
   const expected = request.headers.get('X-Portal-Being-Endpoint') || local.searchParams.get('endpoint');
   if (!expected || expected !== connection.endpoint) return Response.json({error: 'Being 连接已切换，请刷新后重试。'}, {status: 409});
   const write = request.method === 'POST';
-  if (write && (!scene || request.headers.get('X-Portal-Scene-Id') !== scene.scene_id)) return Response.json({error: '附件场景不可用。'}, {status: 409});
+  if (write && (!scene || request.headers.get('X-Portal-Scene-Id') !== scene.scene_id)) return Response.json({error: '附件对话不可用。'}, {status: 409});
   async function gatewayRequest(path: string, method = 'GET', body?: unknown, key?: string) {
     const headers = new Headers({ Authorization: `Bearer ${connection.token}`, 'X-Being-Id': connection.being });
     if (body !== undefined) headers.set('Content-Type', 'application/json');

@@ -58,10 +58,10 @@ export const CHAT_SCENE_ACTIVITY_LABELS: Record<ChatSceneActivity, string> = {
   'send-failed': '消息未发送', 'task-failed': '后台任务失败', 'result-ready': '子任务已有结果', 'callback-failed': '子任务回传未确认',
 };
 export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, string>> = {
-  'send-failed': '有附件消息未能发送。打开场景，在输入框上方查看原因，重试附件处理或删除排队消息。',
-  'task-failed': '后台任务未完成。打开场景的执行详情查看原因；需要继续时，请让 Being 修正后重试。',
-  error: '本轮执行遇到异常。打开场景查看错误详情；修正原因后再重试。',
-  timeout: '尚未收到回复。打开场景核对执行记录和连接状态，确认后再重试。',
+  'send-failed': '有附件消息未能发送。打开对话，在输入框上方查看原因，重试附件处理或删除排队消息。',
+  'task-failed': '后台任务未完成。打开对话的执行详情查看原因；需要继续时，请让 Being 修正后重试。',
+  error: '本轮执行遇到异常。打开对话查看错误详情；修正原因后再重试。',
+  timeout: '尚未收到回复。打开对话核对执行记录和连接状态，确认后再重试。',
 };
 export interface WorkProject {
   executor?: string; nativeId?: string; id: string; name: string;
@@ -80,7 +80,7 @@ export interface WorkSnapshot extends SceneTaskSnapshot {
 }
 export const CALLBACK_STATES = ['pending', 'sent', 'failed', 'suppressed', 'unconfirmed'] as const;
 export type TaskCallbackState = typeof CALLBACK_STATES[number];
-export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; activeTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
+export interface SceneTask { callback?: TaskCallbackState; resultPreview?: string; executor?: string; nativeId?: string; nativeOpen?: { label: string; target?: 'work' | 'history' }; activeTurnId?: string; latestTurnId?: string; id: string; workdir?: string; projectId?: string; parentTaskId?: string; userMessage?: string; session?: string; sceneId: string; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted" | "unknown" | "budget_exhausted" | "timeout"; createdAt: number; endedAt?: number; brief?: string; turns?: number; error?: string }
 export interface SceneTaskSnapshot { endpoint: string; tasks: SceneTask[]; subagentReady?: boolean; subagentConfigured?: boolean; subagentEnabled?: boolean }
 export interface SubagentStep {
   at: number;
@@ -133,7 +133,9 @@ export interface DesktopAPI {
   dshPlugins?: import("./dsh-plugins").DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
   answerToolApproval?(id: string, allowed: boolean): Promise<void>;
+  prepareWorkSessionDirectory?(endpoint: string, sceneId: string, executor: string): Promise<string>;
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
+  onChatSessionsChanged?(callback: (endpoint: string, open: boolean) => void): () => void;
   onWorkBlockersChanged?(callback: () => void): () => void;
   setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
   onToolApproval?(callback: (value: import('./security').ToolApprovalView | null) => void): () => void;
@@ -164,7 +166,6 @@ export interface DesktopAPI {
   onFloatingComposerClosed?(callback: () => void): () => void;
   browserState(): Promise<BrowserState>;
   openBrowser(url?: string): Promise<void>;
-  openCodexThread(id: string): Promise<void>;
   copyText(text: string): Promise<void>;
   copyImage(data: ArrayBuffer, mime: string): Promise<void>;
   editChat(command: ChatEditCommand): Promise<boolean>;

@@ -62,7 +62,7 @@ try {
   const livePush = page.locator('.message.being').filter({hasText:'SBS 实时主动推送消息'});
   await livePush.getByText('主动推送', {exact:true}).waitFor();
   assert.equal(await page.locator('.run-activity[data-autonomous-origin="callback"]').count(),0);
-  assert.equal(await page.getByRole('checkbox', {name:'显示全部场景'}).isChecked(), false);
+  assert.equal(await page.getByRole('checkbox', {name:'显示全部对话'}).isChecked(), false);
   assert.equal(await page.locator('#send-btn').getAttribute('aria-label'), '发送消息');
   await sbs.uncheck();
   await pushLabel.waitFor({state:'hidden'});
@@ -77,7 +77,7 @@ try {
   await page.screenshot({path:'test-results/sbs-header-narrow.png'});
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:1280,height:720});
-  await page.getByRole('checkbox', {name:'显示全部场景'}).check();
+  await page.getByRole('checkbox', {name:'显示全部对话'}).check();
   assert.equal(await page.locator('.run-activity[data-autonomous-origin="callback"]').count(),0);
   assert.equal(await page.locator('#send-btn').getAttribute('aria-label'), '发送消息');
   events.push({seq:3,event:'message_stop',data:{scene_id:null}});

@@ -314,13 +314,12 @@ try {
   await criterionForm.getByRole('button',{name:'删除此项'}).click();
   assert.equal(await plan.getByRole('button',{name:/临时标准/}).count(),0);
   await page.setViewportSize({width:1100,height:850});
-  await plan.getByLabel('创建后开工').check();
-  await briefMode.click();
   assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
+  await briefMode.click();
+  assert(await plan.getByRole('button',{name:'创建目标',exact:true}).isVisible());
   assert(await plan.getByRole('list',{name:'初始任务预览'}).getByText('发布预览',{exact:false}).isVisible());
   await detailsMode.click();
-  assert(await plan.getByLabel('创建后开工').isChecked());
-  await plan.getByLabel('创建后开工').uncheck();
+  assert(await plan.getByRole('button',{name:'创建并开工',exact:true}).isVisible());
   await briefMode.click();
   await plan.getByRole('button',{name:'放入草稿',exact:true}).click();
   await plan.getByRole('status').waitFor();
@@ -699,7 +698,7 @@ try {
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
   await frame.locator('.thinking-dots').waitFor();
   assert.equal(await frame.locator('.run-activity').count(), 0);
-  assert.equal(await frame.locator('.quiet-activity').textContent(), '', 'Quiet progress contains only the thinking indicator');
+  assert.equal(await frame.locator('.quiet-activity').textContent(), 'Desktop', 'Quiet progress shows the scene beside the thinking indicator');
   await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots.png'});
   const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
   await post({type:'beings:appearance',theme:'dark'});
@@ -713,7 +712,7 @@ try {
 
   await post({type:'beings:reasoning-display',show:true});
   const thinkingSummary = frame.locator('.run-activity.running > summary');
-  assert.equal(await thinkingSummary.locator('.message-scene').count(), 0, 'Thinking details omit the scene chip');
+  assert.equal(await thinkingSummary.locator('.message-scene').textContent(), 'Desktop');
   const thinkingSpinner = thinkingSummary.locator('.run-icon');
   const restingBackground = await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor);
   await thinkingSpinner.hover();
@@ -855,8 +854,7 @@ try {
   // live row in the narrow timeline.
   await page.setViewportSize({ width: 420, height: 1400 });
   const finalLine = streamedMarkdown.locator('.markdown-preview').getByText('末尾校验：全文结束。', { exact: true });
-  await finalLine.waitFor();
-  assert.equal(await finalLine.count(), 1);
+  await finalLine.waitFor(); // Strict locator verifies a single visible match in the same render.
   await streamedMarkdown.screenshot({ path: 'test-results/chat-markdown-preview-dark-mobile.png' });
   await streamedMarkdown.getByRole('tab', { name: '源码', exact: true }).click();
   assert.equal(await streamedMarkdown.locator('code.lang-md').textContent(), markdownSource, 'Finishing the fence retains all source text');

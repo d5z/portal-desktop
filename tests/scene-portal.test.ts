@@ -80,7 +80,8 @@ describe('scene Portal identity', () => {
     };
     const first = await send();
     expect(first).toContain('场景 ID：desktop-a；本机 Portal：laptop；状态：已连接');
-    expect(first).toContain('派发内置子代理时');
+    expect(first).toContain('已有事项的派发、排查和续跑都用 portal_work');
+    expect(first).toContain('独立委托才用 portal_subagent_spawn，scene_id 使用本条场景 ID');
     expect(first).toContain('收到各项启动回执后立即结束本轮');
     expect(first).toContain('在原对话汇总交付');
     expect(first).not.toMatch(/\bpi\b/i);

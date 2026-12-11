@@ -11,7 +11,7 @@ export async function writeRuntimeBundle() {
   const portalVersion = /\b(\d+\.\d+\.\d+)\b/.exec(execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 15000 }))?.[1];
   if (!portalVersion) throw new Error('Cannot identify bundled Portal');
   const sha256 = sha(await readFile(binary));
-  const runner = sha(Buffer.concat(await Promise.all(['background.ts', 'windows.ts', 'windows-log-copy.ts', 'supervisor.ts', 'task-runtime.ts']
+  const runner = sha(Buffer.concat(await Promise.all(['background.ts', 'executable.ts', 'windows.ts', 'windows-log-copy.ts', 'supervisor.ts', 'task-runtime.ts']
     .map(file => readFile(path.join('desktop/main/portal', file))))));
   const taskRuntime = JSON.parse(await readFile('resources/portal-runtime/runtime.json', 'utf8'));
   const taskRuntimeId = taskRuntime.id;

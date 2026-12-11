@@ -16,5 +16,6 @@ output
 resources/runtime-bundle.json
 resources/.portal-ready.json
 resources/macos-floating-window.node
+resources/windows-file-ops.exe
 
 resources/portal-runtime/

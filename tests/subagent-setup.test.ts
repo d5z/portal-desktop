@@ -8,7 +8,7 @@ import { parse } from 'smol-toml';
 import { parseConnection } from '../desktop/main/chat/connection';
 const { launch, probe } = vi.hoisted(() => ({ launch: vi.fn(), probe: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../desktop/main/portal/subagent-probe', () => ({ probeSubagentModel: probe }));
-vi.mock('node:child_process', () => ({ spawn: launch }));
+vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: launch }));
 import { setupSubagent, syncSubagentModel, validateSubagentSetup, readSubagentConfig, saveSubagentPreferences, setSubagentEnabled } from '../desktop/main/portal/subagent-setup';
 import type { Settings } from '../desktop/shared/types';
 const settings: Settings = { endpoint: '', being: '', hasToken: false, workspace: '/workspace', portalBinary: '/bundled/portal', portalName: 'test', autoStart: false, allowExec: true, kitsEnabled: true };

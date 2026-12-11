@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { net, type BrowserWindow } from 'electron';
+import { app, dialog, net, type BrowserWindow } from 'electron';
 import { ClientErrorLog } from '../desktop/main/app/error-log';
 import { MutationQueue } from '../desktop/main/app/mutations';
 import { SettingsStore } from '../desktop/main/app/settings';
@@ -11,9 +11,13 @@ import type { ChatProxy } from '../desktop/main/chat/proxy';
 import { BackgroundPortal } from '../desktop/main/portal/background';
 import { createPortalController } from '../desktop/main/portal/controller';
 import { PortalSupervisor } from '../desktop/main/portal/supervisor';
+import { PortalTakeover } from '../desktop/main/portal/takeover';
+import * as ready from '../desktop/main/chat/ready';
+import * as resources from '../desktop/main/app/resources';
+import * as runtime from '../desktop/main/updates/runtime';
 import type { PortalState } from '../desktop/shared/types';
 
-vi.mock('electron', () => ({ app: { isPackaged: false }, net: { fetch: vi.fn() }, dialog: { showMessageBox: vi.fn() } }));
+vi.mock('electron', () => ({ app: { isPackaged: false, getVersion: () => 'fixture-version' }, net: { fetch: vi.fn() }, dialog: { showMessageBox: vi.fn() } }));
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -43,8 +47,27 @@ async function fixture(startupNotice?: string) {
   vi.mocked(net.fetch).mockRejectedValue(new TypeError('fetch failed'));
   await controller.restoreStartup();
   expect(controller.notice).toContain('无法验证 Being 连接');
-  return { controller, store, portal, background, send, errorLog };
+  return { directory, controller, store, portal, background, send, errorLog };
 }
+
+it.each([false, true])('classifies the same bundle validation failure using the installation handoff (%s)', async handoff => {
+  const { directory, controller, errorLog } = await fixture();
+  if (handoff) await writeFile(path.join(directory, 'client-install.json'), JSON.stringify({
+    schema: 1, from: '1.0.0', target: '1.1.0', services: [], foreground: false,
+  }));
+  vi.spyOn(ready, 'verifyBeingConnection').mockResolvedValue(undefined);
+  vi.spyOn(resources, 'isPackagedClient').mockReturnValue(true);
+  vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async (_connection, _intent, start) => { await start(false); return true; });
+  vi.spyOn(runtime, 'loadRuntimeBundle').mockRejectedValue(new Error('安装包内 Portal 校验失败。'));
+  const title = handoff ? 'Portal 更新未完成' : '本地 Portal 启动未完成';
+  await controller.restoreStartup();
+  expect(dialog.showMessageBox).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ title }));
+  await errorLog.flush();
+  const log = await readFile(errorLog.file, 'utf8');
+  expect(log).toContain(JSON.stringify(title));
+  expect(log).toContain('校验客户端附带的 Portal');
+  if (handoff) expect(log).toContain('"fromClientVersion":"1.0.0"');
+});
 
 it('clears the startup connection warning before a recovered background Portal notifies the renderer', async () => {
   const { controller, store, portal, background, send } = await fixture();
@@ -63,6 +86,24 @@ it('clears the startup connection warning before a recovered background Portal n
     portal.emit('state', { ...portal.state, phase: 'reconnecting' });
     expect(controller.notice).toBeUndefined();
   } finally { stop(); }
+});
+
+it('reports a normal startup failure with its stage and file in the log and a short startup notice', async () => {
+  const { controller, errorLog } = await fixture();
+  vi.spyOn(ready, 'verifyBeingConnection').mockResolvedValue(undefined);
+  const file = path.join(errorLog.directory, 'missing-service.json');
+  vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async () => {
+    await readFile(file);
+    return true;
+  });
+  await controller.restoreStartup('manual');
+  expect(dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    title: '本地 Portal 启动未完成', message: '所需文件不存在，请检查配置后重试。',
+  }));
+  await errorLog.flush();
+  const detail = await readFile(errorLog.file, 'utf8');
+  for (const text of ['[portal-startup]', '检查旧实例与服务接管记录', '"intent":"manual"', `"clientVersion":"${app.getVersion()}"`,
+    '"code":"ENOENT"', '"syscall":"open"', JSON.stringify(file)]) expect(detail).toContain(text);
 });
 
 it('retains the warning until the same Being is connected and preserves unrelated startup notices', async () => {

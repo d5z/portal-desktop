@@ -11,8 +11,7 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   const plugin = page.frameLocator('iframe.plugin-frame');
   const nav = plugin.getByRole('navigation', { name: '事项页面' });
   const entry = id => plugin.locator(`[data-entry="${id}"]`);
-  // Fixture assertions inspect internal run/dependency fields; task.get is a public summary.
-  const currentTask = id => callWork('item', { item_id: id });
+  const currentTask = id => callWork('cli task detail ' + id);
   const resource = (id, operation) => '/api/work/items/' + id + '/' + operation;
   const observe = async (method, pathname, action) => {
     const response = page.waitForResponse(response => new URL(response.url()).pathname === pathname && response.request().method() === method);
@@ -75,6 +74,12 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
     scene_id: 'scene-main', wakeup: { kind: 'task_done', itemId: primary.id, executor: 'internal', instruction },
   });
   assert.equal((await currentTask(follower.id)).wakeup.status, 'armed');
+  const cycle = await observe('POST', resource(primary.id, 'automation'), () => page.evaluate(async ({ id, before }) => {
+    await window.workApp.work.workRequest('items/' + id + '/automation', 'POST', { scene_id: 'scene-main',
+      wakeup: { kind: 'task_done', itemId: before, executor: 'internal', instruction: '等待交付' } }).catch(() => {});
+  }, { id: primary.id, before: follower.id }));
+  assert.equal(cycle.status(), 409);
+  assert.match((await cycle.json()).error, /生成活动清单 → 生成交接说明 → 生成活动清单/);
   const premature = await observe('POST', resource(follower.id, 'runs'), () => entry(follower.id).getByRole('button', { name: '派发任务' }).click());
   assert.equal(premature.status(), 409);
   assert.match((await premature.json()).error, /等待.*验收完成/);
@@ -194,10 +199,18 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.equal(await composer.innerText(), '保留这条草稿');
   await backToTask.click();
   await page.setViewportSize({ width: 1280, height: 900 });
-  const nativeAccept = page.getByRole('button', { name: '验收 v1', exact: true });
+  await callWork('update', { item_id: follower.id, acceptanceCriteria: ['交接说明可以离线打开'], expectedVersion: 1 });
+  const changedRequirements = taskSummary.getByRole('region', { name: '当前验收要求' });
+  await changedRequirements.getByText('交接说明可以离线打开', { exact: true }).waitFor();
+  const blindAcceptance = await observe('POST', resource(follower.id, 'acceptance'), () => page.evaluate(async ({ id, resultId }) => {
+    await window.workApp.work.workRequest('items/' + id + '/acceptance', 'POST', { resultId, expectedVersion: 2 }).catch(() => {});
+  }, { id: follower.id, resultId: followerRun }));
+  assert.equal(blindAcceptance.status(), 409);
+  assert.match((await blindAcceptance.json()).error, /deliveryPlanVersion/);
+  const nativeAccept = page.getByRole('button', { name: '已按要求 v2 复核，验收 v1', exact: true });
   const followerAccepted = await observe('POST', resource(follower.id, 'acceptance'), () => nativeAccept.click());
   assert.equal(followerAccepted.status(), 200);
-  assert.deepEqual(followerAccepted.request().postDataJSON(), { resultId: followerRun, expectedVersion: 1 });
+  assert.deepEqual(followerAccepted.request().postDataJSON(), { resultId: followerRun, expectedVersion: 2, deliveryPlanVersion: 1 });
   const finalGoal = await callWork('goal ' + goal.id);
   assert.deepEqual(finalGoal.projects[0].tasks.map(item => [item.title, item.stage]), [
     [primaryTitle, 'done'], [followerTitle, 'done'],

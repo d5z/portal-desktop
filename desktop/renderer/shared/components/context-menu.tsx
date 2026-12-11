@@ -109,7 +109,7 @@ export function EditContextMenu({ edit, onOpenChange, appearance = 'shell', root
     // Keep Escape/arrow keys available without highlighting an item on right-click.
     node.focus({ preventScroll: true });
     return () => { if (node.matches(":popover-open")) node.hidePopover(); };
-  }, [context]);
+  }, [context, view]);
 
   useEffect(() => {
     if (!error) return;

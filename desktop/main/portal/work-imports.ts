@@ -7,7 +7,8 @@ import type { WorkImportSelection } from '../../shared/types';
 export class WorkImports {
   private saving: Promise<unknown> = Promise.resolve();
   private accessing: Promise<unknown> = Promise.resolve();
-  constructor(private directory: string, private projectAliases: () => Promise<Map<string, string>>) {}
+  constructor(private directory: string, private projectAliases: () => Promise<Map<string, string>>,
+    private checkNewTasks: (ids: string[]) => Promise<void>) {}
   private file(endpoint: string) { return path.join(this.directory, `${createHash('sha256').update(endpoint).digest('hex')}.json`); }
   private accessFile<T>(operation: () => Promise<T>) {
     // Windows cannot replace a selection file while another request is reading it.
@@ -51,6 +52,11 @@ export class WorkImports {
     const remove = patch && delta?.remove !== undefined ? selection(delta.remove) : undefined;
     // Preserve edit order while allowing history reads during executor discovery.
     const write = this.saving.then(async () => {
+      if (add?.taskIds.length) {
+        const current = new Set((await this.read(endpoint)).taskIds);
+        const added = add.taskIds.filter(id => !current.has(id));
+        if (added.length) await this.checkNewTasks(added);
+      }
       const changedProjects = [...(add?.projectIds ?? []), ...(remove?.projectIds ?? [])];
       const aliases = patch && changedProjects.some(id => id.startsWith('codex_project_')) ? await this.projectAliases() : undefined;
       return this.accessFile(async () => {

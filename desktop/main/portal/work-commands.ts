@@ -10,7 +10,7 @@ export const workCommands: Record<string, WorkCommand> = {
   progress: { method: 'GET', path: '/api/work/progress' },
   items: { method: 'GET', path: '/api/work/items' },
   item: { method: 'GET', path: '/api/work/items/:item_id' },
-  'read-item': { method: 'GET', path: '/api/work/items/:item_id', view: 'summary', query: ['section', 'cursor'], args: 'item_id, section? (requirements), cursor?' },
+  'read-item': { method: 'GET', path: '/api/work/items/:item_id', view: 'summary', query: ['section', 'cursor'], args: 'item_id, section? (requirements | children | subtasks), cursor?' },
   'read-items': { method: 'GET', path: '/api/work/items', view: 'summary', query: ['scope', 'cursor'], args: 'scope? (all), cursor?' },
   'read-attention': { method: 'GET', path: '/api/work/attention', view: 'summary', query: ['scope', 'cursor'], args: 'scope? (all scenes), cursor?' },
   'read-runs': { method: 'GET', path: '/api/work/items/:item_id/runs', view: 'summary', query: ['cursor'], args: 'item_id, cursor?' },
@@ -18,8 +18,9 @@ export const workCommands: Record<string, WorkCommand> = {
   'read-deliveries': { method: 'GET', path: '/api/work/results', view: 'summary', query: ['item_id', 'cursor'], args: 'item_id?, cursor?' },
   'read-item-deliveries': { method: 'GET', path: '/api/work/items/:item_id/results', view: 'summary', query: ['cursor'], args: 'item_id, cursor?' },
   'read-delivery': { method: 'GET', path: '/api/work/results/:result_id', view: 'detail', query: ['cursor'], args: 'result_id, cursor?' },
-  create: { method: 'POST', path: '/api/work/items', args: 'title, description?, projectId?, executor?, modelSelection?, stage?, priority?, labels?, dueDate?, parentId?, goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), isolated?, splitRef?, quote?, sourceRef?' },
+  create: { method: 'POST', path: '/api/work/items', args: 'title, request_id?, description?, projectId?, goalIds?, executor?, modelSelection?, stage?, priority?, labels?, dueDate?, parentId?, goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), isolated?, splitRef?, quote?, sourceRef?' },
   update: { method: 'PATCH', path: '/api/work/items/:item_id', args: 'changed WorkItemFields; goal? (string, <=2000 bytes), specification? (string, <=5000 bytes), acceptanceCriteria? (string[], <=20 items, <=400 bytes each), expectedVersion?' },
+  'link-goal': { method: 'PATCH', path: '/api/work/items/:item_id/goals', args: 'goalId, add (true 关联 / false 解除)' },
   delete: { method: 'DELETE', path: '/api/work/items/:item_id', confirm: '删除任务' },
   move: { method: 'POST', path: '/api/work/items/batch', args: 'ids, stage' },
   order: { method: 'POST', path: '/api/work/items/order', args: 'id, before (empty for last), stage' },
@@ -28,21 +29,29 @@ export const workCommands: Record<string, WorkCommand> = {
   artifact: { method: 'POST', path: '/api/work/items/:item_id/artifacts', args: 'value, result_id?' },
   automate: { method: 'POST', path: '/api/work/items/:item_id/automation', requiresScene: true, args: `${sceneField}, wakeup? or handoff? (null to clear)` },
   run: { method: 'POST', path: '/api/work/items/:item_id/runs', requiresScene: true, args: `${sceneField}, executor?, fallback_executor?, instruction?, request_id?, dispatch_id?` },
+  'run-parallel': { method: 'POST', path: '/api/work/items/:item_id/run-groups', requiresScene: true,
+    args: `${sceneField}, request_id, runs: [{item_id, executor?, fallback_executor?, instruction?}] (2–12 direct children)` },
+  'resume-run-group': { method: 'POST', path: '/api/work/items/:item_id/run-groups/:request_id', requiresScene: true, args: `item_id, request_id, ${sceneField}` },
+  'read-run-group': { method: 'GET', path: '/api/work/items/:item_id/run-groups/:request_id', view: 'summary', query: ['wait_ms'],
+    args: 'item_id (parent), request_id, wait_ms? (string, 0–5000)' },
   dispatch: { method: 'POST', path: '/api/work/items/:item_id/dispatch', requiresScene: true, args: `${sceneField}, before (empty for last)` },
   decline: { method: 'PATCH', path: '/api/work/items/:item_id/dispatch', requiresScene: true, args: `${sceneField}, dispatch_id, error` },
   ask: { method: 'POST', path: '/api/work/items/:item_id/questions', args: 'prompt, options?' },
   answer: { method: 'POST', path: '/api/work/items/:item_id/questions', args: 'id (问题 ID，填在 input 内), action: answer | defer | reopen, answer (action 为 answer 时必填)' },
-  accept: { method: 'POST', path: '/api/work/items/:item_id/acceptance', args: 'resultId, expectedVersion' },
+  accept: { method: 'POST', path: '/api/work/items/:item_id/acceptance', args: 'resultId, expectedVersion, deliveryPlanVersion?' },
   'file-diff': { method: 'POST', path: '/api/work/items/:item_id/file-diff', args: 'source, resultId, from (result ID or null)' },
   'file-copy': { method: 'POST', path: '/api/work/items/:item_id/file-copy', args: 'source, resultId' },
   'result-page': { method: 'GET', path: '/api/work/results', args: 'before? (next cursor)' },
   'mark-read': { method: 'POST', path: '/api/work/results/read', args: 'id (result ID)' },
   blockers: { method: 'GET', path: '/api/work/blockers' },
   'resolve-blocker': { method: 'POST', path: '/api/work/blockers', args: 'id, action: retry | abandon | ignore, note?', confirm: '处理阻塞决定' },
-  'create-goal': { method: 'POST', path: '/api/work/goals', args: 'title, outcome, acceptanceCriteria, status, splitRef?, sourceRef?' },
+  'create-goal': { method: 'POST', path: '/api/work/goals', args: 'title, outcome?, acceptanceCriteria?, status?, request_id?, splitRef?, sourceRef?' },
   'update-goal': { method: 'PATCH', path: '/api/work/goals/:goal_id', args: 'changed goal fields (title, outcome, acceptanceCriteria or status), expectedVersion?' },
+  'delete-goal': { method: 'DELETE', path: '/api/work/goals/:goal_id', confirm: '删除目标', query: ['deleteProjects'], args: 'deleteProjects? (boolean, default false)' },
   'link-project': { method: 'PATCH', path: '/api/subagent/projects/:project_id', args: 'goal_id (empty to unlink), expectedGoalId?' },
-  'project-rules': { method: 'PATCH', path: '/api/subagent/projects/:project_id', args: 'executor, instruction?, handoff?, portalCallback?' },
+  'rename-project': { method: 'PATCH', path: '/api/subagent/projects/:project_id', args: 'name' },
+  'project-rules': { method: 'PATCH', path: '/api/subagent/projects/:project_id', args: 'executor?, instruction?, handoff? (null to clear), portalCallback?' },
+  'delete-project': { method: 'DELETE', path: '/api/subagent/projects/:project_id', confirm: '删除项目', query: ['deleteTasks'], args: 'deleteTasks? (boolean, default false)' },
   imports: { method: 'GET', path: '/api/work/imports', confirm: '查看本机可导入的项目和会话' },
   'change-imports': { method: 'PATCH', path: '/api/work/imports', args: 'add? and/or remove?: {projectIds,taskIds}', confirm: '更改同步到事项的项目和会话' },
   'set-imports': { method: 'POST', path: '/api/work/imports', args: 'projectIds, taskIds (complete selection)', confirm: '更改同步到事项的项目和会话' },
@@ -50,7 +59,7 @@ export const workCommands: Record<string, WorkCommand> = {
   connections: { method: 'GET', path: '/api/work/agents' },
   'connect-agent': { method: 'POST', path: '/api/work/agents/:agent_id/connect', confirm: '配置本机执行器连接' },
   'set-agent': { method: 'PATCH', path: '/api/work/agents/:agent_id', args: 'enabled', confirm: '更改本机执行器开关' },
-  start: { method: 'POST', path: '/api/subagent/tasks', requiresScene: true, args: `${sceneField}, workdir, brief, executor?, modelSelection?, attachments? (internal)` },
+  start: { method: 'POST', path: '/api/subagent/tasks', requiresScene: true, args: `${sceneField}, workdir?, brief, executor?, modelSelection?, attachments? (internal)` },
   send: { method: 'POST', path: '/api/subagent/tasks/:task_id/messages', args: 'message, attachments? (internal)' },
   steer: { method: 'POST', path: '/api/subagent/tasks/:task_id/steer', args: 'message' },
   retry: { method: 'POST', path: '/api/subagent/tasks/:task_id/retry' },
@@ -62,36 +71,47 @@ type WorkAction = readonly [command: string, description: string, example?: { id
 const workCliGroups = {
   goal: { description: '管理预期成果、整体进度和验收条件。', actions: {
     list: ['goals', '列出当前 Being 的目标和进度，适合按标题定位。'],
-    get: ['goal <goal_id>', '读取指定目标的预期成果、验收条件、项目和任务进度。'],
-    create: ['create-goal --input', '创建目标。用于多个交付共同达成的结果。'],
-    update: ['update-goal --input', '修改已有目标的字段。可传 expectedVersion 避免覆盖其他更新。'],
+    get: ['goal <goal_id>', '读取指定目标的预期成果、验收条件、项目和去重后的关联任务。'],
+    create: ['create-goal --input', '创建目标。只需标题，默认进行中。', { input: { title: '整理交付资料' } }],
+    update: ['update-goal --input', '按 Goal ID 修改指定字段。结项用 status:"done"，重开用 status:"active"。可传 expectedVersion 避免覆盖其他更新。'],
+    delete: ['delete-goal --input', '经客户端确认后删除目标，默认保留项目和任务。用户明确要求一并删除时才传 deleteProjects:true。', { input: { goal_id: 'goal_…' } }],
   } },
   project: { description: '查询可用项目，登记工作目录或关联目标。', actions: {
-    list: ['projects', '列出当前 Being 的项目和已登记目录，派发前可用它选项目。'],
+    list: ['projects', '列出当前 Being 的项目和已登记目录。需要访问特定目录时可在这里查询。'],
     get: ['project <project_id>', '读取指定项目、目录、关联目标、任务及项目执行规则。'],
     add: ['add-project --input?', '登记已有目录、创建并登记目录，或建立无目录项目。不传目录也不传名称时会弹出目录选择窗口。自动化时传绝对路径；创建目录时传 create_directory:true，父目录须已存在。仅传名称可建立无目录项目。',
       { input: { name: '项目名称', directory: '<绝对路径>', create_directory: true } }],
-    'attach-directory': ['attach-directory --input', '为已有的无目录项目绑定绝对路径。create_directory:true 可新建目录，客户端按路径和现有权限决定是否需要确认。'],
-    link: ['link-project --input', '把已有项目关联到目标。goal_id 为空时解除关联。'],
+    'attach-directory': ['attach-directory --input', '为已有的无目录项目绑定绝对路径。create_directory:true 可新建目录，客户端按当前电脑操作权限决定是否需要确认。'],
+    link: ['link-project --input', '把已有项目关联到目标。goal_id 为空字符串时解除关联，可用 expectedGoalId 核对原关系。'],
+    rename: ['rename-project --input', '按 Project ID 修改显示名称，保留目录与关联。', { input: { project_id: 'proj_…', name: '新名称' } }],
+    rules: ['project-rules --input', '按 Project ID 修改指定执行或审核规则。清空指令用空字符串，清除审核规则用 handoff:null。已启用回执时同时传 portalCallback:false。'],
+    delete: ['delete-project --input', '经客户端确认后删除项目，默认保留任务、会话和文件。用户明确要求一并删除任务时才传 deleteTasks:true。', { input: { project_id: 'proj_…' } }],
   } },
   task: { description: '从任务摘要或待处理列表开始，管理待办、要求和决策。', actions: {
     list: ['read-items --input?', '分页列出当前对话需处理的任务摘要。显式传 scope:"all" 可查看当前 Being 的全部任务。'],
-    get: ['read-item <item_id>', '已知任务 ID 时先读摘要，包括状态、项目、执行器、最近执行及交付。需要验收要求原文时传 section:"requirements"。', { id: 'work_…' }],
+    get: ['read-item <item_id>', '已知任务 ID 时先读摘要，包括状态、直接关联目标、项目、执行器、最近执行及交付。用 section:"requirements" 读验收要求，用 section:"children" 分页读取直属子任务简介，用 section:"subtasks" 获取完整摘要。', { id: 'work_…' }],
+    detail: ['item <item_id>', '读取原任务记录的可编辑属性、父级、自动化和运行 ID。大记录可沿用 run.page 续读。', { id: 'work_…' }],
     attention: ['read-attention --input?', '分页列出需要回答、解阻或审核的任务。默认当前对话，scope:"all" 可跨对话查看。'],
-    create: ['create --input', '登记一项任务，默认待办。实际开工需要再用 run.start。', { input: { title: '写交付说明', projectId: 'proj_…', specification: '在项目根目录写 README.md，说明交付内容和验证方法。', acceptanceCriteria: ['README.md 包含交付内容和验证方法。'] } }],
-    update: ['update --input', '修改已有任务的指定字段。只填有变化的字段，可带 expectedVersion。交付验收用 delivery.accept。'],
+    create: ['create --input', '登记一项任务，默认待办。可省略 projectId，也可以用 goalIds 直接关联目标。创建子任务时传 parentId，父任务属于项目时填相同的 projectId。实际开工用 run.start。', { input: { title: '写交付说明', specification: '说明交付内容和验证方法。', acceptanceCriteria: ['README.md 包含交付内容和验证方法。'] } }],
+    update: ['update --input', '按 Task ID 修改指定字段。parentId 为空字符串时解除父级。普通任务可用 stage:"done" 完成，stage:"todo" 重开。交付验收用 delivery.accept。可带 expectedVersion。'],
+    'link-goal': ['link-goal --input', '修改一条任务与目标的直接关联。goalId 是目标 ID，add 为 true 时关联，为 false 时解除。用于组织支持目标的工作。', { input: { item_id: 'work_…', goalId: 'goal_…', add: true } }],
     note: ['note --input', '给已有任务添加备注或证据，保留任务要求和状态。'],
     artifact: ['artifact --input', '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。'],
     ask: ['ask --input', '记录需要用户决定的问题，可提供选项。'],
     answer: ['answer --input', '按用户已给的决定记录答复，或暂缓、重开该问题。'],
-    automate: ['automate --input', '设置或清除一次性审核交接或唤醒规则，适合有前置任务的工作。'],
+    automate: ['automate --input', '设置或清除审核交接或一次性唤醒。执行器复核后留给人验收时，handoff 传 executor、instruction 和 requireHumanAcceptance:true。'],
     delete: ['delete --input', '删除指定任务，按当前客户端权限处理。'],
   } },
   run: { description: '查看可用执行器，在任务上派发、续跑及读取运行日志。', actions: {
     executors: ['agents', '读取可用执行器、连接状态、执行权限和能力。派发前用它选择可用主执行器和备用执行器。'],
-    start: ['run --input', '派发已有任务。返回启动回执；超时或仅返回 starting 时用 run.status 核对。用相同 request_id 重试同一次派发。',
+    start: ['run --input', '派发已有任务。独立任务和无目录项目使用系统分配的工作目录。返回启动回执；超时或仅返回 starting 时用 run.status 核对。用相同 request_id 重试同一次派发。',
       { input: { item_id: 'work_…', executor: 'codex', fallback_executor: 'internal', request_id: 'first-run' } }],
-    'start-session': ['start --input', '在已登记目录中直接开一个独立执行会话。已有工作任务时用 run.start。'],
+    parallel: ['run-parallel --input', '在父事项下并行派发已有的独立子任务，各自保留执行会话。用 run.group 核对各项状态和交付；同一 request_id 和原参数可安全重试。',
+      { input: { item_id: 'work_parent', request_id: 'parallel-review', runs: [{ item_id: 'work_child_a', executor: 'codex' }, { item_id: 'work_child_b', executor: 'agv' }] } }],
+    group: ['read-run-group --input', '读取一组并行派发的会话、交付和待处理问题。可用 wait_ms 短暂等待；只有各子任务完成才能汇总交付。',
+      { input: { item_id: 'work_parent', request_id: 'parallel-review', wait_ms: '3000' } }],
+    'resume-group': ['resume-run-group --input', '用原父事项和 request_id 继续尚未派发的子任务。'],
+    'start-session': ['start --input', '直接开一个独立执行会话。省略 workdir 使用默认工作空间，传 workdir 可使用已授权的绝对路径。已有任务时用 run.start。'],
     status: ['status <item_id>', '核对同一任务的启动回执，区分启动中、已启动、失败和未确认。执行历史用 run.list。', { id: 'work_…' }],
     list: ['read-runs <item_id>', '分页查看该任务的运行和结果，包括执行器、状态、失败原因和对应的交付版本。'],
     history: ['read-run-log <task_id>', '按 run_id 分页读取指定运行的日志。外部会话有多轮时可传 run.list 返回的 turn_id。', { id: 'sub_…' }],
@@ -106,7 +126,7 @@ const workCliGroups = {
     list: ['read-deliveries --input?', '分页读取交付摘要，默认当前对话。知道任务 ID 时优先用 delivery.for-task。'],
     'for-task': ['read-item-deliveries <item_id>', '列出指定任务的交付和版本，用于定位需要检查的交付 ID。'],
     get: ['read-delivery <result_id>', '分页读取单次交付的正文、版本和归档文件。', { id: '<交付 ID>' }],
-    accept: ['accept --input', '用户确认后验收指定交付。用 task.get 返回的当前 plan_version 填 expectedVersion，提交核对过的 resultId。'],
+    accept: ['accept --input', '用户确认后验收指定交付。用 task.get 返回的当前 plan_version 填 expectedVersion，提交核对过的 resultId。若交付的 plan_version 与当前不同，复核新要求后另传 deliveryPlanVersion（交付的原要求版本，旧记录默认 1）。'],
   } },
 } as const satisfies Record<string, { description: string; actions: Record<string, WorkAction> }>;
 
@@ -132,7 +152,7 @@ export function workCliCommand(input: string): { command: string } | { help: str
         const work = workCommands[command];
         const operation = `${group}.${name}`;
         const suffix = option === '--input' ? ' --input {JSON}' : option === '--input?' ? ' [--input {JSON}]'
-          : option ? ` ${option}${work?.view ? ' | --input {JSON}' : ''}` : '';
+          : option ? ` ${option}${work?.path.includes(':') ? ' | --input {JSON}' : ''}` : '';
         return { operation, description, command: `heart-portal work ${group} ${name}${suffix}`,
           fields: work?.args || (command === 'add-project' ? 'name?, directory? (绝对路径), create_directory?, goal_id?'
             : command === 'attach-directory' ? 'project_id, directory (绝对路径), create_directory?'
@@ -154,7 +174,7 @@ export function workCliCommand(input: string): { command: string } | { help: str
     return { command: command + ' ' + body };
   }
   if (option) {
-    if (workCommands[command]?.view) {
+    if (workCommands[command]?.path.includes(':')) {
       const body = /^--input(?:\s+|=)([\s\S]+)$/.exec(argument)?.[1];
       if (body) return { command: command + ' ' + body };
       if (!/^\S+$/.test(argument) || (option === '<task_id>' && !workSessionId.test(argument))) throw new Error(`请提供 ${option}。`);

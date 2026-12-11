@@ -1,0 +1,213 @@
+.stack,
+.reading,
+.editor {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+}
+
+.stack {
+  gap: 24px;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+
+  h3 {
+    margin: 0;
+    font-size: var(--font-ui);
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  small {
+    margin-inline-start: 8px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-weight: 400;
+    line-height: 18px;
+  }
+}
+
+.reading,
+.editor {
+  margin-block-start: 8px;
+}
+
+.reading {
+  row-gap: 24px;
+}
+
+.reading h4,
+.snapshot h4 {
+  margin: 0 0 8px;
+  font-size: var(--font-body);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.reading [aria-label='验收条件'] h4,
+.editor legend {
+  font-size: var(--font-ui);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.editor label,
+.conditionEditor {
+  display: grid;
+  min-inline-size: 0;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--font-sm);
+}
+
+.condition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+}
+
+.editor textarea {
+  inline-size: 100%;
+  box-sizing: border-box;
+  font-family: var(--work-reading-font);
+  font-size: var(--work-reading-size);
+  line-height: var(--work-reading-leading);
+}
+
+.section .textButton {
+  display: inline-flex;
+  min-block-size: 28px;
+  inline-size: fit-content;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--secondary);
+
+  &:is(:hover, :focus-visible) {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.context,
+.error {
+  margin: 4px 0;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+.error {
+  color: var(--error);
+}
+
+.history,
+.comparison,
+.excerpt {
+  min-inline-size: 0;
+
+  > summary {
+    inline-size: fit-content;
+    min-block-size: 28px;
+    align-content: center;
+    border-radius: var(--radius-compact);
+    color: var(--secondary);
+    cursor: pointer;
+    font-size: var(--font-sm);
+
+    &:is(:hover, :focus-visible) {
+      background: var(--hover);
+      color: var(--text);
+    }
+  }
+}
+
+.history > ol {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history .version {
+  display: flex;
+  inline-size: 100%;
+  min-block-size: 32px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 3px 0;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: start;
+
+  b {
+    color: var(--text);
+    font-size: var(--font-sm);
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  small {
+    font-size: inherit;
+  }
+
+  > :last-child {
+    margin-inline-start: auto;
+  }
+}
+
+.history button.version:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.snapshot {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px 12px;
+
+  > h4,
+  > .reading {
+    margin: 0;
+  }
+}
+
+.comparison dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px 16px;
+  margin: 4px 0 12px;
+
+  dt {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+
+  dd {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

@@ -12,6 +12,7 @@ const bundle = await build({ stdin: { contents: `
   let finishDownload, failDownload;
   const app = new AppModel({
     platform: 'win32',
+    openBrowser: async url => { window.changelogUrl = url; },
     checkUpdates: () => {
       window.checks = (window.checks || 0) + 1;
       return new Promise((resolve, reject) => {
@@ -62,12 +63,17 @@ try {
   await page.waitForFunction(() => typeof window.updateActivity === 'function');
   assert.equal(await page.locator('#client-update').count(), 0);
   await page.locator('#options-trigger').click();
-  assert.equal(await page.locator('#check-updates').evaluate(el => el.nextElementSibling?.id), 'collect-logs');
-  await page.getByRole('button', { name: '手动检查更新' }).click();
+  assert.equal(await page.locator('#check-updates').evaluate(el => el.nextElementSibling?.id), 'open-changelog');
+  assert.equal(await page.locator('#quit-client').count(), 0);
+  await page.getByRole('button', { name: '查看更新日志', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.changelogUrl), 'https://beings.town/changelog?group=desktop');
+  await page.waitForFunction(() => !document.querySelector('#conversation-options').open);
+  await page.locator('#options-trigger').click();
+  await page.getByRole('button', { name: '检查更新', exact: true }).click();
   await page.getByRole('button', { name: '正在检查更新…', disabled: true }).waitFor();
   assert.equal(await page.locator('#options-trigger').getAttribute('aria-expanded'), 'true');
   await page.evaluate(() => window.finishCheck('current'));
-  await page.getByRole('button', { name: '手动检查更新' }).waitFor();
+  await page.getByRole('button', { name: '检查更新', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.app.toastMessage), '当前已是最新正式版本。');
   // A delayed bootstrap snapshot must not overwrite a completed live check.
   await page.evaluate(async () => {
@@ -76,18 +82,18 @@ try {
     await Promise.resolve();
   });
   assert.equal(await page.evaluate(() => window.app.update.phase), 'current');
-  await page.getByRole('button', { name: '手动检查更新' }).click();
+  await page.getByRole('button', { name: '检查更新', exact: true }).click();
   await page.evaluate(() => {
     window.sendUpdate({ ...window.app.update, phase: 'checking' });
     window.failCheck();
   });
-  await page.getByRole('button', { name: '手动检查更新', disabled: false }).waitFor();
+  await page.getByRole('button', { name: '检查更新', exact: true, disabled: false }).waitFor();
   assert.equal(await page.evaluate(() => window.app.update.phase), 'unavailable');
   // An ordinary network failure must also allow retry on this same page.
-  await page.getByRole('button', { name: '手动检查更新' }).click();
+  await page.getByRole('button', { name: '检查更新', exact: true }).click();
   await page.evaluate(() => window.finishCheck('unavailable'));
-  await page.getByRole('button', { name: '手动检查更新', disabled: false }).waitFor();
-  await page.getByRole('button', { name: '手动检查更新' }).click();
+  await page.getByRole('button', { name: '检查更新', exact: true, disabled: false }).waitFor();
+  await page.getByRole('button', { name: '检查更新', exact: true }).click();
   await page.evaluate(() => window.finishCheck('available'));
   await page.getByRole('button', { name: '下载更新 v0.2.0' }).waitFor();
   assert.equal(await page.evaluate(() => window.checks), 4);
@@ -133,7 +139,7 @@ try {
   await page.evaluate(() => window.updateActivity(undefined));
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).waitFor();
   assert.deepEqual(errors, []);
-  console.log('PASS: menu checks above Quit, stays open for results, closes on download, immediately displays progress, recovers after failure, supports cancellation, and becomes Install when ready.');
+  console.log('PASS: the menu opens the desktop changelog, stays open for check results, closes on download, shows progress, recovers after failure, supports cancellation, and becomes Install when ready.');
 } finally {
   await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
 }

@@ -19,15 +19,16 @@ export class JsonRpcError extends AgentError {
 export class JsonRpcProcess {
   private connection?: Connection;
   private nextId = 0;
-  private pending = new Map<number, { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
+  private pending = new Map<number, { resolve(value: any): void; reject(error: Error): void; timer?: NodeJS.Timeout }>();
   closed: () => void = () => {};
   notification: (method: string, params: any) => void = () => {};
   serverRequest: (method: string, params: any, id: string | number) => Promise<unknown> = async method => { throw new AgentError(`Unsupported agent request: ${method}`); };
-  start(command: string, args: string[]) {
-    const child = spawn(command, args, { stdio: 'pipe', windowsHide: true });
+  start(command: string, args: string[], env?: NodeJS.ProcessEnv, cwd?: string) {
+    const child = spawn(command, args, { env, cwd, stdio: 'pipe', windowsHide: true });
     const connection = this.connection = { write: frame => { child.stdin.write(frame + '\n'); }, close: () => { child.kill(); } };
     // Credentials or model payloads can occur on stderr; never forward it to UI/logs.
     child.stderr.resume();
+    child.stdin.on('error', error => { if (this.connection === connection) this.close(error); });
     createInterface({ input: child.stdout }).on('line', line => this.receive(connection, line));
     child.once('error', error => { if (this.connection === connection) this.close(error); });
     child.once('exit', () => { if (this.connection === connection) this.close(); });
@@ -60,11 +61,14 @@ export class JsonRpcProcess {
   }
   private write(frame: object) { this.connection?.write(JSON.stringify({ jsonrpc: '2.0', ...frame })); }
   notify(method: string, params?: unknown) { this.write({ method, params }); }
-  request<T>(method: string, params: unknown): Promise<T> {
+  request<T>(method: string, params: unknown, timeoutMs = 30000): Promise<T> {
     if (!this.connection) return Promise.reject(new AgentError('Agent is not connected.', 503));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new AgentError(`Agent request timed out: ${method}`, 504)); }, 30000);
+      const timer = timeoutMs ? setTimeout(() => {
+        this.pending.delete(id);
+        reject(new AgentError(`Agent request timed out: ${method}`, 504));
+      }, timeoutMs) : undefined;
       this.pending.set(id, { resolve, reject, timer }); this.write({ id, method, params });
     });
   }

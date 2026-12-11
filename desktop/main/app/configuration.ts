@@ -2,14 +2,14 @@ import { app, safeStorage } from 'electron';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { BackgroundPortal } from '../portal/background';
+import { BackgroundPortal, portalBinaryName } from '../portal/background';
 import { ClientErrorLog } from './error-log';
 import { nativeResource } from './resources';
 import { SettingsStore } from './settings';
 
 export async function loadDesktopConfiguration(errorLog: ClientErrorLog) {
   const directory = app.getPath('userData');
-  const binary = nativeResource(process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
+  const binary = nativeResource(portalBinaryName());
   const secretStorage = {
     isEncryptionAvailable: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
     encryptString: (value: string) => safeStorage.encryptString(value), decryptString: (value: Buffer) => safeStorage.decryptString(value),

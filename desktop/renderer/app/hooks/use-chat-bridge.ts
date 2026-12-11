@@ -17,6 +17,8 @@ export function useChatBridge(
   frame: RefObject<HTMLIFrameElement | null>,
 ) {
   const visibleQuestions = useRef(new Set<string>());
+  const visibleWorkSources = useRef(new Map<string, NonNullable<WorkItem['chatSource']>>());
+  const refreshWorkProgress = useRef<() => void>(undefined);
   // Follow the model so disconnect/reload resets clear the pet's work status too.
   useEffect(() => { dshRuntime.updateActivity(app.chatSceneActivity); }, [app.chatSceneActivity]);
   useEffect(() => {
@@ -90,16 +92,29 @@ export function useChatBridge(
         const progress = await app.work.workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId);
         if (request === sequence) {
           visibleQuestions.current = new Set(progress.targets.flatMap(task => task.questions?.map(q => task.id + '/' + q.id) || []));
+          visibleWorkSources.current = new Map(progress.targets.flatMap(task => task.chatSource ? [[task.id, task.chatSource] as const] : []));
           app.post({ type: 'beings:work-splits', revision, sceneId, progress });
         }
       } catch {
-        if (request === sequence) app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
+        if (request === sequence) {
+          visibleQuestions.current.clear();
+          app.post({ type: 'beings:work-splits', revision, sceneId, progress: null });
+        }
       }
     };
+    refreshWorkProgress.current = () => { void refresh(); };
     void refresh();
     const stop = app.api.onWorkChanged?.(changed => { if (changed === endpoint) void refresh(); });
-    return () => { sequence++; visibleQuestions.current.clear(); stop?.(); };
-  }, [app, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
+    const target = frame.current;
+    target?.addEventListener('load', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      sequence++; visibleQuestions.current.clear(); visibleWorkSources.current.clear(); stop?.();
+      target?.removeEventListener('load', refresh);
+      refreshWorkProgress.current = undefined;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [app, frame, app.chatSource, app.chatLoading, app.work.endpoint, app.snapshot?.chatScene?.scene_id]);
   useEffect(() => {
     const close = () => {
       app.floatingComposerOpen = false;
@@ -223,6 +238,15 @@ export function useChatBridge(
             app.post({ type: 'beings:focus-chat-composer', revision: message.revision });
           }
         }, () => {});
+        return;
+      }
+      if (message.type === 'beings:work-progress-refresh' && message.sceneId === app.snapshot?.chatScene?.scene_id) {
+        refreshWorkProgress.current?.();
+        return;
+      }
+      if (message.type === 'beings:work-source' && typeof message.itemId === 'string') {
+        const source = visibleWorkSources.current.get(message.itemId);
+        if (source) void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
         return;
       }
       if (message.type === 'beings:work-question' && message.sceneId === app.snapshot?.chatScene?.scene_id) {

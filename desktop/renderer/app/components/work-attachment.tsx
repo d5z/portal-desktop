@@ -3,7 +3,7 @@ import { workImageMime, type WorkAttachment } from '../../../shared/work-attachm
 import { rasterPreviewExtension } from '../../../shared/local-file';
 import { ImageViewer } from '../../shared/components/image-viewer';
 import { IconButton } from '../../shared/components/icon-button';
-import { Icon } from '../../shared/icons/icon';
+import { WorkIcon } from '../../shared/icons/work-icon';
 import { workExecutors } from '../../../shared/work-executors';
 import styles from './work.module.scss';
 
@@ -48,11 +48,11 @@ export const WorkAttachmentTile = memo(function WorkAttachmentTile({ source, end
     {src ? <button type="button" className={styles.attachmentPreview} aria-label={`预览图片：${name}`} onClick={() => setOpen(true)}>
       <img src={src} alt={name} draggable={false} loading={remove ? 'eager' : 'lazy'} onError={() => setSrc(null)} />
     </button> : <span className={styles.attachmentName} title={name}>
-      <Icon name="chat-file" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <WorkIcon name="file" width="16" height="16" />
       <span>{name}{image && src === null && !remove ? ' · 无法预览' : ''}</span>
     </span>}
     {remove && <IconButton label={`移除 ${name}`} className={styles.removeAttachment} disabled={disabled} onClick={remove}>
-      <Icon name="chat-close" width="13" height="13" />
+      <WorkIcon name="close" width="14" height="14" />
     </IconButton>}
     {open && src && <ImageViewer src={src} name={name} actions={null} onClose={() => setOpen(false)} />}
   </span>;

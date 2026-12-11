@@ -7,6 +7,8 @@ import { WorkNetwork } from '../portal/work-network';
 import { AgentBridge } from '../agent-bridge/registry';
 import { CodexAdapter } from '../agent-bridge/codex';
 import { DeepSeekAdapter } from '../agent-bridge/deepseek';
+import { GeminiAdapter } from '../agent-bridge/gemini';
+import { workAgentInstallers } from '../agent-bridge/install';
 import { app, dialog, net, protocol, shell } from 'electron';
 import path from 'node:path';
 import { openAsBlob } from 'node:fs';
@@ -27,6 +29,7 @@ import { registerDshIpc } from '../plugins/dsh/ipc';
 import { DshPluginManager } from '../plugins/dsh/manager';
 import { resolvePluginModel } from '../plugins/dsh/being-model';
 import { BackgroundPortal } from '../portal/background';
+import { fileDiagnostics } from '../portal/file-operations';
 import { createPortalController } from '../portal/controller';
 import { registerPortalIpc } from '../portal/ipc';
 import { SubagentModelNetwork } from '../portal/subagent-network';
@@ -78,6 +81,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   let stopBackgroundPoll = () => { };
   let stopResourceMonitor = () => { };
   const errorLog = new ClientErrorLog(userData, () => [store?.savedConnection?.token || '', store?.savedConnection?.relaySecret || '']);
+  fileDiagnostics.report = (context, error, fields) => { errorLog.report(context, error, undefined, fields); };
   const subagentNetwork = new SubagentModelNetwork(shellURL, error => errorLog.report('subagent-model', error), (url, init) => net.fetch(url as string, init));
   const mutations = new MutationQueue();
   const exclusive = mutations.run;
@@ -109,6 +113,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const { showWindow, finishQuit } = lifecycle;
 
   async function ready() {
+    if (process.platform === 'win32') fileDiagnostics.directory = nativeResource();
     // OAuth success pages wake the installed client without carrying credentials.
     try {
       if (app.isPackaged) app.setAsDefaultProtocolClient('being-app');
@@ -160,6 +165,10 @@ export function createDesktopApplication(options: DesktopOptions) {
     portal = new PortalSupervisor(directory);
     portal.on('log', line => errorLog.info('portal-output', line));
     background = new BackgroundPortal(directory);
+    background.onCandidateDiagnostics = (root, logs) => errorLog.info('portal-rollback-candidate', JSON.stringify({ root, logs }));
+    background.onCleanupError = (target, outcome, error) => {
+      errorLog.report('portal-runtime-cleanup', error, undefined, { outcome, target, clientVersion: app.getVersion() });
+    };
     try { await background.discover(store.settings, store.connection); }
     catch (error) {
       startupNotice = errorLog.report('background-discovery', error, '后台 Portal 状态读取失败，请稍后重试。');
@@ -205,7 +214,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       return { directory: state.runtimePath || directory, endpoint, pid: state.beingEndpoint === endpoint ? state.pid : undefined };
     }, (url, init) => net.fetch(url as string, init), path.join(directory, 'work-projects'));
     workNetwork.contactDirectory = signal => town.contactDirectory(signal);
-    workNetwork.openCodexThread = openCodexThread;
+    workNetwork.openNativeSession = launch => openCodexThread(launch.threadId);
     workNetwork.revealFile = file => localFiles.reveal(file, resolved => shell.showItemInFolder(resolved));
     workNetwork.resolveChatSource = (endpoint, scene, ref, signal) => proxy.workChatSource(endpoint, scene, ref, signal);
     proxy.onWorkSplit = (endpoint, sceneId, split) => workNetwork.saveSplit(endpoint, sceneId, split);
@@ -219,8 +228,11 @@ export function createDesktopApplication(options: DesktopOptions) {
       if (newRequest) showWindow();
       lifecycle.window?.webContents.send('beings:work-blockers-changed');
     };
-    const adapters = [new CodexAdapter(), new DeepSeekAdapter()];
-    const agentBridge = new AgentBridge(adapters, path.join(directory, 'work-agent-connections.json'));
+    const agentDirectory = path.join(directory, 'work-executors');
+    const node = nativeResource('portal-runtime', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
+    const approvalAdapters = [new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)), new DeepSeekAdapter()];
+    const adapters = [...approvalAdapters, new GeminiAdapter(path.join(directory, 'work-agv-sessions'), undefined, path.join(agentDirectory, 'agv'))];
+    const agentBridge = new AgentBridge(adapters, path.join(directory, 'work-agent-connections.json'), workAgentInstallers(agentDirectory, node, bundledNpmCLI(), downloadFetch));
     await agentBridge.loadSettings().catch(error => errorLog.report('work-agent-connections', error));
     for (const adapter of adapters) {
       adapter.permissionMode = () => permissionMode(store.settings.permissionMode);
@@ -237,7 +249,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     const commands = await createDesktopCommands({
       workContext: (id, signal, sceneId) => workNetwork.context(id, signal, sceneId),
       homeWeb: (args, signal) => homeWeb(args, signal),
-      directory, store, plugins, chatSessions, errorLog, shellURL, window: () => lifecycle.window,
+      directory, store, plugins, chatSessions, exclusive, closePluginSessions, errorLog, shellURL, window: () => lifecycle.window,
     });
     const { approvalDialogs } = commands;
     workNetwork.chooseFiles = async (mode, title) => {
@@ -250,10 +262,9 @@ export function createDesktopApplication(options: DesktopOptions) {
         { type: images[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream' })));
     };
     workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
-    workNetwork.workspace = () => store.settings.workspace;
     workNetwork.confirmCommand = (title, detail, signal, livePermissionMode) => {
-      showWindow();
-      return approvalDialogs.request({ title, message: '允许 Being 执行此事项操作？', detail, focusDialog: true, signal, livePermissionMode });
+      if (!lifecycle.window) showWindow();
+      return commands.confirmOperation({ title, message: '允许 Being 执行此事项操作？', detail, signal, livePermissionMode });
     };
     workNetwork.chooseProject = async () => {
       showWindow();
@@ -261,7 +272,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       return result.canceled ? null : result.filePaths[0];
     };
     denyPendingApproval = () => approvalDialogs.denyForWindowClose();
-    for (const adapter of adapters) adapter.confirmApproval = commands.confirmExecutor;
+    for (const adapter of approvalAdapters) adapter.confirmApproval = commands.confirmOperation;
     startupNotice = commands.startupNotice || startupNotice;
     const portalController = await createPortalController({
       directory, binary, store, portal, background,
@@ -274,6 +285,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window, shellURL, isQuitting: () => lifecycle.quitting,
       recoveryBlocked: () => portalController.recoveryBlocked, errorLog
     });
+    handle('beings:work-session-directory', (endpoint, sceneId, executor) =>
+      workNetwork.prepareSessionDirectory(endpoint, sceneId, executor));
     handle('beings:floating-composer', (enabled: unknown) => {
       if (typeof enabled !== 'boolean') throw new Error('无效的悬浮输入设置。');
       return requestFloatingComposer(lifecycle.window, enabled);

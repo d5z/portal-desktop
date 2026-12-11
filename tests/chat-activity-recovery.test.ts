@@ -400,6 +400,53 @@ it('keeps one activity record when a refreshed human stream finishes after repla
   } finally {f.runtime.dispose();}
 });
 
+it('keeps replaying a stream that makes progress beyond 30 minutes', async () => {
+  const f = await fixture();
+  try {
+    const active = {stream_id:'long-replay',origin:'human',finished:false,next_seq:2,events:[
+      {seq:1,event:'reasoning',data:{scene_id:'room',text:'first step'}},
+    ]};
+    f.setActive(active);
+    await vi.advanceTimersByTimeAsync(10020);
+    const run = f.state.items.find(item => item.kind === 'run');
+    expect(run).toBeDefined();
+    for (let seq = 2; seq <= 94; seq++) {
+      active.events = [{seq,event:'reasoning',data:{scene_id:'room',text:`step ${seq}`}}];
+      active.next_seq = seq + 1;
+      await vi.advanceTimersByTimeAsync(20000);
+    }
+    expect(f.state.streaming).toBe(true);
+    expect(f.state.items.filter(item => item.kind === 'run')).toEqual([run]);
+    f.setActive({...active,finished:true,next_seq:97,events:[
+      {seq:95,event:'content_block_delta',data:{scene_id:'room',delta:{text:'long replay answer'}}},
+      {seq:96,event:'message_stop',data:{scene_id:'room'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(5500);
+    expect(f.state.streaming).toBe(false);
+    expect(f.state.items).toContainEqual(expect.objectContaining({kind:'message',text:'long replay answer'}));
+  } finally { f.runtime.dispose(); }
+});
+
+it('recovers from replay inactivity even when empty deltas keep arriving', async () => {
+  const f = await fixture();
+  const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const active = {stream_id:'idle-replay',origin:'human',finished:false,next_seq:2,events:[
+      {seq:1,event:'reasoning',data:{scene_id:'room',text:'first step'}},
+    ]};
+    f.setActive(active);
+    await vi.advanceTimersByTimeAsync(10020);
+    for (let seq = 2; seq <= 62; seq++) {
+      f.setActive({...active,next_seq:seq + 1,events:[
+        {seq,event:'content_block_delta',data:{scene_id:'room',delta:{text:''}}},
+      ]});
+      await vi.advanceTimersByTimeAsync(20000);
+    }
+    expect(warnings).toHaveBeenCalledWith('pollActiveStream: stalled past budget, falling back to history');
+    expect(f.fetcher.mock.calls.some(([url])=>new URL(url).pathname==='/api/stop')).toBe(false);
+  } finally { f.runtime.dispose(); }
+});
+
 it('does not reopen a completed replay when an older reconnect probe returns late', async () => {
   const f = await fixture();
   let resolve!: (response: Response) => void;

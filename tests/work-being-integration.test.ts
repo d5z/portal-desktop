@@ -1,10 +1,11 @@
-import { expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { expect, it, vi } from 'vitest';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ClientCommandServer } from '../desktop/main/chat/client-server';
 import { WorkNetwork } from '../desktop/main/portal/work-network';
 import { workCliCommand } from '../desktop/main/portal/work-commands';
+import { WorkItems } from '../desktop/main/portal/work-items';
 import { AgentBridge } from '../desktop/main/agent-bridge/registry';
 import { AgentError, type AgentAdapter } from '../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../desktop/shared/types';
@@ -48,6 +49,18 @@ it('links confirmed goals and tasks when the dedicated tool omits scene metadata
     expect(item).toMatchObject({ sourceSceneId: 'source-scene', confirmedExcerpt: { splitId: splitRef, text: quote } });
     const savedGoal = JSON.parse(await network.context('goal ' + goal.id));
     expect(savedGoal.splits[0].targetIds).toEqual([goal.id, item.id]);
+    const reopened = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint: 'being' }));
+    reopened.sceneIds = network.sceneIds;
+    const goalReplay = await reopened.context('create-goal ' + JSON.stringify({
+      title: '社区活动', outcome: quote, acceptanceCriteria: ['导出内容与报名一致'], status: 'active', splitRef,
+    }));
+    expect(JSON.parse(goalReplay).id).toBe(goal.id);
+    const create = (fields: object) => reopened.context('create ' + JSON.stringify(fields)).then(JSON.parse);
+    expect((await create({ title: '报名网页', splitRef, quote })).id).toBe(item.id);
+    const keyed = { title: '签到说明', request_id: 'check-in' };
+    const [one, two] = await Promise.all([create(keyed), create(keyed)]);
+    expect(one.id).toBe(two.id);
+    await expect(create({ ...keyed, title: '报名说明' })).rejects.toThrow('不同的创建参数');
     await expect(network.context('create ' + JSON.stringify({ title: 'Wrong scene', splitRef }), undefined, 'other-scene'))
       .rejects.toThrow('找不到本次对话确认的拆分记录');
     const explicit = JSON.parse(await network.context('create ' + JSON.stringify({ title: 'Explicit source', scene_id: 'source-scene' })));
@@ -64,6 +77,8 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   const tasks: SceneTask[] = [];
   const histories = new Map<string, SubagentTaskDetail>();
   const starts: { executor: string; directory: string; message: string; modelSelection?: WorkModelSelection }[] = [];
+  let releaseStarts!: () => void;
+  const startGate = new Promise<void>(resolve => { releaseStarts = resolve; });
   let endpoint = 'fixture-being';
   const adapters: AgentAdapter[] = ['codex', 'deepseek'].map(executor => ({
     id: executor, name: executor, status: async () => ({ id: executor, name: executor, available: true, canExecute: true }),
@@ -72,11 +87,17 @@ it('lets Being discover projects, launch independent executors, continue, cancel
       const nativeId = `${executor}-${starts.length}`;
       const id = `agent_${executor}_${nativeId}`;
       starts.push({ executor, directory, message, modelSelection });
+      await startGate;
       tasks.push({ id, nativeId, executor, sceneId: '', workdir: directory, brief: message, status: 'running', createdAt: starts.length });
-      histories.set(id, { taskId: id, steps: [{ at: 1, kind: 'tool', name: 'read', callId: id, input: 'welcome.html' }, { at: 2, kind: 'tool-result', callId: id, output: '完整中文🙂'.repeat(5000) + 'FIRST_RESULT_END' }] });
+      histories.set(id, { taskId: id, steps: [{ at: Date.now(), kind: 'started', input: message },
+        { at: 1, kind: 'tool', name: 'read', callId: id, input: 'welcome.html' }, { at: 2, kind: 'tool-result', callId: id, output: '完整中文🙂'.repeat(5000) + 'FIRST_RESULT_END' }] });
       return nativeId;
     },
-    read: async id => histories.get(`agent_${executor}_${id}`)!,
+    read: async id => {
+      const task = tasks.find(task => task.nativeId === id)!;
+      const history = histories.get(task.id)!;
+      return { ...history, turns: [{ task: { ...task, id: task.id + ':initial' }, steps: history.steps }] };
+    },
     send: async (id, message) => {
       const task = tasks.find(task => task.nativeId === id)!;
       if (task.status === 'running') throw new AgentError('会话正在执行。', 409);
@@ -89,8 +110,8 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.bridge = new AgentBridge(adapters);
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['calling-scene'];
-  network.workspace = () => root;
   network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');
   const server = new ClientCommandServer(clientFile, () => endpoint, (request, signal) => network.context(request.args, signal, request.sceneId));
@@ -124,47 +145,92 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     await command(`link-project ${JSON.stringify({ project_id: projects[1].id, goal_id: goal.id })}`);
     expect((await command(`create ${JSON.stringify({ title: '无效优先级', projectId: projects[1].id, priority: 'invalid' })}`)).error)
       .toContain('请检查工作标题、描述和属性');
+    const parent = JSON.parse((await command(`create ${JSON.stringify({ title: '并行制作线下活动工具包', projectId: projects[1].id })}`)).text!);
     const models = [{ model: 'codex-fixture' }, { provider: 'deepseek-account', model: 'deepseek-fixture' }];
-    const planned = await Promise.all(projects.map(async (project: { id: string }, index: number) => {
-      const fields = { title: ['生成欢迎页', '生成说明页'][index], description: '生成带分类筛选、计数与空态的自包含 HTML 页面。', projectId: project.id,
-        executor: ['codex', 'deepseek'][index], modelSelection: models[index] };
+    const planned = await Promise.all(models.map(async (modelSelection, index) => {
+      const fields = { title: ['生成欢迎页', '生成说明页'][index], description: '生成带分类筛选、计数与空态的自包含 HTML 页面。', projectId: projects[1].id,
+        executor: ['codex', 'deepseek'][index], modelSelection, parentId: parent.id };
       const payload = JSON.stringify(fields);
       return JSON.parse((await command(index ? `create ${JSON.stringify(payload)}` : `cli task create --input ${payload}`)).text!);
     }));
     expect(planned.map(item => [item.stage, item.executor, item.runIds])).toEqual([['todo', 'codex', []], ['todo', 'deepseek', []]]);
-    expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: '' });
+    expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: parent.id });
     expect(JSON.parse((await command(`cli task get ${planned[0].id}`)).text!)).toMatchObject({ id: planned[0].id, executor: 'codex',
       latest_run: { status: 'not_started' } });
     const { modelSelection: _selection, ...legacyFields } = planned[0];
     await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id })}`);
     expect(starts).toHaveLength(0);
     const extraInstruction = '志愿者需要离线查看。完成后请用 Markdown 链接列出交付文件。';
-    const receipts = await Promise.all(['codex', 'deepseek'].map((executor, index) => {
-      const payload = JSON.stringify({ item_id: planned[index].id, executor, ...(index && { request_id: 'after-prior-run', instruction: extraInstruction }) });
-      return command(index ? `run '${payload}'` : `cli run start --input ${payload}`);
-    }));
-    const ids = receipts.map(receipt => JSON.parse(receipt.text!).task_id as string);
+    const request = { item_id: parent.id, request_id: 'work-agents', runs: planned.map((item, index) => ({
+      item_id: item.id, executor: item.executor, ...(index ? { instruction: extraInstruction } : {}),
+    })) };
+    const parallel = (input: typeof request) => command(`cli run parallel --input ${JSON.stringify(input)}`);
+    expect((await parallel({ ...request, runs: [request.runs[0], request.runs[0]] })).error).toContain('不能重复派发');
+    expect((await parallel({ ...request, item_id: planned[0].id })).error).toContain('直接子任务');
+    expect(JSON.parse((await parallel(request)).text!)).toMatchObject({ status: 'submitted', request_id: request.request_id });
+    await vi.waitFor(() => expect(starts).toHaveLength(2));
+    expect((await parallel({ ...request, runs: request.runs.slice().reverse() })).error).toContain('已用于另一组派发');
+    await parallel(request);
+    const group = async (wait_ms?: string) => JSON.parse((await command(`cli run group --input ${JSON.stringify({
+      item_id: request.item_id, request_id: request.request_id, wait_ms,
+    })}`)).text!);
+    expect(await group('30')).toMatchObject({ status: 'running', timed_out: true });
+    releaseStarts();
+    let ids!: string[];
+    await vi.waitFor(async () => {
+      const status = await group();
+      ids = status.runs.map((row: { run_id: string }) => row.run_id);
+      expect(ids.every(Boolean)).toBe(true);
+    });
     for (const [index, item] of planned.entries()) {
       expect(JSON.parse((await command(`cli task get ${item.id}`)).text!).latest_run)
         .toMatchObject({ id: ids[index], status: 'running', executor: item.executor });
       expect(JSON.parse((await command(`cli run list ${item.id}`)).text!).entries[0])
         .toMatchObject({ run_id: ids[index], status: 'running', executor: item.executor });
     }
-    const repeated = await command(`run ${JSON.stringify({ item_id: planned[1].id, executor: 'deepseek', request_id: 'after-prior-run' })}`);
-    expect(JSON.parse(repeated.text!)).toMatchObject({ task_id: ids[1], status: 'started' });
+    await parallel(request);
     expect(starts).toHaveLength(2);
-    expect(starts.find(start => start.executor === 'codex')?.directory).toBe(directories[0]);
+    expect(starts.find(start => start.executor === 'codex')?.directory).toBe(directories[1]);
     expect(starts.find(start => start.executor === 'deepseek')?.directory).toBe(directories[1]);
     expect(starts.find(start => start.executor === 'codex')?.message).toBe('生成欢迎页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。');
     expect(starts.find(start => start.executor === 'deepseek')?.message).toBe(`生成说明页\n\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n\n${extraInstruction}`);
     expect(['codex', 'deepseek'].map(executor => starts.find(start => start.executor === executor)?.modelSelection)).toEqual(models);
+    // A delayed batch can refer to children the user has already closed on the board.
+    const closed = await Promise.all(['done', 'cancelled'].map(async stage => {
+      const fields = { title: stage, stage, executor: 'codex', projectId: projects[1].id, parentId: parent.id };
+      return JSON.parse((await command(`create ${JSON.stringify(fields)}`)).text!);
+    }));
+    const closedBatch = { ...request, request_id: 'closed-children', runs: closed.map(item => ({ item_id: item.id, executor: item.executor })) };
+    await parallel(closedBatch);
+    await vi.waitFor(async () => {
+      const status = await command(`cli run group --input ${JSON.stringify({ item_id: parent.id, request_id: closedBatch.request_id })}`);
+      expect(JSON.parse(status.text!)).toMatchObject({ status: 'attention', runs: closed.map(() => ({ status: 'failed', error: '子任务已结束。' })) });
+    });
+    expect(starts).toHaveLength(2);
     const snapshot = await network.snapshot();
-    expect(ids.map(id => snapshot.tasks.find(task => task.id === id)?.projectId)).toEqual(projects.map((project: { id: string }) => project.id));
+    expect(ids.map(id => snapshot.tasks.find(task => task.id === id)?.projectId)).toEqual([projects[1].id, projects[1].id]);
     expect(planned.map((item, index) => snapshot.items?.find(row => row.id === item.id)?.runIds.includes(ids[index]))).toEqual([true, true]);
-    expect((await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Premature continuation' })}`)).error).toContain('会话正在执行');
+    const rename = await command('cli project rename --input ' + JSON.stringify({ project_id: projects[0].id, name: '编辑后的项目' }));
+    expect(JSON.parse(rename.text!)).toEqual({ id: projects[0].id, name: '编辑后的项目' });
+    expect((await network.snapshot()).projects.find(row => row.id === projects[0].id)).toMatchObject({ name: '编辑后的项目', directory: directories[0] });
+    expect((await command('cli task delete --input ' + JSON.stringify({ item_id: planned[0].id }))).error).toContain('再删除任务');
+    expect((await command('cli project delete --input ' + JSON.stringify({ project_id: projects[1].id }))).error).toContain('再删除');
+    expect((await network.snapshot()).items?.some(row => row.id === planned[0].id)).toBe(true);
+    expect((await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Premature continuation' })}`)).error).toContain('请等待上一轮结束');
     tasks.find(task => task.id === ids[0])!.status = 'done'; network.bridge.invalidate();
+    await network.collectResults();
     await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Actual follow-up from Being' })}`);
     await command(`cancel ${JSON.stringify({ task_id: ids[1] })}`);
+    await network.collectResults();
+    expect(await group()).toMatchObject({ status: 'attention', attention: true, runs: [
+      { status: 'done', run_id: ids[0] }, { status: 'interrupted', run_id: ids[1] },
+    ] });
+    const reopened = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, endpoint }));
+    const restored = await reopened.handle(new Request(`beings://desktop/api/work/items/${parent.id}/run-groups/${request.request_id}`, {
+      headers: { 'X-Being-Endpoint': endpoint },
+    }));
+    expect(await restored.json())
+      .toMatchObject({ status: 'attention', runs: [{ status: 'done', run_id: ids[0] }, { status: 'interrupted', run_id: ids[1] }] });
     const cancelled = JSON.parse((await command(ids[1])).text!);
     // Legacy lookups keep their immutable text pages, including partial cancelled output.
     expect(cancelled.next).toContain('@work context ');
@@ -185,14 +251,14 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(steps.at(-1)).toMatchObject({ field: 'output', text: 'FOLLOWUP_PRIVATE_MARKER_917' });
     expect(steps.at(-2)).toMatchObject({ field: 'input', text: 'Actual follow-up from Being' });
     const project = JSON.parse((await command(`project ${projects[1].id}`)).text!);
-    expect(project.tasks.map((task: SceneTask) => [task.id, task.status])).toEqual([[ids[1], 'interrupted']]);
+    expect(project.tasks.map((task: SceneTask) => [task.id, task.status])).toEqual(expect.arrayContaining([[ids[1], 'interrupted']]));
     expect((await command(`start ${JSON.stringify({ executor: 'codex', workdir: root, brief: 'Unregistered directory' })}`)).error).toContain('请先添加此项目目录');
     expect(starts).toHaveLength(2);
     expect((await command('agent_codex_unknown')).error).toContain('不存在');
     const overviewTask = tasks.find(task => task.id === ids[0])!;
     overviewTask.brief = '工作详情'.repeat(25000);
     network.bridge.invalidate();
-    for (const query of ['', `project ${projects[0].id}`]) {
+    for (const query of ['', `project ${projects[1].id}`]) {
       let overview = JSON.parse((await command(query)).text!);
       expect(overview.next).toContain('@work context ');
       let full = overview.content;
@@ -212,11 +278,55 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     }
     const savedFitness = JSON.parse((await command(`goal ${fitness.id}`)).text!);
     expect(savedFitness.projects).toMatchObject([{ id: fitnessProject.id, tasks: fitnessTitles.map(title => ({ title })) }]);
-    expect((await command(`start-with-files ${JSON.stringify({ project_id: fitnessProject.id })}`)).error).toBe('请先为项目关联文件夹。');
+    expect((await command(`start-with-files ${JSON.stringify({ project_id: fitnessProject.id })}`)).error).toBe('执行器当前无法接收此操作的附件。');
+    const rules = (fields: object) => command('cli project rules --input ' + JSON.stringify({ project_id: fitnessProject.id, ...fields }));
+    const changes = await Promise.all([rules({ executor: 'codex' }), rules({ instruction: '保存具体要求' })]);
+    expect(changes.map(change => change.error)).toEqual([undefined, undefined]);
+    expect(JSON.parse((await command('project ' + fitnessProject.id)).text!).project.rules).toEqual({ executor: 'codex', instruction: '保存具体要求' });
+    expect(JSON.parse((await rules({ instruction: '' })).text!).rules).toEqual({ executor: 'codex' });
     const beforeSwitch = page;
     endpoint = 'other-being';
     expect((await command(ids[0])).error).toContain('不存在');
     expect((await command(`context ${JSON.stringify({ snapshot: beforeSwitch.snapshot, offset: 0 })}`)).error).toContain('已过期');
     expect(starts).toHaveLength(2);
-  } finally { await server.close(); network.bridge.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { releaseStarts(); await server.close(); network.bridge.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+it('protects standalone project execution and retains history and files after an approved default deletion', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-project-removal-')));
+  const endpoint = 'fixture-being';
+  const task: SceneTask = { id: 'sub_standalone', sceneId: 'calling-scene', workdir: root, createdAt: 1, status: 'running', brief: 'Existing native session' };
+  const details: SubagentTaskDetail = { taskId: task.id, steps: [{ kind: 'message', at: 2, output: 'Existing result' }] };
+  const open = () => {
+    const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: root, endpoint }));
+    network.readTasks = async () => ({ endpoint, tasks: [task] });
+    network.readDetails = async () => [details];
+    network.confirmCommand = async () => true;
+    return network;
+  };
+  let network = open();
+  const projectPath = '/api/subagent/projects';
+  const request = (url: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop' + url, {
+    method, headers: { 'X-Being-Endpoint': endpoint }, body: body && JSON.stringify(body),
+  }));
+  try {
+    const artifact = path.join(root, 'existing.md');
+    await writeFile(artifact, 'Existing file');
+    const project = await (await request(projectPath, 'POST', { directory: root })).json();
+    const retained = await (await request('/api/work/items', 'POST', { title: 'Keep this task', projectId: project.id })).json();
+    expect((await network.snapshot()).tasks.find(row => row.id === task.id)?.projectId).toBe(project.id);
+    const command = 'delete-project ' + JSON.stringify({ project_id: project.id });
+    await expect(network.context(command)).rejects.toThrow('再删除');
+    expect((await network.snapshot()).projects.some(row => row.id === project.id)).toBe(true);
+    task.status = 'done';
+    const ledger = new WorkItems(path.join(root, 'work-projects', 'items'));
+    await ledger.update(endpoint, data => {
+      data.items.find(item => item.id === retained.id)!.runIds = [task.id];
+    });
+    network = open();
+    expect(JSON.parse(await network.context(command))).toEqual({ id: project.id });
+    expect(await (await request('/api/work/items/' + retained.id)).json()).toMatchObject({ id: retained.id, projectId: '', runIds: [task.id] });
+    expect(await (await request('/api/subagent/tasks/' + task.id)).json()).toEqual(details);
+    expect(await readFile(artifact, 'utf8')).toBe('Existing file');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -261,7 +261,7 @@ export function createChatBridge(state: ChatState) {
           if (!data.tasks.every((t: any) => t && typeof t.id === 'string' && typeof t.sceneId === 'string' && Number.isFinite(t.createdAt) &&
             (!('brief' in t) || typeof t.brief === 'string') && (!('turns' in t) || Number.isSafeInteger(t.turns)) &&
             (!('session' in t) || typeof t.session === 'string') &&
-            ['queued','running','done','failed','cancelled','interrupted','budget_exhausted','timeout'].includes(t.status))) return;
+            ['queued','running','done','failed','cancelled','interrupted','budget_exhausted','timeout','unknown'].includes(t.status))) return;
           if (typeof data.subagentConfigured === 'boolean') state.subagentConfigured = data.subagentConfigured;
           if (typeof data.subagentEnabled === 'boolean') state.subagentEnabled = data.subagentEnabled;
           runtime.updateSceneTasks(data.tasks, data.subagentReady === true);
@@ -391,7 +391,9 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:work-splits':
           if (data.revision !== revision || typeof data.sceneId !== 'string' || (data.progress !== null && (!Array.isArray(data.progress?.records) || !Array.isArray(data.progress?.targets)))) return;
-          state.workSplits = { sceneId: data.sceneId, progress: data.progress };
+          state.workSplits = { sceneId: data.sceneId,
+            progress: data.progress || (state.workSplits?.sceneId === data.sceneId ? state.workSplits?.progress ?? null : null),
+            unavailable: data.progress === null };
           state.changed();
           return;
         case 'beings:work-provider':

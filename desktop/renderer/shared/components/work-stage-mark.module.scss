@@ -1,0 +1,37 @@
+.mark {
+  width: var(--work-stage-mark-size, 16px);
+  height: var(--work-stage-mark-size, 16px);
+  flex: none;
+  color: var(--muted, var(--text-muted));
+
+  &[data-work-stage-mark='in_progress'] {
+    color: light-dark(#5976a7, #a5cef6);
+  }
+
+  &[data-work-stage-mark='review'] {
+    color: var(--work-running, var(--yellow));
+  }
+
+  &[data-work-stage-mark='blocked'] {
+    color: var(--error, var(--red));
+  }
+
+  &[data-work-stage-mark='done'] {
+    color: var(--green);
+
+    circle {
+      fill: currentcolor;
+      stroke: none;
+    }
+
+    [data-work-stage-check] {
+      stroke: var(--bg);
+      stroke-dashoffset: 0;
+    }
+  }
+
+  [data-work-stage-check] {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+}

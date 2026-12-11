@@ -321,7 +321,7 @@ describe("React chat runtime lifecycle", () => {
       expect(fetch).not.toHaveBeenCalled();
       expect(state.draft).toBe("暂存的消息");
       expect(state.files).toEqual([expect.objectContaining({name:'notes.txt',type:'text/plain',size:3,base64:'',blob:expect.any(Blob)})]);
-      expect(state.items).toEqual([expect.objectContaining({ role: "system", text: expect.stringContaining("客户端场景不可用") })]);
+      expect(state.items).toEqual([expect.objectContaining({ role: "system", text: expect.stringContaining("客户端对话不可用") })]);
       expect(state.streaming).toBe(false);
     } finally { runtime.dispose(); }
   });

@@ -54,7 +54,7 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   const fetchFixture = window.fetch.bind(window);
   window.fetch = (url, init) => String(url).startsWith('beings://chat/api/llm/')
     ? fetchFixture(new URL(new URL(String(url)).pathname, location.origin), init) : fetchFixture(url,init);
-  app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium'});
+  app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium',inherit_model:false,api_key_configured:true});
   app.api.subagentStatus = async () => ({enabled:true,inheritModel:false,configured:true,provider:'openai',model:'local-fixture',thinking:'medium',apiKeyConfigured:true,ready:true,health:'ok',message:''});
   window.fixtureApp = app;
   window.fixtureDsh = dshRuntime;
@@ -187,12 +187,13 @@ try {
         }
         if (kind==='models') {
           await settings.getByRole('tab',{name:'subagent',exact:true}).click();
-          await settings.locator('#subagent-model-panel').waitFor({state:'visible'});
-          assert.equal(await settings.locator('#subagent-enabled-input').isVisible(),true);
-          await settings.getByRole('button',{name:'编辑配置',exact:true}).click();
-          await settings.locator('#subagent-s2-model').waitFor({state:'visible'});
-          assert.equal(await settings.locator('#subagent-llm-step1').isVisible(),true,'Overview stays while editing');
-          await settings.getByRole('button',{name:'收起配置',exact:true}).click();
+          const current=settings.getByRole('region',{name:'当前 subagent 模型'});
+          await current.getByText('当前使用',{exact:true}).waitFor();
+          await current.getByRole('button',{name:'更换',exact:true}).click();
+          await settings.getByLabel('模型名称',{exact:true}).waitFor();
+          assert.equal(await current.count(),0);
+          await settings.getByRole('button',{name:'回退',exact:true}).click();
+          await current.getByRole('heading',{name:'local-fixture',exact:true}).waitFor();
         }
         if (kind==='general') {
           await settings.locator('#open-diagnostics').click();

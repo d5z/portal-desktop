@@ -111,7 +111,7 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   await page.waitForFunction(() => window.workApp.work.snapshot?.importedTaskIds?.includes('agent_codex_history'));
   await page.evaluate(() => window.workApp.closePlace());
   await rail.click();
-  await page.getByRole('region', { name: '事项目标', exact: true }).waitFor();
+  await page.getByRole('heading', { name: item.title, exact: true }).first().waitFor();
   await page.evaluate(() => window.workApp.closePlace());
   bookModel.respond = async () => '已打开内置事项。';
   await send('/work 查看内置事项');

@@ -103,8 +103,7 @@ try {
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
   assert.deepEqual(errors, []);
   const closed = app.waitForEvent('close');
-  await page.locator('#options-trigger').click();
-  await page.locator('#quit-client').click();
+  await page.evaluate(() => window.beings.quit());
   await closed;
   app = null;
   console.log('PASS: client settings without Being connection, native chrome, login toggle/readback (OS API fixture), close hides, menu/second launch restores same window, explicit exit');

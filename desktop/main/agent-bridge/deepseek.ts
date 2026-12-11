@@ -73,7 +73,7 @@ export class DeepSeekAdapter implements AgentAdapter {
       message: available ? (!this.allowExec() ? externalExecNotice : this.permissionMode() === 'full-access' ? undefined : externalApprovalNotice) : '连接后重启 DeepSeek Harness，再选择需要导入的项目和会话。' };
   }
   async connect() { await installDeepSeekDiscovery(this.home); }
-  async probe() { await this.call('session/modelCatalog'); }
+  async probe() { await this.call('session/modelCatalog'); return { name: 'DeepSeek 原生宿主' }; }
   private async connection() {
     const discovery = JSON.parse(await readFile(path.join(this.home, 'town-bridge/host.json'), 'utf8'));
     const url = new URL(discovery.url);
@@ -257,8 +257,10 @@ export class DeepSeekAdapter implements AgentAdapter {
     }));
     return { projects: this.workspaces.map(p => ({ id: `deepseek_project_${p.workspaceId}`, executor: this.id, nativeId: p.workspaceId, name: p.title, directory: p.path, createdAt: Date.parse(p.createdAt) })),
       tasks: items.filter(s => !s.parentSessionId && s.origin !== 'subagent' && !this.archived.includes(s.sessionId)).map<SceneTask>(session => ({ id: agentTaskId(this.id, session.sessionId), executor: this.id, nativeId: session.sessionId, session: session.sessionId, sceneId: '', projectId: this.workspaces.find(p => p.sessionIds.includes(session.sessionId)) ? `deepseek_project_${this.workspaces.find(p => p.sessionIds.includes(session.sessionId))!.workspaceId}` : undefined, workdir: session.cwd, createdAt: session.updatedAt,
+        nativeOpen: { label: '打开 DeepSeek 原生会话', target: 'work' },
         status: session.running ? 'running' : this.summaries.get(session.sessionId)?.status || 'done', brief: session.projections?.values.title?.text || session.projections?.values.title || 'DeepSeek 对话' })) };
   }
+  async nativeSessionLaunch() { return { kind: 'work' as const }; }
   async read(id: string) {
     const records: RecordEntry[] = [];
     let beforeSeq: number | undefined;
@@ -274,8 +276,8 @@ export class DeepSeekAdapter implements AgentAdapter {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     const { workspace } = await this.call<{ workspace: Workspace }>('workspace/create', { path: directory });
     const { sessionId } = await this.call<{ sessionId: string }>('session/create', { workspaceId: workspace.workspaceId });
-    if (modelSelection) await this.call('session/selectModel', { sessionId, ...modelSelection });
     await onCreated?.(sessionId);
+    if (modelSelection) await this.call('session/selectModel', { sessionId, ...modelSelection });
     await this.send(sessionId, message);
     return sessionId;
   }

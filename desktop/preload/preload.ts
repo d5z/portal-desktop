@@ -162,7 +162,6 @@ const api: DesktopAPI = {
   quit: () => ipcRenderer.invoke('beings:quit'),
   browserState: () => ipcRenderer.invoke('beings:browser-state'),
   openBrowser: url => ipcRenderer.invoke('beings:browser-open', url),
-  openCodexThread: id => ipcRenderer.invoke('beings:open-codex-thread', id),
   copyText: text => ipcRenderer.invoke('beings:clipboard-copy', text),
   copyImage: (data, mime) => ipcRenderer.invoke('beings:clipboard-image', data, mime),
   editChat: command => ipcRenderer.invoke('beings:chat-edit', command),
@@ -260,10 +259,16 @@ const api: DesktopAPI = {
   },
   toolApprovalPending: () => ipcRenderer.invoke('beings:tool-approval-pending'),
   answerToolApproval: (id, allowed) => ipcRenderer.invoke('beings:tool-approval-answer', id, allowed),
+  prepareWorkSessionDirectory: (endpoint, sceneId, executor) => ipcRenderer.invoke('beings:work-session-directory', endpoint, sceneId, executor),
   onWorkChanged: callback => {
     const listener = (_event: unknown, endpoint: string) => callback(endpoint);
     ipcRenderer.on('beings:work-changed', listener);
     return () => ipcRenderer.removeListener('beings:work-changed', listener);
+  },
+  onChatSessionsChanged: callback => {
+    const listener = (_event: unknown, endpoint: string, open: boolean) => callback(endpoint, open);
+    ipcRenderer.on('beings:chat-sessions-changed', listener);
+    return () => ipcRenderer.removeListener('beings:chat-sessions-changed', listener);
   },
   onWorkBlockersChanged: callback => {
     const listener = () => callback();
