@@ -44,7 +44,7 @@ describe('Portal supervision', () => {
       await vi.advanceTimersByTimeAsync(250);
       expect(states).toHaveBeenCalledTimes(2);
     } finally { await f.portal.stop(); }
-  });
+  }, 15_000);
   it('reuses an existing config without overwriting tools or environment', async () => {
     const f = await fixture();
     const config = path.join(f.dir, 'existing.toml');

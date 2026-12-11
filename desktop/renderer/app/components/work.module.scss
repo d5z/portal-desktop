@@ -171,7 +171,10 @@
     }
   }
 }
-.work :is(.primaryButton, .secondaryButton, .buttonFace:not([data-work-button='ghost'])):enabled:not(:active) {
+.work
+  :is(.primaryButton, .secondaryButton, .buttonFace:not([data-work-button='ghost'])):enabled:not(
+    :active
+  ) {
   box-shadow: var(--selection-shadow);
 }
 .work :is(.primaryButton, .buttonFace[data-work-button='primary']) {

@@ -185,19 +185,13 @@ try {
   traceContext = app.context();
   await traceContext.tracing.start({ screenshots: true, snapshots: true });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('button', { name: '连接我的 Being' }).click();
-  await page.locator('#connection-link').fill(`http://127.0.0.1:${port}/willow/?token=${token}`);
-  await page.getByRole('tab',{name:'Portal',exact:true}).click();
-  await page.getByRole('button',{name:'本机配置',exact:true}).click();
-  await page.locator('#portal-name-input').fill('react-smoke');
-  await page.locator('#workspace-input').fill(path.join(dir, '工作目录'));
-  await page.locator('#background-input').uncheck();
-  await page.getByRole('tab',{name:'Being',exact:true}).click();
-  await page.getByRole('button', { name: '保存、连接并启动' }).click();
-  // First connection stages the bundled runtimes before Portal's own 25s readiness window.
-  await page.waitForFunction(async () => (await window.beings.snapshot()).settings.hasToken && !document.querySelector('#save-settings').disabled, null, { timeout: 60000 });
-  await page.locator('#close-client-settings').click();
-  await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
+  await page.getByRole('button', { name: '连接我的 Being' }).waitFor();
+  // First-run login is covered by the Home tests. This fixture connects to a local test Being.
+  await page.evaluate(settings => window.beings.save(settings), {
+    connectionLink: `http://127.0.0.1:${port}/willow/?token=${token}`,
+    portalName: 'react-smoke', workspace: path.join(dir, '工作目录'), backgroundEnabled: false,
+    autoStart: true, allowExec: false, kitsEnabled: false,
+  });
   const frame = page.frameLocator('#chat-frame');
   await frame.getByText('你好，我在这里。我们可以从一个想法开始。').waitFor();
   const childFrame = page.frames().find(frame => frame.url().startsWith('beings://chat'));

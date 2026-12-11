@@ -15,7 +15,7 @@ import { Store } from './desktop/renderer/shared/models/store';
 let config = {provider:'router',model:'vendor/original',thinking:'medium',history:[{provider:'router',model:'vendor/original'}]};
 const routes = [{id:'router',name:'聚合线路',base_url:'https://router.invalid/v1',has_key:true},{id:'direct',name:'官方线路',base_url:'https://direct.invalid/api',has_key:false},{id:'slow',name:'慢线路',base_url:'https://slow.invalid/v1',has_key:true}];
 window.patches=[];window.keySaves=[];window.catalogCalls=[];
-const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',snapshot:{settings:{hasToken:true}},
+const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',hasToken:true,snapshot:{settings:{hasToken:true}},
  api:{
   beingModelConfig:async patch=>{
    if(!patch)return config;

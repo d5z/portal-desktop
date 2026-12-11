@@ -321,7 +321,8 @@
   background: var(--bg);
 }
 
-.intelligent-ui button:hover:not(:disabled):where(:not([aria-pressed='true'], [aria-selected='true'])) {
+.intelligent-ui
+  button:hover:not(:disabled):where(:not([aria-pressed='true'], [aria-selected='true'])) {
   background: var(--bg-soft);
   border-color: var(--accent-border);
 }
@@ -554,7 +555,9 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentcolor 55%, transparent);
 }
 
-.intelligent-ui :is(.iui-segments, .iui-segments-quiet) button:hover:not(:disabled)[aria-pressed='false'] {
+.intelligent-ui
+  :is(.iui-segments, .iui-segments-quiet)
+  button:hover:not(:disabled)[aria-pressed='false'] {
   background: color-mix(in srgb, var(--text) 14%, var(--bg));
   border-color: transparent;
   color: var(--text);

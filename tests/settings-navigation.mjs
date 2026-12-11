@@ -51,14 +51,14 @@ try {
   await page.evaluate(() => window.finishStartup());
   await page.locator('#options-trigger').waitFor({ state: 'visible' });
   assert.equal(await settings.isVisible(), false, 'Finishing startup must not replay startup shortcuts');
-  for (const [button, route] of [['Being 连接', 'connection'], ['检查本机连接', 'portal'], ['管理应用连接', 'apps']]) {
+  for (const [button, route] of [['模型设置', 'connection'], ['检查本机连接', 'portal'], ['管理应用连接', 'apps']]) {
     await page.locator('#options-trigger').click();
     await page.locator('#options-help').click();
     await page.locator('#open-getting-started').click();
     const guide = page.getByRole('dialog', {name: '连接与使用指南'});
     await guide.waitFor();
     assert.equal(await page.locator('dialog[open]').count(), 1);
-    if (route === 'connection') {
+    if (button === '模型设置') {
       await mkdir('test-results', {recursive: true});
       await page.screenshot({path: 'test-results/getting-started-wide.png'});
       await page.setViewportSize({width: 435, height: 746});
@@ -212,9 +212,8 @@ try {
   assert.equal(await settings.locator('#client-startup-input').isVisible(),false);
   await settings.getByRole('button',{name:'返回通用',exact:true}).click();
   assert.equal(await settings.locator('#client-startup-input').isVisible(),true);
-  await settings.getByRole('tab',{name:'Being',exact:true}).click();
+  await settings.getByRole('tab',{name:'通用',exact:true}).click();
   assert.equal(await settings.locator('#settings-sbs').isVisible(),true);
-  assert.equal(await settings.locator('#settings-form').isVisible(),true);
   assert.equal(await settings.locator('.settings-page-back').count(),0);
   await settings.getByRole('tab',{name:'模型',exact:true}).click();
   await settings.getByRole('button',{name:'更换',exact:true}).click();

@@ -97,7 +97,7 @@ try {
  await page.setViewportSize({width:1440,height:960});
  await page.evaluate(()=>fixtureApp.openClientSettings());
  const settings=page.locator('#client-settings-dialog');
- for(const label of ['Being','Portal','Town','模型']) assert.equal(await settings.getByRole('tab',{name:label,exact:true}).count(),1);
+ for(const label of ['通用','Portal','Town','模型']) assert.equal(await settings.getByRole('tab',{name:label,exact:true}).count(),1);
  await settings.getByRole('tab',{name:'Portal',exact:true}).click();
  await page.screenshot({path:'test-results/settings-short-labels.png'});
  await page.keyboard.press('Escape');await settings.waitFor({state:'hidden'});

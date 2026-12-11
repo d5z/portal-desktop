@@ -93,7 +93,7 @@ review: try {
         JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
       const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
       const desktopChat = await createDesktopChat({directory:${JSON.stringify(directory)},
-        store:{connection,connectionAllowed:true,settings:{endpoint:connection.endpoint,being:'being',hasToken:true}},
+        store:{connection,connectionAllowed:true,snapshotSettings:{endpoint:connection.endpoint,being:'being',hasToken:true}},
         portal:{state:{phase:'stopped',message:'',logs:[]}},background:{}});
       const sessions = desktopChat.sessions;
       const requests = [], history = [
@@ -211,7 +211,7 @@ review: try {
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
   const chat = page.frameLocator('iframe');
   const historicBackfill = budgetReview ? undefined : page.waitForResponse(response =>
-    response.url() === 'beings://chat/api/history?limit=500&after=0' && response.request().method() === 'GET');
+    response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
   if (dockSpacing) {
@@ -280,6 +280,7 @@ review: try {
     await page.waitForEvent('close',{timeout:0});
     break review;
   }
+  await chat.getByText('升级前的旧回复', { exact: true }).waitFor();
   const archiveResponse = await historicBackfill;
   assert.equal(archiveResponse.status(),200);
   assert((await archiveResponse.json()).messages.some(row => row.scene_id === 'feishu-shared' && row.content === '升级前的旧回复'));

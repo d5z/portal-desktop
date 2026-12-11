@@ -218,10 +218,9 @@ try {
   assert.equal(await readFile(path.join(profile, 'retained.txt'), 'utf8'), 'Keep user profile');
   const appearance = await json(path.join(profile, 'appearance.json'));
   assert.equal(appearance.mode ?? appearance.theme, 'dark');
-  // The bundled Subagent runtime in 0.1.18 makes its tools available after upgrade.
-  // Historical baselines must retain every old tool and expose only the expected additions.
+  // Retain the old tools and verify that the bundled runtime exposes the Work tools.
   const expectedTools = new Set([...oldTools, 'portal_file_copy', 'portal_subagent_control',
-    'portal_subagent_log', 'portal_subagent_spawn', 'portal_subagent_status']);
+    'portal_subagent_log', 'portal_subagent_spawn', 'portal_subagent_status', 'portal_client', 'portal_work']);
   assert.deepEqual((await rpc('tools/list')).tools.map(tool => tool.name).sort(), [...expectedTools].sort());
   assert.notEqual((await rpc('tools/call', { name: 'portal_file_copy', arguments: { path: 'retained.txt', destination: 'after-upgrade-copy.txt' } })).isError, true);
   assert.equal(await readFile(path.join(workspace, 'after-upgrade-copy.txt'), 'utf8'), '原工作文件');

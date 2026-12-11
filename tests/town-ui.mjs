@@ -103,8 +103,8 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   // Settings expose controls in one frame without a secondary navigation step.
   await page.locator('#options-trigger').click();
   await page.locator('#client-settings-button').click();
-  await page.getByRole('tab',{name:'Being',exact:true}).click();
-  await page.locator('#connection-link').waitFor({state:'visible'});
+  await page.getByRole('tab',{name:'Town',exact:true}).click();
+  await page.locator('#settings-panel-town').waitFor({state:'visible'});
   assert.equal(await page.locator('dialog[open]').count(),1);
   assert.equal(await page.getByRole('button',{name:'回退',exact:true}).count(),0);
   await page.locator('#close-client-settings').click();

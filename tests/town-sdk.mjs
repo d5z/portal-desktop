@@ -132,8 +132,8 @@ try {
   await page.locator('#client-settings-dialog[open]').waitFor();
   await page.locator('#settings-tab-appearance').click();
   assert.equal(await page.locator('#theme-toggle').isVisible(), true);
-  await page.getByRole('tab',{name:'Being',exact:true}).click();
-  await page.locator('#connection-link').waitFor({state:'visible'});
+  await page.getByRole('tab',{name:'Town',exact:true}).click();
+  await page.locator('#settings-panel-town').waitFor({state:'visible'});
   assert.equal(await page.locator('dialog[open]').count(),1);
   await page.screenshot({ path: path.join(os.tmpdir(), 'town-settings-review.png') });
   await page.locator('#close-client-settings').click();

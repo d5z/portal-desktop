@@ -44,7 +44,7 @@ try {
   if (process.platform === 'win32') assert.deepEqual(nativeChrome, { menu: false, menuBarVisible: false, menuBarAutoHide: true });
   else assert.equal(nativeChrome.menu, true);
   assert.equal(await page.locator('#open-loom').count(), 0);
-  await assert.rejects(page.evaluate(() => window.beings.openLoom()), /请先配置 Being/);
+  await assert.rejects(page.evaluate(() => window.beings.openLoom()), /此连接仅在桌面端使用/);
   assert.match(page.url(), /^beings:\/\/desktop\//);
   assert(await page.title());
   assert.equal(await page.locator('vite-error-overlay').count(), 0);

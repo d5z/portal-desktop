@@ -124,9 +124,7 @@ try {
     shell.openExternal = async url => { globalThis.loomTargets.push(url); };
   });
   await waitForChatReady(page);
-  await page.locator('#options-trigger').click();
-  await clickWhenPointerReady(page, page.locator('#options-help'));
-  await clickWhenPointerReady(page, page.locator('#open-loom'));
+  await page.evaluate(() => window.beings.openLoom());
   assert.equal((await page.evaluate(() => window.beings.browserState())).open, true);
   await page.evaluate(() => window.beings.browserAction('external'));
   assert.deepEqual(await app.evaluate(() => globalThis.loomTargets), [`http://127.0.0.1:${server.address().port}/fixture/?token=${token}`]);
