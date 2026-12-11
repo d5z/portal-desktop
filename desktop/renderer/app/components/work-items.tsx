@@ -684,14 +684,16 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
           </header>
           <div className={`dialog-body ${styles.itemEditorBody}`} role="region" aria-label="任务字段" inert={busy} tabIndex={creatingItem ? -1 : 0}>
             {editingExecution ? executionFields : <>
-            <label className={styles.taskTitle}><span className={styles.srOnly}>标题</span><input ref={titleInput} required maxLength={200} placeholder="任务标题"
-              value={editing.title} onChange={event => update({ title: event.target.value })}
-              onKeyDown={event => {
-                if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-              }} /></label>
-            <label className={styles.taskDescription}><span className={styles.srOnly}>描述</span><textarea aria-label="描述" rows={1}
-              placeholder="添加说明…"
-              value={editing.description} onChange={event => update({ description: event.target.value })} /></label>
+            <div className={styles.taskEssentials}>
+              <label className={styles.taskTitle}><span className={styles.srOnly}>标题</span><input ref={titleInput} required maxLength={200} placeholder="任务标题"
+                value={editing.title} onChange={event => update({ title: event.target.value })}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+                }} /></label>
+              <label className={styles.taskDescription}><span className={styles.srOnly}>描述</span><textarea rows={1}
+                placeholder="添加说明…"
+                value={editing.description} onChange={event => update({ description: event.target.value })} /></label>
+            </div>
             {editingGoal && <p className={styles.editorGoal}>所属目标 · {editingGoal.title}</p>}
             {work.goals.filter(goal => editing.goalIds?.includes(goal.id)).map(goal =>
               <p className={styles.editorGoal} key={goal.id}>直接关联目标 · {goal.title}</p>)}
@@ -709,8 +711,8 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                 onSelect={(_name, labels) => update({ labels })} />
             </div>
             <details className={styles.taskExtraFields} open={editing.dueDate ? true : undefined}>
-              <summary>更多属性<WorkIcon name="chevron-down" width="14" height="14" /></summary>
-              <div className={styles.itemFields}>
+              <summary>更多属性<WorkIcon name="chevron-right" width="14" height="14" /></summary>
+              <div className={`${styles.itemFields} ${styles.taskScheduling}`}>
                 <label>截止日期<input type="date" value={editing.dueDate} onChange={event => update({ dueDate: event.target.value })} /></label>
                 <div className={styles.taskParentField}>父任务
                   <WorkFieldPicker className={styles.taskChip} label="父任务" value={editing.parentId} searchLabel="搜索父任务"
@@ -718,20 +720,25 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
                     onChange={parentId => update({ parentId })} />
                 </div>
               </div>
-              <details open={!!(editing.specification || editing.acceptanceCriteria?.some(Boolean)) || undefined}>
-                <summary>要求与验收条件</summary>
-                <label>要求正文<textarea className={styles.textField} aria-label="要求正文" rows={3} value={editing.specification || ''} onChange={event => update({ specification: event.target.value })} /></label>
-                <label>验收条件<textarea className={styles.textField} aria-label="验收条件" rows={3} placeholder="每行一项" value={editing.acceptanceCriteria?.join('\n') || ''}
-                  onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
+              <details className={styles.taskRequirements} open={!!(editing.specification || editing.acceptanceCriteria?.some(Boolean)) || undefined}>
+                <summary>要求与验收条件<WorkIcon name="chevron-right" width="14" height="14" /></summary>
+                <div className={styles.itemFields}>
+                  <label>要求正文<textarea className={styles.textField} aria-label="要求正文" rows={3} value={editing.specification || ''} onChange={event => update({ specification: event.target.value })} /></label>
+                  <label>验收条件<textarea className={styles.textField} aria-label="验收条件" rows={3} placeholder="每行一项" value={editing.acceptanceCriteria?.join('\n') || ''}
+                    onChange={event => update({ acceptanceCriteria: event.target.value.split('\n') })} /></label>
+                </div>
               </details>
-              {executionFields}
+              <section className={styles.taskExecution} aria-labelledby="work-item-execution-title">
+                <h3 id="work-item-execution-title">执行设置</h3>
+                {executionFields}
+              </section>
             </details>
             </>}
           </div>
           <footer className="dialog-footer">
             {error && <p role="alert" className={styles.itemError}>{error}</p>}
             <div className={styles.itemActions}>
-              {creatingItem && <WorkButton className={styles.keepTaskDraft} disabled={busy}
+              {creatingItem && <WorkButton variant="secondary" className={styles.keepTaskDraft} disabled={busy}
                 title="保存在本机，下次可从同一入口继续填写" onClick={() => { setError(''); work.keepItemDraft(); }}>暂存草稿</WorkButton>}
               <WorkButton variant="secondary" disabled={busy} onClick={() => {
                 if (creatingItem) work.storeItemDraft(editor.draftKey!);
