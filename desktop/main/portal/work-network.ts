@@ -28,6 +28,17 @@ import { workResultTitle, workTaskList, workThreads } from '../../shared/work-vi
 import { workReadDelivery, workReadExcerpt, workReadLog, workReadPage, workReadTask, workReadText } from './work-reads';
 import { workRunGroupId, workRunGroupRuns, workRunGroupSummary } from './work-run-groups';
 
+function workChildrenByParent(items: WorkItem[]) {
+  const childrenByParent = new Map<string, WorkItem[]>();
+  for (const item of items) {
+    if (!item.parentId) continue;
+    const children = childrenByParent.get(item.parentId);
+    if (children) children.push(item);
+    else childrenByParent.set(item.parentId, [item]);
+  }
+  return childrenByParent;
+}
+
 function recordedTaskStatus(task: SceneTask, results: WorkResult[]): SceneTask {
   if (task.status !== 'unknown') return task;
   const recorded = results.find(row => row.id === (task.latestTurnId || task.id));
@@ -1317,9 +1328,13 @@ export class WorkNetwork {
         if (this.startingItems.has(endpoint + ':' + id)) throw new AgentError('工作正在启动，请稍后修改。', 409);
         if ((item.runIds.length || item.workspace) && fields.isolated !== undefined && !!item.isolated !== fields.isolated)
           throw new AgentError('已经开始执行的任务不能更换工作区。', 409);
-        if ((item.runIds.length || item.workspace) && fields.projectId !== item.projectId) throw new AgentError('已有运行记录的工作不能更改项目目录。', 409);
-        if (fields.projectId !== item.projectId && (item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused'))
-          throw new AgentError('请先移除待触发的自动规则，再更改项目目录。', 409);
+        const assigningProject = !item.projectId && !!fields.projectId;
+        if (!assigningProject && fields.projectId !== item.projectId) {
+          if (item.workspace || item.runIds.length) throw new AgentError('已有运行记录的工作不能更改项目目录。', 409);
+          if (item.handoff?.status === 'armed' || item.wakeup?.status === 'armed' || item.wakeup?.status === 'paused')
+            throw new AgentError('请先移除待触发的自动规则，再更改项目目录。', 409);
+          if (current.items.some(row => row.parentId === id)) throw new AgentError('请先移除或移动子任务。', 409);
+        }
         if (fields.parentId) {
           let ancestor: (typeof current.items)[number] | undefined = current.items.find(row => row.id === fields.parentId && row.projectId === fields.projectId);
           if (!ancestor) throw new AgentError('请选择同项目中的父任务。', 400);
@@ -1329,8 +1344,6 @@ export class WorkNetwork {
             ancestor = current.items.find(row => row.id === parentId);
           }
         }
-        if (fields.projectId !== item.projectId && current.items.some(row => row.parentId === id))
-          throw new AgentError('请先移除或移动子任务。', 409);
         if (item.executor !== fields.executor) delete item.modelSelection;
         const version = item.planHistory?.at(-1)?.version || 1;
         if (input.expectedVersion !== undefined && input.expectedVersion !== version)
@@ -1345,6 +1358,27 @@ export class WorkNetwork {
           (item.planHistory ??= [workPlanVersion(item, 1, item.createdAt, 'user')]).push({ ...after, version: version + 1 });
         }
         await this.checkClose(endpoint, [item], fields.stage, current);
+        if (assigningProject) {
+          const family = new Map([[item.id, item]]);
+          const children = workChildrenByParent(current.items);
+          for (const member of family.values()) {
+            if (member.workspace) throw new AgentError('任务已有独立工作树，请先处理原工作区。', 409);
+            if (this.startingItems.has(endpoint + ':' + member.id) || this.awaitingResult(member, current) ||
+                ['starting', 'unconfirmed'].includes(member.launches?.at(-1)?.status || '') ||
+                (member.dispatch && !member.dispatch.error && member.dispatch.expiresAt > at))
+              throw new AgentError('请等待任务派发和执行回执后再分配项目。', 409);
+            for (const child of children.get(member.id) || []) family.set(child.id, child);
+          }
+          if (current.items.some(row => row.wakeup?.kind === 'task_done' &&
+              (row.wakeup.status === 'armed' || row.wakeup.status === 'paused') &&
+              family.has(row.id) !== family.has(row.wakeup.itemId)))
+            throw new AgentError('分配会使前置任务与依赖任务分属不同项目，请先调整唤醒规则。', 409);
+          for (const member of family.values()) {
+            member.projectId = fields.projectId;
+            member.updatedAt = at;
+            delete member.dispatch;
+          }
+        }
         if (item.stage !== fields.stage || item.projectId !== fields.projectId) delete item.dispatch;
         setWorkStage(item, fields.stage);
         const parentChanged = item.parentId !== fields.parentId;
@@ -1828,13 +1862,7 @@ export class WorkNetwork {
     const [data, projects] = await Promise.all([this.items.read(endpoint), this.projects.list(endpoint)]);
     const byProject = new Map(projects.map(row => [row.id, row]));
     const taskNames = new Map(data.items.map(row => [row.id, row.title]));
-    const childrenByParent = new Map<string, WorkItem[]>();
-    for (const item of data.items) {
-      if (!item.parentId) continue;
-      const children = childrenByParent.get(item.parentId);
-      if (children) children.push(item);
-      else childrenByParent.set(item.parentId, [item]);
-    }
+    const childrenByParent = workChildrenByParent(data.items);
     const records = workSplitViews(data.splits?.filter(record => record.sceneId === scene), data.items, data.goals);
     const linked = new Set(records.flatMap(record => record.targets.map(target => target.id)));
     const goalIds = new Set(data.goals?.filter(goal => goal.sourceSceneId === scene || linked.has(goal.id)).map(goal => goal.id));

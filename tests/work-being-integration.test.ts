@@ -145,20 +145,35 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     await command(`link-project ${JSON.stringify({ project_id: projects[1].id, goal_id: goal.id })}`);
     expect((await command(`create ${JSON.stringify({ title: '无效优先级', projectId: projects[1].id, priority: 'invalid' })}`)).error)
       .toContain('请检查工作标题、描述和属性');
-    const parent = JSON.parse((await command(`create ${JSON.stringify({ title: '并行制作线下活动工具包', projectId: projects[1].id })}`)).text!);
+    const parent = JSON.parse((await command(`create ${JSON.stringify({ title: '并行制作线下活动工具包' })}`)).text!);
     const models = [{ model: 'codex-fixture' }, { provider: 'deepseek-account', model: 'deepseek-fixture' }];
     const planned = await Promise.all(models.map(async (modelSelection, index) => {
-      const fields = { title: ['生成欢迎页', '生成说明页'][index], description: '生成带分类筛选、计数与空态的自包含 HTML 页面。', projectId: projects[1].id,
+      const fields = { title: ['生成欢迎页', '生成说明页'][index], description: '生成带分类筛选、计数与空态的自包含 HTML 页面。',
         executor: ['codex', 'deepseek'][index], modelSelection, parentId: parent.id };
       const payload = JSON.stringify(fields);
       return JSON.parse((await command(index ? `create ${JSON.stringify(payload)}` : `cli task create --input ${payload}`)).text!);
     }));
+    const assign = (projectId: string) => command(`cli task update --input ${JSON.stringify({ item_id: parent.id, projectId, expectedProjectId: '' })}`);
+    const external = JSON.parse((await command('create {"title":"独立前置事项"}')).text!);
+    const wakeup = { kind: 'task_done', itemId: external.id, executor: 'codex', instruction: '检查前置交付' };
+    const automate = (rule: typeof wakeup | null) => command('automate ' + JSON.stringify({ item_id: planned[1].id, scene_id: 'calling-scene', wakeup: rule }));
+    expect((await automate(wakeup)).error).toBeUndefined();
+    expect((await assign(projects[1].id)).error).toContain('前置任务');
+    for (const item of [parent, ...planned]) {
+      expect(JSON.parse((await command('cli task detail ' + item.id)).text!).projectId).toBe('');
+    }
+    expect((await automate(null)).error).toBeUndefined();
+    expect(JSON.parse((await assign(projects[1].id)).text!).projectId).toBe(projects[1].id);
+    expect((await assign(projects[0].id)).error).toContain('任务属性已变化');
+    for (const child of planned) {
+      expect(JSON.parse((await command('cli task detail ' + child.id)).text!)).toMatchObject({ id: child.id, parentId: parent.id, projectId: projects[1].id });
+    }
     expect(planned.map(item => [item.stage, item.executor, item.runIds])).toEqual([['todo', 'codex', []], ['todo', 'deepseek', []]]);
     expect(planned[1]).toMatchObject({ priority: 'none', labels: [], dueDate: '', parentId: parent.id });
     expect(JSON.parse((await command(`cli task get ${planned[0].id}`)).text!)).toMatchObject({ id: planned[0].id, executor: 'codex',
       latest_run: { status: 'not_started' } });
     const { modelSelection: _selection, ...legacyFields } = planned[0];
-    await command(`update ${JSON.stringify({ ...legacyFields, item_id: planned[0].id })}`);
+    await command(`update ${JSON.stringify({ ...legacyFields, projectId: projects[1].id, item_id: planned[0].id })}`);
     expect(starts).toHaveLength(0);
     const extraInstruction = '志愿者需要离线查看。完成后请用 Markdown 链接列出交付文件。';
     const request = { item_id: parent.id, request_id: 'work-agents', runs: planned.map((item, index) => ({

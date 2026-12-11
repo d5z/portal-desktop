@@ -51,19 +51,25 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert((await callWork('goal ' + goal.id)).projects.some(row => row.id === project.id));
 
   await nav.getByRole('button', { name: '全部任务' }).click();
-  const createTask = async (title, description) => {
+  const createTask = async (title, description, projectId) => {
     await plugin.getByRole('button', { name: '新建任务' }).click();
     await form.getByLabel('标题').fill(title);
     await form.getByLabel('任务说明').fill(description);
-    await form.getByLabel('已登记项目').selectOption(project.id);
+    if (projectId) await form.getByLabel('已登记项目').selectOption(projectId);
     const response = await observe('POST', '/api/work/items', () => form.getByRole('button', { name: '创建', exact: true }).click());
     assert.equal(response.status(), 201);
-    assert.deepEqual(response.request().postDataJSON(), { title, description, projectId: project.id, executor: 'internal', acceptanceCriteria: [] });
+    assert.deepEqual(response.request().postDataJSON(), { title, description, projectId, executor: 'internal', acceptanceCriteria: [] });
     return response.json();
   };
-  const primary = await createTask(primaryTitle, '整理活动清单');
-  const follower = await createTask(followerTitle, '编写交接说明');
+  const primary = await createTask(primaryTitle, '整理活动清单', project.id);
+  const follower = await createTask(followerTitle, '编写交接说明', '');
   await entry(follower.id).locator('summary').click();
+  await entry(follower.id).getByRole('button', { name: '分配到项目' }).click();
+  await form.getByLabel('已登记项目').selectOption(project.id);
+  const assigned = await observe('PATCH', '/api/work/items/' + follower.id, () => form.getByRole('button', { name: '保存', exact: true }).click());
+  assert.equal(assigned.status(), 200);
+  assert.deepEqual(assigned.request().postDataJSON(), { projectId: project.id, expectedVersion: 1, expectedProjectId: '' });
+  assert.equal((await currentTask(follower.id)).projectId, project.id);
   await entry(follower.id).getByRole('button', { name: '设置前置任务' }).click();
   await form.getByLabel('前置任务').selectOption(primary.id);
   const instruction = '按已验收的清单编写交接说明';

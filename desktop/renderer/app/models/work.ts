@@ -661,7 +661,8 @@ export class WorkModel extends Store {
   async updateTaskFields(item: WorkItem, fields: Partial<WorkItemFields>, expectedVersion = item.planHistory?.at(-1)?.version || 1) {
     if (fields.stage) return this.moveItems([item.id], fields.stage);
     const endpoint = this.endpoint;
-    await this.workRequest('items/' + item.id, 'PATCH', { ...fields, expectedVersion });
+    await this.workRequest('items/' + item.id, 'PATCH', { ...fields, expectedVersion,
+      ...(fields.projectId !== undefined && { expectedProjectId: item.projectId }) });
     if (endpoint === this.endpoint) await this.refresh();
   }
   async setTaskAssignee(item: WorkItem, assignee: WorkAssignee | null) {
