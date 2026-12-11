@@ -1314,6 +1314,9 @@ export function Work({ app }: { app: AppModel }) {
       onClick={event => {
         if ((event.target as Element).closest('button:enabled')) event.currentTarget.hidePopover();
       }}>
+      {goalView && !work.goalId && <button type="button" onClick={() => void app.draftWorkMessage('/work 我想达成的目标是：').catch(app.toastError)}>
+        <WorkIcon name="conversation" width="16" height="16" />让 Being 创建目标
+      </button>}
       <button type="button" onClick={() => navigateSidebar(() => work.openProjectPanel('sessions'))}>
         <WorkIcon name="time" width="16" height="16" />执行记录
       </button>

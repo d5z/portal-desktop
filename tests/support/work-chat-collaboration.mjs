@@ -193,6 +193,21 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
     await chat.locator('.message.being').getByText(reply, { exact: true }).last().waitFor();
   }
   await input.waitFor();
+  await page.locator('#view-title').getByText('目标', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    const { workspace, snapshot } = window.workApp;
+    workspace.snapshot(snapshot);
+  });
+  await input.fill('保留已有目标草稿');
+  await page.locator('#toggle-split-chat').click();
+  await input.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '更多事项操作', exact: true }).click();
+  await page.getByRole('dialog', { name: '更多事项操作', exact: true })
+    .getByRole('button', { name: '让 Being 创建目标', exact: true }).click();
+  await input.getByText('我想达成的目标是：', { exact: true }).waitFor();
+  assert.equal(await input.evaluate(element => element.editor.getMarkdown()), '/work 保留已有目标草稿\n\n我想达成的目标是：');
+  assert.equal(requests.length, 0);
+  console.log('PASS 让 Being 创建目标会打开对话并追加草稿');
   if (process.argv.includes('--work-chat-collaboration-plan')) {
     const planSteps = ['汇总旧活动名单', '制作报名流程说明'];
     const projectName = '活动报名准备';
