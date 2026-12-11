@@ -96,6 +96,7 @@ function ReadyTopbar({ model: app }: { model: AppModel }) {
       {scene ? <div className={styles.sceneName} title={scene.scene_meta.scene_label}>
         {sessions.length > 1 || canCreateScene
           ? <ChatHistoryPicker key={app.snapshot?.settings.endpoint} sessions={sessions} current={scene.scene_id}
+            activity={app.chatSceneStatuses.current}
             select={id => void app.run(() => app.changeChatSession('select', id))} remove={id => app.changeChatSession('delete', id)}
             onCreate={canCreateScene ? () => setCreatingScene(true) : undefined} />
           : <span>{scene.scene_meta.scene_label}</span>}

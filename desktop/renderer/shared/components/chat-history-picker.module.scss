@@ -65,7 +65,6 @@
 .choice {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
   width: 100%;
   min-height: 34px;
@@ -79,6 +78,17 @@
   &:hover {
     background: var(--hover);
   }
+
+  .name {
+    flex: 1;
+  }
+}
+
+.status {
+  flex: none;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  white-space: nowrap;
 }
 
 .history {
@@ -134,7 +144,6 @@
 }
 
 .create {
-  justify-content: flex-start;
   margin-block: 4px;
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--accent) 6%, var(--bg));

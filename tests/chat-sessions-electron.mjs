@@ -44,7 +44,8 @@ review: try {
       useEffect(() => { window.beings.snapshot().then(value => app.applySnapshot(value)); }, []);
       return <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}><header className="topbar">
         <div className={topbarStyles.sceneName}><ChatHistoryPicker sessions={app.snapshot?.chatSessions || []}
-          current={app.snapshot?.chatScene?.scene_id || ''} select={id=>app.changeChatSession('select',id)}
+          current={app.snapshot?.chatScene?.scene_id || ''} activity={app.chatSceneStatuses.current}
+          select={id=>app.changeChatSession('select',id)}
           remove={id=>app.changeChatSession('delete',id)}/></div>
         <SbsControl known={app.sbsKnown} enabled={app.sbsEnabled} origin={app.chatSbsOrigin}
           showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
@@ -86,7 +87,9 @@ review: try {
       const original = {...main,scene_meta:{...main.scene_meta,scene_label:'desktop-mac'}};
       const legacy = {scene_id:'feishu-shared',scene_meta:{client:'fixture',scene_label:'旧方案讨论'}};
       const temporary = {scene_id:'temporary-scene',scene_meta:{client:'fixture',scene_label:'临时场景'}};
-      await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json'), JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
+      const sceneFile = require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json');
+      if (!require('node:fs').existsSync(sceneFile)) await require('node:fs/promises').writeFile(sceneFile,
+        JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
       const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
       const desktopChat = await createDesktopChat({directory:${JSON.stringify(directory)},
         store:{connection,connectionAllowed:true,settings:{endpoint:connection.endpoint,being:'being',hasToken:true}},
@@ -96,11 +99,15 @@ review: try {
         {seq:1,role:'being',content:'SBS 全局测试消息'},
         {seq:2,role:'user',scene_id:'feishu-shared',content:'升级前的旧消息'},
         {seq:3,role:'being',scene_id:'another-device',content:'来自另一台设备的回复'},
+        {seq:4,role:'being',scene_id:'feishu-shared',from:'final',content:'升级前的旧回复'},
+        {seq:5,role:'user',scene_id:'feishu-shared',content:'升级前另一条请求'},
+        {seq:6,role:'system',type:'marker',scene_id:'feishu-shared',content:'[breath interrupted]'},
       ]; globalThis.fixture = {requests, history, streams: new Map()};
       const proxy = new ChatProxy(() => connection, async (url, init) => {
         const route = new URL(url).pathname;
         if (route.endsWith('/api/history')) return Response.json({messages:history});
-        if (route.endsWith('/api/stream/active')) return new Response(null,{status:204});
+        if (route.endsWith('/api/stream/active')) return globalThis.fixture.activeStream
+          ? Response.json(globalThis.fixture.activeStream) : new Response(null,{status:204});
         if (route.endsWith('/api/chat/stream')) {
           const body = JSON.parse(init.body); requests.push(body);
           const content = body.message.replace(/^【新消息来自 scene「[^」\\r\\n]{1,256}」】\\r?\\n\\r?\\n/, '');
@@ -202,6 +209,8 @@ review: try {
   page.setDefaultTimeout(15000);
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
   const chat = page.frameLocator('iframe');
+  const historicBackfill = budgetReview ? undefined : page.waitForResponse(response =>
+    response.url() === 'beings://chat/api/history?limit=500&after=0' && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
   if (budgetReview) {
@@ -212,6 +221,9 @@ review: try {
     await page.waitForEvent('close',{timeout:0});
     break review;
   }
+  const archiveResponse = await historicBackfill;
+  assert.equal(archiveResponse.status(),200);
+  assert((await archiveResponse.json()).messages.some(row => row.scene_id === 'feishu-shared' && row.content === '升级前的旧回复'));
   await page.evaluate(async () => {
     const frame = document.querySelector('iframe');
     const snapshot = await window.beings.snapshot();
@@ -252,6 +264,7 @@ review: try {
   await mainChoice.press('ArrowDown');
   const firstHistory = sceneMenu.locator('[data-scene-id="feishu-shared"]');
   assert.equal(await firstHistory.evaluate(el=>el === document.activeElement),true);
+  await firstHistory.getByText('已停止',{exact:true}).waitFor();
   await firstHistory.press('Escape');
   assert.equal(await page.getByRole('button',{name:'新建对话',exact:true}).count(),0);
   const legacyHistory = chat.getByText('升级前的旧消息',{exact:true});
@@ -276,6 +289,7 @@ review: try {
   await chat.locator('#send-btn').click();
   assert.equal((await legacySend).status(),200);
   await chat.locator('.message.being').getByText('回复：'+legacyMessage,{exact:true}).waitFor();
+  await page.waitForFunction(() => window.fixtureApp.chatSceneStatuses.live['feishu-shared'] === 'done');
   const legacyRequests = await application.evaluate((_,text)=>globalThis.fixture.requests.filter(row=>row.message.includes(text)),legacyMessage);
   assert.deepEqual(legacyRequests.map(row=>row.scene_id),['feishu-shared']);
   const mainHistory = page.waitForResponse(response => response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
@@ -296,6 +310,7 @@ review: try {
   await sceneMenu.waitFor({state:'hidden'});
   await picker.click();
   await sceneMenu.waitFor();
+  assert.equal((await firstHistory.innerText()).trim(),'旧方案讨论');
   assert.equal(await sceneMenu.getByRole('button',{name:/^删除对话：/}).count(),2);
   assert.equal(await removeScene.evaluate(el=>getComputedStyle(el).opacity),'0');
   const rowBounds = await temporary.boundingBox();
@@ -863,6 +878,41 @@ review: try {
   await canvas.getByRole('button',{name:/等待任务 1.*发布并检查官网/}).waitFor();
   await complete.screenshot({path:'test-results/work/d5-chat-plan-canvas.png'});
 
+  await chooseScene(createdId);
+  await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,createdId);
+  await chat.locator('#input').fill('并发重启状态测试');
+  await chat.locator('#send-btn').click();
+  await picker.click();
+  await sceneMenu.locator(`[data-scene-id="${createdId}"]`).getByText('思考中',{exact:true}).waitFor();
+  await page.evaluate(id => {
+    const scope = JSON.stringify(['', 'https://fixture.test/being', 'being']);
+    localStorage.setItem('beings:chat-scene-status:' + JSON.stringify([scope,id]), 'thinking');
+  },createdId);
   assert.deepEqual(errors,[]);
-  console.log('PASS: chat history, D5 plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
+  await application.close();
+  application = await electron.launch({ args: [path.join(directory,'main.cjs')], env: {...process.env} });
+  const restarted = await application.firstWindow();
+  await waitForChatReady(restarted);
+  await restarted.getByRole('button',{name:'查看历史对话'}).press('ArrowDown');
+  const restoredHistory = restarted.getByRole('group',{name:'历史对话',exact:true});
+  await restoredHistory.getByRole('button',{name:'旧方案讨论',exact:true}).waitFor();
+  await restoredHistory.getByRole('button',{name:'发布讨论',exact:true}).waitFor();
+
+  await application.evaluate((_, sceneId) => {
+    globalThis.fixture.activeStream = { stream_id:'fixture-recovered', scene_id:sceneId, origin:'human', finished:false, events:[], next_seq:1 };
+  },createdId);
+  const currentExecution = restarted.waitForResponse(response => response.url() === 'beings://chat/api/stream/active' && response.status() === 200);
+  await restarted.reload();
+  await waitForChatReady(restarted);
+  const execution = await (await currentExecution).json();
+  assert.equal(execution.scene_id,createdId);
+  assert.equal(execution.finished,false);
+  await restarted.getByRole('button',{name:'查看历史对话'}).press('ArrowDown');
+  const activeChoice = restoredHistory.locator(`[data-scene-id="${createdId}"]`);
+  await activeChoice.getByText('思考中',{exact:true}).waitFor();
+  assert.equal(await activeChoice.getAttribute('aria-current'),null);
+  await application.evaluate(() => { globalThis.fixture.activeStream = undefined; });
+  await restoredHistory.getByRole('button',{name:'发布讨论',exact:true}).waitFor();
+  await restarted.getByRole('group',{name:'对话列表',exact:true}).screenshot({path:'test-results/work/chat-scene-status-restart.png'});
+  console.log('PASS: chat history and scene statuses across restart, D5 plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
 } finally { await application?.close(); await rm(directory,{recursive:true,force:true}); }

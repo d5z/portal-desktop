@@ -185,8 +185,8 @@ export class HistoryCache {
     } catch { return []; }
   }
 
-  /** Read every cached row in a room without changing the global sync cursor. */
-  async readScene(sceneId: string, limit = Infinity): Promise<HistoryMessage[]> {
+  /** Read cached room rows without changing the global sync cursor. */
+  async readScene(sceneId: string, limit = Infinity, include: (message: HistoryMessage) => boolean = () => true): Promise<HistoryMessage[]> {
     try {
       const db = await this.open();
       if (!db || this.closed || !sceneId) return [];
@@ -197,7 +197,7 @@ export class HistoryCache {
       const cursor = tx.objectStore("messages").index("scene").openCursor(IDBKeyRange.only(sceneId), "prev");
       cursor.onsuccess = () => {
         if (!cursor.result || messages.length >= limit) return;
-        messages.push(cursor.result.value);
+        if (include(cursor.result.value)) messages.push(cursor.result.value);
         cursor.result.continue();
       };
       await done;
