@@ -19,4 +19,4 @@
 
 - macOS 和 Windows 可在设置中开启「桌面悬浮输入」。可请 Being 生成桌面主题预览，再决定是否应用。
 - 改善 macOS 更新时本机 Portal 的替换、回滚和文件操作诊断。发送 Portal 诊断日志前会检查连接权限，仅登录 Home 时会遮盖连接凭据。
-- Windows 安装 Kit 时优先使用随客户端提供的 Python。依赖安装失败时会显示出错步骤和退出码。
+- 修复 Windows 内置 Subagent 因启动命令过长而无法运行的问题。Windows 安装 Kit 时优先使用随客户端提供的 Python，依赖安装失败时会显示出错步骤和退出码。
