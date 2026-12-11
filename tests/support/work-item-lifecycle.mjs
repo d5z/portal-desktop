@@ -62,6 +62,68 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   assert.equal(await page.getByRole('option', { name: '添加子任务', exact: true }).count(), 0);
   await page.keyboard.press('Escape');
 
+  const addProperty = detail.getByRole('button', { name: '添加属性', exact: true });
+  const propertyMenu = detail.getByRole('dialog', { name: '添加属性', exact: true });
+  const propertyFields = propertyMenu.getByRole('listbox', { name: '添加属性', exact: true });
+  const priorityField = propertyFields.getByRole('option', { name: '优先级', exact: true });
+  const priorityMenu = propertyMenu.getByRole('dialog', { name: '优先级', exact: true });
+  const priorities = priorityMenu.getByRole('listbox', { name: '优先级', exact: true });
+  await addProperty.click();
+  await priorityField.hover();
+  await priorities.waitFor();
+  assert(await propertyFields.evaluate(element => element === document.activeElement));
+  const priorityRow = await priorityField.boundingBox();
+  const lastPriority = await priorities.getByRole('option').last().boundingBox();
+  const side = await priorityMenu.getAttribute('data-side');
+  assert(['left', 'right'].includes(side));
+  const entryX = side === 'left' ? lastPriority.x + lastPriority.width - 16 : lastPriority.x + 16;
+  await page.mouse.move(priorityRow.x + priorityRow.width / 2, priorityRow.y + priorityRow.height / 2);
+  await page.mouse.move(entryX, lastPriority.y + lastPriority.height / 2, { steps: 16 });
+  assert(await priorityMenu.isVisible(), 'Diagonal pointer travel keeps the original property editor open');
+  await capture('add-property-menu');
+
+  await propertyFields.getByRole('option', { name: '截止日', exact: true }).hover();
+  const calendar = propertyMenu.getByRole('dialog', { name: '截止日', exact: true });
+  await calendar.getByRole('button', { name: '今天', exact: true }).waitFor();
+  assert(await priorityMenu.isHidden());
+  await page.keyboard.press('Escape');
+  await calendar.waitFor({ state: 'hidden' });
+  assert(await propertyMenu.isVisible());
+  await page.keyboard.press('Escape');
+  await propertyMenu.waitFor({ state: 'hidden' });
+  assert(await addProperty.evaluate(element => element === document.activeElement));
+
+  await page.setViewportSize({ width: 520, height: 720 });
+  await addProperty.click();
+  await propertyFields.getByRole('option', { name: '所属项目', exact: true }).click();
+  const projectMenu = detail.getByRole('dialog', { name: '所属项目', exact: true });
+  const projectSearch = projectMenu.getByRole('combobox', { name: '搜索项目', exact: true });
+  await projectSearch.waitFor();
+  assert.equal(await projectMenu.getAttribute('data-side'), 'stacked');
+  assert(await projectSearch.evaluate(element => element === document.activeElement));
+  await capture('add-property-menu-narrow');
+  await projectMenu.getByRole('button', { name: '返回上一级', exact: true }).click();
+  await propertyFields.waitFor();
+  await page.keyboard.press('Escape');
+  await propertyMenu.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.mouse.move(20, 20);
+  await addProperty.press('Enter');
+  await propertyFields.waitFor();
+  const activeProperty = await propertyFields.getAttribute('aria-activedescendant');
+  if (activeProperty !== await priorityField.getAttribute('id')) {
+    await propertyFields.press('ArrowUp');
+    assert.equal(await propertyFields.getAttribute('aria-activedescendant'), await priorityField.getAttribute('id'));
+  }
+  await propertyFields.press('ArrowRight');
+  await priorities.waitFor();
+  assert(await priorities.evaluate(element => element === document.activeElement));
+  await priorities.getByRole('option', { name: '高', exact: true }).click();
+  await priorityMenu.getByRole('button', { name: '保存', exact: true }).click();
+  await propertyMenu.waitFor({ state: 'hidden' });
+  assert.equal((await read(simple.id)).priority, 'high');
+
   const nextTitle = '下班路上买燕麦奶';
   await detail.getByRole('button', { name: simple.title, exact: true }).click();
   await detail.getByRole('textbox', { name: '标题', exact: true }).fill(nextTitle);

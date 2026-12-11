@@ -5,6 +5,7 @@ import styles from './work-properties.module.scss';
 
 export interface PropertyActions {
   busy: boolean;
+  autoFocus?: boolean;
   cancel: () => void;
   save: (write: () => Promise<unknown>, keepOpen?: boolean) => void;
 }
@@ -26,6 +27,7 @@ export interface WorkProperty {
 }
 
 const relationFields = new Set(['projectId', 'parentId', 'goals', 'goalId', 'tasks']);
+const editorWidth = (field: WorkProperty) => relationFields.has(field.id) ? 300 : field.popoverWidth ?? 240;
 const rowEndFields = new Set(['projectId', 'dueDate']);
 const tagColors = new Map([
   ['生活', '#78a18b'], ['采购', '#c5a26c'], ['摄影', '#8d86b7'], ['产品', '#8b92bd'], ['研发', '#729ab7'],
@@ -37,17 +39,21 @@ export function WorkProperties({ fields, label, className, compact = false, lead
   leading?: ReactNode; trailing?: ReactNode; layout?: 'row' | 'facts'; editRequest?: { field: string };
 }) {
   const popover = useId();
+  const addMenu = popover + '-add';
+  const addEditor = addMenu + '-editor';
   const group = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [editor, setEditor] = useState<WorkProperty | 'add'>('add');
+  const [editor, setEditor] = useState<WorkProperty>();
+  const [addOpen, setAddOpen] = useState(false);
+  const [selection, setSelection] = useState<{ id: string; focus: boolean }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const visible = fields.filter(field => field.value || (layout === 'row' && field.id === 'priority' && field.placeholder && field.editor));
   const rowPriority = layout === 'row' ? visible.find(field => field.id === 'priority') : undefined;
   const available = compact ? [] : fields.filter(field => !field.value && field.editor);
-  const relation = editor !== 'add' && relationFields.has(editor.id);
+  const selectedField = fields.find(field => field.id === selection?.id && field.editor);
   const handled = useRef<typeof editRequest>(undefined);
   const requested = editRequest && fields.find(field => field.id === editRequest.field && field.editor);
   useLayoutEffect(() => {
@@ -61,26 +67,46 @@ export function WorkProperties({ fields, label, className, compact = false, lead
     setError('');
     panel.showPopover({ source: opener.current ?? group.current ?? undefined });
   }, [editRequest, popover, requested]);
-  if (!open && !visible.length && !available.length && !leading && !trailing) return null;
+  useLayoutEffect(() => {
+    if (!addOpen || !selection) return;
+    const menu = document.getElementById(addMenu);
+    const panel = document.getElementById(addEditor) as (HTMLElement & { showPopover(options: { source: HTMLElement }): void }) | null;
+    const row = menu?.querySelector<HTMLElement>(`[data-value="${CSS.escape(selection.id)}"]`);
+    if (!row || !panel) return;
+    if (!panel.matches(':popover-open')) {
+      setError('');
+      if (!selection.focus) panel.dataset.workHoverOpen = '';
+      panel.showPopover({ source: row });
+    }
+    if (selection.focus) panel.querySelector<HTMLElement>('input, [role="listbox"]')?.focus({ preventScroll: true });
+  }, [addOpen, selection, addMenu, addEditor]);
+  if (!open && !addOpen && !visible.length && !available.length && !leading && !trailing) return null;
 
   const fallbackFocus = () => add.current || group.current?.querySelector<HTMLButtonElement>('button')
     || group.current?.closest('li')?.querySelector<HTMLButtonElement>('[data-work-item]') || null;
-  const cancel = () => {
-    const panel = document.getElementById(popover);
+  const closeEditor = (fromAdd: boolean) => {
+    const panel = document.getElementById(fromAdd ? addMenu : popover);
     if (!panel?.matches(':popover-open')) return;
     panel.hidePopover();
-    (opener.current?.isConnected ? opener.current : fallbackFocus())?.focus({ preventScroll: true });
+    const source = fromAdd ? add.current : opener.current;
+    (source?.isConnected ? source : fallbackFocus())?.focus({ preventScroll: true });
   };
-  async function save(write: () => Promise<unknown>, keepOpen = false) {
+  async function save(write: () => Promise<unknown>, fromAdd: boolean, keepOpen = false) {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
       await write();
-      if (!keepOpen) cancel();
+      if (!keepOpen) closeEditor(fromAdd);
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
+  const renderEditor = (field: WorkProperty, fromAdd: boolean) => <>
+    {field.editor?.({ busy, autoFocus: !fromAdd, cancel: () => closeEditor(fromAdd),
+      save: (write, keepOpen) => void save(write, fromAdd, keepOpen) })}
+    {error && <p className={styles.error} role="alert">{error}</p>}
+  </>;
+  const editorClass = (field: WorkProperty) => relationFields.has(field.id) ? `${styles.editor} ${styles.relationEditor}` : styles.editor;
 
   function property(field: WorkProperty) {
     const title = field.value ? field.label + ' · ' + (field.hint || field.value) : field.label;
@@ -91,7 +117,7 @@ export function WorkProperties({ fields, label, className, compact = false, lead
     const control = field.editor ? <button key={field.id} className={styles.property} type="button" aria-label={field.label}
       data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title}
       aria-description={field.hint || field.value}
-      aria-haspopup="dialog" aria-expanded={open && editor !== 'add' && editor.id === field.id} popoverTarget={popover}
+      aria-haspopup="dialog" aria-expanded={open && editor?.id === field.id} popoverTarget={popover}
       onClick={event => { opener.current = event.currentTarget; setEditor(field); setError(''); }}>{content}</button>
       : <span key={field.id} data-work-property={field.id} data-empty={field.value ? undefined : ''} data-overdue={field.overdue || undefined} title={title} className={styles.property}>{content}</span>;
 
@@ -110,19 +136,34 @@ export function WorkProperties({ fields, label, className, compact = false, lead
       </div>
     </> : <>{leading}{visible.map(property)}</>}
     {!!available.length && <button ref={add} className={`${styles.property} ${styles.add}`} type="button" aria-haspopup="dialog"
-      aria-expanded={open && opener.current === add.current} popoverTarget={popover} onClick={event => {
-        opener.current = event.currentTarget;
-        setEditor('add');
-        setError('');
-      }}><PropertyIcon name="add" /><span>添加属性</span></button>}
+      aria-expanded={addOpen} popoverTarget={addMenu}><PropertyIcon name="add" /><span>添加属性</span></button>}
     {layout !== 'row' && trailing}
-    {!!(open || available.length || visible.some(field => field.editor && (field.value || field.placeholder))) && <WorkPopover id={popover} label={editor === 'add' ? '添加属性' : editor.label}
-      className={relation ? `${styles.editor} ${styles.relationEditor}` : styles.editor}
-      width={relation ? 300 : editor === 'add' ? undefined : editor.popoverWidth} fallbackFocus={fallbackFocus} onOpenChange={setOpen}>
-      {open && (editor === 'add' ? <WorkChoiceList label="添加属性" drillDown
+    {!!(open || requested || visible.some(field => field.editor)) && <WorkPopover id={popover} label={editor?.label ?? label}
+      className={editor ? editorClass(editor) : styles.editor} width={editor && editorWidth(editor)} fallbackFocus={fallbackFocus} onOpenChange={setOpen}>
+      {open && editor && renderEditor(editor, false)}
+    </WorkPopover>}
+    {!!(addOpen || available.length) && <WorkPopover id={addMenu} label="添加属性" width={248} fallbackFocus={fallbackFocus}
+      submenuWidth={row => {
+        const field = available.find(field => field.id === row.dataset.value);
+        return field && editorWidth(field);
+      }} onSubmenuHover={row => {
+        const id = row.dataset.value;
+        if (id) setSelection(current => current?.id === id ? current : { id, focus: false });
+      }} onOpenChange={visible => {
+        setAddOpen(visible);
+        if (!visible) setSelection(undefined);
+      }}>
+      {addOpen && <WorkChoiceList label="添加属性" drillDown hoverSubmenu busy={busy} selected={selection ? [selection.id] : []}
         options={available.map(field => ({ value: field.id, label: field.label, icon: <PropertyIcon name={field.icon} /> }))}
-        onSelect={id => setEditor(available.find(field => field.id === id)!)} /> : editor.editor?.({ busy, cancel, save: (write, keepOpen) => void save(write, keepOpen) }))}
-      {open && error && <p className={styles.error} role="alert">{error}</p>}
+        onSelect={id => setSelection({ id, focus: true })} />}
+      {addOpen && selectedField && <WorkPopover key={selectedField.id} id={addEditor} label={selectedField.label}
+        placement="side" className={editorClass(selectedField)} width={editorWidth(selectedField)}
+        fallbackFocus={() => document.getElementById(addMenu)?.querySelector<HTMLElement>('[role="listbox"]') ?? fallbackFocus()}
+        onOpenChange={visible => {
+          if (!visible) setSelection(current => current?.id === selectedField.id ? undefined : current);
+        }}>
+        {renderEditor(selectedField, true)}
+      </WorkPopover>}
     </WorkPopover>}
   </div>;
 }
@@ -145,7 +186,8 @@ export function WorkPropertySelect({ label, choices, value, search, context, act
   const [selection, setSelection] = useState(value);
   return <form onSubmit={event => { event.preventDefault(); if (selection !== value) actions.save(() => onSave(selection)); }}>
     {context && <p className={styles.context}>{context}</p>}
-    <WorkChoiceList label={label} options={choices} searchLabel={search} selected={[selection]} busy={actions.busy} onSelect={setSelection} />
+    <WorkChoiceList label={label} options={choices} searchLabel={search} selected={[selection]} busy={actions.busy}
+      autoFocus={actions.autoFocus} onSelect={setSelection} />
     <PropertyButtons actions={actions} changed={selection !== value} />
   </form>;
 }
@@ -226,7 +268,7 @@ export function WorkDateProperty({ label, value, actions, onSave }: {
       <div className={styles.dateTools}>
         <button type="button" disabled={actions.busy} onClick={() => select(today)}><WorkIcon name="calendar" width="14" height="14" />今天</button>
         <button type="button" disabled={!date || actions.busy} onClick={() => select('')}>清除</button>
-        <input aria-label={label} type="date" autoFocus min={firstDate} max={lastDate} value={date} disabled={actions.busy} onChange={event => {
+        <input aria-label={label} type="date" autoFocus={actions.autoFocus} min={firstDate} max={lastDate} value={date} disabled={actions.busy} onChange={event => {
           const input = event.currentTarget;
           setDate(input.value);
           if (input.value && input.validity.valid) setCursor(input.value);

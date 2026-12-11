@@ -70,7 +70,7 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
   align?: 'start' | 'end';
   onClick?: ComponentProps<'div'>['onClick'];
   width?: number; placement?: 'side';
-  onSubmenuHover?: (row: HTMLElement) => void; submenuWidth?: number;
+  onSubmenuHover?: (row: HTMLElement) => void; submenuWidth?: number | ((row: HTMLElement) => number | undefined);
 }) {
   const opener = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -115,7 +115,8 @@ export function WorkPopover({ id, label, onOpenChange, initialFocus, fallbackFoc
       if (!row || row.closest('[popover]') !== menu || row.matches(':disabled, [aria-disabled="true"]')) return;
       const targetMenu = row instanceof HTMLButtonElement ? row.popoverTargetElement : null;
       const submenu = targetMenu instanceof HTMLElement ? targetMenu : null;
-      const childWidth = submenu ? Number.parseFloat(submenu.style.getPropertyValue('--work-picker-width')) : submenuWidth;
+      const childWidth = submenu ? Number.parseFloat(submenu.style.getPropertyValue('--work-picker-width'))
+        : typeof submenuWidth === 'function' ? submenuWidth(row) : submenuWidth;
       if (!childWidth || workSubmenuPosition(menu, childWidth).side === 'stacked') return;
       const { clientX: x, clientY: y } = event;
       const previous = hoverOrigin.current;

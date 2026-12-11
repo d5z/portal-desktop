@@ -101,7 +101,7 @@ function TaskLabelChoices({ item, work, actions }: { item: WorkItem; work: WorkM
   const selection = labels.map(label => 'label:' + label);
   const changed = labels.length !== item.labels.length || labels.some(label => !item.labels.includes(label));
   return <form onSubmit={event => { event.preventDefault(); if (changed) actions.save(() => work.updateTaskFields(item, { labels })); }}>
-    <WorkChoiceList label="标签" searchLabel="搜索或创建标签" options={options} selected={selection} multiple busy={actions.busy}
+    <WorkChoiceList label="标签" searchLabel="搜索或创建标签" options={options} selected={selection} multiple busy={actions.busy} autoFocus={actions.autoFocus}
       createOption={name => name.length <= 40 && labels.length < 20 && !names.includes(name)
         ? { value: 'create:' + name, label: `创建「${name}」` } : undefined}
       onSelect={value => {
@@ -121,7 +121,7 @@ function TaskGoalChoices({ work, itemId, actions }: { work: WorkModel; itemId: s
   })), 'goal');
   return <>
     <WorkChoiceList label="支持目标" options={options} searchLabel="搜索目标" multiple selected={current}
-      busy={actions.busy} onSelect={goalId => actions.save(() => work.linkTaskGoal(itemId, goalId, !current.includes(goalId)), true)} />
+      busy={actions.busy} autoFocus={actions.autoFocus} onSelect={goalId => actions.save(() => work.linkTaskGoal(itemId, goalId, !current.includes(goalId)), true)} />
     <div className={styles.actions}><button type="button" disabled={actions.busy} onClick={actions.cancel}>完成</button></div>
   </>;
 }
