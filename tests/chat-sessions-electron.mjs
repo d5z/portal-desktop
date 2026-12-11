@@ -612,7 +612,9 @@ review: try {
   assert.match(await splitRequirements.innerText(),/未纳入的任务[\s\S]*制作下载页/);
   const linkedTargets = split.getByRole('list',{name:'关联目标和任务'});
   await split.getByRole('button',{name:'打开目标 D5 官网可预览'}).waitFor();
-  await split.locator('summary').filter({hasText:'D5 官网'}).click();
+  const projectSummary = split.locator('details:has(> ul[aria-label="关联目标和任务"]) > summary').filter({hasText:'D5 官网'});
+  await projectSummary.waitFor();
+  if (!await projectSummary.evaluate(summary => summary.parentElement.open)) await projectSummary.press('Enter');
   for (const title of ['制作首页','检查布局'])
     await linkedTargets.getByRole('button',{name:new RegExp(title)}).waitFor();
   await application.evaluate(async (_,scene)=>{
