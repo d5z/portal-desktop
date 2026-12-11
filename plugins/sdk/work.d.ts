@@ -163,7 +163,7 @@ export interface PluginWorkAPI {
     list(): Promise<PluginWorkTask[]>;
     get(id: string): Promise<PluginWorkTaskDetail>;
     create(input: PluginWorkTaskInput & { request_id?: string }): Promise<{ id: string; planVersion: number }>;
-    update(id: string, changes: Partial<PluginWorkTaskInput> & { expectedVersion: number }): Promise<{ id: string; planVersion: number }>;
+    update(id: string, changes: Partial<PluginWorkTaskInput> & { expectedVersion: number; expectedProjectId?: string }): Promise<{ id: string; planVersion: number }>;
     linkGoal(id: string, input: { goalId: string; add: boolean }): Promise<{ id: string; goalIds: string[] }>;
   };
   runs: {

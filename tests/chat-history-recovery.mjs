@@ -9,7 +9,8 @@ const history = [
   {seq:2,role:'being',content:'旧场景回复一',scene_id:'old',at:'2026-10-01T01:00:01Z'},
   {seq:3,role:'user',content:'旧场景问题二',scene_id:'old',at:'2026-10-01T01:01:00Z'},
   {seq:4,role:'being',content:'旧场景回复二',scene_id:'old',at:'2026-10-01T01:01:01Z'},
-  ...Array.from({length:100},(_,i)=>({seq:i+5,role:i%2?'being':'user',content:'其他场景消息 '+i,scene_id:'recent',at:'2026-10-20T01:00:00Z'})),
+  {seq:5,role:'system',type:'marker',content:'[breath interrupted]',scene_id:'stopped'},
+  ...Array.from({length:99},(_,i)=>({seq:i+6,role:i%2?'being':'user',content:'其他场景消息 '+i,scene_id:'recent',at:'2026-10-20T01:00:00Z'})),
 ];
 let offline=false, sends=0;
 const active={stream_id:'background',origin:'callback',scene_id:null,finished:false,next_seq:2,
@@ -31,7 +32,16 @@ const server=createServer((request,response)=>{
   response.setHeader('Content-Type','text/html; charset=utf-8');
   if(url.pathname==='/seed'){response.end('<!doctype html><title>Fixture seed</title>');return;}
   const scene=url.searchParams.get('scene')==='old'?'old':'recent';
-  response.end(`<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/loom.html?revision=fixture&scene_id=${scene}&scene_strict=1"></iframe><script>window.messages=[];addEventListener('message',event=>{if(event.source===document.getElementById('chat').contentWindow)window.messages.push(event.data)});</script>`);
+  response.end(`<!doctype html><style>body{margin:0}iframe{width:100vw;height:100vh;border:0}</style><iframe id="chat" src="/loom.html?revision=fixture&scene_id=${scene}&scene_strict=1"></iframe><script>
+    window.messages=[];
+    addEventListener('message',event=>{
+      const frame=document.getElementById('chat').contentWindow;
+      if(event.source!==frame)return;
+      window.messages.push(event.data);
+      if(event.data.type==='beings:scene-tasks-request')frame.postMessage({type:'beings:scene-history-status-request',revision:'fixture',
+        sceneIds:['recent','old','stopped']},location.origin);
+    });
+  </script>`);
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
@@ -56,12 +66,16 @@ try {
   const ready=()=>page.waitForFunction(()=>document.querySelector('#chat').contentWindow.performance.getEntriesByName('loom:ready').length>0);
   await page.goto(origin);await ready();
   await page.waitForFunction(()=>window.messages.some(row=>row.type==='beings:scene-sbs-state'&&row.origin==='callback')||window.messages.some(row=>row.origin==='callback'));
+  const restoredExecutionStatus = () => page.waitForFunction(() => window.messages.some(row =>
+    row.type === 'beings:scene-history-status' && row.activity.stopped === 'stopped' && !Object.hasOwn(row.activity,'old')));
+  await restoredExecutionStatus();
+  assert.equal(await chat.getByText('旧场景回复一',{exact:true}).count(),0);
   await switchScene('old');
   await chat.getByText('旧场景回复一',{exact:true}).waitFor();
   await chat.getByText('旧场景回复二',{exact:true}).waitFor();
   assert.equal(await chat.locator('.message.user').count(),2);
   assert.equal(await chat.locator('.message.being').count(),2);
-  assert.equal(await chat.getByText('其他场景消息 99',{exact:true}).count(),0);
+  assert.equal(await chat.getByText('其他场景消息 98',{exact:true}).count(),0);
   history.push({seq:105,role:'user',content:'新增问题',scene_id:'old',at:new Date().toISOString()},
     {seq:106,role:'being',content:'新增回复',scene_id:'old',at:new Date().toISOString()},
     {seq:107,role:'being',content:'另一个场景的独立回复',scene_id:'other',at:new Date().toISOString()});
@@ -81,6 +95,7 @@ try {
   assert.equal(await chat.locator('.message.user').count(),3);
   assert.equal(await chat.locator('.message.being').count(),3);
   offline=true;await page.reload();await ready();
+  await restoredExecutionStatus();
   await chat.getByText('旧场景回复一',{exact:true}).waitFor();
   assert.equal(await chat.locator('.message.user').count(),3);
   assert.equal(await chat.locator('.message.being').count(),3);

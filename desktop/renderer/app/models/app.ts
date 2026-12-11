@@ -17,6 +17,7 @@ import type {
   UpdateState,
 } from "../../../shared/types";
 import { Store, errorText } from "../../shared/models/store";
+import { ChatSceneStatuses } from '../../shared/models/chat-scene-statuses';
 import { renderedColorScheme, selectColorScheme, type ColorScheme } from '../../shared/color-scheme';
 import { activeDesktopTheme, type DesktopTheme, type ThemeChange, type ThemePreferences, type ThemeState, type ThemeVariant } from '../../../shared/desktop-theme';
 import { PluginsModel } from '../../plugins/model';
@@ -178,9 +179,11 @@ export class AppModel extends Store {
   chatSbsOrigin?: string;
   chatSbsPhase?: string;
   chatSbsSceneId?: string;
+  chatSceneStatuses = new ChatSceneStatuses();
   chatSceneActivity: Record<string, ChatSceneActivity> = {};
   private readSceneReplies = new Set<string>();
   setChatSceneActivity(activity: Record<string, ChatSceneActivity>) {
+    this.chatSceneStatuses.observe(activity);
     const endpoint = this.snapshot?.settings.endpoint;
     if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
     for (const id of this.readSceneReplies) if (activity[id] !== "done") this.readSceneReplies.delete(id);
@@ -188,6 +191,10 @@ export class AppModel extends Store {
     if (this.view === "chat" && current && activity[current] === "done") this.readSceneReplies.add(current);
     this.chatSceneActivity = Object.fromEntries(Object.entries(activity).filter(([id, status]) =>
       status !== "done" || !this.readSceneReplies.has(id)));
+    this.changed();
+  }
+  restoreChatSceneActivity(activity: Record<string, ChatSceneActivity>) {
+    this.chatSceneStatuses.recover(activity);
     this.changed();
   }
   connection = "";
@@ -570,6 +577,7 @@ export class AppModel extends Store {
     this.workspace.snapshot(next);
     if ((next.settings.hasToken || homeScope) && (!this.chatSource || reload)) {
       this.localHistory.clear();
+      this.chatSceneStatuses = new ChatSceneStatuses();
       this.chatSceneActivity = {};
       this.readSceneReplies.clear();
       this.sbsKnown = false;
@@ -589,6 +597,7 @@ export class AppModel extends Store {
     if (!next.settings.hasToken && !homeScope) {
       this.localHistory.clear();
       this.chatSbsOrigin = undefined; this.chatSbsPhase = undefined;
+      this.chatSceneStatuses = new ChatSceneStatuses();
       this.chatSceneActivity = {};
       this.readSceneReplies.clear();
       this.sbsKnown = false;

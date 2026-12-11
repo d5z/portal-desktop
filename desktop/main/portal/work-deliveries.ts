@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTwoFilesPatch, OMIT_HEADERS } from 'diff';
-import { marked } from 'marked';
+import { marked, type Token } from 'marked';
 import { localFileReference } from '../../shared/local-file';
 import type { WorkDeliveryFile, WorkFileDiff } from '../../shared/work';
 import { directoryProject } from './work-projects';
@@ -12,20 +12,24 @@ export async function archiveWorkDeliveries(directory: string, projectDirectory:
   const links = new Set<string>();
   const paths = new Set<string>();
   const declared = new Set<string>();
-  marked.walkTokens(marked.lexer(summary), token => {
+  const recordDeclared = (entry: Token) => {
+    if (entry.type === 'codespan') declared.add(entry.text);
+    if (entry.type === 'link') declared.add(entry.href);
+  };
+  const label = /^(新增文件|交付文件|交付物|Deliverables?)\s*[:：]?$/i;
+  const blocks = marked.lexer(summary).filter(token => token.type !== 'space');
+  for (const [index, block] of blocks.entries()) {
+    const previous = blocks[index - 1];
+    if (block.type === 'list' && (previous?.type === 'paragraph' || previous?.type === 'heading') &&
+        label.test(previous.text.replace(/\*\*/g, '').trim())) marked.walkTokens([block], recordDeclared);
+  }
+  marked.walkTokens(blocks, token => {
     if (token.type === 'paragraph' && /^(?:(?:新增文件|交付文件|交付物|Deliverables?)\s*[:：]|已新建\s)/i.test(token.text.trim())) {
-      marked.walkTokens(token.tokens!, entry => {
-        if (entry.type === 'codespan') declared.add(entry.text);
-        if (entry.type === 'link') declared.add(entry.href);
-      });
+      marked.walkTokens(token.tokens!, recordDeclared);
     }
     if (token.type === 'table') {
-      for (const [label, value] of token.rows) {
-        if (!value || !/^(新增文件|交付文件|交付物|Deliverables?)$/i.test(label.text.trim())) continue;
-        marked.walkTokens(value.tokens, entry => {
-          if (entry.type === 'codespan') declared.add(entry.text);
-          if (entry.type === 'link') declared.add(entry.href);
-        });
+      for (const [key, value] of token.rows) {
+        if (value && label.test(key.text.trim())) marked.walkTokens(value.tokens, recordDeclared);
       }
     }
     if (token.type === 'link') links.add(token.href);

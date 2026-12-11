@@ -3,7 +3,7 @@ import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/sho
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppModel } from "../models/app";
 import { validPlaceTarget } from "../../shared/lib/navigation";
-import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from "../../../shared/types";
+import { isChatSceneActivityMap } from "../../../shared/types";
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import type { WorkSceneProgress } from '../../../shared/work-split';
@@ -318,6 +318,8 @@ export function useChatBridge(
       if (app.town.receiveContactDraft(message)) return;
       if (app.plugins.receiveDraft(message)) return;
       if (message.type === 'beings:scene-tasks-request') {
+        const sceneIds = app.chatSceneStatuses.unobservedSceneIds(app.snapshot?.chatSessions ?? []);
+        if (sceneIds.length) app.post({ type: 'beings:scene-history-status-request', sceneIds, revision: message.revision });
         void app.api.sceneTasks?.().then(snapshot => {
           if (snapshot.endpoint === app.snapshot?.settings.endpoint && frame.current === target && new URL(target.src).searchParams.get('revision') === message.revision)
             app.post({ type: 'beings:scene-tasks', ...snapshot, revision: message.revision });
@@ -347,12 +349,11 @@ export function useChatBridge(
         return;
       }
       if (message.type === "beings:scene-activity") {
-        const activity = message.activity;
-        if (!activity || typeof activity !== "object" || Array.isArray(activity)) return;
-        const entries = Object.entries(activity);
-        if (entries.length > 500 || !entries.every(([id, status]) => id.length > 0 && id.length <= 256 &&
-          typeof status === "string" && Object.hasOwn(CHAT_SCENE_ACTIVITY_LABELS, status))) return;
-        app.setChatSceneActivity(Object.fromEntries(entries) as Record<string, ChatSceneActivity>);
+        if (isChatSceneActivityMap(message.activity)) app.setChatSceneActivity(message.activity);
+        return;
+      }
+      if (message.type === "beings:scene-history-status") {
+        if (isChatSceneActivityMap(message.activity)) app.restoreChatSceneActivity(message.activity);
         return;
       }
       if (message.type === 'beings:chat-copy' && typeof message.id === 'string' && message.id.length <= 64 &&

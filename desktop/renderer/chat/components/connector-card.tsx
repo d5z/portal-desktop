@@ -167,9 +167,9 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
           for (const [key, { result, lookup }] of resolved) {
             const prior = previous.get(key)?.card;
             const stale = result && !result.toolBinding && (result.status === 'changed' || result.status === 'expired');
-            const saved = stale && !prior ? entries.find(entry => entry.key === key)?.savedRecord : undefined;
+            const lastKnown = prior ?? (stale ? entries.find(entry => entry.key === key)?.savedRecord : undefined);
             next.set(key, {
-              card: stale && (prior || saved) ? { description: '', ...(prior ?? saved), status: result.status, toolBinding: undefined }
+              card: stale && lastKnown ? { description: '', ...lastKnown, status: result.status, toolBinding: undefined }
                 : result ?? (result === undefined || !isConnection && !lookup ? prior : undefined),
               failed: lookup ? result === undefined && !!prior
                 : result === undefined || (!isConnection && result === null),

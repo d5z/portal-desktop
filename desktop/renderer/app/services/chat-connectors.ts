@@ -79,7 +79,7 @@ export async function runChatConnectorAction(
 
 async function resolveChatConnectorAction(
   app: AppModel, action: ChatConnectorAction, operation: ChatConnectorOperation, current: () => boolean,
-  { resources, context, get }: NonNullable<Awaited<ReturnType<typeof chatConnectorHome>>>,
+  { context, get }: NonNullable<Awaited<ReturnType<typeof chatConnectorHome>>>,
 ): Promise<ChatConnectorCardState | null> {
   if (action.kind === 'connect' || action.kind === 'reauthorize') {
     const detail = await get<HomeAppDetail>('app-catalog/' + action.releaseId);

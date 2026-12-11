@@ -4,8 +4,9 @@ import type { HistoryScope } from "../models/scenes";
 import type { ChatEditCommand, FloatingComposerPlacement } from "../../../shared/types";
 import { validChatHistoryLimit } from '../../../shared/chat-history';
 import { connectorContextChanged } from '../../../shared/connector-resources';
-import { HistoryCache } from './history-cache';
+import { HistoryCache, type HistoryMessage } from './history-cache';
 import { localActivityHistory } from './activity-history';
+import { SceneHistoryStatuses } from './scene-history-status';
 import { applyPluginAppearance } from '../../shared/plugin-appearance';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../../shared/clipboard';
 import { normalizeDesktopTheme } from '../../../shared/desktop-theme';
@@ -20,7 +21,10 @@ export function createChatBridge(state: ChatState) {
   const revision = new URLSearchParams(location.search).get("revision");
   const embedded = parent !== window;
   const historyEndpoint = new URLSearchParams(location.search).get('history_scope') || location.origin;
+  const historyScope = new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint;
   let activityCache: HistoryCache | undefined;
+  let sceneStatusScan: AbortController | undefined;
+  let sceneHistoryStatuses: SceneHistoryStatuses | undefined;
   // The isolated frame can have either the packaged shell or the Vite shell as its parent.
   // Only bounded, non-secret UI observations cross this channel.
   const targetOrigin = location.protocol === "beings:" ? "*" : location.origin;
@@ -182,6 +186,7 @@ export function createChatBridge(state: ChatState) {
       focus(): void;
       scope(value: HistoryScope): void;
     },
+    historyReady?: () => Promise<void>,
   ) {
     let selectingScene: Promise<void> | undefined;
     const refreshSbs = async () => {
@@ -247,12 +252,24 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:local-history-request':
           if (data.revision !== revision || data.endpoint !== historyEndpoint || typeof data.id !== 'string' || data.id.length > 64) return;
-          activityCache ||= new HistoryCache(new URLSearchParams(location.search).get('chat_cache_scope') || historyEndpoint);
+          activityCache ||= new HistoryCache(historyScope);
           void localActivityHistory(activityCache, state).then(
             rows => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, rows, ok: true }); },
             () => { if (!disposed) send({ type: 'beings:local-history-result', id: data.id, endpoint: historyEndpoint, ok: false }); },
           );
           return;
+        case 'beings:scene-history-status-request': {
+          if (data.revision !== revision || sceneStatusScan || !Array.isArray(data.sceneIds) || !data.sceneIds.length ||
+              data.sceneIds.length > 500 || !data.sceneIds.every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 256)) return;
+          const { signal } = sceneStatusScan = new AbortController();
+          const cache = activityCache ||= new HistoryCache(historyScope);
+          const statuses = sceneHistoryStatuses = new SceneHistoryStatuses(new Set<string>(data.sceneIds), activity => {
+            if (!signal.aborted) send({ type: 'beings:scene-history-status', activity });
+          });
+          void Promise.all([selectingScene, historyReady?.()]).then(() =>
+            statuses.recover(cache, (path, init) => runtime.request(path, init), signal)).catch(() => {});
+          return;
+        }
         case 'beings:history-limit':
           if (data.revision !== revision || !validChatHistoryLimit(data.limit)) return;
           state.historyLimit = data.limit;
@@ -495,6 +512,7 @@ export function createChatBridge(state: ChatState) {
   }
   return {
     send,
+    observeHistory: (rows: HistoryMessage[]) => sceneHistoryStatuses?.observe(rows),
     edit,
     copyText,
     loadWorkTitles,
@@ -510,6 +528,7 @@ export function createChatBridge(state: ChatState) {
     dispose() {
       disposed = true;
       finishWorkTitles?.({});
+      sceneStatusScan?.abort();
       activityCache?.close();
       unsubscribeActivity();
       removeListener();

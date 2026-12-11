@@ -202,5 +202,36 @@ export async function runWorkItemLifecycle({ page, baseline }) {
   assert.equal((await read(child.id)).parentId, '');
   assert.equal((await read(child.id)).projectId, project.id);
   assert.equal((await read(leaf.id)).parentId, child.id);
+  await page.setViewportSize({ width: 720, height: 640 });
+  const standalone = await request('items', 'POST', { title: '核对未归档的活动物料',
+    description: Array.from({ length: 24 }, (_, i) => '活动物料交接记录 ' + (i + 1)).join('\n\n') });
+  const nested = await request('items', 'POST', { title: '记录剩余物料', parentId: standalone.id });
+  await refresh();
+  await page.evaluate(() => window.workApp.work.selectProject('unassigned'));
+  if (await search.isVisible()) await search.fill('');
+  await task(standalone.id).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '分配到项目', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: '所属项目', exact: true });
+  await picker.getByRole('combobox', { name: '搜索项目' }).fill(project.name);
+  assert(await detail.getByRole('button', { name: '添加属性', exact: true }).evaluate(el => el.getBoundingClientRect().top >= innerHeight),
+    'Long task details put the project picker trigger below the viewport');
+  assert(await picker.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  }), 'The project picker must stay on screen when opened from the task menu');
+  await picker.getByRole('option').filter({ hasText: project.name }).click();
+  const [assigned] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/work/items/' + standalone.id) && response.request().method() === 'PATCH'),
+    picker.getByRole('button', { name: '保存', exact: true }).click(),
+  ]);
+  assert.equal(assigned.status(), 200);
+  assert.deepEqual(assigned.request().postDataJSON(), { projectId: project.id, expectedProjectId: '', expectedVersion: 1 });
+  assert.equal((await assigned.json()).projectId, project.id);
+  assert.equal((await read(nested.id)).projectId, project.id);
+  await picker.waitFor({ state: 'hidden' });
+  await page.evaluate(id => window.workApp.work.selectProject(id), project.id);
+  await task(standalone.id).waitFor();
+  await page.evaluate(() => window.workApp.work.selectProject('unassigned'));
+  assert.equal(await task(standalone.id).count(), 0);
   console.log('PASS standalone lifecycle, editor concurrency, task peek, nested creation, Goal relations and delete preservation');
 }

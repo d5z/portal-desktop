@@ -149,7 +149,7 @@ export function WorkItemsPanel({ openSource, work, scopedTasks, matchingTasks, s
   toolbarHost: HTMLDivElement | null;
   peek: boolean; onPeek: (id: string) => void; expandPeek: () => void; closePeek: () => void;
   inspector?: { open: boolean; toggle: () => void };
-  editProperty?: { itemId: string; field: 'goals' | 'assignee' };
+  editProperty?: { itemId: string; field: 'goals' | 'assignee' | 'projectId' };
 }) {
   const items = work.snapshot?.items || [];
   const item = work.item;

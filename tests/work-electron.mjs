@@ -596,6 +596,35 @@ workTest: try {
     ]).then(([response]) => assert.equal(response.status(), 200));
     await editGoalLink(existing.id, attach.getByRole('option', { name: new RegExp(existing.title) }), true);
     await attach.getByRole('button', { name: '完成', exact: true }).click();
+    const orchestration = goalPanel.getByRole('region', { name: '目标编排', exact: true });
+    const selection = orchestration.getByLabel('编排任务');
+    await selection.selectOption(independent.id);
+    const ruleSummary = orchestration.locator('summary').filter({ hasText: '自动唤醒' });
+    await ruleSummary.click();
+    const wakeup = orchestration.getByRole('form', { name: '自动唤醒', exact: true });
+    const instruction = '汇总所有子任务的已验收交付';
+    await wakeup.getByLabel('自动唤醒执行器').selectOption('internal');
+    await wakeup.getByLabel('本轮指令').fill(instruction);
+    const saveWakeup = async (button, status) => {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/items/' + independent.id + '/automation') && r.request().method() === 'POST'),
+        wakeup.getByRole('button', { name: button, exact: true }).click(),
+      ]);
+      assert.equal(response.status(), 200);
+      assert.equal(response.request().postDataJSON().wakeup.enabled, status === 'paused' ? false : undefined);
+      const saved = await response.json();
+      assert.equal(saved.wakeup.status, status);
+      assert.equal(saved.wakeup.instruction, instruction);
+      assert.deepEqual(saved.runIds, []);
+      await ruleSummary.getByText(status === 'paused' ? '待启用' : '等待触发', { exact: true }).waitFor();
+    };
+    await saveWakeup('保存为待启用', 'paused');
+    await selection.selectOption(existing.id);
+    assert.equal(await wakeup.getByLabel('本轮指令').inputValue(), '');
+    await selection.selectOption(independent.id);
+    assert.equal(await wakeup.getByLabel('本轮指令').inputValue(), instruction);
+    await saveWakeup('启用一次', 'armed');
+    await saveWakeup('保存为待启用', 'paused');
     await itemRow(goalPanel, existing.id).click();
 
     const task = page.getByRole('region', { name: '任务详情', exact: true });

@@ -300,4 +300,32 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await timedOut.waitFor();
   assert.equal((await current(expiring)).stage, 'blocked');
   console.log('PASS 执行超时在回收交付前已可见，归档后保留超时原因');
+
+  await toggle.click();
+  const archive = await page.evaluate(() => window.workApp.work.workRequest('projects', 'POST', { name: '社区活动归档' }, 'subagent'));
+  const parent = await callWork('create', { title: '整理项目材料' });
+  const child = await callWork('create', { title: '整理申请材料附件', parentId: parent.id, executor: 'internal' });
+  await callWork('run', { item_id: child.id });
+  await assert.rejects(callWork('update', { item_id: parent.id, projectId: archive.id, expectedProjectId: '' }), /等待任务派发和执行回执/);
+  assert.equal((await current(parent)).projectId, '');
+  assert.equal((await current(child)).projectId, '');
+  const before = await current(items[0]);
+  const runsBefore = nativeWrites().length;
+  await say('/work 把「整理返校物品清单」分配到项目「社区活动归档」。', async wire => {
+    assert.match(wire, /expectedProjectId/);
+    const { entries } = await callWork('cli task list --input', { scope: 'all' });
+    const target = entries.find(item => item.title === titles[0] && !item.project_id);
+    const { projects } = await callWork('cli project list');
+    const destination = projects.find(project => project.name === archive.name);
+    const result = await callWork('cli task update --input', { item_id: target.id, projectId: destination.id, expectedProjectId: '' });
+    assert.equal(result.id, before.id);
+    return '已将整理返校物品清单分配到社区活动归档。';
+  }, '已将整理返校物品清单分配到社区活动归档。');
+  const after = await current(items[0]);
+  assert.equal(after.projectId, archive.id);
+  assert.equal(after.stage, before.stage);
+  for (const field of ['id', 'chatSource', 'executions', 'questions', 'runIds']) assert.deepEqual(after[field], before[field]);
+  assert.equal(await readFile(after.executions.at(-1).files[0].path, 'utf8'), '# ' + titles[0]);
+  assert.equal(nativeWrites().length, runsBefore);
+  console.log('PASS 主对话将已有交付的独立任务分配到指定项目，保留原消息和文件');
 }

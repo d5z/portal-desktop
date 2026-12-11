@@ -19,6 +19,7 @@ export function useChatSession(connection?: RuntimeOptions['connection']) {
       connection,
       onSbs: bridge.onSbs,
       onSceneActivity: activity => bridge.send({ type: "beings:scene-activity", activity }),
+      onHistoryRows: bridge.observeHistory,
       onConnection: (value) =>
         bridge.send({ type: "beings:connection", state: value, notice: state.banner }),
       onHomeConflict: () => bridge.send({ type: 'beings:home-chat-conflict' }),

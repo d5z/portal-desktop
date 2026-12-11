@@ -33,7 +33,8 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
   const pending = useRef(false);
   const goalOptions = work.goals.map(goal => ({ id: goal.id, title: goal.title, context: '目标' }));
   const parentIds = new Set(allItems.map(item => item.parentId));
-  const moveOptions = allItems.filter(item => item.projectId !== project.id && !item.parentId && !parentIds.has(item.id) && !item.workspace && !item.runIds.length);
+  const moveOptions = allItems.filter(item => item.projectId !== project.id && !item.parentId && !item.workspace &&
+    (!item.projectId || !parentIds.has(item.id) && !item.runIds.length));
   const begin = (relation: 'goal' | 'task') => {
     setSelection(relation === 'goal' ? project.goalId || '' : '');
     setError('');
@@ -138,7 +139,7 @@ export function WorkProjectOverview({ project, work, attachDirectory, copyDirect
       }}>
         <header className="dialog-heading"><h2 id="work-project-organize-title">{organizeTitle}</h2></header>
         <div className="dialog-body">
-          <p>{organize === 'goal' ? '项目及原有任务会保留，清空选择可解除目标归属。' : '所选任务的所属项目将改为「' + project.name + '」。'}</p>
+          <p>{organize === 'goal' ? '项目及原有任务会保留，清空选择可解除目标归属。' : '所选任务及其子任务将移入「' + project.name + '」。'}</p>
           <WorkRelationSelect candidates={organize === 'goal' ? goalOptions : workRelationTaskOptions(work, moveOptions)}
             kind={organize === 'goal' ? '目标' : '任务'} value={selection} change={setSelection} disabled={busy} />
           {organize === 'goal' && selection && <button type="button" disabled={busy} onClick={() => setSelection('')}>清除目标</button>}

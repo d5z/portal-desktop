@@ -204,7 +204,7 @@ export function Work({ app }: { app: AppModel }) {
   const [orchestration, setOrchestration] = useState<{ projectId: string; endpoint: string; targetId?: string }>();
   const [taskToolbarHost, setTaskToolbarHost] = useState<HTMLDivElement | null>(null);
   const [taskPeek, setTaskPeek] = useState<{ endpoint: string; projectId: string; itemId: string }>();
-  const [editTaskProperty, setEditTaskProperty] = useState<{ itemId: string; field: 'goals' | 'assignee' }>();
+  const [editTaskProperty, setEditTaskProperty] = useState<{ itemId: string; field: 'goals' | 'assignee' | 'projectId' }>();
   const [projectInspector, setProjectInspector] = useState<{ projectId: string; open: boolean }>();
   const [stopConfirm, setStopConfirm] = useState<{ endpoint: string; target: SessionRunTarget; title: string }>();
   const [renamingProject, setRenamingProject] = useState<{ endpoint: string; project: WorkProject }>();
@@ -364,7 +364,7 @@ export function Work({ app }: { app: AppModel }) {
       setTaskPeek(undefined);
       work.select(item.id);
     });
-    const property = (field: 'goals' | 'assignee') => {
+    const property = (field: 'goals' | 'assignee' | 'projectId') => {
       open();
       setEditTaskProperty({ itemId: item.id, field });
     };
@@ -389,6 +389,8 @@ export function Work({ app }: { app: AppModel }) {
         });
       } },
     );
+    if (!item.projectId && !item.parentId && !item.workspace && work.projects.length)
+      rows.push({ label: '分配到项目', icon: 'project', group: 'organize', run: () => property('projectId') });
     if (work.goals.length) rows.push({ label: '关联目标', icon: 'goal', group: 'organize', run: () => property('goals') });
     rows.push(
       { label: '设置负责人', icon: 'person', group: 'organize', run: () => property('assignee') },
@@ -1003,7 +1005,7 @@ export function Work({ app }: { app: AppModel }) {
             <div aria-hidden="true"><span /><span /><span /></div>
           </div>
           : !hasSnapshot && !work.importing ? null
-          : goalView ? goalDetails ? <WorkGoalDetail key={goalDetails.id} goal={goalDetails} openSource={openSource} work={work} projects={goalProjects}
+          : goalView ? goalDetails ? <WorkGoalDetail key={goalDetails.id} goal={goalDetails} sceneId={sceneId} openSource={openSource} work={work} projects={goalProjects}
             addProject={openProjectEditor} discuss={(goal, stage) => void discussGoal(goal, stage)} plan={planWithBeing} openCanvas={openCanvas}
             delegate={project => void delegate(project)} onPlace={openPlace} openArtifact={url => void app.api.openBrowser(url).catch(app.toastError)}
             projectMenu={projectMenuProps} taskMenu={taskMenuProps} toastError={app.toastError} rowRuns={rowRuns} attentionById={attentionById} />

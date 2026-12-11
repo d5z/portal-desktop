@@ -307,6 +307,7 @@ export interface ChatRuntime {
 export interface RuntimeOptions {
   connection?: { api: string; token: string; relaySecret?: string };
   onSceneActivity?(activity: Record<string, import("../../../shared/types").ChatSceneActivity>): void;
+  onHistoryRows?(rows: import('../services/history-cache').HistoryMessage[]): void;
   onSbs?(enabled: boolean): void;
   onConnection?(state: string): void;
   onHomeConflict?(): void;
