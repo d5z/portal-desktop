@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { openWorkQuestion } from '../models/work-progress';
 import { workQueueNotice, workStages, type WorkStage } from '../../../shared/work/domain';
+import { beingTaskActions } from '../../../shared/work/view';
 import { agvExecutor } from '../../../shared/work/executor';
 import type { WorkTaskOverview } from '../../../shared/work/split';
 import { WorkQuestionCard, type QuestionAction } from '../../shared/components/work-question';
@@ -31,6 +32,7 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
   const sending = !!pending;
   const message = note.trim();
   const queued = task.dispatch === 'queued';
+  const blocked = !isGoal && task.stage === 'blocked';
   const review = !queued && task.stage === 'review' && result?.status === 'done';
   const outdated = review && task.deliveryPlanVersion !== task.currentPlanVersion;
   const submit = () => {
@@ -106,8 +108,8 @@ export function WorkTaskPreview({ task, answerQuestion, acceptDelivery, close, o
           onClick={() => openWork(prerequisiteId)}>查看前置任务</button>}
       {!message && review && !outdated && <button className={`${styles.previewButton} ${styles.previewPrimary}`} type="button" disabled={sending || unavailable || !!task.unresolvedChecks}
           onClick={() => void accept(result.id)}>{pending === 'accept' ? '正在验收…' : '验收通过'}</button>}
-      {(message || (!queued && !task.waitingFor && !review)) && <button className={openWorkQuestion(task) ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`}
-          type="button" disabled={sending || unavailable} onClick={submit}>{pending === 'send' ? '正在发送…' : message ? '发给 Being' : action}</button>}
+      {(message || (!queued && !review && (!task.waitingFor || blocked))) && <button className={prerequisiteId || openWorkQuestion(task) ? styles.previewButton : `${styles.previewButton} ${styles.previewPrimary}`}
+          type="button" disabled={sending || unavailable} onClick={submit}>{pending === 'send' ? '正在发送…' : message ? '发给 Being' : blocked ? beingTaskActions.blocked.label : action}</button>}
     </footer>
   </Dialog>;
 }

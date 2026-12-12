@@ -1,0 +1,83 @@
+import { pluginWorkSession } from '../plugin-views';
+import { workDirectoryKey } from '../../../shared/work/domain';
+import { codexProjectAliases, namedWorkProject } from '../projects';
+import type { WorkAgentConnection } from '../../../shared/work/executor';
+import { managedNativeSessions } from '../items';
+import { AgentError } from '../../agent-bridge/protocol';
+import type { PluginWorkImports } from '../../../../plugins/sdk';
+import type { WorkEndpoint, WorkState } from '../runtime';
+
+export async function agentRequest(ctx: WorkState, request: Request, runtime: WorkEndpoint, headers: Record<string, string>, agent: RegExpExecArray): Promise<Response> {
+  const [, id, action] = agent;
+  if (!id && request.method === 'GET') {
+    ctx.host.bridge?.invalidate();
+    const [snapshot, external] = await Promise.all([ctx.host.readTasks(), ctx.host.bridge?.connections()]);
+    const ready = !!snapshot.subagentReady;
+    const internal: WorkAgentConnection = { id: 'internal', name: '内置 Subagent', available: ready, canExecute: ready,
+      ...(ready ? {} : { diagnostic: 'unavailable', message: '请在模型设置中检查 Subagent 配置和 Portal 运行状态。' }) };
+    return Response.json([internal, ...(external || [])], { headers });
+  }
+  if (!ctx.host.bridge) throw new AgentError('执行器连接服务尚未就绪。', 503);
+  if (action === 'models' && request.method === 'GET') {
+    const adapter = ctx.host.bridge.adapter(id);
+    if (!adapter.models) throw new AgentError('此执行器没有本机模型目录。', 404);
+    return Response.json(await adapter.models(request.signal), { headers });
+  }
+  if (action === 'install' && request.method === 'POST') {
+    await ctx.host.bridge.install(id);
+    ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json({ installed: true }, { status: 201, headers });
+  }
+  if (action === 'connect' && request.method === 'POST') {
+    await ctx.host.bridge.connect(id);
+    ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json({ restartRequired: true }, { headers });
+  }
+  if (id && !action && request.method === 'PATCH') {
+    const body = await request.json().catch(() => null);
+    if (typeof body?.enabled !== 'boolean') throw new AgentError('请选择是否允许此执行器在事项中执行。', 400);
+    const saved = await ctx.host.bridge.setExecutionEnabled(id, body.enabled);
+    ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json(saved, { headers });
+  }
+  return new Response(null, { status: 405, headers });
+}
+
+export async function importRequest(ctx: WorkState, request: Request, runtime: WorkEndpoint, headers: Record<string, string>, overview: boolean): Promise<Response> {
+  if (request.method === 'POST' || request.method === 'PATCH') {
+    const input = await request.json();
+    const patch = request.method === 'PATCH';
+    const selection = await ctx.imports.save(runtime.endpoint, input, patch).catch(error => { throw new AgentError(error.message, 400); });
+    const added: string[] = (patch ? input.add : input)?.projectIds || [];
+    const removed = added.length ? (await ctx.items.read(runtime.endpoint)).removedProjects : undefined;
+    if (added.length && removed?.length) {
+      const catalog = (await ctx.host.bridge?.snapshot(selection.taskIds))?.projects.filter(project => !ctx.projects.isManagedDirectory(project.directory)) || [];
+      const aliases = codexProjectAliases(catalog);
+      const selected = new Set(added.map(id => aliases.get(id) || id));
+      const restored = new Set(catalog.filter(project => selected.has(project.id)).map(project => workDirectoryKey(project.directory)));
+      if (removed.some(project => project.directory && restored.has(workDirectoryKey(project.directory)))) {
+        await ctx.projects.pruneRemoved(runtime.endpoint);
+        await ctx.items.update(runtime.endpoint, data => {
+          data.removedProjects = data.removedProjects?.filter(project => !project.directory || !restored.has(workDirectoryKey(project.directory)));
+        });
+      }
+    }
+    ctx.host.bridge?.invalidate();
+    ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json(selection, { headers });
+  }
+  if (request.method !== 'GET') return new Response(null, { status: 405, headers });
+  const [selection, data] = await Promise.all([ctx.imports.read(runtime.endpoint), ctx.items.read(runtime.endpoint)]);
+  const managed = managedNativeSessions(data);
+  const taskIds = selection.taskIds.filter(id => !managed.has(id));
+  const external = await ctx.host.bridge?.snapshot(taskIds);
+      const projects = external?.projects.filter(project => !ctx.projects.isManagedDirectory(project.directory))
+        .map(project => namedWorkProject(project, data.projectNames)) || [];
+  const removedDirs = new Set(data.removedProjects?.filter(row => row.directory).map(row => workDirectoryKey(row.directory)));
+  const removedIds = new Set(projects.filter(project => removedDirs.has(workDirectoryKey(project.directory))).map(project => project.id));
+  const projectIds = (await ctx.imports.reconcileProjects(runtime.endpoint, selection, codexProjectAliases(projects))).filter(id => !removedIds.has(id));
+  const tasks = external?.tasks.filter(task => !managed.has(task.id) && !ctx.projects.isManagedDirectory(task.workdir || '')) || [];
+  if (overview) return Response.json({ projectIds, taskIds, projects: projects.map(({ id, name, executor }) => ({ id, name, executor })),
+    sessions: tasks.map(pluginWorkSession) } satisfies PluginWorkImports, { headers });
+  return Response.json({ projectIds, taskIds, projects, tasks, agents: external?.agents.filter(agent => agent.capabilities?.historyImport !== false) || [] }, { headers });
+}

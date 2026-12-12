@@ -4,7 +4,7 @@ import type { WorkBlocker } from '../../../shared/work/domain';
 import { agvExecutor } from '../../../shared/work/executor';
 import { useModel } from '../../shared/hooks/use-model';
 import { workDraftLink } from '../../shared/lib/navigation';
-import { beingTaskActions } from '../models/work';
+import { beingTaskActions } from '../../../shared/work/view';
 import { Dialog } from '../../shared/components/dialog';
 import type { AppModel } from '../../app/models/app';
 import styles from '../../shared/components/permissions.module.scss';

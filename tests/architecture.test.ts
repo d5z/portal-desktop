@@ -168,6 +168,27 @@ test("Work storage, execution rules and plugin views stay independent of transpo
   )).toEqual([]);
 });
 
+test("Work queries and execution never load request handlers", () => {
+  expect(edges.filter(edge =>
+    !edge.typeOnly && /^main\/work\/(queries|runs)\//.test(edge.source) && (
+      /^main\/work\/(routes\/|network$|context$)/.test(edge.target) ||
+      (edge.source.startsWith("main/work/queries/") && edge.target.startsWith("main/work/runs/"))
+    )
+  )).toEqual([]);
+});
+
+test("feature modules do not load their owning controllers", () => {
+  const boundaries = [
+    [/^main\/portal\/(command|runner)\.ts$/, "main/portal/background"],
+    [/^renderer\/chat\/(history|runtime)\//, "renderer/chat/runtime/stream"],
+    [/^renderer\/town\/models\//, "renderer/town/models/town"],
+    [/^renderer\/app\/models\//, "renderer/app/models/app"],
+  ] as const;
+  expect(edges.filter(edge => !edge.typeOnly && boundaries.some(([source, target]) =>
+    source.test(edge.source) && edge.target === target
+  ))).toEqual([]);
+});
+
 test("test commands in scripts and workflows resolve to existing files", () => {
   const files = [
     "package.json",

@@ -1,0 +1,143 @@
+import type { SceneTask } from '../../../shared/subagent';
+import { workCompletion, workPendingDependency, workGoalProgress, workReviewExecution, type WorkItem, type WorkProjectRules, type WorkResult } from '../../../shared/work/domain';
+import { workSplitViews, workSplitTarget, type WorkSceneProgress } from '../../../shared/work/split';
+import type { WorkData } from '../items';
+import { AgentError } from '../../agent-bridge/protocol';
+import { workReadPage, workReadTask } from '../reads';
+import type { WorkState } from '../runtime';
+
+export function rootTaskId(taskId: string, tasks: Map<string, SceneTask>, stopAt?: string) {
+  let task = tasks.get(taskId);
+  while (task?.parentTaskId && task.id !== stopAt && tasks.has(task.parentTaskId)) task = tasks.get(task.parentTaskId);
+  return task?.id || taskId;
+}
+
+export function workChildrenByParent(items: WorkItem[]) {
+  const childrenByParent = new Map<string, WorkItem[]>();
+  for (const item of items) {
+    if (!item.parentId) continue;
+    const children = childrenByParent.get(item.parentId);
+    if (children) children.push(item);
+    else childrenByParent.set(item.parentId, [item]);
+  }
+  return childrenByParent;
+}
+
+export function recordedTaskStatus(task: SceneTask, results: WorkResult[]): SceneTask {
+  if (task.status !== 'unknown') return task;
+  const recorded = results.find(row => row.id === (task.latestTurnId || task.id));
+  return recorded ? { ...task, status: recorded.status } : task;
+}
+
+export function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
+  const { id, title, stage, parentId, wakeup } = item;
+  const acceptedDeliveryVersion = stage === 'done' ? item.acceptedDeliveryVersion : undefined;
+  return { id, title, stage, projectId: item.projectId, goalIds: item.goalIds || [], workspace: item.workspace, isolated: item.isolated, parentId: parentId || undefined, acceptedDeliveryVersion, work_url: `beings://work/${id}`,
+    executor: item.executor || item.wakeup?.executor || rules?.executor || undefined,
+    reviewer: item.handoff?.executor || (!item.projectHandoffDisabled ? rules?.handoff?.executor : undefined),
+    wakeup: wakeup && { kind: wakeup.kind, status: wakeup.status, executor: wakeup.executor,
+      ...(wakeup.kind === 'task_done' ? { itemId: wakeup.itemId } : wakeup.kind === 'at' ? { at: wakeup.at } : {}) },
+  };
+}
+
+export async function taskReadStatuses(ctx: WorkState, endpoint: string, items: WorkItem[], results: WorkResult[]) {
+  if (!items.some(item => item.runIds.length || item.activeRun)) return new Map<string, SceneTask>();
+  const nativeIds = [...new Set(items.flatMap(item => [...item.runIds, ...(item.activeRun ? [item.activeRun.taskId] : [])]))]
+    .filter(id => id.startsWith('agent_'));
+  const [snapshot, external] = await Promise.all([
+    ctx.host.readTasks(), nativeIds.length ? ctx.host.bridge?.snapshot(nativeIds) : undefined,
+  ]);
+  if (snapshot.endpoint !== endpoint || ctx.current().endpoint !== endpoint) throw new AgentError('Being 连接已变化，请重新读取事项。', 409);
+  return new Map([...snapshot.tasks, ...(external?.tasks || [])].map(task => [task.id, recordedTaskStatus(task, results)]));
+}
+
+export async function taskReadPage(ctx: WorkState, request: Request, endpoint: string, query: URLSearchParams, attentionOnly: boolean) {
+  const scope = query.get('scope');
+  const scene = request.headers.get('X-Work-Scene');
+  if (scope !== null && scope !== 'all') throw new AgentError('scope 仅支持 all。', 400);
+  if (!scene && scope !== 'all') throw new AgentError('请在当前对话读取，或明确传入 scope=all。', 400);
+  const data = await ctx.items.read(endpoint);
+  const blockers = new Map(openBlockers(data).map(row => [row.itemId, row]));
+  const tasks = await taskReadStatuses(ctx, endpoint, data.items, data.results);
+  const items = data.items.filter(item => scope === 'all' || item.sourceSceneId === scene || item.launches?.at(-1)?.sceneId === scene
+    || blockers.get(item.id)?.sceneId === scene || item.runIds.some(run => tasks.get(run)?.sceneId === scene));
+  const rank = { answer_question: 0, inspect_blocker: 1, check_delivery: 2, review_delivery: 3 };
+  const rows = items.map(item => workReadTask(item, tasks, blockers.get(item.id)))
+    .filter(row => (!attentionOnly && scope === 'all') || row.attention)
+    .sort((a, b) => (a.attention ? rank[a.attention.kind] : 4) - (b.attention ? rank[b.attention.kind] : 4)
+      || b.updated_at - a.updated_at || a.id.localeCompare(b.id));
+  return workReadPage(rows, query.get('cursor'));
+}
+
+export async function sceneProgress(ctx: WorkState, endpoint: string, scene: string | null): Promise<WorkSceneProgress> {
+  const [data, projects] = await Promise.all([ctx.items.read(endpoint), ctx.projects.list(endpoint)]);
+  const byProject = new Map(projects.map(row => [row.id, row]));
+  const taskNames = new Map(data.items.map(row => [row.id, row.title]));
+  const childrenByParent = workChildrenByParent(data.items);
+  const records = workSplitViews(data.splits?.filter(record => record.sceneId === scene), data.items, data.goals);
+  const linked = new Set(records.flatMap(record => record.targets.map(target => target.id)));
+  const goalIds = new Set(data.goals?.filter(goal => goal.sourceSceneId === scene || linked.has(goal.id)).map(goal => goal.id));
+  const goalProjects = new Set(projects.filter(project => project.goalId && goalIds.has(project.goalId)).map(project => project.id));
+  const blockers = new Map(openBlockers(data).map(row => [row.itemId, row.reason]));
+  const reviews = new Map(data.items.filter(item => item.stage === 'review' || item.stage === 'done')
+    .map(item => [item.id, workReviewExecution(item)]));
+  const latest = new Map<string, WorkResult>();
+  for (const result of data.results) {
+    if (!result.workItemId) continue;
+    const review = reviews.get(result.workItemId);
+    if (review && result.id !== review.resultId) continue;
+    const previous = latest.get(result.workItemId);
+    if (!previous || result.at > previous.at || (result.at === previous.at && result.id.localeCompare(previous.id) < 0))
+      latest.set(result.workItemId, result);
+  }
+  const scoped = [...data.items, ...(data.goals || [])]
+    .filter(row => row.sourceSceneId === scene || linked.has(row.id) || ('projectId' in row && (goalProjects.has(row.projectId) || row.goalIds?.some(id => goalIds.has(id)))) || ('launches' in row && row.launches?.some(run => run.sceneId === scene))
+      || ('dispatch' in row && row.dispatch?.sceneId === scene));
+  const active = scoped.filter((row): row is WorkItem => 'stage' in row && !!row.activeRun);
+  const runStatuses = await taskReadStatuses(ctx, endpoint, active, data.results).catch(() => new Map<string, SceneTask>());
+  const targets = scoped.map(row => {
+      const result = latest.get(row.id);
+      const delivery = reviews.get(row.id);
+      const currentPlanVersion = 'stage' in row ? row.planHistory?.at(-1)?.version ?? 1 : undefined;
+      const project = 'projectId' in row ? byProject.get(row.projectId) : undefined;
+      const execution = 'stage' in row ? {
+        branch: row.workspace?.branch,
+        runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
+        taskId: row.activeRun?.taskId || row.runIds.at(-1),
+        status: row.activeRun ? runStatuses.get(row.activeRun.taskId)?.status || 'unknown' as const : undefined,
+        relatedIds: row.runIds,
+        reviewer: row.handoff?.executor || (!row.projectHandoffDisabled ? project?.rules?.handoff?.executor : undefined),
+        reviewing: (row.stage === 'in_progress' && !!row.activeRun && row.handoff?.runId === row.activeRun.taskId) ||
+          (row.stage === 'review' && row.handoff?.executor === 'being' && row.handoff.callback?.delivered === true &&
+            row.handoff.callback.resultId === row.executions?.at(-1)?.resultId),
+      } : undefined;
+      const progress = 'stage' in row ? { subtaskProgress: workCompletion(childrenByParent.get(row.id) || []) }
+        : { progress: workGoalProgress(data.items, row.id, projects) };
+      const waitingFor = 'stage' in row ? workPendingDependency(row, data.items) : undefined;
+      const launch = 'stage' in row ? row.launches?.at(-1)?.status : undefined;
+      const dispatch = launch === 'queued' ? launch : 'stage' in row && row.dispatch && !row.dispatch.error && row.dispatch.expiresAt > Date.now()
+        ? 'pending' as const : launch !== 'started' ? launch : undefined;
+      const launchReferences = 'stage' in row ? row.launches?.flatMap(launch =>
+        launch.sceneId === scene && launch.status === 'started' && launch.taskId ? [{ taskId: launch.taskId, requestId: launch.id }] : []) : undefined;
+      return { ...workSplitTarget(row), ...progress, dispatch, launchReferences, sourceSceneId: row.sourceSceneId, chatSource: row.chatSource, projectId: project?.id, project: project?.name, goalId: 'projectId' in row ? project?.goalId || '' : undefined, goalIds: 'projectId' in row ? row.goalIds || [] : undefined, execution,
+        parent: 'parentId' in row ? taskNames.get(row.parentId) : undefined, description: ('description' in row ? row.description || row.specification : row.outcome)?.slice(0, 600),
+        criteria: row.acceptanceCriteria, currentPlanVersion, deliveryPlanVersion: delivery && (delivery.planVersion ?? 1), unresolvedChecks: delivery?.reviews?.filter(check => check.verdict !== 'pass').length,
+        decision: blockers.get(row.id), questions: 'questions' in row ? row.questions : undefined,
+        waitingFor, prerequisiteId: waitingFor && 'stage' in row && row.wakeup?.kind === 'task_done' && taskNames.has(row.wakeup.itemId)
+          ? row.wakeup.itemId : undefined,
+        result: result && { id: result.id, at: result.at, status: result.status, summary: result.summary.slice(0, 1200), files: result.files?.map(({ name, path }) => ({ name, path })) || [] } };
+    });
+  return { records, targets };
+}
+
+export function openBlockers(data: WorkData) {
+  return (data.blockers || []).filter(row => {
+    if (row.checkOnly && row.taskId) return data.pending.some(pending => pending.taskId === row.taskId);
+    if (!row.itemId) return !data.pending.some(pending => pending.taskId === row.taskId);
+    const item = data.items.find(item => item.id === row.itemId);
+    if (!item || item.stage === 'done' || item.stage === 'cancelled') return false;
+    if (row.rule) return item[row.rule]?.status === 'failed';
+    if (row.launchId) return item.launches?.at(-1)?.id === row.launchId && item.launches.at(-1)?.status === (row.checkOnly ? 'unconfirmed' : 'failed');
+    return item.stage === 'blocked';
+  });
+}

@@ -1,0 +1,351 @@
+import { rootTaskId } from '../queries/tasks';
+import { createHash, randomUUID } from 'node:crypto';
+import { isActiveTaskStatus } from '../../../shared/subagent';
+import { workBlockingQuestion, workPendingDependency, workFailure, workQueueNotice, workGoalRevision, workLatestDelivery, workTitleFromMessage, type WorkGoalRevision, type WorkItem, type WorkLaunch, type WorkProjectRules, type WorkRule } from '../../../shared/work/domain';
+import { prepareTaskWorktree } from '../worktree';
+import { resolveExecutionDirectory } from '../projects';
+import type { PendingWorkResult } from '../items';
+import { AgentError, agentTaskId } from '../../agent-bridge/protocol';
+import { queueBlocker, recordWorkExecution } from '../execution';
+import { workSnapshot } from '../queries/snapshot';
+import { executorFailure, applyRunOutcome, requireCollectedRun, eligibleRule } from './lifecycle';
+import { portalRequest } from '../portal';
+import type { WorkState } from '../runtime';
+
+export class ExecutorUnavailable extends AgentError {
+  constructor(message: string, readonly canSwitch = true) { super(message, 409); }
+}
+
+type RunSelection = { queueKey?: string; dispatchId?: string; requestId?: string; executor?: string; instruction?: string; fallbackExecutor?: string; replaces?: string };
+
+export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, lookup?: string) {
+  const launches = item.launches || [];
+  const index = lookup ? launches.findIndex(row => row.id === lookup) : launches.length - 1;
+  const original = index >= 0 ? launches[index] : undefined;
+  // Retrying an ID appends a fresh primary receipt after the previous fallback.
+  const replacement = original?.fallback && launches.find((row, position) => position > index && row.replaces === original.id);
+  const launch = replacement || original;
+  const active = ctx.startingItems.get(endpoint + ':' + item.id);
+  const existing = (!launch && !lookup) || (!replacement && lookup === 'initial' && (!launch || (launch.status === 'failed' && !launch.fallback?.reason))) ? item.runIds.at(-1) : undefined;
+  const taskId = launch?.taskId || existing;
+  const switching = !replacement && !!launch?.fallback?.reason && item.stage !== 'done' && item.stage !== 'cancelled';
+  const status = switching ? 'starting' : launch?.status === 'starting' && active !== launch.id ? 'unconfirmed'
+    : existing ? 'started' : launch?.status || 'not_started';
+  return { work_id: item.id, request_id: launch?.id, status, stage: item.stage, task_id: switching ? undefined : taskId, error: launch?.error,
+    executor: launch?.recovery?.executor ?? (launch?.replaces ? launches.find(row => row.id === launch.replaces)?.fallback?.executor : undefined),
+    ...(status === 'queued' && { message: workQueueNotice }),
+    fallback_executor: switching ? launch?.fallback?.executor : undefined };
+}
+
+export async function startItem(ctx: WorkState, endpoint: string, id: string, sceneId: string, signal: AbortSignal, headers: Record<string, string>, automatic?: { key: 'handoff' | 'wakeup'; rule: WorkRule; context: string }, selection?: RunSelection) {
+  const dispatchId = selection?.dispatchId;
+  const key = endpoint + ':' + id;
+  const data = await ctx.items.read(endpoint);
+  let current = data.items.find(row => row.id === id);
+  if (!current) throw new AgentError('工作不存在。', 404);
+  const latest = current.launches?.at(-1);
+  if (selection?.queueKey && (latest?.status !== 'queued' || latest.recovery?.key !== selection.queueKey))
+    throw new AgentError('排队任务已变化。', 409);
+  if (!selection?.queueKey && selection?.replaces && (latest?.id !== selection.replaces || !latest.fallback?.reason || current.stage === 'done' || current.stage === 'cancelled'))
+    throw new AgentError('任务已变化，备用派发已停止。', 409);
+  const workflowHandoff = automatic?.key === 'handoff' && !!current.workflow && !current.workflow.callback;
+  const launchId = automatic?.rule.id || dispatchId || selection?.requestId || 'initial';
+  const saved = current.launches?.find(row => row.id === launchId);
+  if (saved && saved.sceneId !== sceneId) throw new AgentError('请在任务来源对话重试派发。', 409);
+  const status = await recoverLaunch(ctx, endpoint, current, launchId);
+  if ((status.status === 'queued' && !selection?.queueKey) || status.status === 'started' || status.status === 'starting' || status.status === 'unconfirmed')
+    return Response.json(status, { status: status.status === 'started' ? 200 : 202, headers });
+  if (ctx.startingItems.get(key) === launchId)
+    return Response.json({ ...status, status: 'starting', request_id: launchId }, { status: 202, headers });
+  if (status.status === 'failed') current = (await ctx.items.read(endpoint)).items.find(row => row.id === id);
+  if (!current) throw new AgentError('工作不存在。', 404);
+  if (ctx.startingItems.has(key)) throw new AgentError('工作正在启动。', 409);
+  if (latest?.status === 'queued' && !selection?.queueKey) throw new AgentError('任务已排队，无需重新派发。', 409);
+  if (['starting', 'unconfirmed'].includes(current.launches?.at(-1)?.status || ''))
+    throw new AgentError('上次派发结果尚未确认，请先查询已有运行。', 409);
+  if (workBlockingQuestion(current)) throw new AgentError('请先答复当前执行的阻塞问题。', 409);
+  if (!automatic) {
+    const waiting = workPendingDependency(current, data.items);
+    if (waiting) throw new AgentError(waiting, 409);
+  }
+  const confirmedFailure = current.launches?.some(row => row.id === dispatchId && row.status === 'failed');
+  if (dispatchId !== undefined && (current.dispatch?.id !== dispatchId || current.dispatch.sceneId !== sceneId ||
+      (!selection?.queueKey && !confirmedFailure && (current.dispatch.error || current.dispatch.expiresAt <= Date.now()))))
+    throw new AgentError('Being 接管请求已变化，请重新交给 Being。', 409);
+  if (dispatchId === undefined && current.dispatch && !current.dispatch.error && current.dispatch.expiresAt > Date.now())
+    throw new AgentError('任务已交给 Being，启动时请使用接管请求 ID。', 409);
+  signal.throwIfAborted();
+  ctx.startingItems.set(key, launchId);
+  const replaces = selection?.replaces ?? saved?.replaces;
+  let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces };
+  let submitted = false;
+  let selectedExecutor = automatic?.rule.executor || (replaces || selection?.queueKey ? selection?.executor : current.executor || selection?.executor) || '';
+  try {
+    const snapshot = await workSnapshot(ctx);
+    if (snapshot.endpoint !== endpoint || ctx.current().endpoint !== endpoint) throw new AgentError('Being 已切换，请重试。', 409);
+    const previousRun = current.runIds.at(-1);
+    if (previousRun) await requireCollectedRun(ctx, endpoint, previousRun);
+    const roots = new Set(current.runIds);
+    const byId = new Map(snapshot.tasks.map(task => [task.id, task]));
+    const busy = snapshot.tasks.some(task => isActiveTaskStatus(task.status) && roots.has(rootTaskId(task.id, byId)));
+    if (busy || (await ctx.items.read(endpoint)).pending.some(row => roots.has(row.taskId))) throw new AgentError('已有运行尚未结束。', 409);
+    const projectId = snapshot.items?.find(item => item.id === current.id)?.projectId ?? current.projectId;
+    const project = snapshot.projects.find(row => row.id === projectId);
+    if (projectId && !project) throw new AgentError('任务所属项目当前不可用，请检查项目关联。', 409);
+    const rules = project?.rules;
+    const executor = selectedExecutor || rules?.executor
+      || snapshot.agents?.find(agent => agent.available && agent.canExecute !== false)?.id;
+    selectedExecutor = executor || '';
+    if (!executor) throw new AgentError('当前没有可用的执行器。', 400);
+    if (!ctx.host.sceneIds().includes(sceneId) && (selection?.replaces || selection?.queueKey)) throw new AgentError('来源对话已不可用，请从当前对话重新派发。', 409);
+    if (selection?.fallbackExecutor) {
+      const fallback = snapshot.agents?.find(row => row.id === selection.fallbackExecutor);
+      if (!fallback || fallback.id === executor) throw new AgentError('请选择与主执行器不同的已知备用执行器。', 400);
+      launch.fallback = { executor: fallback.id, instruction: selection.instruction };
+    }
+    const agent = snapshot.agents?.find(row => row.id === executor);
+    if ((selection?.executor || selection?.fallbackExecutor) && (!agent?.available || agent.canExecute === false))
+      throw new ExecutorUnavailable(agent?.message || `${executor} 执行环境当前不可用。`);
+    const reviewer = current.handoff || (!current.projectHandoffDisabled ? rules?.handoff : undefined);
+    const beingReview = reviewer?.executor === 'being';
+    const workflowReview = !beingReview && automatic?.key !== 'handoff' && rules?.portalCallback ? reviewer : undefined;
+    const deferCallback = beingReview || !!workflowReview || workflowHandoff;
+    if (deferCallback && !snapshot.portalWorkflowCallbacks) throw new AgentError('当前 Portal 版本不支持编排回执。', 503);
+    if (workflowReview && !snapshot.agents?.some(agent => agent.id === workflowReview.executor && agent.available && agent.canExecute !== false))
+      throw new ExecutorUnavailable(`审核执行器 ${workflowReview.executor} 当前不可用。`, false);
+    const reviewDefault = workflowReview && { executor: workflowReview.executor, instruction: workflowReview.instruction };
+    const planVersion = current.planHistory?.at(-1)?.version || 1;
+    const goal = snapshot.goals?.find(row => row.id === project?.goalId);
+    const goalRevision = workGoalRevision(goal);
+    const descriptionIncludesTitle = current.description === current.title || current.description.startsWith(current.title + '\n') || workTitleFromMessage(current.description) === current.title;
+    const reviewTarget = automatic?.key === 'handoff' ? workLatestDelivery(current) : undefined;
+    const sections: string[] = [];
+    const seen = new Set<string>();
+    const add = (value: string | undefined, label = '') => {
+      const text = value?.trim();
+      if (text && !seen.has(text)) {
+        seen.add(text);
+        sections.push(label + text);
+      }
+    };
+    if (!descriptionIncludesTitle) add(current.title, '任务：');
+    add(automatic?.rule.instruction);
+    add(current.description, descriptionIncludesTitle ? '任务：' : '');
+    add(current.goal, '交付：');
+    add(current.specification, current.goal ? '' : '交付：');
+    add(current.confirmedExcerpt?.text);
+    if (automatic?.key !== 'handoff') add(rules?.instruction);
+    if (!automatic) add(selection?.instruction);
+    add(automatic?.context);
+    if (reviewTarget) add(current.handoff?.requireHumanAcceptance
+      ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保留待审核供用户验收。`
+      : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保留待审核。`);
+    if (current.acceptanceCriteria?.length) add(current.acceptanceCriteria.join('\n'), '验收：');
+    let brief = sections.join('\n');
+    const previousDirectory = data.results.find(result => result.id === reviewTarget?.resultId)?.workdir
+      || byId.get(reviewTarget?.taskId || previousRun || '')?.workdir;
+    let workdir = reviewTarget && previousDirectory || project?.directory;
+    if (current.isolated && !(reviewTarget && previousDirectory)) {
+      if (!workdir) throw new AgentError('独立 Git 工作树需要已授权的 Git 项目目录。', 422);
+      const workspace = await prepareTaskWorktree(await resolveExecutionDirectory(workdir), current);
+      workdir = workspace.directory;
+      if (!current.workspace) await ctx.items.update(endpoint, state => { state.items.find(row => row.id === id)!.workspace = workspace; });
+      brief += '\n\n本任务在独立 Git 工作树中执行。请在当前工作目录内修改和验收文件：' + workdir;
+    }
+    workdir ||= previousDirectory && ctx.projects.ownsExecutionDirectory(endpoint, previousDirectory)
+      ? previousDirectory : await ctx.projects.allocateExecutionDirectory(endpoint, id);
+    if (Buffer.byteLength(brief) > 16000) throw new AgentError('执行指令超过 16000 字节，请缩短后重新派发。', 400);
+    const delivery = automatic ? undefined : workLatestDelivery(current);
+    const inputs = [
+      ...(current.questions || []).filter(q => q.status === 'answered').map(q => `${q.prompt}：${q.answer}`),
+      ...(delivery?.reviews || []).filter(check => check.verdict !== 'pass').map(check => `待复核第 ${check.index + 1} 项：${check.evidence}`),
+      ...(delivery?.files?.map(file => file.source) || []),
+      ...current.artifacts.slice(-5),
+    ];
+    for (const input of new Set(inputs)) {
+      if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= 16000) brief += '\n' + input;
+    }
+    const recovery = { key: randomUUID(), executor, submittedAt: Date.now(), planVersion, goalRevision,
+      promptHash: createHash('sha256').update(brief).digest('hex'), instruction: selection?.instruction, workflowReview: reviewDefault, deferCallback: deferCallback || undefined,
+      workflowHandoff: workflowHandoff || undefined, automatic: automatic?.key };
+    launch = { ...launch, recovery };
+    await saveLaunch(ctx, endpoint, id, launch, undefined, automatic?.key);
+    const response = await ctx.host.handle(new Request('beings://desktop/api/subagent/tasks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
+      body: JSON.stringify({ brief, workdir, executor, scene_id: sceneId,
+        modelSelection: !automatic && current.executor === executor ? current.modelSelection : undefined }),
+      // A confirmed launch continues if the caller stops waiting for its receipt.
+      signal: AbortSignal.timeout(60_000),
+    }), { key: recovery.key, planVersion, goalRevision, deferCallback,
+      onRejected: () => { submitted = false; },
+      onCreated: async nativeId => {
+        launch = { ...launch, recovery: { ...recovery, nativeId } };
+        await saveLaunch(ctx, endpoint, id, launch);
+        submitted = true;
+      },
+      onPortalSend: async portalAdmission => {
+        if (portalAdmission) {
+          launch = { ...launch, recovery: { ...recovery, portalAdmission } };
+          await saveLaunch(ctx, endpoint, id, launch);
+        }
+        submitted = true;
+      },
+    });
+    if (!response.ok) {
+      const status = submitted && (response.status === 408 || response.status >= 500) ? 'unconfirmed' : 'failed';
+      const { reason, capacity } = await workFailure(response.clone());
+      if (executor === 'internal' && capacity) {
+        const saved = await saveLaunch(ctx, endpoint, id, { ...launch, status: 'queued', capacity, recovery });
+        return Response.json(launchStatus(ctx, endpoint, saved), { status: 202, headers });
+      }
+      const switching = await failLaunch(ctx, endpoint, id, launch, status, reason,
+        response.status === 429 || response.status === 402 || response.status === 503 || executorFailure.test(reason),
+        automatic ? undefined : { executor, instruction: selection?.instruction }, headers);
+      return switching || response;
+    }
+    const receipt = await response.clone().json();
+    await finishLaunch(ctx, endpoint, id, receipt.task_id, { executor, sceneId, launch, planVersion, goalRevision,
+      handoff: reviewDefault || rules?.handoff, workflow: !!reviewDefault, automatic: automatic?.key });
+    return new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+  } catch (error) {
+    const switching = await failLaunch(ctx, endpoint, id, launch, submitted ? 'unconfirmed' : 'failed', (error as Error).message,
+      error instanceof ExecutorUnavailable && error.canSwitch,
+      automatic || (!selection?.replaces && error instanceof AgentError && error.status === 409 && !(error instanceof ExecutorUnavailable))
+        ? undefined : { executor: selectedExecutor, instruction: selection?.instruction }, headers);
+    if (switching) return switching;
+    throw error;
+  } finally { ctx.startingItems.delete(key); }
+}
+
+async function failLaunch(ctx: WorkState, endpoint: string, id: string, launch: WorkLaunch, status: 'failed' | 'unconfirmed', reason: string,
+  maySwitch: boolean, attempt: { executor: string; instruction?: string } | undefined, headers: Record<string, string>) {
+  const fallback = status === 'failed' && maySwitch ? launch.fallback : undefined;
+  if (fallback) fallback.reason = reason;
+  await saveLaunch(ctx, endpoint, id, { ...launch, status, error: reason }, fallback ? undefined : attempt);
+  if (fallback) return Response.json({ work_id: id, request_id: launch.id, status: 'starting', fallback_executor: fallback.executor, error: reason }, { status: 202, headers });
+}
+
+async function finishLaunch(ctx: WorkState, endpoint: string, id: string, taskId: string, options: {
+  executor: string; sceneId: string; planVersion: number; goalRevision?: WorkGoalRevision; launch?: WorkLaunch; handoff?: WorkProjectRules['handoff'];
+  workflow?: boolean; automatic?: 'handoff' | 'wakeup'; pending?: PendingWorkResult;
+}) {
+  return ctx.items.update(endpoint, async state => {
+    const saved = state.items.find(row => row.id === id)!;
+    const recorded = saved.launches?.find(row => row.id === options.launch?.id);
+    if (options.launch && (recorded?.recovery?.key !== options.launch.recovery?.key || recorded?.status === 'started')) return saved;
+    if (!saved.runIds.includes(taskId)) saved.runIds.push(taskId);
+    (saved.runPlans ??= {})[taskId] = options.planVersion;
+    if (options.goalRevision) (saved.runGoals ??= {})[taskId] = options.goalRevision;
+    if (options.automatic !== 'handoff' && saved.handoff?.status === 'started') {
+      saved.handoff.id = randomUUID();
+      saved.handoff.status = 'armed';
+      delete saved.handoff.runId;
+      delete saved.handoff.callback;
+    }
+    if (options.workflow) saved.workflow = { workerTaskId: taskId, sceneId: options.sceneId };
+    else if (options.automatic !== 'handoff') delete saved.workflow;
+    if (options.automatic === 'handoff' && saved.workflow && !saved.workflow.callback) saved.workflow.reviewTaskId = taskId;
+    const rule = options.automatic && saved[options.automatic];
+    if (rule && rule.id === options.launch?.id) Object.assign(rule, { status: 'started', runId: taskId });
+    saved.activeRun = { taskId };
+    const outcome = state.results.filter(row => row.taskId === taskId).at(-1);
+    if (options.pending && !outcome && !state.pending.some(row => row.taskId === taskId)) state.pending.push(options.pending);
+    if (outcome) {
+      outcome.planVersion ??= options.planVersion;
+      outcome.goalRevision ??= options.goalRevision;
+      recordWorkExecution(saved, outcome);
+    }
+    if (recorded) Object.assign(recorded, { status: 'started', taskId, error: undefined });
+    await applyRunOutcome(ctx, endpoint, state, outcome, saved);
+    if (options.automatic !== 'handoff') {
+      if (saved.executor !== options.executor) delete saved.modelSelection;
+      saved.executor = options.executor;
+    }
+    if (saved.dispatch && saved.dispatch.id === options.launch?.id) {
+      const before = state.items.find(row => row.id === saved.dispatch?.before && row.stage === saved.stage);
+      state.items.splice(state.items.indexOf(saved), 1);
+      state.items.splice(before ? state.items.indexOf(before) : state.items.length, 0, saved);
+    }
+    delete saved.dispatch;
+    if (!saved.handoff && !saved.projectHandoffDisabled && options.handoff)
+      saved.handoff = { ...options.handoff, id: randomUUID(), sceneId: options.sceneId, kind: 'review', status: 'armed' };
+    if (options.workflow && saved.handoff) saved.handoff.sceneId = options.sceneId;
+    return saved;
+  });
+}
+
+export async function recoverLaunch(ctx: WorkState, endpoint: string, item: WorkItem, lookup?: string) {
+  const status = launchStatus(ctx, endpoint, item, lookup);
+  const launch = item.launches?.find(row => row.id === status.request_id);
+  const recovery = launch?.recovery;
+  if (status.status !== 'unconfirmed' || !launch || !recovery) return status;
+  const automatic = recovery.automatic || (recovery.workflowHandoff ? 'handoff' : undefined);
+  let taskId: string | undefined;
+  let pending: PendingWorkResult | undefined;
+  let notAccepted = false;
+  if (recovery.executor === 'internal') {
+    const snapshot = await ctx.host.readTasks();
+    if (snapshot.endpoint === endpoint) taskId = snapshot.tasks.find(task => task.session === `work-${recovery.key}` && task.sceneId === launch.sceneId && !task.parentTaskId)?.id;
+    if (!taskId && recovery.portalAdmission) {
+      const runtime = ctx.current();
+      if (runtime.endpoint !== endpoint) return status;
+      const reply = await portalRequest(ctx, runtime, `/api/subagent/dispatches/${recovery.key}/resolve`,
+        { admission: recovery.portalAdmission }, AbortSignal.timeout(3000), {}).then(response => response.ok ? response.json() : undefined).catch(() => undefined);
+      if (reply?.status === 'started') taskId = reply.task_id;
+      notAccepted = reply?.status === 'not_accepted';
+    }
+  } else if (recovery.nativeId) {
+    const detail = await ctx.host.bridge?.adapter(recovery.executor).read(recovery.nativeId).catch(() => undefined);
+    const turn = detail?.turns?.find(({ steps }) => steps.some(step => step.kind === 'started' && step.input &&
+      createHash('sha256').update(step.input).digest('hex') === recovery.promptHash));
+    if (turn) {
+      taskId = agentTaskId(recovery.executor, recovery.nativeId);
+      pending = { taskId, sceneId: launch.sceneId, expectedTurn: turn.task.id, message: '', submittedAt: recovery.submittedAt,
+        planVersion: recovery.planVersion, goalRevision: recovery.goalRevision, deferCallback: recovery.deferCallback || !!recovery.workflowReview || recovery.workflowHandoff };
+    }
+  } else notAccepted = true;
+  if (notAccepted && ctx.current().endpoint === endpoint) {
+    const updated = await ctx.items.update(endpoint, data => {
+      const saved = data.items.find(row => row.id === item.id);
+      const original = saved?.launches?.find(row => row.id === launch.id && row.recovery?.key === recovery.key);
+      if (saved && original && original.status !== 'started') {
+        Object.assign(original, { status: 'failed', error: '已确认原派发未被执行器接收，可以重试。' });
+        if (!automatic) queueBlocker(data, { itemId: saved.id, launchId: original.id, title: saved.title, executor: recovery.executor,
+          sceneId: original.sceneId, reason: original.error!, instruction: recovery.instruction ??
+            data.blockers?.find(row => row.itemId === saved.id && row.launchId === original.id)?.instruction });
+        if (saved.dispatch?.id === original.id) saved.dispatch.error = original.error;
+      }
+      return saved;
+    });
+    return updated ? launchStatus(ctx, endpoint, updated, launch.id) : status;
+  }
+  if (!taskId || ctx.current().endpoint !== endpoint) return status;
+  const project = (await ctx.projects.list(endpoint)).find(row => row.id === item.projectId);
+  const saved = await finishLaunch(ctx, endpoint, item.id, taskId, { launch, pending, executor: recovery.executor,
+    sceneId: launch.sceneId, planVersion: recovery.planVersion, goalRevision: recovery.goalRevision,
+    handoff: recovery.workflowReview || project?.rules?.handoff, workflow: !!recovery.workflowReview, automatic });
+  return launchStatus(ctx, endpoint, saved, launch.id);
+}
+
+async function saveLaunch(ctx: WorkState, endpoint: string, id: string, launch: WorkLaunch, attempt?: { executor: string; instruction?: string }, startRule?: 'handoff' | 'wakeup') {
+  return ctx.items.update(endpoint, state => {
+    const item = state.items.find(row => row.id === id);
+    if (!item) throw new AgentError('工作不存在。', 404);
+    if (startRule) {
+      const rule = item[startRule];
+      if (rule?.id !== launch.id || rule.status !== 'armed' || !eligibleRule(item, state.items, state.results, startRule))
+        throw new AgentError('自动规则已变化。', 409);
+      rule.status = 'starting';
+    }
+    if (launch.status === 'queued') {
+      const rule = launch.recovery?.automatic && item[launch.recovery.automatic];
+      if (rule?.id === launch.id) rule.status = 'armed';
+      if (item.dispatch?.id === launch.id) item.dispatch.expiresAt = 0;
+    }
+    if ((launch.status === 'failed' || launch.status === 'unconfirmed') && attempt) queueBlocker(state, { title: item.title, itemId: id, launchId: launch.id, checkOnly: launch.status === 'unconfirmed',
+      sceneId: launch.sceneId, reason: launch.error || '派发失败', ...attempt });
+    item.launches = [...(item.launches || []).filter(row => row.id !== launch.id), launch];
+    if (item.dispatch?.id === launch.id && launch.status === 'failed') item.dispatch.error = launch.error;
+    return item;
+  });
+}

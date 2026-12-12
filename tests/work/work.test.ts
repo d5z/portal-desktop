@@ -9,7 +9,8 @@ import { codexDirectoryProjectId, directoryProject } from '../../desktop/main/ag
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { WorkItems } from '../../desktop/main/work/items';
 import { publicSceneTasks } from '../../desktop/main/subagent/tasks';
-import { WorkModel, workTaskList, workThreads } from '../../desktop/renderer/work/models/work';
+import { WorkModel } from '../../desktop/renderer/work/models/work';
+import { workTaskList, workThreads } from '../../desktop/shared/work/view';
 import type { PermissionMode } from '../../desktop/shared/security';
 import type { SceneTask } from '../../desktop/shared/subagent';
 import { workCompletion, type WorkStage } from '../../desktop/shared/work/domain';

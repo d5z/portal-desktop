@@ -253,7 +253,7 @@ workTest: try {
       let workEndpoint = 'fixture-being';
       if (${workPlugin}) globalThis.setFixtureWorkEndpoint = endpoint => { workEndpoint = endpoint; };
       const network=new WorkNetwork(()=> 'beings://desktop/',()=>({directory:${JSON.stringify(root)},pid:123,endpoint:workEndpoint}),(url,init)=>net.fetch(String(url),init));
-      if (${workResults}) globalThis.seedWorkResults = entries => (network as any).items.update(workEndpoint, state => { state.results.push(...entries); });
+      if (${workResults}) globalThis.seedWorkResults = entries => network['state'].items.update(workEndpoint, state => { state.results.push(...entries); });
       const matchesWork=network.matches.bind(network);
       network.matches=pathname=>!(globalThis.hideImportedProjectRoute&&pathname==='/api/subagent/projects/codex-project')
         && !(globalThis.fixtureProgressUnavailable && pathname === '/api/work/progress') && matchesWork(pathname);

@@ -3,42 +3,10 @@ import type { DesktopAPI } from '../../../shared/types';
 import { isActiveTaskStatus, type SceneTask, type SubagentTaskDetail } from '../../../shared/subagent';
 import type { WorkSnapshot, WorkProject, WorkImportCatalog, WorkImportSelection } from '../../../shared/work/types';
 import { Store } from '../../shared/models/store';
-import { WorkSubmissionRejected, workFailureReason, legacyWorkPlanPrompt, workContinuationContext, workDeliveryInstruction, workPlanVersionHeader, workPlanVersionToken, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOrderGroup, type WorkResult, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work/domain';
+import { WorkSubmissionRejected, workFailureReason, workPlanVersionHeader, workPlanVersionToken, type WorkCriterionReview, type WorkGoal, type WorkGoalFields, type WorkItem, type WorkItemFields, type WorkModelSelection, type WorkOrderGroup, type WorkResult, type WorkResultPage, type WorkStage, type WorkWakeupTrigger } from '../../../shared/work/domain';
 import { checkWorkFiles } from '../../../shared/work/attachments';
 import { workThreads } from '../../../shared/work/view';
 import { combineTaskFilters, defaultGoalTaskView, defaultTaskView, readSavedTaskViews, readTaskViewSettings, sameTaskView, sameTaskViewDefinition, type SavedTaskView, type TaskDisplay, type TaskViewDefinition, type TaskViewState, type WorkTaskLayout } from './task-view';
-
-export { workSessionStages, workTaskList, workThreads } from '../../../shared/work/view';
-
-export const beingTaskActions = {
-  backlog: { label: '让 Being 梳理任务', draft: (task: string) => `帮我理一理 ${task} 要做什么，做到什么样就算好。` },
-  todo: { label: '让 Being 安排执行', draft: (task: string) => `开始做 ${task} 吧。` },
-  in_progress: { label: '让 Being 查看进度', draft: (task: string) => `帮我看看 ${task} 现在做到哪了。` },
-  review: { label: '让 Being 评估结果', draft: (task: string) => `帮我看看 ${task} 做好的结果，符合之前说的要求吗？` },
-  blocked: { label: '让 Being 排查阻塞', draft: (task: string) => `帮我看看 ${task} 卡在哪儿了，接下来怎么办？` },
-  done: { label: '让 Being 总结交付', draft: (task: string) => `帮我看看 ${task} 最后做成了什么。` },
-  cancelled: { label: '让 Being 回顾取消', draft: (task: string) => `说说 ${task} 取消前做了哪些事。` },
-} satisfies Record<WorkStage, { label: string; draft: (task: string) => string }>;
-
-export const workStatus: Record<SceneTask['status'], string> = { queued: '排队中', running: '执行中', done: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '已中断', unknown: '同步中', budget_exhausted: '已达限额', timeout: '已超时' };
-export function workTurnRequest(request: string | undefined, item: WorkItem | undefined, firstRunId: string | undefined, goals: readonly WorkGoal[]) {
-  if (!request || !item) return request;
-  if (firstRunId && item.runIds.includes(firstRunId)) {
-    const version = item.runPlans?.[firstRunId];
-    const plan = item.planHistory?.find(row => row.version === version) || (!item.planHistory ? item : undefined);
-    if (!plan) return request;
-    const revision = item.runGoals?.[firstRunId];
-    const goal = revision && goals.find(row => row.id === revision.goalId)?.history.find(row => row.version === revision.version);
-    const original = [plan.title, plan.description].filter(Boolean).join('\n\n');
-    const context = legacyWorkPlanPrompt(plan, goal);
-    if (request === [original, context].filter(Boolean).join('\n\n')) {
-      return plan.description.startsWith(plan.title + '\n') ? plan.description : original;
-    }
-    return request;
-  }
-  const boundary = request.lastIndexOf(workContinuationContext);
-  return boundary >= 0 && request.endsWith(workDeliveryInstruction) ? request.slice(0, boundary) : request;
-}
 
 export type SessionRunTarget = { sessionId: string; taskId: string; turnId?: string };
 export type WorkAuxiliaryView = 'sessions';

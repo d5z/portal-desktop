@@ -1,0 +1,31 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { WorkEndpoint, LaunchTransport, WorkState } from './runtime';
+
+export async function portalCapability(runtime: WorkEndpoint) {
+  if (!runtime.pid) return;
+  const [ready, capability] = await Promise.all(['.portal-ready.json', '.portal-work.json'].map(file => readFile(path.join(runtime.directory, file), 'utf8').then(JSON.parse)));
+  if (ready.pid !== runtime.pid || capability.pid !== runtime.pid || !ready.nonce || capability.nonce !== ready.nonce ||
+      !Number.isInteger(capability.port) || capability.port < 1 || capability.port > 65535 || typeof capability.token !== 'string') return;
+  return capability;
+}
+
+export async function portalRequest(ctx: WorkState, runtime: WorkEndpoint, pathname: string, input: object, signal: AbortSignal, headers: Record<string, string>, launch?: LaunchTransport) {
+  const capability = await portalCapability(runtime);
+  if (!capability) return Response.json({ error: '当前 Portal 未提供事项接口，请重启 Portal。' }, { status: 503, headers });
+  if (launch?.onPortalSend) await launch.onPortalSend(typeof capability.launchAdmission === 'string' && capability.launchAdmission || undefined);
+  const current = ctx.current();
+  if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid) return Response.json({ error: 'Portal 已切换，请重试。' }, { status: 409, headers });
+  const binary = input instanceof ReadableStream;
+  const request: RequestInit & { duplex?: 'half' } = {
+    method: 'POST', body: binary ? input : JSON.stringify(input),
+    ...(binary && { duplex: 'half' as const }),
+    headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', Authorization: `Bearer ${capability.token}`,
+      ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}) },
+    signal, redirect: 'error',
+  };
+  const response = await ctx.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, request);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: {
+    ...headers, 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
+  } });
+}
