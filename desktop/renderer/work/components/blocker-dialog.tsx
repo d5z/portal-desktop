@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkBlocker } from '../../../shared/work/domain';
 import { agvExecutor } from '../../../shared/work/executor';
 import { useModel } from '../../shared/hooks/use-model';
+import { workDraftLink } from '../../shared/lib/navigation';
+import { beingTaskActions } from '../models/work';
 import { Dialog } from '../../shared/components/dialog';
 import type { AppModel } from '../../app/models/app';
 import styles from '../../shared/components/permissions.module.scss';
@@ -49,11 +51,19 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
   const [error, setError] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
-  async function answer(action: 'retry' | 'abandon' | 'ignore') {
+  async function answer(action: 'retry' | 'abandon' | 'ignore' | 'discuss') {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
+      if (action === 'discuss') {
+        const id = request.itemId || request.taskId;
+        const task = id ? workDraftLink(request.title, id) : request.title;
+        const draft = [beingTaskActions.blocked.draft(task), request.reason, note.trim()].filter(Boolean).join('\n');
+        await app.draftWorkMessage(draft, request.sceneId);
+        close();
+        return;
+      }
       if (submission) {
         if (action === 'retry') await submission.retry?.();
       } else await app.work.workRequest('blockers', 'POST', { id: request.id, action, note: note.trim() });
@@ -65,7 +75,12 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
   return <Dialog open busy={busy} dismissOnBackdrop={false} className={styles.dialog} aria-labelledby="work-blocker-title" onClose={request.itemId && !submission ? close : () => void answer('ignore')}>
     <header className={styles.header}><div><h2 id="work-blocker-title" ref={title} tabIndex={-1}>{request.title}</h2><p>{executor} · 任务执行受阻</p></div></header>
     <div className={styles.body}>
-      <div className={styles.blockReason}><strong>受阻原因</strong><p>{request.reason}</p></div>
+      <div className={styles.blockReason}>
+        <div><strong>受阻原因</strong>
+          <button type="button" disabled={busy} title="加入 Being 对话草稿" onClick={() => void answer('discuss')}>{beingTaskActions.blocked.label}</button>
+        </div>
+        <p>{request.reason}</p>
+      </div>
       {request.checkOnly ? <p>尚未收到执行结果，请先核对运行记录。</p> : <RadioGroup.Root className={styles.decisions} aria-labelledby="work-decision-heading" orientation="vertical"
         disabled={busy} value={choice ?? ''} onValueChange={value => choose(value as 'retry' | 'abandon')}>
         <h3 id="work-decision-heading">接下来怎么处理？</h3>
@@ -73,7 +88,7 @@ function Decision({ app, request, close, submission }: { app: AppModel; request:
         <RadioGroup.Item value="abandon"><span className={styles.decisionMark}><RadioGroup.Indicator /></span>{submission ? '放弃本次提交' : '放弃这项任务'}</RadioGroup.Item>
       </RadioGroup.Root>}
       {addingNote && <label className={styles.blockNote}>补充说明
-        <textarea autoFocus placeholder="重试时交给执行器" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} disabled={busy}/>
+        <textarea autoFocus placeholder="补充给执行器或 Being 的说明" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} disabled={busy}/>
       </label>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </div>

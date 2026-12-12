@@ -31,13 +31,16 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   window.decisions=[];
   window.blockExecution=()=>{pending=[
     {id:'budget',executor:'codex',title:'D5 渲染器官网',reason:'Budget exceeded'},
-    {id:'environment',itemId:'work_fixture',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
+    {id:'environment',itemId:'work_fixture',sceneId:'scene-main',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
     {id:'pending',executor:'internal',title:'等待执行回执',reason:'尚未收到执行器回执。',checkOnly:true}
   ];changed();};
   app.work.workRequest=async (path,method,body)=>{
     if(method==='POST'){ window.decisions.push(body);pending=pending.filter(row=>row.id!==body.id);changed(); }
     return pending;
   };
+  app.snapshot.chatScene={scene_id:'scene-main'};
+  app.workspace.compose=draft=>{window.draft=draft;};
+  window.connectChat=()=>{app.chatSource='beings://chat/';};
   window.reviewDeferred=()=>{app.work.blockerItemId='work_fixture';app.work.changed();};
   window.permissionMode=()=>app.snapshot.settings.permissionMode;
   function Permissions(){useModel(app);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app}/></>;}
@@ -111,6 +114,19 @@ try {
   await pending.getByRole('button',{name:'忽略'}).click();
   await page.evaluate(()=>window.reviewDeferred());
   await nextBlocker.getByText('工作目录不存在').waitFor();
+  const discuss=nextBlocker.getByRole('button',{name:'让 Being 排查阻塞'});
+  await discuss.click();
+  await nextBlocker.getByRole('alert').filter({hasText:'正在连接'}).waitFor();
+  await page.evaluate(()=>window.connectChat());
+  await nextBlocker.getByRole('button',{name:'添加备注'}).click();
+  await nextBlocker.getByRole('textbox',{name:'补充说明'}).fill('先确认目录');
+  await discuss.click();
+  await nextBlocker.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.draft),{
+    text:'帮我看看 [@检查构建产物](beings://work/work_fixture#read) 卡在哪儿了，接下来怎么办？\n工作目录不存在\n先确认目录',
+    sceneId:'scene-main',append:true
+  });
+  await page.evaluate(()=>window.reviewDeferred());
   await nextBlocker.getByRole('button',{name:'忽略'}).click();
   assert.deepEqual(await page.evaluate(()=>window.decisions),[{id:'budget',action:'retry',note:'恢复额度后重试'},{id:'pending',action:'ignore',note:''},{id:'environment',action:'ignore',note:''}]);
   await page.setViewportSize({width:1200,height:800});

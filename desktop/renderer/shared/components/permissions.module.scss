@@ -259,6 +259,24 @@
   padding: 12px 14px;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--bg), var(--text) var(--overlay-hover-strength));
+  > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  button {
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-size: var(--font-xs);
+    cursor: pointer;
+    &:hover {
+      text-decoration: underline;
+    }
+  }
   strong {
     color: var(--secondary);
     font-size: var(--font-xs);

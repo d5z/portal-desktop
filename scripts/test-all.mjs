@@ -124,6 +124,8 @@ try {
   await step('chat-send-queue', process.execPath, ['tests/chat/chat-send-queue.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
+  await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
+  await step('work-callback-questions', process.execPath, ['tests/work/work-electron.mjs', '--work-callback-questions']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
   await step('work-journey', process.execPath, ['tests/work/work-electron.mjs', '--book-exchange']);
   await npm('work-fallback', ['run', 'test:work-fallback']);

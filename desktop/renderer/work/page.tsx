@@ -6,7 +6,7 @@ import { isActiveTaskStatus, type SceneTask, type SubagentStep } from '../../sha
 import type { WorkProject } from '../../shared/work/types';
 import { workReviewExecution, workStages, workTitleFromMessage, type WorkGoal, type WorkItem, type WorkResult, type WorkStage } from '../../shared/work/domain';
 import { workImageAccept } from '../../shared/work/attachments';
-import { workTaskList, workSessionStages, workStatus, workTurnRequest, type SessionRunTarget, type WorkAncestor } from './models/work';
+import { beingTaskActions, workTaskList, workSessionStages, workStatus, workTurnRequest, type SessionRunTarget, type WorkAncestor } from './models/work';
 import { useModel } from '../shared/hooks/use-model';
 import { useMenuDismiss } from '../shared/hooks/use-menu-dismiss';
 import { dropdownMenuPopover } from '../shared/components/animate-ui/dropdown-menu-motion';
@@ -71,15 +71,6 @@ const deleteCopy = {
   item: { label: '任务', detail: '任务将从项目和任务列表移除。关联的执行会话、回执和文件会保留。' },
   importedTask: { label: '任务', detail: '任务将从本客户端的事项中移除。原始会话和文件会保留，可以通过「导入 / 同步」重新添加。' },
 };
-const beingTaskActions = {
-  backlog: { label: '让 Being 梳理任务', draft: (task: string) => `帮我理一理 ${task} 要做什么，做到什么样就算好。` },
-  todo: { label: '让 Being 安排执行', draft: (task: string) => `开始做 ${task} 吧。` },
-  in_progress: { label: '让 Being 查看进度', draft: (task: string) => `帮我看看 ${task} 现在做到哪了。` },
-  review: { label: '让 Being 评估结果', draft: (task: string) => `帮我看看 ${task} 做好的结果，符合之前说的要求吗？` },
-  blocked: { label: '让 Being 排查阻塞', draft: (task: string) => `帮我看看 ${task} 卡在哪儿了，接下来怎么办？` },
-  done: { label: '让 Being 总结交付', draft: (task: string) => `帮我看看 ${task} 最后做成了什么。` },
-  cancelled: { label: '让 Being 回顾取消', draft: (task: string) => `说说 ${task} 取消前做了哪些事。` },
-} satisfies Record<WorkStage, { label: string; draft: (task: string) => string }>;
 const WorkTurn = memo(function WorkTurn({ task, steps, request, detail, endpoint, onPlace }: { task: SceneTask; steps: SubagentStep[]; request?: string; detail: boolean; endpoint: string; onPlace: (target: PlaceTarget) => void }) {
   const outcomes = new Map(steps.filter(step => step.kind === 'tool-result').map(step => [step.callId, step]));
   const lastToolIndex = steps.map(step => step.kind).lastIndexOf('tool');
