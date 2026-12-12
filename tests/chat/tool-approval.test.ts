@@ -42,6 +42,27 @@ it('queues concurrent prompts and rejects cancellation and policy changes withou
   await expect(approval.request(request, new AbortController().signal)).rejects.toThrow('权限模式已更改');
 });
 
+it('rechecks queued Portal calls without approving the open dialog or bypassing explicit confirmations', async () => {
+  let mode: PermissionMode = 'supervised';
+  let answer!: (allowed: boolean) => void;
+  const prompt = vi.fn(async () => false);
+  prompt.mockImplementationOnce(() => new Promise<boolean>(resolve => { answer = resolve; }));
+  const approval = new ToolApproval(() => mode, prompt);
+  const live = { ...request, args: JSON.stringify({ ...JSON.parse(request.args), livePermissionMode: true }) };
+  const signal = new AbortController().signal;
+  const active = approval.request(live, signal);
+  await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce());
+  const queued = approval.request(live, signal);
+  mode = 'full-access';
+  answer(false);
+  expect(await active).toBe('deny');
+  expect(await queued).toBe('use-current-mode');
+  expect(await approval.request(live, signal)).toBe('use-current-mode');
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(await approval.confirm({ title: '执行器额外授权', message: '', detail: '', signal })).toBe(false);
+  expect(prompt).toHaveBeenCalledTimes(2);
+});
+
 it('rejects malformed and oversized operations without opening a prompt', async () => {
   const prompt = vi.fn(async () => true);
   const approval = new ToolApproval(() => 'supervised', prompt);

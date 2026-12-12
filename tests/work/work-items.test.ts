@@ -1060,8 +1060,11 @@ it('keeps plans separate from runs, collects native results once and restores re
       .toEqual([{ executor: 'codex', reason: offline.reason, checkOnly: true }]);
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'another-scene'))[0].pendingDecisions).toEqual([]);
     expect((await request('work/blockers', 'POST', { id: offline.id, action: 'retry' })).status).toBe(409);
-    network.confirmCommand = vi.fn(async () => true);
-    await network.context('resolve-blocker ' + JSON.stringify({ id: offline.id, action: 'ignore' }), undefined, 'scene');
+    network.confirmCommand = vi.fn(async () => false);
+    const resolveOffline = () => network.context('resolve-blocker ' + JSON.stringify({ id: offline.id, action: 'ignore' }), undefined, 'scene');
+    expect(JSON.parse(await resolveOffline())).toEqual({ cancelled: true });
+    network.permissionMode = () => 'full-access';
+    await resolveOffline();
     expect(network.confirmCommand).toHaveBeenCalledOnce();
     await network.collectResults();
     expect((await (await request('work/blockers')).json()).some((row: { itemId: string }) => row.itemId === plan.id)).toBe(false);

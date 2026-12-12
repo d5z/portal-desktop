@@ -190,7 +190,9 @@ export async function workContext(ctx: WorkState, id: string, signal?: AbortSign
         deletionScope = (input.deleteTasks === true ? '同时删除该项目下的事项任务。' : '保留任务并移到未分配项目。') + ' 保留原生会话和实际文件。\n';
     }
     if (spec.confirm) {
-      const livePermissionMode = command === 'delete';
+      const livePermissionMode = command === 'delete' || command === 'resolve-blocker'
+        || (command === 'delete-goal' && !input.deleteProjects)
+        || (command === 'delete-project' && !input.deleteTasks);
       if (!livePermissionMode || ctx.host.permissionMode() !== 'full-access') {
         const allowed = await ctx.host.confirmCommand(spec.confirm, deletionScope + JSON.stringify(input, null, 2), signal ?? new AbortController().signal, livePermissionMode);
         if (!allowed) return JSON.stringify({ cancelled: true });

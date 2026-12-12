@@ -325,6 +325,8 @@ try {
     await allow.waitFor();
     const id = await pendingId();
     assert(id);
+    // Let a second real write queue behind the visible one before switching.
+    const queuedWrite = decision === 'allow' ? requestWrite('queued') : undefined;
     await chooseMode(/始终允许/);
     assert.equal(await pendingId(), id);
     assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'full-access');
@@ -346,21 +348,19 @@ try {
     assert(!replies.has(currentCall));
     const currentFile = path.join(temporary, current + '.txt');
     await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
+    if (decision === 'deny') await chooseMode(/每次询问/);
     await (decision === 'deny' ? deny : allow).click();
     await waitFor(() => replies.has(currentCall), 'Original Rust call did not settle');
     if (decision === 'deny') {
       const reply = replies.get(currentCall);
       assert(reply.error || reply.result?.isError, JSON.stringify(reply));
       await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
-      // Model a previously planned request that reaches Desktop after the
-      // policy change. Use it to switch this same process back to supervised.
-      const queued = requestApproval(true);
-      await allow.waitFor();
-      await chooseMode(/每次询问/);
-      await deny.click();
-      assert.deepEqual(await queued, { text: 'deny' });
     } else {
       assert.equal(await readFile(currentFile, 'utf8'), current);
+      await waitFor(() => replies.has(queuedWrite), 'Queued write asked again after switching to full access');
+      assert.equal(await readFile(path.join(temporary, 'queued.txt'), 'utf8'), 'queued');
+      assert.deepEqual(await requestApproval(true), { text: 'use-current-mode' });
+      assert.equal(await pendingId(), undefined);
     }
     await dialog.waitFor({ state: 'hidden' });
   }

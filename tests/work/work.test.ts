@@ -645,6 +645,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-delete-consent-'));
   const endpoint = 'fixture';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
+  network.readTasks = async () => ({ endpoint, tasks: [] });
   let mode: PermissionMode = 'supervised';
   network.permissionMode = () => mode;
   let answer!: (allowed: boolean) => void;
@@ -673,6 +674,17 @@ it('applies live computer permissions to new Being deletions while preserving pe
     confirm.mockResolvedValueOnce(false);
     expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
     expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false);
+    const goal = JSON.parse(await network.context('create-goal {"title":"网站发布"}'));
+    const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ name: '产品官网', goal_id: goal.id })));
+    confirm.mockResolvedValue(false);
+    for (const command of [
+      'delete-goal ' + JSON.stringify({ goal_id: goal.id, deleteProjects: true }),
+      'delete-project ' + JSON.stringify({ project_id: project.id, deleteTasks: true }),
+      'set-agent {"agent_id":"codex","enabled":true}',
+    ]) expect(JSON.parse(await network.context(command))).toEqual({ cancelled: true });
+    expect(JSON.parse(await network.context('delete-goal ' + JSON.stringify({ goal_id: goal.id })))).toEqual({ id: goal.id });
+    expect(JSON.parse(await network.context('delete-project ' + JSON.stringify({ project_id: project.id })))).toEqual({ id: project.id });
+    expect(confirm).toHaveBeenCalledTimes(5);
 
     mode = 'supervised';
     confirm.mockResolvedValueOnce(true);

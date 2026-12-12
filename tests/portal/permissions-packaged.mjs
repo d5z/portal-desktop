@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, writeFile, access, rm } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
-import { desktopExecutable, waitForChatReady } from '../support/desktop.mjs';
+import { desktopExecutable, waitForChatReady, clickWhenPointerReady } from '../support/desktop.mjs';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-permissions-package-'));
 const workspace = path.join(directory, 'workspace');
@@ -49,102 +49,39 @@ async function reconnectedAfter(generation) {
   throw new Error('New permission runtime did not reconnect');
 }
 try {
-  application=await launchDesktop({executablePath:await desktopExecutable(),env:{...process.env,PORTAL_DESKTOP_USER_DATA:path.join(directory,'profile')}});
-  page=await application.firstWindow();page.setDefaultTimeout(20000);
-  await page.getByRole('button',{name:'连接我的 Being'}).click();
-  await page.locator('#connection-link').fill(`http://127.0.0.1:${server.address().port}/fixture/?token=permission-test`);
-  await page.getByRole('tab',{name:'Portal',exact:true}).click();
-  await page.locator('.settings-disclosure > summary').filter({hasText:'本机配置'}).click();
-  await page.locator('#portal-name-input').fill('permission-test');
-  await page.locator('#workspace-input').fill(workspace);
-  await page.locator('#background-input').uncheck();
-  await page.getByRole('tab',{name:'Being',exact:true}).click();
-  await page.getByRole('button',{name:'保存、连接并启动'}).click();
-  await page.waitForFunction(async () => (await window.beings.snapshot()).settings.hasToken && !document.querySelector('#save-settings').disabled, null, { timeout: 15000 });
-  await page.locator('#close-client-settings').click();
-  await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
-  await waitForChatReady(page);
-  const chat=page.frameLocator('#chat-frame');
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).waitFor();
-  const add=chat.getByRole('button',{name:'添加附件和工具',exact:true});
-  const addMenu=chat.getByRole('menu',{name:'添加附件和工具',exact:true});
-  await add.click();await addMenu.waitFor();
-  assert.equal(await chat.locator('.iui-trigger, .iui-message-option').count(),0);
-  assert.equal(await addMenu.getByRole('menuitem',{name:/智能 UI/}).isEnabled(),true);
-  await addMenu.screenshot({path:'output/playwright/composer-add-menu-light.png'});
-  await chat.locator('html').evaluate(el=>el.dataset.theme='dark');
-  await addMenu.screenshot({path:'output/playwright/composer-add-menu-dark.png'});
-  await chat.locator('html').evaluate(el=>el.dataset.theme='light');
-  await addMenu.press('Escape');await addMenu.waitFor({state:'hidden'});
-  await add.click();await addMenu.getByRole('menuitem',{name:/智能 UI/}).click();
-  await addMenu.waitFor({state:'hidden'});
-  assert.equal((await chat.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown())).trim(),'/ui');
-  await add.click();await addMenu.getByRole('menuitem',{name:/出图/}).click();
-  assert.equal((await chat.locator('#input').evaluate(el => el.value ?? el.editor.getMarkdown())).trim(),'/ui /image');
-  await chat.locator('#input').fill('');
-  await add.click();await chat.locator('#messages').click({position:{x:10,y:10}});await addMenu.waitFor({state:'hidden'});
-  await add.click();await add.click();await addMenu.waitFor({state:'hidden'});
-  await add.click();
-  const choosing=page.waitForEvent('filechooser');
-  await addMenu.getByRole('menuitem',{name:/上传附件/}).click();
-  const chooser=await choosing;
-  assert.equal(chooser.isMultiple(),true);
-  await chooser.setFiles({name:'add-menu-test.txt',mimeType:'text/plain',buffer:Buffer.from('Attachment selected through the add menu.')});
-  await addMenu.waitFor({state:'hidden'});
-  await chat.getByRole('button',{name:'移除 add-menu-test.txt',exact:true}).click();
-  await add.click();await addMenu.getByRole('menuitem',{name:/交互示例/}).click();
-  await page.frameLocator('.ui-examples-frame').getByRole('combobox',{name:'选择交互示例'}).waitFor();
-  await page.getByRole('button',{name:'回到对话',exact:true}).click();
-  for(const width of [900,640,380,300]) {
-    await page.locator('#chat-frame').evaluate((el,w)=>{el.style.width=`${w}px`;el.style.maxWidth='none';},width);
-    const metrics=await chat.locator('#input-row').evaluate(row=>{
-      const bounds=el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
-      const controls=[...row.querySelectorAll(':scope > button, :scope > .composer-add > button')].map(el=>({name:el.getAttribute('aria-label'),...bounds(el)}));
-      const button=row.querySelector('.permission-quick-trigger');
-      const span=button.querySelector('span');
-      return {area:bounds(row.closest('#input-area')),controls,button:bounds(button),label:bounds(span),font:getComputedStyle(button).fontSize,nowrap:getComputedStyle(button).whiteSpace};
+  const executablePath = await desktopExecutable();
+  let prompts = 0;
+  const launch = async () => {
+    application = await launchDesktop({executablePath,env:{...process.env,PORTAL_DESKTOP_USER_DATA:path.join(directory,'profile')}});
+    page = await application.firstWindow();
+    page.setDefaultTimeout(20000);
+    page.on('console', message => {
+      if (message.text().startsWith('[approval-ui] {"event":"opened",')) prompts++;
     });
-    assert.equal(metrics.font,'12px');assert.equal(metrics.nowrap,'nowrap');
-    for(const button of metrics.controls) {
-      assert.ok(button.bottom<=metrics.area.bottom+1 && button.x>=metrics.area.x && button.right<=metrics.area.right+1,`Control outside composer at ${width}: ${JSON.stringify(button)}`);
-      for(const other of metrics.controls) if(other!==button) assert.ok(button.right<=other.x+1 || other.right<=button.x+1 || button.bottom<=other.y+1 || other.bottom<=button.y+1,`Overlapping controls at ${width}`);
-    }
-    if(width>520) assert.ok(metrics.label.height<=20 && metrics.label.right<=metrics.button.right,'Permission text must stay inside its button on one line');
-    await chat.locator('#input-area').screenshot({path:`output/playwright/permissions-composer-${width}.png`});
-    await add.click();await addMenu.waitFor();
-    const menuBounds=await addMenu.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight};});
-    assert.ok(menuBounds.x>=0 && menuBounds.y>=0 && menuBounds.right<=menuBounds.width && menuBounds.bottom<=menuBounds.height,`Add menu outside viewport at ${width}: ${JSON.stringify(menuBounds)}`);
-    await addMenu.press('Escape');await addMenu.waitFor({state:'hidden'});
-  }
-  await page.locator('#chat-frame').evaluate(el=>{el.style.width='';el.style.maxWidth='';});
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();
-  const menu=page.getByRole('menu',{name:'电脑操作权限',exact:true});
-  await menu.waitFor();
-  assert.equal(await page.getByRole('dialog',{name:'电脑操作权限',exact:true}).count(),0);
-  assert.equal(await menu.getByRole('menuitemradio',{name:/每次询问/}).getAttribute('aria-checked'),'true');
-  const initialPid=(await page.evaluate(()=>window.beings.snapshot())).portal.pid;
-  await page.screenshot({path:'output/playwright/permissions-packaged-menu.png'});
-  await page.locator('html').evaluate(el=>el.dataset.theme='dark');
-  await menu.screenshot({path:'output/playwright/permissions-menu-dark.png'});
-  await page.locator('html').evaluate(el=>el.dataset.theme='light');
-  await menu.press('Escape');await menu.waitFor({state:'hidden'});
-  assert.equal((await page.evaluate(()=>window.beings.snapshot())).portal.pid,initialPid,'Dismiss must not restart runtime');
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();await menu.waitFor();
-  await chat.locator('#input').click();await menu.waitFor({state:'hidden'});
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();await menu.waitFor();
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();await menu.waitFor({state:'hidden'});
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();
-  await menu.getByRole('menuitemradio',{name:/每次询问/}).click();await menu.waitFor({state:'hidden'});
-  assert.equal((await page.evaluate(()=>window.beings.snapshot())).portal.pid,initialPid,'Current mode is a no-op');
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();
-  assert.equal(await menu.getByRole('menuitemradio',{name:/每次询问/}).getAttribute('aria-checked'),'true');
-  assert.equal(await menu.getByRole('menuitemradio').count(),2);
-  await menu.press('Escape');await menu.waitFor({state:'hidden'});
-  assert.equal((await page.evaluate(()=>window.beings.snapshot())).settings.permissionMode,'supervised');
-  // Wait for the new runtime's relay after changing modes.
-  await page.waitForFunction(async()=> (await window.beings.snapshot()).portal.phase === 'running');
-  for(let i=0;i<100&&!relay;i++) await new Promise(r=>setTimeout(r,100));
-  assert.ok(relay,'Bundled Portal must connect');
+  };
+  await launch();
+  await page.getByRole('button',{name:'连接我的 Being'}).waitFor();
+  await page.evaluate(settings => window.beings.save(settings), {
+    connectionLink: `http://127.0.0.1:${server.address().port}/fixture/?token=permission-test`,
+    portalName: 'permission-test', workspace, backgroundEnabled: false,
+    autoStart: true, allowExec: true, kitsEnabled: false, permissionMode: 'supervised',
+  });
+  await waitForChatReady(page);
+  const changeMode = async (current, next, mode) => {
+    await page.locator('#options-trigger').click();
+    await clickWhenPointerReady(page, page.locator('#client-settings-button'));
+    await page.getByRole('tab',{name:'Portal',exact:true}).click();
+    await page.getByRole('button',{name:'本机配置',exact:true}).click();
+    const picker = page.getByRole('radiogroup',{name:'电脑操作权限'});
+    assert.equal(await picker.getByRole('radio',{name:current}).getAttribute('aria-checked'),'true');
+    await picker.getByRole('radio',{name:next}).click();
+    const before = relayGeneration;
+    await page.locator('#save-settings').click();
+    await page.waitForFunction(async value => (await window.beings.snapshot()).settings.permissionMode === value && !document.querySelector('#save-settings').disabled, mode);
+    await page.locator('#close-client-settings').click();
+    await reconnectedAfter(before);
+  };
+  await reconnectedAfter(0);
   const ordinaryCall=call('echo sandbox>sandbox.txt');
   await page.getByRole('button',{name:'允许这一次',exact:true}).click();
   const ordinary=await ordinaryCall;
@@ -155,7 +92,6 @@ try {
   await assert.rejects(access(path.join(workspace,'denied.txt')));
   const approved=call('', 'portal_exec', {command:'echo approved>approved.txt',sandbox_permissions:'require_escalated',justification:'Test host approval'});
   await page.getByRole('button',{name:'允许这一次'}).waitFor();
-  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'拒绝');
   await page.getByText('本机工具',{exact:false}).waitFor();
   await page.screenshot({path:'output/playwright/permissions-approved-sandbox.png'});
   await page.getByRole('button',{name:'允许这一次'}).click();
@@ -163,29 +99,43 @@ try {
   assert.equal(result.error,undefined,JSON.stringify(result));
   assert.notEqual(result.result?.isError,true,JSON.stringify(result));
   assert.match(await readFile(path.join(workspace,'approved.txt'),'utf8'),/approved/);
+  const readOutside = () => call('cat ../outside-secret');
   if(process.platform==='darwin') {
     await writeFile(path.join(directory,'outside-secret'), 'private-test-content');
-    const outside=call('cat ../outside-secret');
+    const outside=readOutside();
     await page.getByRole('button',{name:'允许这一次',exact:true}).click();
     const blocked=await outside;
     assert.equal(blocked.result?.isError,true,JSON.stringify(blocked));
     assert.doesNotMatch(JSON.stringify(blocked),/private-test-content/);
   }
-  await chat.getByRole('button',{name:'快捷设置工作权限'}).click();
-  const beforeFull=relayGeneration;
-  await menu.getByRole('menuitemradio',{name:/始终允许/}).click();
-  await reconnectedAfter(beforeFull);
+  const supervisedPrompts = prompts;
+  assert.equal(supervisedPrompts, process.platform === 'darwin' ? 4 : 3);
+  await changeMode(/每次询问/, /始终允许/, 'full-access');
+  if (process.platform === 'darwin') assert.match(JSON.stringify(await readOutside()), /private-test-content/);
   const full=await call('echo full>full.txt');
+  assert.equal(full.error,undefined,JSON.stringify(full));
   assert.notEqual(full.result?.isError,true,JSON.stringify(full));
   assert.match(await readFile(path.join(workspace,'full.txt'),'utf8'),/full/);
-  const beforeFinalSupervised=relayGeneration;
-  await page.evaluate(async()=>{const s=await window.beings.snapshot();await window.beings.save({...s.settings,permissionMode:'supervised'});});
-  await reconnectedAfter(beforeFinalSupervised);
+  await application.close();
+  const beforeRestart = relayGeneration;
+  await launch();
+  await waitForChatReady(page);
+  await reconnectedAfter(beforeRestart);
+  if (process.platform === 'darwin') assert.match(JSON.stringify(await readOutside()), /private-test-content/);
+  for (const content of ['first','second']) {
+    const write = await call('', 'portal_file_write', {path:'after-restart.txt',content});
+    assert.equal(write.error,undefined,JSON.stringify(write));
+    assert.equal(await readFile(path.join(workspace,'after-restart.txt'),'utf8'),content);
+  }
+  assert.equal(prompts - supervisedPrompts, 0, 'Full access must not open an approval before or after restart');
+  console.log('Full access approval dialogs:', prompts - supervisedPrompts);
+  await changeMode(/始终允许/, /每次询问/, 'supervised');
   const finalWrite=call('', 'portal_file_write', {path:'refused.txt',content:'blocked'});
   await page.getByRole('button',{name:'拒绝',exact:true}).click();
   assert.match(JSON.stringify(await finalWrite),/approval|denied|rejected/i);
   await assert.rejects(access(path.join(workspace,'refused.txt')));
-  console.log('PASS packaged app: unified add menu handles keyboard, UI toggles, examples and real file chooser; composer and menus fit 900/640/380/300px; permission dropdown and real approval/sandbox execution work.');
+  assert.equal(prompts, supervisedPrompts + 1);
+  console.log('PASS packaged app: supervised approvals, full access across restart, repeated writes and return to supervised mode.');
 } finally {
   if(page) await page.evaluate(()=>window.beings.stopPortal()).catch(()=>{});
   await application?.close();

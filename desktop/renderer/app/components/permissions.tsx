@@ -72,7 +72,7 @@ export function PermissionSettings({ app, approval, close = app.closePermissionS
       tabIndex={choice.value === mode ? 0 : -1} data-mode={choice.value} disabled={busy || !app.snapshot?.settings.hasToken} onClick={() => void apply(choice.value)}>
       <PermissionIcon mode={choice.value}/><span className={styles.copy}><strong>{choice.title}</strong><small>{choice.detail}</small></span>
     </button>)}
-    <div className={styles.menuNote} role="status">{busy ? '正在切换…' : approval ? '从下一笔操作生效，本次仍需单独审批' : '切换会重启运行时，中断当前本机任务'}</div>
+    <div className={styles.menuNote} role="status">{busy ? '正在切换…' : approval ? '新设置适用于排队中和后续的操作，当前这一次仍需确认' : '切换会重启运行时，中断当前本机任务'}</div>
     {error && <p role="alert" className={styles.menuError}>{error}</p>}
   </div>;
 }

@@ -591,7 +591,7 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
           <section className="permission-settings-section" aria-labelledby="portal-permissions-heading">
             <h3 id="portal-permissions-heading" className="permission-section-heading">访问权限</h3>
             <PermissionPicker value={form?.permissionMode ?? 'supervised'} onChange={mode => app.editForm('permissionMode', mode)}/>
-            <p className="permission-note">仅适用于 Portal 调用，主助手和子代理共用。</p>
+            <p className="permission-note">主助手、子代理和常规事项操作共用此设置。批量删除、导入或同步本机会话、配置执行器和外部执行器申请额外权限时仍需确认。</p>
           </section>
           <p ref={error} tabIndex={-1} className="form-error" id="settings-error" role="alert">
             {app.formError}
