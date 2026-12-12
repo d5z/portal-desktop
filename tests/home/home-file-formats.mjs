@@ -96,7 +96,9 @@ try {
   await slides.locator('#stage').evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.screenshot({ path: 'output/playwright/home-pptx-desktop.png' });
   assert.equal(await slides.getByRole('status').innerText(), '2 / 2');
-  await slides.getByRole('button', { name: '第 1 张幻灯片' }).click();
+  // The sandboxed frame can lose pointer hit testing after a screenshot on
+  // headless macOS. Check thumbnail activation with the keyboard.
+  await slides.getByRole('button', { name: '第 1 张幻灯片' }).press('Enter');
   await slides.locator('#stage').getByText('Being — slide 1').waitFor();
   await slides.getByRole('status').filter({ hasText: '1 / 2' }).waitFor();
   await panel.getByRole('button', { name: '展开全部' }).click();
@@ -105,8 +107,6 @@ try {
   await page.setViewportSize({ width: 800, height: 700 });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await fillsPanel('iframe[title="幻灯片预览"]');
-  // The sandboxed iframe has unreliable pointer hit testing after a headless
-  // viewport resize. Cover pointer selection above and keyboard selection here.
   await slides.getByRole('button', { name: '第 2 张幻灯片' }).press('Space');
   await slides.locator('#stage').getByText('Being — slide 2').waitFor();
   await page.screenshot({ path: 'output/playwright/home-pptx-narrow-dark.png' });

@@ -314,10 +314,10 @@ review: try {
   assert.equal((await picker.innerText()).trim(),'主对话');
   assert.equal((await mainChoice.innerText()).trim(),'主对话');
   assert.equal(await mainChoice.getAttribute('aria-current'),'true');
-  assert.equal(await mainChoice.evaluate(el=>el === document.activeElement),true);
+  await mainChoice.and(page.locator(':focus')).waitFor();
   await mainChoice.press('ArrowDown');
   const firstHistory = sceneMenu.locator('[data-scene-id="feishu-shared"]');
-  assert.equal(await firstHistory.evaluate(el=>el === document.activeElement),true);
+  await firstHistory.and(page.locator(':focus')).waitFor();
   await firstHistory.getByText('已停止',{exact:true}).waitFor();
   await firstHistory.press('Escape');
   assert.equal(await page.getByRole('button',{name:'新建对话',exact:true}).count(),0);

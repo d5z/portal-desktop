@@ -442,7 +442,7 @@ workTest: try {
         plugins?.publish('work.changed');
       };
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
-      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{permissionMode:'full-access'},connection:{endpoint:'fixture-being'}},
+      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{get permissionMode(){return network.permissionMode();}},connection:{endpoint:'fixture-being'}},
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         workContext:(args,signal,sceneId)=>network.context(args,signal,sceneId),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);

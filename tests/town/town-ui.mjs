@@ -55,7 +55,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
       ] });
       if (url.pathname === '/api/messages') return json({ count: 1, messages: [{ id: '1', sender: url.searchParams.get('with') === 'sent' ? 'Willow' : 'River', recipient: url.searchParams.get('with') === 'sent' ? 'River' : 'Willow', content: url.searchParams.get('with') === 'sent' ? '已发送的测试信件' : '一封测试来信', delivery_status: 'delivered', created_at: '2026-09-07T12:00:00Z' }] });
       if (url.pathname === '/api/fireside/list') {
-        if (globalThis.townRequests.filter(item => item.path === '/api/fireside/list').length > 1) await new Promise(resolve => setTimeout(resolve, 120));
+        await globalThis.firesideListResponse;
         return json({ owned: [{ id: 10, name: '测试围炉', owner_town_id: 't_Willow', member_count: 3 }], joined: [{ id: 11, name: '第二围炉', member_count: 1 }] });
       }
       if (url.pathname === '/api/fireside/members') return json(url.searchParams.get('fireside_id') === '11'
@@ -216,9 +216,13 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   }));
   await page.locator('.fireside-thread').evaluate(element => { element.scrollTop = 120; });
   const beforeRoomRefresh = await roomGeometry();
+  await app.evaluate(() => {
+    globalThis.firesideListResponse = new Promise(resolve => { globalThis.releaseFiresideList = resolve; });
+  });
   await page.locator('#town-refresh').click();
   await page.locator('#town-body[aria-busy="true"]').waitFor();
   assert.deepEqual(await roomGeometry(), beforeRoomRefresh);
+  await app.evaluate(() => globalThis.releaseFiresideList());
   await page.waitForFunction(() => !document.querySelector('#town-body').hasAttribute('aria-busy'));
   assert.deepEqual(await roomGeometry(), beforeRoomRefresh);
   await nav('kits');
