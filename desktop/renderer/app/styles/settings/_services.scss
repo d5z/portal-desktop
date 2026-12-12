@@ -1,0 +1,305 @@
+#client-settings-dialog .settings-inline-form .dialog-footer {
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+#client-settings-dialog .connection-description {
+  margin: 0 0 8px;
+}
+
+#client-settings-dialog :is(.form-error, #town-auth-state):empty {
+  display: none;
+}
+
+#client-settings-dialog .permission-settings-section {
+  margin-top: 4px;
+  padding: 14px 16px;
+  border: 0;
+}
+
+#client-settings-dialog #diagnostics-dialog {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+#client-settings-dialog #diagnostics-checks {
+  margin-block: 20px;
+}
+
+#client-settings-dialog .diagnostic-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+  padding: 16px 0;
+}
+
+#client-settings-dialog #diagnostics-dialog .files-footer {
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+#client-settings-dialog #diagnostics-dialog .files-footer button {
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 600px) {
+  #client-settings-dialog .history-setting .settings-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  #client-settings-dialog .history-setting .settings-item-control {
+    justify-content: flex-start;
+  }
+
+  #client-settings-dialog .dialog-footer > span {
+    flex-basis: 100%;
+  }
+
+  #client-settings-dialog .diagnostic-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
+#client-settings-dialog #settings-panel .model-form-heading {
+  margin: 0 0 8px;
+}
+
+#client-settings-dialog #settings-panel .settings-section {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  margin: 0;
+}
+
+#client-settings-dialog #settings-panel .settings-section > :is(label, .hint) {
+  margin: 0;
+}
+
+#client-settings-dialog #settings-panel .field-label {
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+
+#client-settings-dialog #settings-panel .llm-current {
+  margin: 0 0 8px;
+}
+
+#client-settings-dialog #settings-panel .model-catalog {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#client-settings-dialog #settings-panel .model-empty {
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+#client-settings-dialog .reading-sample {
+  margin: 12px 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--control);
+}
+
+#client-settings-dialog .reading-sample > span {
+  margin-bottom: 4px;
+}
+
+#client-settings-dialog #settings-plugin-content-town .plugin-card {
+  padding: 0;
+  border: 0;
+}
+
+#client-settings-dialog .plugin-view-placement > div:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px;
+  gap: 12px;
+}
+
+#client-settings-dialog .plugin-view-placement {
+  padding: 12px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#client-settings-dialog .plugin-view-placement select {
+  min-height: 40px;
+}
+
+#client-settings-dialog .plugin-view-placement > div > button {
+  justify-content: center;
+}
+
+#client-settings-dialog .plugin-management {
+  margin-top: 24px;
+}
+
+#client-settings-dialog .plugin-management > span {
+  color: var(--text);
+  font-size: var(--font-ui);
+}
+
+#client-settings-dialog .plugin-actions {
+  gap: 20px;
+}
+
+#client-settings-dialog .dsh-detail-summary {
+  padding-bottom: 16px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+#client-settings-dialog .dsh-config-form > fieldset {
+  margin: 0;
+}
+
+#client-settings-dialog .dsh-utility-section :is(.dsh-help, .dsh-command-section) {
+  max-width: none;
+}
+
+@media (max-width: 600px) {
+  #client-settings-dialog .plugin-view-heading {
+    display: none;
+  }
+
+  #client-settings-dialog .plugin-view-placement {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+#client-settings-dialog .settings-item-list > .settings-item:last-child,
+#client-settings-dialog .diagnostic-row:last-child,
+#client-settings-dialog .plugin-view-placement:last-child {
+  border-bottom: 0;
+}
+
+#client-settings-dialog .dsh-config-control > .secondary,
+#client-settings-dialog .plugin-view-placement button {
+  min-height: 40px;
+}
+
+/* Compact settings rhythm: keep the information hierarchy while removing oversized rows. */
+#client-settings-dialog .settings-item-list {
+  gap: 8px;
+}
+
+#client-settings-dialog .settings-item {
+  min-height: 58px;
+  margin-bottom: 8px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+}
+
+#client-settings-dialog .settings-item-copy {
+  gap: 2px;
+}
+
+#client-settings-dialog .settings-item-label {
+  font-size: var(--font-ui);
+  line-height: var(--lh-heading);
+}
+
+#client-settings-dialog .settings-item-copy small {
+  font-size: var(--font-sm);
+  line-height: 1.45;
+}
+
+#client-settings-dialog .settings-page-link,
+#client-settings-dialog .settings-plugin-link {
+  min-height: 62px;
+  margin-bottom: 8px;
+  padding: 13px 16px;
+  border-radius: var(--radius-card);
+}
+
+#client-settings-dialog .settings-page-link strong,
+#client-settings-dialog .settings-plugin-link strong {
+  font-size: var(--font-ui);
+}
+
+#client-settings-dialog .settings-page-link small,
+#client-settings-dialog .settings-plugin-link small {
+  margin-top: 3px;
+  font-size: var(--font-sm);
+  line-height: 1.45;
+}
+
+#client-settings-dialog .appearance-settings-group > .reading-setting,
+#client-settings-dialog .appearance-settings-group > .history-setting {
+  margin-bottom: 8px;
+  padding: 15px 16px;
+  border-radius: var(--radius-card);
+}
+
+#client-settings-dialog .reading-setting-footer {
+  min-height: 26px;
+}
+
+#client-settings-dialog .reading-setting-footer p,
+#client-settings-dialog .reading-setting-footer button,
+#client-settings-dialog .history-setting-input,
+#client-settings-dialog .history-setting button[type='submit'] {
+  font-size: var(--font-caption);
+}
+
+#client-settings-dialog .reading-setting-footer button,
+#client-settings-dialog .history-setting button[type='submit'] {
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+}
+
+#client-settings-dialog
+  input[type='checkbox']:where(
+    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
+  ) {
+  width: 36px;
+  height: 22px;
+}
+
+#client-settings-dialog
+  input[type='checkbox']:where(
+    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
+  )::before {
+  width: 16px;
+  height: 16px;
+  top: 3px;
+  left: 3px;
+}
+
+#client-settings-dialog
+  input[type='checkbox']:where(
+    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
+  ):checked::before {
+  transform: translateX(14px);
+}
+
+#client-settings-dialog
+  input[type='checkbox']:where(
+    :not(.dsh-plugin-content *, .dsh-pane-slot *, .dsh-main-panel *, .dsh-shell-overlay *)
+  ):disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+#client-settings-dialog .notification-switches {
+  gap: 4px 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-card);
+}
+
+#client-settings-dialog .notification-switches .settings-item {
+  min-height: 42px;
+  padding: 7px 6px;
+}

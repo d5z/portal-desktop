@@ -15,7 +15,12 @@
 @use './styles/browser';
 @use './styles/diagnostics';
 @use './styles/catalog';
-@use './styles/feeds';
+@use '../town/styles/feed';
+@use '../town/styles/fireside';
+@use '../town/styles/reading' as town-reading;
+@use '../town/styles/civic';
+@use '../town/styles/announcements';
+@use '../town/styles/contacts-and-grove';
 @use './styles/scene';
 @use './styles/navigation';
 @use './styles/settings';
@@ -35,5 +40,10 @@
 @use './styles/social-layout';
 @use './styles/social-message';
 @use './styles/cue-surfaces';
-@use './styles/settings-frame';
+@use './styles/settings/frame';
+@use './styles/settings/portal' as settings-portal;
+@use './styles/settings/controls';
+@use './styles/settings/services';
+@use './styles/settings/connectors';
+@use './styles/settings/navigation' as settings-navigation;
 @use '../shared/styles/segmented-tabs';

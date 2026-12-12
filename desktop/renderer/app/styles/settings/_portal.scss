@@ -1,0 +1,332 @@
+/* One scroll surface per right-hand settings page. */
+#client-settings-dialog .settings-inline-body {
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+#client-settings-dialog .settings-inline-form,
+#client-settings-dialog .settings-inline-form > form,
+#client-settings-dialog .settings-inline-form .dialog-body {
+  display: block;
+  flex: none;
+  height: auto;
+  overflow: visible;
+  min-height: 0;
+}
+
+#client-settings-dialog .settings-inline-form {
+  margin-bottom: 24px;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+
+#client-settings-dialog .settings-inline-form .dialog-body {
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+
+#client-settings-dialog .settings-inline-form .dialog-footer {
+  padding: 16px 0 0;
+  margin-top: 16px;
+  background: transparent;
+}
+
+#client-settings-dialog .settings-inline-body :is(button:not(.close, [role='tab']), .toggle-group) {
+  border-radius: var(--radius-sm);
+}
+
+#client-settings-dialog .settings-inline-body .embedded-portal-settings {
+  overflow: visible;
+  flex: none;
+}
+
+#client-settings-dialog .settings-inline-body .portal-content {
+  padding: 0;
+}
+
+#client-settings-dialog .portal-config {
+  container-type: inline-size;
+  border-radius: var(--radius-card);
+  background: var(--utility-surface);
+}
+
+#client-settings-dialog .portal-config-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 56px;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-card);
+  text-align: left;
+}
+
+#client-settings-dialog .portal-config-toggle:focus-visible {
+  outline-offset: -3px;
+}
+
+.portal-config-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+
+  strong {
+    font-size: var(--font-ui);
+    font-weight: 600;
+  }
+
+  small {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: var(--lh-ui);
+  }
+}
+
+.portal-config-toggle > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  color: var(--secondary);
+  transition: transform 180ms ease-out;
+}
+
+.portal-config-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+#client-settings-dialog .portal-config .settings-inline-form {
+  margin: 0 var(--space-lg);
+  border-top: 1px solid var(--line);
+  padding: var(--space-lg) 0;
+}
+
+#client-settings-dialog .portal-config .dialog-body {
+  background: transparent;
+}
+
+.portal-config-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--space-lg);
+
+  .settings-field {
+    padding: 0;
+  }
+
+  input {
+    min-width: 0;
+  }
+}
+
+.portal-config-options {
+  margin-top: var(--space-xl);
+}
+
+#client-settings-dialog .portal-config-options > .settings-item {
+  margin: 0;
+  padding: var(--space-sm) var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+#client-settings-dialog .portal-config-options > .settings-item:has(input:enabled):hover,
+#client-settings-dialog .portal-config-options > .settings-item:focus-within {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .portal-config-options > .settings-item + .settings-item {
+  border-top: 1px solid var(--line);
+}
+
+.portal-config-options > h3,
+.portal-config .permission-section-heading {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-ui);
+  line-height: var(--lh-heading);
+  font-weight: 600;
+}
+
+#client-settings-dialog .portal-config .permission-settings-section {
+  margin: var(--space-lg) 0 0;
+  padding: var(--space-lg) 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.portal-config .permission-note {
+  margin: var(--space-sm) 0 0;
+}
+
+.portal-config #existing-config-note {
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 520px) {
+  .portal-config-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-config-toggle > svg {
+    transition: none;
+  }
+}
+
+#client-settings-dialog .settings-inline-body #diagnostics-dialog {
+  padding: 0 0 20px;
+  overflow: visible;
+}
+
+#client-settings-dialog .settings-inline-body #diagnostics-dialog .files-footer {
+  position: static;
+  background: transparent;
+  padding-bottom: 0;
+}
+
+#client-settings-dialog .settings-inline-body #subagent-model-panel,
+#client-settings-dialog .settings-inline-body #settings-panel,
+#client-settings-dialog .settings-inline-body .model-target-content,
+#client-settings-dialog .settings-inline-body .settings-body {
+  height: auto;
+  min-height: 0;
+  flex: none;
+  overflow: visible;
+}
+
+#client-settings-dialog .settings-inline-body #settings-panel .model-target-header {
+  padding: 0 0 20px;
+}
+
+#client-settings-dialog .settings-inline-body #settings-panel .settings-body {
+  padding: 0 0 20px;
+}
+
+#client-settings-dialog .settings-inline-body :is([id$='llm-step2'], [id$='llm-picker']) {
+  margin-top: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+#client-settings-dialog .settings-inline-form .form-error:empty {
+  display: none;
+}
+
+#client-settings-dialog .settings-inline-body .portal-card {
+  margin-bottom: 20px;
+}
+
+/* Follow the rendered color scheme, including themes applied by plugins. */
+html:not([data-theme='dark']) .town-logo-dark,
+html[data-theme='dark'] .town-logo-light {
+  display: none;
+}
+
+/* Every nested settings page keeps the same frame, title and back action. */
+#client-settings-dialog .settings-page-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 20px 54px 20px 32px;
+}
+
+#client-settings-dialog .settings-page-heading .settings-page-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-page-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  color: var(--secondary);
+}
+
+.settings-page-back svg,
+:is(.settings-plugin-link, .settings-page-link) > svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+:is(.settings-plugin-link, .settings-page-link) {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 16px;
+  width: calc(100% + 24px);
+  min-height: 76px;
+  margin-inline: -12px;
+  padding: 16px 12px;
+  border: 0;
+  text-align: left;
+}
+
+:is(.settings-plugin-link, .settings-page-link)::after {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 1px;
+  background: var(--line);
+  content: '';
+  pointer-events: none;
+}
+
+:is(.settings-plugin-link, .settings-page-link) > span {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.settings-plugin-link, .settings-page-link) strong {
+  display: block;
+  font-size: var(--font-ui);
+  font-weight: 500;
+}
+
+:is(.settings-plugin-link, .settings-page-link) small {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--font-xs);
+  line-height: var(--lh-body);
+  color: var(--secondary);
+}
+
+.settings-detail-page {
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  #client-settings-dialog .settings-page-heading {
+    padding: 12px 20px 20px;
+  }
+}
+
+#client-settings-dialog
+  :is(.theme-options, .toggle-group)
+  button:not(.active, [aria-pressed='true']):hover:not(:disabled) {
+  background: var(--hover);
+}
+
+#client-settings-dialog .settings-tabs button[aria-selected='false']:hover:not(:disabled) {
+  background: var(--hover);
+}

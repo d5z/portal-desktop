@@ -1,0 +1,271 @@
+.runActions,
+.itemActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.runActions {
+  flex: none;
+}
+.itemActions {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.itemsPanel {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px var(--work-collection-gutter) 32px;
+  background: var(--work-canvas);
+  container-type: inline-size;
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-lg);
+    font-weight: 600;
+    line-height: 26px;
+    overflow-wrap: anywhere;
+  }
+  h2 small {
+    margin-left: 8px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-weight: 400;
+  }
+  > h3 {
+    margin: 20px 0 8px;
+    font-size: var(--font-ui);
+    font-weight: 600;
+  }
+  :where(button:not(.resultBody *), input:not([type='checkbox']), select, textarea) {
+    min-height: var(--work-control-height);
+    max-width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--work-control-radius);
+    background: var(--bg);
+    color: var(--text);
+  }
+  :where(button:not(.resultBody *):hover:enabled) {
+    background: var(--hover);
+  }
+  :where(button:not(.resultBody *):active:enabled) {
+    background: var(--pressed);
+  }
+  input[type='checkbox'] {
+    appearance: auto;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+  }
+  input[type='checkbox']::before,
+  input[type='checkbox']::after {
+    content: none;
+  }
+  :is(input, textarea)::placeholder {
+    color: var(--secondary);
+  }
+}
+@container work-content (max-width: 720px) {
+  :is(.itemsPanel, .overview, .resultsPanel) {
+    --work-collection-gutter: var(--space-lg);
+  }
+}
+.itemsPanel[data-attention-panel] {
+  padding: 0;
+  overflow: hidden;
+}
+.goalPanel {
+  padding: 24px var(--work-project-gutter) 36px;
+  scrollbar-gutter: stable;
+}
+.goalContent {
+  max-width: var(--work-project-width);
+  margin-inline: auto;
+}
+.goalActions,
+.goalAttach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.goalActions {
+  justify-content: flex-end;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+}
+.projectIdentity {
+  max-width: var(--work-reading-width);
+  padding-block: 4px 28px;
+
+  > [data-work-progress] {
+    margin-block-start: 12px;
+  }
+}
+.goalPanel .goalSource {
+  border-color: transparent;
+  background: transparent;
+  color: var(--secondary);
+}
+.criteriaList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.criterionRow {
+  display: flex;
+  min-height: 28px;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--font-sm);
+  line-height: 22px;
+}
+.criterionId,
+.criterionLevel {
+  flex: none;
+  font-size: var(--font-caption);
+  font-weight: 500;
+  color: var(--secondary);
+}
+.criterionId {
+  min-width: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.criterionTitle {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.criterionLevel {
+  padding: 1px 4px;
+  background: var(--work-subtle-surface);
+  border-radius: var(--radius-xs);
+}
+.criterionBody {
+  margin: 0 0 8px;
+  margin-inline-start: 32px;
+  max-width: 68ch;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  line-height: 22px;
+  overflow-wrap: anywhere;
+  small {
+    font-weight: 600;
+  }
+  p {
+    margin: 0;
+    white-space: pre-line;
+  }
+
+  p + p {
+    margin-block-start: 8px;
+  }
+}
+.goalRows {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.collectionHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  h2 {
+    margin: 0;
+    font-size: var(--font-lg);
+    line-height: 26px;
+    font-weight: 600;
+  }
+  h2 small {
+    margin-inline-start: 8px;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-weight: 400;
+  }
+}
+.goalProjectRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  > span {
+    grid-column: 2;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    font-variant-numeric: tabular-nums;
+  }
+  > button:last-of-type {
+    grid-column: 3;
+    min-height: 28px;
+    padding: 4px 8px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+
+    &:hover:enabled {
+      background: var(--hover);
+      color: var(--text);
+    }
+  }
+}
+.goalPanel .goalRowTitle {
+  display: inline-flex;
+  justify-self: start;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  font-size: var(--font-ui);
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+
+  svg {
+    flex: none;
+    color: var(--secondary);
+  }
+  span {
+    min-width: 0;
+  }
+}
+@container (max-width: 510px) {
+  .goalProjectRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    > span {
+      grid-area: 2 / 1;
+      padding-inline-start: 29px;
+    }
+    > button:last-of-type {
+      grid-area: 1 / 2 / span 2;
+    }
+  }
+}
+.goalAttach {
+  margin-top: 16px;
+
+  :is(select, button) {
+    min-height: 32px;
+  }
+}
+.goalAttach select {
+  max-width: min(250px, 100%);
+}

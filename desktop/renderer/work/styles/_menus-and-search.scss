@@ -1,0 +1,343 @@
+@use '../../shared/styles/chat-menu';
+
+.overview {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: auto;
+  padding: 0 var(--work-collection-gutter) 32px;
+  scroll-padding-top: 72px;
+
+  &[data-project-page] {
+    padding-inline: var(--work-project-gutter);
+  }
+
+  > .overviewDirectory {
+    margin: 20px 0 0;
+  }
+}
+.displayMenu {
+  > [role='group'] {
+    display: grid;
+    gap: 0;
+  }
+
+  button {
+    display: flex;
+    width: 100%;
+    min-height: 28px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-compact);
+    color: var(--text);
+    font-size: var(--font-sm);
+    font-weight: 400;
+    line-height: 20px;
+
+    > svg {
+      width: 16px;
+      height: 16px;
+      flex: none;
+    }
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    &:disabled {
+      color: var(--secondary);
+    }
+
+    &[data-danger] {
+      color: var(--error);
+    }
+  }
+  small {
+    margin-inline-start: auto;
+    color: var(--secondary);
+    font-size: var(--font-caption);
+    line-height: 16px;
+  }
+}
+
+.displayMenu button:not([data-danger]) + button[data-danger] {
+  position: relative;
+  margin-block-start: 8px;
+
+  &::before {
+    position: absolute;
+    inset: -5px 4px auto;
+    height: 1px;
+    background: var(--work-divider);
+    content: '';
+  }
+}
+
+.contextMenu[popover] {
+  width: min(232px, calc(100vw - 16px));
+  max-height: none;
+  overflow: visible;
+  padding: 4px;
+
+  &[data-columns] {
+    width: min(472px, calc(100vw - 16px));
+    columns: 2;
+    column-gap: 8px;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+.contextMenuGroup {
+  break-inside: avoid;
+
+  > hr {
+    height: 1px;
+    margin: 4px;
+    border: 0;
+    background: var(--work-divider);
+  }
+
+  > button {
+    @include chat-menu.action-row;
+
+    min-height: 28px;
+    padding-block: var(--space-xs);
+
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &[data-danger] {
+      color: var(--error);
+    }
+  }
+}
+.work .deleteDialog {
+  width: min(420px, calc(100cqw - 32px));
+  padding: clamp(16px, 6cqw, 24px);
+  border-radius: var(--radius-xl);
+  text-align: start;
+
+  h2 {
+    margin: 0 0 8px;
+    font-size: var(--font-lg);
+    font-weight: 600;
+    line-height: 26px;
+  }
+  p {
+    margin: 0;
+    font-size: var(--font-ui);
+    line-height: 22px;
+    overflow-wrap: anywhere;
+  }
+
+  p + p {
+    margin-block-start: 8px;
+  }
+}
+.deleteActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.deleteOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 32px;
+  margin-top: 8px;
+  font-size: var(--font-sm);
+  cursor: pointer;
+
+  input {
+    appearance: auto;
+    accent-color: var(--accent);
+  }
+}
+.sessionViewTools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.work .searchField {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--work-control-height);
+  padding-inline: 8px 2px;
+  border: 1px solid var(--work-divider);
+  border-radius: var(--work-control-radius);
+  background: var(--work-subtle-surface);
+  color: var(--secondary);
+
+  > svg {
+    flex: none;
+  }
+  > input {
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: var(--font-sm);
+    line-height: 20px;
+    outline: none;
+
+    &::placeholder {
+      color: var(--secondary);
+      font: inherit;
+      opacity: 1;
+    }
+    &::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+
+  &:has(> input:focus) {
+    border-color: var(--work-focus);
+    outline: 2px solid var(--work-focus);
+    outline-offset: 1px;
+  }
+}
+.work .searchField > .searchClear {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: var(--secondary);
+  place-items: center;
+
+  &:hover:enabled {
+    background: var(--hover);
+    color: var(--text);
+  }
+  &:active:enabled {
+    background: var(--pressed);
+  }
+  &:disabled {
+    visibility: hidden;
+  }
+}
+
+.work :is(.textField, .inlineTitleField),
+.work .itemEditorBody :is(select, input[type='date'], textarea:not(.taskDescription *)) {
+  --work-field-edge: var(--field-edge);
+
+  box-sizing: border-box;
+  min-inline-size: 0;
+  border-radius: var(--field-radius);
+  background: var(--field-surface);
+  color: var(--text);
+  font-size: var(--font-sm);
+  font-weight: 400;
+
+  &::placeholder {
+    color: var(--secondary);
+    font: inherit;
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      background-color var(--ui-motion-fast),
+      border-color var(--ui-motion-fast),
+      box-shadow var(--ui-motion-fast);
+  }
+  &:hover:enabled:not(:read-only, :focus) {
+    --work-field-edge: color-mix(in srgb, var(--field-edge) 68%, var(--secondary));
+  }
+  &:focus {
+    --work-field-edge: var(--work-focus);
+
+    background: var(--bg);
+    box-shadow: 0 0 0 3px var(--field-highlight);
+    outline: 2px solid transparent;
+  }
+  &[aria-invalid='true'] {
+    --work-field-edge: var(--error);
+  }
+  &[readonly]:not(:disabled) {
+    background: var(--work-subtle-surface);
+  }
+  &:disabled {
+    background: var(--work-subtle-surface);
+    cursor: default;
+    opacity: var(--opacity-disabled);
+  }
+}
+.work .textField,
+.work .itemEditorBody :is(select, input[type='date'], textarea:not(.taskDescription *)) {
+  inline-size: 100%;
+  min-height: var(--field-height);
+  padding: 7px 11px;
+  border: 1px solid var(--work-field-edge);
+  line-height: 20px;
+
+  &:is(textarea) {
+    min-height: 58px;
+    max-height: 44dvh;
+    padding-block: 9px;
+    resize: none;
+    field-sizing: content;
+  }
+}
+.work .inlineTitleField {
+  padding: 0;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--work-field-edge);
+}
+.work .textFieldError {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--font-xs);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.work .loadHistory {
+  display: block;
+  margin: 0 auto 24px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+.work .showMore {
+  margin-inline-start: 8px;
+  padding: 8px;
+  color: var(--secondary);
+  text-align: left;
+}
+.projectEmpty {
+  margin: 8px;
+  padding: 8px;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}

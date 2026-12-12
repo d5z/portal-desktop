@@ -1,0 +1,255 @@
+/* Keep the gap in the hover area while crossing into the announcement panel. */
+.bonfire-announcements:has(> .bonfire-announcement-panel)::after {
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--announcement-panel-gap);
+  content: '';
+}
+
+.bonfire-announcement-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.bonfire-announcement-heading strong {
+  font-size: var(--font-xs);
+  font-weight: 550;
+}
+
+.bonfire-announcement-heading .text-button {
+  font-size: var(--font-caption);
+}
+
+.bonfire-announcement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+}
+
+.bonfire-announcement .mini-tag {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.bonfire-announcement-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bonfire-announcement .card-meta {
+  font-size: var(--font-2xs);
+  flex-shrink: 0;
+}
+
+.bonfire-announcement-status {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--font-caption);
+  margin: 6px 0 0;
+}
+
+.bonfire-announcement:hover .bonfire-announcement-title {
+  color: var(--accent);
+}
+
+.announcement-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  min-width: 0;
+}
+
+.announcement-compact > strong {
+  font-size: var(--font-xs);
+  font-weight: 550;
+  flex-shrink: 0;
+}
+
+.announcement-compact-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.announcement-compact-title > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.announcement-compact-title .mini-tag {
+  flex-shrink: 0;
+}
+
+.announcement-compact-regular {
+  display: block;
+  color: var(--secondary);
+}
+
+.announcement-toggle {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-compact);
+  color: var(--secondary);
+  line-height: 1;
+}
+
+.announcement-toggle svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.announcement-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.announcement-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.announcement-compact-status {
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+
+.bonfire-announcement-panel {
+  position: absolute;
+  inset: calc(100% + var(--announcement-panel-gap)) 0 auto;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--popover-shadow);
+  max-height: min(360px, 45vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.bonfire-announcement-panel .announcement-rotation-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+}
+
+.bonfire-announcement-panel .bonfire-announcement-title {
+  white-space: normal;
+  line-height: var(--lh-reading);
+}
+
+@media (max-width: 520px) {
+  .bonfire-announcement .card-meta {
+    display: none;
+  }
+}
+
+.announcement-rotation.with-pinned {
+  border-top: 1px solid var(--line);
+  margin-top: 7px;
+  padding-top: 8px;
+}
+
+.announcement-rotation-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+}
+
+.announcement-rotation-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  animation: announcement-roll-in 0.3s ease-out;
+}
+
+.announcement-rotation-excerpt {
+  color: var(--muted);
+  font-size: var(--font-caption);
+  line-height: 1.65;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.announcement-rotation-item:hover .bonfire-announcement-title {
+  color: var(--accent);
+}
+
+.announcement-rotation-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.announcement-rotation-controls .text-button {
+  margin-left: 0;
+  font-size: var(--font-caption);
+  min-width: 24px;
+  padding: 2px 5px;
+}
+
+.announcement-rotation-controls .card-meta {
+  font-size: var(--font-2xs);
+  margin-right: 4px;
+}
+
+@keyframes announcement-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-rotation-copy {
+    animation: none;
+  }
+}

@@ -1,0 +1,321 @@
+/* The sidebar follows the Cue grouping rhythm: search, three logical sections, then open space. */
+#client-settings-dialog .client-settings-content {
+  grid-template-rows: 78px minmax(0, 1fr);
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading {
+  display: block;
+  padding: 17px 18px 12px;
+}
+
+#client-settings-dialog .dialog-heading-main {
+  min-height: 28px;
+  padding-inline: 4px;
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#client-settings-dialog .settings-nav-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  margin-top: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+  background: var(--control);
+  color: var(--secondary);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+/* Grouped cards keep related controls together and let dividers carry the rhythm. */
+#client-settings-dialog .settings-group > h3,
+#client-settings-dialog .general-settings-group > h3 {
+  margin: 0 0 9px;
+  padding-inline: 2px;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+  font-weight: 550;
+}
+
+#client-settings-dialog .settings-section-card {
+  margin: 0 0 24px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--settings-card);
+}
+
+#client-settings-dialog .settings-section-card > .settings-item,
+#client-settings-dialog .settings-section-card > .settings-page-link,
+#client-settings-dialog .settings-section-card > .reading-setting,
+#client-settings-dialog .settings-section-card > .history-setting,
+#client-settings-dialog .settings-section-card > .notification-switches {
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#client-settings-dialog .settings-section-card > .settings-item,
+#client-settings-dialog .settings-section-card > .settings-page-link {
+  min-height: 62px;
+  padding: 13px 12px;
+}
+
+#client-settings-dialog .settings-section-card > .reading-setting,
+#client-settings-dialog .settings-section-card > .history-setting {
+  padding: 14px 12px;
+}
+
+#client-settings-dialog .settings-section-card > :not(:first-child),
+#client-settings-dialog
+  .settings-section-card
+  .notification-switches
+  .settings-item
+  + .settings-item {
+  border-top: 1px solid var(--utility-divider);
+}
+
+#client-settings-dialog .settings-section-card > label.settings-item:has(input:enabled):hover,
+#client-settings-dialog .settings-section-card > .settings-page-link:hover:not(:disabled) {
+  background: var(--settings-hover);
+  box-shadow: none;
+}
+
+#client-settings-dialog .settings-inline-body .settings-section-card > .settings-page-link {
+  border-radius: 0;
+}
+
+#client-settings-dialog .settings-section-card > .settings-page-link:focus-visible {
+  outline-offset: -3px;
+}
+
+#client-settings-dialog .settings-section-card > .settings-page-link::after {
+  display: none;
+}
+
+#client-settings-dialog .settings-section-card > .notification-switches {
+  display: block;
+  padding: 0;
+}
+
+#client-settings-dialog .settings-section-card .notification-switches .settings-item {
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#client-settings-dialog
+  .settings-section-card
+  .notification-switches
+  label.settings-item:has(input:enabled):hover {
+  background: var(--settings-hover);
+}
+
+#client-settings-dialog .settings-section-card .general-setting-help,
+#client-settings-dialog .settings-section-card .form-error {
+  margin: 0;
+  padding: 10px 12px 12px;
+  font-size: var(--font-xs);
+}
+
+#client-settings-dialog .general-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+#client-settings-dialog .general-settings-actions .form-error {
+  margin: 0;
+}
+
+#client-settings-dialog .general-settings-actions > button {
+  min-height: 32px;
+  margin-inline-start: auto;
+  padding: 5px 12px;
+}
+
+#client-settings-dialog .settings-nav-search > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+#client-settings-dialog .settings-nav-search input {
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-sm);
+}
+
+#client-settings-dialog .settings-nav-search input:focus-visible {
+  outline: none;
+}
+
+:root:not([data-pointer-focus])
+  #client-settings-dialog
+  .settings-nav-search:has(> input:focus-visible) {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+#client-settings-dialog .settings-tabs {
+  padding-top: 16px;
+}
+
+@media (max-width: 720px) {
+  #client-settings-dialog .client-settings-content > .dialog-heading {
+    display: flex;
+    padding: 18px 20px;
+  }
+
+  #client-settings-dialog .client-settings-content > .dialog-heading h2 {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    font-size: var(--font-reading);
+  }
+
+  #client-settings-dialog .settings-nav-search {
+    display: none;
+  }
+
+  #client-settings-dialog .settings-tabs {
+    padding-top: 6px;
+  }
+}
+
+/* Final compact rhythm overrides keep the row sizing consistent with the Cue reference. */
+#client-settings-dialog .settings-item {
+  min-height: 50px;
+  margin-bottom: 6px;
+  padding: 7px 14px;
+}
+
+#client-settings-dialog .settings-item-copy {
+  gap: 1px;
+}
+
+#client-settings-dialog .settings-section-card > .settings-item,
+#client-settings-dialog .settings-section-card > .settings-page-link {
+  min-height: 50px;
+  padding-block: 7px;
+}
+
+#client-settings-dialog .settings-section-card > .reading-setting,
+#client-settings-dialog .settings-section-card > .history-setting {
+  padding-block: 11px;
+}
+
+#client-settings-dialog .settings-section-card .history-setting .settings-item {
+  min-height: 50px;
+  padding-block: 7px;
+}
+
+#client-settings-dialog .settings-page-link,
+#client-settings-dialog .settings-plugin-link {
+  min-height: 52px;
+  margin-bottom: 6px;
+  padding-block: 7px;
+}
+
+#client-settings-dialog .settings-page-link small,
+#client-settings-dialog .settings-plugin-link small {
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+#client-settings-dialog
+  :is(.settings-item-control > button, .download-setting-change, .theme-options button) {
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+}
+
+#client-settings-dialog .history-setting button[type='submit'] {
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+}
+
+/* The left rail uses a denser navigation rhythm than the content cards. */
+#client-settings-dialog .client-settings-content {
+  grid-template-rows: 68px minmax(0, 1fr);
+}
+
+#client-settings-dialog .client-settings-content > .dialog-heading {
+  padding: 12px 18px 10px;
+}
+
+#client-settings-dialog .dialog-heading-main {
+  min-height: 0;
+  height: 0;
+}
+
+#client-settings-dialog .settings-nav-search {
+  height: 36px;
+}
+
+#client-settings-dialog .settings-tabs {
+  gap: 2px;
+  padding: 8px 14px 20px;
+}
+
+#client-settings-dialog .settings-tab-separator {
+  margin: 8px 10px;
+}
+
+#client-settings-dialog .settings-tabs button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  gap: 10px;
+  font-size: var(--font-sm);
+}
+
+@media (max-width: 720px) {
+  #client-settings-dialog .client-settings-content {
+    grid-template-rows: 64px auto minmax(0, 1fr);
+  }
+
+  #client-settings-dialog .settings-tabs {
+    gap: 4px;
+    padding: 6px 14px 14px;
+  }
+
+  #client-settings-dialog .settings-tabs button {
+    min-height: 38px;
+    padding: 7px 10px;
+  }
+
+  #client-settings-dialog .dialog-heading-main {
+    min-height: 28px;
+    height: auto;
+  }
+}
