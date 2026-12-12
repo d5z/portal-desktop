@@ -1,6 +1,6 @@
 import styles from './rich-composer.module.scss';
 import { appendChatText } from '../lib/message-time';
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject, type TextareaHTMLAttributes, type KeyboardEventHandler, type CompositionEventHandler } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject, type TextareaHTMLAttributes, type KeyboardEventHandler, type CompositionEventHandler } from 'react';
 import { HighlightedCode } from './markdown';
 import { detectStructuredText, hasStructuredTextSuffix } from '../lib/structured-text';
 import { MarkdownEditor, type ComposerHandle } from './markdown-editor';
@@ -41,7 +41,7 @@ export function RichComposer({ textareaRef, value, onChange, onKeyDown, onCompos
     if (restoreFocus.current || pasteCaret.current !== undefined) textareaRef.current?.focus(pasteCaret.current);
     restoreFocus.current = false;
     pasteCaret.current = undefined;
-  }, [rich]);
+  }, [rich, textareaRef]);
   return <div ref={root} className={styles.root} data-slot="rich-composer" data-code={language === 'json' || language === 'jsonl'}
     onKeyDownCapture={event => { if ((event.target as HTMLElement).closest('textarea, [contenteditable]')) onKeyDown?.(event); }} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}>
     {showFormatControls && <div className={styles.format} data-slot="composer-format">
@@ -76,7 +76,7 @@ function SourceEditor({ inputRef, value, language, onChange, ...props }: Omit<Ri
       paint.current.scrollLeft = textareaRef.current.scrollLeft;
     }
   };
-  const resize = () => {
+  const resize = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
     const style = getComputedStyle(el);
@@ -86,8 +86,8 @@ function SourceEditor({ inputRef, value, language, onChange, ...props }: Omit<Ri
     el.style.height = Math.min(el.scrollHeight, max) + 'px';
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
     syncScroll();
-  };
-  useLayoutEffect(resize, [value, language]);
+  }, []);
+  useLayoutEffect(() => resize(), [resize, value, language]);
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -97,7 +97,7 @@ function SourceEditor({ inputRef, value, language, onChange, ...props }: Omit<Ri
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [resize]);
   return (
     <div className={styles.editor} data-slot="composer-editor">
       <pre ref={paint} className={styles.highlight} data-slot="composer-highlight" aria-hidden="true"><code>{value.length > 50000 ? value : <HighlightedCode text={value} language={language === 'jsonl' ? 'json' : language} />}{'\n'}</code></pre>

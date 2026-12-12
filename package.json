@@ -79,7 +79,7 @@
     "test:chat-render-performance": "npm run build:chat && node tests/chat/chat-streaming-text.mjs && node tests/chat/chat-render-performance.mjs && node tests/chat/chat-lazy-resources.mjs",
     "test:chat-history-recovery": "npm run build:chat && node tests/chat/history-cache.mjs && node tests/chat/chat-history-recovery.mjs && node tests/chat/chat-history-empty.mjs && node tests/chat/chat-history-window.mjs",
     "test:plugins-packaged": "npm run build:chat && node tests/plugins/plugins-electron.mjs --packaged",
-    "lint:chat-hooks": "eslint desktop/renderer/chat/page.tsx desktop/renderer/chat/hooks desktop/renderer/chat/components/navigation.tsx desktop/renderer/shared/hooks/use-menu-dismiss.ts desktop/renderer/shared/components/message-menu.tsx desktop/renderer/shared/components/context-menu.tsx --max-warnings=0",
+    "lint:react": "eslint desktop/renderer web --max-warnings=0",
     "test:chat-hooks": "node tests/chat/chat-hooks.mjs",
     "test:town-feed-layout": "node tests/town/town-feed-layout.mjs",
     "test:dsh-contract": "vitest run tests/plugins/dsh-plugins.test.ts tests/plugins/dsh-remote.test.ts tests/plugins/dsh-local-services.test.ts tests/plugins/dsh-commands.test.ts tests/plugins/dsh-model-services.test.ts tests/plugins/dsh-subagent-model.test.ts",

@@ -75,7 +75,7 @@ export function useWorkAttention(work: WorkModel, api: DesktopAPI) {
     const unsubscribe = api.onWorkChanged?.(changed => { if (changed === endpoint) void reload(); });
     void reload();
     return () => {
-      revision.current++;
+      revision.current += 1;
       unsubscribe?.();
       window.removeEventListener('online', readConnectivity);
       window.removeEventListener('offline', readConnectivity);

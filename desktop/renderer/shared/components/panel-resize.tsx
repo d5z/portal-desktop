@@ -1,3 +1,4 @@
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import clsx from 'clsx';
 import styles from './panel-resize.module.scss';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -64,7 +65,7 @@ export function PanelResizeHandle({ panel, label, width, onResize, initial, min 
     preview(value);
     onResize(value);
   };
-  const stop = () => {
+  const stop = useMemoizedFn(() => {
     const active = drag.current;
     drag.current = null;
     // Keep the final pointer position even when release precedes the next paint.
@@ -78,12 +79,12 @@ export function PanelResizeHandle({ panel, label, width, onResize, initial, min 
     if (active && handle.current?.hasPointerCapture(active.id)) handle.current.releasePointerCapture(active.id);
     handle.current?.removeAttribute("data-resizing");
     if (active) onDraggingChange?.(false);
-  };
+  });
   useEffect(() => {
     window.addEventListener("blur", stop);
     return () => { window.removeEventListener("blur", stop); stop(); };
-  }, []);
-  useEffect(() => { if (disabled) stop(); }, [disabled]);
+  }, [stop]);
+  useEffect(() => { if (disabled) stop(); }, [disabled, stop]);
   return <div ref={handle} className={clsx(styles.handle, styles[edge])} data-slot="panel-resize-handle" role="separator" tabIndex={0} hidden={disabled}
     aria-description="拖动调整宽度，双击恢复" aria-label={label} aria-orientation="vertical" aria-valuemin={lower} aria-valuemax={limit}
     aria-valuenow={Math.max(lower, Math.min(limit, width))} aria-valuetext={`${Math.max(lower, Math.min(limit, width))} 像素`}

@@ -37,7 +37,7 @@ export function BonfireAnnouncements({ town }: { town: TownModel }) {
   const [reducedMotion, setReducedMotion] = useState(false);
   const index = Math.max(0, rotating.findIndex(entry => str(entry.id) === currentId));
   const current = rotating[index];
-  const ids = rotating.map(entry => str(entry.id)).join('|');
+  const nextId = rotating.length > 1 ? str(rotating[(index + 1) % rotating.length].id) : undefined;
   useEffect(() => {
     if (!expanded) return;
     const close = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setExpanded(false); };
@@ -52,12 +52,12 @@ export function BonfireAnnouncements({ town }: { town: TownModel }) {
     return () => preference.removeEventListener('change', update);
   }, []);
   useEffect(() => {
-    if (!town.visible || rotating.length < 2 || expanded || paused || reducedMotion) return;
+    if (!town.visible || !nextId || expanded || paused || reducedMotion) return;
     const timer = setInterval(() => {
-      if (!document.hidden) setCurrentId(str(rotating[(index + 1) % rotating.length].id));
+      if (!document.hidden) setCurrentId(nextId);
     }, 5000);
     return () => clearInterval(timer);
-  }, [ids, index, expanded, paused, reducedMotion, town.visible]);
+  }, [nextId, expanded, paused, reducedMotion, town.visible]);
   return <aside ref={root} className="bonfire-announcements" aria-label="篝火公告" aria-busy={town.announcementsLoading}
     onPointerEnter={event => { if (event.pointerType === 'mouse') setExpanded(true); }}
     onPointerLeave={() => { if (!root.current?.contains(document.activeElement)) setExpanded(false); }}

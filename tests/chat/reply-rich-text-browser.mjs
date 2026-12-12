@@ -42,6 +42,8 @@ try {
   for(const [i,kind] of ['dm','bonfire','fireside'].entries()){
     if(i)await page.evaluate(kind=>window.openReply(kind),kind);
     await input.waitFor();
+    // Measure typing after the dialog's entry transform settles.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#town-send-dialog')).transform === 'none');
     const layout = () => page.evaluate(() => ['#town-send-dialog', '#town-send-content', '.dialog-footer'].map(selector => {
       const { y, height } = document.querySelector(selector).getBoundingClientRect(); return { y, height };
     }));

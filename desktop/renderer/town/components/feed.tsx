@@ -40,15 +40,17 @@ export function TownFeed({
     town.view === "mail"
       ? (town.tab as "all" | "inbox" | "sent")
       : undefined;
-  const normalized = useMemo(() => new WeakMap<Data, FeedMessage>(), [me, mail]);
-  const messages = useMemo(() => list(data, 'messages').map((entry, index) => {
-    let message = normalized.get(entry);
-    if (!message || message.index !== index) {
-      message = { ...feedMessages([entry], { me, mail })[0], index };
-      normalized.set(entry, message);
-    }
-    return message;
-  }), [data, me, mail, normalized]);
+  const normalize = useMemo(() => {
+    const cache = new WeakMap<Data, FeedMessage>();
+    return (entry: Data, index: number) => {
+      const cached = cache.get(entry);
+      if (cached?.index === index) return cached;
+      const message = { ...feedMessages([entry], { me, mail })[0], index };
+      cache.set(entry, message);
+      return message;
+    };
+  }, [me, mail]);
+  const messages = useMemo(() => list(data, 'messages').map(normalize), [data, normalize]);
   const onSelect = useCallback((message: FeedMessage) => {
     const id = messageKey(message);
     setSelected(id);

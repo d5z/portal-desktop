@@ -30,7 +30,7 @@ export function Diagnostics({ model, embedded = false }: { model: AppModel; embe
   useEffect(() => {
     if (app.diagnosticsOpen) void run();
     return () => {
-      ++revision.current;
+      revision.current += 1;
     };
   }, [app.diagnosticsOpen, run]);
   return (

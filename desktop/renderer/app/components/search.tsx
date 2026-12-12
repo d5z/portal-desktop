@@ -22,7 +22,7 @@ export function ChatSearch({ model }: { model: AppModel }) {
     app.changed();
     const timer = setTimeout(() => app.post({type:'beings:search-request',query:app.search}), 200);
     return () => clearTimeout(timer);
-  }, [app.search, app.searchOpen]);
+  }, [app, app.search, app.searchOpen]);
   const close = () => {
     app.searchOpen = false;
     app.changed();

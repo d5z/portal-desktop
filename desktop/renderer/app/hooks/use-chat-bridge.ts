@@ -68,6 +68,7 @@ export function useChatBridge(
     app.post({ type: 'beings:permission-state', mode: app.snapshot?.settings.permissionMode ?? 'supervised', open: app.permissionSettingsOpen,
       revision: new URL(frame.current?.src || 'https://invalid').searchParams.get('revision') });
   }, [app, frame, app.snapshot?.settings.permissionMode, app.permissionSettingsOpen, app.chatSource]);
+  const sceneIds = app.snapshot?.chatSessions?.map(scene => scene.scene_id).join('|');
   useEffect(() => {
     if (app.homeOnly) return;
     let disposed = false;
@@ -81,7 +82,7 @@ export function useChatBridge(
     target?.addEventListener('load', refresh);
     refresh();
     return () => { disposed = true; stop?.(); target?.removeEventListener('load', refresh); };
-  }, [app, frame, app.snapshot?.settings.endpoint, app.snapshot?.settings.portalConfigPath, app.snapshot?.portal.phase, app.snapshot?.portal.pid, app.chatSource, app.snapshot?.chatSessions?.map(scene => scene.scene_id).join('|')]);
+  }, [app, frame, app.snapshot?.settings.endpoint, app.snapshot?.settings.portalConfigPath, app.snapshot?.portal.phase, app.snapshot?.portal.pid, app.chatSource, sceneIds, app.homeOnly]);
   useEffect(() => {
     const sceneId = app.snapshot?.chatScene?.scene_id, endpoint = app.work.endpoint;
     if (!app.hasToken || !app.chatSource || app.chatLoading || !sceneId || !endpoint) return;

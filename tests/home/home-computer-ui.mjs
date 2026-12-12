@@ -151,10 +151,10 @@ try {
   await page.getByRole('button', { name: '确认关联', exact: true }).click();
   await page.getByRole('button', { name: '打开浏览器', exact: true }).waitFor();
   await page.evaluate(() => window.setHome({ binding: 'mismatch' }));
-  await page.getByText('Home 账号关联了其他 Being').waitFor();
+  await page.getByText('当前账号关联了其他 Being').waitFor();
   assert.equal(await page.getByRole('button', { name: '打开浏览器', exact: true }).count(), 0);
   await page.evaluate(() => window.setHome({ authenticated: false }));
-  await page.getByRole('button', { name: '连接 Being Home', exact: true }).waitFor();
+  await page.locator('#being-computer-panel').getByRole('button', { name: '登录', exact: true }).waitFor();
   await page.locator('#being-info').screenshot({ path: 'output/playwright/home-login.png' });
   await page.evaluate(() => window.setHome({ authenticated: true, binding: 'matched', computer: { id: 'one', status: 'stopped', generation: 1 } }));
   for (const width of [900, 435, 360]) {

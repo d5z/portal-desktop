@@ -15,6 +15,7 @@ function sources(directory: string): string[] {
         : [];
   });
 }
+const runtimeInTypes: string[] = [];
 const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
   sources(path.join(root, layer)).flatMap((file) => {
     const imports: { specifier: string; typeOnly: boolean }[] = [];
@@ -24,6 +25,15 @@ const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
       ts.ScriptTarget.Latest,
       true,
     );
+    if (path.basename(file) === "types.ts") {
+      for (const statement of source.statements) {
+        if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement) ||
+            (ts.isModuleDeclaration(statement) && statement.flags & ts.NodeFlags.GlobalAugmentation) ||
+            (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) ||
+            (ts.isExportDeclaration(statement) && statement.isTypeOnly)) continue;
+        runtimeInTypes.push(path.relative(root, file) + ": " + statement.getText(source).slice(0, 80));
+      }
+    }
     function visit(node: ts.Node) {
       if (
         (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
@@ -68,6 +78,10 @@ const edges = ["main", "preload", "renderer", "shared"].flatMap((layer) =>
 );
 const nodeImport = (specifier: string) =>
   specifier.startsWith("node:") || builtinModules.includes(specifier);
+
+test("types.ts contains only type declarations and type-only imports and exports", () => {
+  expect(runtimeInTypes).toEqual([]);
+});
 
 test("renderer cannot import privileged process code or Node/Electron APIs", () => {
   expect(

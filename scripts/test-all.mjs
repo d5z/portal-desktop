@@ -61,7 +61,7 @@ try {
   await npm('style-architecture', ['run', 'check:styles']);
   await npm('style-format', ['run', 'format:styles:check']);
   await npm('web-styles-ui', ['run', 'test:web-styles']);
-  await npm('chat-hooks-lint', ['run', 'lint:chat-hooks']);
+  await npm('react-hooks-lint', ['run', 'lint:react']);
   await npm('chat-hooks', ['run', 'test:chat-hooks']);
   // Build the bundled Portal and renderer assets once, before native Vitest and browser fixtures.
   if (flags.has('--reuse-package')) await npm('prepare-desktop', ['run', 'prepare:desktop']);

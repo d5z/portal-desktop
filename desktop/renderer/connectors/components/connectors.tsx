@@ -1,10 +1,11 @@
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { Dialog } from '../../shared/components/dialog';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { WeixinPairing } from './weixin-pairing';
 import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type {
   HomeConnectorAccount, HomeConnectorBeingAccess, HomeConnectorCatalogItem, HomeConnectorDetail, HomeConnectorEnableState,
   HomeConnectorEnableAll, HomeConnectorInstallation, HomeConnectorPreview, HomeConnectorTool, HomeLocalKitDetail,
@@ -90,7 +91,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
   const localKitsRequest = useRef(0);
   const pendingKey = (id: string) => `portal.home.connector.intent.${id}`;
 
-  const restorePending = async () => {
+  const restorePending = useMemoizedFn(async () => {
     if (!api) return;
     const ids = Object.keys(localStorage).filter(key => key.startsWith('portal.home.connector.intent.'));
     await Promise.all(ids.map(async key => {
@@ -109,9 +110,9 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
         if (key !== pendingKey(id) || !pendingStatuses.includes(state.status)) localStorage.removeItem(key);
       } catch { /* Keep the intent for the next focus/retry after a network failure. */ }
     }));
-  };
+  });
 
-  const loadTools = async (installationId: string, force = false) => {
+  const loadTools = useMemoizedFn(async (installationId: string, force = false) => {
     if (!api) return;
     if (toolsLoadingInstallation.current === installationId && !force) return;
     const cached = toolsCache.current.get(installationId);
@@ -164,7 +165,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
         setToolsLoading(false);
       }
     }
-  };
+  });
 
   const activeAccount = detail?.accounts.find(account => account.id === accountId);
   const activeInstallation = accountInstallation(activeAccount, installations);
@@ -188,7 +189,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       toolsLoadingInstallation.current = undefined;
       setTools(undefined); setBeingAccess(undefined); setToolsError(''); setToolsLoading(false);
     }
-  }, [api, activeInstallationId, accountId]);
+  }, [api, activeInstallationId, accountId, loadTools]);
 
   const chooseAccount = (account?: HomeConnectorAccount) => {
     setAccountId(account?.id);
@@ -270,7 +271,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     return syncing.current;
   };
 
-  const load = async (search = query) => {
+  const load = useMemoizedFn(async (search = query) => {
     if (!api) return;
     const request = ++catalogRequest.current;
     setCatalogLoading(true); setCatalogError('');
@@ -324,7 +325,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       return true;
     } catch (e) { if (request === catalogRequest.current) setCatalogError(publicErrorMessage(e, '无法读取应用目录。')); return false; }
     finally { if (request === catalogRequest.current) setCatalogLoading(false); }
-  };
+  });
 
   const previousInstallBusy = useRef(false);
   const previousLocalKitsRevision = useRef(town.localKitsRevision);
@@ -332,7 +333,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     if ((previousInstallBusy.current && !town.installBusy && !town.plan) || previousLocalKitsRevision.current !== town.localKitsRevision) void load();
     previousInstallBusy.current = town.installBusy;
     previousLocalKitsRevision.current = town.localKitsRevision;
-  }, [town.installBusy, town.plan, town.localKitsRevision]);
+  }, [town.installBusy, town.plan, town.localKitsRevision, load]);
 
   poll.current = (force = false) => {
     if (mutating.current || qrActive.current) return;
@@ -343,7 +344,9 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       if (page.current) await refreshDetail(page.current.release_id, preferredAccounts.current.get(page.current.release_id));
     }).catch(e => setError(publicErrorMessage(e, '无法更新连接状态，请重试。')));
   };
+  const clearDetail = useEffectEvent(() => onDetailChange?.(null));
   useEffect(() => {
+    const entries = pending.current;
     void load('');
     void restorePending().then(() => poll.current());
     let lastAuthenticated: boolean | undefined;
@@ -362,10 +365,19 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       if (lastAuthenticated !== state.authenticated) { lastAuthenticated = state.authenticated; void load(''); }
     });
     const timer = window.setInterval(() => poll.current(), 2500);
-    const focus = () => { for (const entry of pending.current.values()) entry.polls = 0; void restorePending().then(() => poll.current(true)); };
+    const focus = () => { for (const entry of entries.values()) entry.polls = 0; void restorePending().then(() => poll.current(true)); };
     window.addEventListener('focus', focus);
-    return () => { unsubscribe?.(); clearInterval(timer); window.removeEventListener('focus', focus); navigation.current++; catalogRequest.current++; toolRequest.current++; pending.current.clear(); onDetailChange?.(null); };
-  }, [api]);
+    return () => {
+      unsubscribe?.();
+      clearInterval(timer);
+      window.removeEventListener('focus', focus);
+      navigation.current += 1;
+      catalogRequest.current += 1;
+      toolRequest.current += 1;
+      entries.clear();
+      clearDetail();
+    };
+  }, [api, model.api.home, load, restorePending]);
 
   useEffect(() => { qrActive.current = Boolean(qrTarget); }, [qrTarget]);
 
@@ -380,10 +392,10 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     void load();
   };
 
-  const enter = (kit: HomeConnectorCatalogItem) => {
+  const enter = useMemoizedFn((kit: HomeConnectorCatalogItem) => {
     page.current = kit; setSelected(kit);
     onDetailChange?.({ id: kit.release_id, title: '应用详情', back });
-  };
+  });
 
   const openKit = async (kit: HomeConnectorCatalogItem) => {
     if (!api) return;
@@ -441,7 +453,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
     }
   };
 
-  const connect = async (kit: HomeConnectorCatalogItem, account?: HomeConnectorAccount, chosenMethod?: string, forceWeixinQR = false, reauthorization?: ChatReauthorizationTarget) => {
+  const connect = useMemoizedFn(async (kit: HomeConnectorCatalogItem, account?: HomeConnectorAccount, chosenMethod?: string, forceWeixinQR = false, reauthorization?: ChatReauthorizationTarget) => {
     if (!api) return;
     const preparedQR = !account && page.current?.release_id === kit.release_id && preview && isWeixinPreview(preview) ? preview : undefined;
     if (!reauthorization && page.current?.release_id === kit.release_id && (detail?.pairing === 'weixin_qr' || preparedQR || forceWeixinQR)) {
@@ -526,7 +538,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       else await completeConnection(kit, nextPreview, {}, false, request);
     } catch (e) { if (request === navigation.current) setError(publicErrorMessage(e, reauthorization ? '无法重新授权原账号。' : '无法连接应用。')); }
     finally { mutating.current = false; if (request === navigation.current) { setBusy(false); setPendingConnection(undefined); } }
-  };
+  });
 
   const chatTarget = model.chatConnectorTarget;
   useEffect(() => {
@@ -538,7 +550,7 @@ export function ConnectorSettings({ model, onDetailChange }: { model: AppModel; 
       enter(chatTarget.kit);
       void connect(chatTarget.kit, undefined, undefined, false, chatTarget.reauthorization);
     });
-  }, [api, chatTarget, model]);
+  }, [api, chatTarget, model, enter, connect, restorePending]);
 
   const confirmConnection = async () => {
     if (!selected || !preview) return;

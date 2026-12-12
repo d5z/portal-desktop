@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../shared/components/dialog';
 import { Icon } from '../../shared/icons/icon';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import type { HomeConnectorEnableState, HomeConnectorPreview } from '../../../shared/home';
 import type { ConnectorContext, ConnectorResources, WeixinQR } from '../../../shared/connector-resources';
@@ -36,6 +36,9 @@ export function WeixinPairing({ resources, releaseId, initialPreview, onReady, o
       void resources.request(binding.current, started.current ? requestPath() : `/v1/me/kit-connector-enables/${encodeURIComponent(intent.current)}/cancel`, started.current ? 'DELETE' : 'POST').catch(() => {});
     }
   };
+  const start = useEffectEvent((value: HomeConnectorPreview) => submit(false, value));
+  const stop = useEffectEvent(() => cancel());
+  const hide = useEffectEvent(() => { if (document.hidden) { cancel(); onClose(); } });
   useEffect(() => {
     let cancelled = false;
     alive.current = true; controller.current = new AbortController();
@@ -50,12 +53,11 @@ export function WeixinPairing({ resources, releaseId, initialPreview, onReady, o
       }
       intent.current = value.id; cancelledIntent.current = false;
       setPreview(value);
-      if (!value.requires_adoption) await submit(false, value);
+      if (!value.requires_adoption) await start(value);
     })().catch(e => { if (!cancelled) setError(publicErrorMessage(e, '无法准备微信连接。')); });
-    const hide = () => { if (document.hidden) { cancel(); onClose(); } };
     document.addEventListener('visibilitychange', hide);
-    return () => { cancelled = true; alive.current = false; cancel(); document.removeEventListener('visibilitychange', hide); };
-  }, []);
+    return () => { cancelled = true; alive.current = false; stop(); document.removeEventListener('visibilitychange', hide); };
+  }, [resources, releaseId, initialPreview]);
   const consume = async (value: WeixinQR, creating = false) => {
     if (!alive.current || controller.current.signal.aborted) return;
     clearTimeout(timer.current);

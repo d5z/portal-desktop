@@ -187,7 +187,7 @@ export function ConnectorCard({ entries, bridge, cancelled, onCancel, onContinue
   useEffect(() => {
     refresh();
     const stop = bridge.subscribeConnectorCards(() => refresh());
-    return () => { sequence.current++; pending.current = false; stop(); };
+    return () => { sequence.current += 1; pending.current = false; stop(); };
   }, [bridge]);
 
   const nextExpiry = Math.min(Infinity, ...cards.flatMap(({ card, expiresAt }) =>

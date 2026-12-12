@@ -117,14 +117,15 @@ export function FloatingComposer({
     followingScroll.current = true;
     if (reading.current) reading.current.scrollTop = 0;
   }, [activityOpen, step?.id]);
+  const stepId = step?.id, stepKind = step?.kind;
   useEffect(() => {
     const content = reading.current;
-    if (!activityOpen || !content || !step || stepIndex !== lastIndex || !followingScroll.current) return;
+    if (!activityOpen || !content || !stepId || stepIndex !== lastIndex || !followingScroll.current) return;
     if (running) {
-      if (step.kind !== 'prompt') content.scrollTop = content.scrollHeight;
+      if (stepKind !== 'prompt') content.scrollTop = content.scrollHeight;
       return;
     }
-    if (step.id !== finalStep || autoReadReply.current === finalStep) return;
+    if (stepId !== finalStep || autoReadReply.current === finalStep) return;
     const timer = popup.setTimeout(() => {
       autoReadReply.current = finalStep;
       if (followingScroll.current) content.scrollTo({
@@ -133,7 +134,7 @@ export function FloatingComposer({
       });
     }, 320);
     return () => popup.clearTimeout(timer);
-  }, [activityOpen, finalStep, lastIndex, popup, running, step?.id, step?.kind, step?.text, stepIndex]);
+  }, [activityOpen, finalStep, lastIndex, popup, running, stepId, stepKind, step?.text, stepIndex]);
   const stopAutoScroll = () => {
     followingScroll.current = false;
     const content = reading.current;

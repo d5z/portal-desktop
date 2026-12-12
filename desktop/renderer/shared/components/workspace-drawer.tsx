@@ -212,8 +212,8 @@ export function WorkspaceDrawer({
   onReplace?: () => void;
   edge?: 'left' | 'right';
 }) {
-  const context = useContext(DrawerContext);
-  const open = (requestedOpen ?? true) && context.open;
+  const { open: parentOpen, onExited } = useContext(DrawerContext);
+  const open = (requestedOpen ?? true) && parentOpen;
   const ownRef = useRef<HTMLElement>(null),
     ref = providedRef || ownRef;
   const attach = useCallback(
@@ -238,12 +238,13 @@ export function WorkspaceDrawer({
     };
   }, [open, exclusive, occupy]);
   const [retained, setRetained] = useState(open);
+  const initial = useRef({ open, animateOnMount });
   const record = useRef<DrawerRecord | null>(null);
   useLayoutEffect(() => {
     const node = ref.current!;
     const item: DrawerRecord = {
       node,
-      open,
+      open: initial.current.open,
       size: 0,
       crossSize: 0,
       gap: 0,
@@ -273,7 +274,7 @@ export function WorkspaceDrawer({
     const measure = () => {
       if (!item.motion) Object.assign(item, measureDrawer(item));
     };
-    if (!animateOnMount && open) measure();
+    if (!initial.current.animateOnMount && initial.current.open) measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     // Idle drawers are already measured by ResizeObserver. Resize events only
@@ -292,12 +293,12 @@ export function WorkspaceDrawer({
       window.removeEventListener('resize', settle);
       reduced.removeEventListener('change', settle);
     };
-  }, [ref]);
+  }, [ref, edge]);
   useLayoutEffect(() => {
     const item = record.current!;
     item.open = open;
     if (open) setRetained(true);
-    if (open || retained) {
+    if (open || !item.node.hidden) {
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
         item.node.dataset.animating = 'true';
       schedule(item);
@@ -313,8 +314,8 @@ export function WorkspaceDrawer({
     delete item.node.dataset.animating;
     item.node.style.removeProperty('--drawer-full-size');
     window.dispatchEvent(new Event('beings:drawer-motion'));
-    context.onExited?.();
-  }, [open, retained, context.onExited]);
+    onExited?.();
+  }, [open, retained, onExited]);
   return (
     <Element
       {...props}

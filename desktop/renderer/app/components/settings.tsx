@@ -2,7 +2,7 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { Icon } from '../../shared/icons/icon';
 import { AnimatePresence } from 'motion/react';
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CollapsibleMotion } from '../../shared/components/animate-ui/collapsible-motion';
 import { PermissionPicker } from '../../shared/components/permission-picker';
 import type { AppModel } from "../models/app";
@@ -63,7 +63,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const afterClose = useRef<(() => void) | undefined>(undefined);
   const pluginBusy = useSyncExternalStore(dshRuntime.subscribe, () => Boolean(dshRuntime.settingsHost && dshRuntime.settingsBusy));
   const busy = pluginBusy || app.saving || modelBusy || leaving || (route === "town" && app.town.authBusy && !app.town.autoPairId);
-  const leave = async (close = false, discard = false) => {
+  const leave = useCallback(async (close = false, discard = false) => {
     if (busy) return false;
     if (close && app.hasConnectionDraft && !discard) { setConfirmClose(true); return false; }
     setConfirmClose(false);
@@ -76,11 +76,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     if (close) app.closeClientSettings();
     else app.returnToClientSettings();
     return true;
-  };
+  }, [app, busy, route]);
   useEffect(() => {
     dshRuntime.closeSettings = open ? () => leave(true) : undefined;
     return () => { dshRuntime.closeSettings = undefined; };
-  }, [app, open, busy, route]);
+  }, [leave, open]);
   const [downloadDirectory,setDownloadDirectory]=useState("");
   const [downloadError,setDownloadError]=useState("");
   const [choosingDownload,setChoosingDownload]=useState(false);

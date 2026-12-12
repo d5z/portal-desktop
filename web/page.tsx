@@ -1,5 +1,5 @@
 import { EmptyResults } from '../desktop/renderer/shared/components/empty-results';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { installWebViewport } from "./viewport";
 import { Town } from "../desktop/renderer/town/page";
 import { TownModel } from '../desktop/renderer/town/models/town';
@@ -24,7 +24,7 @@ import {
 } from "./scenes";
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
-import { isChatSceneActivityMap } from '../desktop/shared/types';
+import { isChatSceneActivityMap } from '../desktop/shared/chat-activity';
 import {
   tabs,
   primaryTab,
@@ -279,108 +279,108 @@ export function WebApp({ installation }: { installation: InstallController }) {
     const timer = setTimeout(() => setToast(""), 4500);
     return () => clearTimeout(timer);
   }, [toast]);
-  useEffect(() => {
-    const receive = (event: MessageEvent) => {
-      if (
-        event.origin !== location.origin ||
-        event.source !== frame.current?.contentWindow ||
-        !event.data ||
-        typeof event.data !== "object"
-      )
-        return;
-      const data = event.data;
-      if (
-        data.type === "beings:chat-refreshed" &&
-        data.revision === revisionRef.current &&
-        data.id === refreshRef.current
-      ) {
-        setRefreshId("");
-        if (data.ok === false) notify("刷新失败，请检查连接后重试。");
+  const receive = useEffectEvent((event: MessageEvent) => {
+    if (
+      event.origin !== location.origin ||
+      event.source !== frame.current?.contentWindow ||
+      !event.data ||
+      typeof event.data !== "object"
+    )
+      return;
+    const data = event.data;
+    if (
+      data.type === "beings:chat-refreshed" &&
+      data.revision === revisionRef.current &&
+      data.id === refreshRef.current
+    ) {
+      setRefreshId("");
+      if (data.ok === false) notify("刷新失败，请检查连接后重试。");
+    }
+    if (
+      data.type === "beings:session-selected" &&
+      data.revision === revisionRef.current &&
+      data.sceneId === sceneRef.current?.active
+    )
+      setSceneSwitching(false);
+    if ((data.type === "beings:scene-activity" || data.type === "beings:scene-history-status") && data.revision === revisionRef.current &&
+        sceneStatuses.current && sceneRef.current && isChatSceneActivityMap(data.activity)) {
+      const statuses = sceneStatuses.current;
+      if (data.type === "beings:scene-activity") statuses.observe(data.activity);
+      else statuses.recover(data.activity);
+      setSceneActivity(statuses.current);
+    }
+    if (
+      data.type === "beings:chat-panel" &&
+      data.revision === revisionRef.current &&
+      (data.panel === null ||
+        ["model", "being", "privacy"].includes(data.panel))
+    )
+      setChatPanel(data.panel);
+    if (data.type === "beings:scene-tasks-request") {
+      if (sceneRef.current) {
+        selectScene(sceneRef.current);
+        const sceneIds = sceneStatuses.current?.unobservedSceneIds(sceneRef.current.scenes);
+        if (sceneIds?.length) post({ type: 'beings:scene-history-status-request', sceneIds, revision: revisionRef.current });
       }
-      if (
-        data.type === "beings:session-selected" &&
-        data.revision === revisionRef.current &&
-        data.sceneId === sceneRef.current?.active
-      )
-        setSceneSwitching(false);
-      if ((data.type === "beings:scene-activity" || data.type === "beings:scene-history-status") && data.revision === revisionRef.current &&
-          sceneStatuses.current && sceneRef.current && isChatSceneActivityMap(data.activity)) {
-        const statuses = sceneStatuses.current;
-        if (data.type === "beings:scene-activity") statuses.observe(data.activity);
-        else statuses.recover(data.activity);
-        setSceneActivity(statuses.current);
-      }
-      if (
-        data.type === "beings:chat-panel" &&
-        data.revision === revisionRef.current &&
-        (data.panel === null ||
-          ["model", "being", "privacy"].includes(data.panel))
-      )
-        setChatPanel(data.panel);
-      if (data.type === "beings:scene-tasks-request") {
-        if (sceneRef.current) {
-          selectScene(sceneRef.current);
-          const sceneIds = sceneStatuses.current?.unobservedSceneIds(sceneRef.current.scenes);
-          if (sceneIds?.length) post({ type: 'beings:scene-history-status-request', sceneIds, revision: revisionRef.current });
-        }
-        post({ type: "beings:appearance", theme: appearanceRef.current.theme });
-        post({
-          type: "beings:reading",
-          size: appearanceRef.current.readingSize,
-        });
-      }
-      if (data.type === "beings:open-place" && typeof data.view === "string")
-        navigate(data.view, typeof data.id === "string" ? data.id : undefined);
-      if (
-        data.type === "beings:connection" &&
-        [
-          "online",
-          "connecting",
-          "reconnecting",
-          "degraded",
-          "offline",
-        ].includes(data.state)
-      )
-        setStatus(data.state);
-      if (data.type === "beings:open-settings") navigate("settings");
-      if (data.type === "beings:chat-search") {
-        setSearchOpen(true);
+      post({ type: "beings:appearance", theme: appearanceRef.current.theme });
+      post({
+        type: "beings:reading",
+        size: appearanceRef.current.readingSize,
+      });
+    }
+    if (data.type === "beings:open-place" && typeof data.view === "string")
+      navigate(data.view, typeof data.id === "string" ? data.id : undefined);
+    if (
+      data.type === "beings:connection" &&
+      [
+        "online",
+        "connecting",
+        "reconnecting",
+        "degraded",
+        "offline",
+      ].includes(data.state)
+    )
+      setStatus(data.state);
+    if (data.type === "beings:open-settings") navigate("settings");
+    if (data.type === "beings:chat-search") {
+      setSearchOpen(true);
 
-      }
-      if (
-        data.type === "beings:search-index" && data.query === search && data.revision === revisionRef.current &&
-        Array.isArray(data.entries) &&
-        data.entries.length <= 2000 &&
-        data.entries.every(
-          (entry: { id?: unknown; text?: unknown; sceneId?: unknown }) =>
-            typeof entry?.id === "string" &&
-            /^history-\d+$/.test(entry.id) && typeof entry.sceneId === "string" && entry.sceneId.length <= 256 &&
-            typeof entry.text === "string" &&
-            entry.text.length <= 1100,
-        )
+    }
+    if (
+      data.type === "beings:search-index" && data.query === search && data.revision === revisionRef.current &&
+      Array.isArray(data.entries) &&
+      data.entries.length <= 2000 &&
+      data.entries.every(
+        (entry: { id?: unknown; text?: unknown; sceneId?: unknown }) =>
+          typeof entry?.id === "string" &&
+          /^history-\d+$/.test(entry.id) && typeof entry.sceneId === "string" && entry.sceneId.length <= 256 &&
+          typeof entry.text === "string" &&
+          entry.text.length <= 1100,
       )
-        setEntries(data.entries);
-      if (data.type === "beings:scene-draft-result" && !resources.town.receiveContactDraft(data))
-        notify(
-          data.ok ? "引用已放入对话草稿" : "对话中已有草稿，请先处理后再引用",
-        );
-      if (
-        data.type === "beings:scene-select" &&
-        typeof data.text === "string" &&
-        data.text.length <= 12000
-      )
-        post({
-          type: "beings:scene-draft",
-          id: crypto.randomUUID(),
-          text: `一起看看这段对话。\n以下是引用内容：\n${data.text}`,
-          expiresAt: Date.now() + 2500,
-        });
-      if (data.type === "beings:scene-capture")
-        post({ type: "beings:scene-captured", id: data.id });
-    };
+    )
+      setEntries(data.entries);
+    if (data.type === "beings:scene-draft-result" && !resources.town.receiveContactDraft(data))
+      notify(
+        data.ok ? "引用已放入对话草稿" : "对话中已有草稿，请先处理后再引用",
+      );
+    if (
+      data.type === "beings:scene-select" &&
+      typeof data.text === "string" &&
+      data.text.length <= 12000
+    )
+      post({
+        type: "beings:scene-draft",
+        id: crypto.randomUUID(),
+        text: `一起看看这段对话。\n以下是引用内容：\n${data.text}`,
+        expiresAt: Date.now() + 2500,
+      });
+    if (data.type === "beings:scene-capture")
+      post({ type: "beings:scene-captured", id: data.id });
+  });
+  useEffect(() => {
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [search]);
+  }, []);
   const title = places.find(([key]) => key === route.view)?.[1] || "对话";
   const activeTab = primaryTab(route.view);
   const home = tabs.some((tab) => tab.view === route.view);

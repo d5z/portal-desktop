@@ -1,3 +1,4 @@
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { dropdownMenuPopover } from './animate-ui/dropdown-menu-motion';
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,13 +22,13 @@ export function ChatActionMenu({ label, className = '', children }: {
     if (popup.current) popup.current.dataset.dialogHandoff = '';
     dismissToTrigger();
   };
-  function dismiss(event: Pick<KeyboardEvent, 'key' | 'preventDefault' | 'stopPropagation'>) {
+  const dismiss = useMemoizedFn((event: Pick<KeyboardEvent, 'key' | 'preventDefault' | 'stopPropagation'>) => {
     if (event.key !== 'Escape' || !popup.current?.matches(':popover-open')) return false;
     event.preventDefault();
     event.stopPropagation();
     dismissToTrigger();
     return true;
-  }
+  });
   useDismissAttachmentMenu(open, [trigger, popup], close);
   const place = () => {
     const button = trigger.current!, menu = popup.current!;
@@ -58,7 +59,7 @@ export function ChatActionMenu({ label, className = '', children }: {
       window.removeEventListener('resize', place);
       document.removeEventListener('scroll', place, true);
     };
-  }, [open]);
+  }, [open, dismiss]);
   return <>
     <button ref={trigger} type="button" className={`attachment-menu-trigger ${className}`} aria-label={label}
       aria-haspopup="menu" aria-expanded={open} aria-controls={id} popoverTarget={id} onKeyDown={dismiss} onClick={event => {

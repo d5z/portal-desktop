@@ -1,11 +1,15 @@
 import { SettingsField, SettingsItem } from "../../shared/components/settings-surface";
-import { cloneElement, useId, useEffect, useState, useSyncExternalStore } from 'react';
+import { cloneElement, useId, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { dshRuntime } from './runtime';
 /** Schema-driven fallback for plugins that do not register their own configuration page. */
 export function DshConfigForm({ view, onState }: { view: any; onState: (state: { dirty: boolean; busy: boolean }) => void }) {
   const formId = useId();
   const form = dshRuntime.configForm(view.ns);
-  const snapshot: any = useSyncExternalStore(form.subscribe.bind(form), form.getSnapshot.bind(form));
+  const store = useMemo(() => ({
+    subscribe: form.subscribe.bind(form),
+    getSnapshot: form.getSnapshot.bind(form),
+  }), [form]);
+  const snapshot: any = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [edits, setEdits] = useState<Record<string, { op: string; path: string[]; value?: unknown }>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [jsonDrafts, setJsonDrafts] = useState<Record<string, string>>({});

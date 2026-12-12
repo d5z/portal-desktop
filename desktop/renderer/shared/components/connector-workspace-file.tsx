@@ -1,5 +1,6 @@
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { formatBytes } from '../lib/format-bytes';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { connectorContextChanged, type ConnectorContext, type ConnectorImport, type ConnectorImportReceipt, type ConnectorResources } from '../../../shared/connector-resources';
 import { HomeFileAction } from './being-files';
 
@@ -20,7 +21,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
   const revision = useRef(0), mutating = useRef(false), disposed = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const root = `/v1/me/connector-imports/${encodeURIComponent(initial.import_id)}`;
-  const update = async () => {
+  const update = useMemoizedFn(async () => {
     if (!resources || disposed.current || mutating.current || document.hidden) return;
     const request = ++revision.current;
     clearTimeout(timer.current);
@@ -48,25 +49,26 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
       if (request !== revision.current) return;
       setConfirmed(false); setError(e instanceof Error ? e.message : '无法查询保存状态');
     }
-  };
+  });
+  const resetValue = useEffectEvent(() => setValue(initial.state ? initial : undefined));
   useEffect(() => {
     disposed.current = false;
     const refresh = () => { void update(); };
     const invalidate = () => {
-      revision.current++;
+      revision.current += 1;
       context.current = undefined;
-      setConfirmed(false); setConnected(false); setValue(initial.state ? initial : undefined); setError('');
+      setConfirmed(false); setConnected(false); resetValue(); setError('');
       refresh();
     };
     refresh();
     window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
     window.addEventListener(connectorContextChanged, invalidate);
     return () => {
-      disposed.current = true; revision.current++; clearTimeout(timer.current);
+      disposed.current = true; revision.current += 1; clearTimeout(timer.current);
       window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener(connectorContextChanged, invalidate);
     };
-  }, [resources, initial.import_id]);
+  }, [resources, initial.import_id, update]);
   const mutate = async (remove: boolean) => {
     const current = context.current;
     if (!resources || !current || mutating.current) return;

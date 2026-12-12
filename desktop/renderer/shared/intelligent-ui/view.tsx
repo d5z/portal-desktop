@@ -3,7 +3,7 @@ import { Icon } from '../icons/icon';
 import { useUIToast } from './feedback';
 import { CodeClipboard } from '../components/clipboard';
 import type { AppSelections } from './surfaces';
-import { memo, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { applyUIChanges, evaluate, reconcileState, reconcileUpdatedState, type UIDocument, type UINode, type Value } from './runtime';
 import { UIStream } from './stream';
 import { loadUIState, rememberUIState, saveUIState } from './storage';
@@ -181,7 +181,8 @@ export function UIRuntime({ doc, storageKey, onContinue, onEdit, onSnapshot, sub
     visit(doc.body);
     return `界面「${doc.title}」的当前选择：\n${Object.entries(next).map(([k, v]) => `${labels.get(k) || k}: ${displayValue(v)}`).join('\n')}`;
   };
-  useEffect(() => { onSnapshot?.(summary(values), values, currentApps()); }, [values, doc]);
+  const publish = useEffectEvent(() => onSnapshot?.(summary(values), values, currentApps()));
+  useEffect(() => { publish(); }, [values, doc]);
   const update = (key: string, value: Value) => {
     touched.current.add(key);
     const next = { ...reconcileState(doc, latest.current), [key]: value };

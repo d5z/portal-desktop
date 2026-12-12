@@ -40,17 +40,17 @@ try {
   page.setDefaultTimeout(10000);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/loom.html?scene_id=desktop-fixture`);
-  const input = page.getByRole('textbox', { name: 'message input' });
+  const input = page.getByRole('textbox', { name: '消息输入框', exact: true });
   await input.fill('保留我的草稿');
   await page.getByRole('button', { name: '添加附件和工具' }).click();
   await page.waitForFunction(() => {
     const menu=document.querySelector('.composer-add-menu'), r=menu?.getBoundingClientRect();
     return menu?.style.top && r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth;
   }).catch(async error=>{console.error(await page.locator('.composer-add-menu').evaluate(el=>({html:el.outerHTML,bounds:el.getBoundingClientRect().toJSON()})));throw error;});
-  assert.equal(await page.getByRole('menuitem', {name:'交互示例',exact:true}).count(), 0);
+  assert.equal(await page.getByRole('menuitem', {name:'查看交互示例',exact:true}).count(), 0);
   await page.keyboard.press('Escape');
   await input.fill('/智能');
-  await page.getByRole('option', {name:'交互示例',exact:true}).click();
+  await page.getByRole('option', {name:'查看交互示例',exact:true}).click();
   await page.getByRole('complementary', {name:'智能 UI 交互示例'}).waitFor();
   const chatBounds = await page.locator('#app').boundingBox(), panelBounds = await page.locator('[data-slot="ui-examples-panel"]').boundingBox();
   assert.ok(panelBounds.x >= chatBounds.x + chatBounds.width - 1, 'Examples occupy a separate panel to the right');
@@ -59,20 +59,20 @@ try {
   assert.equal(sends.length, 0);
 
   await page.getByLabel('选择交互示例').selectOption('simulation');
-  await page.locator('.iui-app svg').waitFor();
+  await page.locator('.iui-diagram-stage svg').waitFor();
   assert.equal(await page.getByText('正在准备交互体验…', {exact:true}).count(), 0);
   await page.getByRole('button', {name:'暂停',exact:true}).click();
   await page.getByRole('button', {name:'播放',exact:true}).click();
   await page.getByRole('button', {name:'重新启动',exact:true}).click();
-  await page.locator('.iui-app svg').waitFor();
+  await page.locator('.iui-diagram-stage svg').waitFor();
 
   await page.getByRole('button', { name: '关闭交互示例' }).click();
   await input.fill('/ui');
   const picker = page.getByRole('listbox', {name:'斜杠功能'});
-  await picker.getByRole('option', {name:'交互示例',exact:true}).waitFor();
-  assert.equal(await picker.getByRole('option', {name:'交互示例',exact:true}).count(), 1);
+  await picker.getByRole('option', {name:'查看交互示例',exact:true}).waitFor();
+  assert.equal(await picker.getByRole('option', {name:'查看交互示例',exact:true}).count(), 1);
   await input.press('ArrowDown');
-  assert.equal(await picker.getByRole('option', {selected:true}).getAttribute('aria-label'), '交互示例');
+  assert.equal(await picker.getByRole('option', {selected:true}).getAttribute('aria-label'), '查看交互示例');
   await input.press('Enter');
   await page.getByRole('complementary', {name:'智能 UI 交互示例'}).waitFor();
   assert.equal(await input.textContent(), '/ui');
@@ -99,7 +99,7 @@ try {
     for (const width of [1280, 375, 320]) {
       await page.setViewportSize({ width, height: 800 });
       for (const draft of ['', '给我一个实时预算', '第一行\n第二行\n较长的多行输入内容']) {
-        await page.getByRole('textbox', { name: 'message input' }).fill(draft);
+        await input.fill(draft);
         const boxes = await page.evaluate(() => ['button[aria-label="添加附件和工具"]', '#input', '#send-btn'].map(selector => {
           const r = document.querySelector(selector).getBoundingClientRect();
           return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
@@ -116,14 +116,18 @@ try {
     await webStyle?.evaluate(el => el.remove());
   }
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.getByRole('textbox', { name: 'message input' }).fill('给我一个实时预算');
+  await input.fill('给我一个实时预算');
   await page.screenshot({ path: 'test-results/intelligent-ui-composer-fixed.png' });
   await page.getByRole('button', {name:'添加附件和工具'}).click();
   await page.getByRole('menuitem', {name:/智能 UI/}).click();
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await page.getByRole('slider', { name: '人数' }).waitFor();
   assert.ok(sends[0].message.includes('[客户端 Intelligent UI Beta 上下文]'));
-  assert.equal(await page.locator('.message.user .content').last().textContent(), '智能 UI 给我一个实时预算');
+  const sent = page.locator('.message.user .content').last();
+  const command = sent.locator('[data-command="ui"]');
+  assert.equal((await command.innerText()).trim(), '智能 UI');
+  assert.ok(await command.evaluate(node => parseFloat(getComputedStyle(node).marginInlineEnd) > 0));
+  assert.match((await sent.innerText()).trim(), /^智能 UI\s*给我一个实时预算$/);
   assert.ok(sends[0].message.startsWith('/ui 给我一个实时预算'));
   await page.getByRole('slider', { name: '人数' }).fill('10');
   event('content_block_delta', { delta: { text: source.slice(split + 1) + '\n```' } });

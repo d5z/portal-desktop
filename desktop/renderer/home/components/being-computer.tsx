@@ -2,7 +2,7 @@ import { AnimatePresence } from 'motion/react';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
 import { WorkspaceDrawer } from "../../shared/components/workspace-drawer";
 import { Icon } from '../../shared/icons/icon';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SplitChatToggle } from '../../shared/components/split-chat-toggle';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
@@ -91,10 +91,11 @@ export function BeingComputer({ name, api, active, context, browserHost, availab
     void poll();
     return () => { cancelled = true; clearTimeout(timer); };
   }, [api, active, context, viewing, showPanel, state.pending]);
+  const openBrowser = useEffectEvent(() => run('open'));
   useEffect(() => {
     if (!active || !autoOpen.current || busy || state.pending || !state.browserReady || state.computer?.status !== 'running') return;
     autoOpen.current = false;
-    void run('open');
+    void openBrowser();
   }, [active, busy, state.pending, state.browserReady, state.computer?.status]);
   useLayoutEffect(() => {
     if (!api) return;

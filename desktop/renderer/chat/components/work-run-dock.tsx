@@ -70,16 +70,17 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
     independent.every(row => row.signal === 'finished');
   const hidden = finished || closedEntries.has('1') || entryIds.every(id => closedEntries.has(id));
   const run = task?.stage === 'in_progress' ? task.execution?.runId : undefined;
+  const taskId = task?.id, planTitle = record?.title;
   const previousRun = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (!run || previousRun.current === run) return;
     previousRun.current = run;
-    if (hidden || !task || !dock.current) return;
+    if (hidden || !taskId || !dock.current) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const dest = dock.current.getBoundingClientRect();
-    const links = document.querySelectorAll('#messages .message.being [data-work-task="' + CSS.escape(task.id) + '"]');
-    const confirmation = record && Array.from(document.querySelectorAll<HTMLElement>('#messages [data-work-confirmation]')).reverse()
-      .find(el => el.dataset.workPlanTitle === record.title);
+    const links = document.querySelectorAll('#messages .message.being [data-work-task="' + CSS.escape(taskId) + '"]');
+    const confirmation = planTitle && Array.from(document.querySelectorAll<HTMLElement>('#messages [data-work-confirmation]')).reverse()
+      .find(el => el.dataset.workPlanTitle === planTitle);
     const anchors = Array.from(links).reverse();
     if (confirmation) anchors.push(confirmation);
     const request = messageId && document.querySelector('#messages [data-message-id="' + CSS.escape(messageId) + '"] .message-bubble-body');
@@ -92,7 +93,7 @@ export function WorkRunDock({ contextId, messageId, stepIds, record, cardKey, pr
       opacity: [0.45, 1],
     }, { duration: origin ? 0.38 : 0.16, ease: [0.2, 0.8, 0.2, 1] });
     return () => animation.cancel();
-  }, [hidden, task?.id, run, record?.title]);
+  }, [hidden, taskId, run, planTitle, messageId]);
   useLayoutEffect(() => { if (hidden) setExpanded(false); }, [hidden]);
   if (hidden) return null;
 

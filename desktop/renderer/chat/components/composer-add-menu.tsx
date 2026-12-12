@@ -2,7 +2,7 @@ import { dropdownMenuPopover } from '../../shared/components/animate-ui/dropdown
 import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 import { clearMenuGlide, menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { composerCommands, insertComposerCommand, type ComposerCommandId } from '../models/composer-commands';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import type { ChatState } from '../models/chat';
@@ -17,7 +17,7 @@ export function ComposerAddMenu({ state, onUpload, onSelect, floating, onReturnF
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const close = () => { if (menu.current?.matches(':popover-open')) menu.current.hidePopover(); };
-  const position = () => {
+  const position = useCallback(() => {
     const element = menu.current!, anchor = trigger.current!.getBoundingClientRect(), composer = trigger.current!.closest('#input-area')?.getBoundingClientRect();
     const view = element.ownerDocument.defaultView!;
     const above = floating
@@ -37,7 +37,7 @@ export function ComposerAddMenu({ state, onUpload, onSelect, floating, onReturnF
     element.style.top = `${top}px`;
     if (floating && top >= 0 && top + element.offsetHeight <= view.innerHeight) element.dataset.floatingReady = '';
     element.style.transformOrigin = `${anchor.left + anchor.width / 2 - left}px ${above ? 'bottom' : 'top'}`;
-  };
+  }, [floating]);
   const toggle = () => {
     const element = menu.current!;
     if (element.matches(':popover-open')) { close(); return; }
@@ -55,7 +55,7 @@ export function ComposerAddMenu({ state, onUpload, onSelect, floating, onReturnF
     const onResize = view === window ? close : position;
     view.addEventListener('resize', onResize); view.addEventListener('blur', close);
     return () => { observer.disconnect(); view.removeEventListener('resize', onResize); view.removeEventListener('blur', close); };
-  }, [open, floating]);
+  }, [open, position]);
   return <div className="composer-add">
     <ChatActionTooltip content={state.intelligentUIForMessage ? '添加附件和工具 · 本条已开启智能 UI' : '添加附件和工具'} disabled={open}>
       <button ref={trigger} type="button" className="btn-icon composer-add-trigger" aria-label="添加附件和工具"

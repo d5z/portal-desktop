@@ -1,6 +1,5 @@
 import type { ChatSceneActivity } from './chat-activity';
 import type { SubagentConfig, SubagentSetup, SubagentStatus, SceneTaskSnapshot, SubagentTaskDetail } from './subagent';
-export { isChatSceneActivityMap } from './chat-activity';
 import type { TownQuery, TownResult } from '../../plugins/sdk';
 export type { TownKind, TownQuery, TownResult } from '../../plugins/sdk';
 export interface UpdateState {

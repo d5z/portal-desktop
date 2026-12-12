@@ -18,7 +18,7 @@ import { localFileReference, rasterPreviewExtension } from '../../../shared/loca
 import { IntelligentUI } from "../intelligent-ui/view";
 import hljs from "highlight.js/lib/common";
 import type { Emitter } from "highlight.js";
-import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
 import { detectStructuredText, formatJSON, hasStructuredTextSuffix } from '../lib/structured-text';
 import { marked, type Token, type Tokens } from "marked";
 import {
@@ -276,21 +276,34 @@ const MarkdownBody = memo(function MarkdownBody({
     lexer.tokens.links = { ...references };
     return lexer.lex(source);
   }, [chat, references]);
-  const parser = useMemo(() => new StreamingMarkdown(lex), [lex, streaming]);
+  const parser = useMemo(() => streaming ? new StreamingMarkdown(lex) : null, [lex, streaming]);
   const tokens = useMemo(() => {
     const language = richCode && detectStructuredText(content);
     if (language) return [{ type: 'code', raw: content, text: content, lang: language } as Tokens.Code];
-    if (streaming) return parser.update(content);
+    if (parser) return parser.update(content);
     return lex(content);
-  }, [content, richCode, streaming, parser, lex]);
-  // Frozen token identities retain their React elements. Include the rendering
-  // vocabulary and streaming state so final code highlighting and action changes
-  // always invalidate the cache. Weak keys release superseded tail tokens.
-  const blockCache = useMemo(() => new WeakMap<Token, { before: string; after: PlaceView[]; node: ReactNode }>(),
-    [onPlace, renderText, renderLocalImage, leadingContent, chat, message, richCode, previewMarkdownCode, intelligentUI, streaming, previewLocalFile]);
+  }, [content, richCode, parser, lex]);
+  const messageLayout = chat && (withinFileReceipt || message);
+  // Reuse frozen blocks across streaming updates only while their rendering options match.
+  const options = useMemo(() => ({
+    onPlace, renderText, renderLocalImage, leadingContent, chat, messageLayout, richCode,
+    previewMarkdownCode, intelligentUI, streaming, previewLocalFile: Boolean(previewLocalFile),
+    blockCache: new WeakMap<Token, CachedBlock>(),
+  }), [onPlace, renderText, renderLocalImage, leadingContent, chat, messageLayout, richCode,
+    previewMarkdownCode, intelligentUI, streaming, previewLocalFile]);
+  return renderMarkdown(tokens, className, captionSlot, options);
+});
+
+type CachedBlock = { before: string; after: PlaceView[]; node: ReactNode };
+
+function renderMarkdown(tokens: Token[], className: string, captionSlot: ContextType<typeof MessageCaptionSlot>, {
+  onPlace, renderText, renderLocalImage, leadingContent, chat, messageLayout, richCode,
+  previewMarkdownCode, intelligentUI, streaming, previewLocalFile, blockCache,
+}: Omit<MarkdownProps, 'content'> & {
+  messageLayout: boolean; streaming: boolean; previewLocalFile: boolean; blockCache: WeakMap<Token, CachedBlock>;
+}) {
   const linked = new Set<PlaceView>();
   const firstContentToken = tokens.find(token => token.type !== 'space');
-  const messageLayout = chat && (withinFileReceipt || message);
   const captionToken = captionSlot && messageLayout && (captionSlot.mixedMedia || tokens.some(imageParagraph))
     ? tokens.filter(token => token.type !== 'space' && token.type !== 'def' && token.type !== 'hr' && !imageParagraph(token)).at(-1)
     : undefined;
@@ -628,7 +641,7 @@ const MarkdownBody = memo(function MarkdownBody({
     });
   }
   return <div className={className}>{leadingContent && firstContentToken?.type !== 'paragraph' && <p>{leadingContent}</p>}{render(tokens, true, true)}</div>;
-});
+}
 
 export function isImageOnlyMarkdown(content: string) {
   if (!content.includes('![')) return false;

@@ -1,7 +1,7 @@
 import { ChatMessageMarkdown } from '../shared/components/markdown';
 import { EmptyResults } from '../shared/components/empty-results';
 import { dispatchShortcuts, isContextMenuShortcut, shortcutAria, shortcutKeys, shortcuts, useKeyboard, useShortcutBindings } from '../shared/shortcuts';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { AppModel } from '../app/models/app';
 import { isActiveTaskStatus, type SceneTask } from '../../shared/subagent';
 import type { WorkProject } from '../../shared/work/types';
@@ -591,10 +591,11 @@ export function Work({ app }: { app: AppModel }) {
     const anchor = historyAnchor.current;
     if (el && anchor) { el.scrollTop = anchor.top + el.scrollHeight - anchor.height; historyAnchor.current = undefined; }
   }, [historyStart]);
-  useLayoutEffect(() => {
+  const restoreConversation = useEffectEvent(() => {
     followBottom.current = !work.viewScroll.has(viewKey + ':conversation');
     if (!work.resultTurnId) composerRef.current?.focus();
-  }, [conversationKey]);
+  });
+  useLayoutEffect(() => { restoreConversation(); }, [conversationKey]);
   useLayoutEffect(() => {
     if (resultIndex >= 0 && focusedResult.current !== work.resultTurnId && !work.viewScroll.has(viewKey + ':conversation')) {
       const turn = scrollRef.current?.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(work.resultTurnId)}"]`);
@@ -608,7 +609,7 @@ export function Work({ app }: { app: AppModel }) {
     }
     if (!work.resultTurnId) focusedResult.current = '';
     if (followBottom.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [conversationKey, resultIndex, work.resultTurnId, work.details, work.sending]);
+  }, [conversationKey, viewKey, work.viewScroll, resultIndex, work.resultTurnId, work.details, work.sending]);
   const draft = work.creating ? work.newDraft : selected ? work.drafts[selected.id] || '' : '';
   const draftAttachments = work.draftAttachments;
   const addAttachments = (files: FileList) => {

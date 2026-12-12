@@ -6,16 +6,17 @@ function PdfPage({pdf,page}:{pdf:PDFDocumentProxy;page:number}) {
   const [visible,setVisible]=useState(false),[ratio,setRatio]=useState(.707),[error,setError]=useState('');
   useEffect(()=>{const observer=new IntersectionObserver(entries=>setVisible(entries[0].isIntersecting),{root:host.current?.closest('.pdf-pages'),rootMargin:'600px'});if(host.current)observer.observe(host.current);return()=>observer.disconnect();},[]);
   useEffect(()=>{
-    if(!visible)return;
+    const target=canvas.current;
+    if(!visible||!target)return;
     let disposed=false,render:ReturnType<Awaited<ReturnType<PDFDocumentProxy['getPage']>>['render']>|undefined;
     void pdf.getPage(page).then(p=>{
-      if(disposed||!canvas.current)return;
+      if(disposed)return;
       const native=p.getViewport({scale:1});setRatio(native.width/native.height);
-      const viewport=p.getViewport({scale:Math.min(3,1500/native.width)}),target=canvas.current;
+      const viewport=p.getViewport({scale:Math.min(3,1500/native.width)});
       target.width=viewport.width;target.height=viewport.height;
       render=p.render({canvas:target,viewport});return render.promise;
     }).catch(()=>{if(!disposed)setError('此页无法显示，请打开原文件查看。');});
-    return()=>{disposed=true;render?.cancel();if(canvas.current){canvas.current.width=0;canvas.current.height=0;}};
+    return()=>{disposed=true;render?.cancel();target.width=0;target.height=0;};
   },[pdf,page,visible]);
   return <div ref={host} className="pdf-page" style={{aspectRatio:ratio}}>{error?<p role="alert">{error}</p>:<canvas ref={canvas} aria-label={`PDF 第 ${page} 页`}/>}</div>;
 }

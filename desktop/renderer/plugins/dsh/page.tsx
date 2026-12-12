@@ -1,3 +1,4 @@
+import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { SmallMenuDetails } from '../../shared/components/small-menu-details';
 import { WorkspaceDrawer, DrawerPresence } from "../../shared/components/workspace-drawer";
@@ -90,10 +91,10 @@ function DshPluginContent({ degraded = false }: { degraded?: boolean }) {
   const [formState, setFormState] = useState({ dirty: false, busy: false });
   const [formRevision, setFormRevision] = useState(0);
   const [leave, setLeave] = useState<(() => void) | null>(null);
-  const requestLeave = (action: () => void) => {
+  const requestLeave = useMemoizedFn((action: () => void) => {
     if (busy || formState.busy) return;
     if (formState.dirty) setLeave(() => action); else action();
-  };
+  });
   const close = () => requestLeave(async () => {
     if (runtime.closeSettings && !await runtime.closeSettings()) return;
     runtime.closeManager();
@@ -108,7 +109,7 @@ function DshPluginContent({ degraded = false }: { degraded?: boolean }) {
     runtime.settingsBusy = busy || formState.busy;
     runtime.changed();
     return () => { runtime.requestSettingsLeave = undefined; };
-  }, [busy, formState.dirty, formState.busy]);
+  }, [runtime, requestLeave, busy, formState.busy]);
   useManagerFocus(runtime.managerOpen && !runtime.managerHost && !runtime.settingsNavigate, close);
   const api = window.beings?.dshPlugins;
   const canActivate = runtime.phase === 'ready' && !!api;

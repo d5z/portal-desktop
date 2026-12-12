@@ -12,7 +12,7 @@ const bundle = await build({
       import { Topbar } from './desktop/renderer/app/components/topbar';
       const listeners = new Set(); let version = 0;
       const model = {
-        startup: 'loading',
+        startup: 'loading', updates: { checking: false }, hasToken: true, beingDisplayName: 'fixture',
         subscribe: callback => { listeners.add(callback); return () => listeners.delete(callback); }, getVersion: () => version,
         snapshot: { settings: { hasToken: true, being: 'fixture', portalName: '工作室 Mac Portal' }, portal: { phase: 'connected', message: 'ready', logs: [] } },
         town: { subscribe: () => () => {}, getVersion: () => 0, live: { display: 'Fixture Town' }, displayName: 'Fixture Town' },

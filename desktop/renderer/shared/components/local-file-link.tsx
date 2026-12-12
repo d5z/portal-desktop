@@ -21,12 +21,11 @@ export function LocalFileLink({ path: reference, children, card = false, listCar
   const opening = useRef<{path:string}|null>(null);
   useEffect(() => {
     if (!preview) return;
-    let active = true;
     const verify = () => {
       // A passive focus/ready check must not invalidate an explicit pending click.
       if(opening.current?.path===path)return;
       const ticket=++version.current;
-      void checkLocalFile(path).then(ready => { if (active && ticket===version.current) setAvailability({ path, ready }); });
+      void checkLocalFile(path).then(ready => { if (ticket===version.current) setAvailability({ path, ready }); });
     };
     const invalidate = (event:MessageEvent) => {
       if(event.source===window.parent && event.data?.type==='beings:local-files-ready' && event.data.revision===new URLSearchParams(location.search).get('revision')){verify();return;}
@@ -36,7 +35,7 @@ export function LocalFileLink({ path: reference, children, card = false, listCar
     verify();
     window.addEventListener('focus', verify);
     window.addEventListener('message', invalidate);
-    return () => { active = false; version.current++;window.removeEventListener('focus', verify);window.removeEventListener('message', invalidate); };
+    return () => { version.current += 1; window.removeEventListener('focus', verify);window.removeEventListener('message', invalidate); };
   }, [path, preview, check]);
   const name = path.split(/[\\/]/).pop() || path;
   const reason = !inlineCode && preview && availability.path === path && availability.ready !== null && availability.ready !== true ? localFileUnavailableMessage(availability.ready) : '';

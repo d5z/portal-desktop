@@ -60,7 +60,7 @@ export function ChatComposer({ state, onKeyDown, onExamples, queueEdit, loadWork
   useLayoutEffect(() => {
     if (focusAfterSelection.current) props.textareaRef.current?.focus();
     focusAfterSelection.current = false;
-  }, [state.draft]);
+  }, [state.draft, props.textareaRef]);
   useLayoutEffect(() => {
     const element = menu.current;
     if (!open || !element) return;

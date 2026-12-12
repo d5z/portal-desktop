@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import styles from './image-viewer.module.scss';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../icons/icon';
 
@@ -67,15 +67,15 @@ export function ImageViewer({ src, name, onClose, actions, notice, onLoad, onErr
     node.scrollTop += bounds.top + point.y * scale - point.clientY;
     anchor.current = null;
   }, [scale]);
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    event.preventDefault();
+    changeScale(scale * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .003), {x:event.clientX,y:event.clientY});
+  });
   useEffect(() => {
     const node = stage.current!;
-    const wheel = (event: WheelEvent) => {
-      event.preventDefault();
-      changeScale(scale * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .003), {x:event.clientX,y:event.clientY});
-    };
     node.addEventListener('wheel', wheel, {passive:false});
     return () => node.removeEventListener('wheel', wheel);
-  }, [scale, ready, minimum]);
+  }, []);
   return createPortal(<dialog ref={dialog} closedby="any" className={styles.viewer} aria-label={`图片预览：${name}`} onClose={onClose}
     onKeyDown={event => {
       // Portals still bubble through React parents, including expanded intelligent UI.

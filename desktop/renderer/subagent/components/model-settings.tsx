@@ -79,7 +79,7 @@ export function SubagentModelSettings({ app, embedded = false, onBusyChange, onD
     void refreshStatus();
     const unsubscribeTasks = app.api.onSceneTasks?.(() => { void refreshStatus(); });
     const unsubscribePortal = app.api.onPortal?.(() => { void refreshConfig(); void refreshStatus(); });
-    return () => { ++configRevision.current; ++statusRevision.current; unsubscribeTasks?.(); unsubscribePortal?.(); };
+    return () => { configRevision.current += 1; statusRevision.current += 1; unsubscribeTasks?.(); unsubscribePortal?.(); };
   }, [app, refreshConfig, refreshStatus]);
 
   const leaveEditor = useCallback(() => {

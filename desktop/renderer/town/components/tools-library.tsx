@@ -1,5 +1,5 @@
 import { EmptyResults } from '../../shared/components/empty-results';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { TownModel } from '../models/town';
 import { str } from '../models/data';
 import { CatalogDetail, LocalKitDetail, Pagination } from './catalog';
@@ -69,8 +69,9 @@ function ToolCatalog({ town }: { town: TownModel }) {
     (remoteId !== undefined && (town.selectedId !== remoteId ||
       (!town.detailLoading && !town.detailError &&
         (town.detail?.query.kind !== 'kit' || town.detail.query.id !== remoteId))));
+  const selectEntry = useEffectEvent(() => town.selectTool(entry));
   useEffect(() => {
-    if (needsSelection) town.selectTool(entry);
+    if (needsSelection) selectEntry();
   }, [entry?.key, remoteId, needsSelection, town]);
   return <>
     {town.plugins?.error && <p role="alert">{town.plugins.error}</p>}
