@@ -7,7 +7,7 @@ import {WebSocketServer} from 'ws';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {constants} from 'node:fs';
-import {cp,mkdtemp,mkdir,readFile,realpath,writeFile,rm} from 'node:fs/promises';
+import {cp,mkdtemp,mkdir,readFile,readdir,realpath,writeFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -820,10 +820,14 @@ try{
  `;
  const fixtureModule=path.join(root,'gateway-transport.mjs');
  await writeFile(fixtureModule,fixtureTransport);
+ // Exercise the runner installed by this Portal, keeping the Pi CLI at argv[1].
+ const piDir=path.join(root,'state','pi');
+ const runners=(await readdir(piDir)).filter(name=>/^pi_task-[a-f0-9]+\.mjs$/.test(name));
+ assert.equal(runners.length,1,'Portal must install a task runner on disk instead of passing its source on the Windows command line');
+ const runnerUrl=pathToFileURL(path.join(piDir,runners[0])).href;
  const worker=spawn(path.join(sharedRuntime,runtimeManifest.node.path),['--import',
   pathToFileURL(fixtureModule).href,'--input-type=module','-e',
-  (await readFile('heart-portal/portal/src/subagent/pi_request_budget.mjs','utf8'))+'\n'+
-  (await readFile('heart-portal/portal/src/subagent/pi_task.mjs','utf8')),path.join(sharedRuntime,runtimeManifest.pi.path)],
+  `await import(${JSON.stringify(runnerUrl)})`,path.join(sharedRuntime,runtimeManifest.pi.path)],
   {env:{...process.env,PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
  const workerExit=once(worker,'close');
  let workerOutput='',workerError='';
