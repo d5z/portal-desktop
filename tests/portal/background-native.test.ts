@@ -4,7 +4,8 @@ import { windowsExecutable, windowsEnvironment } from '../../desktop/main/platfo
 import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { BackgroundPortal, command, windowsModulePath, windowsPowerShellScript } from '../../desktop/main/portal/background';
+import { BackgroundPortal } from '../../desktop/main/portal/background';
+import { command, windowsModulePath, windowsPowerShellScript } from '../../desktop/main/portal/command';
 import { parseConnection } from '../../desktop/main/chat/connection';
 
 it.skipIf(process.platform !== 'win32').each([false, true])('opens a saved Windows runtime even when its scheduled task no longer exists (PID file: %s)', async hasPidFile => {

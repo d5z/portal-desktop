@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { access, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { command } from '../portal/background';
+import { command } from '../portal/command';
 import { loadRuntimeBundle } from './runtime';
 import { verifyMacSignature } from './mac-signature';
 import signing from '../../macos-signing.json';

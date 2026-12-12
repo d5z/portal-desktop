@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import path from 'node:path';
-import { command, portableCommand, windowsPowerShellScript, windowsRunner } from '../../desktop/main/portal/background';
+import { command, portableCommand, windowsPowerShellScript } from '../../desktop/main/portal/command';
+import { windowsRunner } from '../../desktop/main/portal/runner';
 import { signalWindowsSandboxCancel } from '../../desktop/main/portal/windows';
 import { windowsEnvironment, windowsExecutable, windowsRoot } from '../../desktop/main/platform/windows';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

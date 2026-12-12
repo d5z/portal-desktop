@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { OrphanPortalRecovery } from '../../desktop/main/portal/orphan';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import { command } from '../../desktop/main/portal/background';
+import { command } from '../../desktop/main/portal/command';
 import macLaunch from '../../desktop/main/portal/mac-launch.py?raw';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
 

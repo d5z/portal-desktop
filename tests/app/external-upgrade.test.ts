@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { ExternalPortalObserver } from '../../desktop/main/portal/external';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import { BackgroundPortal, type Command } from '../../desktop/main/portal/background';
+import { BackgroundPortal } from '../../desktop/main/portal/background';
+import { type Command } from '../../desktop/main/portal/command';
 
 it('ignores the Windows bootstrap PID and verifies its supervised child before takeover', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-external-'));

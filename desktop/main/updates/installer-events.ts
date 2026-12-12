@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { command, type Command } from '../portal/background';
+import { command, type Command } from '../portal/command';
 const events = new Set(['--squirrel-install', '--squirrel-updated', '--squirrel-uninstall', '--squirrel-obsolete']);
 export function installerEvent(argv: string[]) { return argv.find(value => events.has(value)); }
 export function installerTarget(argv: string[] = []) {

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { build } from 'esbuild';
 import os from 'node:os';
 import path from 'node:path';
-import { command } from '../../desktop/main/portal/background';
+import { command } from '../../desktop/main/portal/command';
 import { assetName, launchMacInstaller, macInstallerScript, stageInstaller } from '../../desktop/main/updates/manual-installer';
 import { macInstallLocation, validateMacApp } from '../../desktop/main/updates/mac-package';
 import { digest } from '../../desktop/main/updates/runtime';

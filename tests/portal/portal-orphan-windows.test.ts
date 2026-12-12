@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { OrphanPortalRecovery } from '../../desktop/main/portal/orphan';
 import { parseConnection } from '../../desktop/main/chat/connection';
-import { command, windowsPowerShellScript, type Command } from '../../desktop/main/portal/background';
+import { command, windowsPowerShellScript, type Command } from '../../desktop/main/portal/command';
 import { foregroundRecordFile, saveForegroundRecord, type ForegroundRecord } from '../../desktop/main/portal/foreground-record';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
 

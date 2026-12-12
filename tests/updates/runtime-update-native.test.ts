@@ -11,7 +11,8 @@ import type { ChatProxy } from '../../desktop/main/chat/proxy';
 import { createPortalController } from '../../desktop/main/portal/controller';
 import { ClientInstall } from '../../desktop/main/updates/client-install';
 import { ExternalPortalObserver } from '../../desktop/main/portal/external';
-import { BackgroundPortal, command, windowsModulePath } from '../../desktop/main/portal/background';
+import { BackgroundPortal } from '../../desktop/main/portal/background';
+import { command, windowsModulePath } from '../../desktop/main/portal/command';
 import { RuntimeUpdater, digest, type RuntimeBundle } from '../../desktop/main/updates/runtime';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import type { Settings } from '../../desktop/shared/types';
@@ -232,7 +233,7 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || !['darwin',
     throw error;
   } finally {
     await background.disable();
-    const { portableCommand } = await import('../../desktop/main/portal/background');
+    const { portableCommand } = await import('../../desktop/main/portal/command');
     await portableCommand(oldBinary, 'stop').catch(() => {});
     child?.kill();
     await rm(path.dirname(oldRoot), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { command, windowsPowerShellScript, type Command } from './background';
+import { command, windowsPowerShellScript, type Command } from './command';
 import { parseConnection, type Connection } from '../chat/connection';
 import { portalIdentity, type PortalConflict } from './external';
 import macLaunch from './mac-launch.py?raw';

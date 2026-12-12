@@ -1,7 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { command, windowsPowerShellScript, type Command } from './background';
+import { command, windowsPowerShellScript, type Command } from './command';
 import { parseConnection, type Connection } from '../chat/connection';
 import { portalIdentity, type PortalConflict } from './external';
 import script from './windows-force.ps1?raw';

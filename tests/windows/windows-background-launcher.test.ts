@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { command, portableCommand } from '../../desktop/main/portal/background';
+import { command, portableCommand } from '../../desktop/main/portal/command';
 const execute = promisify(execFile);
 
 it.skipIf(process.platform !== 'win32')('starts PowerShell without a console, preserves Unicode arguments and cwd, and returns its exit code', async () => {

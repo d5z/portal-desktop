@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { macInstallLocation, validateMacApp } from '../../desktop/main/updates/mac-package';
-import { command } from '../../desktop/main/portal/background';
+import { command } from '../../desktop/main/portal/command';
 import { macDmgIdentifier, verifyMacSignature } from '../../desktop/main/updates/mac-signature';
 import { assetName, stageInstaller } from '../../desktop/main/updates/manual-installer';
 

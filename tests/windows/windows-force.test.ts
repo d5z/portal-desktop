@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'nod
 import { spawn, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { command, type Command } from '../../desktop/main/portal/background';
+import { command, type Command } from '../../desktop/main/portal/command';
 import { WindowsForcePortal } from '../../desktop/main/portal/windows-force';
 import { parseConnection } from '../../desktop/main/chat/connection';
 

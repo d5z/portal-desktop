@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { command } from '../../desktop/main/portal/background';
+import { command } from '../../desktop/main/portal/command';
 import { verifyMacSignature } from '../../desktop/main/updates/mac-signature';
 import signing from '../../desktop/macos-signing.json';
 

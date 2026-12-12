@@ -2,7 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { command, windowsPowerShellScript, windowsRunner } from '../../desktop/main/portal/background';
+import { command, windowsPowerShellScript } from '../../desktop/main/portal/command';
+import { windowsRunner } from '../../desktop/main/portal/runner';
 import type { Settings } from '../../desktop/shared/types';
 import { windowsLogCopy } from '../../desktop/main/portal/windows-log-copy';
 

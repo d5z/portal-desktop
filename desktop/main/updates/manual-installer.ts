@@ -4,7 +4,7 @@ import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { removeFile as rm } from '../platform/file-operations';
 import path from 'node:path';
-import { command, windowsModulePath } from '../portal/background';
+import { command, windowsModulePath } from '../portal/command';
 import { macInstallLocation, validateMacApp } from './mac-package';
 import windowsInstaller from '../../windows-installer.json';
 import type { UpdateActivity } from '../../shared/types';
