@@ -38,7 +38,7 @@ import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { isWorkProjectId, placeFromURL, workDraftReference, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
 import { workProgressRows } from './models/work-progress';
-import { ScheduledMessage, WorkGoalPlanActions } from './components/scheduling';
+import { ScheduledMessage } from './components/scheduling';
 import { currentWorkContext, splitSchedulingHint, submittedPlanReceipts, withScheduling } from './models/scheduling';
 import {
   Component,
@@ -981,8 +981,6 @@ export function ChatView({
               ? <BeingThemePreview proposal={themePreview.proposal}
                 apply={() => bridge.send({ type: 'beings:apply-theme-proposal', proposal: themePreview.proposal })} />
               : <p role="status">这组配色格式无效或文字对比度不足，请让 Being 重新生成。</p>)}
-            {item.role === 'being' && !item.streaming && keywordNavigation && !state.workPluginActive &&
-              <WorkGoalPlanActions text={text} open={openPlace} />}
             {cards}
         </MessageHoverRow>
         </>}

@@ -426,7 +426,8 @@ review: try {
   const workIds = ['sub_894ccaa9-1d4e-4afe-a509-57d22523b7ff', 'agent_codex_01a207e5-52f1-7440-bc5c-b0b579e7620f', 'agent_deepseek_session-61285e6b-8b49-4306-9689-56c0b8ad59be'];
   const itemIds = ['work_6e1769d9-3a48-4b98-8c5d-87bc3e3fd279', 'work_41811c01-9e3b-4420-8a6e-c94dc08e9042'];
   const itemTitles = ['生成 [欢迎页] & 说明', '生成 HTML 使用指南'];
-  await application.evaluate(async (_, { ids, items, titles, original }) => {
+  const goalId = 'goal_894ccaa9-1d4e-4afe-a509-57d22523b7ff';
+  await application.evaluate(async (_, { ids, items, titles, original, goalId }) => {
     await globalThis.fixture.work.state.items.update('https://fixture.test/being', data => {
       data.items.push(...items.map((id, index) => ({id, title:titles[index], stage:'todo', runIds:[]})));
     });
@@ -435,7 +436,9 @@ review: try {
       'Work 跳转验收\n\n' + ids.map((id,i)=>'[链接'+['内置','Codex','DeepSeek'][i]+'会话](beings://work/'+id+')').join('\n\n') +
       '\n\n行内 ID：`'+ids[1]+'`\n\n```json\n'+JSON.stringify({task_id:ids[2]})+'\n```\n\n' +
       items.map((id,i) => '['+(i ? '事项任务' : 'Work 任务')+'](beings://work/'+id+')').join('\n\n')});
-  }, { ids: workIds, items: itemIds, titles: itemTitles, original });
+    history.push({seq:history.length+1,role:'being',scene_id:original,at:new Date().toISOString(),
+      content:'两项均未绑定项目，[查看目标方案](beings://work/'+goalId+')。'});
+  }, { ids: workIds, items: itemIds, titles: itemTitles, original, goalId });
   const requestCount = (await application.evaluate(() => globalThis.fixture.requests)).length;
   const titleReads = [];
   page.on('response', response => {
@@ -465,6 +468,14 @@ review: try {
   assert.equal(titleReads.length, 1);
   assert.equal(titleReads[0].status(), 200);
   assert.deepEqual((await titleReads[0].json()).map(({id,title}) => [id,title]), itemIds.map((id, i) => [id,itemTitles[i]]));
+  const goalLink = chat.getByRole('button',{name:'查看目标方案',exact:true});
+  const goalReply = chat.locator('.message.being').filter({ hasText: '两项均未绑定项目' });
+  await goalLink.waitFor();
+  assert.equal(await goalReply.locator('.content').count(), 1);
+  await goalReply.locator('.content').screenshot({path:'test-results/work/chat-goal-reference.png',animations:'disabled'});
+  assert.equal(await chat.getByRole('button',{name:'编辑目标编排'}).count(), 0);
+  await goalLink.click();
+  await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.work.goalId===id, goalId);
   await chat.getByRole('button',{name:'链接内置会话',exact:true}).click();
   await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.work.selectedId===id && window.fixtureApp.work.details[0]?.taskId===id, workIds[0]);
   await chat.getByRole('button',{name:'链接Codex会话',exact:true}).click();
